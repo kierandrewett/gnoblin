@@ -663,6 +663,56 @@ name = "resize_handles"
 since = "0.2.0"
 returns = "object:resize_handles"
 raises = ["not_found"]
+example.typescript = '''
+import { Decorations, Titlebar } from "gnoblin-std";
+
+const decorations = Decorations.get();
+decorations.frame = (client, frame) => {
+    if (!frame.server) return false;
+    Titlebar.install(frame);
+    frame.resizeHandles(8);
+    return true;
+};
+decorations.start();
+'''
+example.python = '''
+from gnoblin.std import Decorations, FrameClient, Titlebar, WindowFrame
+
+decorations = Decorations.get()
+
+
+def fill(client: FrameClient, frame: WindowFrame) -> bool:
+    if not frame.server:
+        return False
+    Titlebar.install(frame)
+    frame.resize_handles(8.0)
+    return True
+
+
+decorations.frame = fill
+decorations.start()
+'''
+example.rust = '''
+use gnoblin_std::{Decorations, Titlebar};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let decorations = Decorations::get(&objects)?;
+    let library = objects.clone();
+    decorations.set_frame(move |_client, frame| {
+        if !frame.server()? {
+            return Ok(false);
+        }
+        Titlebar::install(&library, &frame, None)?;
+        frame.resize_handles(Some(8.0))?;
+        Ok(true)
+    })?;
+    decorations.start()?;
+    Ok(())
+}
+'''
 
 # How far the handles reach outside the frame, in pixels. Left out, 6.
 [[object.method.param]]
@@ -770,6 +820,69 @@ name = "edge_outlet"
 since = "0.2.0"
 base = "outlet"
 retained = true
+example.typescript = '''
+import { Decorations, Titlebar } from "gnoblin-std";
+
+const decorations = Decorations.get();
+decorations.frame = (client, frame) => {
+    if (!frame.server) return false;
+    Titlebar.install(frame);
+    const { bottom } = frame;
+    if (!bottom) return false;
+    bottom.size = 4;
+    bottom.fill = "#7c3aed";
+    bottom.hideWhen = (window) => window.maximised; // no strip on a maximised window
+    return true;
+};
+decorations.start();
+'''
+example.python = '''
+from gnoblin.std import Decorations, FrameClient, Titlebar, WindowFrame
+
+decorations = Decorations.get()
+
+
+def fill(client: FrameClient, frame: WindowFrame) -> bool:
+    if not frame.server:
+        return False
+    Titlebar.install(frame)
+    bottom = frame.bottom
+    if bottom is None:
+        return False
+    bottom.size = 4.0
+    bottom.fill = "#7c3aed"
+    bottom.hide_when = lambda window: window.maximised  # no strip on a maximised window
+    return True
+
+
+decorations.frame = fill
+decorations.start()
+'''
+example.rust = '''
+use gnoblin_std::{Decorations, Titlebar};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let decorations = Decorations::get(&objects)?;
+    let library = objects.clone();
+    decorations.set_frame(move |_client, frame| {
+        if !frame.server()? {
+            return Ok(false);
+        }
+        Titlebar::install(&library, &frame, None)?;
+        if let Some(bottom) = frame.bottom()? {
+            bottom.set_size(4.0)?;
+            bottom.set_fill("#7c3aed")?;
+            bottom.set_hide_when(|window| Ok(window.maximised))?; // no strip on a maximised window
+        }
+        Ok(true)
+    })?;
+    decorations.start()?;
+    Ok(())
+}
+'''
 
 # The side of the window frame this strip follows.
 [[object.property]]
@@ -1435,6 +1548,56 @@ readonly = true
 name = "decorations"
 since = "0.2.0"
 kind = "service"
+example.typescript = '''
+import { Decorations, Titlebar } from "gnoblin-std";
+
+const decorations = Decorations.get();
+decorations.resizeHandles = 6;
+decorations.frame = (client, frame) => {
+    if (!frame.server) return false; // a window that draws its own frame gets none
+    Titlebar.install(frame);
+    return true;
+};
+decorations.start();
+'''
+example.python = '''
+from gnoblin.std import Decorations, FrameClient, Titlebar, WindowFrame
+
+decorations = Decorations.get()
+decorations.resize_handles = 6.0
+
+
+def fill(client: FrameClient, frame: WindowFrame) -> bool:
+    if not frame.server:
+        return False  # a window that draws its own frame gets none
+    Titlebar.install(frame)
+    return True
+
+
+decorations.frame = fill
+decorations.start()
+'''
+example.rust = '''
+use gnoblin_std::{Decorations, Titlebar};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let decorations = Decorations::get(&objects)?;
+    decorations.set_resize_handles(6.0)?;
+    let library = objects.clone();
+    decorations.set_frame(move |_client, frame| {
+        if !frame.server()? {
+            return Ok(false); // a window that draws its own frame gets none
+        }
+        Titlebar::install(&library, &frame, None)?;
+        Ok(true)
+    })?;
+    decorations.start()?;
+    Ok(())
+}
+'''
 
 # Whether `start` ran and `stop` did not.
 [[object.property]]
@@ -1454,6 +1617,38 @@ since = "0.2.0"
 name = "style"
 type = "object:titlebar_style"
 since = "0.2.0"
+example.typescript = '''
+import { Decorations } from "gnoblin-std";
+
+const decorations = Decorations.get();
+decorations.style = { height: 36, buttons: ["close"], focusedFill: "#223344" };
+decorations.start();
+'''
+example.python = '''
+from gnoblin.std import Decorations, TitlebarStyle, WindowButtonName
+
+decorations = Decorations.get()
+decorations.style = TitlebarStyle(height=36.0, buttons=[WindowButtonName.CLOSE], focused_fill="#223344")
+decorations.start()
+'''
+example.rust = '''
+use gnoblin_std::{Decorations, TitlebarStyle, WindowButtonName};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let decorations = Decorations::get(&objects)?;
+    decorations.set_style(&TitlebarStyle {
+        height: 36.0,
+        buttons: Some(vec![WindowButtonName::Close]),
+        focused_fill: "#223344".to_owned(),
+        ..TitlebarStyle::default()
+    })?;
+    decorations.start()?;
+    Ok(())
+}
+'''
 
 # Puts resize handles this many pixels outside the frame of every server window made from now on. 0, none.
 [[object.property]]
@@ -1521,6 +1716,70 @@ since = "0.2.0"
 [[object.method]]
 name = "rule"
 since = "0.2.0"
+example.typescript = '''
+import { Decorations } from "gnoblin-std";
+
+const decorations = Decorations.get();
+decorations.rule(
+    "org.example.Clock",
+    undefined,
+    (client) => !client.fullscreen,
+    (client, frame) => {
+        const { top } = frame;
+        if (!top) return false;
+        top.size = 8; // a thin strip in place of the titlebar
+        top.fill = "#2a2b3c";
+        return true;
+    },
+);
+decorations.start();
+'''
+example.python = '''
+from gnoblin.std import Decorations, FrameClient, WindowFrame
+
+decorations = Decorations.get()
+
+
+def windowed(client: FrameClient) -> bool:
+    return not client.fullscreen
+
+
+def strip(client: FrameClient, frame: WindowFrame) -> bool:
+    top = frame.top
+    if top is None:
+        return False
+    top.size = 8.0  # a thin strip in place of the titlebar
+    top.fill = "#2a2b3c"
+    return True
+
+
+decorations.rule("org.example.Clock", None, windowed, strip)
+decorations.start()
+'''
+example.rust = '''
+use gnoblin_std::{Decorations, FrameClient, WindowFrame};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let decorations = Decorations::get(&objects)?;
+    decorations.rule(
+        Some("org.example.Clock"),
+        None,
+        Some(|client: FrameClient| Ok(!client.fullscreen)),
+        Some(|_client, frame: WindowFrame| {
+            if let Some(top) = frame.top()? {
+                top.set_size(8.0)?; // a thin strip in place of the titlebar
+                top.set_fill("#2a2b3c")?;
+            }
+            Ok(true)
+        }),
+    )?;
+    decorations.start()?;
+    Ok(())
+}
+'''
 
 # The application id the window must have. Left out, any application id matches.
 [[object.method.param]]
@@ -1563,6 +1822,44 @@ type = "object:gnoblin.model.client"
 name = "inset_of"
 since = "0.2.0"
 returns = "object:frame_inset"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { Decorations } from "gnoblin-std";
+
+const client = gnoblin.clients.focused;
+if (client) {
+    const inset = Decorations.get().insetOf(client); // the same as client.frameInset
+    console.log(`the frame takes ${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`);
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import Decorations
+
+gnoblin = Gnoblin.get()
+
+client = gnoblin.clients.focused
+if client is not None:
+    inset = Decorations.get().inset_of(client)  # the same as client.frame_inset
+    print(f"the frame takes {inset.top} {inset.right} {inset.bottom} {inset.left}")
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::Decorations;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let objects = g.objects()?.std()?;
+    let focused = model.clients()?.focused()?;
+    if let Some(client) = focused {
+        let inset = Decorations::get(&objects)?.inset_of(&client)?; // the same as client.frame_inset()?
+        println!("the frame takes {} {} {} {}", inset.top, inset.right, inset.bottom, inset.left);
+    }
+    Ok(())
+}
+'''
 
 # The window to measure.
 [[object.method.param]]
