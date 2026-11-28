@@ -2,7 +2,7 @@
 
 The files a distribution package of Gnoblin puts into the system, and the list of distributions Gnoblin targets.
 `cargo xtask dist install` copies the installed files into the install prefix (see `xtask/src/dist.rs` for the table and
-`docs/install-layout.md` for the result).
+`contributing/install-layout.md` for the result).
 
 - `session/gnoblin.desktop` registers Gnoblin as a Wayland session. The installer writes the selected prefix into its `Exec`
   entry.

@@ -18,7 +18,7 @@ cargo xtask dist install --prefix PREFIX   # install a release build (just dist 
 ```
 
 The [scripts map](scripts/README.md) says what each script does and who runs it. The
-[testing guide](docs/testing.md) records which checks need a real seat, hardware or a running private session.
+[testing guide](contributing/testing.md) records which checks need a real seat, hardware or a running private session.
 
 ## TypeScript shell code
 
@@ -217,7 +217,7 @@ is the crate and the binary alike. Library crates take their area prefix, such a
 ## Packaging
 
 `cargo xtask dist` installs the session into a prefix and writes `share/gnoblin/install-manifest` (see
-[install layout](docs/install-layout.md)); `just dist-check` checks how it links and what it installs. The release
+[install layout](contributing/install-layout.md)); `just dist-check` checks how it links and what it installs. The release
 workflow that builds distribution packages from that install, and runs them through a clean-install and login check on
 each target, is tracked in [issue 379](https://github.com/kierandrewett/gnoblin/issues/379).
 [Package repositories](scripts/pkgrepo/DESIGN.md) describes the signed repository that `scripts/pkgrepo` builds and
@@ -228,7 +228,12 @@ commit, and explain the user-visible result in the commit body.
 
 ## Lint and format
 
-See [Code quality](docs/code-quality.md) for tool setup, language coverage,
+Contributor guides are in [`contributing/`](contributing/): [source development](contributing/source-development.md),
+[testing](contributing/testing.md), [hardware verification](contributing/real-hardware-verification.md),
+[the SDK generator](contributing/sdk-generator.md), [ABI compatibility](contributing/abi-compatibility.md),
+[install layout](contributing/install-layout.md) and [the documentation site](contributing/documentation-site.md).
+
+See [Code quality](contributing/code-quality.md) for tool setup, language coverage,
 whole-repository checks and formatting selected files.
 
 For documentation prose, use `scripts/markdown-style.md` as the writing guide. Jev

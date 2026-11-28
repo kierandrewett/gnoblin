@@ -90,6 +90,7 @@ A shell that uses only the core never maps the std library.
 - `examples/`: one directory per example shell; an example in several languages keeps them side by side.
 - `packaging/`: the files a distribution installs (session entry, PAM service, portal default) and the target list.
 - `docs/`: the user documentation, published as the documentation site from `infra/site`.
+- `contributing/`: guides for people who change Gnoblin: source development, testing, hardware verification, the SDK generator, ABI rules and install layout. They are not published.
 - `xtask/`: the repository's checks and tools (`cargo xtask`): dependency rules, duplicate types, ABI checks, staging and
   install, docs parity.
 - `tests/`: tests that span crates: the modular examples, parity recordings, wlcs and the script tests.

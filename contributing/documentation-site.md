@@ -85,17 +85,14 @@ The SDK has three languages, and the documentation treats them alike:
 - Name all three spellings in prose: `isIdle` in TypeScript, `is_idle` in Python and `is_idle()` in Rust. Say where a
   language differs (for example, a Rust call returns a `Result`) beside the example, not in a footnote.
 - Write headings that do not name a language, such as "Window style" and not "Window style in TypeScript".
-- A page about one language (the [TypeScript](typescript-shell.md), [Python](python-shell.md) and [Rust](rust-shell.md)
-  shell pages) has the same sections as the other two, in the same order: create, run, reload while it runs, types and
-  editor support, imports and libraries, use the objects, window requests, troubleshooting, examples.
 - Say so when something exists in one language only, and only after you have looked it up in the
-  [API reference](/reference) for all three. The console, for example, is a JavaScript prompt, and XR
+  [API reference](https://gnoblin.org/reference) for all three. The console, for example, is a JavaScript prompt, and XR
   scripting is part of the TypeScript library.
 
 ### Check the examples
 
 `cargo xtask docs-examples` checks every example in its own language. `yarn build` runs it, and it takes page names to
-check only those: `cargo xtask docs-examples shell-api/idle.md`. Run `yarn install` in `infra/site` first, which installs
+check only those: `cargo xtask docs-examples guides/shortcuts.md`. Run `yarn install` in `infra/site` first, which installs
 `tsc` and `pyright`.
 
 | Language   | Checked with                                                                            | What passing means                                                |
@@ -113,7 +110,7 @@ in a [nested session](source-development.md).
 A failure names the page, the line in it and the language:
 
 ```text
-docs/shell-api/idle.md:110:6: typescript: error TS2551: Property 'releas' does not exist on type 'IdleInhibitor'.
+docs/guides/shortcuts.md:110:6: typescript: error TS2551: Property 'releas' does not exist on type 'IdleInhibitor'.
 ```
 
 To keep an example on the page and out of the check, add a reason to its fence:
@@ -138,9 +135,9 @@ import { connect } from "node:net";
 
 ## API reference
 
-The [API reference](/reference) is made by this site, from one file the SDK generator writes, `reference.json`. It has a page for each
+The [API reference](https://gnoblin.org/reference) is made by this site, from one file the SDK generator writes, `reference.json`. It has a page for each
 class and service (`/reference/core/<class>` and `/reference/std/<class>`), one page of types for each area (`/reference/core/types/<area>`),
-and one page of error codes (`/reference/errors`). A reader picks TypeScript, Python or Rust once, and every name, signature and example on
+one page of error codes (`/reference/errors`) and one page of concepts (`/reference/concepts`). A reader picks TypeScript, Python or Rust once, and every name, signature and example on
 the page follows.
 
 | What                                  | URL                                                  |
@@ -149,6 +146,7 @@ the page follows.
 | A class or a service                  | `/reference/core/client`, `/reference/std/workspace` |
 | Records, enums, interfaces, callbacks | `/reference/core/types/client`                       |
 | The error codes                       | `/reference/errors`                                  |
+| The concepts                          | `/reference/concepts`                                |
 | A property or a method                | `#app_id`, `#focus` (the schema's snake case name)   |
 | An event                              | `#event-title_changed`                               |
 
@@ -166,13 +164,14 @@ On a machine that cannot build the SDK crates, `node scripts/reference.mjs --fro
   around it is kept as a code block.
 - The keys `title`, `range`, `unit`, `default`, `raises` and `example` of the schema files are shown as the area's name, a range line, a unit,
   a default line, the Errors table of a member and its Example. The text of each error code is the table of
-  [Operations, errors and timers](shell-api/errors.md#error-codes); the build fails on a code that table lacks.
+  the "Error codes" table of `infra/site/reference-src/error-codes.md`; the build fails on a code that table lacks.
 - The picker uses the language of the guides' code tabs: the `gnoblin-language` key of `localStorage`, `data-lang` on `<html>` and `?lang=`
   in a link. It changes spelling and nothing else: the anchors and the URLs are the same in the three languages.
 - Search finds a class or a member by any of its three spellings (`titleChanged`, `title_changed` and `on_title_changed`), as an
   "API reference" result, and shows it in the language that is picked.
 - The old `/reference/typescript/`, `/reference/python/` and `/reference/rust/`, and every page under them, answer a 301 to `/reference`. The
   Worker does this from `redirects.json`, which the build writes; see `infra/terraform/worker.js`.
+- `infra/site/reference-src/concepts.md` is the Markdown of the concepts page. It is not in `docs/`, so the docs navigation does not list it.
 - A page of the docs links to a reference page by its URL, `/reference/core/client`; the build checks that the page exists.
 
 ## Write for the reader

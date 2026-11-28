@@ -180,7 +180,7 @@ one, so a mode change on a monitor is refused with a message naming the switch u
 `GNOBLIN_DRM_MODESET=1`. Changing only the scale needs no switch.
 
 **Check it on your hardware.** The hardware backend depends on your GPU driver and your displays. The steps to
-confirm a session on real hardware are in [verify a desktop installation](real-hardware-verification.md).
+confirm a session on real hardware are in [verify a desktop installation](https://github.com/kierandrewett/gnoblin/blob/main/contributing/real-hardware-verification.md).
 
 ### A build without the hardware backend or GLES
 

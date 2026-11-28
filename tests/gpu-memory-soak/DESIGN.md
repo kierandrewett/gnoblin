@@ -10,7 +10,7 @@ Attribution first, then a soak, then bounds only where a measurement showed grow
 
 - **Attribution.** Each renderer states the bytes of what it made (`gnoblin_render_frame::footprint::Footprint`:
   `target`, `scratch`, `staging`, `views`); the State adds the frame capture keeps; both are published per output as
-  `gpu_memory_*_bytes` on the screen node (docs/gpu-memory.md). Per-process DRM client memory is read by
+  `gpu_memory_*_bytes` on the screen node (contributing/gpu-memory.md). Per-process DRM client memory is read by
   `scripts/gnoblin-incident-resources.py` (`drm-memory-*`, read-only); the build instances have no DRM node, so it can
   only say "no DRM clients" there.
 - **Soak.** `crates/gnoblin/tests/gpu_memory_soak.rs` runs the real compositor (renderer `software`, `gles` or

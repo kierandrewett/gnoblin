@@ -16,7 +16,7 @@ cargo xtask gen-sdks --update           # record an additive change of the catal
 
 ## The API reference
 
-The [API reference](/reference) of the website is built from `reference/reference.json`, which the `reference` target writes. The generator
+The [API reference](https://gnoblin.org/reference) of the website is built from `reference/reference.json`, which the `reference` target writes. The generator
 is what makes the three languages agree:
 
 - The descriptions are the comments above each class, property, method, parameter, signal, signal field, enum, enum value, callback and
@@ -45,7 +45,7 @@ is what makes the three languages agree:
     - `range = [min, max]` and `unit = "ms"` on a number or a list of numbers: a property, a parameter or a signal field. The ends are
       included.
     - `default = <value>` on an `optional` parameter: what a call that leaves it out stands for. A property's `default` is the existing one.
-    - `raises = ["invalid_argument"]` on a method or a writable property: the error codes of `docs/shell-api/errors.md` (`not_found`,
+    - `raises = ["invalid_argument"]` on a method or a writable property: the error codes of `infra/site/reference-src/error-codes.md` (`not_found`,
       `denied`, ...) it can fail with.
     - `example.typescript`, `example.python` and `example.rust` on a class, property, method or signal: a short program that uses it.
       `cargo xtask docs-examples` checks each in its own language, as it checks the examples of a page.
@@ -328,7 +328,7 @@ A failed call raises the language's own error:
   `reason()` and `target()`. The errors of the core and of the std library convert into `Fail`, so `?` works on any of their calls inside
   a handler.
 
-A refusal words the member as the language spells it ([Member names in a refusal](shell-api/errors.md#member-names-in-a-refusal)):
+A refusal words the member as the language spells it ([Member names in a refusal](../infra/site/reference-src/concepts.md#member-names-in-a-refusal)):
 
 - TypeScript: `Class.memberName`, from the table `spell_<class>` that `B.raise` reads.
 - Python: `Class.member_name`, from the table `_spell_<class>` that `_B.named` reads.

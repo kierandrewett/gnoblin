@@ -228,7 +228,7 @@ window, and the docs say so in one sentence.
 No private protocol.
 
 - `ext_foreign_toplevel_list_v1` gives a window's handle; `ext_foreign_toplevel_image_capture_source_manager_v1` makes a
-  source from it; `ext_image_copy_capture_manager_v1` copies it. All three exist (docs/wayland-protocols.md:55-59).
+  source from it; `ext_image_copy_capture_manager_v1` copies it. All three exist (infra/site/reference-src/wayland-protocols.md:55-59).
 - `Target::Window` is re-implemented over the window picture. `Targets::bounds` returns the picture size and `copy` reads the
   picture, the way `Target::View` already does (capture_shared.rs:526-545, 575-590). Delete `CapturedPlacement`, the window
   origin/output lookup and `capture_layout`'s window arm (capture_shared.rs:140-200, 705-717, 901-930). Portal casts
@@ -256,7 +256,7 @@ No private protocol.
 
 - `abi.lock` says `released none` (crates/gnoblin-core-abi/abi.lock:12): the ABI is open until the release commit, so even a
   re-meaning is allowed now and not after. The tree is addressed by schema names, not function slots; the additions are a new
-  property value, two new properties and a new error code, all allowed in a minor (docs/abi-compatibility.md, table of
+  property value, two new properties and a new error code, all allowed in a minor (contributing/abi-compatibility.md, table of
   compatible changes). No function-table field or export changes.
 - The one re-meaning: "the window node has the client's pixels" becomes "the window node has the client's surface as a
   child". It changes what a snapshot holds (one more node per window), so it must land before `released` is set.
@@ -348,7 +348,7 @@ Rough working days for one person who knows the area.
 | protocols (gnoblin-wayland) | `Target::Window` over the window picture; drop `CapturedPlacement`; `buffer_size` on extent change; GPU readback for windows; delete the view-source protocol, its access entry, tests and dupes entry                                                                                                                                                                          | M (4-5)                                                      |
 | std                         | the ancestor-chain test; remove `parentKind === "window"`; contract docs                                                                                                                                                                                                                                                                                                        | S (1-2)                                                      |
 | XR port                     | bind toplevel list and source manager; capture by identifier; quad offset from `extent`; role globals; drop the View-source client; `projection` per question 1                                                                                                                                                                                                                 | M-L (5-8, plus about 5 if projection moves into the program) |
-| docs                        | docs/xr.md, docs/js-window-frame.md, docs/shell-api, docs/wayland-protocols.md, window.toml and surface.toml comments, CHANGELOG                                                                                                                                                                                                                                                | S (2)                                                        |
+| docs                        | docs/xr.md, docs/js-window-frame.md, reference-src, infra/site/reference-src/wayland-protocols.md, window.toml and surface.toml comments, CHANGELOG                                                                                                                                                                                                                             | S (2)                                                        |
 | tests                       | below                                                                                                                                                                                                                                                                                                                                                                           | M (4-5)                                                      |
 
 Order: 1 core schema and refusals (blocks the rest). 2 backend toplevel surface node and picks. 3 window picture, then the

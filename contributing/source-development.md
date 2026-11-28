@@ -1,6 +1,6 @@
 # Source development
 
-Start with [build from source](install-source.md). Gnoblin is a Cargo workspace driven by `just` recipes and
+Start with [build from source](../docs/install-source.md). Gnoblin is a Cargo workspace driven by `just` recipes and
 `cargo xtask` commands. `justfile` is the list of what CI runs, so a local `just ci` and the GitHub jobs cannot drift.
 
 ## Build
@@ -18,7 +18,7 @@ library staged beside it.
   `CONTRIBUTING.md` has the build order in "The core library in the build tree".
 
 Native compositor changes require a fresh session. A config reload does not load rebuilt libraries. For shell API
-methods, events and operation results, use the [runtime API reference](/shell-api/) and [event catalog](/events/).
+methods, events and operation results, use the [API reference](https://gnoblin.org/reference).
 
 ## Preview a change
 
@@ -29,7 +29,7 @@ cargo xtask stage
 GNOBLIN_BACKEND=nested target/debug/gnoblin
 ```
 
-`GNOBLIN_BACKEND=headless` runs the same session with no window at all. See [backends](backends.md) for the settings of
+`GNOBLIN_BACKEND=headless` runs the same session with no window at all. See [backends](../docs/backends.md) for the settings of
 each. A nested session is not a login: use [hardware verification](real-hardware-verification.md) for that.
 
 ## Choose a prefix
@@ -44,7 +44,7 @@ each. A nested session is not a login: use [hardware verification](real-hardware
 ## Portal backend
 
 The portal backend, `xdg-desktop-portal-gnoblin`, is a crate of the workspace and `cargo xtask dist` installs it. A GNOME
-session can continue using GNOME's backend. To choose another backend for Gnoblin, see [portals](/config/configure/portals).
+session can continue using GNOME's backend. To choose another backend for Gnoblin, see [portals](../docs/config/configure/portals.md).
 
 ## Verify changes
 

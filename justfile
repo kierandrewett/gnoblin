@@ -152,7 +152,7 @@ vm-dist destdir:
 native-libs:
     cargo xtask native-libs
 
-# Write a readable copy of every generated SDK file to target/sdk (the build renders them itself; nothing generated is committed); see docs/sdk-generator.md.
+# Write a readable copy of every generated SDK file to target/sdk (the build renders them itself; nothing generated is committed); see contributing/sdk-generator.md.
 gen-sdks:
     cargo xtask gen-sdks
 
