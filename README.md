@@ -26,10 +26,12 @@ gnoblin --shell tiler                  # run the installed shell called tiler
 gnoblin                                # run the shell Gnoblin finds: ~/.config/gnoblin/shell.ts, shell.py or shell.so, or the default
 ```
 
-`gnoblin --list-shells` prints every shell Gnoblin can see and marks the one that would run. See
-[Start Gnoblin](docs/starting-gnoblin.md) for how it chooses, [Choose a shell](docs/choose-a-shell.md) for the shells to
-choose from, [Write your first shell](docs/write-your-first-shell.md) for a TypeScript, Python or Rust shell of your own,
-and the [examples](examples/README.md) for small example shells.
+`gnoblin --list-shells` prints every shell Gnoblin can see and marks the one that would run.
+
+- [Start Gnoblin](docs/starting-gnoblin.md) says how it chooses.
+- [Choose a shell](docs/choose-a-shell.md) lists the shells to choose from.
+- [Write your first shell](docs/write-your-first-shell.md) covers a TypeScript, Python or Rust shell of your own.
+- The [examples](examples/README.md) are small example shells.
 
 ## Features
 

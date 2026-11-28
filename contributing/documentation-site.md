@@ -135,10 +135,13 @@ import { connect } from "node:net";
 
 ## API reference
 
-The [API reference](https://gnoblin.org/reference) is made by this site, from one file the SDK generator writes, `reference.json`. It has a page for each
-class and service (`/reference/core/<class>` and `/reference/std/<class>`), one page of types for each area (`/reference/core/types/<area>`),
-one page of error codes (`/reference/errors`) and one page of concepts (`/reference/concepts`). A reader picks TypeScript, Python or Rust once, and every name, signature and example on
-the page follows.
+The [API reference](https://gnoblin.org/reference) is made by this site, from one file the SDK generator writes, `reference.json`. It has:
+
+- A page for each class and service: `/reference/core/<class>` and `/reference/std/<class>`.
+- One page of types for each area: `/reference/core/types/<area>`.
+- One page of error codes, `/reference/errors`, and one of concepts, `/reference/concepts`.
+
+A reader picks TypeScript, Python or Rust once, and every name, signature and example on the page follows.
 
 | What                                  | URL                                                  |
 | ------------------------------------- | ---------------------------------------------------- |

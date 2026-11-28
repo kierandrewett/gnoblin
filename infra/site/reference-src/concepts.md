@@ -33,7 +33,9 @@ A shortcut is not a listener. A key chord is a binding that runs your function.
 
 ## Operations and timers
 
-A call that finishes later returns an `Operation`. It settles once, as succeeded or failed with a code. Hear it with `then`, `catch` or its `settled` event. `map` and `timeout` return a new operation that follows the first. `timeout` and `cancel` stop you waiting; they do not undo a request already sent.
+A call that finishes later returns an `Operation`. It settles once, as succeeded or failed with a code. Hear it with `then`, `catch` or its `settled` event.
+
+`map` and `timeout` return a new operation that follows the first. `timeout` and `cancel` stop you waiting; they do not undo a request already sent.
 
 A bad argument is not an operation failure: the call throws at once.
 
