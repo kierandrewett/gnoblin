@@ -722,6 +722,96 @@ name = "compute"
 since = "0.2.0"
 returns = "list<object:layout_placement>"
 required = true
+example.typescript = '''
+import { Layout, Workspace } from "gnoblin-std";
+import type { LayoutContextInit, LayoutPlacementInit } from "gnoblin-std";
+import { gnoblin } from "gnoblin-core";
+
+class Columns extends Layout {
+    compute(context: LayoutContextInit): LayoutPlacementInit[] {
+        const { x = 0, y = 0, width = 0, height = 0 } = context.area;
+        const count = context.children.length;
+        return context.children.map((node, index) => ({
+            node,
+            tiled: true,
+            bounds: {
+                x: Math.floor(x + (index * width) / count),
+                y,
+                width: Math.floor(width / count),
+                height,
+            },
+        }));
+    }
+}
+
+gnoblin.workspaces.add(new Workspace("columns", { layout: new Columns() }));
+'''
+example.python = '''
+from gnoblin.std import Layout, LayoutPlacement, LayoutRect, Workspace, Workspaces
+
+
+class Columns(Layout):
+    def compute(self, context):
+        area = context.area
+        count = len(context.children)
+        return [
+            LayoutPlacement(
+                node=node,
+                tiled=True,
+                bounds=LayoutRect(
+                    x=int(area.x + index * area.width / count),
+                    y=area.y,
+                    width=int(area.width / count),
+                    height=area.height,
+                ),
+            )
+            for index, node in enumerate(context.children)
+        ]
+
+
+Workspaces.get().add(Workspace("columns", layout=Columns()))
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{
+    LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let columns = LayoutHandlers::new(|context| {
+        let LayoutRect { x, y, width, height } = context.area;
+        let count = context.children.len().max(1) as f64;
+        Ok(context
+            .children
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| {
+                let mut placement = LayoutPlacement::new(node);
+                placement.tiled = true;
+                placement.bounds = Some(LayoutRect {
+                    x: (x + index as f64 * width / count).floor(),
+                    y,
+                    width: (width / count).floor(),
+                    height,
+                });
+                placement
+            })
+            .collect())
+    })
+    .implement(&std)?;
+
+    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&Workspace::new_with(
+        &std,
+        "columns",
+        WorkspaceOptions { layout: Some(columns), ..WorkspaceOptions::default() },
+    )?)?;
+    Ok(())
+}
+'''
 
 # The workspace as the layout sees it now: its clients, area and gaps.
 [[object.method.param]]
@@ -807,6 +897,225 @@ name = "find_split"
 since = "0.2.0"
 returns = "list<object:layout_split>"
 default = "native"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { Layout, SplitResizeBinding, Workspace } from "gnoblin-std";
+import type { LayoutContextInit, LayoutPlacementInit, LayoutSplitInit } from "gnoblin-std";
+
+class Halves extends Layout {
+    ratio = 0.5;
+    width = 0;
+    private start = 0.5;
+    private changes = 0;
+
+    compute(context: LayoutContextInit): LayoutPlacementInit[] {
+        const { x = 0, y = 0, width = 0, height = 0 } = context.area;
+        const left = Math.floor(width * this.ratio);
+        this.width = width;
+        return context.children.map((node, index) => ({
+            node,
+            tiled: true,
+            bounds: index === 0 ? { x, y, width: left, height } : { x: x + left, y, width: width - left, height },
+        }));
+    }
+
+    findSplit(): LayoutSplitInit[] {
+        this.start = this.ratio;
+        if (this.width === 0) {
+            return [];
+        }
+        return [
+            { token: 1, axis: "horizontal", direction: 1, span: this.width, min: 0.2, max: 0.8, ratio: this.ratio },
+        ];
+    }
+
+    setSplit(_token: number, ratio: number): void {
+        this.ratio = ratio;
+        this.changes += 1;
+    }
+
+    resetSplit(): void {
+        this.ratio = this.start;
+        this.changes += 1;
+    }
+
+    revision(): number {
+        return this.changes;
+    }
+}
+
+gnoblin.workspaces.add(new Workspace("halves", { layout: new Halves() }));
+new SplitResizeBinding().install();
+'''
+example.python = '''
+from gnoblin import Client
+from gnoblin.std import (
+    Layout,
+    LayoutContext,
+    LayoutPlacement,
+    LayoutRect,
+    LayoutSplit,
+    SplitAxis,
+    SplitResizeBinding,
+    Workspace,
+    Workspaces,
+)
+
+
+class Halves(Layout):
+    def __init__(self) -> None:
+        self.ratio = 0.5
+        self.width = 0.0
+        self.start = 0.5
+        self.changes = 0
+
+    def compute(self, context: LayoutContext) -> list[LayoutPlacement]:
+        area = context.area
+        left = int(area.width * self.ratio)
+        self.width = area.width
+        placements = []
+        for index, node in enumerate(context.children):
+            if index == 0:
+                bounds = LayoutRect(x=area.x, y=area.y, width=left, height=area.height)
+            else:
+                bounds = LayoutRect(x=area.x + left, y=area.y, width=area.width - left, height=area.height)
+            placements.append(LayoutPlacement(node=node, bounds=bounds, tiled=True))
+        return placements
+
+    def find_split(self, client: Client, x: float, y: float) -> list[LayoutSplit]:
+        self.start = self.ratio
+        if self.width == 0:
+            return []
+        return [
+            LayoutSplit(token=1, axis=SplitAxis.HORIZONTAL, direction=1, span=self.width, min=0.2, max=0.8, ratio=self.ratio)
+        ]
+
+    def set_split(self, token: int, ratio: float, cross_ratio: float | None = None) -> None:
+        self.ratio = ratio
+        self.changes += 1
+
+    def reset_split(self, token: int) -> None:
+        self.ratio = self.start
+        self.changes += 1
+
+    def revision(self) -> int:
+        return self.changes
+
+
+Workspaces.get().add(Workspace("halves", layout=Halves()))
+SplitResizeBinding().install()
+'''
+example.rust = '''
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gnoblin_core::{Client, Gnoblin};
+use gnoblin_core::{self as gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{
+    LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
+    SplitResizeBinding, SplitResizeBindingOptions, Workspace,
+};
+
+struct Halves {
+    ratio: f64,
+    width: f64,
+    start: f64,
+    changes: u64,
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let halves = Rc::new(RefCell::new(Halves { ratio: 0.5, width: 0.0, start: 0.5, changes: 0 }));
+    let compute = {
+        let halves = Rc::clone(&halves);
+        move |context: LayoutContext| {
+            let mut state = halves.borrow_mut();
+            let area = context.area;
+            let left = (area.width * state.ratio).floor();
+            state.width = area.width;
+            Ok(context
+                .children
+                .into_iter()
+                .enumerate()
+                .map(|(index, node)| {
+                    let bounds = if index == 0 {
+                        LayoutRect { x: area.x, y: area.y, width: left, height: area.height }
+                    } else {
+                        LayoutRect { x: area.x + left, y: area.y, width: area.width - left, height: area.height }
+                    };
+                    let mut placement = LayoutPlacement::new(node);
+                    placement.bounds = Some(bounds);
+                    placement.tiled = true;
+                    placement
+                })
+                .collect())
+        }
+    };
+    let find_split = {
+        let halves = Rc::clone(&halves);
+        move |_client: Client, _x: f64, _y: f64| {
+            let mut state = halves.borrow_mut();
+            state.start = state.ratio;
+            if state.width == 0.0 {
+                return Ok(Vec::new());
+            }
+            Ok(vec![LayoutSplit {
+                token: 1,
+                axis: SplitAxis::Horizontal,
+                direction: 1,
+                span: state.width,
+                min: 0.2,
+                max: 0.8,
+                ratio: state.ratio,
+                cross_axis: None,
+                cross_direction: 0,
+                cross_span: 0.0,
+                cross_min: 0.0,
+                cross_max: 0.0,
+                cross_ratio: 0.0,
+            }])
+        }
+    };
+    let set_split = {
+        let halves = Rc::clone(&halves);
+        move |_token: u64, ratio: f64, _cross_ratio: Option<f64>| {
+            let mut state = halves.borrow_mut();
+            state.ratio = ratio;
+            state.changes += 1;
+            Ok(())
+        }
+    };
+    let reset_split = {
+        let halves = Rc::clone(&halves);
+        move |_token: u64| {
+            let mut state = halves.borrow_mut();
+            state.ratio = state.start;
+            state.changes += 1;
+            Ok(())
+        }
+    };
+    let revision = {
+        let halves = Rc::clone(&halves);
+        move || Ok(halves.borrow().changes)
+    };
+    let layout = LayoutHandlers {
+        revision: Some(Box::new(revision)),
+        find_split: Some(Box::new(find_split)),
+        set_split: Some(Box::new(set_split)),
+        reset_split: Some(Box::new(reset_split)),
+        ..LayoutHandlers::new(compute)
+    }
+    .implement(&std)?;
+    let workspace = Workspace::new(&std, "halves")?;
+    workspace.set_layout(&layout)?;
+    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&workspace)?;
+    SplitResizeBinding::new_with(&std, SplitResizeBindingOptions { priority: None, trigger: None })?.install(None)?;
+    Ok(())
+}
+'''
 
 # The client the press was on.
 [[object.method.param]]
@@ -975,6 +1284,42 @@ since = "0.2.0"
 name = "swap"
 raises = ["read_only", "invalid_argument", "not_found"]
 since = "0.2.0"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import "gnoblin-std";
+
+const dev = gnoblin.workspaces.byId("dev");
+const [first, second] = dev?.clients?.members ?? [];
+if (dev?.clients && first && second) {
+    dev.clients.swap(first, second);
+}
+'''
+example.python = '''
+from gnoblin.std import Workspaces
+
+dev = Workspaces.get().by_id("dev")
+if dev is not None and dev.clients is not None:
+    members = dev.clients.members
+    if len(members) >= 2:
+        dev.clients.swap(members[0], members[1])
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    if let Some(dev) = Gnoblin::get(&g.objects()?)?.workspaces()?.by_id("dev")? {
+        if let Some(clients) = dev.clients()? {
+            let members = clients.members()?;
+            if let [first, second, ..] = members.as_slice() {
+                clients.swap(first, second)?;
+            }
+        }
+    }
+    Ok(())
+}
+'''
 
 # One of the two clients. Both must be in the collection.
 [[object.method.param]]
@@ -1098,6 +1443,93 @@ type = "object:workspace"
 name = "snap_to"
 since = "0.2.0"
 returns = "bool"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { ClientState } from "gnoblin-std";
+
+const input = gnoblin.input.primary;
+input.bind("Super+Shift+Left", () => {
+    const client = input.focusedClient;
+    const area = gnoblin.workspaces.area;
+    if (client && area) {
+        ClientState.of(client).snapTo("left", area, true);
+    }
+});
+input.bind("Super+Shift+Down", () => {
+    const client = input.focusedClient;
+    if (client) {
+        ClientState.of(client).unsnap();
+    }
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import ClientState, Workspaces
+
+gnoblin = Gnoblin.get()
+workspaces = Workspaces.get()
+seat = gnoblin.input.primary
+
+
+def snap_left(event):
+    client = seat.focused_client
+    area = workspaces.area
+    if client and area:
+        ClientState.of(client).snap_to("left", area, True)
+
+
+def unsnap(event):
+    client = seat.focused_client
+    if client:
+        ClientState.of(client).unsnap()
+
+
+seat.bind("Super+Shift+Left", snap_left)
+seat.bind("Super+Shift+Down", unsnap)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{ClientState, SnapZone};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let model = Gnoblin::get(&g.objects()?)?;
+    let input = model.input()?;
+    let seat = input.primary()?;
+    let seat = Rc::new(seat);
+    let workspaces = Rc::new(model.workspaces()?);
+
+    let (focus, area_of, objects) = (Rc::clone(&seat), Rc::clone(&workspaces), std.clone());
+    seat.bind(
+        "Super+Shift+Left",
+        Some(move |_| {
+            if let (Some(client), Some(area)) = (focus.focused_client()?, area_of.area()?) {
+                ClientState::of(&objects, &client)?.snap_to(SnapZone::Left, &area, Some(true))?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+
+    let (focus, objects) = (Rc::clone(&seat), std.clone());
+    seat.bind(
+        "Super+Shift+Down",
+        Some(move |_| {
+            if let Some(client) = focus.focused_client()? {
+                ClientState::of(&objects, &client)?.unsnap()?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # The part of `area` the client tiles to.
 [[object.method.param]]
@@ -1341,6 +1773,80 @@ type = "object:gnoblin.model.client"
 name = "workspaces"
 since = "0.2.0"
 kind = "service"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { GridLayout, MasterStackLayout, Workspace } from "gnoblin-std";
+
+gnoblin.workspaces.add(new Workspace("web", { layout: new MasterStackLayout() }));
+gnoblin.workspaces.add(new Workspace("chat", { layout: new GridLayout() }));
+
+gnoblin.input?.primary?.bind("Super+Tab", () => {
+    const list = gnoblin.workspaces.list;
+    const current = list.find((workspace) => workspace.active);
+    const next = list[(current?.index ?? -1) + 1] ?? list[0];
+    if (next) {
+        gnoblin.workspaces.show(next);
+    }
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import GridLayout, MasterStackLayout, Workspace, Workspaces
+
+gnoblin = Gnoblin.get()
+workspaces = Workspaces.get()
+workspaces.add(Workspace("web", layout=MasterStackLayout()))
+workspaces.add(Workspace("chat", layout=GridLayout()))
+
+
+def cycle(*_args):
+    items = workspaces.list
+    current = next((i for i, workspace in enumerate(items) if workspace.active), -1)
+    items[(current + 1) % len(items)].show(None)
+
+
+gnoblin.input.primary.bind("Super+Tab", cycle)
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{
+    GridLayout, InputContextStdExt, MasterStackLayout, Workspace, WorkspaceOptions,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let model = Gnoblin::get(&g.objects()?)?;
+    let workspaces = model.workspaces()?;
+    workspaces.add(&Workspace::new_with(
+        &std,
+        "web",
+        WorkspaceOptions { layout: Some(MasterStackLayout::new(&std)?.as_layout()?), ..WorkspaceOptions::default() },
+    )?)?;
+    workspaces.add(&Workspace::new_with(
+        &std,
+        "chat",
+        WorkspaceOptions { layout: Some(GridLayout::new(&std)?.as_layout()?), ..WorkspaceOptions::default() },
+    )?)?;
+
+    let input = model.input()?;
+    let seat = input.primary()?;
+    seat.bind(
+        "Super+Tab",
+        Some(move |_| {
+            let items = workspaces.list()?;
+            let current = items.iter().position(|workspace| workspace.active().unwrap_or(false));
+            let next = current.map_or(0, |i| i + 1) % items.len();
+            items[next].show(None)?;
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # The workspaces in the list, in order.
 [[object.property]]
@@ -1361,6 +1867,50 @@ readonly = true
 name = "add"
 since = "0.2.0"
 raises = ["already_exists"]
+example.typescript = '''
+import { GnoblinError } from "gnoblin-core";
+import { Workspace, Workspaces } from "gnoblin-std";
+
+try {
+    Workspaces.get().add(new Workspace("main"));
+} catch (error) {
+    if (error instanceof GnoblinError && error.code === "already_exists") {
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"]);
+    }
+}
+'''
+example.python = '''
+from gnoblin import GnoblinError
+from gnoblin import Gnoblin
+from gnoblin.std import Workspace, Workspaces
+
+gnoblin = Gnoblin.get()
+
+try:
+    Workspaces.get().add(Workspace("main"))
+except GnoblinError as error:
+    if error.code == "already_exists":
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"])
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{Workspace, WorkspaceOptions};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let objects = g.objects()?.std()?;
+    let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
+    if let Err(fail) = model.workspaces()?.add(&workspace) {
+        model.spawn(
+            &["notify-send".to_owned(), format!("Cannot add the workspace: {fail}")],
+            None,
+        )?;
+    }
+    Ok(())
+}
+'''
 
 # The workspace to add.
 [[object.method.param]]
@@ -1372,6 +1922,39 @@ type = "object:workspace"
 name = "remove"
 since = "0.2.0"
 returns = "bool"
+example.typescript = '''
+import { Workspaces } from "gnoblin-std";
+
+const workspaces = Workspaces.get();
+const dev = workspaces.byId("dev");
+if (dev && !workspaces.remove(dev)) {
+    console.log("the last workspace stays");
+}
+'''
+example.python = '''
+from gnoblin.std import Workspaces
+
+workspaces = Workspaces.get()
+dev = workspaces.by_id("dev")
+if dev is not None and not workspaces.remove(dev):
+    print("the last workspace stays")
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let workspaces = model.workspaces()?;
+    if let Some(dev) = workspaces.by_id("dev")? {
+        if !workspaces.remove(&dev)? {
+            println!("the last workspace stays");
+        }
+    }
+    Ok(())
+}
+'''
 
 # The workspace to take out.
 [[object.method.param]]
@@ -1436,6 +2019,36 @@ optional = true
 name = "show"
 since = "0.2.0"
 raises = ["invalid_state", "not_found", "unavailable"]
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { Workspace } from "gnoblin-std";
+
+const web = new Workspace("web");
+gnoblin.workspaces.add(web);
+gnoblin.workspaces.show(web, { duration: 250 });
+'''
+example.python = '''
+from gnoblin.std import ShowOptions, Workspace, Workspaces
+
+web = Workspace("web")
+Workspaces.get().add(web)
+web.show(ShowOptions(duration=250.0))
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{ShowOptions, Workspace};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let web = Workspace::new(&std, "web")?;
+    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&web)?;
+    web.show(Some(&ShowOptions { duration: 250.0, progress: 0.0, output: None }))?;
+    Ok(())
+}
+'''
 
 # The workspace to show. It must be in the list.
 [[object.method.param]]
