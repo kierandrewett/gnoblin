@@ -249,6 +249,111 @@ name = "output_profile"
 since = "0.2.0"
 retained = true
 ctor = ["match"]
+example.typescript = '''
+import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin-std";
+
+const manager = DisplayManager.get();
+const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }), {
+    settings: new ProfileSettings({
+        mode: "3440x1440@144",
+        scale: 1.25,
+        position: new OutputPosition({ kind: "absolute", x: 0, y: 0 }),
+    }),
+});
+const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }), {
+    settings: new ProfileSettings({
+        mode: "preferred",
+        position: new OutputPosition({ kind: "right_of", profile: main, align: "top" }),
+    }),
+});
+manager.addProfile(main);
+manager.addProfile(side);
+'''
+example.python = '''
+from gnoblin.std import (
+    DisplayManager,
+    OutputMatch,
+    OutputPosition,
+    OutputProfile,
+    PositionKind,
+    ProfileSettings,
+)
+
+manager = DisplayManager.get()
+main = OutputProfile(
+    OutputMatch(connector="DP-1"),
+    settings=ProfileSettings(
+        mode="3440x1440@144",
+        scale=1.25,
+        position=OutputPosition(PositionKind.ABSOLUTE, x=0, y=0),
+    ),
+)
+side = OutputProfile(
+    OutputMatch(connector="HDMI-A-1"),
+    settings=ProfileSettings(
+        mode="preferred",
+        position=OutputPosition(PositionKind.RIGHT_OF, profile=main, align="top"),
+    ),
+)
+manager.add_profile(main)
+manager.add_profile(side)
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{
+    DisplayManager, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let manager = DisplayManager::get(&std)?;
+
+    let mut origin = OutputPosition::new(PositionKind::Absolute);
+    origin.x = Some(0);
+    origin.y = Some(0);
+    let main_profile = OutputProfile::new_with(
+        &std,
+        &OutputMatch {
+            connector: Some("DP-1".to_owned()),
+            ..OutputMatch::default()
+        },
+        OutputProfileOptions {
+            id: None,
+            settings: Some(ProfileSettings {
+                mode: Some("3440x1440@144".to_owned()),
+                scale: Some(1.25),
+                position: Some(origin),
+                ..ProfileSettings::default()
+            }),
+        },
+    )?;
+    manager.add_profile(&main_profile)?;
+
+    let mut beside = OutputPosition::new(PositionKind::RightOf);
+    beside.profile = Some(main_profile);
+    beside.align = Some("top".to_owned());
+    let side = OutputProfile::new_with(
+        &std,
+        &OutputMatch {
+            connector: Some("HDMI-A-1".to_owned()),
+            ..OutputMatch::default()
+        },
+        OutputProfileOptions {
+            id: None,
+            settings: Some(ProfileSettings {
+                mode: Some("preferred".to_owned()),
+                position: Some(beside),
+                ..ProfileSettings::default()
+            }),
+        },
+    )?;
+    manager.add_profile(&side)?;
+    Ok(())
+}
+'''
 
 # Which monitor the profile is for. Fixed at construction.
 [[object.property]]
@@ -355,6 +460,117 @@ name = "display"
 since = "0.2.0"
 retained = true
 ctor = ["selectors"]
+example.typescript = '''
+import {
+    Camera2D,
+    Display,
+    DisplayManager,
+    DisplaySelector,
+    OutputMatch,
+    OutputProfile,
+    Viewport,
+    Workspace,
+    Workspaces,
+} from "gnoblin-std";
+
+const manager = DisplayManager.get();
+const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }));
+const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }));
+manager.addProfile(main);
+manager.addProfile(side);
+
+const desktop = new Workspace("desktop");
+Workspaces.get().add(desktop);
+
+const spanned = new Display([new DisplaySelector({ profile: main }), new DisplaySelector({ profile: side })], {
+    mode: "span",
+    viewport: new Viewport({ content: desktop, camera: new Camera2D() }),
+});
+manager.addDisplay(spanned);
+'''
+example.python = '''
+from gnoblin.std import (
+    Camera2D,
+    Display,
+    DisplayManager,
+    DisplaySelector,
+    OutputMatch,
+    OutputProfile,
+    PresentMode,
+    Viewport,
+    Workspace,
+    Workspaces,
+)
+
+manager = DisplayManager.get()
+main = OutputProfile(OutputMatch(connector="DP-1"))
+side = OutputProfile(OutputMatch(connector="HDMI-A-1"))
+manager.add_profile(main)
+manager.add_profile(side)
+
+desktop = Workspace("desktop")
+Workspaces.get().add(desktop)
+
+spanned = Display(
+    [DisplaySelector(profile=main), DisplaySelector(profile=side)],
+    mode=PresentMode.SPAN,
+    viewport=Viewport(content=desktop, camera=Camera2D()),
+)
+manager.add_display(spanned)
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin_std::GnoblinStdExt;
+use gnoblin_std::ObjectsStdExt;
+use gnoblin_std::{
+    Camera2D, Display, DisplayManager, DisplayOptions, DisplaySelector, OutputMatch, OutputProfile, PresentMode,
+    Viewport, ViewportOptions, Workspace, Workspaces,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let std = g.objects()?.std()?;
+    let manager = DisplayManager::get(&std)?;
+    let mut selectors = Vec::new();
+    for connector in ["DP-1", "HDMI-A-1"] {
+        let profile = OutputProfile::new(
+            &std,
+            &OutputMatch {
+                connector: Some(connector.to_owned()),
+                ..OutputMatch::default()
+            },
+        )?;
+        manager.add_profile(&profile)?;
+        selectors.push(DisplaySelector {
+            profile: Some(profile),
+            output: None,
+        });
+    }
+
+    let desktop = Workspace::new(&std, "desktop")?;
+    Workspaces::get(&std)?.add(&desktop)?;
+
+    let viewport = Viewport::new_with(
+        &std,
+        ViewportOptions {
+            content: Some(desktop),
+            camera: Some(Camera2D::new(&std)?.as_scene_node()?),
+            clear_color: None,
+        },
+    )?;
+    let spanned = Display::new_with(
+        &std,
+        &selectors,
+        DisplayOptions {
+            id: None,
+            mode: Some(PresentMode::Span),
+            viewport: Some(viewport),
+        },
+    )?;
+    manager.add_display(&spanned)?;
+    Ok(())
+}
+'''
 
 # What the display presents, in the order it was given: profiles and outputs. At least one. Fixed at construction.
 [[object.property]]
@@ -685,6 +901,100 @@ since = "0.2.0"
 name = "output_profiles"
 since = "0.2.0"
 kind = "service"
+example.typescript = '''
+import { OutputProfile, OutputProfiles } from "gnoblin-std";
+
+const profiles = OutputProfiles.get();
+const main = new OutputProfile(
+    { connector: "DP-1" },
+    { settings: { mode: "3440x1440@144", scale: 1.25, position: { kind: "absolute", x: 0, y: 0 } } },
+);
+profiles.add(main);
+profiles.add(
+    new OutputProfile(
+        { connector: "HDMI-A-1" },
+        { settings: { position: { kind: "right_of", profile: main, align: "top" } } },
+    ),
+);
+'''
+example.python = '''
+from gnoblin.std import OutputMatch, OutputPosition, OutputProfile, OutputProfiles, PositionKind, ProfileSettings
+
+profiles = OutputProfiles.get()
+
+main = OutputProfile(
+    OutputMatch(connector="DP-1"),
+    settings=ProfileSettings(
+        mode="3440x1440@144",
+        scale=1.25,
+        position=OutputPosition(PositionKind.ABSOLUTE, x=0, y=0),
+    ),
+)
+profiles.add(main)
+profiles.add(
+    OutputProfile(
+        OutputMatch(connector="HDMI-A-1"),
+        settings=ProfileSettings(position=OutputPosition(PositionKind.RIGHT_OF, profile=main, align="top")),
+    )
+)
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{
+    OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings,
+};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let objects = g.objects()?.std()?;
+    let outputs = model.outputs()?;
+    let profiles = outputs.profiles()?;
+
+    let main = OutputProfile::new_with(
+        &objects,
+        &OutputMatch {
+            connector: Some("DP-1".to_owned()),
+            ..OutputMatch::default()
+        },
+        OutputProfileOptions {
+            settings: Some(ProfileSettings {
+                mode: Some("3440x1440@144".to_owned()),
+                scale: Some(1.25),
+                position: Some(OutputPosition {
+                    x: Some(0),
+                    y: Some(0),
+                    ..OutputPosition::new(PositionKind::Absolute)
+                }),
+                ..ProfileSettings::default()
+            }),
+            ..OutputProfileOptions::default()
+        },
+    )?;
+    profiles.add(&main)?;
+    let side = OutputProfile::new_with(
+        &objects,
+        &OutputMatch {
+            connector: Some("HDMI-A-1".to_owned()),
+            ..OutputMatch::default()
+        },
+        OutputProfileOptions {
+            settings: Some(ProfileSettings {
+                position: Some(OutputPosition {
+                    profile: Some(main),
+                    align: Some("top".to_owned()),
+                    ..OutputPosition::new(PositionKind::RightOf)
+                }),
+                ..ProfileSettings::default()
+            }),
+            ..OutputProfileOptions::default()
+        },
+    )?;
+    profiles.add(&side)?;
+    Ok(())
+}
+'''
 
 # The profiles in the list, in the order they were added.
 [[object.property]]
