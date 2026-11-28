@@ -1,4 +1,4 @@
-//! The docs-parity gate: a name that a guide or recipe documents must be implemented.
+//! The docs-parity gate: a name that a reference page documents must be implemented.
 //!
 //! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin-core"` /
 //! `"gnoblin-std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
@@ -25,7 +25,8 @@ use serde::Deserialize;
 /// The packages of the native library the surface is read from.
 const PACKAGES: &[&str] = &["gnoblin-core", "gnoblin-std"];
 const ALLOW: &str = "xtask/docs-parity-allow.toml";
-const DOC_DIRS: &[&str] = &["docs/guides", "docs/recipes"];
+/// The reference page that explains the API, the one hand-written page that names its members.
+const REFERENCE_PAGES: &[&str] = &["infra/site/reference-src/concepts.md"];
 const DOC_FILES: &[&str] = &["docs/user-shell.md", "docs/user-scripts.md"];
 /// The interface every dotted `gnoblin.` name starts from.
 const ROOT_TYPE: &str = "Gnoblin";
@@ -615,16 +616,11 @@ fn load_allow(root: &Path) -> Result<Vec<AllowEntry>, String> {
 }
 
 fn load_docs(root: &Path) -> Result<Vec<Mention>, String> {
-    let mut pages: Vec<_> = DOC_FILES.iter().map(|file| root.join(file)).collect();
-    for dir in DOC_DIRS.iter().copied() {
-        pages.extend(
-            fs::read_dir(root.join(dir))
-                .map_err(|error| format!("could not read {dir}: {error}"))?
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "md")),
-        );
-    }
+    let mut pages: Vec<_> = DOC_FILES
+        .iter()
+        .chain(REFERENCE_PAGES)
+        .map(|file| root.join(file))
+        .collect();
     pages.sort();
     let mut mentions = Vec::new();
     for page in pages {
