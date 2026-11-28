@@ -353,8 +353,8 @@ operations, because focus may have moved while the menu was open.
 `WindowMenus` `current` is the open card, and `currentChanged` (`on_current_changed` in Rust) tells you when one opens. The
 source tree has working shells in `examples/29-native-menus` and `examples/32-native-policy`.
 
-The reference has every member: [WindowMenus](/reference/std/window-menus), [MenuProvider](/reference/std/menu-provider),
-[MenuEntry](/reference/std/menu-entry) and [RequestListener](/reference/std/request-listener).
+The reference has every member: [WindowMenus](/reference/std/window-menus), [MenuProvider](/reference/std/types/menus#menu_provider),
+[MenuEntry](/reference/std/menu-entry) and [RequestListener](/reference/std/types/policy#request_listener).
 
 ## The not-responding alert
 

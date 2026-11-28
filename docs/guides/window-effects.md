@@ -70,8 +70,8 @@ Python spells the names `corner_radius` and `backdrop_filter`. Rust has a getter
   `ContrastFilter` have an `amount` from 0 to 2 (default 1, no change). `ShaderFilter` runs a [shader of your
   own](#write-your-own-shader). TypeScript and Python also take a one-key shorthand, such as `{ blur: 24 }`.
 
-The reference lists every field: [Style](/reference/std/style), [Shadow](/reference/std/shadow),
-[Border](/reference/std/border), [CornerRadius](/reference/std/corner-radius) and [Filter](/reference/std/filter).
+The reference lists every field: [Style](/reference/std/style), [Shadow](/reference/std/types/style#shadow),
+[Border](/reference/std/types/style#border), [CornerRadius](/reference/std/types/style#corner_radius) and [Filter](/reference/std/types/style#filter).
 
 ### Choose which windows
 

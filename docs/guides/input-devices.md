@@ -223,7 +223,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
   [WorkspaceSlideBinding](/reference/std/workspace-slide-binding) (`trigger`, `travel`, `commit` and `duration`). The slide
   follows the fingers and commits when they lift past `commit`, a fraction from 0 to 1 that defaults to 0.25.
 - To follow a gesture as it runs, bind an object with `onBegin` (required), `onUpdate`, `onEnd` and `onCancel` through
-  `bindGesture` (`bind_gesture` in Python and Rust). See [GestureBinding](/reference/core/gesture-binding).
+  `bindGesture` (`bind_gesture` in Python and Rust). See [GestureBinding](/reference/core/types/input#gesture_binding).
 
 ## Bind keys to one device
 

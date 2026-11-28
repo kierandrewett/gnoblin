@@ -280,7 +280,7 @@ layout and a workspace's gaps and name are put back.
 - `state` is `running`, `finished` or `cancelled`. A transition that runs back to its start ends `cancelled`.
 
 The reference lists every member: [Transition](/reference/std/transition) and
-[TransitionOptions](/reference/std/transition-options).
+[TransitionOptions](/reference/std/types/transition#transition_options).
 
 When two transitions write one property, the one that began second owns it and the earlier one goes on with the properties it
 still owns. One that has lost every property ends `cancelled`, and so does one a plain assignment takes a property from.

@@ -89,7 +89,7 @@ Each is a class such as `MasterStackLayout`. Adding a workspace whose id is alre
 you add is shown when the shell starts.
 
 The reference lists the layouts and every member: [Workspace](/reference/std/workspace),
-[Workspaces](/reference/std/workspaces) and [Layout](/reference/std/layout).
+[Workspaces](/reference/std/workspaces) and [Layout](/reference/std/types/workspace#layout).
 
 ## Switch and move
 
