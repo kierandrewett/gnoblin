@@ -199,7 +199,7 @@ Use a namespace rule with `animation = "none"` when the client owns its whole-su
 | `ext_foreign_toplevel_list_v1`     | A portable, read-only window list    | Mapped windows, identifier, title and app ID. The identifier lasts only while the window is mapped; no active state or control requests.                                              |
 | `zwlr_foreign_toplevel_manager_v1` | A protocol-based taskbar or switcher | Title, app ID and state; requests for activation, close, minimize, maximize and fullscreen. Check state events for results. Gnoblin omits optional `output_enter` and `output_leave`. |
 
-See the [Wayland protocols](/wayland-protocols) for advertised globals and versions, [Window menu](/guides/window-menu) for
+See the [Wayland protocols](/reference/wayland-protocols) for advertised globals and versions, [Window menu](/guides/window-menu) for
 titlebar menus and [Window snapping](/guides/shortcuts#move-resize-and-snap-windows) for layout pickers.
 
 ### Global shortcut portal
