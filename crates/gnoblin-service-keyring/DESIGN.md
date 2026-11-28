@@ -198,7 +198,7 @@ The service implements these methods on the session bus at
   in an indexed table, so `SearchItems` does not decrypt every item.
 - `Prompt` objects: `Prompt(window-id)` and `Dismiss`. The `Completed` signal
   carries the result. The shell answers `prompt.secret` requests; see
-  `docs/shell-api/passphrase-prompts.md`.
+  the reference of `dialogs.toml`.
 
 The store holds no plain-text secret. Every value is inside the SQLCipher file.
 

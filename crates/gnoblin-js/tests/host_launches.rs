@@ -1,5 +1,5 @@
 //! `gnoblin.launches` (`LaunchFeedback` and `Launch` of `gnoblin-core`, served by the native core) over a fake compositor: the cases of
-//! `docs/shell-api/launch-feedback.md`.
+//! the `launches.toml` examples.
 //!
 //! A launch is pending until a window of its application appears or takes focus (`started`), its deadline passes
 //! (`timed_out`) or the shell finishes it (`ended`); it leaves `pending` once. The registry holds 64 records, a token in

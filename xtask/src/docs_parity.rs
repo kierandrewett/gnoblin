@@ -1,4 +1,4 @@
-//! The docs-parity gate: a name that a shell-api or events page documents must be implemented.
+//! The docs-parity gate: a name that a guide or recipe documents must be implemented.
 //!
 //! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin-core"` /
 //! `"gnoblin-std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
@@ -25,7 +25,7 @@ use serde::Deserialize;
 /// The packages of the native library the surface is read from.
 const PACKAGES: &[&str] = &["gnoblin-core", "gnoblin-std"];
 const ALLOW: &str = "xtask/docs-parity-allow.toml";
-const DOC_DIRS: &[&str] = &["docs/shell-api", "docs/events"];
+const DOC_DIRS: &[&str] = &["docs/guides", "docs/recipes"];
 const DOC_FILES: &[&str] = &["docs/user-shell.md", "docs/user-scripts.md"];
 /// The interface every dotted `gnoblin.` name starts from.
 const ROOT_TYPE: &str = "Gnoblin";

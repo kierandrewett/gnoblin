@@ -229,10 +229,10 @@ The table has three users.
   match, so the roster and the table state the same fact once.
 - The advertised-globals test in `gnoblin-wayland` starts a session, reads the registry on both sockets and fails when an
   advertised interface or version differs from `ALL`, or a row is advertised where its `Privilege` says it is not.
-- ProtoMissing's `tests/protocol_list.rs` compares the live registry with the table in `docs/wayland-protocols.md`. It
+- ProtoMissing's `tests/protocol_list.rs` compares the live registry with the table in `infra/site/reference-src/wayland-protocols.md`. It
   may read `ALL` as well, so the code, the registry and the page agree three ways.
 
-`docs/wayland-protocols.md` stays hand-written prose, and its table is checked against `ALL` by those tests.
+`infra/site/reference-src/wayland-protocols.md` stays hand-written prose, and its table is checked against `ALL` by those tests.
 
 wlcs needs no wiring change. `gnoblin-wlcs` links `gnoblin-wayland`, which links the aggregate, so the library the suite
 loads advertises the same globals. `scripts/wlcs.sh --gate` is the check, run on the final SHA.

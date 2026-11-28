@@ -1,4 +1,4 @@
-//! `docs/wayland-protocols.md` lists the globals the compositor advertises, and this test is what keeps it true.
+//! `infra/site/reference-src/wayland-protocols.md` lists the globals the compositor advertises, and this test is what keeps it true.
 //!
 //! A headless session is started, one client connects on the privileged socket and one on the ordinary socket, and
 //! each reads the registry. The table in the document is parsed and compared with what the two registries said:
@@ -31,7 +31,7 @@ struct Row {
 
 /// The document's table, by interface name.
 fn documented() -> BTreeMap<String, Row> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/wayland-protocols.md");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../infra/site/reference-src/wayland-protocols.md");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} is readable: {error}", path.display()));
     let mut rows = BTreeMap::new();
     for line in text.lines().filter(|line| line.starts_with("| `")) {
@@ -102,7 +102,7 @@ fn every_advertised_global_is_documented() {
         .collect();
     assert!(
         missing.is_empty(),
-        "docs/wayland-protocols.md lacks a row for: {}",
+        "infra/site/reference-src/wayland-protocols.md lacks a row for: {}",
         missing.join(", ")
     );
 }
@@ -118,7 +118,7 @@ fn every_documented_global_is_advertised() {
         .collect();
     assert!(
         absent.is_empty(),
-        "docs/wayland-protocols.md lists globals the session does not advertise (mark them `Conditional:` if only \
+        "infra/site/reference-src/wayland-protocols.md lists globals the session does not advertise (mark them `Conditional:` if only \
          some sessions do): {}",
         absent.join(", ")
     );

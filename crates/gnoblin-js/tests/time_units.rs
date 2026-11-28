@@ -57,13 +57,7 @@ fn time_pages() -> Vec<PathBuf> {
     [
         "docs/js-transitions.md",
         "docs/guides/animations.md",
-        "docs/shell-api/tweens.md",
-        "docs/shell-api/errors.md",
-        "docs/shell-api/workspaces.md",
-        "docs/shell-api/processes.md",
-        "docs/shell-api/idle.md",
-        "docs/shell-api/launch-feedback.md",
-        "docs/shell-api/index.md",
+        "infra/site/reference-src/concepts.md",
     ]
     .iter()
     .map(|page| root.join(page))

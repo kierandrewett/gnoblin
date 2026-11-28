@@ -196,7 +196,7 @@ type = "enum:output_transform"
 since = "0.2.0"
 optional = true
 
-# Asks for variable refresh rate. Accepted and reported as not applied: the backends have none.
+# Asks for variable refresh rate. It is not applied yet: it is accepted and reported, because the output request has no variable refresh rate key.
 [[object.property]]
 name = "vrr"
 type = "bool"
@@ -412,8 +412,8 @@ unit = "Hz"
 # ---- the viewport --------------------------------------------------------------------------------------------------------------------
 
 # A workspace seen through a camera. Assigning `content` on the viewport of a display shows that workspace there; reading it gives the
-# workspace shown now. A workspace is on one display at a time. A `camera3d` is accepted and kept, but the library reports that it draws
-# flat workspaces only.
+# workspace shown now. A workspace is on one display at a time. A `camera3d` is accepted and kept but not applied yet: it is reported once per
+# reload as `not applied: camera3d (needs a projected workspace)`, because the shell draws flat workspaces only.
 [[object]]
 name = "viewport"
 since = "0.2.0"
@@ -428,13 +428,15 @@ type = "object:workspace"
 since = "0.2.0"
 optional = true
 
-# The camera, a `camera2d` or a `camera3d`. A viewport made without one has a `camera2d` with no zoom, pan or roll.
+# The camera, a `camera2d` or a `camera3d`. A viewport made without one has a `camera2d` with no zoom, pan or roll. A `camera2d` that is not the
+# identity (`zoom` 1, `position` 0, `roll` 0) is not applied yet: it is reported once per reload as not applied.
 [[object.property]]
 name = "camera"
 type = "object:scene_node"
 since = "0.2.0"
 
-# The colour behind the content, such as `#101820`. Kept and read back; nothing draws it yet.
+# The colour behind the content, such as `#101820`. Kept and read back, but not applied yet: the compositor has no background colour behind a
+# workspace to apply it to.
 [[object.property]]
 name = "clear_color"
 type = "string"

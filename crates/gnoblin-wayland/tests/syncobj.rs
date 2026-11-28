@@ -20,7 +20,7 @@
 //! `virtio-gpu`, `vgem`). A skip is deliberate and loud, never a silent pass.
 //!
 //! Failure modes, each with its test here (the list is in `protocols::wp_linux_drm_syncobj_v1`; the notes of the review
-//! that added the later ones are in `docs/wayland-protocols.md`):
+//! that added the later ones are in `infra/site/reference-src/wayland-protocols.md`):
 //!
 //! - `a_session_without_a_retiring_gpu_renderer_does_not_serve_syncobj`,
 //!   `a_session_on_a_software_vulkan_device_does_not_serve_syncobj`

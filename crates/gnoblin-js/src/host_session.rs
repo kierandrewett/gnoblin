@@ -105,7 +105,7 @@ pub struct JsSessionStatus {
     pub lock_state: Option<String>,
 }
 
-/// A refusal or failure of an operation: a stable code (`docs/shell-api/errors.md`) and a message.
+/// A refusal or failure of an operation: a stable code (`infra/site/reference-src/error-codes.md`) and a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JsOperationError {
     /// `denied`, `unsupported`, `busy`, `unavailable`, `timed_out`, `internal`, `config_rejected` and so on.

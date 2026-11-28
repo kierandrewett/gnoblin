@@ -218,7 +218,7 @@ struct Notice {
     optional: bool,
 }
 
-const OUTPUTS: &str = "docs/shell-api/outputs.md";
+const OUTPUTS: &str = "crates/gnoblin-std-abi/schema/display.toml";
 const STYLE: &str = "docs/js-style.md";
 
 const NOTICES: &[Notice] = &[

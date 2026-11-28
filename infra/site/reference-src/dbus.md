@@ -1,4 +1,14 @@
-# Screen Saver Interface
+# D-Bus interfaces
+
+Gnoblin serves three interfaces on the session bus. They let a program outside the shell inhibit idle, request a lock, read idle state or learn whether a microphone or camera is in use. A shell file in any language reaches the same state through its own objects. Which interfaces exist depends on the session and its services.
+
+| Interface                     | Object path                                    | Use                                     |
+| ----------------------------- | ---------------------------------------------- | --------------------------------------- |
+| `org.freedesktop.ScreenSaver` | `/org/freedesktop/ScreenSaver`, `/ScreenSaver` | Inhibit idle, inspect or request a lock |
+| `org.gnoblin.SessionIdle`     | `/org/gnoblin/SessionIdle`                     | Read idle state                         |
+| `org.gnoblin.Privacy`         | `/org/gnoblin/Privacy`                         | Microphone and camera in use            |
+
+## Screen saver
 
 Use `org.freedesktop.ScreenSaver` to inhibit idle, inspect lock state, or request a lock.
 
@@ -17,13 +27,13 @@ The interface follows the [freedesktop idle-inhibit specification](https://whot.
 | `GetSessionIdleTime`   | None                                    | `seconds: uint32` | Seconds since the last input event. It is an error when the compositor's idle object is missing, rather than reporting `0`.                                              |
 | `SimulateUserActivity` | None                                    | None              | `org.freedesktop.DBus.Error.NotSupported`. The compositor does not take simulated activity yet.                                                                          |
 
-## Signal
+### Signal
 
 | Signal          | Arguments         | Behavior                                                                                                     |
 | --------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
 | `ActiveChanged` | `active: boolean` | Emitted once each time the lock state changes. It is not emitted for a repeat of the state already reported. |
 
-## Inhibit and release
+### Inhibit and release
 
 Call `Inhibit` and pass its returned cookie to `UnInhibit` when the activity ends. Run these commands in a terminal; the first prints the cookie and the second releases it after you substitute that value:
 
@@ -38,15 +48,15 @@ When a caller leaves the bus, every hold it made is released, so a player that e
 
 Gnoblin also holds a logind sleep inhibitor. On `PrepareForSleep(true)` (suspend or hibernate) it locks the session while it still holds the inhibitor, then releases it. On resume it takes the inhibitor again without locking. A lock on the session's own logind object (`loginctl lock-session`) locks the session the same way as `Lock`.
 
-## Request a lock
+### Request a lock
 
 ```sh
 busctl --user call org.freedesktop.ScreenSaver /org/freedesktop/ScreenSaver org.freedesktop.ScreenSaver Lock
 ```
 
-A successful method reply means the compositor confirmed the session is locked. Check session lock state through the [runtime API](/shell-api/session-runtime) to read the same state from the desktop side.
+A successful method reply means the compositor confirmed the session is locked. Check session lock state through the [session object](/reference/core/session) to read the same state from the desktop side.
 
-## GNOME name
+### GNOME name
 
 The service also serves `org.gnome.ScreenSaver` at `/org/gnome/ScreenSaver` on the session bus. Both names answer from the same lock and idle state and share one inhibit table, so a cookie from `Inhibit` on either name is released by `UnInhibit` on either name.
 
@@ -65,3 +75,57 @@ On this name, `ActiveChanged` is emitted from `/org/gnome/ScreenSaver`, once for
 `SimulateUserActivity` is not on this name. Call it on `org.freedesktop.ScreenSaver`, where it is refused with `NotSupported`.
 
 The name is requested without queueing. When another owner holds `org.gnome.ScreenSaver`, the service logs the owner and does not take the name, and the freedesktop name is served as usual. The refusal is named in the service log.
+
+## Session activity
+
+Use `org.gnoblin.SessionIdle` to read idle state and receive activity changes.
+
+The interface is exported on the session bus at `/org/gnoblin/SessionIdle` by the service name `org.freedesktop.ScreenSaver`. It reports the idle state that Gnoblin derives from the compositor's idle monitor.
+
+Programs outside the shell use this interface. A shell file in any language makes an [idle watch](/reference/core/idle) with the time it needs.
+
+| Member            | Arguments                                                                            | Result                                                                               | Errors                                                               |
+| ----------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `GetActivity`     | None                                                                                 | `available: boolean`, `idle: boolean`, `threshold_ms: uint64`, `idle_for_ms: uint64` | Returns a D-Bus error if Gnoblin cannot read the current idle state. |
+| `ActivityChanged` | `available: boolean`, `idle: boolean`, `threshold_ms: uint64`, `idle_for_ms: uint64` | Signal                                                                               | Emitted when availability or idle state changes.                     |
+
+The current threshold is 120000 ms. When `available` is false, `idle` is false and `idle_for_ms` is zero. The service emits no signal for changes only to the elapsed idle duration.
+
+### Read activity
+
+```sh
+busctl --user call org.freedesktop.ScreenSaver /org/gnoblin/SessionIdle org.gnoblin.SessionIdle GetActivity
+```
+
+The output contains the four fields in the order shown above. Use `gdbus monitor --session --dest org.freedesktop.ScreenSaver --object-path /org/gnoblin/SessionIdle` to watch `ActivityChanged` while activity state changes.
+
+## Privacy
+
+Use `org.gnoblin.Privacy` to learn whether a microphone or camera is in use right now.
+
+Gnoblin exports this interface on the session bus as `org.gnoblin.Privacy`, at `/org/gnoblin/Privacy`. The state comes from the PipeWire graph: a running capture node for the microphone or the camera counts as in use.
+
+### Methods
+
+| Member        | Arguments | Result                                                       | Behavior                                                                              |
+| ------------- | --------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `GetActivity` | None      | `(available: boolean, microphone: boolean, camera: boolean)` | Returns the last published state. Every value is `false` until PipeWire has answered. |
+
+`available` is `true` only while the PipeWire graph has been read on the current connection. When it is `false`, the two use flags are also `false`, and they do not mean that nothing is in use.
+
+### Signal
+
+| Signal            | Arguments                                                                    | Behavior                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `ActivityChanged` | `available: boolean`, `microphone_in_use: boolean`, `camera_in_use: boolean` | Emitted once each time one of the three values changes. A repeat of the same state is not emitted. |
+
+### Failure modes
+
+- **No session bus, or the name is taken.** The interface is not served and nothing is published, rather than answering an activity nobody observed. Each cause is logged once.
+- **PipeWire is not running.** The state stays all-false. The service retries every two seconds and logs the retry once per outage.
+- **PipeWire goes away after it was read.** The connection is rebuilt and the state drops to unavailable. The change is emitted as an `ActivityChanged` signal.
+- **A capture node is removed or stops running.** Its activity is cleared. A node that reports an error drops only itself.
+
+### What it reports
+
+The interface reports the microphone and camera states. It does not report screen capture.

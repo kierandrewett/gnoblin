@@ -64,14 +64,15 @@ The pages are read at build time from the repository's `docs/` folder. Nothing i
 - `::: tabs` holds one fenced example each in TypeScript, Python and Rust and renders as tabs: the tab list and panels are
   written in `markdown.ts`, and `src/lib/actions/lang-tabs.ts` selects a language for every group on the page and keeps the
   choice. The grammar is also read by `xtask/src/docs_tabs.rs`; change both together. The authoring rules are in
-  `docs/documentation-site.md`.
+  `contributing/documentation-site.md`.
 - The API reference is built from `.generated/reference.json`, which Git ignores. `scripts/reference.mjs` writes it by running
   `cargo xtask gen-sdks --target reference`, and `node scripts/reference.mjs --from FILE` copies one that was generated elsewhere.
     - The routes are in `src/routes/reference/`: the index, a page for each class and service, a page of types for each area, and
-      `/reference/errors`.
+      `/reference/errors`, `/reference/concepts`, `/reference/dbus` and `/reference/wayland-protocols`. The last three are Markdown in
+      `reference-src/`, and `reference-src/error-codes.md` holds the text of each error code.
     - `src/lib/server/reference.ts` reads the file and `reference-pages.ts` builds the pages from it. Every name, type and declaration is the
       generator's, and one page holds the three languages (`data-only`, shown by `src/lib/styles/reference.css`).
-    - `docs/documentation-site.md` has the details.
+    - `contributing/documentation-site.md` has the details.
 - `src/routes/docs/[...slug]/` renders each page at `/docs/<path>`: `docs/install-fedora.md` is
   `/docs/install-fedora` and `docs/recipes/index.md` is `/docs/recipes`.
 - Files in `docs/public/` are served at the site root and `docs/images/` at `/docs/images/`.

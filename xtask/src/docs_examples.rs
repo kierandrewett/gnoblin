@@ -12,7 +12,7 @@
 //! | Rust       | `cargo check` of one module per example in a crate that depends on `gnoblin-core` and `gnoblin-std`            | the example parses, resolves and type- and borrow-checks against the SDK crates. It is not linked or run         |
 //!
 //! None of the three starts a shell. Whether an example does the right thing in a session is what the example shells of `examples/` and
-//! their tests prove. A failure names the page and the line in it: `docs/shell-api/idle.md:14:9: typescript: error TS2339: ...`.
+//! their tests prove. A failure names the page and the line in it: `docs/guides/shortcuts.md:14:9: typescript: error TS2339: ...`.
 //!
 //! A fence with `skip="reason"` stays on the page and out of the check; the run lists every skip with its reason.
 //!

@@ -27,7 +27,7 @@ pub enum VrrSupport {
 /// token the compositor hands to window management, accessibility and the locker,
 /// because those tables want a cheap compare-and-hash key. The connector name is
 /// the identity a person and the public output record use: it is what
-/// `docs/shell-api/outputs.md` calls the output's `id` and what a saved
+/// the API reference calls the output's `id` and what a saved
 /// configuration has to survive a reboot with, since a token is allocated per
 /// session. Output discovery owns the table between the two, which is why it is
 /// this crate's job to keep them together.
