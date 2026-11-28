@@ -2,7 +2,8 @@
 //!
 //! # `docs-examples`
 //!
-//! Checks every example of a `::: tabs` group (see `docs_tabs`) in its own language, against what an install gives that language. Nothing
+//! Checks every example of a `::: tabs` group (see `docs_tabs`) of a page of `docs/` or of `infra/site/reference-src/`, and every schema
+//! example, in its own language, against what an install gives that language. Nothing
 //! runs: each check reads the SDK and says whether the example names it correctly.
 //!
 //! | Language   | The check                                                                                                     | What passing proves                                                                                             |
@@ -30,6 +31,8 @@ const USAGE: &str = "usage: cargo xtask docs-examples [--lang typescript|python|
 
 /// Where the checks keep their scratch files, under the ignored `target/`.
 const SCRATCH: &str = "target/docs-examples";
+/// The Markdown the API reference renders besides `docs/`: its tabbed examples are checked like a page's.
+const REFERENCE_SRC: &str = "infra/site/reference-src";
 const SITE_BIN: &str = "infra/site/node_modules/.bin";
 
 /// The paths a shell author must not be taught, by language. The closer a name is to the root of a package, the more public it is: the
@@ -102,16 +105,18 @@ fn internal_lines_in_page(place: &str, text: &str) -> Vec<String> {
     found
 }
 
-/// Every place a shell author reads code: the code of every page of `docs/`, the shells of `examples/` and the starters of
+/// Every place a shell author reads code: the code of every page of `docs/` and `infra/site/reference-src/`, the shells of `examples/` and the starters of
 /// `shells/starters`, in each language. None of them may name an internal path of the SDK.
 fn internal_imports(repo: &Path) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let docs = repo.join("docs");
+    let reference = repo.join(REFERENCE_SRC);
     let mut pages = Vec::new();
     pages_under(&docs, &docs, &mut pages)?;
+    pages_under(&reference, &reference, &mut pages)?;
     for page in pages {
         let text = fs::read_to_string(&page).map_err(|error| format!("cannot read {}: {error}", page.display()))?;
-        let place = format!("docs/{}", page.strip_prefix(&docs).unwrap_or(&page).display());
+        let place = page.strip_prefix(repo).unwrap_or(&page).display().to_string();
         found.extend(internal_lines_in_page(&place, &text));
     }
     for dir in ["examples", "shells/starters"] {
@@ -269,8 +274,10 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
 
     let repo = std::env::current_dir().map_err(|error| format!("cannot read the working directory: {error}"))?;
     let docs = repo.join("docs");
+    let reference = repo.join(REFERENCE_SRC);
     if files.is_empty() {
         pages_under(&docs, &docs, &mut files)?;
+        pages_under(&reference, &reference, &mut files)?;
     }
     let mut examples: Vec<Example> = Vec::new();
     let mut problems = Vec::new();
@@ -280,8 +287,10 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
             .canonicalize()
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let page = absolute
-            .strip_prefix(&docs)
-            .map_err(|_| format!("{} is not a page under docs/", file.display()))?
+            .strip_prefix(&repo)
+            .ok()
+            .filter(|page| page.starts_with("docs") || page.starts_with(REFERENCE_SRC))
+            .ok_or_else(|| format!("{} is not a page under docs/ or {REFERENCE_SRC}/", file.display()))?
             .to_string_lossy()
             .into_owned();
         let text =
@@ -322,7 +331,7 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
     let mut failed = false;
     for example in examples.iter().filter(|example| example.skip.is_some()) {
         println!(
-            "[docs-examples] skipped docs/{}:{} ({}): {}",
+            "[docs-examples] skipped {}:{} ({}): {}",
             example.page,
             example.fence_line,
             example.language.slug(),
@@ -375,7 +384,7 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
                     unit.example.fence_line + finding.line
                 };
                 println!(
-                    "docs/{}:{line}:{}: {}: {}",
+                    "{}:{line}:{}: {}: {}",
                     unit.example.page,
                     finding.column.max(1),
                     language.slug(),

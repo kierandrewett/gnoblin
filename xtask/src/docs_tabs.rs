@@ -38,7 +38,7 @@ fn language_of(word: &str) -> Option<Language> {
 /// One fenced example of a tab group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Example {
-    /// The page, relative to `docs/` (`guides/shortcuts.md`).
+    /// The page, relative to the repository (`docs/guides/shortcuts.md`).
     pub page: String,
     /// The line of the opening fence, counted from 1. A line `n` of the code is line `fence_line + n` of the page.
     pub fence_line: usize,
@@ -60,7 +60,7 @@ pub struct MarkupProblem {
 
 impl fmt::Display for MarkupProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "docs/{}:{}: {}", self.page, self.line, self.message)
+        write!(f, "{}:{}: {}", self.page, self.line, self.message)
     }
 }
 
