@@ -223,7 +223,7 @@ applies after a config reload; existing client bindings stay connected.
 
 The application or panel must draw a translucent background.
 Rule opacity fades text too; it does not replace client background transparency.
-See [blur](/guides/window-effects#background-blur-from-applications).
+See [blur](/guides/window-effects#blur-behind-a-panel-or-popup).
 
 ## Gnoblin is slow or stutters after login
 
