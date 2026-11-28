@@ -129,7 +129,7 @@
                 <BxRow
                     title="Install Bingux"
                     sub="Add the repositories, install the package and log in"
-                    href="{docsHref("choose-a-shell")}#bingux"
+                    href="{docsHref('choose-a-shell')}#bingux"
                 />
                 <BxRow title="Bingux on GitHub" sub="Help, questions and the source" href={BINGUX_REPO} />
                 <BxRow

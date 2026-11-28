@@ -23,6 +23,7 @@ yarn preview    # serves build/ like the Cloudflare Worker does, at http://local
 3. `vite build` builds the site.
 4. `scripts/postbuild.mjs` copies files from `docs/` that are not pages, builds the Pagefind search index into `build/pagefind/` (with the
    API reference's classes and members), and writes the old URLs to `build/redirects.json`.
+    - `redirects.tsv` lists each removed or renamed docs page and its new path (`old-slug`, a tab, then `/docs/<slug>` or a `/reference` path). The build fails when a target is not a page.
     - The old `/reference/typescript/`, `/python/` and `/rust/`, and everything below them, go to `/reference`.
     - The Worker (`infra/terraform/worker.js`) answers a path that has no page with a 301 from that file, and `yarn preview` does the same.
 

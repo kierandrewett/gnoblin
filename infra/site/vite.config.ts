@@ -55,29 +55,7 @@ function docsAssets(): Plugin {
 /** Links in docs/ to headings that do not exist (the old site did not check anchors). Each one is a bug to fix in
  *  docs/; it is listed here so the build passes until then, and the list should only shrink. Any other missing
  *  anchor fails the build. */
-const KNOWN_MISSING_ANCHORS: Record<string, true> = {
-    "/docs/bridge#api-127-shell-presentation-requests": true,
-    "/docs/bridge#api-130-wm-menu-actions": true,
-    "/docs/bridge#api-version-121-session-locking": true,
-    "/docs/bridge#api-version-175-shell-ui-sessions": true,
-    "/docs/bridge#track-lock-state": true,
-    "/docs/bridge#windows-and-controls": true,
-    "/docs/bridge/examples#example-watch-the-window-list": true,
-    "/docs/bridge/input-and-focus#api-version-132-xdg-activation-focus-and-session-logout": true,
-    "/docs/bridge/shortcuts-and-events#api-version-110-shortcut-focus-grants": true,
-    "/docs/bridge/shortcuts-and-events#api-version-111-dynamic-shortcuts": true,
-    "/docs/bridge/shortcuts-and-events#api-version-12-layer-surfaces": true,
-    "/docs/cli#animations": true,
-    "/docs/cli#workspaces-and-monitors": true,
-    "/docs/config#api-reference": true,
-    "/docs/config/configure#window-management": true,
-    "/docs/guides/animations#per-surface-animations": true,
-    "/docs/guides/session_settings#native-features": true,
-    "/docs/shell-api#monitor-privacy-screens": true,
-    "/docs/shell-api#shortcut-state-and-capture": true,
-    "/docs/shell-api#tablet-pad-help": true,
-    "/docs/shell-api/keyboard-shortcuts#shortcut-state-and-capture": true,
-};
+const KNOWN_MISSING_ANCHORS: Record<string, true> = {};
 
 export default defineConfig({
     define: {
