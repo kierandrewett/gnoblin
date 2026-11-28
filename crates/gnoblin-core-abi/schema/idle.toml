@@ -217,6 +217,57 @@ name = "watch"
 since = "0.2.0"
 returns = "object:idle_watch"
 raises = ["invalid_argument"]
+example.typescript = '''
+gnoblin.idle.watch(300_000, {
+    onIdle: () => gnoblin.session.lock(),
+    onResume: () => gnoblin.spawn(["notify-send", "Welcome back"]),
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin, IdleListener
+
+gnoblin = Gnoblin.get()
+
+
+class LockWhenIdle(IdleListener):
+    def on_idle(self, watch):
+        gnoblin.session.lock()
+
+    def on_resume(self, watch):
+        gnoblin.spawn(["notify-send", "Welcome back"])
+
+
+gnoblin.idle.watch(300_000, LockWhenIdle())
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core as gnoblin;
+use gnoblin_core::{IdleListenerHandlers, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Rc::new(Gnoblin::get(&objects)?);
+    let idle = model.idle()?;
+    let (locker, notifier) = (Rc::clone(&model), Rc::clone(&model));
+    let listener = IdleListenerHandlers {
+        on_idle: Some(Box::new(move |_watch| {
+            let session = locker.session()?;
+            session.lock()?;
+            Ok(())
+        })),
+        on_resume: Some(Box::new(move |_watch| {
+            notifier.spawn(&["notify-send".to_owned(), "Welcome back".to_owned()], None)?;
+            Ok(())
+        })),
+        ..Default::default()
+    }
+    .implement(&objects)?;
+    idle.watch(300_000.0, Some(&listener))?;
+    Ok(())
+}
+'''
 
 # How long the session must go without input before the watch is idle, in milliseconds. A number above 0 and at most 86400000 (a day);
 # anything else is refused.
@@ -239,6 +290,33 @@ name = "inhibit"
 since = "0.2.0"
 returns = "object:idle_inhibitor"
 raises = ["invalid_argument"]
+example.typescript = '''
+const hold = gnoblin.idle.inhibit("presentation");
+// Later:
+hold.release();
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+hold = Gnoblin.get().idle.inhibit("presentation")
+# Later:
+hold.release()
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    {
+        let idle = model.idle()?;
+        let hold = idle.inhibit("presentation")?;
+        // Later:
+        hold.release()?;
+    }
+    Ok(())
+}
+'''
 
 # A name for the hold, of your choice. It must not be empty. Holding again under a name that is held returns the hold that exists.
 [[object.method.param]]
