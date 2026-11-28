@@ -58,8 +58,8 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 :::
 
 Install the selected applications first. Start Waybar and Mako with the session: see [Autostart](/guides/autostart).
-A shell file can start them too; [Waybar, Fuzzel and Mako](/bring-your-own-shell#waybar-fuzzel-and-mako) shows how.
+A shell file can start them too; [Waybar, Fuzzel and Mako](/choose-a-shell#waybar-fuzzel-and-mako) shows how.
 
 A trigger is bound once, so if the starter that `gnoblinctl config init` wrote already binds one of these, edit that
-line instead of adding another. See [Shell setup](/bring-your-own-shell) for choosing the programs that provide the
+line instead of adding another. See [Shell setup](/choose-a-shell) for choosing the programs that provide the
 visible desktop.

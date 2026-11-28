@@ -120,7 +120,7 @@ failure and never carries the password.
 
 Its look is the `lock_style` of the std library: the colours, sizes, radius and text of the card, the clock and the entry, and
 the messages for the hint, checking, denied and busy states. The reference has every field and its default:
-[LockScreen](/reference/std/lock-screen) and [LockStyle](/reference/std/lock-style).
+[LockScreen](/reference/std/lock-screen) and [LockStyle](/reference/std/types/lock#lock_style).
 
 ### When no shell draws a lock screen
 

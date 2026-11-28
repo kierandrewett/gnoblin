@@ -272,7 +272,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
 :::
 
-The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/profile-settings),
-[OutputPosition](/reference/std/output-position), [Display](/reference/std/display) and
+The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/types/display#profile_settings),
+[OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and
 [DisplayManager](/reference/std/display-manager). To change a connected output once, without keeping a profile, call `apply`
 on the [Output](/reference/core/output).

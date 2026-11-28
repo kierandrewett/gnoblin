@@ -454,4 +454,4 @@ Save the file and the running shell reloads it. A key is bound once at one prior
 file already binds is refused: delete the stock line first.
 
 To dim unfocused windows, see [dim unfocused windows](/recipes/dim-unfocused-windows). The file does not install or start a
-desktop shell; choose one in [shell setup](/bring-your-own-shell). See [Configuration files](/guides/configuration-files) for where the file lives and how it reloads.
+desktop shell; choose one in [shell setup](/choose-a-shell). See [Configuration files](/guides/configuration-files) for where the file lives and how it reloads.
