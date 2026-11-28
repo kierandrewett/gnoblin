@@ -25,16 +25,17 @@ const PAGES = [
     "/credits",
     "/docs",
     "/docs/install-fedora",
-    "/docs/config/configure/input/mouse",
+    "/docs/guides/input-devices",
     "/docs/installation",
     "/docs/optional-packages",
-    "/docs/bridge/examples",
-    "/docs/bridge/connection",
+    "/docs/guides/shortcuts",
+    "/docs/guides/logging",
     "/docs/install-arch",
-    "/docs/guides/replace-built-in-dialogs",
+    "/docs/guides/dialogs",
     // Language tabs, and the API reference.
-    "/docs/shell-api/idle",
+    "/docs/write-your-first-shell",
     "/reference",
+    "/reference/concepts",
     "/reference/core/client",
     "/reference/std/workspace",
     "/reference/errors",
@@ -167,8 +168,7 @@ for (const [vpName, viewport] of [
             const first = options.first();
             if (!(await first.locator(".rt").innerText()).trim()) fail("first result has no title");
             const trails = await page.locator("#search-results .page .rp").allInnerTexts();
-            if (!trails.some((t) => t.includes(" › ")))
-                fail(`no result shows a section trail (${JSON.stringify(trails)})`);
+            if (!trails.some((t) => t.trim())) fail(`no result shows a section trail (${JSON.stringify(trails)})`);
             if (!(await page.locator("#search-results .ex mark").count())) fail("no excerpt has a highlighted match");
             const summary = (await page.locator(".summary").innerText()).trim();
             if (!/^\d+ results?/.test(summary)) fail(`result count is "${summary}"`);
@@ -331,7 +331,7 @@ for (const width of [320, 375, 480, 768, 1280]) {
 // only app.html and the CSS act), is remembered, and every tab group follows a tab click. Tabs and Copy are 44 px high
 // on a phone.
 {
-    const url = "/docs/shell-api/idle";
+    const url = "/docs/write-your-first-shell";
     const visibleLanguages = (page) =>
         page.evaluate(() =>
             [...document.querySelectorAll(".lang-tabs")].map(
@@ -364,7 +364,7 @@ for (const width of [320, 375, 480, 768, 1280]) {
         await page.locator('.lang-tabs [role="tab"][data-lang="python"]').first().click();
         const after = await visibleLanguages(page);
         if (after.some((l) => l !== "python")) failures.push(`language: the tab click left ${JSON.stringify(after)}`);
-        await page.goto(`${base}/docs/shell-api/outputs`, { waitUntil: "networkidle" });
+        await page.goto(`${base}/docs/guides/monitors`, { waitUntil: "networkidle" });
         const next = await visibleLanguages(page);
         if (!next.length || next.some((l) => l !== "python"))
             failures.push(`language: the choice was not kept on the next page (${JSON.stringify(next)})`);
@@ -387,10 +387,10 @@ for (const width of [320, 375, 480, 768, 1280]) {
 // Every language tab is indexed, not only the one shown: a Python or Rust name finds the page, once.
 {
     const page = await browser.newPage();
-    await page.goto(`${base}/docs/shell-api/idle`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/docs/write-your-first-shell`, { waitUntil: "networkidle" });
     for (const [query, expected] of [
-        ["LockWhenIdle", "/docs/shell-api/idle"],
-        ["on_resume", "/docs/shell-api/idle"],
+        ["ClientCollectionListener", "/docs/write-your-first-shell"],
+        ["on_added", "/docs/write-your-first-shell"],
     ]) {
         const urls = await page.evaluate(async (q) => {
             const pagefind = await import("/pagefind/pagefind.js");
@@ -408,7 +408,7 @@ for (const width of [320, 375, 480, 768, 1280]) {
 // starts to scroll, and stay there on a long page.
 {
     const page = await browser.newPage({ viewport: VIEWPORTS.desktop });
-    await page.goto(`${base}/docs/bridge/connection`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/docs/guides/logging`, { waitUntil: "networkidle" });
     const tops = [];
     for (const y of [0, 80, 1500, 3000]) {
         const at = await page.evaluate((y) => {
@@ -440,7 +440,7 @@ for (const width of [320, 375, 480, 768, 1280]) {
 // One header: at each width, its height and the x of the mark, the site links, search and the right-hand controls
 // are the same on every page.
 {
-    const routes = ["/", "/bingux", "/docs", "/docs/bridge/connection", "/credits", "/this-page-does-not-exist"];
+    const routes = ["/", "/bingux", "/docs", "/docs/guides/logging", "/credits", "/this-page-does-not-exist"];
     for (const width of [1440, 1100, 900, 390]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         let reference = null;

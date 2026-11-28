@@ -47,17 +47,28 @@ export const codeBlocks: Action<HTMLElement, unknown> = (node) => {
 
     const scan = () => {
         resize.disconnect();
-        for (const pre of node.querySelectorAll<HTMLElement>(".code pre")) resize.observe(pre);
+        for (const pre of node.querySelectorAll<HTMLElement>(".code pre")) {
+            resize.observe(pre);
+            // A pre in a closed <details> reports no resize until it is opened, so mark it now and again on open.
+            markOverflow(pre);
+        }
+    };
+    const onToggle = (event: Event) => {
+        if (event.target instanceof HTMLElement) {
+            for (const pre of event.target.querySelectorAll<HTMLElement>(".code pre")) markOverflow(pre);
+        }
     };
 
     node.addEventListener("click", onClick);
     node.addEventListener("scroll", onScroll, true);
+    node.addEventListener("toggle", onToggle, true);
     scan();
     return {
         update: scan,
         destroy() {
             node.removeEventListener("click", onClick);
             node.removeEventListener("scroll", onScroll, true);
+            node.removeEventListener("toggle", onToggle, true);
             resize.disconnect();
         },
     };
