@@ -16,10 +16,6 @@ sudo dnf install gnoblin
 To follow the main branch instead of releases, use `nightly` in place of `stable` and `gnoblin-nightly.repo`
 in the first command.
 
-## Next steps
-
-[Install a desktop shell and log in](installation.md#after-installing).
-
 ## Update
 
 ```sh
@@ -44,3 +40,8 @@ See [troubleshooting](troubleshooting.md) if the session does not start.
 
 - [Fedora: adding and removing software repositories](https://docs.fedoraproject.org/en-US/quick-docs/adding-or-removing-software-repositories-in-fedora/)
 - [DNF documentation](https://dnf5.readthedocs.io/en/latest/)
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

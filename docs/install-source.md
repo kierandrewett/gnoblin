@@ -38,8 +38,8 @@ cargo xtask stage --release
 GNOBLIN_BACKEND=nested target/release/gnoblin
 ```
 
-A Gnoblin window opens on your desktop. Close it to end the session. See [backends](backends.md) for the nested
-backend and its settings, and [Start Gnoblin and choose a shell](starting-gnoblin.md) for which shell runs.
+A Gnoblin window opens on your desktop. Close it to end the session. See [Start Gnoblin](/starting-gnoblin#in-a-window) for the nested
+backend and its settings, and for which shell runs.
 
 ## 3. Install and add a login session {#login-session}
 
@@ -60,8 +60,7 @@ just dist /usr/local
 searches, and `/usr` is always one; pass `--prefix /usr` to `cargo xtask dist install` for a system-wide session, as root
 or with `--destdir` for a staged copy.
 
-[Install a desktop shell and log in](installation.md#after-installing). Run `gnoblin --version` to check the installed
-version.
+Run `gnoblin --version` to check the installed version.
 
 ## Check the install
 
@@ -93,3 +92,8 @@ It removes exactly the files `share/gnoblin/install-manifest` lists and that sti
 reports a file you changed, and removes a directory only when it is empty. Your shell and your configuration stay.
 
 See [source development](https://github.com/kierandrewett/gnoblin/blob/main/contributing/source-development.md) to work on the code.
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

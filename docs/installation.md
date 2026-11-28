@@ -32,15 +32,14 @@ Each guide shows how to install, update and remove Gnoblin on that system.
 
 ## After installing
 
-1. [Install a desktop shell](bring-your-own-shell.md).
-2. Log out. At the login screen, choose your user, open the session menu and choose **Gnoblin**.
-3. Log in and [configure Gnoblin](/config).
-
-See [troubleshooting](troubleshooting.md) if the session does not start.
-
-Run `gnoblin --version` to see which version you have installed.
+Log out. At the login screen, choose your user, open the session menu and choose **Gnoblin**. Run `gnoblin --version` to see
+which version you have installed. See [troubleshooting](troubleshooting.md) if the session does not start.
 
 ## Optional packages
 
 Gnoblin has optional packages for a portal backend. See
 [optional packages](optional-packages.md).
+
+## Next: Start Gnoblin
+
+[Start Gnoblin](/starting-gnoblin), then [choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).
