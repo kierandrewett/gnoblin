@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Whole-stack XR smoke: the real compositor, the stock TypeScript shell, two Wayland clients, the gnoblin-xr extension and
 # Monado (simulated headset, null compositor, lavapipe) together, with nothing faked. Prints PASS or FAIL for each
-# assertion and exits non-zero when any fails. See docs/xr.md, "Testing without a headset".
+# assertion and exits non-zero when any fails. See docs/guides/xr.md, "Try it without a headset".
 #
 # It is made for an Agent37 instance (Debian 12, no GPU, no seat, no headset), run as root. It is idempotent: each run
 # stops what an earlier run left, starts everything afresh in its own runtime directory and removes it at the end.
@@ -19,7 +19,7 @@
 #   XR_SMOKE_RECORD=FILE
 #                also record the owner's tree stream (the attach reply, the snapshot and every change batch) to FILE,
 #                from before the extension starts until the run ends. extensions/gnoblin-xr/crates/xr-tree/tests/recorded/
-#                holds such a recording, which the replay tests read; see docs/xr.md, "Recorded trees".
+#                holds such a recording, which the replay tests read; see extensions/gnoblin-xr/README.md.
 #
 # Build on the instance first:
 #   cargo xtask stage && cargo build -p gnoblin   (gnoblin records libgnoblin-core.so.1; stage names the library beside it)

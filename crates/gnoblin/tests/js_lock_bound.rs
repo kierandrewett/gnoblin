@@ -1,4 +1,4 @@
-//! The takeover bounds of `docs/session-lock.md`, measured against a real compositor.
+//! The takeover bounds of `docs/guides/lock-screen.md`, measured against a real compositor.
 //!
 //! The page says the card takes the password at most 3 seconds (a 2 second lease and 1 second of grace) after the last
 //! healthy beat of the shell, and at most 1 second after the keyboard left the shell's screen, each plus [`TAIL`]. The

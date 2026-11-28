@@ -1094,7 +1094,7 @@ fn a_window_gains_its_bar_when_the_compositor_makes_it_server_decorated_and_lose
 
 // ---- the frame keeps its place when the bar comes or goes --------------------------------------------------------------
 //
-// The rule (docs/js-ui.md, "The room above the client"): the FRAME, the content with its bar on top, keeps its place. A
+// The rule (the `Titlebar` page of the reference, "The room round the client"): the FRAME, the content with its bar on top, keeps its place. A
 // bar that comes moves the content down by the bar and one that goes moves it up, then the frame is clamped into the work
 // area, so a bar is never drawn above the screen and no frame leaves the area.
 

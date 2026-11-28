@@ -1,7 +1,7 @@
 //! What a locked session keeps from windows and from readers of the password, against a real compositor.
 //!
 //! The stock lock screen takes the password in a field the JavaScript shell draws, so the password passes through the
-//! script engine (`docs/session-lock.md`, "What this protects, and what it cannot"). The lock exists to stop other people
+//! script engine (`docs/guides/lock-screen.md`, "What the lock protects"). The lock exists to stop other people
 //! at the keyboard, and not to sandbox the shell, which is the user's own process: so the boundary these tests pin is the
 //! one between the locked session and everything that is not the shell or the compositor's card.
 //!
@@ -12,7 +12,7 @@
 //!   password is the call's secret text and never a property, so no reader of the tree (a second connection, `gnoblinctl`)
 //!   sees it, typed or checked.
 //!
-//! What is pinned elsewhere, by name, is in `docs/session-lock.md`, "Tests": the capture embargo, the input gate and the log
+//! What is pinned elsewhere, by name, is in the test names of this crate: the capture embargo, the input gate and the log
 //! (`a_failed_check_logs_one_warning_without_the_password`). The pointer is not exercised here.
 
 use std::fs;

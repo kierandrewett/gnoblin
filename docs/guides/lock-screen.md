@@ -11,7 +11,7 @@ timeout and starts no locker. Your shell or an idle daemon decides when to run o
 
 These ask for a lock:
 
-- `gnoblinctl session lock`
+- `gnoblinctl lock`
 - `gnoblin.session.lock()` in a TypeScript or Python shell, or `session.lock()` on the `Session` object in Rust
 - `org.freedesktop.ScreenSaver.Lock`, or `SetActive(true)`, on the session bus
 - `loginctl lock-session` for your graphical session. Gnoblin also locks before a suspend or hibernate, before the sleep
@@ -59,7 +59,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 Check the result from a terminal:
 
 ```sh
-gnoblinctl session lock
+gnoblinctl lock
 gnoblinctl status
 ```
 
