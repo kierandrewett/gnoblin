@@ -86,3 +86,8 @@ Delete the Gnoblin lines from `/etc/apk/repositories`, then remove the key:
 rm /etc/apk/keys/gnoblin.rsa.pub
 apk update
 ```
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

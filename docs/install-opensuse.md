@@ -16,10 +16,6 @@ sudo zypper install gnoblin
 
 To follow the main branch instead of releases, use `nightly` in place of `stable` and `gnoblin-nightly.repo`.
 
-## Next steps
-
-[Install a desktop shell and log in](installation.md#after-installing).
-
 ## Update
 
 ```sh
@@ -40,3 +36,8 @@ sudo zypper remove gnoblin
 Your shell and your configuration stay. Remove the shell separately if you do not want it.
 
 See [troubleshooting](troubleshooting.md) if the session does not start.
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

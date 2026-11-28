@@ -17,6 +17,11 @@ Without `xdg-desktop-portal-gnoblin`, Gnoblin uses another portal backend that i
 ::: details GNOME applications
 
 Apps from the GNOME project work in Gnoblin. On a minimal system, install a few shared services first: `gvfs`,
-`gnome-keyring` and `xdg-user-dirs`. [Use GNOME applications](gnome-apps.md) has the commands.
+`gnome-keyring` and `xdg-user-dirs`. [Choose a shell](/choose-a-shell#apps-and-shared-services) has the commands.
 
 :::
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

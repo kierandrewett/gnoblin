@@ -28,10 +28,6 @@ Install Gnoblin on Arch Linux or CachyOS from the Gnoblin package repository. Se
 
 To follow the main branch instead of releases, use `nightly` in the address and `gnoblin-nightly.conf` as the file name.
 
-## Next steps
-
-[Install a desktop shell and log in](installation.md#after-installing).
-
 ## Update
 
 ```sh
@@ -56,3 +52,8 @@ See [troubleshooting](troubleshooting.md) if the session does not start.
 
 - [Arch Wiki: pacman package signing](https://wiki.archlinux.org/title/Pacman/Package_signing)
 - [Arch Wiki: unofficial user repositories](https://wiki.archlinux.org/title/Unofficial_user_repositories)
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

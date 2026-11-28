@@ -38,3 +38,8 @@ session menu. If login fails, report the release, display manager, GPU and the r
 
 For development builds, use [Build from source](install-source.md). A source
 build is a development workflow and does not change the distribution status.
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

@@ -21,10 +21,6 @@ It must match the one in [package repositories](package-repositories.md#signing-
 
 To follow the main branch instead of releases, use `nightly` in place of `stable` in the file name and the address.
 
-## Next steps
-
-[Install a desktop shell and log in](installation.md#after-installing).
-
 ## Update
 
 ```sh
@@ -49,3 +45,8 @@ See [troubleshooting](troubleshooting.md) if the session does not start.
 ## More information
 
 - [Debian Wiki: using third-party repositories](https://wiki.debian.org/DebianRepository/UseThirdParty)
+
+## Next: Start Gnoblin
+
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
+[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).
