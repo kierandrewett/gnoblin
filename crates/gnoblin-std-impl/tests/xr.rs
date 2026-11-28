@@ -1681,7 +1681,7 @@ fn a_hand_that_points_at_nothing_starts_no_drag() {
     assert!(!pinned(&rig));
 }
 
-// ---- The snippets of docs/xr.md ----------------------------------------------------------------------------------------------------
+// ---- The snippets of docs/guides/xr.md ----------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_configure_snippet_of_the_docs_shapes_the_stock_room() {

@@ -7,8 +7,8 @@
 //! state the stream passed through, and runs it for a head that walks and turns.
 //!
 //! The extension is purely translational, and these tests hold it to that: a layer is the View node's own pose and size
-//! in metres, the head changes none of them, and where the panels stand is what the shell's ring rules (`docs/xr.md`,
-//! "The ring") say, worked out here from the node sizes and not read from the poses.
+//! in metres, the head changes none of them, and where the panels stand is what the shell's ring rules (`docs/guides/xr.md`,
+//! "What you see") say, worked out here from the node sizes and not read from the poses.
 
 use xr_scene::head::camera_pose;
 use xr_scene::{Class, HeadPose, IDENTITY, Layer, NodeId, Options, Placement, Plan, Space, TreeView, plan};
@@ -136,7 +136,7 @@ fn a_layer_is_the_view_nodes_own_pose_and_size_in_metres() {
                 panic!("a layer for a node that is not a View");
             };
             assert_eq!(Some(placement.source), source, "the layer shows the View's source");
-            // Only the turn about y is used (docs/xr.md), so the node's rotation is a yaw.
+            // Only the turn about y is used (docs/guides/xr.md), so the node's rotation is a yaw.
             assert_eq!(
                 (view.rotation[0], view.rotation[2]),
                 (0.0, 0.0),
@@ -238,7 +238,7 @@ fn a_view_under_the_head_camera_keeps_its_place_in_view_space_as_the_head_walks(
     }
 }
 
-/// The ring the shell's rules state (`docs/xr.md`, "The ring"), for the Views of `tree`'s room, in the order the room
+/// The ring the shell's rules state (`docs/guides/xr.md`, "What you see"), for the Views of `tree`'s room, in the order the room
 /// lists them, with the focus on `focused` if it names one. `None` when it cannot say.
 ///
 /// It is the shell's arithmetic written out again for the two cases the stream holds: one window, and two of which the

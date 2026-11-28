@@ -4194,7 +4194,7 @@ gnoblin.clients.style.shadows = [{ y: 8, blur: 24, color: "#00000066" }];"##;
 /// What the XR program does, as an observer of the owner socket: it makes a seat named `xr`, and a `controller` for a
 /// hand with the values the program writes. The compositor destroys the seat and the controllers when this connection
 /// closes, as it does when the real program's session ends. Nothing here is the program: it draws no layer and runs no
-/// OpenXR; the seat and the hands are what the shell sees of it (docs/xr.md).
+/// OpenXR; the seat and the hands are what the shell sees of it (docs/guides/xr.md).
 struct XrSeat {
     /// Held open: dropping it closes the connection and the seat goes.
     stream: UnixStream,
