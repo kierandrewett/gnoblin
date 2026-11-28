@@ -51,6 +51,61 @@ A call that cannot be made fails with one of the [error codes](/reference/errors
 - A call the library refuses throws `GnoblinError` in TypeScript, raises it in Python and returns `Err(Fail)` in Rust. It has a `code` and a `target`.
 - A value of the wrong kind or out of range is a `TypeError` or a `RangeError`, the script's own mistake. It has no code.
 
+A script branches on the code. TypeScript and Python check the class and read `code`. In Rust the `Fail` the call returns says what failed.
+
+::: tabs
+
+```typescript
+import { GnoblinError } from "gnoblin-core";
+import { Workspace, Workspaces } from "gnoblin-std";
+
+try {
+    Workspaces.get().add(new Workspace("main"));
+} catch (error) {
+    if (error instanceof GnoblinError && error.code === "already_exists") {
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"]);
+    }
+}
+```
+
+```python
+from gnoblin import GnoblinError
+from gnoblin import Gnoblin
+from gnoblin.std import Workspace, Workspaces
+
+gnoblin = Gnoblin.get()
+
+try:
+    Workspaces.get().add(Workspace("main"))
+except GnoblinError as error:
+    if error.code == "already_exists":
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"])
+```
+
+```rust
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{Workspace, WorkspaceOptions};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let objects = g.objects()?.std()?;
+    let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
+    if let Err(fail) = model.workspaces()?.add(&workspace) {
+        model.spawn(
+            &["notify-send".to_owned(), format!("Cannot add the workspace: {fail}")],
+            None,
+        )?;
+    }
+    Ok(())
+}
+```
+
+:::
+
+A second workspace with the id `main` shows a notification instead of stopping the file.
+
 The target is `Class#id.member`, such as `Client#7.close`. A class function or a constructor gives `Class.member`, such as `InputContext.new`. The message begins with the target.
 
 | Failure                                                                | Code             |
