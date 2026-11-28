@@ -1,7 +1,6 @@
 # Troubleshooting
 
-Start with the symptom. Keep the exact error and `gnoblinctl version` output
-when reporting a problem.
+Start with the symptom. Keep the exact error and `gnoblinctl version` output when reporting a problem.
 
 ## Gnoblin is missing from the login screen
 
@@ -12,19 +11,21 @@ rpm -q gnoblin
 ```
 
 For a source build, install it with `just dist` or `cargo xtask dist install`. The install writes the login entry,
-`share/wayland-sessions/gnoblin.desktop`, under its prefix. See [build from source](install-source.md).
+`share/wayland-sessions/gnoblin.desktop`, under its prefix. See [Build from source](/install-source).
 
 ## The session returns to the login screen
 
-Log into another session or a text console and read the session's records:
+If the compositor stops on its own, every Wayland app stops with it, and the login screen returns: Gnoblin does not restart the
+compositor in place. Log into another session or a text console and read the session's records:
 
 ```sh
 gnoblinctl log --level WARN --since 10m
 journalctl -b --no-pager -g gnoblin
 ```
 
-`gnoblinctl log` reads `gnoblin.jsonl` in `$XDG_STATE_HOME/gnoblin/log` (see [logs](gnoblinctl.md#logs)); the journal
-holds what the login manager and the user services printed.
+`gnoblinctl log` reads `gnoblin.jsonl` in `$XDG_STATE_HOME/gnoblin/log` (see [logs](/gnoblinctl#logs)); the journal
+holds what the login manager and the user services printed. Check for a core dump with `coredumpctl list --no-pager | rg gnoblin`,
+and keep that output when you report the problem.
 
 If the journal reports a missing Gnoblin library, such as `libgnoblin-core.so.1`, the install is incomplete or the prefix
 is not where the session file points. Install again with `cargo xtask dist install --prefix PREFIX`, using the same
@@ -49,16 +50,16 @@ Check which case applies:
 If no configuration exists, the session runs the stock configuration. `gnoblinctl config init` writes a starter, `shell.ts`
 by default, or `shell.py` or a Rust project with `--language python` or `--language rust`, and never replaces an existing file.
 
-Gnoblin starts with its embedded configuration before applying the user
-configuration. If loading the shell file or the native settings fail, it tries the last
-accepted settings, then keeps embedded defaults if those also fail. A failed load leaves your files unchanged: read the
-error with `gnoblinctl log --level WARN`, fix the file, and run `gnoblinctl config reload`. See
-[the TypeScript shell](/typescript-shell#with-no-shell-ts).
+Gnoblin starts with its embedded configuration before applying the user configuration. If loading the shell file or the
+native settings fails, it tries the last accepted settings, then keeps embedded defaults if those also fail.
+
+A failed load leaves your files unchanged: read the error with `gnoblinctl log --level WARN`, fix the file, and run
+`gnoblinctl config reload`. See [The packaged default](/starting-gnoblin#the-packaged-default) and
+[The shell failed to start or to reload](#the-shell-failed-to-start-or-to-reload).
 
 ## No bar, dock or launcher
 
-Gnoblin does not include a desktop shell.
-[Install one](bring-your-own-shell.md) if you have not already.
+Gnoblin does not include a bar, dock or launcher. [Choose a shell](/choose-a-shell) if you have not already.
 
 If the shell does not start, read why:
 
@@ -66,6 +67,122 @@ If the shell does not start, read why:
 gnoblinctl log --level WARN --since 10m
 journalctl -b --no-pager | rg -i 'gnoblin'
 ```
+
+## The shell failed to start or to reload
+
+A shell that fails to load when the session starts is a failed start. The session runs without a shell, on the compositor's
+own window management, until the file is fixed. Nothing needs the session restarted.
+
+The loader's text names the cause: the file, line and column in your own `.ts` or `.py` coordinates, the library and reason
+for a Rust shell, or a different ABI version.
+
+- The guardian logs `the shell failed to start:` and the text, and `gnoblinctl shell status` prints `state: failed` with the
+  same text (`"state": "failed"` and `"error"` with `--json`).
+- Saving the file loads it. A native library loads when it is rebuilt with `gnoblin --watch` running. Any shell loads on
+  request with `gnoblinctl shell reload`, which exits 1 with the new text while it still fails.
+- A shell started with `--isolate` exits with the failure, and the guardian restarts it under its back-off.
+
+A reload that fails changes nothing: the running generation, its windows, keys and timers carry on, the error is logged once,
+and the next change tries again. Anything the failed file did outside Gnoblin, such as starting a program or writing a file,
+is not undone. A runaway script is interrupted at its budget and reported the same way.
+
+Specific causes:
+
+- **A `.ts`, `.js` or `.py` shell is refused with a library name.** The runtime for that language is a library,
+  `libgnoblin-runtime-js.so` or `libgnoblin-runtime-python.so`, in `<libdir>/gnoblin/`. Without it the file is refused with
+  the library's name and the directories searched. Install the runtime package, or set `GNOBLIN_RUNTIME_DIR` to a directory
+  to look in first.
+- **A Python shell fails to start.** It needs a system Python 3.10 or newer with its shared library (`libpython3.N`, or
+  `python3-libs` on Fedora).
+- **A shell that uses std fails and names a library.** An install without `libgnoblin-std` runs core-only shells; install it.
+- **A Rust reload is refused with `32 retired shell libraries are still mapped (the limit is 32)`.** Native code that may
+  still run is never unloaded, so each reload keeps one library mapped. After 32 the shell that serves keeps serving
+  (`gnoblinctl shell status` shows `32 of 32 retired shell libraries retained`). Restart `gnoblin` to reload again.
+- **The compositor does not reload.** Its core library, ABI version and backends change when `gnoblin` restarts.
+- **A Rust build fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with `panic = "abort"`
+  is refused.
+- **Two shell files in one directory.** A `shell.py` and a `shell.ts` are two equal shells and stop the start with a list of
+  both. `gnoblin --list-shells` shows what Gnoblin sees.
+- **`gnoblinctl shell reload` says an isolated shell cannot reload.** Run `gnoblin --watch` instead.
+- **A TypeScript edit seems ignored on a network or unusual file system.** Reloads need the file watcher, and
+  `GNOBLIN_JS_WATCH=0` turns it off. Reload on request with `gnoblinctl shell reload`.
+
+## A call failed with a GnoblinError
+
+A call the library refuses fails with a `GnoblinError` (Rust: a `Fail`), which carries two things:
+
+- `code` says why, as a word such as `not_found`, `already_exists` or `read_only`. In Rust, `fail.code()` is the `ErrorCode`,
+  and `fail.reason()` is `None` for a bad argument.
+- `target` names the object and member, such as `Client#7.close`.
+
+A bad argument throws `TypeError` or `RangeError` in TypeScript and raises `TypeError` in Python. In Rust it has the code
+`invalid_argument` and no reason.
+
+In Python, subclasses such as `RetiredError` and `NodeGoneError` say the kind of failure and `code` says the reason, so catch
+`GnoblinError` and read `code`.
+
+In Rust, `?` into `gnoblin_core::Result` keeps the words and drops the code and target. Match the `Fail` first when you need
+them.
+
+A write to a read-only property is a `GnoblinError` with `read_only`, and a callback that raises, throws or panics does not stop
+the shell: the error is logged with its trace and the next event is delivered. The [Reference](/reference) lists the codes.
+
+## My shell prints nothing
+
+Read the log with `gnoblinctl log --follow` (see [Logging](/guides/logging)), or run `gnoblin ./shell.ts` in a terminal.
+`GNOBLIN_LOG=debug` shows each generation's life.
+
+- **TypeScript:** `console.log` works anywhere in the config. `log` and `info` write at info level, `warn`, `error` and `debug`
+  at their own. Each call is one record with the component `js` and `area=script`, starting with the file, line and column in
+  your `.ts`, as `shell.ts:6:53:`.
+    - The column is rounded to the nearest token, and a call over several lines reports the line it ends on.
+    - A first string formats the rest as in Node (`%s`, `%d`, `%i`, `%f`, `%j`, `%o`, `%O`, `%c`, `%%`).
+    - An object prints as one line of JSON and an `Error` with its stack. `console.table` logs JSON, not a table.
+    - `console.assert` logs at error level and never throws.
+    - A call logs at most 4 KiB, and a generation at most 200 calls a second; one line says how many were dropped.
+- **Python:** `print` and the `logging` module reach the log with the component `python`. `gnoblin.log("text", "warn")` writes
+  at the level you name (`error`, `warn`, `info`, `debug` or `trace`).
+- **Rust:** `g.log(&str)` writes a line, and `println!` shows on the terminal that ran `gnoblin ./libmyshell.so`.
+
+## A handler is stopped and reported
+
+Every call into a TypeScript or JavaScript shell has a time budget, and the first limit reached stops it:
+
+| Entry                                   | Limit      | When it goes past                                    |
+| --------------------------------------- | ---------- | ---------------------------------------------------- |
+| Loading the file and its imports        | 30 seconds | The load fails and the old config keeps running.     |
+| One listener, handler, binding or timer | 1 second   | It is stopped and reported. The frame goes on.       |
+| One frame, all its handlers together    | 5 seconds  | The call that passes it is interrupted and reported. |
+| Memory of the config's script engine    | 64 MiB     | The allocation fails and the call is reported.       |
+
+A handler that throws is reported once by name and with its line, and the other handlers still run. After several stops in a
+short time the shell stops starting the config again until a cool-down has passed or you reload on purpose.
+
+A Python or Rust callback has no budget: one that never returns holds the shell thread, which costs the shell its own events
+and nothing else. Keep handlers short.
+
+## `gnoblinctl` cannot connect
+
+`gnoblinctl` connects to `$GNOBLIN_IPC_SOCKET`, or else `$XDG_RUNTIME_DIR/gnoblin/ipc.sock`, and exits 3 naming the path it
+tried:
+
+```text
+gnoblinctl: cannot-connect: cannot connect to /nonexistent/ipc.sock: No such file or directory (os error 2)
+```
+
+1. Run `gnoblinctl ping`. Exit 0 with `pong` means the compositor answered.
+2. Check the socket path in the message against the session you mean. Run `gnoblinctl status --json` and read
+   `windowControlError` and the active socket path.
+3. Exit 4 means the compositor and the client speak different IPC versions. Upgrade the older one.
+
+`gnoblinctl config validate`, `config init`, `check` and `types init` need no session. See [`gnoblinctl`](/gnoblinctl) for the
+exit codes. Window IDs from `gnoblinctl window list --json` expire when the window closes; list again for a fresh one.
+
+## `gnoblinctl console` says no JavaScript shell is listening
+
+The console is a prompt into a running TypeScript or JavaScript shell. With a Python or Rust shell, or an isolated shell, it
+exits 1 and says so. Use `gnoblinctl OBJECT list`, `get`, `watch` and `call` for the same objects from a terminal in any
+language. See [Write your first shell](/write-your-first-shell#try-things-live).
 
 ## A network needs a browser sign-in
 
@@ -80,7 +197,7 @@ gnoblinctl config reload
 Edit your shell file in `~/.config/gnoblin/` and read the reload error. Then check:
 
 - Does this setting restart a child service, and does that affect its clients?
-  See [reload behavior](/guides/files_and_load_order#reload).
+  See [reload behavior](/guides/configuration-files#check-and-reload).
 - Did an `import` in the shell file name a file that is not there?
 - Did the file bind a trigger twice? A second binding of one trigger at one priority is refused.
 
@@ -95,21 +212,18 @@ Run its command in a terminal. Check that the executable is on PATH.
 Command arguments do not expand `~`, `$HOME` or pipes.
 
 Check for another binding in your shell file on the same trigger: the shell refuses a second binding of one trigger, and
-the load reports it. See [shortcut conflicts](/guides/shortcuts#avoid-conflicts).
+the load reports it. See [shortcut conflicts](/guides/shortcuts#change-or-remove-a-stock-key).
 
-## Shell integration errors
+## A Wayland client cannot bind a Gnoblin interface
 
-| Symptom                                          | Check                                                                                                                                                                                |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `gnoblinctl window list` cannot connect          | Run `gnoblinctl status --json` and check `windowControlError` and the active socket path. See [connection details](gnoblinctl.md#connection-problems).                               |
-| A bridge request says a window is unavailable    | Get a fresh ID from `gnoblinctl window list --json` or a `windows` snapshot. IDs expire when windows close.                                                                          |
-| A Wayland client cannot bind a Gnoblin interface | Inspect the registry inside the Gnoblin session, then check its [protocol gate](wayland-protocols.md). Changes apply after config reload; existing client bindings remain connected. |
+Inspect the registry inside the Gnoblin session, then check the interface's [protocol gate](/wayland-protocols). A change
+applies after a config reload; existing client bindings stay connected.
 
 ## Blur is invisible
 
 The application or panel must draw a translucent background.
 Rule opacity fades text too; it does not replace client background transparency.
-See [blur](/guides/window_effects#background-blur-from-applications).
+See [blur](/guides/window-effects#background-blur-from-applications).
 
 ## Gnoblin is slow or stutters after login
 
@@ -128,20 +242,10 @@ Gnoblin ships no `ananicy-cpp` rules. Give the `gnoblin` process and the program
 not use `SCHED_IDLE`, in `/etc/ananicy.d/`, then run `sudo systemctl restart ananicy-cpp`. Log out and back in, then
 check the policy again. To go back to the daemon's defaults, remove the rule.
 
-## The session ended and returned to the login screen
-
-If the compositor stops on its own, every Wayland app stops with it, because
-apps cannot survive their compositor. GDM then shows the login screen. Gnoblin
-does not restart the compositor in place.
-
-Log in again, then read what the compositor logged before it stopped, and whether it left a core dump:
-
-```sh
-gnoblinctl log --level WARN --limit 100
-coredumpctl list --no-pager | rg gnoblin
-```
-
-Keep that output when you report the problem.
+If a client closes with `wl_display.error.no_memory`, the compositor refused a buffer that would pass its memory budget. The
+budget is `compositor.gpu-memory-budget-mib` (default 6144; `0` turns it off), and it counts every client's live buffers,
+what the renderers hold and what capture keeps. `gnoblinctl output get ID gpu_memory_bytes` prints what an output's renderer
+and capture path hold.
 
 ## X11 apps closed but Wayland apps kept running
 
@@ -180,8 +284,7 @@ A window from an app that is not the focused app can open behind the focused
 window, and the compositor sets an attention flag on it. The flag does not
 produce a notification by itself.
 
-The focus policy that decides this is not something `shell.ts` can set: no object of the shell API carries it (see
-[Settings with no object](/js-settings)). Check the windows with `gnoblinctl window list --json`; a hidden window has
+No shell setting changes that focus policy. Check the windows with `gnoblinctl window list --json`; a hidden window has
 `"focused": false`. To bring one forward from a script, call `client.focus()` and `client.raise()` on it.
 
 ### `wl-copy` does not return
@@ -261,7 +364,7 @@ Check these first, in order:
    is not caught.
 3. Not caught by Gnoblin: PAM `pam_gnome_keyring`, the D-Bus activation file that gnome-keyring
    installs, and gnome-keyring's systemd user units. Remove or mask them yourself. The full
-   list, and what was tested, is in `docs/config/configure/keyring.md`.
+   list, and what was tested, is in [Desktop services](/guides/desktop-services).
 
 ```sh
 journalctl -b --no-pager | rg 'held by another program|already owned by|gnome-keyring'

@@ -1,39 +1,24 @@
-# Gnoblin
+# Welcome to Gnoblin
 
-Gnoblin is a standalone Wayland compositor session built on Mutter. Its shell API controls compositor state, and you
-write the shell in TypeScript, Python or Rust, with the same objects in each language. Independent shell
-projects such as Bingux provide the panels, launchers, and other desktop UI.
-Build your own shell or try Bingux, a separate project that uses Gnoblin.
+Gnoblin is a Wayland window manager for Linux. A shell, which you choose or write in TypeScript, Python or Rust, provides
+the bar, dock and launcher. Start with Install, then Start.
 
-![GNOME Files open above the Bingux dock](images/gnoblin-bingux-files.png)
+## Install
 
-_Bingux is one separate shell project that uses Gnoblin. Its packaged rules round the Files window, fill its CSD corner gaps and draw the window shadow._
+[Install Gnoblin](/installation), then your system: [Fedora](/install-fedora), [Arch Linux](/install-arch),
+[Debian](/install-debian), [openSUSE](/install-opensuse), [Alpine](/install-alpine) or
+[Build from source](/install-source).
 
-![GNOME Files beneath Waybar and a Quickshell dock](images/gnoblin-waybar-quickshell-dock.png)
+## Start
 
-_Waybar provides the top bar; [Quickshell](/bring-your-own-shell#quickshell) provides the dock._
+[Start Gnoblin](/starting-gnoblin), [choose a shell](/choose-a-shell), [write your first shell](/write-your-first-shell) and
+fix problems with [Troubleshooting](/troubleshooting).
 
-The [configuration API](/config) links each setting to a detailed reference.
+## Guides
 
-## Get started
+One task each: [Configuration files](/guides/configuration-files), [Shortcuts](/guides/shortcuts),
+[Window rules](/guides/window-rules), [Appearance](/guides/appearance), [Autostart](/guides/autostart) and more.
 
-- [Install Gnoblin](/installation)
-- [Choose a shell](/bring-your-own-shell)
-- [Build a desktop](/build-a-desktop)
+## Recipes
 
-## Configure
-
-- [Configuration API](/config)
-- [Configuration recipes](/recipes/)
-- [Configuration guides](/guides/window_rules)
-
-## Develop
-
-- Write a shell in [TypeScript](/typescript-shell), [Python](/python-shell) or [Rust](/rust-shell)
-- [Shell integration](/shell-integration)
-- [Compositor bridge](/bridge/)
-- [Wayland protocols](/wayland-protocols)
-
-## Help
-
-- [Troubleshooting](/troubleshooting)
+[Complete shells and rules](/recipes/) you can copy.
