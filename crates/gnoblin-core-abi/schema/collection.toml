@@ -783,6 +783,69 @@ type = "object:client"
 name = "output_collection_listener"
 since = "0.2.0"
 kind = "interface"
+example.typescript = '''
+import { Gnoblin, OutputCollectionListener } from "gnoblin-core";
+import type { Output } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+
+class Hotplug extends OutputCollectionListener {
+    onConnected(output: Output) {
+        gnoblin.spawn(["notify-send", `${output.name} plugged in`]);
+    }
+    onDisconnected(output: Output) {
+        gnoblin.spawn(["notify-send", `${output.name} unplugged`]);
+    }
+}
+
+gnoblin.outputs.addListener(new Hotplug());
+'''
+example.python = '''
+from gnoblin import Gnoblin, Output, OutputCollectionListener
+
+gnoblin = Gnoblin.get()
+
+
+class Hotplug(OutputCollectionListener):
+    def on_connected(self, output: Output) -> None:
+        gnoblin.spawn(["notify-send", f"{output.name} plugged in"])
+
+    def on_disconnected(self, output: Output) -> None:
+        gnoblin.spawn(["notify-send", f"{output.name} unplugged"])
+
+
+gnoblin.outputs.add_listener(Hotplug())
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core::{Gnoblin, Output, OutputCollectionListenerHandlers};
+use gnoblin_core::{self as gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Rc::new(Gnoblin::get(&objects)?);
+    let outputs = model.outputs()?;
+    let (plugged, unplugged) = (Rc::clone(&model), Rc::clone(&model));
+    let listener = OutputCollectionListenerHandlers {
+        on_connected: Some(Box::new(move |output: Output| {
+            let text = format!("{} plugged in", output.name()?);
+            plugged.spawn(&["notify-send".to_owned(), text], None)?;
+            Ok(())
+        })),
+        on_disconnected: Some(Box::new(move |output: Output| {
+            let text = format!("{} unplugged", output.name()?);
+            unplugged.spawn(&["notify-send".to_owned(), text], None)?;
+            Ok(())
+        })),
+        ..Default::default()
+    }
+    .implement(&objects)?;
+    outputs.add_listener(&listener)?;
+    Ok(())
+}
+'''
 
 # A member joined the collection.
 [[object.method]]
@@ -900,6 +963,56 @@ type = "object:rect"
 name = "client_collection"
 since = "0.2.0"
 kind = "handle"
+example.typescript = '''
+import { Gnoblin, ClientCollectionListener } from "gnoblin-core";
+import type { Client } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+
+class Titles extends ClientCollectionListener {
+    onTitleChanged(client: Client, title: string) {
+        gnoblin.spawn(["logger", "-t", "titles", `${client.appId}: ${title}`]);
+    }
+
+    onClosed(client: Client) {
+        gnoblin.spawn(["logger", "-t", "titles", `${client.appId} closed`]);
+    }
+}
+
+gnoblin.clients.addListener(new Titles());
+'''
+example.python = '''
+from gnoblin import Client, ClientCollectionListener, Gnoblin
+
+
+class Titles(ClientCollectionListener):
+    def on_title_changed(self, client: Client, title: str) -> None:
+        Gnoblin.get().spawn(["logger", "-t", "titles", f"{client.app_id}: {title}"])
+
+    def on_closed(self, client: Client) -> None:
+        Gnoblin.get().spawn(["logger", "-t", "titles", f"{client.app_id} closed"])
+
+
+Gnoblin.get().clients.add_listener(Titles())
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+
+fn watch(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+    clients
+        .on_title_changed(|client, title| {
+            println!("{}: {title}", client.app_id().unwrap_or_default());
+        })?
+        .keep();
+    clients
+        .on_closed(|client| {
+            println!("{} closed", client.app_id().unwrap_or_default());
+        })?
+        .keep();
+    Ok(())
+}
+'''
 
 # The number of members.
 [[object.property]]
@@ -1000,6 +1113,40 @@ type = "object:client"
 name = "to_list"
 since = "0.2.0"
 returns = "list<object:client>"
+example.typescript = '''
+import { Gnoblin } from "gnoblin-core";
+
+const all = Gnoblin.get().clients?.toList() ?? [];
+const terminals = all.filter((client) => client.appId === "org.gnome.Console");
+const titles = all.map((client) => client.title);
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+terminals = [client for client in gnoblin.clients.to_list() if client.app_id == "org.gnome.Console"]
+titles = [client.title for client in gnoblin.clients.to_list()]
+'''
+example.rust = '''
+use gnoblin_core as gnoblin;
+use gnoblin_core::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let mut terminals = Vec::new();
+    let mut titles = Vec::new();
+    let clients = model.clients()?;
+    for client in clients.to_list()? {
+        titles.push(client.title()?);
+        if client.app_id()? == "org.gnome.Console" {
+            terminals.push(client);
+        }
+    }
+    Ok(())
+}
+'''
 
 # A live selection that tracks the members matching `query`. Each field that is given must equal the member's, or for an `any_`
 # field be one of its values. `priority` ranks the selection's style among others (a finite number, 0 by default).
@@ -1090,6 +1237,50 @@ type = "object:client"
 [[object.signal]]
 name = "added"
 since = "0.2.0"
+example.typescript = '''
+import { Gnoblin, ClientCollectionListener } from "gnoblin-core";
+import type { Client } from "gnoblin-core";
+import { Toast } from "gnoblin-std";
+
+const gnoblin = Gnoblin.get();
+
+class Count extends ClientCollectionListener {
+    onAdded(client: Client) {
+        Toast.show(`${client.appId} opened`);
+    }
+}
+
+gnoblin.clients.addListener(new Count());
+
+gnoblin.clients.on("added", (client) => {
+    gnoblin.spawn(["logger", "-t", "windows", `${client.appId} appeared`]);
+});
+'''
+example.python = '''
+from gnoblin import Client, ClientCollectionListener, Gnoblin
+from gnoblin.std import Toast
+
+
+class Count(ClientCollectionListener):
+    def on_added(self, client: Client, collection) -> None:
+        Toast.show(f"{client.app_id} opened")
+
+
+Gnoblin.get().clients.add_listener(Count())
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+
+fn count(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+    clients
+        .on_added(|client, _collection| {
+            println!("{} opened", client.app_id().unwrap_or_default());
+        })?
+        .keep();
+    Ok(())
+}
+'''
 
 # The window.
 [[object.signal.field]]
@@ -1240,6 +1431,48 @@ type = "object:pointer_event"
 [[object.signal]]
 name = "focus_changed"
 since = "0.2.0"
+example.typescript = '''
+import { Gnoblin } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+
+const focus = gnoblin.clients.on("focusChanged", (client, focused) => {
+    if (focused) {
+        gnoblin.spawn(["logger", "-t", "focus", client.appId]);
+    }
+});
+
+focus.stop(); // focus is not logged any more
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+
+def log_focus(client, focused):
+    if focused:
+        gnoblin.spawn(["logger", "-t", "focus", client.app_id])
+
+
+focus = gnoblin.clients.on("focus_changed", log_focus)
+focus.stop()  # focus is not logged any more
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+
+fn watch_focus(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+    let focus = clients.on_focus_changed(|client, focused| {
+        if focused {
+            println!("{}", client.app_id().unwrap_or_default());
+        }
+    })?;
+    // Dropping the Listener stops the subscription.
+    drop(focus); // focus is not logged any more
+    Ok(())
+}
+'''
 
 # The window.
 [[object.signal.field]]
@@ -1488,6 +1721,38 @@ type = "string"
 [[object.signal]]
 name = "connected"
 since = "0.2.0"
+example.typescript = '''
+import { Gnoblin } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+
+gnoblin.outputs.on("connected", (output) => {
+    gnoblin.spawn(["notify-send", `${output.connector} connected`]);
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+gnoblin.outputs.on(
+    "connected",
+    lambda output: gnoblin.spawn(["notify-send", f"{output.connector} connected"]),
+)
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+
+fn watch_outputs(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    let outputs = Gnoblin::get(&g.objects()?)?.outputs()?;
+    outputs
+        .on_connected(|output| {
+            println!("{} connected", output.connector().unwrap_or_default());
+        })?
+        .keep();
+    Ok(())
+}
+'''
 
 # The output.
 [[object.signal.field]]
