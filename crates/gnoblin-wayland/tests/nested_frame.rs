@@ -13,7 +13,7 @@
 //!
 //! The host here is Gnoblin's own compositor, which is the host the frame is for in a hosted session and which answers
 //! like Mutter does to a window that asks for what it cannot give. A real GNOME shell cannot be driven headlessly, so
-//! nothing here is a picture of one; `docs/backends.md` says which hosts were seen to do what.
+//! nothing here is a picture of one; `contributing/backend-status.md` says which hosts were seen to do what.
 
 use std::thread;
 use std::time::{Duration, Instant};

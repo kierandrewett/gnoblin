@@ -6,7 +6,7 @@
 #
 # The scenarios are `crates/gnoblin-wayland/tests/real_host.rs` (ignored unless a host is named). The host runs on a
 # virtual output with the software renderer, so the machine needs no GPU and no display. What that host can and cannot
-# show is in docs/backends.md.
+# show is in contributing/backend-status.md.
 #
 # Needs: sway (1.7 or later) or weston (10 or later), wl-clipboard for the clipboard scenarios, and the Rust toolchain.
 #   Debian: apt-get install sway weston wl-clipboard

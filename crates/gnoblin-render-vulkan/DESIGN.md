@@ -54,12 +54,12 @@ The design fixes these for both GPU renderers, because "parity with GLES" means 
 - Inset shadows, `background` and non-backdrop `filter` entries are not drawn anywhere (`cascade.rs:660-760`).
 - A client `wl_shm` buffer is uploaded whole every frame (`import_shm_buffer(buffer, None, &[])`, `gles/src/lib.rs:1042-1045`).
 - On DRM the frame is never read back, so screenshots and screen casts of a hardware output are refused
-  (`docs/backends.md`, row "A frame read back as pixels").
+  (`contributing/backend-status.md`, row "A frame read back as pixels").
 - `wl_surface.set_buffer_transform` is not drawn by any renderer. It stays out of scope here.
 
 ### 2.3 Stale docs found on the way
 
-- `docs/backends.md` and `crates/gnoblin-backend/parity.md` say dmabuf import is "supported: GLES and Vulkan". Vulkan
+- `contributing/backend-status.md` and `crates/gnoblin-backend/parity.md` say dmabuf import is "supported: GLES and Vulkan". Vulkan
   imports nothing.
 - `crates/gnoblin-schema/schema/tree/seat.toml:163-166` says Vulkan draws no kind, then says `shader` is drawn by a
   renderer that draws it. The code lists `shader` for Vulkan.
@@ -829,7 +829,7 @@ Sizes are working days for one agent: S is 1 to 2, M is 3 to 5, L is 6 to 10.
 | CI1  | CI and VM checks                                                                                            | `.github/workflows/matrix.yml`, `justfile`, `scripts/ci-install-system-libraries.sh`, `scripts/ci/vm/*`                                                                                                                                     | none to start; D1 to remove expected failures | M    |
 | P1   | Performance budgets and the soak                                                                            | new `gnoblin-render-vulkan/tests/perf.rs`; `justfile` `renderer-perf` (coordinated with CI1); `tests/gpu-memory-soak/DESIGN.md`                                                                                                             | V1, V3                                        | S    |
 | Y1   | YUV dmabufs (optional, beyond GLES)                                                                         | new `gnoblin-render-vulkan/src/ycbcr.rs`; format rows in `formats.rs`                                                                                                                                                                       | V5                                            | M    |
-| F1   | Gate, Vulkan first in `auto`, docs sweep, move this file                                                    | `select.rs` (one line); `docs/backends.md`, `docs/guides/window_effects.md`, `contributing/gpu-memory.md`, `docs/custom-shaders.md`, this design                                                                                            | all but Y1                                    | S    |
+| F1   | Gate, Vulkan first in `auto`, docs sweep, move this file                                                    | `select.rs` (one line); `contributing/backend-status.md`, `docs/guides/window_effects.md`, `contributing/gpu-memory.md`, `docs/custom-shaders.md`, this design                                                                              | all but Y1                                    | S    |
 
 ### 11.2 Order
 

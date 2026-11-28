@@ -47,7 +47,7 @@ each distribution. A passing CI job does not prove behaviour on a real seat.
 
 ## Test a nested session
 
-`GNOBLIN_BACKEND=nested gnoblin` runs a whole session in a window of your desktop (see [backends](../docs/backends.md)), and
+`GNOBLIN_BACKEND=nested gnoblin` runs a whole session in a window of your desktop (see [Start Gnoblin](../docs/starting-gnoblin.md)), and
 `GNOBLIN_BACKEND=headless` runs it with no window, which is what the tests use. `scripts/js-shell-screenshots.sh` takes
 pictures of the shipped shell on a real compositor. These sessions are not a login or a sandbox.
 

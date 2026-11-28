@@ -2,10 +2,12 @@
 
 `gnoblinctl` is the command-line client for a running Gnoblin session.
 
-It speaks IPC 0.2.0. A compositor at another IPC version is refused with
-exit 4, and the error names both versions. The list of commands is in the
-[command index](cli/index.md). This page covers how the client connects, what
-its exit codes mean, how to read logs, and how to script its output.
+It speaks IPC 0.2.0. A compositor at another IPC version is refused with exit 4, and the error names both versions.
+
+`gnoblinctl --help` lists the object types this build knows. `gnoblinctl OBJECT --help` lists the verbs and signals of one
+type, and `gnoblinctl OBJECT call --help` its methods and their possible values.
+
+This page covers how the client connects, what its exit codes mean, how to read logs, and how to script its output.
 
 ## Version
 
@@ -190,11 +192,11 @@ gnoblinctl output call 6 apply supersample=2
 
 - `gnoblinctl config get` prints the configuration the compositor last accepted.
 - `gnoblinctl config reload` asks the runtime to re-read its configuration. When the runtime runs a shell file (see
-  [starting Gnoblin](starting-gnoblin.md)), the request reloads that shell file as well.
+  [Start Gnoblin](/starting-gnoblin)), the request reloads that shell file as well.
 - `gnoblinctl config validate FILE` checks a file with the runtime's parser. It
   needs no session.
 - `gnoblinctl config init [DIR] [--language typescript|python|rust] [--force] [--sdk PATH]` writes a starter shell in the
-  language you choose: [TypeScript](typescript-shell.md), [Python](python-shell.md) or [Rust](rust-shell.md). It needs
+  language you choose: TypeScript, Python or Rust (see [Write your first shell](/write-your-first-shell)). It needs
   no session.
 
 ```sh
@@ -307,7 +309,7 @@ Next:
 #### Python
 
 It writes `pyrightconfig.json` beside `shell.py`, with the installed stub package in `extraPaths`, so Pyright and Pylance see
-the types. The stubs are `share/gnoblin/types/python` of the Gnoblin install (see [Install layout](install-layout.md)). When
+the types. The stubs are `share/gnoblin/types/python` of the Gnoblin install. When
 they are not installed the command says so on a `warn` line, writes no `pyrightconfig.json`, and still writes `shell.py`. A
 `pyrightconfig.json` that is already there is kept.
 
@@ -353,7 +355,7 @@ Next:
   4. To run it at every start, copy the library into the config directory with `cp /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so /home/me/.config/gnoblin/shell.so`, or set `[shell] path = "/home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so"` in /home/me/.config/gnoblin/config.toml.
 ```
 
-A shell that loads `shell.so` from the config directory is the [shell discovery](starting-gnoblin.md) of tier 4; the
+A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 4; the
 `[shell] path` setting is tier 3. Rebuild with the same `cargo build` line, and a running shell reloads the library.
 
 #### Refusals and `--force`
@@ -545,35 +547,99 @@ With `--json` it prints `types`, `library`, `library_files`, `tsconfig`, `tsconf
 
 ## Console
 
-`gnoblinctl console` opens a live prompt into the running JavaScript shell. Each
-line is evaluated in the shell's own runtime, between frames, with the same
-`gnoblin` global as `shell.ts`, and its value is printed. `.exit` or Ctrl-D
-leaves. It needs the JavaScript shell, the default (see
-[Which shell runs](typescript-shell.md#which-shell-runs)); the guide is
-[Console and inspector](js-console.md).
+`gnoblinctl console` opens a live prompt into the running TypeScript or JavaScript shell. Each line is one expression,
+evaluated in the shell's own runtime between frames, with the same `gnoblin` global as `shell.ts`. Its value is printed.
+It sees the clients and workspaces as they are now. A Python or Rust shell has no console; use the object commands above.
 
 ```sh
 gnoblinctl console
 gnoblinctl console --eval 'gnoblin.clients.length'
 ```
 
-- `--eval EXPR` evaluates one expression and prints its value as JSON. It exits
-  0 when the expression gave a value and 1 when it failed. `undefined` prints
-  as `null`.
-- `--json` prints each reply as the shell sent it: `ok`, `type`, `value`,
-  `text` and `truncated`, or `error` with `kind`, `message`, `location` and
-  `stack`, and in both `output`, the lines the expression printed through
-  `console`.
+```text
+gnoblin> gnoblin.clients.length
+2
+gnoblin> gnoblin.clients.focused?.title
+"Terminal"
+gnoblin> gnoblin.workspaces.list.map((ws) => [ws.id, ws.clients.length])
+[ [ "1", 2 ], [ "2", 0 ], [ "3", 0 ], [ "4", 0 ] ]
+```
 
-What an expression prints through `console` comes out before its value:
+- `--eval EXPR` evaluates one expression and prints its value as JSON. It exits 0 when the expression gave a value and 1 when
+  it failed. `undefined` prints as `null`.
+- `--json` prints each reply as the shell sent it: `ok`, then `type`, `value`, `text` and `truncated`, or `error` with
+  `kind`, `message`, `location` and `stack`; both carry `output`, the lines the expression printed through `console`.
 
-- `log`, `info` and `debug` go to standard output.
-- `warn` and `error` go to standard error.
-- With `--eval` all of them go to standard error, so standard output stays the
-  value alone.
+At the prompt, a line that ends inside an unfinished expression continues on the next line. These lines are commands:
 
-With no shell listening, `console` exits 1 with an error block that names the
-socket it tried and a hint:
+- `.exit` (or Ctrl-D) leaves, and `.help` lists the commands.
+- `.history` lists the session; `!!` runs the last expression again and `!N` runs expression N of `.history`.
+
+`rlwrap gnoblinctl console` adds arrow-key history. An error prints as a block with the message, where it happened and a
+hint, and the prompt goes on. When standard input is not a terminal there are no prompts, and a failing line makes the exit
+code 1:
+
+```sh
+echo 'gnoblin.clients.length' | gnoblinctl console
+```
+
+### What an expression can do
+
+- **Read and write live state.** `gnoblin.clients.at(0).x = 10` moves the window, in the transaction of the next frame.
+- **Define variables.** A `var`, `let` or `const` at the prompt, or an assignment to an undeclared name, is a global of the
+  running generation and stays for the next expression. Redefine a `let` or `const` with `var` or an assignment. Nothing the
+  console defines is kept across a reload, and nothing is written to disk.
+- **Return objects.** A value whose first character is `{` is read as an object literal. A settled promise shows its result.
+- **Read plain data.** `gnoblin.clients.toList()` and `gnoblin.workspaces.list` are arrays, so `map`, `filter` and `find` work.
+  A native collection has no array methods; on the TypeScript library a collection also takes `map` and `for ... of`.
+- **Run under a budget.** An expression has the shell's call budget of 1 second of CPU time. One that runs past it, such as
+  `while (true) {}`, is interrupted with a `budget` error, and the shell goes on.
+
+An object a library made prints as its class and id, then every member: `Client#3 { alive: true, appId: "foot", ... }`.
+A member that cannot be read shows `[Error: message]`. How other values print:
+
+- A nested object is a summary (class, id and first two text members); in JSON it is `{"$class": "Client", "id": "3", ...}`.
+- A function is `[Function name]`, a cycle is `[Circular]`, and anything deeper than six levels is `[Object]`.
+- A value over 64 KiB of text is cut and the reply says `"truncated": true`. Ask for less with `.map` or `.slice`.
+
+Lines an expression prints through `console` come out before its value:
+
+- `log`, `info` and `debug` go to standard output; `warn` and `error` go to standard error.
+- With `--eval` all of them go to standard error, so standard output stays the value alone.
+
+The prompt shows only what the expression you just ran printed; the log has the rest.
+
+### Read state
+
+| Expression                                      | Returns                                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| `gnoblin.clients.toList()`                      | Every window: `id`, `appId`, `title`, `focused`, `fullscreen`, `x`, `y`.        |
+| `gnoblin.workspaces.list`                       | Every workspace: `id`, `name`, `index`, `active` and `clients.length`.          |
+| `gnoblin.input.primary.describeBindings()`      | Every binding registered on the seat.                                           |
+| `inspect.clients()`                             | Every window as plain data, with `floating`, `width`, `height` and `workspace`. |
+| `inspect.workspaces()`                          | Every workspace, with the `layout` class name and the `clients` ids on it.      |
+| `inspect.bindings()`                            | Every binding on every input context, sorted by context, trigger and rank.      |
+| `inspect.render(value)`, `inspect.plain(value)` | What the prompt prints for a value; the value as plain data.                    |
+
+`gnoblin.clients.focused` is the window that holds the keyboard focus, or `undefined`. `inspect` exists at the prompt, and a
+TypeScript shell can import it with `import { inspect } from "gnoblin-core"`.
+
+Each entry of `describeBindings()` says who owns the binding (`owner`: `context`, the seat's own bindings, `layout` or
+`device`) and where it ranks. `rank` orders the bindings of one trigger the way a press does:
+
+1. A device's binding, then a layout's, then the context's.
+2. The higher `priority` first.
+3. The one registered first.
+
+Rank 1 runs first; a binding that declines hands the press to rank 2.
+
+### Who can connect
+
+The shell listens on `js.sock`, in the directory of the compositor's socket (`$XDG_RUNTIME_DIR/gnoblin/js.sock`, or beside
+`GNOBLIN_IPC_SOCKET`), mode 0600. Only the user the shell runs as is served, because anyone who can use the console can run code
+as that user in the shell. Set `GNOBLIN_JS_CONSOLE=0` in the session's environment to run the shell without a console.
+
+With no shell listening, `console` exits 1 with an error block that names the socket it tried and a hint:
 
 ```text
 error: no JavaScript shell is running
@@ -581,10 +647,6 @@ why:   cannot connect to /run/user/1000/gnoblin/js.sock: No such file or directo
 hint:  the session must be running, with the JavaScript shell: check that the
        session is up and that `GNOBLIN_JS_CONSOLE` is not `0`
 ```
-
-The prompt prints each result's text on standard output and each error as an
-error block on standard error, and goes on. When standard input is not a
-terminal there are no prompts and a failing line makes the exit code 1.
 
 ## Logs
 

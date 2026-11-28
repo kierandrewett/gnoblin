@@ -1,7 +1,7 @@
 //! One contract, three backends: the same scenarios against headless and nested, and the status table held to both.
 //!
 //! `crates/gnoblin-backend/parity.md` carries a table with one row per capability and one cell per backend, and
-//! `docs/backends.md` repeats it for people. This file measures the headless and nested columns by running the
+//! `contributing/backend-status.md` repeats it for people. This file measures the headless and nested columns by running the
 //! *same* scenario against each backend through the `Backend` trait: the scenario observes what the backend did
 //! (accepted, refused with the shared typed answer, delivered an event) and the table is the oracle, so a backend
 //! that quietly stops doing something, or starts doing something its cell calls refused, fails here. The DRM column
@@ -44,7 +44,7 @@ use nested_host::*;
 const DESIGN: &str = include_str!("../../gnoblin-backend/parity.md");
 
 /// The user page, which repeats the table in plain words.
-const USER_PAGE: &str = include_str!("../../../docs/backends.md");
+const USER_PAGE: &str = include_str!("../../../contributing/backend-status.md");
 
 /// The nested tests, whose names the table's `covered` rows cite.
 const NESTED_TESTS: &str = include_str!("nested.rs");
@@ -961,7 +961,7 @@ fn the_status_table_holds_for_nested() {
 #[test]
 fn the_user_page_says_what_the_design_table_says() {
     let design = table();
-    let page = StatusTable::parse(USER_PAGE).expect("docs/backends.md carries a parseable status table");
+    let page = StatusTable::parse(USER_PAGE).expect("contributing/backend-status.md carries a parseable status table");
     assert_eq!(
         page.rows.len(),
         design.rows.len(),
@@ -972,12 +972,12 @@ fn the_user_page_says_what_the_design_table_says() {
             .rows
             .iter()
             .find(|candidate| candidate.capability == row.capability)
-            .unwrap_or_else(|| panic!("docs/backends.md has no row for `{}`", row.capability));
+            .unwrap_or_else(|| panic!("contributing/backend-status.md has no row for `{}`", row.capability));
         for backend in gnoblin_testkit::backend_status::BACKENDS {
             assert_eq!(
                 words.cell(backend).status,
                 row.cell(backend).status,
-                "docs/backends.md and the design table disagree about `{}` on {backend}",
+                "contributing/backend-status.md and the design table disagree about `{}` on {backend}",
                 row.id
             );
         }

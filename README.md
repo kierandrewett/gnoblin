@@ -103,7 +103,7 @@ just dist /usr/local        # build in release mode and install the session; `ca
 
 The [source instructions](docs/install-source.md) cover prerequisites, a nested try-out window and the login session.
 `GNOBLIN_BACKEND=nested gnoblin` runs a session inside your current desktop without logging out; see
-[backends](docs/backends.md).
+[Start Gnoblin](docs/starting-gnoblin.md).
 
 [Configuration](docs/config.md) · [Window effects](docs/guides/window_effects.md) · [Event handlers](docs/user-scripts.md) · [All docs](docs/index.md)
 

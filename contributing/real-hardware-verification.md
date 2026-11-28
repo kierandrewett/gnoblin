@@ -16,7 +16,7 @@ Record the build you installed, distribution, GPU, displays and scale factors.
 ## 2. Check the hardware backend
 
 A login from a display manager has a seat and a GPU and no host compositor, so Gnoblin picks the `drm` backend by
-itself. See [backends](../docs/backends.md) for the rule.
+itself. See [Start Gnoblin](../docs/starting-gnoblin.md) for the rule.
 
 1. Ask the session which backend it runs on:
 
@@ -81,8 +81,7 @@ Then check a device setting, which only a real device can prove:
 3. Do the same with `Mouse.sensitivity` or `Mouse.naturalScroll` for a mouse.
 
 Another program's `libinput list-devices` shows its own libinput context, so it cannot confirm this. A device that does
-not take a setting is named once in the log (`gnoblinctl log --level WARN`, area `input`). See
-[backends](../docs/backends.md#input-device-settings).
+not take a setting is named once in the log (`gnoblinctl log --level WARN`, area `input`).
 
 ## 6. Lock and unlock
 
@@ -101,13 +100,13 @@ With the desktop portal backend installed:
 Gnoblin only routes the portal request. The selected backend decides access.
 
 On the hardware backend a screenshot or a screen share has nothing to read: it draws straight to the display and keeps
-no frame to read back, so the request is refused. That is expected today and is listed in [backends](../docs/backends.md); it
+no frame to read back, so the request is refused. That is expected today and is listed in [backend status](backend-status.md); it
 is not a finding.
 
 ## 8. Check a mode change
 
 A mode change on a hardware display is off unless the session starts with `GNOBLIN_DRM_MODESET=1`. See
-[backends](../docs/backends.md).
+[Start Gnoblin](../docs/starting-gnoblin.md).
 
 1. With the variable unset, run `gnoblinctl output call <id> apply mode=<another mode>`. Confirm it is refused with an
    error that names the variable, and that the display keeps its mode.

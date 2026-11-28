@@ -29,7 +29,7 @@ cargo xtask stage
 GNOBLIN_BACKEND=nested target/debug/gnoblin
 ```
 
-`GNOBLIN_BACKEND=headless` runs the same session with no window at all. See [backends](../docs/backends.md) for the settings of
+`GNOBLIN_BACKEND=headless` runs the same session with no window at all. See [Start Gnoblin](../docs/starting-gnoblin.md) for the settings of
 each. A nested session is not a login: use [hardware verification](real-hardware-verification.md) for that.
 
 ## Choose a prefix

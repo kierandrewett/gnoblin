@@ -46,7 +46,7 @@
 //!
 //! The frame is four subsurfaces around the session's own surface, so the session's output is the host's configure less the
 //! frame, the session's pointer coordinates are the surface's own, and the frame takes no pixel of the session's. The
-//! `frame` module has the layout, and `docs/backends.md` says what each host answers.
+//! `frame` module has the layout, and `contributing/backend-status.md` says what each host answers.
 //!
 //! //! # Failure modes first
 //!

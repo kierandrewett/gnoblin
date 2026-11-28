@@ -12,8 +12,8 @@
 // generation's document patch (`deviceDocument`); the shell commits it on load and again, a frame later, after any
 // later write (`deviceSettingsRevision` moves). `undefined` takes a setting back to the system's. The keyboard group
 // and the mouse and touchpad groups are applied by the compositor: the hardware backend gives them to every device of
-// the kind through libinput, on load and on every reload; a nested session leaves its host's devices alone
-// (docs/backends.md, "Input device settings"). `enabled = false`
+// the kind through libinput, on load and on every reload; a nested session leaves its host's devices alone.
+// `enabled = false`
 // has nothing behind it at all and is refused.
 //
 // This module reaches no host: the context it belongs to and the shell hooks are injected.

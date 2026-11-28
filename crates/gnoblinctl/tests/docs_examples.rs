@@ -15,11 +15,10 @@ use clap::{Arg, Command};
 /// reference, the CLI overview, and the guides and troubleshooting pages that show `gnoblinctl`.
 const DOCS: &[&str] = &[
     "docs/gnoblinctl.md",
-    "docs/cli/index.md",
     "docs/troubleshooting.md",
     "docs/config.md",
-    "docs/build-a-desktop.md",
-    "docs/bring-your-own-shell.md",
+    "docs/choose-a-shell.md",
+    "docs/write-your-first-shell.md",
     "docs/guides/files_and_load_order.md",
     "docs/guides/shortcuts.md",
 ];

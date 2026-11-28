@@ -8,7 +8,9 @@
 //!
 //! Plus the schema's signals. A dotted `gnoblin.` name is followed member by member from the `Gnoblin` class through the types it
 //! names. A `gnoblin.<object>.<signal>` event is a signal of the schema. A `.method(` call is matched by name across every
-//! class and interface, because a page does not say which object the receiver is.
+//! class and interface, because a page does not say which object the receiver is. It may be spelled as the page's example
+//! language spells it: `.request_transition(` in Python and Rust names the TypeScript member `requestTransition`, and a property
+//! is a call in Rust.
 //!
 //! A documented name that is not implemented must be listed in `xtask/docs-parity-allow.toml` with the
 //! slice that will implement it, or `docs wrong`. The gate fails on an unlisted name, and on a listed name
@@ -29,7 +31,7 @@ const ALLOW: &str = "xtask/docs-parity-allow.toml";
 const DOC_DIRS: &[&str] = &["docs/guides", "docs/recipes"];
 /// The reference page that explains the API, the one hand-written page that names its members.
 const REFERENCE_PAGES: &[&str] = &["infra/site/reference-src/concepts.md"];
-const DOC_FILES: &[&str] = &["docs/user-shell.md", "docs/user-scripts.md"];
+const DOC_FILES: &[&str] = &["docs/write-your-first-shell.md"];
 /// The interface every dotted `gnoblin.` name starts from.
 const ROOT_TYPE: &str = "Gnoblin";
 /// Methods of the JavaScript built-ins. A documented `list.map(` is language code, not a gnoblin name.
@@ -93,7 +95,9 @@ const BUILTIN_RECEIVERS: &[&str] = &[
     "console", "Math", "JSON", "Object", "Array", "Promise", "Date", "Number", "String", "Symbol", "Reflect", "this",
 ];
 /// A token that ends like this is a file name (`gnoblin.d.ts`), not a name of the API.
-const FILE_SUFFIXES: &[&str] = &[".ts", ".js", ".md", ".toml", ".json"];
+const FILE_SUFFIXES: &[&str] = &[".ts", ".js", ".md", ".toml", ".json", ".jsonl", ".conf"];
+/// The Python modules of the two libraries, which a page names when it says what a Python shell imports.
+const PYTHON_MODULES: &[&str] = &["gnoblin.core", "gnoblin.std"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -142,8 +146,18 @@ impl Implemented {
     /// A name is provided when it is a declared method (`.name`), an event or a namespace that holds
     /// one (`gnoblin.window` for `gnoblin.window.created`), or a path of members from the root type.
     fn provides(&self, name: &str) -> bool {
-        if name.starts_with('.') {
-            return self.methods.contains(name);
+        if let Some(member) = name.strip_prefix('.') {
+            if self.methods.contains(name) {
+                return true;
+            }
+            // A page spells a call as its example's language does: `.request_transition(` in Python and Rust is
+            // `requestTransition` in TypeScript, and a property such as `title` is a call in Rust.
+            let camel = snake_to_camel(member);
+            return self.methods.contains(&format!(".{camel}"))
+                || self
+                    .types
+                    .values()
+                    .any(|decl| decl.members.contains_key(member) || decl.members.contains_key(&camel));
         }
         // A hyphen spelling names the underscored signal.
         let name = name.replace('-', "_");
@@ -503,8 +517,12 @@ fn scan_paths(doc: &str, line: &str, line_number: usize, mentions: &mut Vec<Ment
         }
         let token = line[start..end].trim_end_matches(['.', '-']);
         search = end;
-        let file_name = FILE_SUFFIXES.iter().any(|suffix| token.ends_with(suffix));
-        if token.len() > "gnoblin.".len() && !file_name {
+        let file_name = FILE_SUFFIXES.iter().any(|suffix| token.ends_with(suffix))
+            || token
+                .rsplit('.')
+                .next()
+                .is_some_and(|last| last.bytes().all(|c| c.is_ascii_digit()));
+        if token.len() > "gnoblin.".len() && !file_name && !PYTHON_MODULES.contains(&token) {
             mentions.push(Mention {
                 name: token.to_owned(),
                 doc: doc.to_owned(),
@@ -545,6 +563,20 @@ fn scan_calls(doc: &str, line: &str, line_number: usize, mentions: &mut Vec<Ment
 
 fn is_name_char(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// `request_transition` as TypeScript spells it, `requestTransition`; a name with no underscore is unchanged.
+fn snake_to_camel(name: &str) -> String {
+    let mut parts = name.split('_');
+    let mut camel = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            camel.extend(first.to_uppercase());
+            camel.push_str(chars.as_str());
+        }
+    }
+    camel
 }
 
 fn is_ident(c: &char) -> bool {
@@ -811,6 +843,11 @@ declare module "gnoblin-core" {
             surface.events
         );
         assert!(!surface.methods.contains(".opacity"), "a property is not a method");
+        // A page spells a call as its example's language does: snake_case in Python and Rust, and a property is a call in Rust.
+        for spelled in [".app_id", ".appId", ".style"] {
+            assert!(surface.provides(spelled), "{spelled}");
+        }
+        assert!(!surface.provides(".no_such_member"));
         assert_eq!(surface.types["Client"].bases, ["Node"]);
         assert_eq!(surface.types["Rect"].bases, ["Vec2", "Size2D"]);
         assert_eq!(
