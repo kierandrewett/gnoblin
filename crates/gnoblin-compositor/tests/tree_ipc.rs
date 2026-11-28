@@ -1369,17 +1369,23 @@ fn window_titled<'a>(nodes: &'a [snapshot_node::Properties], title: &str) -> Opt
     nodes.iter().find(|node| node.class == "window" && node.title == title)
 }
 
-/// Re-attaches on the same connection until the snapshot holds a window titled `title`, and
-/// returns that attachment with the snapshot. Transactions made from the snapshot are based on
-/// its serial, which the window's creation may already have advanced. The composer creates the
-/// window node on the first frame after the client maps the window.
+/// Re-attaches on the same connection until the snapshot holds a window titled `title`, then hears out what the window's
+/// start-up leaves on the wire ([`hear_out_the_start_up`]). Returns the attachment, with the serial the tree has then
+/// and not the one the snapshot was taken at, and the snapshot. The composer creates the window node on the first frame
+/// after the client maps the window.
+///
+/// A re-attach on a connection that holds the tree is answered after the batches the frames published since the last
+/// attach, so the reply is read past them.
 fn snapshot_holding_window(wire: &mut Wire, title: &str) -> (AttachedPayload, Vec<snapshot_node::Properties>) {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut request_id = 1;
     loop {
-        let (attached, nodes) = attach_and_snapshot(wire, request_id);
+        attach(wire, request_id);
+        let attached: AttachedPayload = reply_skipping_changes(wire, "attach");
+        let nodes = snapshot_nodes(wire, attached.serial);
         if window_titled(&nodes, title).is_some() {
-            return (attached, nodes);
+            let serial = hear_out_the_start_up(wire, attached.serial);
+            return (AttachedPayload { serial, ..attached }, nodes);
         }
         assert!(
             Instant::now() < deadline,
@@ -1388,6 +1394,77 @@ fn snapshot_holding_window(wire: &mut Wire, title: &str) -> (AttachedPayload, Ve
         request_id += 1;
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The request id of the transactions [`hear_out_the_start_up`] sends, which no test uses.
+const START_UP_MARK: u64 = 1 << 40;
+
+/// Reads what a frame that follows a snapshot says: the batch of a `changes` frame, and nothing for the `ready` event of
+/// a window node. Any other frame fails.
+fn batch_of(envelope: &Envelope) -> Option<ChangesPayload> {
+    assert!(
+        matches!(envelope.kind, Some(Kind::Event(_))),
+        "an Event frame for the changes, got {envelope:?}"
+    );
+    assert_eq!(envelope.namespace, NAMESPACE);
+    match envelope.member.as_str() {
+        "changes" => Some(envelope.payload_as().expect("the payload decodes")),
+        "event" => {
+            let ready: EventPayload = envelope.payload_as().expect("the payload decodes");
+            assert_eq!(
+                ready.kind, "ready",
+                "the only event a window test is owed besides its changes: {ready:?}"
+            );
+            None
+        }
+        member => panic!("a `changes` batch or a `ready` event, got `{member}`: {envelope:?}"),
+    }
+}
+
+/// Reads until the compositor has said all it says about a window that a snapshot holds, and returns the serial the tree
+/// has then.
+///
+/// The snapshot is the tree as the frame that decided the attach left it before its batch, and the compositor goes on
+/// after it. A frame tells a connection its changes and then its events (`TreeDelivery::into_messages`), and answers the
+/// transactions it applied after that (`TreeFrame::drain`: a batch is published "before that frame's replies are sent").
+/// A window node and its `ready` event are one frame's, and the compositor sets the main seat's `focus` to the node in the
+/// next, so when the attach is decided in the frame that made the node the connection hears reply, snapshot at serial
+/// `n`, event `ready`, changes at `n + 1` (`set focus`). Which frame decides the attach is the machine's pace, so none of
+/// these is promised: not that the frame after a snapshot is a `changes` batch, not that the serial stays where the
+/// snapshot left it (a refusal carries the serial the tree has then, as `gnoblin-tree-client`'s `gate.rs` says), and not
+/// that a write built on the snapshot's serial lands (a write that names a node a later batch changed, here the seat's
+/// `focus`, is refused `stale-base`).
+///
+/// A transaction of no ops is applied and publishes nothing, so its answer marks the end of every batch published up to
+/// its frame. This sends one, reads to its answer, and sends the next, until two in a row were answered with no frame
+/// between them and the answer: nothing is left in flight, and what a test reads next is what it asked for.
+fn hear_out_the_start_up(wire: &mut Wire, mut serial: u64) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut quiet = 0;
+    while quiet < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the window's start-up never ended: the tree is at serial {serial}"
+        );
+        transact(wire, START_UP_MARK, serial, serial + 1, Vec::new());
+        let mut heard = false;
+        loop {
+            let envelope = wire.receive().expect("a frame");
+            if matches!(envelope.kind, Some(Kind::Reply(_))) {
+                assert_eq!(envelope.member, "transact");
+                let marked: ReplyPayload = envelope.payload_as().expect("the payload decodes");
+                assert!(marked.applied, "a transaction of no ops applies: {marked:?}");
+                serial = serial.max(marked.serial);
+                break;
+            }
+            heard = true;
+            if let Some(batch) = batch_of(&envelope) {
+                serial = serial.max(batch.serial);
+            }
+        }
+        quiet = if heard { 0 } else { quiet + 1 };
+    }
+    serial
 }
 
 /// Reads change batches until the changes published so far satisfy `done`.
@@ -1402,25 +1479,7 @@ fn changes_until(wire: &mut Wire, done: impl Fn(&[change::Properties]) -> bool) 
     while !done(&all) {
         assert!(Instant::now() < deadline, "the expected changes never arrived: {all:?}");
         let envelope = wire.receive().expect("a frame");
-        assert!(
-            matches!(envelope.kind, Some(Kind::Event(_))),
-            "an Event frame for the changes, got {envelope:?}"
-        );
-        assert_eq!(envelope.namespace, NAMESPACE);
-        match envelope.member.as_str() {
-            "changes" => {
-                let batch: ChangesPayload = envelope.payload_as().expect("the payload decodes");
-                all.extend(batch.changes);
-            }
-            "event" => {
-                let ready: EventPayload = envelope.payload_as().expect("the payload decodes");
-                assert_eq!(
-                    ready.kind, "ready",
-                    "the only event a window test is owed besides its changes: {ready:?}"
-                );
-            }
-            member => panic!("a `changes` batch or a `ready` event, got `{member}`: {envelope:?}"),
-        }
+        all.extend(batch_of(&envelope).into_iter().flat_map(|batch| batch.changes));
     }
     all
 }
@@ -1539,7 +1598,9 @@ fn a_refused_transaction_leaves_the_window_node_untouched() {
     let (attached, nodes) = snapshot_holding_window(&mut wire, "Steady");
     let node = window_titled(&nodes, "Steady").expect("the window node").id;
 
-    // A base that is not the current serial is refused before any of its ops apply.
+    // A base that is not the current serial is refused before any of its ops apply. The attachment is at the serial the
+    // window's start-up settled at, so the compositor has nothing of its own left to publish and only this transaction
+    // could move the serial.
     transact(&mut wire, 2, 7, 1, vec![set_double(node, "x", 999.0)]);
     let refused: ReplyPayload = reply_skipping_changes(&mut wire, "transact");
     assert!(!refused.applied, "the stale transaction is refused");
