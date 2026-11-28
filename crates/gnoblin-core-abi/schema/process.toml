@@ -279,6 +279,105 @@ type = "object:process"
 name = "process_listener"
 since = "0.2.0"
 kind = "interface"
+example.typescript = '''
+import { gnoblin, ProcessListener } from "gnoblin-core";
+import type { Process } from "gnoblin-core";
+
+class Notify extends ProcessListener {
+    onExited(process: Process) {
+        // Every program the shell starts ends here, including notify-send: pick the one you mean.
+        if (process.argv[0] === "date") {
+            gnoblin.spawn(["notify-send", `date ended with ${process.exitCode}`]);
+        }
+    }
+}
+
+gnoblin.process.addListener(new Notify());
+gnoblin.input.primary.bind("Super+d", () => {
+    const date = gnoblin.process.spawn(["date", "+%H:%M"], { stdout: "capture" });
+    date.wait().then(() => gnoblin.spawn(["notify-send", date.exit?.stdout ?? ""]));
+});
+'''
+example.python = '''
+from gnoblin import BindingEvent, Gnoblin, Process, ProcessListener, SpawnOptions, StreamMode
+
+gnoblin = Gnoblin.get()
+
+
+class Notify(ProcessListener):
+    def on_exited(self, process: Process) -> None:
+        # Every program the shell starts ends here, including notify-send: pick the one you mean.
+        if process.argv[0] == "date":
+            gnoblin.spawn(["notify-send", f"date ended with {process.exit_code}"])
+
+
+def show_time(event: BindingEvent) -> None:
+    date = gnoblin.process.spawn(["date", "+%H:%M"], SpawnOptions(stdout=StreamMode.CAPTURE))
+    def notify_date() -> None:
+        finished = date.exit
+        gnoblin.spawn(["notify-send", (finished.stdout if finished else None) or ""])
+
+    date.wait().then(notify_date)
+
+
+gnoblin.process.add_listener(Notify())
+gnoblin.input.primary.bind("Super+d", show_time)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core as gnoblin;
+use gnoblin_core::{BindingEvent, Gnoblin, Process, ProcessListenerHandlers, SpawnOptions, StreamMode};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Rc::new(Gnoblin::get(&objects)?);
+    let processes = model.process()?;
+    let notifier = Rc::clone(&model);
+    let listener = ProcessListenerHandlers {
+        on_exited: Some(Box::new(move |process: Process| {
+            if process.argv()?.first().map(String::as_str) == Some("date") {
+                let code = process.exit()?.and_then(|exit| exit.exit_code);
+                notifier.spawn(&["notify-send".to_owned(), format!("date ended with {code:?}")], None)?;
+            }
+            Ok(())
+        })),
+    }
+    .implement(&objects)?;
+    processes.add_listener(&listener)?;
+
+    let input = model.input()?;
+    let primary = input.primary()?;
+    let spawner = Rc::clone(&model);
+    primary.bind(
+        "Super+d",
+        Some(move |_event: BindingEvent| {
+            let date = spawner.spawn(
+                &["date".to_owned(), "+%H:%M".to_owned()],
+                Some(&SpawnOptions {
+                    cwd: None,
+                    env: None,
+                    stdin: None,
+                    stdout: Some(StreamMode::Capture),
+                    stderr: None,
+                    output_limit: None,
+                    timeout: None,
+                }),
+            )?;
+            let inner = Rc::clone(&spawner);
+            date.wait()?.then(move || {
+                let output = date.exit()?.and_then(|exit| exit.stdout).unwrap_or_default();
+                inner.spawn(&["notify-send".to_owned(), output], None)?;
+                Ok(())
+            })?;
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # A process ended, however it ended.
 [[object.method]]
