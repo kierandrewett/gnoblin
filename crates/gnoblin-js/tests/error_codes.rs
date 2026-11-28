@@ -1,4 +1,4 @@
-//! One scheme of error codes for the script API (`docs/shell-api/errors.md`, "Error codes").
+//! One scheme of error codes for the script API (`infra/site/reference-src/error-codes.md`).
 //!
 //! Three schemes existed: untyped kebab-case `GnoblinError.code` strings, the snake_case `OperationErrorCode`, and
 //! bespoke classes with no code. The specification gives no codes, so the snake_case set the host already spoke is the
@@ -36,13 +36,9 @@ fn union_members(text: &str) -> BTreeSet<String> {
     body[..end].split('"').skip(1).step_by(2).map(str::to_owned).collect()
 }
 
-/// The first column of the "Error codes" table of the errors page.
+/// The first column of the table in `error-codes.md`, the page the reference's Errors page reads.
 fn documented_codes() -> BTreeSet<String> {
-    let page = read("docs/shell-api/errors.md");
-    let start = page.find("## Error codes").expect("the page has the section");
-    let rest = &page[start + 3..];
-    let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
-    section
+    read("infra/site/reference-src/error-codes.md")
         .lines()
         .filter_map(|line| line.strip_prefix("| `"))
         .filter_map(|line| line.split('`').next())
@@ -74,7 +70,10 @@ fn typescript_sources() -> Vec<PathBuf> {
 fn the_docs_and_the_library_list_the_same_codes() {
     let library = union_members(&read("data/js/gnoblin-core/errors.ts"));
     let documented = documented_codes();
-    assert_eq!(library, documented, "errors.ts and docs/shell-api/errors.md");
+    assert_eq!(
+        library, documented,
+        "errors.ts and infra/site/reference-src/error-codes.md"
+    );
     assert!(
         library.iter().all(|code| !code.contains('-')),
         "the codes are snake_case: {library:?}"
@@ -152,11 +151,8 @@ fn the_old_kebab_case_codes_are_gone_from_everything_a_script_reads() {
     }
     assert!(found.is_empty(), "old codes are back:\n{}", found.join("\n"));
     for page in [
-        "docs/shell-api/errors.md",
-        "docs/shell-api/types.md",
-        "docs/shell-api/windows.md",
-        "docs/shell-api/input.md",
-        "docs/shell-api/processes.md",
+        "infra/site/reference-src/error-codes.md",
+        "infra/site/reference-src/concepts.md",
     ] {
         let text = read(page);
         for gone in [
@@ -204,7 +200,7 @@ fn what_the_throw_sites_throw_carries_a_documented_code() {
 fn a_refused_trigger_is_a_type_error_the_script_branches_on_by_its_class() {
     let mut rig = world(1, false, "new Layout()", "");
     // Before: `parseTrigger('Super+!')`, which only the TypeScript library had; the trigger is refused where it is bound. A bad argument
-    // is a `TypeError` with no `code` (docs/shell-api/errors.md: "A `TypeError` or a `RangeError` is the script's own mistake ... no code").
+    // is a `TypeError` with no `code` (infra/site/reference-src/concepts.md: "A `TypeError` or a `RangeError` is the script's own mistake ... no code").
     let got = caught(&mut rig, "gnoblin.input.primary.bind('Super+!', () => {})");
     assert_eq!(got, "TypeError||false|true");
 }

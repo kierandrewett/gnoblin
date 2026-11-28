@@ -38,7 +38,7 @@ fn language_of(word: &str) -> Option<Language> {
 /// One fenced example of a tab group.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Example {
-    /// The page, relative to `docs/` (`shell-api/idle.md`).
+    /// The page, relative to `docs/` (`guides/shortcuts.md`).
     pub page: String,
     /// The line of the opening fence, counted from 1. A line `n` of the code is line `fence_line + n` of the page.
     pub fence_line: usize,

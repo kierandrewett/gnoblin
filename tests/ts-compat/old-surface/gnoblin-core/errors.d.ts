@@ -1,4 +1,4 @@
-/** Why a call failed. `docs/shell-api/errors.md` says what each code means. */
+/** Why a call failed. the Errors page of the API reference says what each code means. */
 export type ErrorCode = "invalid_argument" | "not_found" | "already_exists" | "invalid_state" | "read_only" | "unsupported" | "denied" | "busy" | "cancelled" | "timed_out" | "unavailable" | "internal" | "config_rejected";
 /**
  * What a failed operation on a native object throws. `code` says why and `target` names the object and member, as in

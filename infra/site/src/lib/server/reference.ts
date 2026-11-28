@@ -143,22 +143,15 @@ export function resolve(from: Pkg, name: string): Entity | undefined {
     return entities.get(key(from, name)) ?? entities.get(key("core", name));
 }
 
-/** The meaning of each error code: the table of docs/shell-api/errors.md, which the Rust `ErrorCode` points to for them. */
+/** The meaning of each error code: the table of infra/site/reference-src/error-codes.md, which the Rust `ErrorCode` points to for them. */
 function readErrorCodes(): Map<string, string> {
-    const file = path.join(__DOCS_DIR__, "shell-api/errors.md");
-    const text = readFileSync(file, "utf8");
-    const start = text.indexOf("\n## Error codes");
-    if (start === -1) throw new Error(`${file} has no "Error codes" section`);
+    const file = path.resolve(__DOCS_DIR__, "../infra/site/reference-src/error-codes.md");
     const codes = new Map<string, string>();
-    for (const row of text
-        .slice(start + 1)
-        .split("\n")
-        .slice(1)) {
+    for (const row of readFileSync(file, "utf8").split("\n")) {
         const match = /^\|\s*`([a-z_]+)`\s*\|\s*(.*?)\s*\|\s*$/.exec(row);
         if (match) codes.set(match[1]!, match[2]!);
-        else if (codes.size && !row.startsWith("|")) break;
     }
-    if (!codes.size) throw new Error(`${file}: the "Error codes" section has no table of codes`);
+    if (!codes.size) throw new Error(`${file} has no table of codes`);
     return codes;
 }
 

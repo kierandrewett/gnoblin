@@ -1,7 +1,7 @@
 //! `gnoblin.idle` (`IdleMonitor`, `IdleWatch` and `IdleInhibitor` of `gnoblin-core`, served by the native core) over a fake
 //! compositor and a fake owner connection.
 //!
-//! The cases are those of `docs/shell-api/idle.md` that the compositor's reading can back: the validation of a watch,
+//! The cases are those of the `idle.toml` examples that the compositor's reading can back: the validation of a watch,
 //! its states (not idle when it starts, idle once, active again, idle again), a watch of its own time each, the
 //! inhibitor that delays idleness, `cancel` and its `onClosed`, the lifetime of the connection (opened when a script
 //! wants one, closed when it does not, every hold given back when the generation is retired) and the failures first:

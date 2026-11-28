@@ -65,7 +65,7 @@ const SIGNALS: &[(&str, Signal)] = &[
     ("cont", Signal::CONT),
 ];
 
-/// The codes of `docs/shell-api/errors.md` a process call can fail with.
+/// The codes of `infra/site/reference-src/error-codes.md` a process call can fail with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessCode {
     /// A limit or an option is wrong.
@@ -94,7 +94,7 @@ impl ProcessCode {
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[error("{message}")]
 pub struct ProcessError {
-    /// `invalid_argument`, `not_found`, `busy` or `internal`, the codes `docs/shell-api/errors.md` lists.
+    /// `invalid_argument`, `not_found`, `busy` or `internal`, the codes `infra/site/reference-src/error-codes.md` lists.
     pub code: ProcessCode,
     /// What the script's author reads.
     pub message: String,

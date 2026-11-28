@@ -13,8 +13,7 @@ Every listed interface is on by default. A setting under `protocols` switches of
 Notes column, and a global switched off is advertised to nobody. Clients that already bound an interface keep their
 existing connection until they disconnect.
 
-`shell.ts`, `shell.py` and a Rust shell cannot turn one off: no object of the shell API carries the choice (see
-[Settings with no object](/js-settings)).
+`shell.ts`, `shell.py` and a Rust shell cannot turn one off: no object of the shell API carries the choice.
 
 ## Access
 
@@ -65,8 +64,8 @@ have it.
 | `zwlr_gamma_control_manager_v1`                        | 1       | Per-output gamma ramps                                                          | Restricted | Switch: `protocols.wlr-gamma-control`.                                                                                                                        |
 | `zwlr_output_power_manager_v1`                         | 1       | Output power state                                                              | Restricted | Switch: `protocols.wlr-output-power-management`.                                                                                                              |
 | `zwlr_output_manager_v1`                               | 4       | Read outputs and apply a new layout                                             | Restricted | Switch: `protocols.wlr-output-management`.                                                                                                                    |
-| `ext_session_lock_manager_v1`                          | 1       | Secure session locking with an external locker                                  | Everyone   | See [Session locking](/session-lock). Switch: `protocols.ext-session-lock`.                                                                                   |
-| `ext_background_effect_manager_v1`                     | 1       | Client-defined background blur regions                                          | Everyone   | See [Background blur](background-effects.md). Switch: `protocols.ext-background-effect-v1`.                                                                   |
+| `ext_session_lock_manager_v1`                          | 1       | Secure session locking with an external locker                                  | Everyone   | See [Session locking](/session-lock.md). Switch: `protocols.ext-session-lock`.                                                                                |
+| `ext_background_effect_manager_v1`                     | 1       | Client-defined background blur regions                                          | Everyone   | See [Background blur](/guides/window_effects.md). Switch: `protocols.ext-background-effect-v1`.                                                               |
 | `ext_workspace_manager_v1`                             | 1       | The workspace list a panel shows                                                | Restricted | Partial: it lists the declared workspaces, and none is active unless a shell writes `active_workspace`. Requests are ignored.                                 |
 | `zwlr_virtual_pointer_manager_v1`                      | 2       | Move, click and scroll the session's pointer                                    | Restricted | Events take the same path as a mouse's, so a modal, the lock and a shell's grabs see them.                                                                    |
 | `zwp_virtual_keyboard_manager_v1`                      | 1       | Type into the focused window                                                    | Everyone   | A sandboxed client never sees it.                                                                                                                             |
@@ -138,14 +137,13 @@ window, so window rules do not match it, and Gnoblin keeps no registry of layer
 surfaces to configure, list or subscribe to.
 
 A shell that holds the node tree sees each layer surface as a `surface` node and
-may place it itself: see
-[Place popups, subsurfaces and layer surfaces](shell-api/scene.md#place-popups-subsurfaces-and-layer-surfaces).
+may place it itself.
 
-![Quickshell panel above Firefox in a Gnoblin session](images/gnoblin-quickshell-firefox.png)
+![Quickshell panel above Firefox in a Gnoblin session](/images/gnoblin-quickshell-firefox.png)
 
 _Quickshell positions the panel with the layer-shell protocol._
 
-![A file manager beneath the same Quickshell panel](images/gnoblin-quickshell-files.png)
+![A file manager beneath the same Quickshell panel](/images/gnoblin-quickshell-files.png)
 
 _Layer-shell panels remain separate from ordinary application windows._
 

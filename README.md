@@ -62,8 +62,7 @@ and the [examples](examples/README.md) for small example shells, and the [TypeSc
   own password dialogs for polkit and the keyring's unlock prompt. For polkit it
   checks the password with polkit's own helper, and no script can answer. A shell
   may draw the keyring prompt instead. See
-  [authentication](docs/shell-api/authentication.md) and
-  [keyring passphrase prompts](docs/shell-api/requests.md).
+  [replace built-in dialogs](docs/guides/replace-built-in-dialogs.md).
 - **Portal routing.** Gnoblin routes portal interfaces to the backend you choose.
   It does not manage app permissions; the selected backend decides them. The
   Gnoblin backend shows its normal consent dialogs.
@@ -73,7 +72,7 @@ and the [examples](examples/README.md) for small example shells, and the [TypeSc
 
 ## Supported protocols
 
-The [Wayland protocol catalogue](docs/wayland-protocols.md) lists every global a session advertises, its version, who can
+The [Wayland protocol catalogue](https://gnoblin.org/reference/wayland-protocols) lists every global a session advertises, its version, who can
 bind it and the setting that switches it off. It includes:
 
 - `wlr-layer-shell`, `ext-background-effect-v1` and `wlr-screencopy`

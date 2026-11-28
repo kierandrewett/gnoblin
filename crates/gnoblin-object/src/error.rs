@@ -1,12 +1,12 @@
 //! A failed call: an `E_*` code of the ABI, the script API's string code, and the words that go with it.
 //!
 //! The ABI's integer says what kind of failure it was and is what every shell has always read. `E_REFUSED` and `E_ERR` stand for several
-//! things the script API tells apart, so a failure also carries an [`ErrorCode`], the one set of `docs/shell-api/errors.md`, which a
+//! things the script API tells apart, so a failure also carries an [`ErrorCode`], the one set of `infra/site/reference-src/error-codes.md`, which a
 //! library reports through `GnoblinObjectApi::last_error_code` and a client reads beside the integer.
 
 use gnoblin_core_abi as abi;
 
-/// Why a call failed, in the words of the script API. `docs/shell-api/errors.md` says what each one means.
+/// Why a call failed, in the words of the script API. `infra/site/reference-src/error-codes.md` says what each one means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     /// An argument is invalid.
@@ -38,7 +38,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    /// Every code, in the order `docs/shell-api/errors.md` lists them.
+    /// Every code, in the order `infra/site/reference-src/error-codes.md` lists them.
     pub const ALL: [ErrorCode; 13] = [
         ErrorCode::InvalidArgument,
         ErrorCode::NotFound,
