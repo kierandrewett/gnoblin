@@ -6,32 +6,32 @@
     import { docsHref } from "#lib/nav.ts";
     import { PROJECT_LINKS } from "#lib/site.ts";
 
-    const REFERENCE = [
+    const GUIDES = [
         {
-            title: "Settings in your shell",
-            href: docsHref("js-settings"),
-            text: "What you can set on devices, outputs, windows, workspaces and keys, with an example each.",
+            title: "Configuration files",
+            href: docsHref("config"),
+            text: "Where the files live, how they load and how to reload them.",
         },
         {
             title: "Animations",
             href: docsHref("guides/animations"),
             text: "What moves on its own, how to turn it off and how to animate a window yourself.",
         },
-        {
-            title: "Input",
-            href: docsHref("config/configure/input"),
-            text: "Keyboards, mice and touchpads.",
-        },
         { title: "Shortcuts", href: docsHref("guides/shortcuts"), text: "Bind any command to a key." },
         {
+            title: "Input devices",
+            href: docsHref("guides/input-devices"),
+            text: "Keyboards, mice and touchpads.",
+        },
+        {
             title: "Monitors",
-            href: docsHref("config/configure/monitors"),
+            href: docsHref("guides/monitors"),
             text: "Settings for the screens you connect.",
         },
         {
-            title: "Portals",
-            href: docsHref("config/configure/portals"),
-            text: "Which programs answer apps that ask for files, screenshots and more.",
+            title: "Desktop services",
+            href: docsHref("guides/desktop-services"),
+            text: "The keyring, portals and location: which programs answer apps that ask.",
         },
     ];
 </script>
@@ -53,7 +53,7 @@
         </p>
         <p class="cta">
             <a class="btn primary" href={docsHref("installation")}>Install</a>
-            <a class="btn secondary" href={docsHref("")}>Read the docs</a>
+            <a class="btn secondary" href={docsHref("write-your-first-shell")}>Docs</a>
         </p>
         <div class="hero-shot">
             <Screenshot
@@ -88,13 +88,14 @@
     <ul>
         <li><a href={docsHref("installation")}>Install</a></li>
         <li><a href={docsHref("bring-your-own-shell")}>Choose a shell</a></li>
+        <li><a href={docsHref("write-your-first-shell")}>Write your first shell</a></li>
         <li><a href={docsHref("config")}>Configure</a></li>
         <li><a href={docsHref("troubleshooting")}>Troubleshooting</a></li>
     </ul>
 
-    <h2>Configuration reference</h2>
+    <h2>Guides</h2>
     <div class="pairs">
-        {#each REFERENCE as item (item.href)}
+        {#each GUIDES as item (item.href)}
             <div class="card">
                 <h3><a href={item.href}>{item.title}</a></h3>
                 <p>{item.text}</p>
@@ -104,14 +105,12 @@
 
     <h2>Shell development</h2>
     <ul>
-        <li><a href={docsHref("shell-integration")}>Integration guide</a>: what a shell needs to work with Gnoblin.</li>
         <li>
-            Write a shell in <a href={docsHref("typescript-shell")}>TypeScript</a>,
-            <a href={docsHref("python-shell")}>Python</a> or <a href={docsHref("rust-shell")}>Rust</a>: the same objects
-            in each language.
+            <a href={docsHref("write-your-first-shell")}>Write your first shell</a> in TypeScript, Python or Rust: the same
+            objects in each language.
         </li>
-        <li><a href={docsHref("bridge")}>Compositor bridge</a>: talk to Gnoblin from your own program.</li>
-        <li><a href={docsHref("wayland-protocols")}>Wayland protocols</a>: the interfaces Gnoblin offers.</li>
+        <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
+        <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
     </ul>
 
     <h2>Useful links</h2>

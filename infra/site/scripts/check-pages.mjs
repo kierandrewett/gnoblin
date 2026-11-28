@@ -458,7 +458,7 @@ for (const width of [320, 375, 480, 768, 1280]) {
                     logo: xs(".brand"),
                     nav: xs(".site a"),
                     search: xs(".search-field"),
-                    right: xs(".proj a, .compact > *"),
+                    right: xs(".tools > *, .compact > *"),
                 };
             });
             if (shots) {
@@ -474,6 +474,55 @@ for (const width of [320, 375, 480, 768, 1280]) {
                 failures.push(
                     `header: ${url} at ${width}px is ${JSON.stringify(geometry)}, / is ${JSON.stringify(reference)}`,
                 );
+            }
+        }
+        await page.close();
+    }
+}
+
+// The header has the mark, Docs, Reference, search and the theme toggle, and nothing else; the docs sidebar is four flat sections;
+// the phone menu holds the same two links and the same sidebar.
+{
+    const SECTIONS = ["Install", "Start", "Guides", "Recipes"];
+    for (const width of [1440, 900, 375]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        await page.goto(`${base}/docs/installation`, { waitUntil: "networkidle" });
+        const bar = await page.evaluate(() => ({
+            links: [...document.querySelectorAll("header.topbar a")].map((a) => a.textContent.trim()),
+            site: [...document.querySelectorAll("header.topbar .site a")].map((a) => a.textContent.trim()),
+        }));
+        if (width >= 1100 && bar.site.join() !== "Docs,Reference")
+            failures.push(
+                `header at ${width}px has the links ${JSON.stringify(bar.site)}, expected Docs and Reference`,
+            );
+        if (bar.links.some((l) => !["Gnoblin", "Docs", "Reference"].includes(l)))
+            failures.push(`header at ${width}px has extra links: ${JSON.stringify(bar.links)}`);
+        if (width < 1100) await page.getByRole("button", { name: "Open menu" }).click();
+        const nav = await page.evaluate(() => {
+            const side = [...document.querySelectorAll('nav[aria-label="Documentation"]')].find(
+                (n) => n.getClientRects().length,
+            );
+            if (!side) return null;
+            const open = [...side.querySelectorAll(".sec")].filter((s) => s.querySelector("ul"));
+            return {
+                sections: [...side.querySelectorAll(".sec-h")].map((b) => b.textContent.trim()),
+                open: open.map((s) => s.querySelector(".sec-h").textContent.trim()),
+                nested: side.querySelectorAll("ul ul").length,
+                sheetLinks: document.querySelector("dialog.sheet[open] nav.site")
+                    ? [...document.querySelectorAll("dialog.sheet[open] nav.site a")].map((a) => a.textContent.trim())
+                    : null,
+            };
+        });
+        {
+            if (!nav) failures.push(`sidebar at ${width}px is not shown`);
+            else {
+                if (nav.sections.join() !== SECTIONS.join())
+                    failures.push(`sidebar at ${width}px has the sections ${JSON.stringify(nav.sections)}`);
+                if (nav.open.join() !== "Install")
+                    failures.push(`sidebar at ${width}px opens ${JSON.stringify(nav.open)} on an Install page`);
+                if (nav.nested) failures.push(`sidebar at ${width}px has nested lists`);
+                if (width < 1100 && nav.sheetLinks?.join() !== "Docs,Reference")
+                    failures.push(`menu sheet at ${width}px has the links ${JSON.stringify(nav.sheetLinks)}`);
             }
         }
         await page.close();

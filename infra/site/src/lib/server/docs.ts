@@ -42,7 +42,25 @@ function checkSidebar(all: Map<string, string>) {
         if (seen.has(slug)) problems.push(`src/lib/nav.ts lists "${slug}" twice`);
         seen.add(slug);
     }
+    // A sidebar label is the page's h1, so the reader sees the same words in the sidebar and on the page.
+    for (const { slug, label } of NAV_ORDER) {
+        const file = all.get(slug);
+        if (file === undefined) continue;
+        const h1 = firstHeading(readFileSync(path.join(DOCS_DIR, file), "utf8"));
+        if (h1 !== label)
+            problems.push(`src/lib/nav.ts labels "${slug}" "${label}", but docs/${file} starts with "# ${h1}"`);
+    }
     if (problems.length) throw new Error(`Documentation sidebar check failed:\n${problems.join("\n")}`);
+}
+
+/** The text of the first `# ` heading outside code fences, with inline code marks removed. */
+function firstHeading(source: string): string | null {
+    let fenced = false;
+    for (const line of source.split("\n")) {
+        if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+        else if (!fenced && line.startsWith("# ")) return line.slice(2).replace(/`/g, "").trim();
+    }
+    return null;
 }
 
 /** Resolves a link or image path written in docs/<fromFile> to its URL on this site, or null when nothing is there. */

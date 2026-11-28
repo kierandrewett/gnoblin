@@ -29,6 +29,8 @@ export interface NavPackage {
 }
 
 export interface ReferenceNav {
+    /** The hand-written pages (Concepts and the others), listed first in the tree. */
+    pages: { label: string; href: string }[];
     packages: NavPackage[];
 }
 

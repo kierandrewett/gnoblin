@@ -3,7 +3,7 @@
     // and focus returns to the menu button). On docs pages it holds the docs navigation.
     import type { Snippet } from "svelte";
     import { afterNavigate } from "$app/navigation";
-    import { PROJECT_LINKS, SITE_NAV, type SiteArea } from "#lib/site.ts";
+    import { SITE_NAV, type SiteArea } from "#lib/site.ts";
     import { search } from "#lib/state.svelte.ts";
     import SearchField from "../search/SearchField.svelte";
     import IconButton from "../ui/IconButton.svelte";
@@ -64,9 +64,6 @@
         </nav>
         {#if menu}{@render menu()}{:else if docsSlug !== null}<SideNav current={docsSlug} sheet />{/if}
         <div class="foot">
-            <nav aria-label="Project" class="proj">
-                {#each PROJECT_LINKS as link (link.label)}<a href={link.href}>{link.label}</a>{/each}
-            </nav>
             <ThemeToggle />
         </div>
     </div>
@@ -171,21 +168,8 @@
         margin-top: auto;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        padding: var(--s-3) var(--s-4) var(--s-3) var(--s-5);
+        justify-content: flex-end;
+        padding: var(--s-3) var(--s-4);
         border-top: 1px solid var(--line);
-    }
-
-    .proj {
-        display: flex;
-        gap: var(--s-5);
-        font-size: 14px;
-        color: var(--ink-2);
-    }
-
-    .proj a {
-        min-height: 44px;
-        display: inline-flex;
-        align-items: center;
     }
 </style>
