@@ -105,7 +105,7 @@ $ gnoblinctl output get 6 nosuch
 
 ```text
 error: invalid value 'nosuch' for '[PROPERTY]'
-  [possible values: name, make, model, modes, mode, scale, transform, primary, enabled, x, y, width, height]
+  [possible values: name, make, model, modes, mode, scale, supersample, transform, primary, enabled, x, y, width, height]
 ```
 
 ## Session commands
