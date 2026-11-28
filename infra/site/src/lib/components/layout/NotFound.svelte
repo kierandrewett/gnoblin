@@ -11,8 +11,8 @@
     <div class="field"><SearchField size="lg" keys={false} /></div>
     <div class="links">
         <MoreLink href={docsHref("installation")}>Install</MoreLink>
-        <MoreLink href={docsHref("config")}>Config API</MoreLink>
-        <MoreLink href={docsHref("bring-your-own-shell")}>Choose a shell</MoreLink>
+        <MoreLink href={docsHref("guides/configuration-files")}>Configuration files</MoreLink>
+        <MoreLink href={docsHref("choose-a-shell")}>Choose a shell</MoreLink>
     </div>
 </section>
 

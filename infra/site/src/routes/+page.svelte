@@ -9,7 +9,7 @@
     const GUIDES = [
         {
             title: "Configuration files",
-            href: docsHref("config"),
+            href: docsHref("guides/configuration-files"),
             text: "Where the files live, how they load and how to reload them.",
         },
         {
@@ -87,9 +87,9 @@
     <h2>Documentation</h2>
     <ul>
         <li><a href={docsHref("installation")}>Install</a></li>
-        <li><a href={docsHref("bring-your-own-shell")}>Choose a shell</a></li>
+        <li><a href={docsHref("choose-a-shell")}>Choose a shell</a></li>
         <li><a href={docsHref("write-your-first-shell")}>Write your first shell</a></li>
-        <li><a href={docsHref("config")}>Configure</a></li>
+        <li><a href={docsHref("guides/configuration-files")}>Configure</a></li>
         <li><a href={docsHref("troubleshooting")}>Troubleshooting</a></li>
     </ul>
 

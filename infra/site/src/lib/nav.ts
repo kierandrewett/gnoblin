@@ -35,7 +35,7 @@ export const NAV: NavSection[] = [
         label: "Start",
         items: [
             { label: "Start Gnoblin", slug: "starting-gnoblin" },
-            { label: "Choose a shell", slug: "bring-your-own-shell" },
+            { label: "Choose a shell", slug: "choose-a-shell" },
             { label: "Write your first shell", slug: "write-your-first-shell" },
             { label: "Troubleshooting", slug: "troubleshooting" },
         ],
@@ -44,7 +44,7 @@ export const NAV: NavSection[] = [
         id: "guides",
         label: "Guides",
         items: [
-            { label: "Configuration files", slug: "config" },
+            { label: "Configuration files", slug: "guides/configuration-files" },
             { label: "Shortcuts", slug: "guides/shortcuts" },
             { label: "Window rules", slug: "guides/window-rules" },
             { label: "Window effects", slug: "guides/window-effects" },
@@ -59,7 +59,7 @@ export const NAV: NavSection[] = [
             { label: "Lock screen", slug: "guides/lock-screen" },
             { label: "Desktop services", slug: "guides/desktop-services" },
             { label: "Logging", slug: "guides/logging" },
-            { label: "XR", slug: "xr" },
+            { label: "XR", slug: "guides/xr" },
         ],
     },
     {
@@ -69,17 +69,20 @@ export const NAV: NavSection[] = [
             { label: "Complete starter config", slug: "recipes/complete-starter-config" },
             { label: "Dim unfocused windows", slug: "recipes/dim-unfocused-windows" },
             { label: "Dwindle like Hyprland", slug: "recipes/dwindle-like-hyprland" },
-            { label: "Laptop input", slug: "recipes/laptop-input" },
-            { label: "Put apps on named workspaces", slug: "recipes/put-apps-on-named-workspaces" },
-            { label: "Small desktop", slug: "recipes/small-desktop" },
-            { label: "Window frame parts", slug: "recipes/window-frame" },
-            { label: "Writing workspace", slug: "recipes/writing-workspace" },
+            { label: "Named workspaces", slug: "recipes/named-workspaces" },
+            { label: "Build a small desktop", slug: "recipes/small-desktop" },
+            { label: "Fill a window frame with your own parts", slug: "recipes/window-frame" },
         ],
     },
 ];
 
 /** Pages that exist in docs/ on purpose without a sidebar entry. They are built and linked from other pages. */
-export const UNLISTED: string[] = ["", "gnoblinctl"];
+export const UNLISTED: string[] = [
+    // The welcome page, the recipes overview and gnoblinctl are reached from links in other pages.
+    "",
+    "recipes",
+    "gnoblinctl",
+];
 
 /** The URL of a docs page. */
 export function docsHref(slug: string): string {
