@@ -179,7 +179,7 @@ struct Unit<'a> {
 }
 
 fn unit_id(example: &Example) -> String {
-    let page = example.page.trim_end_matches(".md").replace(['/', '-', '.'], "_");
+    let page = example.page.trim_end_matches(".md").replace(['/', '-', '.', ':'], "_");
     format!("p_{page}_L{}", example.fence_line)
 }
 
