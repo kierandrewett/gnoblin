@@ -649,6 +649,8 @@ since = "0.2.0"
 
 # The style of one scope: every window, a workspace's windows, a selection of windows or one window. There is one object for each scope,
 # and asking for a scope again gives it. Its functions work on windows by their node, which is what the window's `id` says as a number.
+# A value the tree draws differently is not applied yet: a per-corner radius, a value over a limit and a shader while custom shaders are off are
+# said once by the frame as `not applied: style.<property>: <reason>`.
 [[object]]
 name = "style"
 export = { js = "ClientStyle", py = "ClientStyle", rust = "ClientStyle" }
