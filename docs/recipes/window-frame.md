@@ -1,7 +1,7 @@
 # Fill a window frame with your own parts
 
 Each example sets the frame callback of `Decorations`, then starts the decorations. The
-[window frame reference](/js-window-frame) names every outlet and part. The callback goes in your shell file:
+[WindowFrame](/reference/std/window-frame) page names every outlet and part. The callback goes in your shell file:
 `shell.ts` for TypeScript, `shell.py` for Python, or the `main` of a Rust shell library. A save reloads the shell and
 frames every window again, so a change shows at once.
 
@@ -330,4 +330,4 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 The bottom and right edges take their room from the window, so a tiled window is smaller by 22 pixels below and 12 on the
 right, and the strip gives its 22 pixels back while the window is maximised.
 
-See [resize handles outside the frame](/js-window-frame#resize-handles) for handles that take no room.
+See [ResizeHandles](/reference/std/resize-handles) for handles that take no room.

@@ -1,23 +1,28 @@
-# The window menu and the not-responding alert
+# Window menu
 
-The stock shell draws two small dialogs that belong to a window: the window menu, and the alert for a window that has
-stopped answering. Both are the shell's own interface, so a config can change what they offer or draw its own. Each has a
-switch: leave `WindowMenus` `start()` or `NotRespondingAlerts` `start()` out of your shell file (`shell.ts`, `shell.py`,
-or your Rust shell library).
+The stock shell draws two small dialogs that belong to a window: the window menu, and the alert for a window that has stopped
+answering. Both are the shell's own interface, so your [shell file](/guides/configuration-files) can change what they offer
+or draw its own. Each has a switch: leave `WindowMenus` `start()` or `NotRespondingAlerts` `start()` out of your shell file.
 
-## The window menu
+## Open the menu
 
 The menu opens when:
 
 - You right-click a titlebar. The titlebar runs the seat's `right_click` action, which is `menu` by default.
 - A client calls `xdg_toplevel.show_window_menu` with a serial the compositor gave it on an input event. A request with any
-  other serial is ignored, whether or not a shell is running: a menu takes the keyboard, so a client could otherwise steal it.
+  other serial is ignored, because a menu takes the keyboard and a client could otherwise steal it.
 - You press the window-menu key.
 - A program calls `window.request_menu`.
 
-The compositor sends each of these to the shell as a `menu` request on the window, with the anchor in global coordinates.
+The compositor sends each of these to the shell as a `menu` request on the window, with the anchor in global logical coordinates.
 While a shell holds the tree, no `menu_requested` signal goes out, so a second program does not open a second menu over the
 shell's.
+
+A program that is not a shell hears the request as the `gnoblin.window.menu_requested` signal. It carries:
+
+- The anchor rectangle: `x`, `y`, `width` and `height`.
+- The `source`: `client`, `keyboard` or `extension`.
+- The `seat`.
 
 The menu offers:
 
@@ -30,29 +35,62 @@ The menu offers:
 | Move to workspace | Opens a submenu with a workspace on each line.                 |
 | Close             | Asks the window to close.                                      |
 
-An entry that does not apply is shown dim and the keyboard skips it.
+An entry that does not apply is dim and the keyboard skips it.
 
 ### Keys and pointer
 
-- Up, Down, Tab and Shift+Tab move the selection. Home and End go to the ends.
-- A letter jumps to the next entry that starts with it.
-- Return or Space runs the selected entry. Right opens a submenu, and Left closes it.
-- Escape closes the submenu, or the menu when none is open.
-- The pointer selects the entry it is over, and a left click runs it.
-- A press anywhere else closes the menu. The press is not passed on.
+- Up, Down, Tab and Shift+Tab move the selection, and Home and End go to the ends. A letter jumps to the next entry that
+  starts with it.
+- Return or Space runs the selected entry. Right opens a submenu, and Left closes it. Escape closes the submenu, or the menu
+  when none is open.
+- The pointer selects the entry it is over, and a left click runs it. A press anywhere else closes the menu and is not passed
+  on.
 
-Only one menu is open at a time. Asking for another closes the first. The menu also closes when its window closes, when the
-session locks, and when the not-responding alert opens. No menu opens while the session is locked.
+Only one menu is open at a time, and asking for another closes the first. The menu also closes when its window closes, when the
+session locks and when the not-responding alert opens. None opens while the session is locked.
 
-The menu for a `secure` window is `secure`, so a screen capture masks it. The menu takes the keyboard while it is open and
-gives it back when it closes.
+The menu for a `secure` window is `secure`, so a screen capture masks it. The menu takes the keyboard while it is open and gives
+it back on close.
 
 ### Move and Resize
 
-Move and Resize use the keyboard. The arrow keys move the window by 16 pixels, or grow and shrink it when you chose Resize.
-Return keeps the new place and Escape puts the window back. The window stays inside the work area. The same modes are
-the `moveWithKeys` and `resizeWithKeys` members of `WindowMenus`, described in
-[Window policy](/js-window-policy#move-and-resize-with-the-keyboard).
+Move and Resize use the keyboard:
+
+- The arrow keys move the window by 16 pixels, or grow and shrink it for Resize, never below 120 by 80.
+- Return, Enter or Space keeps the new place, and Escape puts the window back.
+- The window stays inside the work area. The mode ends when the window closes or the session locks.
+- It does not start for a window that is fullscreen, maximised, tiled or not showing. A snapped window is unsnapped first.
+
+Start the library's modes with `Repositioning` `start()`, or give the service a function of your own through its `moveWithKeys`
+and `resizeWithKeys` members:
+
+::: tabs
+
+```typescript
+import { Repositioning } from "gnoblin-std";
+import type {} from "gnoblin-std";
+
+Repositioning.get().start();
+```
+
+```python
+from gnoblin.std import Repositioning
+
+Repositioning.get().start()
+```
+
+```rust
+use gnoblin_std::Repositioning;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    Repositioning::get(&g.objects()?.std()?)?.start()?;
+    Ok(())
+}
+```
+
+:::
 
 ## Change what the menu offers
 
@@ -175,15 +213,14 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
 :::
 
-Put this in `~/.config/gnoblin/shell.ts`, `shell.py`, or a module you import. `defaultItems(client)` is the stock list, so a
-provider can add to it. Right-click a titlebar and Copy title sits above Close. The entry runs `wl-copy`, so install it
-first.
+`defaultItems(client)` is the stock list, so a provider can add to it. Right-click a titlebar and Copy title sits above Close.
+The entry runs `wl-copy`, so install it first.
 
 ## Draw your own menu
 
-Every request ends in the provider's `show` method, with the window and the anchor in global coordinates. Give a provider
-a `show` method to draw something else in place of the library's card. A menu you draw yourself should take the keyboard,
-close on a press elsewhere, and be `secure` when the window is, as the stock menu does.
+Every request ends in the provider's `show` method, with the window and the anchor in global coordinates. Give a provider a
+`show` method to draw something else in place of the library's card. A menu you draw yourself should take the keyboard, close
+on a press elsewhere, and be `secure` when the window is, as the stock menu does.
 
 ::: tabs
 
@@ -309,68 +346,30 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
 Without `WindowMenus` `start()` the compositor still sends the requests and nothing answers them.
 
-## Keyboard modes and the open card
+To answer a request without the menu service, add a `RequestListener` to `WindowState` and handle the `menu` request yourself:
+`handle()` in TypeScript and Python, `take()` in Rust. Answering it stops the stock menu. Use the window's own id for other
+operations, because focus may have moved while the menu was open.
 
-The stock Move and Resize entries start a keyboard mode, where the arrow keys move or resize the window, Return keeps the
-place and Escape puts the window back. The entries are dim until a mode can start. Start the library's own modes with
-`Repositioning` `start()`, or give the service a function of your own:
+`WindowMenus` `current` is the open card, and `currentChanged` (`on_current_changed` in Rust) tells you when one opens. The
+source tree has working shells in `examples/29-native-menus` and `examples/32-native-policy`.
 
-::: tabs
-
-```typescript
-import { Repositioning } from "gnoblin-std";
-import type {} from "gnoblin-std";
-
-Repositioning.get().start();
-```
-
-```python
-from gnoblin.std import Repositioning
-
-Repositioning.get().start()
-```
-
-```rust
-use gnoblin_std::Repositioning;
-use gnoblin_std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
-    Repositioning::get(&g.objects()?.std()?)?.start()?;
-    Ok(())
-}
-```
-
-:::
-
-- The `moveWithKeys` member starts the keyboard move mode in place of the library's.
-- The `resizeWithKeys` member starts the keyboard resize mode in place of the library's.
-
-Example 32 (`examples/32-native-policy`, with `-ts` and `-py`) starts the library's window policy, including these modes.
-
-`WindowMenus` `current` is the open card. Listen to `currentChanged` (`on_current_changed` in Rust) to hear a card open,
-and to the card's `closed` signal to hear it close.
-
-Example 29 (`examples/29-native-menus`, with `-ts` and `-py`) starts the menu with three entries of its own and logs what the
-card does.
+The reference has every member: [WindowMenus](/reference/std/window-menus), [MenuProvider](/reference/std/menu-provider),
+[MenuEntry](/reference/std/menu-entry) and [RequestListener](/reference/std/request-listener).
 
 ## The not-responding alert
 
 The compositor pings each client that has a window. A client that leaves a ping unanswered for longer than the
-`check-alive-timeout` setting has its windows marked `unresponsive`. The setting is in the
-[window management](/config/configure/window_management) section, 5000 ms by default. A timeout of `0` turns the pings off,
-so no window is ever marked.
-
-The stock shell looks at the windows once a second and opens an alert for each one that has stopped answering:
+`check-alive-timeout` (5000 ms by default; 0 turns the pings off) has its windows marked `unresponsive`. The stock shell looks
+at the windows once a second and opens an alert for each one that has stopped answering:
 
 - **Wait** closes the alert. It does not come back for that window until the window has answered a ping and then stopped
   answering again. It is the default, and Escape chooses it.
-- **Force quit** kills the window's process. It does nothing for the first half second after the alert opens, so a click or
-  a key already on its way cannot press it. The compositor refuses its own process, init, and a process that is not the one
-  that opened the window.
+- **Force quit** kills the window's process. It does nothing for the first half second, so a click or key already on its way
+  cannot press it. The compositor refuses its own process, init, and a process that is not the one that opened the window.
 
-The alert takes the keyboard and gives it back when it closes. It is `secure` when the window is. It closes by itself when the
-window answers again or goes, and no alert opens while the session is locked.
+The alert takes the keyboard and gives it back when it closes. It is `secure` when the window is, closes by itself when the window
+answers again or goes, and does not open while the session is locked.
 
 To turn it off, leave `NotRespondingAlerts` `start()` out of your shell file. To draw your own alert, turn it off and read the
-window's `unresponsive` property yourself. The `kill()` method on a client is the call behind Force quit.
+window's `unresponsive` property yourself. The client's `kill()` method is the call behind Force quit. See
+[NotRespondingAlerts](/reference/std/not-responding-alerts).

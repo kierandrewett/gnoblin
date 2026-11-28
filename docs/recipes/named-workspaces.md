@@ -1,8 +1,8 @@
-# Set up a writing workspace
+# Named workspaces
 
-Give a writing workspace a stable ID, send new editor windows there, and bind keys that show a workspace or move the
-focused window to one. Put this in your shell file: `~/.config/gnoblin/shell.ts`, `~/.config/gnoblin/shell.py`, or a
-Rust shell crate's `lib.rs`. The three do the same thing:
+Give workspaces stable IDs, send new editor windows to one, and bind keys that show a workspace or move the focused window to
+one. Put this in your [shell file](/guides/configuration-files). The three languages do the same thing. Replace the example app
+ID with the value `gnoblinctl window list --json` prints:
 
 ::: tabs
 
@@ -163,11 +163,11 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 Each workspace declares a stable id. The id is what keys and code refer to, and `byId` answers nothing for an id you
 did not declare.
 
-| Argument or option | Accepted value                    | Meaning                                                                                      |
-| ------------------ | --------------------------------- | -------------------------------------------------------------------------------------------- |
-| id                 | Required, unique non-empty string | Stable workspace identity used by code and keys.                                             |
-| `name`             | A string; defaults to the id      | Label shown for the workspace.                                                               |
-| `layout`           | A layout object                   | How the windows of the workspace are arranged. See [workspaces](../shell-api/workspaces.md). |
+| Argument or option | Accepted value                    | Meaning                                                                              |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------ |
+| id                 | Required, unique non-empty string | Stable workspace identity used by code and keys.                                     |
+| `name`             | A string; defaults to the id      | Label shown for the workspace.                                                       |
+| `layout`           | A layout object                   | How the windows of the workspace are arranged. See [Workspaces](/guides/workspaces). |
 
 Adding a workspace whose id is already in the list is refused, so keep the ids unique. Your file replaces the stock
 workspaces, so keep at least one. `Super+1` to `Super+4` show the four workspaces, and `Super+Shift+w` moves the focused
@@ -176,4 +176,12 @@ window to `write` without showing it.
 `client.moveToWorkspace(write)` (`move_to_workspace` in Python and Rust) moves the window and answers whether it moved. It does not move a fullscreen client or a
 dialog, so check the result if the window must end up on `write`.
 
-See [workspaces](../shell-api/workspaces.md) for the full member list.
+To route several apps, keep a table of app IDs and workspace IDs, such as `{ "org.mozilla.firefox": "web" }`, and look the workspace
+up in the `added` listener.
+
+- A `ClientCollectionListener` added with `addListener` also hears the windows that are already open, so they move too.
+- An app ID matches as a whole string. To match a prefix, use `startsWith` in TypeScript, `startswith` in Python or `starts_with`
+  in Rust.
+- Placement happens when a window is added. You can move the window afterwards, and the rule does not run again for it.
+
+See [Workspaces](/guides/workspaces) and [Window rules](/guides/window-rules#send-a-window-to-a-workspace).

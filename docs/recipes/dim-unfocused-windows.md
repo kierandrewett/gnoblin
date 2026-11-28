@@ -1,7 +1,7 @@
 # Dim unfocused windows
 
 Set the opacity of windows that do not have the keyboard. Put the script in the file for your language: `shell.ts`,
-`shell.py`, or a shell library written in Rust (see [Write a shell in Rust](/rust-shell)).
+`shell.py`, or a shell library written in Rust (see [Configuration files](/guides/configuration-files)).
 
 ::: tabs
 
@@ -132,9 +132,9 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
 :::
 
-See [transitions](/js-transitions) for what the work callback may change and how `rollback` is used.
+See [Animations](/guides/animations#what-the-callback-may-do) for what the work callback may change.
 
 Opacity affects text and controls too. For a translucent panel with opaque text, use transparency in the client's
 background instead. Remove the listener and save to go back to full opacity.
 
-See [window style](/js-style) for the style properties.
+See [Window effects](/guides/window-effects) for the style properties.

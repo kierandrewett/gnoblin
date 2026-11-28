@@ -12,7 +12,7 @@ on your system.
 
 - TypeScript: `~/.config/gnoblin/shell.ts`
 - Python: `~/.config/gnoblin/shell.py`
-- Rust: `src/lib.rs` of a shell library; see [write a shell in Rust](/rust-shell)
+- Rust: `src/lib.rs` of a shell library
 
 ::: tabs
 
@@ -57,10 +57,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
 :::
 
-Install the selected applications first. Start Waybar and Mako with the session: see [autostart](/guides/autostart).
+Install the selected applications first. Start Waybar and Mako with the session: see [Autostart](/guides/autostart).
 A shell file can start them too; [Waybar, Fuzzel and Mako](/bring-your-own-shell#waybar-fuzzel-and-mako) shows how.
-No shell can set the cursor theme either: see [cursor themes](/guides/cursors).
 
 A trigger is bound once, so if the starter that `gnoblinctl config init` wrote already binds one of these, edit that
-line instead of adding another. See [shell setup](/bring-your-own-shell) for choosing the programs that provide the
+line instead of adding another. See [Shell setup](/bring-your-own-shell) for choosing the programs that provide the
 visible desktop.

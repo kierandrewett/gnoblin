@@ -1,0 +1,182 @@
+# Dialogs
+
+Gnoblin draws its own dialogs:
+
+- The consent dialog that an app's screenshot, screen cast, input or secret request raises.
+- The passphrase prompt that unlocks the keyring.
+- The polkit password prompt.
+
+The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
+dialog. The compositor draws the question over everything, grabs the pointer and keyboard while it is open, and focuses Deny.
+
+You have two ways to change what happens, and the built-in dialog stays as the fallback in both, so a request is never left
+without a way to ask you:
+
+- Your shell file can look at each request and refuse it.
+- A program of your own can replace the consent and passphrase dialogs.
+
+The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a script may only watch and
+refuse requests. See [Authentication](/reference/core/authentication).
+
+## Refuse a request from your shell
+
+A script can look at each request before its dialog opens and refuse it. This is policy only: a script cannot allow a request,
+answer for you, or see a passphrase.
+
+::: tabs
+
+```typescript
+import { DialogListener } from "gnoblin-core";
+import type { DialogRequest } from "gnoblin-core";
+
+class NoScreenshots extends DialogListener {
+    onConsentRequest(request: DialogRequest) {
+        if (request.subject === "Screenshot" && request.appId !== "org.gnome.Shell") {
+            request.decline("screenshots are off");
+        }
+    }
+}
+
+gnoblin.dialogs.addListener(new NoScreenshots());
+```
+
+```python
+from gnoblin import DialogListener, DialogRequest, Gnoblin
+
+gnoblin = Gnoblin.get()
+
+
+class NoScreenshots(DialogListener):
+    def on_consent_request(self, request: DialogRequest) -> None:
+        if request.subject == "Screenshot" and request.app_id != "org.gnome.Shell":
+            request.decline("screenshots are off")
+
+
+gnoblin.dialogs.add_listener(NoScreenshots())
+```
+
+```rust
+use gnoblin_core as gnoblin;
+use gnoblin_core::{DialogListenerHandlers, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Gnoblin::get(&objects)?;
+    let dialogs = model.dialogs()?;
+    let listener = DialogListenerHandlers {
+        on_consent_request: Some(Box::new(|request| {
+            if request.subject()? == "Screenshot" && request.app_id()? != "org.gnome.Shell" {
+                request.decline(Some("screenshots are off"))?;
+            }
+            Ok(())
+        })),
+        ..Default::default()
+    }
+    .implement(&objects)?;
+    dialogs.add_listener(&listener)?;
+    Ok(())
+}
+```
+
+:::
+
+The compositor shows each consent and passphrase request to the shell for 250 ms before the dialog opens. `decline(reason)`
+refuses it: the requester is told it was cancelled and no dialog opens. In Rust the reason is an `Option`, so pass `Some("...")`
+or `None`.
+
+A listener that does nothing, throws or runs past its time budget leaves the request to the built-in dialog. A listener that
+throws is logged once, and the next listener still runs.
+
+A request has:
+
+- `kind`: `consent` or `secret`. TypeScript uses the strings, Python `DialogKind.CONSENT` and `DialogKind.SECRET`, and Rust
+  `DialogKind::Consent` and `DialogKind::Secret`.
+- `appId` (`app_id` in Python and Rust): the app the compositor verified.
+- `subject`: the portal interface of a consent request, or the app's own prompt text of a passphrase request, which is not to
+  be trusted as identity.
+- `deadline`: when the compositor takes the request back, in milliseconds on its own clock.
+
+Nothing a script does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
+nothing hides or shortens the 500 ms delay before Allow works, the name of the app that asks, or the lock icon on the
+passphrase prompt. See [Dialogs](/reference/core/dialogs) and [DialogRequest](/reference/core/dialog-request).
+
+## Replace the dialogs with your own program
+
+For each consent request the compositor picks one of two servers:
+
+| A program holds `portal.ui`      | Who serves the request                         |
+| -------------------------------- | ---------------------------------------------- |
+| No                               | The built-in dialog.                           |
+| Yes, and the session is unlocked | The program. The built-in dialog stays closed. |
+| Yes, and the session is locked   | Neither. The request fails with `locked`.      |
+
+The program gets half of the time the requester will wait, and the built-in dialog gets what is left.
+
+### Claim the slot
+
+Only the session owner's connection can claim a slot, and any program that connects to the IPC socket as your user is that
+connection. Start the program with the session, as [Autostart](/guides/autostart) describes, for example from a systemd user unit.
+
+The program finds the socket through `$GNOBLIN_IPC_SOCKET`, or at `$XDG_RUNTIME_DIR/gnoblin/ipc.sock` when that is unset, and
+claims the slot with the `gnoblin-client` crate. This Rust program denies every request:
+
+```rust
+use gnoblin_client::unix::{UnixTransport, socket_path};
+use gnoblin_client::{Client, Event};
+use gnoblin_model::Provider;
+use gnoblin_types::Version;
+
+let path = socket_path(|name| std::env::var(name).ok())?;
+let mut client = Client::connect(UnixTransport::connect(&path)?, Version::new(0, 3, 0))?;
+client.claim_slot("portal.ui", Provider::Shell)?;
+loop {
+    if let Event::RequestOffered { request, title, message, subject, .. } = client.next_event()? {
+        client.claim(request)?;
+        // Draw the dialog for `subject`, then answer once the user has chosen.
+        client.answer(request, b"deny")?;
+    }
+}
+```
+
+Replace the version with the one your Gnoblin build serves. Only the `gnoblin-client` crate wraps slot claims; the TypeScript
+and Python SDKs do not. A second program that claims `portal.ui` while one holds it is refused. Only the holder gives the slot
+back with `release_slot`, and a holder that disconnects gives it back too.
+
+### What your program receives
+
+Each consent request arrives as a `request.offered` event for the `portal.ui` slot:
+
+| Field      | Content                                                                         |
+| ---------- | ------------------------------------------------------------------------------- |
+| `slot`     | `portal.ui`.                                                                    |
+| `title`    | The portal interface that asked, such as `Screenshot` or `ScreenCast`.          |
+| `message`  | The question to show, written by the portal backend.                            |
+| `subject`  | The app id of the caller, as UTF-8. It is empty when the caller has no app id.  |
+| `deadline` | When the compositor takes the request back and hands it to the built-in dialog. |
+
+`subject` is the identity to show. The portal backend verifies it from the caller's connection to the session bus, and the
+request body never supplies it. Never show the app's own text as its identity.
+
+Claim the request, then answer with exactly one of two byte strings: `allow` lets the app have what it asked for, and `deny`
+refuses it. Anything else, including `Allow`, `allow\n` and an empty answer, is not understood and never counts as consent.
+
+### What the compositor still enforces
+
+A replacement dialog cannot waive these rules:
+
+- **Deny is the default.** Only the exact answer `allow` grants. Every failure ends in the built-in dialog, which opens with
+  Deny focused.
+- **An early allow is a refusal.** An `allow` within 500 ms of the offer counts as `deny`, so a click already in progress
+  cannot accept it.
+- **The identity comes from the compositor.** Your program cannot change the app id the portal backend verified.
+- **A failing replacement falls back.** The built-in dialog serves the request when your program declines it, answers
+  something it does not understand, does not answer before the deadline, or disconnects while it holds the request.
+- **A request that is over ends the offer.** If the app gives up, the portal backend goes away or the session locks, the
+  compositor tells your program the request ended and refuses a late answer. A lock refuses the request with `locked`.
+- **Only the owner's connection takes part.** Any other connection cannot claim the slot, answer or give it back.
+- **Grants are the compositor's record.** An allowed secret request is recorded by the compositor, never by your program, and
+  a lock clears every secret grant.
+
+The `prompt.secret` slot works the same way for the keyring's passphrase prompt. With no claimant, or when the claimant
+leaves, the compositor's own passphrase dialog serves the request.
