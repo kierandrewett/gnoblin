@@ -6,7 +6,7 @@ Hyprland names, the actions you bind to keys, and where Gnoblin differs.
 
 Put the setup in a TypeScript file, `shell.ts`, a Python file, `shell.py`, or a Rust shell library. The three spell the same
 object the same way, with each language's naming: `forceSplit` in TypeScript is `force_split` in Python and Rust. See
-[Write a shell in Rust](/rust-shell) for a Rust crate, and [Python shell](/python-shell) for a Python file.
+[Configuration files](/guides/configuration-files) for where each file lives.
 
 ## The setup
 
@@ -157,7 +157,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 :::
 
 These keys are a suggestion; the stock starter binds none of them. A trigger that is already bound at the same priority
-is refused, so pick keys your file does not use (see [Keyboard shortcuts](/shell-api/keyboard-shortcuts)).
+is refused, so pick keys your file does not use (see [Shortcuts](/guides/shortcuts)).
 
 An action runs on the layout you call it on, and acts on the window that has focus on the workspace that holds the layout.
 
@@ -257,5 +257,5 @@ a successful one makes the workspace compute again. In Rust each returns `Result
   through `pointer`.
 - Gaps are taken off before the ratio, as every Gnoblin tiling layout does: with a gap of 20 on 1000 pixels, a half is 490.
 
-For the layout's place among the others see [Workspaces](/shell-api/workspaces#layouts), and for the drags
-[Input handlers](/shell-api/input-handlers#tiling-drags).
+For the layout's place among the others see [Workspaces](/guides/workspaces), and for the drags that resize and swap tiles see
+[SwapBinding](/reference/std/swap-binding) and [SplitResizeBinding](/reference/std/split-resize-binding).

@@ -16,11 +16,12 @@ use clap::{Arg, Command};
 const DOCS: &[&str] = &[
     "docs/gnoblinctl.md",
     "docs/troubleshooting.md",
-    "docs/config.md",
     "docs/choose-a-shell.md",
     "docs/write-your-first-shell.md",
-    "docs/guides/files_and_load_order.md",
+    "docs/guides/configuration-files.md",
     "docs/guides/shortcuts.md",
+    "docs/guides/lock-screen.md",
+    "docs/guides/logging.md",
 ];
 
 /// Fenced languages whose lines are shell commands.
@@ -307,22 +308,22 @@ fn config_validate_runs_on_a_valid_and_an_invalid_file() {
 
 /// Pages whose TypeScript samples are checked: whole directories of `docs/` and single pages. A page that does not
 /// document the TypeScript shell is not listed.
-const TS_DOC_DIRS: &[&str] = &["docs/config", "docs/recipes"];
+const TS_DOC_DIRS: &[&str] = &["docs/recipes"];
 const TS_DOC_FILES: &[&str] = &[
-    "docs/config.md",
-    "docs/js-settings.md",
+    "docs/write-your-first-shell.md",
+    "docs/guides/configuration-files.md",
     "docs/guides/shortcuts.md",
-    "docs/guides/window_rules.md",
-    "docs/guides/files_and_load_order.md",
-    "docs/guides/autostart.md",
-    "docs/guides/session_settings.md",
-    "docs/guides/theming.md",
-    "docs/guides/wallpapers.md",
-    "docs/guides/window_effects.md",
-    "docs/guides/window_snapping.md",
-    "docs/guides/window_state_shortcuts.md",
+    "docs/guides/window-rules.md",
+    "docs/guides/window-effects.md",
     "docs/guides/animations.md",
-    "docs/guides/cursors.md",
+    "docs/guides/autostart.md",
+    "docs/guides/monitors.md",
+    "docs/guides/input-devices.md",
+    "docs/guides/workspaces.md",
+    "docs/guides/dialogs.md",
+    "docs/guides/window-menu.md",
+    "docs/guides/lock-screen.md",
+    "docs/guides/xr.md",
 ];
 
 /// The fewest samples the pages must hold, so a parse that stops finding them fails loudly.

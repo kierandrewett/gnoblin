@@ -55,7 +55,7 @@ fn typescript_sources() -> Vec<PathBuf> {
 fn time_pages() -> Vec<PathBuf> {
     let root = repo();
     [
-        "docs/js-transitions.md",
+        "docs/guides/window-effects.md",
         "docs/guides/animations.md",
         "infra/site/reference-src/concepts.md",
     ]
@@ -79,6 +79,14 @@ const SECONDS_ALLOWED: &[(&str, &str)] = &[
         "`t` is the time in seconds",
         "the `t` argument of a WGSL `effect` function (`ShaderFilter`) is the shader language's clock in seconds, as every shader's \
          `time` is; it is read by the GPU code in the source string, never set or read by a script as a parameter",
+    ),
+    (
+        "Time in seconds.",
+        "the `t` row of the shader guide's table: a shader's clock is in seconds, as above; the GPU code reads it, a script never sets it",
+    ),
+    (
+        "seconds, and the log names its hash",
+        "how long the compositor keeps a slow shader switched off: a fact about the compositor, not a parameter a script passes",
     ),
     ("getSeconds", "`Date.getSeconds`, the clock widget's seconds field"),
     (

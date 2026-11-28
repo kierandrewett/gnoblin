@@ -1,8 +1,8 @@
 # Autostart
 
-A spawn call at the top level of the shell's entry file (`shell.ts`, `shell.py`, or the `main` of a Rust shell) starts its program when the shell loads the file. A reload does not start
+A spawn call at the top level of your [shell file](/guides/configuration-files) (`shell.ts`, `shell.py`, or the `main` of a Rust shell) starts its program when the shell loads the file. A reload does not start
 a second copy: the program that is running stays, and one you take out of the file is stopped (see
-[processes](/shell-api/processes#programs-the-configuration-starts)).
+[Processes](/reference/core/processes)).
 
 The programs end with the shell, so this is not a startup list for the login session. For that, use one of these:
 
@@ -52,6 +52,6 @@ Gnoblin runs a command directly, without shell expansion. Pass the program and t
 If you need pipes or redirection, explicitly run a shell. See [command syntax](/guides/shortcuts#commands-and-shell-syntax).
 
 Gnoblin does not read XDG autostart `.desktop` files. A program that starts gnome-keyring takes `org.freedesktop.secrets`
-from Gnoblin's keyring; see [Apps reach gnome-keyring instead](/config/configure/keyring#apps-reach-gnome-keyring-instead).
+from Gnoblin's keyring; see [Desktop services](/guides/desktop-services#apps-reach-gnome-keyring-instead).
 
-See [files and load order](/guides/files_and_load_order) for how a reload runs your files.
+See [Configuration files](/guides/configuration-files#check-and-reload) for how a reload runs your files.

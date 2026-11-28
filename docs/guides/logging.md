@@ -41,6 +41,22 @@ The real protection is the allowlist above:
 
 `auto` looks at the environment. It uses the native journal when systemd connects stderr to the journal and the journal socket exists. It uses `journal-stream` when only stderr reaches the journal. Otherwise it uses `pretty` on a terminal and `plain` elsewhere.
 
+## Choose what is logged
+
+`GNOBLIN_LOG` sets the level for each component: a comma-separated list of `component:level` pairs, where `*` names every
+component that has no entry of its own.
+
+```sh
+GNOBLIN_LOG=wayland:debug,compositor:info,*:warn
+```
+
+A bad entry is refused with a named error and the default applies. The `[logging]` section of `config.toml` sets the same levels,
+and `GNOBLIN_LOG` overrides it.
+
+Libraries such as Smithay log through `tracing`, not through a component, so they follow the default level. `GNOBLIN_LOG=debug`
+turns their debug lines on as well. A value in `tracing`'s own syntax, such as `smithay=debug,warn`, is accepted too: it filters
+the console and the log file the same way and sets no component level.
+
 ## Reading the journal
 
 Under systemd each record goes to the journal with `SYSLOG_IDENTIFIER=gnoblin-<role>`, a `PRIORITY` from its level, and the fields `GNOBLIN_ROLE`, `GNOBLIN_COMPONENT` and `GNOBLIN_TARGET`. For a user session service, read it with `--user`:
@@ -81,34 +97,6 @@ gnoblinctl log --role compositor --level warn --limit 50
 
 `--since` and `--until` bound the records by time, as an RFC 3339 timestamp or an age such as `2h`.
 
-`--follow` keeps printing records as they are written, polling every `--interval` (default `500ms`) until interrupted. The full flag reference is in [gnoblinctl](../gnoblinctl.md#logs).
+`--follow` keeps printing records as they are written, polling every `--interval` (default `500ms`) until interrupted. Run `gnoblinctl log --help` for every flag.
 
 The `log.sqlite3` file under `$XDG_STATE_HOME/gnoblin/store` is not read or written by any command. You can delete it by hand.
-
-## Adding logging to a crate
-
-Every crate logs through `gnoblin-log`, and never through `tracing` directly. A crate defines its component once, at module or crate root:
-
-```text
-gnoblin_log::logger!(log = "wayland");
-
-log::info!("surface {id} mapped", id = 3);
-```
-
-The name `log` is the convention, so call sites read `log::warn!` and `log::debug!` everywhere in the crate. A subsystem with its own name gets a second logger beside it, such as `logger!(wire = "wayland-wire")`. Use `pub(crate)` before the name to share the module across the crate.
-
-Fields follow the message as `key = value`, and `%` or `?` select `Display` or `Debug`. Secrets are redacted before any sink sees the event, so a field needs no special handling.
-
-Guard expensive argument building with `log::enabled!(Level::DEBUG)`. It returns whether that level is on for the component, and costs one relaxed atomic load.
-
-Levels are filtered per component with `GNOBLIN_LOG`, a comma-separated list of `component:level` pairs. A `*` names every component that has no entry of its own:
-
-```sh
-GNOBLIN_LOG=wayland:debug,compositor:info,*:warn
-```
-
-A bad entry is refused with a named error and the default applies. The `logging` configuration table sets the same levels, and `GNOBLIN_LOG` overrides it.
-
-Smithay and other libraries log through `tracing`, not through a component, so they follow the default level: `GNOBLIN_LOG=debug` turns their debug lines on as well. A value in `tracing`'s own syntax, such as `smithay=debug,warn`, is also accepted. It filters the console and the log file the same way and sets no component level.
-
-Component ids are 1 to 24 bytes of `a-z`, `0-9` and `-`, with no leading or trailing dash. The build fails on a bad id. A disabled call formats nothing, and the first call to a component registers it, so `gnoblin_log::components()` lists every component that has logged.
