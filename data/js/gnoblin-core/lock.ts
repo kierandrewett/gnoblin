@@ -1,7 +1,7 @@
 // What a shell's lock screen reads of the compositor's session lock: the state, the lock node, the passwords it sends
 // and the answers that come back. The shell host provides it (`gnoblin-core/host/contract`); `gnoblin-std/lock` is the
 // stock screen that draws on it. A shell with no lock screen leaves the Rust fallback card in charge
-// (`docs/session-lock.md`).
+// (`docs/guides/lock-screen.md`).
 
 /** The compositor's answer to a password check: `result` is `ok`, or the wait in milliseconds under `rate-limited`. */
 export interface LockAnswer {

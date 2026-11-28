@@ -704,7 +704,7 @@ impl State {
             gnoblin_wayland_protocols::org_kde_kwin_server_decoration::register::<Self>(&registrar, kde_offered);
         let kde_appmenus = gnoblin_wayland_protocols::org_kde_kwin_appmenu::register::<Self>(&registrar);
         // The lock global is advertised to every client: the standard protocol makes
-        // the socket the admission boundary, and `docs/session-lock.md` states that
+        // the socket the admission boundary, and `docs/guides/lock-screen.md` states that
         // the first request owns the lock.
         let session_lock_state = gnoblin_wayland_protocols::ext_session_lock_v1::register::<Self>(&registrar);
         // The two Xwayland-only globals exist only with a session: `xwayland-shell-v1`

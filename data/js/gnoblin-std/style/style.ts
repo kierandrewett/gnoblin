@@ -1,6 +1,6 @@
 // Styles store per-scope overrides that inherit through the client and workspace layers.
 // The resolver combines those layers; the mapper turns the result into node properties and effects.
-// Read `docs/js-style.md` for usage.
+// Read `docs/guides/window-effects.md` for usage.
 //
 // A scope holds only what was set on it: a property that was never assigned, or was unset, is `undefined` and is
 // inherited. `null` is a value (`background = null`). A list assigned to a scope replaces the inherited list whole.

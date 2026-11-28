@@ -6,7 +6,7 @@
 //! stops capture, takes the input and answers the locker only when the cover has been presented, which needs the frame path, the
 //! lock card and the lock's authentication, so the handler (`SessionLockHandler`) and the cover's drawing are in
 //! `gnoblin-wayland`'s `session_lock` module. The global is advertised to every client: the protocol makes the socket the
-//! admission boundary, and `docs/session-lock.md` states that the first request owns the lock.
+//! admission boundary, and `docs/guides/lock-screen.md` states that the first request owns the lock.
 
 use smithay::reexports::wayland_protocols::ext::session_lock::v1::server::{
     ext_session_lock_manager_v1::ExtSessionLockManagerV1, ext_session_lock_v1::ExtSessionLockV1,

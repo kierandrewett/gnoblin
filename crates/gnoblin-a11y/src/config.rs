@@ -1,6 +1,6 @@
 //! The accessibility configuration: its field names, ranges and defaults.
 //!
-//! Every keyboard field maps one to one onto `docs/config/configure/input/keyboard.md`,
+//! Every keyboard field maps one to one onto `/reference/core/keyboard`,
 //! so a configuration file written for Gnoblin 0.1.x reads the same. The magnifier is
 //! state of this crate; its settings are the ones `gnoblin-render` needs and nothing
 //! else.

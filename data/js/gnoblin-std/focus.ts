@@ -54,7 +54,7 @@ export interface FocusSettings {
     readonly changeOnPointerRest: boolean;
 }
 
-/** The documented defaults (docs/config/configure/window_management.md). */
+/** The documented defaults (docs/guides/shortcuts.md). */
 export const FOCUS_DEFAULTS: FocusSettings = Object.freeze({
     mode: "click",
     newWindows: "prevent",

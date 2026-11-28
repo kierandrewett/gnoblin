@@ -1048,7 +1048,7 @@ fn register_binding(builder: &mut Builder, class: &'static str, native: NativeDr
 pub(crate) fn missing(name: &str) -> String {
     format!(
         "gnoblin.extensions.{name}: the {} extension is not available. The session did not declare it (set GNOBLIN_XR=1 and install \
-         gnoblin-xr, see docs/xr.md) and no XR program has a session. Guard the use with `gnoblin.extensions.{name}`, which is null \
+         gnoblin-xr, see docs/guides/xr.md) and no XR program has a session. Guard the use with `gnoblin.extensions.{name}`, which is null \
          without one, or use it after the session starts.",
         name.to_uppercase()
     )

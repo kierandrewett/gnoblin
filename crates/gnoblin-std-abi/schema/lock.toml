@@ -3,7 +3,7 @@
 # The screen shows a clock and a password entry while the session is locked. It reads the compositor's lock (the `lock` node's `state`) and sends the
 # password to it through the core's `session_lock`; nothing here can unlock, the compositor does that when it accepts a check. The password entry keeps
 # the characters it was given as code points, draws one mask character for each, and overwrites them when it hands the password on. A shell that makes
-# no `lock_screen` leaves the compositor's own lock card in charge (`docs/session-lock.md`): a core-only shell is safe by default.
+# no `lock_screen` leaves the compositor's own lock card in charge ([the lock screen guide](/docs/guides/lock-screen)): a core-only shell is safe by default.
 namespace = "gnoblin.std"
 version = "0.2.0"
 local = true

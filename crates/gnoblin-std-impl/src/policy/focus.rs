@@ -49,7 +49,7 @@ pub(crate) struct Settings {
 }
 
 impl Default for Settings {
-    /// The documented defaults (`docs/config/configure/window_management.md`).
+    /// The documented defaults (`docs/guides/shortcuts.md`).
     fn default() -> Settings {
         Settings {
             mode: MODE_CLICK,

@@ -14,7 +14,7 @@
 //! ## The keymap
 //!
 //! Layouts come from the configuration document's `input-sources`
-//! (`docs/config/configure/input_sources.md`): the entries of type `xkb` are the layouts
+//! (`docs/guides/input-devices.md`): the entries of type `xkb` are the layouts
 //! the session can switch between, and their `layout+variant` ids are split on `+` because
 //! that is how the document writes them. The active source is compiled into a keymap and
 //! handed to the seat, which is what a client sees in `wl_keyboard.keymap`.

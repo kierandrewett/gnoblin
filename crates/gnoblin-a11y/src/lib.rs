@@ -20,7 +20,7 @@
 //!
 //! # Failure modes first
 //!
-//! The plan's `gnoblin-a11y` card, `docs/config/configure/input/keyboard.md`, the
+//! The plan's `gnoblin-a11y` card, `/reference/core/keyboard`, the
 //! `SetKeyGrabs` contract in `org.freedesktop.a11y.xml` and the reference in
 //! `src/backends/native/meta-keyboard-a11y.c` give this list. Each entry names
 //! the test that covers it.

@@ -1,7 +1,7 @@
 // The stock titlebar, built from the same `Box`, `TitleText`, `WindowButton` and `DragArea` parts available to scripts.
 // `titlebarFill` adds it to a server frame's top outlet; `Decorations` uses it unless a script fills the frame itself.
 // The bar is a child of the window's node: above it when mounted alone, in the frame's `top` outlet otherwise.
-// See docs/js-ui.md, "Titlebar", and docs/js-window-frame.md for usage.
+// See /reference/std/ui, "Titlebar", and /reference/std/window-frame for usage.
 
 import { WindowActions } from "gnoblin-std/frame/actions";
 import type { FrameClient, FrameContext, FrameHooks } from "gnoblin-std/frame/client";

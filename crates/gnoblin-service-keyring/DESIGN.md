@@ -166,11 +166,11 @@ program takes `org.freedesktop.secrets`. What it does, and what it has tested:
   systemd user units. Gnoblin ships no activation file that would override the
   shipped one: that needs a live check of which services directory dbus-broker reads
   first, which has not been done. The apps-facing table, with the status of each
-  route, is in `docs/config/configure/keyring.md`.
+  route, is in `docs/guides/desktop-services.md`.
 - `ALLOW_REPLACEMENT` is never set. A replaced owner would let the new owner read
   every secret sent to the name.
 
-Decided 2026-11-07 (item 35, revised): a config leaf, `keyring.enabled`, a bool that defaults to `true`, decides whether Gnoblin runs its built-in keyring. The doc line reads: "Run Gnoblin's built-in keyring. Turn it off to use a keyring from another program, or none." Gnoblin does not need to know which other keyring exists, so the earlier provider-name design (`keyring.provider`) is removed with no alias. With `keyring.enabled = false` the services role does not request `org.freedesktop.secrets`, creates no store file or directory, runs no keyring code, and the portal does not export the Secret object, so the system's keyring answers Secret requests. The unlock prompt is not a config switch: the keyring asks for its password through the `prompt.secret` slot. The config page is `docs/config/configure/keyring.md`.
+Decided 2026-11-07 (item 35, revised): a config leaf, `keyring.enabled`, a bool that defaults to `true`, decides whether Gnoblin runs its built-in keyring. The doc line reads: "Run Gnoblin's built-in keyring. Turn it off to use a keyring from another program, or none." Gnoblin does not need to know which other keyring exists, so the earlier provider-name design (`keyring.provider`) is removed with no alias. With `keyring.enabled = false` the services role does not request `org.freedesktop.secrets`, creates no store file or directory, runs no keyring code, and the portal does not export the Secret object, so the system's keyring answers Secret requests. The unlock prompt is not a config switch: the keyring asks for its password through the `prompt.secret` slot. The config page is `docs/guides/desktop-services.md`.
 
 ## Secret Service API
 

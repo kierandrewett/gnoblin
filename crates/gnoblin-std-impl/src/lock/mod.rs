@@ -10,7 +10,7 @@
 //! - `classes`: the catalog's classes (`lock.toml`) implemented over the above.
 //!
 //! The password goes to the compositor through the core's `session_lock` (`gnoblin.model`), which wipes it once it is sent. A shell that makes
-//! no `lock_screen` leaves the compositor's own lock card in charge, so a core-only shell is safe by default (`docs/session-lock.md`).
+//! no `lock_screen` leaves the compositor's own lock card in charge, so a core-only shell is safe by default (`docs/guides/lock-screen.md`).
 
 mod classes;
 mod entry;

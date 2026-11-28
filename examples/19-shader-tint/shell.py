@@ -9,7 +9,7 @@ one ``shader`` effect.
 A shader is drawn unless the compositor's ``compositor.user-shaders`` setting is switched off, and only by a renderer that draws shaders. While
 it is off the windows are drawn as they are, and the style warnings of a window say why. The compositor checks the source before it
 accepts it: a source it refuses leaves the window's other effects as they were, and the compositor's log says where the source is
-wrong. See docs/custom-shaders.md.
+wrong. See docs/guides/window-effects.md.
 """
 
 from gnoblin import gnoblin

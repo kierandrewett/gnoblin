@@ -39,7 +39,7 @@ export interface Placement<N extends LayoutNode = LayoutNode> {
      * (one number or one per axis). On a flat workspace, position `x` and `y` offset the node from the centre of its
      * `bounds` or, without bounds, the area. Coordinates are layout pixels with y down; `z` is depth. Rotation and
      * scale apply to the node. The flat `z`, `rotation` and `scale` fields take precedence when both forms are given.
-     * See `docs/typescript-shell.md`, "Spatial layouts".
+     * See `docs/write-your-first-shell.md`, "Spatial layouts".
      */
     transform?: TransformInit;
 }

@@ -1,6 +1,6 @@
 //! `__gnoblinHost.xr`: the scene nodes the XR module (`gnoblin-std/scene`, `gnoblin-std/extensions/xr`) makes and finds.
 //!
-//! The XR program reads `View` nodes under a node named `room` (`docs/xr.md`), so the shell has to make plain nodes,
+//! The XR program reads `View` nodes under a node named `room` (`docs/guides/xr.md`), so the shell has to make plain nodes,
 //! cameras and Views, put them in the tree and take them out. Like the UI toolkit's canvases, a node made here is
 //! owned by this shell: only it may be inserted or destroyed through these functions, and ids come from the toolkit's
 //! count so the two never clash. Properties are read and written through the generic host functions (`get`, `set`),

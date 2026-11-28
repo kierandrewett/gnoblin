@@ -63,7 +63,7 @@ A Rust shell whose Layers column below says "Core, std" links `libgnoblin-std.so
 | 39  | [`39-native-errors`](39-native-errors/src/lib.rs)           | Rust, TypeScript, Python | Core      | `cargo build -p gnoblin-example-native-errors` then `gnoblin ./target/debug/libnative_errors.so`, `./examples/39-native-errors/shell.ts` or `shell.py`, and read the `errors:` lines: a taken name (`already_exists`), a closed window (`not_found`) and a bad argument (`TypeError`, no code) |
 
 Example 19 sets a custom shader. A window draws it unless the compositor's `compositor.user-shaders` setting is switched off, and only on a renderer that draws shaders; see
-[custom shaders](../docs/custom-shaders.md).
+[custom shaders](../docs/guides/window-effects.md).
 
 The numbers 11 to 18 are behaviours, not shells, and run on the examples above:
 

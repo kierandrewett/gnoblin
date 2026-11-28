@@ -92,7 +92,7 @@ pub fn for_generation(ctx: GnoblinCtx) -> gnoblin_object::Res<Objects> {
 ///
 /// [`keep_state`](Gnoblin::keep_state) and [`kept_state`](Gnoblin::kept_state) only forward to the host layer's calls of the same name,
 /// and what they keep is the host's one store. They are here because hot reload is part of what the docs teach a shell to do from the
-/// root object (`docs/rust-shell.md`), and a shell that keeps state need not reach for [`Gnoblin::host`].
+/// root object (`docs/write-your-first-shell.md`), and a shell that keeps state need not reach for [`Gnoblin::host`].
 impl Gnoblin {
     /// The handle of the generation that is running: the host layer under the root.
     fn running() -> &'static Host {

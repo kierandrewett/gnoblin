@@ -1,6 +1,6 @@
 # The `virtual_output` module of `gnoblin.model`: the description of an output with no display behind it.
 #
-# A viewer-attached output follows the headset (`docs/xr.md`). The description is checked when it is made; handing it to the compositor
+# A viewer-attached output follows the headset ([the XR guide](/docs/guides/xr)). The description is checked when it is made; handing it to the compositor
 # (`output_collection.add`) is refused with `unsupported` until the compositor serves virtual outputs.
 namespace = "gnoblin.model"
 version = "0.2.0"

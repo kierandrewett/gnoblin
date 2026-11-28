@@ -2,7 +2,7 @@
 // `state` and sends passwords to the compositor with `authenticate`. A JavaScript string cannot be wiped, so the copy
 // passed to `authenticate` remains on the engine heap until collected. `PasswordEntry` overwrites its own characters
 // on submit and draws one mask character for each. Without a shell lock screen, the Rust fallback card is used
-// (`docs/session-lock.md`).
+// (`docs/guides/lock-screen.md`).
 
 import { Box } from "gnoblin-std/ui/box";
 import { runUiFrame } from "gnoblin-std/ui/frame";

@@ -75,7 +75,7 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
 - Std places the window node itself under the root for stacking (std-impl/src/policy/stack.rs:66-116;
   frame/actions.rs:253-268). That stays legal.
 - No std or core code puts a window node under another window node (every `insert_into` in std-impl and core-impl was
-  read). Yet docs/xr.md:112 ("the dialog is a child of the parent window") and data/js/gnoblin-std/host/xr_bridge.ts:71-74
+  read). Yet docs/guides/xr.md ("the dialog is a child of the parent window") and data/js/gnoblin-std/host/xr_bridge.ts:71-74
   (`parentKind(client) === "window"`) assume it. A latent inconsistency.
 
 ### 2.4 How compose.rs draws a window and a View
@@ -112,16 +112,16 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
 
 ### 2.6 What XR consumes
 
-- The extension is a separate process (docs/xr.md:34-38). Its connection has role `view` and sees only `wl_shm`,
+- The extension is a separate process (docs/guides/xr.md). Its connection has role `view` and sees only `wl_shm`,
   `ext_image_copy_capture_manager_v1` and `gnoblin_view_source_manager_v1` (crates/protocols/api/src/access.rs:226-249); the
   two ext capture-source managers are hidden from it on purpose (access.rs:222-228).
 - The stock shell's room holds one `View` per window with `source` = the window node, size = the window size, `input =
-"forward"` (data/js/gnoblin-std/extensions/xr/room.ts:108-119; docs/xr.md:98-115). The program calls
+"forward"` (data/js/gnoblin-std/extensions/xr/room.ts:108-119; docs/guides/xr.md). The program calls
   `gnoblin_view_source_manager_v1.create_source(node_hi, node_lo)` for each View (extensions/gnoblin-xr/crates/xr-capture/
   src/wayland.rs:338-343; protocols/gnoblin-view-source-v1.xml; gnoblin-wayland/src/protocols/gnoblin_view_source_v1.rs) and
   copies the View's picture: a geometry-cropped window (2.4).
 - `auto`/`layers` composition: flat View quads. `projection`: each panel View gets the head camera so the compositor draws
-  a stereo picture shown as a projection layer (xr/viewport.ts:27, 90-96; docs/xr.md:154-160).
+  a stereo picture shown as a projection layer (xr/viewport.ts:27, 90-96; docs/guides/xr.md).
 - Ray input does not use the picture: the scene forwards it through `through_view` to `Landing::Window`
   (compose/views.rs:824-858).
 - The View stays for other uses: `View:capture(path)` stills (gnoblin-wayland/src/view_capture.rs:1-8) and portal
@@ -268,7 +268,7 @@ No private protocol.
   sessions are bound to the window, not to a shell node, so they continue.
 - A shell node inside a window follows the existing rule: a node a generation made persists; one found by `adopt_node` is
   the same node in the next generation; an `ephemeral` one it does not adopt is destroyed (core-impl/src/session.rs:745-822;
-  docs/rust-shell.md:208). Membership is the parent link, so an adopted node is still inside its window with no
+  docs/write-your-first-shell.md). Membership is the parent link, so an adopted node is still inside its window with no
   re-declaration. What the new generation does not recreate or adopt leaves the picture; the worst case is the bare client.
   The client is never hidden by a reload, which is the main reason for rejecting the explicit option.
 - std rebuilds frames from its own reconcile turn (frame/decorations.rs:1-8). No change.
@@ -278,7 +278,7 @@ No private protocol.
 - Subsurfaces and popups are children of the toplevel surface node or of their protocol parent. They are in the window
   picture. They keep `placement_override` and `stack` (surface.toml:51-66).
 - A menu opening grows `extent`; sessions get a `buffer_size` update and XR remakes a swapchain (xr surfaces.rs:1-2;
-  docs/xr.md:60). One remake per size change.
+  docs/guides/xr.md). One remake per size change.
 - Layer-shell surfaces are `surface` role `layer`, unparented (surface.toml:10-14): not windows, not window-capturable.
   Section 4.
 
@@ -289,7 +289,7 @@ No private protocol.
   `dialog` argument of `room.reconcile` (room.ts:130-141).
 - A std test walks the nodes std makes for a window (frame, style, menu) and asserts the window is in the ancestor chain.
   None is known to be a sibling (2.3).
-- Document the contract in docs/js-window-frame.md: what you insert under the window node is the window.
+- Document the contract in /reference/std/window-frame: what you insert under the window node is the window.
 
 ## 4. Shell-drawn parts that are not windows (bars, docks, overlays, the room)
 
@@ -297,7 +297,7 @@ Not windows, so not in a window capture. How XR gets them without a private prot
 
 1. Client bars and docks are layer-shell surfaces, not toplevels; ext-foreign-toplevel cannot name them. The standard route
    is to put them on an output and capture the output (`ext_output_image_capture_source_manager_v1`). XR's HUD is the virtual
-   output attached to the viewer (docs/xr.md:429-443, which today throws `unsupported`). That is a separate small
+   output attached to the viewer (docs/guides/xr.md, which today throws `unsupported`). That is a separate small
    decision about virtual-output backend support, independent of the window node.
 2. Shell-drawn canvases (a std panel, a shell overlay) are drawn on the output, so the same output carries them.
 3. The stereo `projection` composition (viewport.ts:27, 90-96) needs the compositor to render a perspective picture of a View.
@@ -316,7 +316,7 @@ Not windows, so not in a window capture. How XR gets them without a private prot
   tests/view_source.rs, tests/view_capture_e2e.rs, the xr-capture bindings and the xtask/dupes-allow.toml entry, and fix the
   comment at view_capture.rs:5. ARCHITECTURE.md:117 ("No custom Wayland protocols") becomes true.
 - The `view` role then sees every toplevel's title and app id; it already reads the same fields in the tree snapshot
-  (docs/xr.md:37-38), so nothing widens.
+  (docs/guides/xr.md), so nothing widens.
 - A secure window: XR receives the masked or omitted picture. The room still skips `client.secure` (room.ts:140).
 - A dialog is its own toplevel and capture; XR anchors its panel to the parent's using `parent_window` (window.toml).
 
@@ -348,7 +348,7 @@ Rough working days for one person who knows the area.
 | protocols (gnoblin-wayland) | `Target::Window` over the window picture; drop `CapturedPlacement`; `buffer_size` on extent change; GPU readback for windows; delete the view-source protocol, its access entry, tests and dupes entry                                                                                                                                                                          | M (4-5)                                                      |
 | std                         | the ancestor-chain test; remove `parentKind === "window"`; contract docs                                                                                                                                                                                                                                                                                                        | S (1-2)                                                      |
 | XR port                     | bind toplevel list and source manager; capture by identifier; quad offset from `extent`; role globals; drop the View-source client; `projection` per question 1                                                                                                                                                                                                                 | M-L (5-8, plus about 5 if projection moves into the program) |
-| docs                        | docs/xr.md, docs/js-window-frame.md, reference-src, infra/site/reference-src/wayland-protocols.md, window.toml and surface.toml comments, CHANGELOG                                                                                                                                                                                                                             | S (2)                                                        |
+| docs                        | docs/guides/xr.md, /reference/std/window-frame, reference-src, infra/site/reference-src/wayland-protocols.md, window.toml and surface.toml comments, CHANGELOG                                                                                                                                                                                                                  | S (2)                                                        |
 | tests                       | below                                                                                                                                                                                                                                                                                                                                                                           | M (4-5)                                                      |
 
 Order: 1 core schema and refusals (blocks the rest). 2 backend toplevel surface node and picks. 3 window picture, then the
@@ -378,7 +378,7 @@ Tests, each stating what must be true:
   that wants the geometry crops with `extent`.
 - A popup opening resizes the capture buffer (3.11).
 - A View of a window shows rounding, shadow, border and the CSD margin it used to crop.
-- The window-in-window assumption in std XR code and docs/xr.md:112 goes.
+- The window-in-window assumption in std XR code and docs/guides/xr.md goes.
 - XR `projection` composition moves into the XR program (decision 1), so the compositor's stereo View picture goes.
 
 ## 9. Decisions on the open points
@@ -388,7 +388,7 @@ Decided by the agent on 2026-11-26 (the owner asked not to be asked low-level qu
 1. Stereo `projection` in XR: the XR program projects the flat window pictures itself (it owns the GPU copy path in
    xr-gpu). The compositor-rendered stereo View leaves the XR path, so no private View source stays.
 2. Dialogs: a dialog is its own window and its own capture. XR shows it as its own panel, anchored to the parent's panel by
-   `parent_window`. docs/xr.md:112 changes with the XR lane.
+   `parent_window`. docs/guides/xr.md changes with the XR lane.
 3. Popups are inside the window and count towards `extent`. The capture buffer resizes when a menu opens, so a menu past the
    window edge shows in XR.
 4. Bars, docks and overlays (section 4): a separate decision about virtual-output backend support, tracked in Beads, not part

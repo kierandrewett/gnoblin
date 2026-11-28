@@ -71,7 +71,7 @@ declare module "gnoblin-core/host/client" {
         /**
          * The room the window's frame takes on each side of its content, in pixels: 0 on every side for a window with no
          * frame or a fullscreen one. `bounds` is the content's rectangle; the frame a layout places is the content with
-         * this much added on each side (see docs/js-window-frame.md).
+         * this much added on each side (see /reference/std/window-frame).
          */
         readonly frameInset: FrameInset;
         /**
@@ -171,7 +171,7 @@ declare module "gnoblin-core/host/listeners" {
 
 declare module "gnoblin-core/host/gnoblin" {
     interface Gnoblin {
-        /** The optional extensions: `gnoblin.extensions.xr` is null until the XR program has a session (docs/xr.md). */
+        /** The optional extensions: `gnoblin.extensions.xr` is null until the XR program has a session (docs/guides/xr.md). */
         readonly extensions: Extensions;
         /** Workspaces the script has attached, in their display order. */
         readonly workspaces: WorkspaceCollection;

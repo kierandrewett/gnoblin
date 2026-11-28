@@ -44,7 +44,7 @@ each. A nested session is not a login: use [hardware verification](real-hardware
 ## Portal backend
 
 The portal backend, `xdg-desktop-portal-gnoblin`, is a crate of the workspace and `cargo xtask dist` installs it. A GNOME
-session can continue using GNOME's backend. To choose another backend for Gnoblin, see [portals](../docs/config/configure/portals.md).
+session can continue using GNOME's backend. To choose another backend for Gnoblin, see [portals](../docs/guides/desktop-services.md).
 
 ## Verify changes
 

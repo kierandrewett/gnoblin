@@ -21,7 +21,7 @@ export function matches(trigger: ControllerTriggerParts, controller: XRControlle
 export function missingExtension(name: string): string {
     return (
         `gnoblin/extensions/${name}: the ${name.toUpperCase()} extension is not available. ` +
-        "The session did not declare it (set GNOBLIN_XR=1 and install gnoblin-xr, see docs/xr.md) and no XR program has a session. " +
+        "The session did not declare it (set GNOBLIN_XR=1 and install gnoblin-xr, see docs/guides/xr.md) and no XR program has a session. " +
         `Guard the use with \`gnoblin.extensions.${name}\`, which is null without one, or import the module after the session starts.`
     );
 }

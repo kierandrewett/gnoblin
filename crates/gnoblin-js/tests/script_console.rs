@@ -103,7 +103,7 @@ fn the_call_site_is_the_ts_file_line_and_column_the_author_wrote() {
 
 #[test]
 fn the_example_of_the_debugging_page_logs_where_the_page_says() {
-    // `docs/typescript-shell.md`, "Debugging": the call is on column 9, its last argument starts at column 53.
+    // `docs/write-your-first-shell.md`, "Debugging": the call is on column 9, its last argument starts at column 53.
     let lines = run(
         "class Trace {\n    onFocusChanged(client: { appId: string }, focused: boolean) {\n        \
          console.log(\"%s focus is %j\", client.appId, focused);\n    }\n}\n\

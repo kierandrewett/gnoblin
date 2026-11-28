@@ -74,7 +74,7 @@ A shell is an ordinary script. Run it with ``gnoblin ./shell.py``; the shell rel
     def terminal():
         gnoblin.spawn(\"foot\")
 
-See ``docs/python-shell.md``. The package root has the classes of the object model (``Gnoblin``, ``Client``, ``Output``, ...), generated
+See ``docs/write-your-first-shell.md``. The package root has the classes of the object model (``Gnoblin``, ``Client``, ``Output``, ...), generated
 from the schema, the ``gnoblin`` object, the ``verbs`` and the errors. The tree layer under them (the node classes ``Window``, ``Seat``,
 ... and the event values) is ``gnoblin.host``, which the runtime and its tests use.
 ";

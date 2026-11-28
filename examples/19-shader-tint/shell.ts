@@ -9,7 +9,7 @@
 // A shader is drawn unless the compositor's `compositor.user-shaders` setting is switched off, and only by a renderer that draws shaders. While
 // it is off the windows are drawn as they are and the log says why (`not applied: style.filter: ...`). The compositor checks the source
 // before it accepts it: a source it refuses leaves the window's other effects as they were, and the compositor's log says where the
-// source is wrong. See docs/custom-shaders.md.
+// source is wrong. See docs/guides/window-effects.md.
 import { gnoblin } from "gnoblin-core";
 import { ShaderFilter } from "gnoblin-std";
 

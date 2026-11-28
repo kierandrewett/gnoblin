@@ -1,5 +1,5 @@
 // Virtual output descriptions for scripts that request additional compositor outputs.
-// A viewer-attached output follows the headset; see docs/xr.md for its purpose.
+// A viewer-attached output follows the headset; see docs/guides/xr.md for its purpose.
 
 /** Where a virtual output sits. `viewer` keeps it in front of the headset, so it follows the head. */
 export type VirtualOutputAttachment = "viewer";

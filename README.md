@@ -4,7 +4,7 @@
 
 A standalone Wayland compositor and session runtime, written in Rust.
 
-[Documentation](https://gnoblin.org/) · [Install](docs/installation.md) · [Choose a shell](docs/bring-your-own-shell.md) · [Configure](docs/config.md) · [Protocols](#supported-protocols) · [Contribute](CONTRIBUTING.md)
+[Documentation](https://gnoblin.org/) · [Install](docs/installation.md) · [Choose a shell](docs/choose-a-shell.md) · [Configure](docs/guides/configuration-files.md) · [Protocols](#supported-protocols) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -27,9 +27,9 @@ gnoblin                                # run the shell Gnoblin finds: ~/.config/
 ```
 
 `gnoblin --list-shells` prints every shell Gnoblin can see and marks the one that would run. See
-[Start Gnoblin and choose a shell](docs/starting-gnoblin.md) for how it chooses, [Build a desktop](docs/build-a-desktop.md)
-and the [examples](examples/README.md) for small example shells, and the [TypeScript](docs/typescript-shell.md),
-[Python](docs/python-shell.md) and [Rust](docs/rust-shell.md) shell guides.
+[Start Gnoblin](docs/starting-gnoblin.md) for how it chooses, [Choose a shell](docs/choose-a-shell.md) for the shells to
+choose from, [Write your first shell](docs/write-your-first-shell.md) for a TypeScript, Python or Rust shell of your own,
+and the [examples](examples/README.md) for small example shells.
 
 ## Features
 
@@ -39,18 +39,18 @@ and the [examples](examples/README.md) for small example shells, and the [TypeSc
   replacement desktop shell.
 - **Layer-shell first.** `zwlr_layer_shell_v1` supports panels,
   docks, wallpapers, launchers and overlays, including layer popups and
-  exclusive zones. See [bring-your-own-shell](docs/bring-your-own-shell.md).
-- **Cursor themes.** [Configure compositor cursors](docs/guides/cursors.md) with
+  exclusive zones. See [Choose a shell](docs/choose-a-shell.md).
+- **Cursor themes.** [Configure compositor cursors](docs/guides/appearance.md) with
   the generic `cursor.theme` and `cursor.size` settings in Gnoblin's live
   config. Xcursor themes work on every install, and an uninstalled theme falls
   back to the default cursor. Gnoblin also reads compiled Hyprcursor themes, with animated frames that preserve
   hotspots and timing.
 - **Compositor effects.** Configure [blur, opacity, rounded corners, borders,
-  shadows and layer animations](docs/guides/window_effects.md) with
+  shadows and layer animations](docs/guides/window-effects.md) with
   window rules.
-- **Live configuration.** Edit one file, in [TypeScript, Python or Rust](docs/config.md), for workspaces, shortcuts,
+- **Live configuration.** Edit one file, in [TypeScript, Python or Rust](docs/guides/configuration-files.md), for workspaces, shortcuts,
   window style and monitors, written as the statements of a program. Saving the file reloads it.
-- **Window control and scripting.** [`gnoblinctl`](docs/cli/index.md) exposes windows, workspaces,
+- **Window control and scripting.** [`gnoblinctl`](docs/gnoblinctl.md) exposes windows, workspaces,
   monitors and input sources. Listeners in your shell and the user-private compositor
   bridge expose supported runtime state and actions.
 - **External desktop controls.** A separate shell or desktop clients provide
@@ -62,13 +62,13 @@ and the [examples](examples/README.md) for small example shells, and the [TypeSc
   own password dialogs for polkit and the keyring's unlock prompt. For polkit it
   checks the password with polkit's own helper, and no script can answer. A shell
   may draw the keyring prompt instead. See
-  [replace built-in dialogs](docs/guides/replace-built-in-dialogs.md).
+  [replace built-in dialogs](docs/guides/dialogs.md).
 - **Portal routing.** Gnoblin routes portal interfaces to the backend you choose.
   It does not manage app permissions; the selected backend decides them. The
   Gnoblin backend shows its normal consent dialogs.
 - **Shells in three languages.** Configure the compositor and handle supported runtime events
-  in TypeScript, Python or Rust, with the same objects in each. See [event handlers](docs/user-scripts.md) and the
-  [TypeScript shell](docs/typescript-shell.md), [Python shell](docs/python-shell.md) and [Rust shell](docs/rust-shell.md).
+  in TypeScript, Python or Rust, with the same objects in each. See [Write your first shell](docs/write-your-first-shell.md) and
+  [Choose a shell](docs/choose-a-shell.md).
 
 ## Supported protocols
 
@@ -83,7 +83,7 @@ bind it and the setting that switches it off. It includes:
 Gnoblin exposes standard `ext-session-lock-v1` in its own session. It does not
 ship a built-in lock screen or choose a locker. Bingux supplies its lock client
 independently; hyprlock, swaylock, gtklock, waylock and other conforming
-clients can use the same protocol. See [session locking](docs/session-lock.md).
+clients can use the same protocol. See [the lock screen guide](docs/guides/lock-screen.md).
 
 Existing portal streams keep running. While locked, those streams show the lock
 scene. Remote input is available only after `locked` and the lock scene has
@@ -105,6 +105,6 @@ The [source instructions](docs/install-source.md) cover prerequisites, a nested 
 `GNOBLIN_BACKEND=nested gnoblin` runs a session inside your current desktop without logging out; see
 [Start Gnoblin](docs/starting-gnoblin.md).
 
-[Configuration](docs/config.md) · [Window effects](docs/guides/window_effects.md) · [Event handlers](docs/user-scripts.md) · [All docs](docs/index.md)
+[Configuration](docs/guides/configuration-files.md) · [Window effects](docs/guides/window-effects.md) · [Write your first shell](docs/write-your-first-shell.md) · [All docs](docs/index.md)
 
 Gnoblin is GPL-2.0-or-later.

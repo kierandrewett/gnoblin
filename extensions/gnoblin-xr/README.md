@@ -58,14 +58,14 @@ the layers. Each crate's README gives its rules.
   socket, never on a headset. `src/head.rs` writes the head pose onto the camera named `head` (at most 60 a second, one in
   flight, never a stale or non-finite pose) and pairs each picture with the eyes it was drawn from; it also writes the
   runtime's layer limit to that camera's `layer_budget`. `xr-layers` drops Views over the budget, the focused one last,
-  then the farthest from the head. See `docs/xr.md`, "Head tracking" and "Layer budget".
+  then the farthest from the head. See `docs/guides/xr.md`, "Head tracking" and "Layer budget".
 - No DMA-BUF path: pictures are `wl_shm` bytes, copied through a staging buffer.
 - No environment, no layers of the extension's own.
 - Nothing here has run on a headset. The null compositor of Monado accepts the layers and draws nothing.
 
 ## Starting
 
-The guardian starts this program when the user sets `GNOBLIN_XR=1`; see `docs/xr.md`. It hands the program a Wayland connection with the
+The guardian starts this program when the user sets `GNOBLIN_XR=1`; see `docs/guides/xr.md`. It hands the program a Wayland connection with the
 `view` role as `WAYLAND_SOCKET` and restarts it with backoff. `GNOBLIN_XR_PROGRAM` names a build that is not installed.
 
 ## Build and test

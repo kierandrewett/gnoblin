@@ -223,7 +223,7 @@ export class CompositorSettings extends NativeObject {
     /**
      * Whether a shell may give a window its own shader (a `ShaderFilter` in a style). Written to
      * `compositor.user-shaders`, which defaults to `true` and is read when the compositor starts: after the first login that
-     * sets it to `false`, log out and in again. See docs/custom-shaders.md.
+     * sets it to `false`, log out and in again. See docs/guides/window-effects.md.
      */
     get userShaders(): boolean | undefined {
         return readSetting("userShaders");

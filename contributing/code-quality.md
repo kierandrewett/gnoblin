@@ -7,7 +7,7 @@ Run checks from the repository root. Tools are pinned in
 
 ```sh
 ./scripts/quality.sh lint
-./scripts/quality.sh format --files docs/config.md
+./scripts/quality.sh format --files docs/guides/configuration-files.md
 ```
 
 `lint` is read-only. `format` rewrites files.

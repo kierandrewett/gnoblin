@@ -34,7 +34,7 @@ use crate::link::{Host, LinkedAgent, RequestId, RequestOutcome, Tick};
 use crate::log;
 
 /// How long the agent waits for the compositor to accept a configuration before it falls back to the
-/// last accepted file. `docs/config/configure/keyring.md` states this value.
+/// last accepted file. `docs/guides/desktop-services.md` states this value.
 pub const CONFIGURATION_WAIT: Duration = Duration::from_secs(20);
 
 /// How often the agent asks the compositor for its accepted configuration while it waits.

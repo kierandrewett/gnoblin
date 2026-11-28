@@ -9,7 +9,7 @@
 //! [`SecretText`] that the transaction wipes once it is sent, and is never kept, logged or put in a retry (the
 //! shell's sent log keeps only the token of a call the schema marks secret, and answers it `failed` when its
 //! transaction is refused, so the screen takes another attempt). The copy the script held is the script's to clear,
-//! and a JavaScript string cannot be wiped: `docs/session-lock.md` says what that leaves.
+//! and a JavaScript string cannot be wiped: `docs/guides/lock-screen.md` says what that leaves.
 //!
 //! The screen is alive only while the compositor says so: it renews a lease with the node's `heartbeat` call
 //! ([`heartbeat`]), and a check the compositor does not answer within [`CHECK_DEADLINE`] is answered `failed` here.
@@ -209,7 +209,7 @@ pub(crate) fn authenticate(state: &mut HostState, password: String) -> Option<u6
 /// Renews the lease the compositor gives the lock screen, at most once every [`HEARTBEAT_INTERVAL`]: a call on the lock
 /// node that has no answer and changes no node. It is not a secret and may go again, so a refusal that sends it again
 /// does no harm; a lost one is made up for by the next. The compositor's own lock card takes the password when the
-/// beats stop (`docs/session-lock.md`).
+/// beats stop (`docs/guides/lock-screen.md`).
 pub(crate) fn heartbeat(state: &mut HostState) {
     let Some(node) = lock_node(state) else {
         return;

@@ -12,7 +12,7 @@ The files a distribution package of Gnoblin puts into the system, and the list o
 - `gnoblin-portals.conf` selects the Gnoblin backend when installed and uses another available backend as fallback. It is
   installed as the desktop-specific portal default.
 - `geoclue/50-gnoblin.conf` is a GeoClue drop-in that adds Gnoblin's location agent to GeoClue's whitelist. It is not
-  installed: copy it to `/etc/geoclue/conf.d/` (see `docs/config/configure/location.md`).
+  installed: copy it to `/etc/geoclue/conf.d/` (see `docs/guides/desktop-services.md`).
 - `targets.json` is the list of distributions and releases Gnoblin targets, with the evidence that exists for each.
   `scripts/check-packaging-targets.py` validates it, and `cargo xtask native-probe` reads it.
 
