@@ -219,7 +219,7 @@ struct Notice {
 }
 
 const OUTPUTS: &str = "crates/gnoblin-std-abi/schema/display.toml";
-const STYLE: &str = "docs/js-style.md";
+const STYLE: &str = "crates/gnoblin-std-abi/schema/style.toml";
 
 const NOTICES: &[Notice] = &[
     Notice {
