@@ -1,6 +1,6 @@
 # Scripts
 
-The Rust build needs no script: `cargo xtask` and `just` do the work (see `justfile` and `docs/source-development.md`). The
+The Rust build needs no script: `cargo xtask` and `just` do the work (see `justfile` and `contributing/source-development.md`). The
 scripts here are the tools CI, the parity and conformance harnesses, and the issue and documentation checks call. This page
 says what each is for, so you can tell before you run it.
 

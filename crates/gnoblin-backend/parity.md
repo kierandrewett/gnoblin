@@ -76,7 +76,7 @@ cell says something else, and a row nothing measures fails too.
 - **fake kernel** (DRM cells) means the decision above the ioctl is proven against a recorder that stands in for the
   kernel (`crates/gnoblin-backend-drm/src/conformance.rs`). **unproven on hardware** means only a real GPU, seat and
   display can prove it, and it has not been run on one: the owner-run checks are in
-  `docs/real-hardware-verification.md`.
+  `contributing/real-hardware-verification.md`.
 
 ### How the table is held to the code
 

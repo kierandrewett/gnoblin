@@ -3,12 +3,12 @@
 For contributors and package maintainers: use this checklist to verify a
 release on a real desktop. It covers login, input and visible behaviour that
 headless tests cannot prove. Ordinary installation ends with the steps in the
-[install guide](installation.md).
+[install guide](../docs/installation.md).
 
 ## 1. Log in
 
-Use the [package guide](installation.md) or complete
-[source session registration](install-source.md#login-session).
+Use the [package guide](../docs/installation.md) or complete
+[source session registration](../docs/install-source.md#login-session).
 Choose **Gnoblin** at the login screen.
 
 Record the build you installed, distribution, GPU, displays and scale factors.
@@ -16,7 +16,7 @@ Record the build you installed, distribution, GPU, displays and scale factors.
 ## 2. Check the hardware backend
 
 A login from a display manager has a seat and a GPU and no host compositor, so Gnoblin picks the `drm` backend by
-itself. See [backends](backends.md) for the rule.
+itself. See [backends](../docs/backends.md) for the rule.
 
 1. Ask the session which backend it runs on:
 
@@ -82,7 +82,7 @@ Then check a device setting, which only a real device can prove:
 
 Another program's `libinput list-devices` shows its own libinput context, so it cannot confirm this. A device that does
 not take a setting is named once in the log (`gnoblinctl log --level WARN`, area `input`). See
-[backends](backends.md#input-device-settings).
+[backends](../docs/backends.md#input-device-settings).
 
 ## 6. Lock and unlock
 
@@ -101,13 +101,13 @@ With the desktop portal backend installed:
 Gnoblin only routes the portal request. The selected backend decides access.
 
 On the hardware backend a screenshot or a screen share has nothing to read: it draws straight to the display and keeps
-no frame to read back, so the request is refused. That is expected today and is listed in [backends](backends.md); it
+no frame to read back, so the request is refused. That is expected today and is listed in [backends](../docs/backends.md); it
 is not a finding.
 
 ## 8. Check a mode change
 
 A mode change on a hardware display is off unless the session starts with `GNOBLIN_DRM_MODESET=1`. See
-[outputs](shell-api/outputs#what-each-backend-applies).
+[backends](../docs/backends.md).
 
 1. With the variable unset, run `gnoblinctl output call <id> apply mode=<another mode>`. Confirm it is refused with an
    error that names the variable, and that the display keeps its mode.

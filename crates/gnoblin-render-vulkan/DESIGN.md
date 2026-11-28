@@ -574,7 +574,7 @@ Vulkan 1.2 is the floor, for timeline semaphores, `driverID` and sampler Y′CbC
   a new workspace dependency; V1 confirms with `cargo tree` that it resolves to the same `ash` as Smithay.
 - Imported and exported dmabuf memory is always a dedicated allocation, outside the allocator.
 - Host-visible memory is a staging ring and a readback buffer, trimmed after each frame to what one steady frame needs,
-  as today (`docs/gpu-memory.md:129`).
+  as today (`contributing/gpu-memory.md:129`).
 - The footprint adds the allocator's used bytes and, with `VK_EXT_memory_budget`, the heap usage, so the session's GPU
   budget (`crates/gnoblin-wayland/src/gpu_memory.rs`) sees real numbers.
 - `release_scratch` frees the blur and filter scratch pool, as GLES does.
@@ -829,7 +829,7 @@ Sizes are working days for one agent: S is 1 to 2, M is 3 to 5, L is 6 to 10.
 | CI1  | CI and VM checks                                                                                            | `.github/workflows/matrix.yml`, `justfile`, `scripts/ci-install-system-libraries.sh`, `scripts/ci/vm/*`                                                                                                                                     | none to start; D1 to remove expected failures | M    |
 | P1   | Performance budgets and the soak                                                                            | new `gnoblin-render-vulkan/tests/perf.rs`; `justfile` `renderer-perf` (coordinated with CI1); `tests/gpu-memory-soak/DESIGN.md`                                                                                                             | V1, V3                                        | S    |
 | Y1   | YUV dmabufs (optional, beyond GLES)                                                                         | new `gnoblin-render-vulkan/src/ycbcr.rs`; format rows in `formats.rs`                                                                                                                                                                       | V5                                            | M    |
-| F1   | Gate, Vulkan first in `auto`, docs sweep, move this file                                                    | `select.rs` (one line); `docs/backends.md`, `docs/guides/window_effects.md`, `docs/gpu-memory.md`, `docs/custom-shaders.md`, this design                                                                                                    | all but Y1                                    | S    |
+| F1   | Gate, Vulkan first in `auto`, docs sweep, move this file                                                    | `select.rs` (one line); `docs/backends.md`, `docs/guides/window_effects.md`, `contributing/gpu-memory.md`, `docs/custom-shaders.md`, this design                                                                                            | all but Y1                                    | S    |
 
 ### 11.2 Order
 

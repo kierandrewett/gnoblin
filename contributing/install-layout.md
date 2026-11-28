@@ -30,8 +30,7 @@ A prefix that is not on the loader's search path needs no `LD_LIBRARY_PATH`: `gn
 `lib` and `lib64` directories under its own prefix.
 
 A shell that uses the std library needs nothing either. Before `gnoblin` loads such a shell it opens the std library
-from beside the core, so the shell runs under any prefix. [Write a shell in
-Rust](rust-shell.md#link-to-the-installed-libraries) has the details.
+from beside the core, so the shell runs under any prefix. The [compile and link flags](#headers-and-pkg-config) come from `pkg-config`.
 
 A multiarch library directory works for a prefix the loader already searches, such as `/usr`.
 
@@ -105,7 +104,7 @@ each file is the library's ABI version, and `pkg-config --atleast-version=1.0 gn
 | `share/gnoblin/types/python/`          | The stub package of the Python runtime: `py.typed`, the stubs of `gnoblin` and `gnoblin.std`, `_gnoblin_core.pyi`. The package itself is embedded in the runtime and installed as no source. |
 
 A shell package installs its library into `<libdir>/gnoblin/shells/` and a launcher file into `share/gnoblin/shells/`.
-[Start Gnoblin and choose a shell](starting-gnoblin.md#installed-shells) describes the launcher file and how Gnoblin finds it.
+The [Start page](../docs/starting-gnoblin.md) describes the launcher file and how Gnoblin finds it.
 
 ## Session files
 

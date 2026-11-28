@@ -15,7 +15,7 @@
 # The effects shell is the exception to "built from the SDK of base": it is built from the SDK of EFFECTS_BASE, the last commit before
 # `GnoblinEffect` grew its shader fields (152 bytes, no `source`, `params` or `n_params`), in a detached worktree of that commit. It
 # exists to show that a shell built before a field was appended to a struct passed as an array runs on the library that has the field
-# (docs/abi-compatibility.md). Its source is the one in this directory; only the SDK it links is the old one.
+# (contributing/abi-compatibility.md). Its source is the one in this directory; only the SDK it links is the old one.
 #
 # Recipe (what makes the files small and the build repeatable on one toolchain):
 #   - a workspace of its own (Cargo.toml here), `--release`, opt-level s, fat LTO, one codegen unit, symbols stripped (the

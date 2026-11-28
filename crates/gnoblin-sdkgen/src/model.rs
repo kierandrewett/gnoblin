@@ -12,7 +12,7 @@
 //! marshal: a function's arguments become [`Arg`]s (text, a record, a slice, an out value, a callback), a record's fields
 //! become [`Shape`]s, and a function whose name starts with an object (`collection_len`) joins that object's class.
 //!
-//! Nothing here knows a language. A target turns a [`SdkSpec`] into files; `docs/sdk-generator.md` is the contract.
+//! Nothing here knows a language. A target turns a [`SdkSpec`] into files; `contributing/sdk-generator.md` is the contract.
 
 use std::path::Path;
 

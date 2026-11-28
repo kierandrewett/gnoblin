@@ -13,7 +13,7 @@
 //! byte-identical. Every generated file starts with a banner that names the generator, the target and the catalog hash, so a
 //! reader who opens one knows not to edit it and where it comes from.
 //!
-//! Adding a language is one [`Target`] implementation and one line in [`targets`]; `docs/sdk-generator.md` is the contract.
+//! Adding a language is one [`Target`] implementation and one line in [`targets`]; `contributing/sdk-generator.md` is the contract.
 //!
 //! The descriptions of the classes (the comments above each class, property, method, parameter, signal, signal field, enum and enum value
 //! in the schema files) are read once into [`SdkSpec::docs`], and the declaration targets (`object-types`, `object-api`) write them, with

@@ -42,12 +42,12 @@ run proves the shell's behaviour over the compositor's own sockets; it does not 
 | `cargo run -p gnoblin-parity`      | `run tests/parity/scenarios` against the Rust candidate; with the reference sessions, Mutter 51 and the Mutter-based Gnoblin | A Fedora machine; `scripts/parity-reference.sh`              |
 
 CI runs `rust.yml`, `wlcs.yml` and `parity-reference.yml`, and `matrix.yml` across the Fedora, Arch, Debian and openSUSE
-releases in [platform support](platform-support.md), the three renderers and the DRM backend in a virtual machine of
+releases in [platform support](../docs/platform-support.md), the three renderers and the DRM backend in a virtual machine of
 each distribution. A passing CI job does not prove behaviour on a real seat.
 
 ## Test a nested session
 
-`GNOBLIN_BACKEND=nested gnoblin` runs a whole session in a window of your desktop (see [backends](backends.md)), and
+`GNOBLIN_BACKEND=nested gnoblin` runs a whole session in a window of your desktop (see [backends](../docs/backends.md)), and
 `GNOBLIN_BACKEND=headless` runs it with no window, which is what the tests use. `scripts/js-shell-screenshots.sh` takes
 pictures of the shipped shell on a real compositor. These sessions are not a login or a sandbox.
 

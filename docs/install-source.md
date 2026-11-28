@@ -56,7 +56,7 @@ just dist /usr/local
 - The portal backend, the PAM module and the lock screen's PAM service
 - The **Gnoblin** login entry, `share/wayland-sessions/gnoblin.desktop`, and the systemd user target
 
-[Install layout](install-layout.md) lists every file. A login manager finds the login entry only in a directory it
+[Install layout](https://github.com/kierandrewett/gnoblin/blob/main/contributing/install-layout.md) lists every file. A login manager finds the login entry only in a directory it
 searches, and `/usr` is always one; pass `--prefix /usr` to `cargo xtask dist install` for a system-wide session, as root
 or with `--destdir` for a staged copy.
 
@@ -92,4 +92,4 @@ cargo xtask dist uninstall --prefix /usr/local
 It removes exactly the files `share/gnoblin/install-manifest` lists and that still hold what the install wrote, keeps and
 reports a file you changed, and removes a directory only when it is empty. Your shell and your configuration stay.
 
-See [source development](source-development.md) to work on the code.
+See [source development](https://github.com/kierandrewett/gnoblin/blob/main/contributing/source-development.md) to work on the code.
