@@ -552,6 +552,51 @@ since = "0.2.0"
 name = "computed_style"
 since = "0.2.0"
 kind = "record"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { ClientAugment } from "gnoblin-std";
+
+const client = gnoblin.clients.focused;
+if (client) {
+    const augment = ClientAugment.get();
+    console.log(augment.style(client).isSet("corner_radius")); // false: the client does not override it
+    const computed = augment.computedStyle(client);
+    console.log(computed.cornerRadius.all); // 12
+    console.log(computed.origin.cornerRadius); // "global"
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import ClientAugment, StyleProperty
+
+gnoblin = Gnoblin.get()
+
+client = gnoblin.clients.focused
+if client is not None:
+    augment = ClientAugment.get()
+    print(augment.style(client).is_set(StyleProperty.CORNER_RADIUS))  # False: the client does not override it
+    computed = augment.computed_style(client)
+    print(computed.corner_radius.all)  # 12.0
+    print(computed.origin.corner_radius)  # "global"
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::StyleProperty;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let Some(client) = model.clients()?.focused()? else {
+        return Ok(());
+    };
+    println!("{}", client.style()?.is_set(StyleProperty::CornerRadius)?); // false: the client does not override it
+    let computed = client.computed_style()?;
+    println!("{:?}", computed.corner_radius.all); // Some(12.0)
+    println!("{}", computed.origin.corner_radius); // "global"
+    Ok(())
+}
+'''
 
 # From 0 (transparent) to 1.
 [[object.property]]
@@ -609,6 +654,60 @@ name = "style"
 export = { js = "ClientStyle", py = "ClientStyle", rust = "ClientStyle" }
 since = "0.2.0"
 retained = true
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { ClientAugment, ClientStyle } from "gnoblin-std";
+
+const clients = ClientStyle.ofClients();
+clients.opacity = 0.95;
+clients.shadows = [{ y: 8, blur: 24, color: "#00000066" }];
+clients.where({ appId: "firefox" }).shadows = [];
+const client = gnoblin.clients.get("42");
+if (client) {
+    ClientAugment.get().style(client).opacity = 0.8;
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import ClientAugment, ClientStyle, Shadow, StyleQuery
+
+gnoblin = Gnoblin.get()
+
+clients = ClientStyle.of_clients()
+clients.opacity = 0.95
+clients.shadows = [Shadow(y=8, blur=24, color="#00000066")]
+clients.where(StyleQuery(app_id="firefox")).shadows = []
+client = gnoblin.clients.get("42")
+if client is not None:
+    ClientAugment.get().style(client).opacity = 0.8
+'''
+example.rust = '''
+use gnoblin_core::{ClientQuery, Gnoblin};
+use gnoblin_std::Shadow;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    clients.style()?.set_opacity(0.95)?;
+    clients.style()?.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#00000066".to_owned(),
+        ..Shadow::default()
+    }])?;
+    let firefox = ClientQuery {
+        app_id: Some("firefox".to_owned()),
+        ..ClientQuery::default()
+    };
+    clients.where_(&firefox, None)?.style()?.set_shadows(&[])?;
+    if let Some(client) = clients.get_by_id("42")? {
+        client.style()?.set_opacity(0.8)?;
+    }
+    Ok(())
+}
+'''
 
 # What names the scope in a refusal: `gnoblin.clients.style`, `Client#42.style`.
 [[object.property]]
@@ -644,6 +743,51 @@ range = [0, 1]
 name = "corner_radius"
 type = "object:corner_radius"
 since = "0.2.0"
+example.typescript = '''
+import { ClientStyle } from "gnoblin-std";
+
+const style = ClientStyle.ofClients();
+style.cornerRadius = { all: 12 };
+style.borders = [{ width: 1, color: "#ffffff33", inset: true }];
+style.shadows = [{ y: 8, blur: 24, color: "#00000066" }];
+'''
+example.python = '''
+from gnoblin.std import Border, ClientStyle, CornerRadius, Shadow
+
+style = ClientStyle.of_clients()
+style.corner_radius = CornerRadius(all=12)
+style.borders = [Border(width=1, color="#ffffff33", inset=True)]
+style.shadows = [Shadow(y=8, blur=24, color="#00000066")]
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{Border, CornerRadius, Shadow};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    let style = clients.style()?;
+    style.set_corner_radius(&CornerRadius {
+        all: Some(12.0),
+        ..CornerRadius::default()
+    })?;
+    style.set_borders(&[Border {
+        width: 1.0,
+        color: "#ffffff33".to_owned(),
+        inset: true,
+        ..Border::default()
+    }])?;
+    style.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#00000066".to_owned(),
+        ..Shadow::default()
+    }])?;
+    Ok(())
+}
+'''
 
 # The background colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, or the empty text for no background. The empty text is a value of
 # the scope: `unset` takes the property back to inheriting. Nothing draws it yet.
@@ -663,6 +807,44 @@ since = "0.2.0"
 name = "shadows"
 type = "list<object:shadow>"
 since = "0.2.0"
+example.typescript = '''
+import { ClientStyle } from "gnoblin-std";
+
+const style = ClientStyle.ofClients();
+style.shadows = [{ blur: 10 }];
+const shadows = style.shadows;
+shadows[0].blur = 20;
+style.shadows = shadows; // every client that inherits the list follows
+'''
+example.python = '''
+from gnoblin.std import ClientStyle, Shadow
+
+style = ClientStyle.of_clients()
+style.shadows = [Shadow(blur=10)]
+shadows = style.shadows
+shadows[0].blur = 20
+style.shadows = shadows  # every client that inherits the list follows
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::Shadow;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    let style = clients.style()?;
+    style.set_shadows(&[Shadow {
+        blur: 10.0,
+        ..Shadow::default()
+    }])?;
+    let mut shadows = style.shadows()?;
+    shadows[0].blur = 20.0;
+    style.set_shadows(&shadows)?; // every client that inherits the list follows
+    Ok(())
+}
+'''
 
 # The filters of the window's own picture. Nothing draws any but a `shader` yet. Writing the list sets it whole; at most 8.
 [[object.property]]
@@ -675,6 +857,38 @@ since = "0.2.0"
 name = "backdrop_filter"
 type = "list<object:filter>"
 since = "0.2.0"
+example.typescript = '''
+import { BlurFilter, ClientStyle, SaturateFilter } from "gnoblin-std";
+
+const style = ClientStyle.ofClients();
+style.backdropFilter = [{ blur: 18 }, { saturate: 1.25 }]; // the shorthand
+style.backdropFilter = [new BlurFilter({ radius: 18 }), new SaturateFilter({ amount: 1.25 })]; // the classes
+console.log(style.backdropFilter[0] instanceof BlurFilter); // true
+'''
+example.python = '''
+from gnoblin.std import BlurFilter, ClientStyle, SaturateFilter
+
+style = ClientStyle.of_clients()
+style.backdrop_filter = [{"blur": 18}, {"saturate": 1.25}]  # the shorthand
+style.backdrop_filter = [BlurFilter(radius=18), SaturateFilter(amount=1.25)]  # the classes
+print(isinstance(style.backdrop_filter[0], BlurFilter))  # True
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{BlurFilter, Filter, SaturateFilter};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    let style = clients.style()?;
+    style.set_backdrop_filter(&[BlurFilter { radius: 18.0 }.into(), SaturateFilter { amount: 1.25 }.into()])?;
+    let first_is_blur = matches!(style.backdrop_filter()?.first(), Some(Filter::Blur(_)));
+    println!("{first_is_blur}"); // true
+    Ok(())
+}
+'''
 
 # Whether the scope sets `property`, rather than inheriting it.
 [[object.method]]
@@ -691,6 +905,55 @@ type = "enum:style_property"
 [[object.method]]
 name = "unset"
 since = "0.2.0"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+import { ClientAugment } from "gnoblin-std";
+
+const client = gnoblin.clients.focused;
+if (client) {
+    const style = ClientAugment.get().style(client);
+    style.opacity = 0.5; // an override
+    style.unset("opacity"); // inherit again
+    style.reset(); // unset every property
+    style.background = ""; // a value: no background, whatever the scopes above say
+    style.shadows = []; // a value: no shadows
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import ClientAugment, StyleProperty
+
+gnoblin = Gnoblin.get()
+
+client = gnoblin.clients.focused
+if client is not None:
+    style = ClientAugment.get().style(client)
+    style.opacity = 0.5  # an override
+    style.unset(StyleProperty.OPACITY)  # inherit again
+    style.reset()  # unset every property
+    style.background = ""  # a value: no background, whatever the scopes above say
+    style.shadows = []  # a value: no shadows
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::StyleProperty;
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let Some(client) = model.clients()?.focused()? else {
+        return Ok(());
+    };
+    let style = client.style()?;
+    style.set_opacity(0.5)?; // an override
+    style.unset(StyleProperty::Opacity)?; // inherit again
+    style.reset()?; // unset every property
+    style.set_background("")?; // a value: no background, whatever the scopes above say
+    style.set_shadows(&[])?; // a value: no shadows
+    Ok(())
+}
+'''
 
 # The property to take back to inheriting.
 [[object.method.param]]
@@ -827,6 +1090,53 @@ type = "uint"
 [[object]]
 name = "style_list"
 since = "0.2.0"
+example.typescript = '''
+import { BlurFilter, Border, ClientStyle } from "gnoblin-std";
+
+const style = ClientStyle.ofClients();
+style.cornerRadius = 12;
+style.borderList().add(new Border({ width: 2, color: "#7c3aed" }));
+style.shadowList().add({ y: 8, blur: 24, color: "#0006" });
+style.backdropFilterList().add(new BlurFilter({ radius: 18 }));
+'''
+example.python = '''
+from gnoblin.std import BlurFilter, Border, ClientStyle, Shadow
+
+style = ClientStyle.of_clients()
+style.corner_radius = 12
+style.border_list().add(Border(width=2, color="#7c3aed"))
+style.shadow_list().add(Shadow(y=8, blur=24, color="#0006"))
+style.backdrop_filter_list().add(BlurFilter(radius=18))
+'''
+example.rust = '''
+use gnoblin_core::Gnoblin;
+use gnoblin_std::{BlurFilter, Border, CornerRadius, Shadow};
+use gnoblin_std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    let style = clients.style()?;
+    style.set_corner_radius(&CornerRadius {
+        all: Some(12.0),
+        ..CornerRadius::default()
+    })?;
+    style.border_list()?.add(&Border {
+        width: 2.0,
+        color: "#7c3aed".to_owned(),
+        ..Border::default()
+    })?;
+    style.shadow_list()?.add(&Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#0006".to_owned(),
+        ..Shadow::default()
+    })?;
+    style.backdrop_filter_list()?.add(&BlurFilter { radius: 18.0 }.into())?;
+    Ok(())
+}
+'''
 
 # The style the list belongs to.
 [[object.property]]
