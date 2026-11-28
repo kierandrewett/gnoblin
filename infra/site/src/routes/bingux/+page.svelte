@@ -129,13 +129,13 @@
                 <BxRow
                     title="Install Bingux"
                     sub="Add the repositories, install the package and log in"
-                    href={docsHref("bingux")}
+                    href="{docsHref("choose-a-shell")}#bingux"
                 />
                 <BxRow title="Bingux on GitHub" sub="Help, questions and the source" href={BINGUX_REPO} />
                 <BxRow
                     title="Other desktops for Gnoblin"
                     sub="If you would rather put together your own"
-                    href={docsHref("bring-your-own-shell")}
+                    href={docsHref("choose-a-shell")}
                 />
             </BxGroup>
         </div>
