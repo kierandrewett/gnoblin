@@ -163,6 +163,52 @@ type = "double"
 since = "0.2.0"
 optional = true
 range = [1, 16]
+example.typescript = '''
+import { Gnoblin, OutputConfig, OutputQuery } from "gnoblin-core";
+
+const output = Gnoblin.get()
+    .outputs.where(new OutputQuery({ name: "output-1" }))
+    .at(0);
+if (output) {
+    output.apply(new OutputConfig({ supersample: 1 })); // the default: composed at the mode, nothing averaged
+    output.apply(new OutputConfig({ supersample: 2 })); // 1920x1080 composed at 3840x2160; output.virtualSize is { width: 3840, height: 2160 }
+    output.apply(new OutputConfig({ supersample: 4 })); // 1920x1080 composed at 7680x4320: a GPU with 8192 texels per edge is needed
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin, OutputConfig, OutputQuery
+
+output = Gnoblin.get().outputs.where(OutputQuery(name="output-1")).at(0)
+if output:
+    output.apply(OutputConfig(supersample=1))  # the default: composed at the mode, nothing averaged
+    output.apply(OutputConfig(supersample=2))  # 1920x1080 composed at 3840x2160; output.virtual_size is 3840x2160
+    output.apply(OutputConfig(supersample=4))  # 1920x1080 composed at 7680x4320: a GPU with 8192 texels per edge is needed
+'''
+example.rust = '''
+use gnoblin_core::{Gnoblin, OutputConfig, OutputQuery};
+use gnoblin_core::{self as gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let outputs = model.outputs()?;
+    let query = OutputQuery {
+        name: Some("output-1".to_owned()),
+        ..OutputQuery::default()
+    };
+    let Some(output) = outputs.where_(&query, None)?.at(0)? else {
+        return Ok(());
+    };
+    let with = |supersample: f64| OutputConfig {
+        supersample: Some(supersample),
+        ..OutputConfig::default()
+    };
+    output.apply(&with(1.0))?; // the default: composed at the mode, nothing averaged
+    output.apply(&with(2.0))?; // 1920x1080 composed at 3840x2160; output.virtual_size() is 3840x2160
+    output.apply(&with(4.0))?; // 1920x1080 composed at 7680x4320: a GPU with 8192 texels per edge is needed
+    Ok(())
+}
+'''
 
 # Rotation and optional reflection.
 [[object.property]]
@@ -179,6 +225,39 @@ type = "int"
 since = "0.2.0"
 optional = true
 unit = "px"
+example.typescript = '''
+import { Gnoblin, OutputConfig } from "gnoblin-core";
+
+Gnoblin.get()
+    .outputs.at(1)
+    ?.apply(new OutputConfig({ positionX: 0, positionY: 1080 }));
+'''
+example.python = '''
+from gnoblin import Gnoblin, OutputConfig
+
+output = Gnoblin.get().outputs.at(1)
+if output:
+    output.apply(OutputConfig(position_x=0, position_y=1080))
+'''
+example.rust = '''
+use gnoblin_core::{Gnoblin, OutputConfig};
+use gnoblin_core::{self as gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let outputs = model.outputs()?;
+    if let Some(output) = outputs.at(1)? {
+        let config = OutputConfig {
+            position_x: Some(0),
+            position_y: Some(1080),
+            ..OutputConfig::default()
+        };
+        output.apply(&config)?;
+    }
+    Ok(())
+}
+'''
 
 # The output's top-left corner in the one desktop coordinate space, `y`.
 [[object.property]]
@@ -194,6 +273,38 @@ name = "enabled"
 type = "bool"
 since = "0.2.0"
 optional = true
+example.typescript = '''
+import { Gnoblin, OutputConfig } from "gnoblin-core";
+
+Gnoblin.get()
+    .outputs.at(1)
+    ?.apply(new OutputConfig({ enabled: false }));
+'''
+example.python = '''
+from gnoblin import Gnoblin, OutputConfig
+
+output = Gnoblin.get().outputs.at(1)
+if output:
+    output.apply(OutputConfig(enabled=False))
+'''
+example.rust = '''
+use gnoblin_core::{Gnoblin, OutputConfig};
+use gnoblin_core::{self as gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let outputs = model.outputs()?;
+    if let Some(output) = outputs.at(1)? {
+        let config = OutputConfig {
+            enabled: Some(false),
+            ..OutputConfig::default()
+        };
+        output.apply(&config)?;
+    }
+    Ok(())
+}
+'''
 
 # The connector this output shows an exact copy of, letterboxed to fit its own panel. An empty name stops mirroring.
 [[object.property]]
@@ -208,6 +319,53 @@ optional = true
 name = "client"
 since = "0.2.0"
 kind = "handle"
+example.typescript = '''
+import { Gnoblin } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+
+gnoblin.input?.primary?.bind("Super+t", () => {
+    const terminal = gnoblin.clients?.toList().find((client) => client.appId === "foot");
+    terminal?.focus();
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+
+def focus_terminal(_event: object) -> None:
+    terminal = next((client for client in gnoblin.clients.to_list() if client.app_id == "foot"), None)
+    if terminal is not None:
+        terminal.focus()
+
+
+gnoblin.input.primary.bind("Super+t", focus_terminal)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core as gnoblin;
+use gnoblin_core::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
+    let shell = Rc::clone(&model);
+    g.bind("Super+t", move || -> gnoblin::Res<()> {
+        let clients = shell.clients()?;
+        for client in clients.to_list()? {
+            if client.app_id()? == "foot" {
+                client.focus()?;
+                break;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+'''
 
 # The window's stable id: the compositor's node number.
 [[object.property]]
@@ -470,6 +628,40 @@ raises = ["not_found"]
 name = "focus"
 since = "0.2.0"
 raises = ["not_found", "unavailable"]
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+
+const client = gnoblin.clients.toList().find((c) => c.appId === "foot");
+client?.focus();
+client?.raise();
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+client = next((c for c in gnoblin.clients.to_list() if c.app_id == "foot"), None)
+if client is not None:
+    client.focus()
+    client.raise_()
+'''
+example.rust = '''
+use gnoblin_core as gnoblin;
+use gnoblin_core::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    for client in clients.to_list()? {
+        if client.app_id()? == "foot" {
+            client.focus()?;
+            client.raise()?;
+            break;
+        }
+    }
+    Ok(())
+}
+'''
 
 # Puts the window on top of every other window. A fullscreen sibling keeps the top.
 [[object.method]]
@@ -867,6 +1059,63 @@ name = "apply"
 since = "0.2.0"
 returns = "object:output_operation"
 raises = ["invalid_argument", "not_found"]
+example.typescript = '''
+import { Gnoblin, OutputConfig, OutputQuery } from "gnoblin-core";
+
+const gnoblin = Gnoblin.get();
+gnoblin.outputs
+    .where(new OutputQuery({ name: "output-1" }))
+    .at(0)
+    ?.apply(new OutputConfig({ mode: "2560x1440@60", scale: 1.25 }))
+    .catch((error, code) => {
+        gnoblin.spawn(["notify-send", `Display change refused (${code}): ${error}`]);
+    });
+'''
+example.python = '''
+from gnoblin import Gnoblin, OutputConfig, OutputQuery
+
+gnoblin = Gnoblin.get()
+
+
+def refused(error, code):
+    gnoblin.spawn(["notify-send", f"Display change refused ({code}): {error}"])
+
+
+output = gnoblin.outputs.where(OutputQuery(name="output-1")).at(0)
+if output:
+    output.apply(OutputConfig(mode="2560x1440@60", scale=1.25)).catch(refused)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core::{Gnoblin, OutputConfig, OutputQuery};
+use gnoblin_core::{self as gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
+    let outputs = model.outputs()?;
+    let query = OutputQuery {
+        name: Some("output-1".to_owned()),
+        ..OutputQuery::default()
+    };
+    let Some(output) = outputs.where_(&query, None)?.at(0)? else {
+        return Ok(());
+    };
+    let config = OutputConfig {
+        mode: Some("2560x1440@60".to_owned()),
+        scale: Some(1.25),
+        ..OutputConfig::default()
+    };
+    let notifier = Rc::clone(&model);
+    output.apply(&config)?.catch(move |error, code| {
+        let text = format!("Display change refused ({code}): {error}");
+        notifier.spawn(&["notify-send".to_owned(), text], None)?;
+        Ok(())
+    })?;
+    Ok(())
+}
+'''
 
 # What to change. Fields left out keep the output's value.
 [[object.method.param]]
@@ -879,6 +1128,36 @@ name = "mirror"
 since = "0.2.0"
 returns = "object:output_operation"
 raises = ["invalid_argument", "not_found"]
+example.typescript = '''
+import { Gnoblin } from "gnoblin-core";
+
+const outputs = Gnoblin.get().outputs;
+outputs.at(1)?.mirror(outputs.at(0));
+outputs.at(1)?.mirror(); // stop
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+outputs = Gnoblin.get().outputs
+first, second = outputs.at(0), outputs.at(1)
+if first and second:
+    second.mirror(first)
+    second.mirror()  # stop
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let outputs = model.outputs()?;
+    if let (Some(first), Some(second)) = (outputs.at(0)?, outputs.at(1)?) {
+        second.mirror(Some(&first))?;
+        second.mirror(None)?; // stop
+    }
+    Ok(())
+}
+'''
 
 # The output to copy. Without one, mirroring stops.
 [[object.method.param]]
@@ -1121,6 +1400,25 @@ returns = "object:build_version"
 name = "motion"
 since = "0.2.0"
 returns = "double"
+example.typescript = '''
+const duration = gnoblin.motion(300);
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+duration = Gnoblin.get().motion(300.0)
+'''
+example.rust = '''
+use gnoblin_core as gnoblin;
+use gnoblin_core::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let duration = model.motion(300.0)?;
+    Ok(())
+}
+'''
 
 # The duration of the animation, in milliseconds.
 [[object.method.param]]
@@ -1134,6 +1432,52 @@ name = "find_clients"
 since = "0.2.0"
 returns = "list<object:client>"
 find = "Window"
+example.typescript = '''
+gnoblin.input.primary.bind("Super+f", () => {
+    const [notes] = gnoblin.find("Window", { appId: "org.gnome.Notes" });
+    notes?.focus();
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+
+def focus_notes(event):
+    notes = gnoblin.find("Window", {"app_id": "org.gnome.Notes"})
+    if notes:
+        notes[0].focus()
+
+
+gnoblin.input.primary.bind("Super+f", focus_notes)
+'''
+example.rust = '''
+use gnoblin_core as gnoblin;
+use gnoblin_core::{ClientQuery, Gnoblin, OutputQuery};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Gnoblin::get(&objects)?;
+    let input = model.input()?.primary()?;
+    input.bind(
+        "Super+f",
+        Some(move |_event| {
+            let query = ClientQuery {
+                app_id: Some("org.gnome.Notes".to_owned()),
+                ..Default::default()
+            };
+            if let Some(notes) = model.find_clients(Some(&query))?.first() {
+                notes.focus()?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # What the windows must match. Without it every window matches.
 [[object.method.param]]
@@ -1147,6 +1491,37 @@ name = "find_outputs"
 since = "0.2.0"
 returns = "list<object:output>"
 find = "Output"
+example.typescript = '''
+const focusedNotes = gnoblin.find("Window", { appId: "org.gnome.Notes", focused: true });
+const primary = gnoblin.find("Output", { primary: true })[0];
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+focused_notes = gnoblin.find("Window", {"app_id": "org.gnome.Notes", "focused": True})
+primary = gnoblin.find("Output", {"primary": True})[0]
+'''
+example.rust = '''
+use gnoblin_core as gnoblin;
+use gnoblin_core::{ClientQuery, Gnoblin, OutputQuery};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Gnoblin::get(&objects)?;
+    let focused_notes = model.find_clients(Some(&ClientQuery {
+        app_id: Some("org.gnome.Notes".to_owned()),
+        focused: Some(true),
+        ..Default::default()
+    }))?;
+    let primary = model.find_outputs(Some(&OutputQuery {
+        primary: Some(true),
+        ..Default::default()
+    }))?;
+    Ok(())
+}
+'''
 
 # What the outputs must match. Without it every one matches.
 [[object.method.param]]
@@ -1159,6 +1534,34 @@ optional = true
 name = "spawn"
 since = "0.2.0"
 returns = "object:process"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+
+for (const client of gnoblin.clients.toList()) {
+    gnoblin.spawn(["notify-send", `${client.appId} is open`]);
+}
+'''
+example.python = '''
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+for client in gnoblin.clients.to_list():
+    gnoblin.spawn(["notify-send", f"{client.app_id} is open"])
+'''
+example.rust = '''
+use gnoblin_core::{self as gnoblin, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let clients = model.clients()?;
+    for client in clients.to_list()? {
+        model.spawn(&["notify-send".to_owned(), format!("{} is open", client.app_id()?)], None)?;
+    }
+    Ok(())
+}
+'''
 
 # The program and its arguments, as `processes.spawn` takes them.
 [[object.method.param]]
@@ -1176,6 +1579,73 @@ optional = true
 name = "shell"
 since = "0.2.0"
 returns = "object:process"
+example.typescript = '''
+import { gnoblin } from "gnoblin-core";
+
+gnoblin.input.primary.bind("Super+c", () => {
+    const count = gnoblin.shell("ls ~/Downloads | wc -l", { stdout: "capture" });
+    count.wait().then(() => gnoblin.spawn(["notify-send", `${count.exit?.stdout?.trim()} files`]));
+});
+'''
+example.python = '''
+from gnoblin import BindingEvent, Gnoblin, SpawnOptions, StreamMode
+
+gnoblin = Gnoblin.get()
+
+
+def count_downloads(event: BindingEvent) -> None:
+    count = gnoblin.shell("ls ~/Downloads | wc -l", SpawnOptions(stdout=StreamMode.CAPTURE))
+
+    def announce() -> None:
+        finished = count.exit
+        gnoblin.spawn(["notify-send", f"{((finished.stdout if finished else None) or '').strip()} files"])
+
+    count.wait().then(announce)
+
+
+gnoblin.input.primary.bind("Super+c", count_downloads)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core as gnoblin;
+use gnoblin_core::{BindingEvent, Gnoblin, SpawnOptions, StreamMode};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Rc::new(Gnoblin::get(&objects)?);
+    let input = model.input()?;
+    let primary = input.primary()?;
+    let spawner = Rc::clone(&model);
+    primary.bind(
+        "Super+c",
+        Some(move |_event: BindingEvent| {
+            let count = spawner.shell(
+                "ls ~/Downloads | wc -l",
+                Some(&SpawnOptions {
+                    cwd: None,
+                    env: None,
+                    stdin: None,
+                    stdout: Some(StreamMode::Capture),
+                    stderr: None,
+                    output_limit: None,
+                    timeout: None,
+                }),
+            )?;
+            let inner = Rc::clone(&spawner);
+            count.wait()?.then(move || {
+                let text = count.exit()?.and_then(|exit| exit.stdout).unwrap_or_default();
+                inner.spawn(&["notify-send".to_owned(), format!("{} files", text.trim())], None)?;
+                Ok(())
+            })?;
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # The command line, as `processes.shell` takes it.
 [[object.method.param]]
