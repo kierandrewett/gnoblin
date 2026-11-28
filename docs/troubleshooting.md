@@ -216,7 +216,7 @@ the load reports it. See [shortcut conflicts](/guides/shortcuts#change-or-remove
 
 ## A Wayland client cannot bind a Gnoblin interface
 
-Inspect the registry inside the Gnoblin session, then check the interface's [protocol gate](/wayland-protocols). A change
+Inspect the registry inside the Gnoblin session, then check the interface's [protocol gate](/reference/wayland-protocols). A change
 applies after a config reload; existing client bindings stay connected.
 
 ## Blur is invisible
@@ -242,10 +242,18 @@ Gnoblin ships no `ananicy-cpp` rules. Give the `gnoblin` process and the program
 not use `SCHED_IDLE`, in `/etc/ananicy.d/`, then run `sudo systemctl restart ananicy-cpp`. Log out and back in, then
 check the policy again. To go back to the daemon's defaults, remove the rule.
 
-If a client closes with `wl_display.error.no_memory`, the compositor refused a buffer that would pass its memory budget. The
-budget is `compositor.gpu-memory-budget-mib` (default 6144; `0` turns it off), and it counts every client's live buffers,
-what the renderers hold and what capture keeps. `gnoblinctl output get ID gpu_memory_bytes` prints what an output's renderer
-and capture path hold.
+## An app closes with "out of memory" or "Protocol error 2 on wl_display"
+
+The client passed a memory bound: buffers per client, surfaces per client, or the session budget. The compositor ends only that
+client and logs a warn line with area `memory` and the client's pid. Raise the bound that was passed (`0` turns a bound off):
+
+- `compositor.client-memory-limit-mib`: buffers per client.
+- `compositor.client-surface-limit`: surfaces per client.
+- `compositor.gpu-memory-budget-mib`: everything together (default 6144). It counts every client's live buffers, what the
+  renderers hold and what capture keeps.
+
+`gnoblinctl output get ID gpu_memory_bytes` prints what an output's renderer and capture path hold. With only a software Vulkan
+device (lavapipe), the Vulkan renderer grows about 0.8 MiB per frame, so do not choose it for long sessions.
 
 ## X11 apps closed but Wayland apps kept running
 
