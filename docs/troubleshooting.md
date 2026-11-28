@@ -252,7 +252,8 @@ client and logs a warn line with area `memory` and the client's pid. Raise the b
 - `compositor.gpu-memory-budget-mib`: everything together (default 6144). It counts every client's live buffers, what the
   renderers hold and what capture keeps.
 
-`gnoblinctl output get ID gpu_memory_bytes` prints what an output's renderer and capture path hold. With only a software Vulkan
+In a TypeScript shell, `gnoblinctl console --eval 'gnoblin.outputs.at(0).gpuMemory'` shows what the renderer and capture path hold
+and the session's `clients`, `budget`, `refused` and `evicted` totals. With only a software Vulkan
 device (lavapipe), the Vulkan renderer grows about 0.8 MiB per frame, so do not choose it for long sessions.
 
 ## X11 apps closed but Wayland apps kept running
