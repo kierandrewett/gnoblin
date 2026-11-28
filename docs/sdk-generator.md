@@ -37,7 +37,8 @@ is what makes the three languages agree:
     ```
 
 - A table that carries no comment has the generic one-line description its kind has ("The property `x`." or "The method `y`.") in the
-  declarations, and `cargo xtask docs-coverage` counts it as undescribed.
+  declarations, and `cargo xtask docs-coverage` counts it as undescribed. CI runs `cargo xtask docs-coverage --fail`, so a table without
+  a description fails the build.
 - A local file also carries what a description cannot say as keys, which only the reference reads (they are in no catalog hash, no ABI
   lock and no generated table):
     - `title = "Input"` at the top of a file: what the file's area is called in the reference.
