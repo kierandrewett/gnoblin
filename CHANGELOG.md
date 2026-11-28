@@ -79,6 +79,7 @@
 
 #### Documentation and tests
 
+- The documentation site has four sections: Install, Start (Start Gnoblin, Choose a shell, Write your first shell, Troubleshooting), Guides (sixteen task guides) and Recipes, with the API reference beside them at `/reference`. The shell-api, events, bridge, D-Bus and per-language shell pages left `docs/`: the API pages are the reference and its concepts page, the D-Bus interfaces and the Wayland protocol catalogue are reference pages, and the contributor pages live in `contributing/`. Every old address answers a 301 to its new page, from `infra/site/redirects.tsv`. The backend status table moved to `contributing/backend-status.md`, and `cargo xtask docs-parity` reads the guides, the recipes and the first-shell page.
 - The events documentation now says that a window which opens and closes inside one batch of what the compositor published is told of neither way, and example 39 logs a line when its shell is told a window appeared, which its test waits for before closing the window; the test closed the window as soon as the compositor published it and sometimes saw no closed window (bead gnoblin-7f4v; `docs/events/desktop-state.md`, `examples/39-native-errors`).
 - The JavaScript shell's frame stages are now listed in a table with their ordering requirements recorded and tested, with no change in behaviour.
 - The location settings page now says how to allow the `gnoblin` agent in GeoClue's `[agent]` whitelist, with the drop-in to save (also in the source tree as `packaging/geoclue/50-gnoblin.conf`).
