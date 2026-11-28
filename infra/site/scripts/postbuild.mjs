@@ -4,7 +4,7 @@
 //    and everything else, such as docs/images, to /docs/.
 // 2. Collects the redirects of the old URLs into build/redirects.json, which the Worker (infra/terraform/worker.js) answers with a 301 for
 //    a path that has no page. The VitePress site served docs pages at the root (/config, /install-fedora); they now live under /docs/.
-//    Older moved pages keep pointing at their new place too.
+//    Moved pages (redirects.tsv) keep pointing at their new place too; the build fails when a target is not a page.
 // 3. Builds the Pagefind search index into build/pagefind/ from the docs pages (data-pagefind-body).
 // 4. The old per-language references (/reference/typescript/, /python/ and /rust/, which TypeDoc, Sphinx and rustdoc wrote) and every page
 //    under them redirect to /reference, the one API reference of the site; so does the docs page that led to them.
@@ -75,73 +75,35 @@ let redirects = 0;
 for (const slug of pages) {
     if (slug !== "" && addRedirect(slug, docsUrl(slug))) redirects++;
 }
-// Pages that moved before the switch to /docs/ (from scripts/docs-vitepress-postbuild.mjs).
-const MOVED = {
-    install: "installation",
-    configuration: "config",
-    "configuration-reference": "config/configure",
-    "configuration-recipes": "recipes",
-    "configuration-loading": "guides/files_and_load_order",
-    shortcuts: "guides/shortcuts",
-    autostart: "guides/autostart",
-    "window-rules": "guides/window_rules",
-    "window-effects": "guides/window_effects",
-    animations: "guides/animations",
-    shaders: "guides/window_effects",
-    cursors: "guides/cursors",
-    "session-settings": "guides/session_settings",
-    "window-menu": "guides/window_menu",
-    "window-state-shortcuts": "guides/window_state_shortcuts",
-    "window-snapping": "guides/window_snapping",
-    "config/reference": "config/configure",
-    "config/files_and_load_order": "guides/files_and_load_order",
-    "config/shortcuts": "guides/shortcuts",
-    "config/window_rules": "guides/window_rules",
-    "config/window_effects": "guides/window_effects",
-    "config/animations": "guides/animations",
-    "config/shaders": "guides/window_effects",
-    "config/cursors": "guides/cursors",
-    "config/session_settings": "guides/session_settings",
-    "config/window_menu": "guides/window_menu",
-    "config/window_state_shortcuts": "guides/window_state_shortcuts",
-    "config/window_snapping": "guides/window_snapping",
-};
-// Reference pages that were folded into other pages. Their root URLs and their /docs/ URLs both keep working.
-const FOLDED = {
-    "blur-fades": "background-effects",
-    "bridge-examples": "bridge/examples",
-    "compositor-bridge": "bridge",
-    "config/runtime-api": "shell-api",
-    "focus-transfer": "shell-api/focus-activation",
-    "launch-feedback": "shell-api/launch-feedback",
-    "shell-api/grants": "shell-api",
-    "shell-dbus-api": "dbus",
-    "shell-api/workspaces-monitors": "shell-api/workspaces",
-    "shell-api/passphrase-prompts": "shell-api/requests",
-    "shell-api/input-devices": "shell-api/input",
-    "shell-api/appearance-animations": "shell-api/tweens",
-    "shell-api/effects": "js-style",
-    "shell-api/views": "shell-api",
-    "shell-api/overrides": "shell-api",
-    "shell-api/privacy": "shell-api",
-    "shell-api/input-grab": "shell-api",
-    "shell-api/text-insertion": "shell-api",
-    "shell-api/tablet-pad-help": "shell-api",
-    "events/input-shortcuts": "events",
-    "events/launch-portal": "events/lifecycle",
-    "events/listen-all": "events",
-    "events/session": "events/lifecycle",
-    "js-host-api": "shell-api/session-runtime",
-    "js-idle-auth-launches": "shell-api/idle",
-    "js-outputs": "shell-api/outputs",
-};
-for (const [from, to] of Object.entries(FOLDED)) {
-    MOVED[from] = to;
-    MOVED[`docs/${from}`] = to;
+// The moved pages: redirects.tsv lists each removed or renamed slug and where it went. A target that is itself a moved slug is
+// followed to the end, so a reader gets one redirect.
+const moved = new Map();
+for (const [at, line] of readFileSync(path.join(site, "redirects.tsv"), "utf8").split("\n").entries()) {
+    if (line.trim() === "" || line.startsWith("#")) continue;
+    const [from, to, ...extra] = line.split("\t");
+    if (!from || !to || extra.length || !/^\/(docs|reference)(\/|$|#)/.test(to))
+        throw new Error(`redirects.tsv:${at + 1}: expected "old-slug<TAB>/docs/<slug> or /reference/..."`);
+    const slug = from.replace(/^\/?(docs\/)?/, "");
+    if (pages.has(slug))
+        throw new Error(`redirects.tsv:${at + 1}: "${slug}" is a page of docs/, so it cannot also redirect`);
+    moved.set(slug, to);
 }
-for (const [from, to] of Object.entries(MOVED)) {
-    if (!pages.has(to)) throw new Error(`Redirect target docs/${to}.md does not exist (from /${from})`);
-    if (addRedirect(from, docsUrl(to))) redirects++;
+const final = (to) => {
+    for (const seen = new Set(); ;) {
+        const [url, hash = ""] = to.split(/(?=#)/);
+        const next = url.startsWith("/docs/") ? moved.get(url.slice("/docs/".length)) : undefined;
+        if (next === undefined) return to;
+        if (seen.has(url)) throw new Error(`redirects.tsv: ${url} redirects in a circle`);
+        seen.add(url);
+        to = next.includes("#") ? next : next + hash;
+    }
+};
+for (const [from, to] of moved) {
+    const target = final(to);
+    if (target.startsWith("/docs/") && !pages.has(target.slice("/docs/".length).replace(/#.*/, "")))
+        throw new Error(`Redirect target ${target} does not exist (from /${from})`);
+    if (addRedirect(from, target)) redirects++;
+    if (addRedirect(`docs/${from}`, target)) redirects++;
 }
 
 // 3. Search index.
@@ -153,7 +115,10 @@ for (const [from, to] of Object.entries(MOVED)) {
 // its own dialog, src/lib/components/search/); those files are removed so they are not deployed.
 const { index, errors } = await pagefind.createIndex({ forceLanguage: "en-gb", excludeSelectors: [".code-head"] });
 if (!index) throw new Error(`Pagefind: ${errors.join(", ")}`);
-const added = await index.addDirectory({ path: out, glob: "{docs.html,docs/**/*.html}" });
+const added = await index.addDirectory({
+    path: out,
+    glob: "{docs.html,docs/**/*.html,reference/{concepts,dbus,wayland-protocols}.html}",
+});
 if (added.errors.length) throw new Error(`Pagefind: ${added.errors.join(", ")}`);
 // The reference: a record for each class and member. The `section` filter lets the dialog list them above the pages, and the title in
 // each language lets it show the one that is picked.
@@ -190,7 +155,9 @@ for (const language of OLD_REFERENCES) prefixes.push({ from: `/reference/${langu
 
 // Every target must be a page of the build, or the redirect is a dead end.
 const isPage = (url) => existsSync(path.join(out, `${url}.html`)) || existsSync(path.join(out, url, "index.html"));
-for (const target of new Set([...Object.values(exact), ...prefixes.map((p) => p.to)])) {
+for (const target of new Set(
+    [...Object.values(exact), ...prefixes.map((p) => p.to)].map((t) => t.replace(/#.*/, "")),
+)) {
     if (!isPage(target)) throw new Error(`A redirect points to ${target}, which is not a page of the build`);
 }
 const sorted = Object.fromEntries(Object.entries(exact).sort(([a], [b]) => a.localeCompare(b)));

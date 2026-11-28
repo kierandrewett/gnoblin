@@ -32,11 +32,21 @@
         <p class="sec-h">API reference</p>
         <ul role="list">
             <li><a href="/reference" aria-current={current === "/reference" ? "page" : undefined}>Overview</a></li>
+            {#each nav.pages.filter((d) => d.href === "/reference/concepts") as doc (doc.href)}
+                <li>
+                    <a href={doc.href} aria-current={current === doc.href ? "page" : undefined}>{doc.label}</a>
+                </li>
+            {/each}
             <li>
                 <a href="/reference/errors" aria-current={current === "/reference/errors" ? "page" : undefined}
                     >Errors</a
                 >
             </li>
+            {#each nav.pages.filter((d) => d.href !== "/reference/concepts") as doc (doc.href)}
+                <li>
+                    <a href={doc.href} aria-current={current === doc.href ? "page" : undefined}>{doc.label}</a>
+                </li>
+            {/each}
         </ul>
     </div>
     {#each nav.packages as pkg (pkg.id)}

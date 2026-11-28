@@ -20,10 +20,8 @@
     const docsPage = $derived<DocsPage | undefined>(route.startsWith("/docs") ? page.data.page : undefined);
     const isReference = $derived(route.startsWith("/reference"));
     const area = $derived.by((): SiteArea | null => {
-        if (route === "/bingux") return "shell";
         if (isReference) return "reference";
-        if (!docsPage) return null;
-        return docsPage.section ?? "start";
+        return docsPage ? "docs" : null;
     });
 </script>
 

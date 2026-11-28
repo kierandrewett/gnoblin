@@ -1,15 +1,13 @@
 <script lang="ts">
-    // The site header, the same on every page: mark and name, the main nav (the sidebar's sections and the reference),
-    // search, the appearance toggle and, on wide screens, Source, Issues and Releases (the footer has them at every
-    // width). From 1280 px it sits on the docs page grid (the mark over the navigation, the site links over the
+    // The site header, the same on every page: mark and name, Docs and Reference, search and the appearance toggle
+    // (Source, Issues and Releases are in the footer). From 1280 px it sits on the docs page grid (the mark over the navigation, the site links over the
     // centred 720 px column, search and the toggle over the outline). It is the page colour
     // until the page scrolls, then gains a rule and a blur (CSS scroll-driven; with reduced motion the rule is
     // always there). Below 1100 px it shows the mark, search and a menu button that opens MenuSheet.
     import type { Snippet } from "svelte";
-    import { PROJECT_LINKS, SITE_NAV, type SiteArea } from "#lib/site.ts";
+    import { SITE_NAV, type SiteArea } from "#lib/site.ts";
     import { search } from "#lib/state.svelte.ts";
     import SearchField from "../search/SearchField.svelte";
-    import Icon from "../ui/Icon.svelte";
     import IconButton from "../ui/IconButton.svelte";
     import Mark from "../ui/Mark.svelte";
     import ThemeToggle from "../ui/ThemeToggle.svelte";
@@ -36,17 +34,7 @@
         </nav>
         <div class="tools">
             <SearchField />
-            <div class="end">
-                <nav class="proj" aria-label="Project">
-                    {#each PROJECT_LINKS as link (link.label)}
-                        <a href={link.href}
-                            >{#if link.icon}<Icon name={link.icon} size={15} />{/if}{link.label}</a
-                        >
-                    {/each}
-                </nav>
-                <span class="sep" aria-hidden="true"></span>
-                <ThemeToggle />
-            </div>
+            <ThemeToggle />
         </div>
         <div class="compact">
             <IconButton icon="search" label="Search the docs" onclick={() => (search.open = true)} />
@@ -63,7 +51,7 @@
 <MenuSheet bind:open={menuOpen} {docsSlug} {area} {menu} />
 
 <style>
-    /* The rule is an inset shadow, so it never changes the height. */
+    /* Quiet: no rule until the page scrolls. The rule is an inset shadow, so it never changes the height. */
     .topbar {
         position: sticky;
         top: 0;
@@ -101,10 +89,6 @@
         padding: 0 var(--s-5);
     }
 
-    .end {
-        display: contents;
-    }
-
     .brand {
         display: inline-flex;
         align-items: center;
@@ -122,8 +106,9 @@
     .site a {
         display: inline-flex;
         flex-direction: column;
-        font-size: 13px;
-        color: var(--ink-2);
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--ink-3);
         transition: color var(--dur-1) var(--ease);
     }
 
@@ -133,7 +118,7 @@
         height: 0;
         overflow: hidden;
         visibility: hidden;
-        font-weight: 600;
+        font-weight: 500;
     }
 
     .site a:hover,
@@ -142,7 +127,7 @@
     }
 
     .site a[aria-current] {
-        font-weight: 600;
+        font-weight: 500;
     }
 
     .tools {
@@ -150,37 +135,6 @@
         display: flex;
         align-items: center;
         gap: var(--s-4);
-    }
-
-    /* Source, Issues and Releases need a wide side column; narrower than that the footer carries them. */
-    .proj,
-    .sep {
-        display: none;
-    }
-
-    .proj {
-        align-items: center;
-        gap: var(--s-4);
-        font-size: 13px;
-        color: var(--ink-2);
-    }
-
-    .proj a {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .proj a:hover {
-        color: var(--ink);
-        text-decoration: underline;
-        text-underline-offset: 3px;
-    }
-
-    .sep {
-        width: 1px;
-        height: 18px;
-        background: var(--line);
     }
 
     .compact {
@@ -235,16 +189,6 @@
 
         .tools > :global(.search-field .keys) {
             display: flex;
-        }
-    }
-
-    @media (min-width: 1800px) {
-        .proj {
-            display: flex;
-        }
-
-        .sep {
-            display: block;
         }
     }
 

@@ -34,6 +34,7 @@ import {
     type Signal,
 } from "../reference/types.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { referenceDocs } from "./reference-docs.ts";
 import {
     PKGS,
     afterFirstSentence,
@@ -419,6 +420,7 @@ function constructorRow(pkg: Pkg, c: RawClass): MethodRow | null {
 export function referenceNav(): ReferenceNav {
     const data = reference();
     return {
+        pages: referenceDocs().map((d) => ({ label: d.title, href: d.href })),
         packages: PKGS.map((pkg) => ({
             id: pkg,
             name: packageName(pkg),
@@ -934,7 +936,7 @@ let paths: Set<string> | undefined;
 /** Every page of the reference: a link from the docs is checked against these. */
 export function referencePaths(): Set<string> {
     if (paths) return paths;
-    paths = new Set(["/reference", "/reference/errors"]);
+    paths = new Set(["/reference", "/reference/errors", ...referenceDocs().map((d) => d.href)]);
     for (const e of classEntries()) paths.add(`/reference/${e.package}/${e.name}`);
     for (const e of typesEntries()) paths.add(`/reference/${e.package}/types/${e.area}`);
     return paths;
