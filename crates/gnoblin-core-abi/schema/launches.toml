@@ -243,6 +243,85 @@ name = "begin"
 since = "0.2.0"
 returns = "object:launch"
 raises = ["invalid_argument"]
+example.typescript = '''
+gnoblin.input.primary.bind("Super+e", () => {
+    gnoblin.launches.begin("terminal-1", "foot", {
+        timeoutMs: 5000,
+        listener: {
+            onStarted: () => gnoblin.spawn(["notify-send", "The terminal is open"]),
+            onTimedOut: () => gnoblin.spawn(["notify-send", "The terminal did not open"]),
+        },
+    });
+    gnoblin.spawn(["foot"]);
+});
+'''
+example.python = '''
+from gnoblin import BindingEvent, Gnoblin, Launch, LaunchListener, LaunchOptions
+
+gnoblin = Gnoblin.get()
+
+
+class Terminal(LaunchListener):
+    def on_started(self, launch: Launch) -> None:
+        gnoblin.spawn(["notify-send", "The terminal is open"])
+
+    def on_timed_out(self, launch: Launch) -> None:
+        gnoblin.spawn(["notify-send", "The terminal did not open"])
+
+
+def open_terminal(event: BindingEvent) -> None:
+    gnoblin.launches.begin("terminal-1", "foot", LaunchOptions(timeout_ms=5000, listener=Terminal()))
+    gnoblin.spawn(["foot"])
+
+
+gnoblin.input.primary.bind("Super+e", open_terminal)
+'''
+example.rust = '''
+use std::rc::Rc;
+
+use gnoblin_core::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
+use gnoblin_core::{self as gnoblin};
+
+fn notify_argv(text: &str) -> [String; 2] {
+    ["notify-send".to_owned(), text.to_owned()]
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    let model = Rc::new(Gnoblin::get(&objects)?);
+    let launches = model.launches()?;
+    let input = model.input()?;
+    let context = input.primary()?;
+    let (started, timed_out, opener) = (Rc::clone(&model), Rc::clone(&model), Rc::clone(&model));
+    let listener = LaunchListenerHandlers {
+        on_started: Some(Box::new(move |_launch| {
+            started.spawn(&notify_argv("The terminal is open"), None)?;
+            Ok(())
+        })),
+        on_timed_out: Some(Box::new(move |_launch| {
+            timed_out.spawn(&notify_argv("The terminal did not open"), None)?;
+            Ok(())
+        })),
+        ..Default::default()
+    }
+    .implement(&objects)?;
+    let options = LaunchOptions {
+        timeout_ms: Some(5000),
+        listener: Some(listener),
+    };
+    context.bind(
+        "Super+e",
+        Some(move |_event| {
+            launches.begin("terminal-1", "foot", Some(&options))?;
+            opener.spawn(&["foot".to_owned()], None)?;
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
 
 # The caller's key for the launch, 1 to 128 characters. A token already in use replaces the earlier launch.
 [[object.method.param]]
