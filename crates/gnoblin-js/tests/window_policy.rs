@@ -879,54 +879,49 @@ fn a_floating_window_is_brought_inside_the_smaller_work_area() {
 // ---- a reload ------------------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: TS internal: JsShell::workspace_snapshot reads the TS library's kept rectangles; the generated WindowState keeps its own and the snapshot has none"]
 fn a_reload_keeps_the_rectangles_a_maximised_fullscreen_or_snapped_window_returns_to() {
-    // New: JsClientRequests left it undone: "the kept rectangles across a reload live in the generation".
-    let mut rig = world(3, false, "new Layout()", "");
-    exec(
-        &mut rig,
+    // New: JsClientRequests left it undone: "the kept rectangles across a reload live in the generation". The library hands them over
+    // (`gnoblin-std-impl`, `workspace/carry.rs`), so the reload here is the runtime's: a staged generation takes over and the old retires.
+    let comp = FakeCompositor::new();
+    populate(&comp, 3, false);
+    let init = format!(
+        "{}{FILL}for (const id of [\"1\", \"2\", \"3\"]) gnoblin.workspaces.add(new Workspace(id, {{ layout: new Plain() }}));\n",
+        imports()
+    );
+    let mut rig = common::native::ReloadRig::new(&comp, &init);
+    rig.settle();
+    rig.eval(
         "WindowState.get().maximise(gnoblin.clients.get('3')); \
          WindowState.get().enterFullscreen(gnoblin.clients.get('4')); \
          ClientState.of(gnoblin.clients.get('5')).snapTo('left', { x: 0, y: 0, width: 1000, height: 800 }, true)",
     );
-    settle(&mut rig);
-    let snapshot = rig.shell.workspace_snapshot().expect("a snapshot");
-    let kept = |node: u64| snapshot.kept.iter().find(|window| window.node == node).cloned();
-    assert_eq!(
-        kept(3).and_then(|window| window.floating),
-        Some([10.0, 20.0, 300.0, 200.0])
-    );
-    assert_eq!(
-        kept(4).and_then(|window| window.windowed),
-        Some([20.0, 40.0, 300.0, 200.0])
-    );
-    assert_eq!(
-        kept(5).and_then(|window| window.snapped),
-        Some(("left".to_owned(), [30.0, 60.0, 300.0, 200.0]))
-    );
+    rig.settle();
+    let kept = "const k = WindowState.get().kept(gnoblin.clients.get('3')).floating, w = WindowState.get().kept(gnoblin.clients.get('4')).windowed, \
+                s = ClientState.of(gnoblin.clients.get('5')).snap; \
+                `${k.x},${k.y},${k.width},${k.height} ${w.x},${w.y},${w.width},${w.height} ${s.zone} ${s.floating.x},${s.floating.y},${s.floating.width},${s.floating.height}`";
+    let rects = "10,20,300,200 20,40,300,200 left 30,60,300,200";
+    assert_eq!(rig.eval(kept), rects);
 
-    let mut second = next_generation(rig, "");
-    second.shell.reconcile(&snapshot).expect("reconciles");
-    settle(&mut second);
-    exec(
-        &mut second,
+    rig.reload(&init);
+    assert_eq!(rig.eval(kept), rects, "the new generation holds what the old one kept");
+    rig.eval(
         "WindowState.get().unmaximise(gnoblin.clients.get('3')); \
          WindowState.get().leaveFullscreen(gnoblin.clients.get('4')); \
          ClientState.of(gnoblin.clients.get('5')).unsnap()",
     );
-    settle(&mut second);
+    rig.settle();
     assert_eq!(
-        rect(&second, 3),
+        comp.rect(3),
         "10,20,300,200",
         "the maximised window goes back to where it floated"
     );
     assert_eq!(
-        rect(&second, 4),
+        comp.rect(4),
         "20,40,300,200",
         "the fullscreen window goes back to its windowed rectangle"
     );
     assert_eq!(
-        rect(&second, 5),
+        comp.rect(5),
         "30,60,300,200",
         "and the snapped one to the rectangle it was snapped from"
     );

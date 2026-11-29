@@ -665,15 +665,18 @@ fn floating_places_a_window_on_arrival_only_and_leaves_a_moved_window_alone() {
     );
 }
 
-/// A shell boots, the entry declares `desktop` and `dev`, window 3 goes to `dev`: the first generation.
-fn first_generation(comp: &Comp) -> gnoblin_js::JsWorkspaceSnapshot {
-    let mut rig = rig(
-        comp,
-        &init(
-            "gnoblin.workspaces.add(new Workspace('desktop'));\n\
-             gnoblin.workspaces.add(new Workspace('dev', { layout: new MasterStackLayout() }));\n",
-        ),
-    );
+/// The entry of the reload tests: the workspaces `desktop` and `dev`.
+fn desktop_and_dev() -> String {
+    init(
+        "gnoblin.workspaces.add(new Workspace('desktop'));\n\
+         gnoblin.workspaces.add(new Workspace('dev', { layout: new MasterStackLayout() }));\n",
+    )
+}
+
+/// A runtime role over the compositor whose entry declares `desktop` and `dev`; window 4 joins `desktop` and window 3 goes to `dev`: the
+/// first generation. A reload of it is the library's own hand-over (`gnoblin-std-impl`, `workspace/carry.rs`).
+fn first_generation(comp: &Comp) -> common::native::ReloadRig {
+    let mut rig = common::native::ReloadRig::new(comp, &desktop_and_dev());
     Script(comp.clone()).create_window(4, "web");
     rig.settle();
     assert_eq!(
@@ -682,69 +685,20 @@ fn first_generation(comp: &Comp) -> gnoblin_js::JsWorkspaceSnapshot {
     );
     rig.eval("gnoblin.workspaces.byId('dev').clients.add(gnoblin.clients.get('3'))");
     rig.settle();
-    rig.shell.workspace_snapshot().expect("a snapshot")
+    rig
 }
 
 #[test]
 fn a_reload_keeps_the_windows_on_the_workspace_of_the_same_id() {
     let comp = compositor(true);
-    let snapshot = first_generation(&comp);
-    assert_eq!(
-        snapshot,
-        gnoblin_js::JsWorkspaceSnapshot {
-            active: Some("desktop".into()),
-            workspaces: vec![
-                gnoblin_js::JsWorkspaceEntry {
-                    id: "desktop".into(),
-                    clients: vec![4],
-                },
-                gnoblin_js::JsWorkspaceEntry {
-                    id: "dev".into(),
-                    clients: vec![3],
-                },
-            ],
-            // The fake screen has no name: the output is told apart by its empty one.
-            outputs: vec![gnoblin_js::JsOutputShown {
-                output: String::new(),
-                workspace: "desktop".into(),
-            }],
-            kept: vec![
-                gnoblin_js::JsKeptWindow {
-                    node: 3,
-                    floating: None,
-                    windowed: None,
-                    left_at: None,
-                    snapped: None,
-                    inset: Some([0.0; 4]),
-                },
-                gnoblin_js::JsKeptWindow {
-                    node: 4,
-                    floating: None,
-                    windowed: None,
-                    left_at: None,
-                    snapped: None,
-                    inset: Some([0.0; 4]),
-                },
-            ],
-        }
-    );
-    // The first shell is gone, as a restarted runtime's connection is: its undelivered echoes go with it.
-    comp.borrow_mut().queue.clear();
+    let mut rig = first_generation(&comp);
     let before = sent(&comp).len();
-    let mut second = rig(
-        &comp,
-        &init(
-            "gnoblin.workspaces.add(new Workspace('desktop'));\n\
-             gnoblin.workspaces.add(new Workspace('dev', { layout: new MasterStackLayout() }));\n",
-        ),
-    );
-    second.shell.reconcile(&snapshot).expect("reconciled");
-    second.settle();
-    assert_eq!(second.eval("gnoblin.workspaces.length"), "2", "no second desktop");
-    assert_eq!(second.eval("gnoblin.clients.get('3').workspace.id"), "dev");
-    assert_eq!(second.eval("gnoblin.clients.get('4').workspace.id"), "desktop");
-    assert_eq!(second.eval("gnoblin.workspaces.byId('dev').clients.length"), "1");
-    assert_eq!(second.eval("gnoblin.workspaces.byId('desktop').active"), "true");
+    rig.reload(&desktop_and_dev());
+    assert_eq!(rig.eval("gnoblin.workspaces.length"), "2", "no second desktop");
+    assert_eq!(rig.eval("gnoblin.clients.get('3').workspace.id"), "dev");
+    assert_eq!(rig.eval("gnoblin.clients.get('4').workspace.id"), "desktop");
+    assert_eq!(rig.eval("gnoblin.workspaces.byId('dev').clients.length"), "1");
+    assert_eq!(rig.eval("gnoblin.workspaces.byId('desktop').active"), "true");
     assert_eq!(
         sent(&comp).len(),
         before,
@@ -755,19 +709,16 @@ fn a_reload_keeps_the_windows_on_the_workspace_of_the_same_id() {
 #[test]
 fn a_workspace_missing_from_the_new_config_drops_and_its_windows_go_to_the_first_one() {
     let comp = compositor(true);
-    let snapshot = first_generation(&comp);
+    let mut rig = first_generation(&comp);
     let four = rect(&comp, 4);
-    comp.borrow_mut().queue.clear();
-    let mut second = rig(&comp, &init("gnoblin.workspaces.add(new Workspace('desktop'));\n"));
-    second.shell.reconcile(&snapshot).expect("reconciled");
-    second.settle();
-    assert_eq!(second.eval("gnoblin.workspaces.length"), "1");
-    assert_eq!(second.eval("String(gnoblin.workspaces.byId('dev'))"), "undefined");
+    rig.reload(&init("gnoblin.workspaces.add(new Workspace('desktop'));\n"));
+    assert_eq!(rig.eval("gnoblin.workspaces.length"), "1");
+    assert_eq!(rig.eval("String(gnoblin.workspaces.byId('dev'))"), "undefined");
     assert_eq!(
-        second.eval("gnoblin.clients.toList().map((c) => c.workspace.id).join()"),
+        rig.eval("gnoblin.clients.toList().map((c) => c.workspace.id).join()"),
         "desktop,desktop"
     );
-    assert_eq!(second.eval("gnoblin.workspaces.byId('desktop').clients.length"), "2");
+    assert_eq!(rig.eval("gnoblin.workspaces.byId('desktop').clients.length"), "2");
     // The window that moved arrives at a floating workspace and is placed there again; the other stays.
     assert_ne!(rect(&comp, 3), "10,20,300,200");
     assert_eq!(rect(&comp, 4), four);

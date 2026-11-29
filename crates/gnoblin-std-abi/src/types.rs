@@ -1682,6 +1682,13 @@ abi_structs! {
         /// namespace this library does not serve. It needs no `open`: a class of the protocol starts the desktop only when it says so.
         pub object_api: unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32,
 
+        /// Begins the desktop of a generation whose shell opened it (`open`): a list with no workspace gets the floating `desktop`, the
+        /// windows that wait for a workspace join one, and what a reload handed over (where the windows were, what each output showed) is
+        /// given back. A script engine calls it once the shell's entry has loaded, so the workspaces are there before anything else runs;
+        /// without it the first turn does the same. Nothing happens when the desktop has begun already or the generation is not a
+        /// desktop. `E_STALE` for a generation that never opened the library.
+        pub begin_desktop: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
+
         /// ABI 1.1 (test builds only): milliseconds since the library was first asked for its table.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

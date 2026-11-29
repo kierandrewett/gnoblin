@@ -294,6 +294,21 @@ unsafe extern "C" fn open(ctx: GnoblinCtx) -> i32 {
     call("open", || events::open(ctx).map(|()| abi::E_OK))
 }
 
+unsafe extern "C" fn begin_desktop(ctx: GnoblinCtx) -> i32 {
+    call("begin_desktop", || {
+        mutate(ctx, |st| {
+            // As the first turn does it, a default workspace that could not be made is the log's business.
+            if let Err(fail) = st.begin_desktop() {
+                st.g.log_at(
+                    gnoblin_core::host::LogLevel::Warn,
+                    &format!("gnoblin-std: no default workspace: {}", fail.message),
+                );
+            }
+            Ok(abi::E_OK)
+        })
+    })
+}
+
 unsafe extern "C" fn stats(ctx: GnoblinCtx, out: *mut GnoblinStdStats) -> i32 {
     call("stats", || {
         let value = read(ctx, |st| {
@@ -1058,6 +1073,7 @@ pub(crate) static API: GnoblinStdApi = GnoblinStdApi {
     display_reflow: crate::display_api::display_reflow,
     style_reset: crate::style::table::style_reset,
     object_api: crate::object::object_api,
+    begin_desktop,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };

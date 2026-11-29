@@ -236,6 +236,59 @@ pub fn shell_over_core(
     (shell, core)
 }
 
+/// A runtime role over `comp` and a core with std loaded, whose entry `shell.ts` a test rewrites and reloads as the runtime does
+/// ([`NativeCore::reload`]): the new generation is staged beside the running one, takes over, and the old one retires, which is when
+/// the std library hands the workspaces over. The role goes before the core.
+pub struct ReloadRig {
+    pub role: JsRole,
+    pub core: NativeCore,
+    root: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl ReloadRig {
+    /// A role whose entry is `shell_ts`, over `comp`.
+    pub fn new(comp: &FakeCompositor, shell_ts: &str) -> ReloadRig {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let root = std::fs::canonicalize(dir.path()).expect("the temp dir exists");
+        std::fs::write(root.join("shell.ts"), shell_ts).expect("shell.ts is written");
+        let config = super::honest_role_config(&root);
+        let mut core = NativeCore::new(comp, Arc::clone(&config.shell.clock));
+        let role = core.role(config, JsRoleLinks::default());
+        ReloadRig {
+            role,
+            core,
+            root,
+            _dir: dir,
+        }
+    }
+
+    /// Frames of the role, each followed by the core's dispatch, until the compositor's echoes are taken in.
+    pub fn settle(&mut self) {
+        for _ in 0..4 {
+            self.role.tick().expect("a frame");
+            self.core.dispatch(self.role.shell_mut());
+        }
+    }
+
+    /// `source` run in the running generation, as text (`undefined` for no value).
+    pub fn eval(&mut self, source: &str) -> String {
+        self.role
+            .shell_mut()
+            .eval(source)
+            .expect("the script runs")
+            .unwrap_or_else(|| "undefined".to_owned())
+    }
+
+    /// Rewrites the entry as `shell_ts`, reloads the role, and settles the frames that follow.
+    pub fn reload(&mut self, shell_ts: &str) {
+        std::fs::write(self.root.join("shell.ts"), shell_ts).expect("shell.ts is written");
+        let report = self.core.reload(&mut self.role);
+        assert!(report.ok, "the reload failed: {:?}", report.errors);
+        self.settle();
+    }
+}
+
 /// A shell over a core with std loaded, that is one value: the core lives as long as the shell does and goes after it. It
 /// derefs to the shell, so a test that held a `JsShell` holds this.
 pub struct CoreShell {

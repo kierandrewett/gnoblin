@@ -108,7 +108,11 @@ one. To place windows when they open, see [Window rules](/guides/window-rules#se
 - `Workspaces.get().remove(workspace)` moves the windows to the workspace before it (the one after, for the first) and shows
   that one where the removed one was shown. The last workspace is refused, and `remove` answers `false`.
 - `workspace.walk(step)` moves the focus along the workspace's windows.
-- Maximised, snapped and floating windows are refitted when a bar changes the work area, and a reload keeps the rectangles
-  that a maximised, fullscreen or snapped window returns to.
+- Maximised, snapped and floating windows are refitted when a bar changes the work area.
+- A reload keeps the desktop where you left it, in every language: which window is on which workspace, which workspace each
+  monitor shows, where you left a floating window, its snap, and the rectangles that a maximised or fullscreen window
+  returns to.
+- A reload matches workspaces by id. A window stays on the workspace with its id and is not placed again. When the new shell
+  does not declare a workspace, its windows go to the first one.
 - With several monitors, each display chooses its own workspace: set `display.viewport.content = workspace` for each display
   you want to place. See [Monitors](/guides/monitors#mirror-or-span-monitors).

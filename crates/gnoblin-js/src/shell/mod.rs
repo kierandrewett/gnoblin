@@ -56,7 +56,7 @@ use crate::error::{JsError, JsErrorKind};
 use crate::generation::{JsConfig, JsGeneration};
 use crate::host_idle::JsIdle;
 use crate::stock::{CORE_ENTRY_MODULE, HOST_MODULE_NAME, STARTER_MODULE_NAME, StockLibrary, starter_module};
-use crate::workspaces::{IdForm, JsWorkspaceSnapshot, RESTORE_MODULE};
+use crate::workspaces::JsWorkspaceSnapshot;
 use crate::{bindings, input};
 
 mod document;
@@ -381,8 +381,7 @@ impl JsShell {
     /// `gnoblin.workspaces` is never empty for what runs after the entry.
     fn finish_load(&mut self) -> Result<(), JsShellError> {
         if !self.legacy() {
-            self.call_restore("entryLoaded", |_, function| function.call::<_, ()>(()))?;
-            return Ok(());
+            return self.begin_desktop();
         }
         self.call_entry(self.entry_budget, |entry| {
             entry.get::<_, Function<'_>>("finishLoad")?.call::<_, ()>(())
@@ -524,18 +523,17 @@ impl JsShell {
 
     /// Which window is on which workspace and which workspace is shown, to hand to the shell of the next
     /// generation. Workspaces are script objects, so the compositor cannot say.
+    ///
+    /// Only the TypeScript library has a snapshot to read. On the native library the workspaces are the library's and it hands them to
+    /// the next generation itself, whichever language the shell is written in (`gnoblin-std-impl`, `workspace/carry.rs`), so the
+    /// snapshot is empty.
     pub fn workspace_snapshot(&mut self) -> Result<JsWorkspaceSnapshot, JsShellError> {
         if !self.legacy() {
-            return Ok(self
-                .call_restore("snapshot", |_, function| {
-                    let snapshot: Object<'_> = function.call(())?;
-                    JsWorkspaceSnapshot::from_js(&snapshot, IdForm::Text)
-                })?
-                .unwrap_or_default());
+            return Ok(JsWorkspaceSnapshot::default());
         }
         self.call_entry(self.entry_budget, |entry| {
             let snapshot: Object<'_> = entry.get::<_, Function<'_>>("snapshot")?.call(())?;
-            JsWorkspaceSnapshot::from_js(&snapshot, IdForm::Number)
+            JsWorkspaceSnapshot::from_js(&snapshot)
         })
     }
 
@@ -543,38 +541,31 @@ impl JsShell {
     /// stays on the workspace of that id when this generation declares one (and is not placed again), and
     /// moves to the first workspace when it does not. The shown workspace is kept when it still exists.
     /// Windows `previous` did not know join a workspace by the initial-workspace rule on the first frame.
+    ///
+    /// Only the TypeScript library is restored here; the native library's own hand-over has already given the windows back.
     pub fn reconcile(&mut self, previous: &JsWorkspaceSnapshot) -> Result<(), JsShellError> {
         self.note_script_ran();
         if !self.legacy() {
-            self.call_restore("reconcile", |ctx, function| {
-                function.call::<_, ()>((previous.to_js(ctx, IdForm::Text)?,))
-            })?;
             return Ok(());
         }
         self.call_entry(self.entry_budget, |entry| {
-            let previous = previous.to_js(entry.ctx(), IdForm::Number)?;
+            let previous = previous.to_js(entry.ctx())?;
             entry.get::<_, Function<'_>>("reconcile")?.call::<_, ()>((previous,))
         })
     }
 
-    /// Calls the function `name` of the module that restores workspaces on the native library (`workspaces_restore.js`), under the entry
-    /// budget. `None` when the generation did not import the std library: the members of the module are the library's, and a generation
-    /// without them has no workspaces to read or restore, so the library is not asked to load.
-    fn call_restore<R>(
-        &self,
-        name: &str,
-        f: impl for<'js> FnOnce(&rquickjs::Ctx<'js>, Function<'js>) -> rquickjs::Result<R>,
-    ) -> Result<Option<R>, JsShellError> {
+    /// Begins the desktop of a generation on the native library that uses the workspace classes (`gnoblin.workspaces`): a config that
+    /// declared no workspace gets the floating `desktop` and the windows that wait join a workspace now, as the library's first turn would
+    /// do it later. The call is the std table's own (`begin_desktop`, reached as `__gnoblinStd.call`), so no class of any SDK carries it.
+    /// A generation that did not import the std library has no desktop to begin.
+    fn begin_desktop(&self) -> Result<(), JsShellError> {
         self.generation
             .call_budgeted(self.entry_budget, |ctx| {
-                let std_in_use: bool = ctx.eval(
-                    "typeof globalThis.gnoblin === 'object' && globalThis.gnoblin !== null && 'workspaces' in globalThis.gnoblin",
-                )?;
-                if !std_in_use {
-                    return Ok(None);
-                }
-                let module: Object<'_> = Module::import(ctx, RESTORE_MODULE)?.finish()?;
-                f(ctx, module.get(name)?).map(Some)
+                ctx.eval::<(), _>(
+                    "(() => { const root = globalThis.gnoblin; \
+                     if (typeof root === 'object' && root !== null && 'workspaces' in root) { \
+                     void root.workspaces; globalThis.__gnoblinStd.call('begin_desktop', []); } })()",
+                )
             })
             .map_err(JsShellError::from)
     }
