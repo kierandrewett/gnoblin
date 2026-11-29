@@ -462,12 +462,13 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
         "0",
         "the callback failed before the layout pass"
     );
-    // A layout that throws fails the transition with its own error, and the workspace keeps its layout.
+    // A layout that throws fails the transition with its own error (its class), and the library's words say it was the compute that
+    // failed; the workspace keeps its layout.
     let message = thrown(
         &mut rig,
         "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { throw new Error('boom'); } })(); }, { duration: 100 })",
     );
-    assert_eq!(message, "Error: boom");
+    assert_eq!(message, "Error: the layout's compute failed: boom");
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
     assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");

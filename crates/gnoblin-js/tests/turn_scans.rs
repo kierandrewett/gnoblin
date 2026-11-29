@@ -205,12 +205,12 @@ fn a_flag_a_failed_transition_staged_is_read_again_once_the_staging_is_gone() {
         "(() => { try { gnoblin.requestTransition(() => { g.b.maximised = true; }, { duration: 100 }); return 'no'; } \
          catch (e) { return e.message; } })()",
     );
-    assert!(message.contains("compute failed"), "{message}");
+    assert!(message.contains("the layout's compute failed: boom"), "{message}");
     assert_eq!(computes(&mut rig), before + 1, "the failed compute was the one attempt");
     assert_ne!(rig.comp.flag(4, "maximised"), Some(true), "nothing staged was sent");
-    // The layout's failure is in the diagnostics (once per site), a frame after the pass that failed.
+    // The layout's failure inside a transition is reported once, to the call that asked for it: the turn does not also say it.
     let said = rig.settle();
-    assert!(said.iter().any(|line| line.contains("boom")), "{said:?}");
+    assert!(!said.iter().any(|line| line.contains("boom")), "{said:?}");
     // A title change and the frames after it: the pass looks at the window again and computes the workspace as it is.
     rig.comp.external_set(3, "title", text("renamed"));
     settle(&mut rig);
@@ -219,6 +219,31 @@ fn a_flag_a_failed_transition_staged_is_read_again_once_the_staging_is_gone() {
         before + 2,
         "the flag the failed transition staged was remembered as read, and the workspace was not computed again"
     );
+}
+
+#[test]
+fn a_failed_transition_no_script_catches_is_reported_once() {
+    // The title listener asks for the transition and does not catch what it throws: the layout's failure reaches the diagnostics once,
+    // with the words that say it was the compute.
+    let listener = "gnoblin.onClientTitleChanged(() => {\n\
+        \x20   if ((globalThis as any).transitionNext) {\n\
+        \x20       (globalThis as any).transitionNext = false;\n\
+        \x20       gnoblin.requestTransition(() => { gnoblin.clients.get('4').maximised = true; }, { duration: 100 });\n\
+        \x20   }\n\
+        });\n";
+    let mut rig = world_of(6, false, listener);
+    exec(
+        &mut rig,
+        "globalThis.failNext = true; globalThis.transitionNext = true;",
+    );
+    rig.comp.external_set(3, "title", text("renamed"));
+    let said = rig.settle();
+    let reported: Vec<&String> = said
+        .iter()
+        .filter(|line| line.contains("the layout's compute failed: boom"))
+        .collect();
+    assert_eq!(reported.len(), 1, "{said:?}");
+    assert_ne!(rig.comp.flag(4, "maximised"), Some(true), "nothing staged was sent");
 }
 
 #[test]
