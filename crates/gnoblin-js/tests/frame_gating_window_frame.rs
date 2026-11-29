@@ -130,7 +130,6 @@ fn a_frame_that_mounts_unmounts_or_retitles_wakes_the_next_frame() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a write made by a gnoblin.timers.after callback to be sent by the frame it runs in (placement stays `frame`, not `under`)"]
 fn a_canvas_whose_placement_script_wrote_is_sent_on_the_next_frame() {
     let mut rig = custom();
     let under = kept(&mut rig, "win1", "under.node");
@@ -161,6 +160,12 @@ fn a_canvas_whose_placement_script_wrote_is_sent_on_the_next_frame() {
     );
     rig.advance(50);
     assert!(next_frame_runs(&mut rig), "the timer's frame ran");
+    // The callback runs in the core's turn after that frame, and its write is the engine's: what the script ran wakes the frame that
+    // sends it, with nothing else to wake it.
+    assert!(
+        next_frame_runs(&mut rig),
+        "what the timer's callback wrote woke the frame that sends it"
+    );
     assert_eq!(
         rig.comp.value(under, "placement"),
         Some(text("under")),

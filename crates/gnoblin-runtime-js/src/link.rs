@@ -57,4 +57,8 @@ impl TreeLink for RelayedLink {
         use std::os::fd::AsFd as _;
         self.fd.as_ref().map(OwnedFd::as_fd)
     }
+
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        self.table.next_timer(self.serving.get())
+    }
 }

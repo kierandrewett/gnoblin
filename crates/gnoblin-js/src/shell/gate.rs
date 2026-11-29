@@ -124,16 +124,22 @@ impl JsShell {
     }
 
     /// How long until the shell needs a frame without anything arriving: `Some(ZERO)` when one is due now, the time to
-    /// the next timer or deadline otherwise, `None` when the shell only wants a frame when something arrives. The
+    /// the next timer or deadline otherwise, `None` when the shell only wants a frame when something arrives. The timers of a
+    /// generation on the native library are the core's (`gnoblin.timers.after`, a library's own), which the link says. The
     /// runtime role never waits longer than this.
     pub fn next_wake(&self) -> Option<Duration> {
         let gate = &self.gate;
         if gate.external.get() || gate.echo || gate.deferred || self.boot_ready.is_some() || !gate.backlog.is_empty() {
             return Some(Duration::ZERO);
         }
-        match gate.wake {
+        let script = match gate.wake {
             ScriptWake::Never => None,
             ScriptWake::At(at) => Some(Duration::from_secs_f64((at - self.now_ms()).max(0.0) / 1000.0)),
+        };
+        let core = if self.legacy() { None } else { self.link.next_wake() };
+        match (script, core) {
+            (Some(script), Some(core)) => Some(script.min(core)),
+            (script, core) => script.or(core),
         }
     }
 
@@ -150,7 +156,8 @@ impl JsShell {
             return true;
         }
         if !self.legacy() {
-            return matches!(self.gate.wake, ScriptWake::At(at) if at <= self.now_ms());
+            return matches!(self.gate.wake, ScriptWake::At(at) if at <= self.now_ms())
+                || self.link.next_wake().is_some_and(|due| due.is_zero());
         }
         let mut diagnostics = Vec::new();
         let api = self.state.borrow_mut().api.poll();

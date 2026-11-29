@@ -959,7 +959,7 @@ fn a_runaway_dialog_listener_is_a_strike_on_the_generation() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a request still held when the generation retires to be answered `pass` and the slot released (the core answers `deny` and the calls end there, with no release_slot)"]
+#[ignore = "vrnw: owner decision: the core answers a request a retiring generation has not answered `deny`, and keeps the slot claim on a shutdown, by design (`model/dialogs.rs` `forget`: the verdict a listener would have given is not known, so it is never passed); the case wants `pass` and `release_slot`, a change of that dialog policy"]
 fn retiring_answers_a_held_request_pass_and_releases_the_slot() {
     // A listener that takes long enough to use the frame's budget leaves the request waiting for the next frame,
     // which is when a swap or a shutdown can find it still held.

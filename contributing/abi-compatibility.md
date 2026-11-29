@@ -181,6 +181,18 @@ threw, a style was not applied, the compositor refused a transaction.
   the shell reports a stopped call itself, with its strike.
 - A client asks `table_has` before it calls the function. A core built before it logs every notice.
 
+### The next timer function
+
+`GnoblinApi` has a function `next_timer(ctx, out)`, appended after `take_notices` within ABI 1.0. The table grew from 496 to 504 bytes.
+
+A shell that has a loop of its own sleeps on `wake_fd`, which the core arms for its next timer. A shell that decides for itself whether
+a frame is due has no descriptor to read, and asks here. The JavaScript runtime's gate is one: it skips a turn with nothing to do.
+
+- `out` receives the time until the next timer of an active generation falls due, in microseconds: zero when one is due now, and
+  `u64::MAX` when none waits. The timers are the ones scripts and libraries made, on the clock the core was given.
+- A context that is not live fails with `E_STALE` or `E_RETIRED`.
+- A client asks `table_has` before it calls the function. A core built before it cannot say, and the shell relies on `wake_fd`.
+
 ## What a shell sees
 
 Both libraries answer `gnoblin_abi_version` (`gnoblin_std_abi_version` for std) with their major, minor and patch. The SDK asks for the

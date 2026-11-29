@@ -196,7 +196,6 @@ fn a_write_from_script_reaches_the_compositor_on_the_next_frame() {
 }
 
 #[test]
-#[ignore = "vrnw: needs gnoblin.timers.after to register a wake with the shell (next_wake is None with a timer waiting)"]
 fn a_timer_wakes_the_frame_at_its_deadline_and_not_before() {
     let mut rig = world(1, false, "new Layout()", "");
     exec(
