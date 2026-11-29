@@ -30,9 +30,9 @@ const MIN_WIDTH: f64 = 120.0;
 /// The least height a resize keeps, in pixels.
 const MIN_HEIGHT: f64 = 80.0;
 
-/// The values of the schema's `reposition_mode` enum: `move` is 0 and `resize` is 1.
-pub(super) const MODE_MOVE: u32 = 0;
-pub(super) const MODE_RESIZE: u32 = 1;
+/// The values of the schema's `reposition_mode` enum, which count from 1: `move` is 1 and `resize` is 2.
+pub(super) const MODE_MOVE: u32 = 1;
+pub(super) const MODE_RESIZE: u32 = 2;
 
 /// What a keyboard mode keeps of its window.
 #[derive(Clone, Copy, Debug)]
