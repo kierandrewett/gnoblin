@@ -249,6 +249,37 @@ fn forget(ui: &Ui, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -
     take(ui.policy.borrow_mut().requests.kept.entry(client).or_default())
 }
 
+/// A window and the rectangles it goes back to when it stops being maximised (`floating`) or fullscreen (`windowed`).
+pub(crate) type RestRect = (u64, Option<Rect>, Option<Rect>);
+
+impl WindowRequests {
+    /// The rectangles every window goes back to, by window id, for a reload to hand on (`workspace/carry.rs`). A window with none is
+    /// left out.
+    pub(super) fn rests(&self) -> Vec<RestRect> {
+        let mut rests: Vec<RestRect> = self
+            .kept
+            .iter()
+            .filter(|(_, kept)| kept.floating.is_some() || kept.windowed.is_some())
+            .map(|(client, kept)| (*client, kept.floating, kept.windowed))
+            .collect();
+        rests.sort_by_key(|(client, ..)| *client);
+        rests
+    }
+
+    /// Keeps the rectangles a reload handed over; a rectangle that is `None` leaves the one this generation holds.
+    pub(super) fn restore_rests(&mut self, rests: &[RestRect]) {
+        for (client, floating, windowed) in rests {
+            let kept = self.kept.entry(*client).or_default();
+            if floating.is_some() {
+                kept.floating = *floating;
+            }
+            if windowed.is_some() {
+                kept.windowed = *windowed;
+            }
+        }
+    }
+}
+
 /// A window's frame took another room: the FRAME keeps its place, so the rectangle the window returns to from maximise moves in by what
 /// the top and left gained and stays inside the work area. The library does the same for what it keeps itself (`follow_frame`).
 pub(super) fn follow_frame(ui: &Ui, client: u64, was: &crate::floating::Inset, now: &crate::floating::Inset) {

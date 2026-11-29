@@ -193,6 +193,9 @@ pub(crate) struct State {
     /// The shell made the library its desktop (`open`): the default workspace, the adoption of windows and the window policy are
     /// the library's. Until it does, the library only holds what animation, styles and the scene need.
     pub(crate) desktop: bool,
+    /// Where the windows were and what each output showed in the generation this one replaces, until the desktop begins: a reload
+    /// hands it over (`workspace/carry.rs`) and it is applied once the workspaces of this generation exist.
+    pub(crate) carried: Option<crate::workspace::carry::Places>,
     /// Every window, in the order it appeared.
     pub(crate) clients: Vec<NodeId>,
     pub(crate) rec: HashMap<NodeId, ClientRec>,
@@ -421,6 +424,9 @@ pub(crate) fn retire(ctx: GnoblinCtx) {
                 crate::turn::schedule(next);
             }
         }
+        // The windows' workspaces, what each output shows and what the library kept about each window go to the next generation by
+        // workspace id: a reload of a shell in any language keeps them (`workspace/carry.rs`).
+        crate::workspace::carry::hand_over(&std, &successors);
         // Each binding's `drop_user` runs while the shell's code is still mapped.
         crate::bindings::retire(&std);
         crate::workspace_objects::retired(std.st.borrow().ctx);

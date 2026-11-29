@@ -16,6 +16,8 @@ use crate::nodes;
 use crate::state::{Id, NodeId, Notice, State};
 use gnoblin_object::ErrorCode;
 
+pub(crate) mod carry;
+
 /// A workspace.
 pub(crate) struct Workspace {
     pub(crate) id: String,
@@ -342,10 +344,10 @@ impl State {
         self.add_workspace(workspace)
     }
 
-    /// The desktop begins: a shell that declared no workspace gets its floating `desktop` and the windows that wait for a workspace join
-    /// one. It happens once, when the shell says its entry has loaded (`workspaces.entry_loaded`) or at the first turn, whichever comes
-    /// first; a library that is not a desktop does nothing. A failure to make the default workspace is returned after the windows were
-    /// given what workspaces there are.
+    /// The desktop begins: a shell that declared no workspace gets its floating `desktop`, the windows that wait for a workspace join
+    /// one, and what a reload handed over (`carry`) is given back. It happens once, when the engine of a script shell says its entry has
+    /// loaded (the table's `begin_desktop`) or at the first turn, whichever comes first; a library that is not a desktop does nothing.
+    /// A failure to make the default workspace is returned after the windows were given what workspaces there are.
     pub(crate) fn begin_desktop(&mut self) -> Res<()> {
         if !self.desktop || self.opened {
             return Ok(());
@@ -353,6 +355,9 @@ impl State {
         self.opened = true;
         let made = self.ensure_default_workspace();
         self.adopt_orphans();
+        if let Some(places) = self.carried.take() {
+            self.apply_places(&places);
+        }
         made
     }
 

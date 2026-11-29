@@ -255,7 +255,7 @@ impl State {
     }
 
     /// The id of the workspace the primary output shows, which is the one the desktop shows now.
-    fn primary_workspace_id(&self) -> Option<String> {
+    pub(crate) fn primary_workspace_id(&self) -> Option<String> {
         let desk = self.primary_desk()?;
         let shown = self.desk(self.effective_desk(desk))?.shown?;
         self.ws.get(&shown).map(|ws| ws.id.clone())

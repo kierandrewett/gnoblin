@@ -45,6 +45,20 @@ pub(crate) struct PolicyWorld {
     reposition: reposition::KeyMode,
 }
 
+pub(crate) use requests::RestRect;
+
+impl PolicyWorld {
+    /// The rectangles every window goes back to, for a reload to hand on.
+    pub(crate) fn rests(&self) -> Vec<RestRect> {
+        self.requests.rests()
+    }
+
+    /// Keeps the rectangles an earlier generation handed over.
+    pub(crate) fn restore_rests(&mut self, rests: &[RestRect]) {
+        self.requests.restore_rests(rests);
+    }
+}
+
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
     focus::register(builder);

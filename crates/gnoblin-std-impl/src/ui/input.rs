@@ -66,6 +66,8 @@ fn shutdown(ctx: GnoblinCtx) {
     let Some(ui) = find(ctx) else {
         return;
     };
+    // The library's own retirement may come after this hook: what a reload hands on is read now, while the policy still holds it.
+    crate::workspace::carry::toolkit_ends(&ui);
     let roots = ui.w.borrow().roots();
     for root in roots {
         ui.destroy(root);

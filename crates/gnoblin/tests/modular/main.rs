@@ -51,6 +51,7 @@ mod std_layouts;
 mod style_reload;
 mod transition_reload;
 mod ts_types;
+mod workspace_reload;
 
 use std::fs;
 use std::path::{Path, PathBuf};
