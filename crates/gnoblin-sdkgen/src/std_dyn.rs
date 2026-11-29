@@ -273,6 +273,11 @@ const STANDALONE_OBJECTS: &[&str] = &[
     "floating",
 ];
 
+/// The functions of no object above that never start the desktop either: `begin_desktop`, which a script engine calls for every
+/// generation that imported the library once its entry has loaded, and which begins the desktop only of a generation that is one
+/// already. Attaching first would make the generation the desktop.
+const STANDALONE_FUNCTIONS: &[&str] = &["begin_desktop"];
+
 fn functions_table(code: &mut CodeWriter, library: &Library) {
     code.line("/// One entry of the table as a script sees it.");
     code.line("pub struct FunctionInfo {");
@@ -304,6 +309,7 @@ fn functions_table(code: &mut CodeWriter, library: &Library) {
             inputs.join(", "),
             function.scriptable,
             STANDALONE_OBJECTS.contains(&function.object.as_deref().unwrap_or(""))
+                || STANDALONE_FUNCTIONS.contains(&function.name.as_str())
         ));
     }
     code.dedent();
