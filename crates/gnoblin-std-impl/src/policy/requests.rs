@@ -517,7 +517,8 @@ fn follow(ui: &Rc<Ui>, ending: bool) {
     ui.policy.borrow_mut().requests.drag = Some(drag);
 }
 
-/// Ends the drag after one last step to where the pointer is.
+/// Ends the drag after one last step to where the pointer is. The toolkit's timer was set for the drag's limit, so the end asks for a
+/// turn: the turn plans the wake again and drops the limit when nothing else waits.
 fn end(ui: &Rc<Ui>) {
     if ui.policy.borrow().requests.drag.is_none() {
         return;
@@ -526,6 +527,7 @@ fn end(ui: &Rc<Ui>) {
     let Some(mut drag) = ui.policy.borrow_mut().requests.drag.take() else {
         return;
     };
+    ui.schedule();
     if !alive(ui, drag.client) {
         return;
     }
