@@ -41,6 +41,7 @@ member | client_query.title | property string rw,optional | 0.2.0
 member | client_query.workspace | property string rw,optional | 0.2.0
 member | client_snap.floating | property object:layout_rect rw | 0.2.0
 member | client_snap.zone | property enum:snap_zone rw | 0.2.0
+member | client_state.fitted | property object:frame_inset rw,optional | 0.2.0
 member | client_state.floating | property bool rw | 0.2.0
 member | client_state.floating_bounds | property object:layout_rect rw,optional | 0.2.0
 member | client_state.forget_snap | method () -> bool | 0.2.0
@@ -186,6 +187,7 @@ member | workspaces.added | signal (workspace:object:workspace) | 0.2.0
 member | workspaces.area | property object:layout_rect ro,optional | 0.2.0
 member | workspaces.by_id | method (id:string) -> object:workspace? | 0.2.0
 member | workspaces.clear | method () | 0.2.0
+member | workspaces.entry_loaded | method () | 0.2.0
 member | workspaces.length | property uint ro | 0.2.0
 member | workspaces.list | property list<object:workspace> ro | 0.2.0
 member | workspaces.of_client | method (client:object:gnoblin.model.client) -> object:workspace? | 0.2.0

@@ -28,6 +28,7 @@ use crate::choice::StockRuntime;
 use crate::error::JsTsError;
 use crate::loader::JsTypeScriptModule;
 use crate::ts::strip_shared;
+use crate::workspaces::{RESTORE_MODULE, RESTORE_SOURCE};
 
 /// The variable that names the one directory the stock library is read from, instead of searching for it: for a person working
 /// on the stock shell, and for a test that installs a library of its own.
@@ -406,6 +407,7 @@ fn native_modules() -> HashMap<String, JsTypeScriptModule> {
         .map(|(name, source)| module(name, source))
         .chain([
             module(DOCUMENT_MODULE, DOCUMENT_SOURCE),
+            module(RESTORE_MODULE, RESTORE_SOURCE),
             module(VERBS_MODULE, verbs),
             module(CORE_ENTRY_MODULE, CORE_ENTRY_SOURCE),
             module(STD_ENTRY_MODULE, STD_ENTRY_SOURCE),

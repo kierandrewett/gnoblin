@@ -856,7 +856,6 @@ fn a_launched_window_does_not_take_focus_but_a_window_nobody_launched_does() {
 // ---- a reload ------------------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs JsShell::workspace_snapshot / reconcile over the generated workspaces (the snapshot is empty)"]
 fn a_reload_puts_each_output_back_on_the_workspace_it_showed() {
     // New: the snapshot a reload carries holds what each output showed, by the output's name.
     let mut rig = world(0, true, "new Layout()");

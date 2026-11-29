@@ -56,7 +56,7 @@ use crate::error::{JsError, JsErrorKind};
 use crate::generation::{JsConfig, JsGeneration};
 use crate::host_idle::JsIdle;
 use crate::stock::{CORE_ENTRY_MODULE, HOST_MODULE_NAME, STARTER_MODULE_NAME, StockLibrary, starter_module};
-use crate::workspaces::JsWorkspaceSnapshot;
+use crate::workspaces::{IdForm, JsWorkspaceSnapshot, RESTORE_MODULE};
 use crate::{bindings, input};
 
 mod document;
@@ -381,6 +381,7 @@ impl JsShell {
     /// `gnoblin.workspaces` is never empty for what runs after the entry.
     fn finish_load(&mut self) -> Result<(), JsShellError> {
         if !self.legacy() {
+            self.call_restore("entryLoaded", |_, function| function.call::<_, ()>(()))?;
             return Ok(());
         }
         self.call_entry(self.entry_budget, |entry| {
@@ -525,11 +526,16 @@ impl JsShell {
     /// generation. Workspaces are script objects, so the compositor cannot say.
     pub fn workspace_snapshot(&mut self) -> Result<JsWorkspaceSnapshot, JsShellError> {
         if !self.legacy() {
-            return Ok(JsWorkspaceSnapshot::default());
+            return Ok(self
+                .call_restore("snapshot", |_, function| {
+                    let snapshot: Object<'_> = function.call(())?;
+                    JsWorkspaceSnapshot::from_js(&snapshot, IdForm::Text)
+                })?
+                .unwrap_or_default());
         }
         self.call_entry(self.entry_budget, |entry| {
             let snapshot: Object<'_> = entry.get::<_, Function<'_>>("snapshot")?.call(())?;
-            JsWorkspaceSnapshot::from_js(&snapshot)
+            JsWorkspaceSnapshot::from_js(&snapshot, IdForm::Number)
         })
     }
 
@@ -540,12 +546,37 @@ impl JsShell {
     pub fn reconcile(&mut self, previous: &JsWorkspaceSnapshot) -> Result<(), JsShellError> {
         self.note_script_ran();
         if !self.legacy() {
+            self.call_restore("reconcile", |ctx, function| {
+                function.call::<_, ()>((previous.to_js(ctx, IdForm::Text)?,))
+            })?;
             return Ok(());
         }
         self.call_entry(self.entry_budget, |entry| {
-            let previous = previous.to_js(entry.ctx())?;
+            let previous = previous.to_js(entry.ctx(), IdForm::Number)?;
             entry.get::<_, Function<'_>>("reconcile")?.call::<_, ()>((previous,))
         })
+    }
+
+    /// Calls the function `name` of the module that restores workspaces on the native library (`workspaces_restore.js`), under the entry
+    /// budget. `None` when the generation did not import the std library: the members of the module are the library's, and a generation
+    /// without them has no workspaces to read or restore, so the library is not asked to load.
+    fn call_restore<R>(
+        &self,
+        name: &str,
+        f: impl for<'js> FnOnce(&rquickjs::Ctx<'js>, Function<'js>) -> rquickjs::Result<R>,
+    ) -> Result<Option<R>, JsShellError> {
+        self.generation
+            .call_budgeted(self.entry_budget, |ctx| {
+                let std_in_use: bool = ctx.eval(
+                    "typeof globalThis.gnoblin === 'object' && globalThis.gnoblin !== null && 'workspaces' in globalThis.gnoblin",
+                )?;
+                if !std_in_use {
+                    return Ok(None);
+                }
+                let module: Object<'_> = Module::import(ctx, RESTORE_MODULE)?.finish()?;
+                f(ctx, module.get(name)?).map(Some)
+            })
+            .map_err(JsShellError::from)
     }
 
     /// Evaluates `source` as a script in the generation and returns its value as text, or `None` for

@@ -67,15 +67,11 @@ pub(crate) fn turn(std: &Rc<Std>) {
     let g = std.g();
     {
         let mut st = std.st.borrow_mut();
-        if st.desktop && !st.opened {
-            st.opened = true;
-            if let Err(fail) = st.ensure_default_workspace() {
-                g.log_at(
-                    LogLevel::Warn,
-                    &format!("gnoblin-std: no default workspace: {}", fail.message),
-                );
-            }
-            st.adopt_orphans();
+        if let Err(fail) = st.begin_desktop() {
+            g.log_at(
+                LogLevel::Warn,
+                &format!("gnoblin-std: no default workspace: {}", fail.message),
+            );
         }
         st.flush_geometry();
         st.anim_flush();

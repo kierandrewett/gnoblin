@@ -213,7 +213,6 @@ fn workspaces_are_a_mutable_collection_of_objects_a_script_makes() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a default floating `desktop` workspace when the config declares none"]
 fn a_config_with_no_workspace_gets_one_floating_desktop() {
     let comp = compositor(false);
     let mut bare = rig(&comp, &init("export {};"));
@@ -687,7 +686,6 @@ fn first_generation(comp: &Comp) -> gnoblin_js::JsWorkspaceSnapshot {
 }
 
 #[test]
-#[ignore = "vrnw: needs JsShell::workspace_snapshot / reconcile over the generated workspaces (the snapshot is empty)"]
 fn a_reload_keeps_the_windows_on_the_workspace_of_the_same_id() {
     let comp = compositor(true);
     let snapshot = first_generation(&comp);
@@ -755,7 +753,6 @@ fn a_reload_keeps_the_windows_on_the_workspace_of_the_same_id() {
 }
 
 #[test]
-#[ignore = "vrnw: needs JsShell::workspace_snapshot / reconcile over the generated workspaces (the snapshot is empty)"]
 fn a_workspace_missing_from_the_new_config_drops_and_its_windows_go_to_the_first_one() {
     let comp = compositor(true);
     let snapshot = first_generation(&comp);
