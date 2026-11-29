@@ -712,7 +712,6 @@ fn the_profile_collection_and_profile_arguments_are_checked() {
 // ---- Cameras -------------------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: the notice is in the diagnostics; needs Camera2D.rotation to read as a number (a flat camera's rotation reads as an object)"]
 fn a_camera3d_on_a_viewport_is_kept_and_reported_once_as_not_applied_and_a_flat_camera_is_read_back() {
     let mut rig = world(true, "");
     exec(
@@ -739,7 +738,7 @@ fn a_camera3d_on_a_viewport_is_kept_and_reported_once_as_not_applied_and_a_flat_
     );
     // A flat camera: the identity is applied by construction and says nothing; the rest is kept and reported.
     assert_eq!(
-        rig.eval("[g.flat.zoom, g.flat.position.x, g.flat.position.y, g.flat.rotation].join(' ')"),
+        rig.eval("[g.flat.zoom, g.flat.position.x, g.flat.position.y, g.flat.roll].join(' ')"),
         "1 0 0 0"
     );
     exec(
@@ -755,7 +754,7 @@ fn a_camera3d_on_a_viewport_is_kept_and_reported_once_as_not_applied_and_a_flat_
         "{flat:?}"
     );
     assert_eq!(
-        rig.eval("(() => { const c = g.d.viewport.camera; return [c.zoom, c.position.x, c.position.y, c.rotation].join(' '); })()"),
+        rig.eval("(() => { const c = g.d.viewport.camera; return [c.zoom, c.position.x, c.position.y, c.roll].join(' '); })()"),
         "2 10 20 0.5"
     );
     assert_eq!(

@@ -137,10 +137,10 @@ fn a_node_takes_an_id_a_position_an_euler_rotation_and_a_scale_as_the_specificat
 }
 
 #[test]
-#[ignore = "vrnw: needs SceneNode.rotation to answer to an index (rotation[1]) and Vec3.distanceTo"]
+#[ignore = "vrnw: owner decision: a Vec3 is a plain { x, y, z } record in every SDK (math.toml `kind = \"record\"`), so `rotation[1]` and `Vec3.distanceTo` need records that carry methods and answer to an index, which is a new schema/generator feature; the same arithmetic is `geometry.distance(a, b)` and the axes are `rotation.y`"]
 fn a_rotation_answers_to_an_index_and_a_position_measures_a_distance() {
     let mut rig = world(1, "");
-    rig.eval("globalThis.room = new SceneNode({ id: 'xr-room', rotation: { x: 0.1, y: 0.2, z: 0.3 } }); 1");
+    rig.eval("globalThis.room = new SceneNode({ id: 'xr-room', position: { x: 1, y: 2, z: 7 }, rotation: { x: 0.1, y: 0.2, z: 0.3 } }); 1");
     close(number(&mut rig, "room.rotation[1]"), 0.2, "and to an index");
     close(
         number(
@@ -313,7 +313,7 @@ fn input_is_forward_capture_or_none() {
 }
 
 #[test]
-#[ignore = "vrnw: needs View.input to take the old booleans (false is none, true is forward)"]
+#[ignore = "vrnw: owner decision: `View.input` is the enum `input_mode`, and an enum takes its member names only in every SDK; false as `none` and true as `forward` need a way for the catalog to name aliases of an enum, which is a new schema/generator key"]
 fn the_old_booleans_still_write_an_input_mode() {
     let mut rig = world(1, "");
     rig.eval("globalThis.v = new View({ id: 'panel', input: 'capture' }); 1");
@@ -350,7 +350,7 @@ fn a_view_of_a_client_has_a_size_a_content_fit_and_a_rotation_in_euler_form() {
 }
 
 #[test]
-#[ignore = "vrnw: needs View.content (a client, a workspace or null; the view reads and writes what it shows)"]
+#[ignore = "vrnw: owner decision: `View.content` is a client, a workspace or null, and a catalog property has one type (a union is a new schema/generator feature); `show_client`, `show_workspace`, `source` and `workspace` read and write what the view shows"]
 fn a_views_content_is_a_client_a_workspace_or_null() {
     let mut rig = world(1, "");
     rig.eval("globalThis.v = new View({ id: 'panel' }); v.showClient(gnoblin.clients.at(0)); 1");
@@ -583,7 +583,6 @@ fn a_placement_with_bounds_and_flat_depth_turn_scale_and_offset_fields_offsets_t
 }
 
 #[test]
-#[ignore = "vrnw: needs LayoutPlacement.transform (a position, rotation and scale record the flat fields win over)"]
 fn a_placement_with_a_transform_offsets_the_bounds_and_the_flat_fields_win() {
     let mut rig = world(
         2,
@@ -591,7 +590,7 @@ fn a_placement_with_a_transform_offsets_the_bounds_and_the_flat_fields_win() {
            compute({ children }: any) {\n\
              return [\n\
                { node: children[0], bounds: { x: 100, y: 50, width: 300, height: 200 },\n\
-                 transform: { position: { x: 10, y: 20, z: -5 }, rotation: [0, 0.25, 0], scale: 2 } },\n\
+                 transform: { position: { x: 10, y: 20, z: -5 }, rotation: { x: 0, y: 0.25, z: 0 }, uniformScale: 2 } },\n\
                { node: children[1], bounds: { x: 0, y: 0, width: 100, height: 100 },\n\
                  z: -9, transform: { position: { x: 0, y: 0, z: -1 }, scale: { x: 1, y: 2, z: 3 } } },\n\
              ];\n\
@@ -602,6 +601,18 @@ fn a_placement_with_a_transform_offsets_the_bounds_and_the_flat_fields_win() {
     rig.settle();
     assert_eq!(rig.comp.rect(WIN), "110,70,300,200");
     close(
+        rig.comp.number(WIN, "z"),
+        -5.0,
+        "the transform's z when the flat z is not given",
+    );
+    all_close(
+        &list(&rig, WIN, "rotation"),
+        &[0.0, 0.25, 0.0],
+        "the transform's rotation",
+    );
+    all_close(&list(&rig, WIN, "scale"), &[2.0, 2.0, 2.0], "a uniform scale");
+    all_close(&list(&rig, WIN + 1, "scale"), &[1.0, 2.0, 3.0], "a scale for each axis");
+    close(
         rig.comp.number(WIN + 1, "z"),
         -9.0,
         "a flat z wins over the transform's",
@@ -609,7 +620,6 @@ fn a_placement_with_a_transform_offsets_the_bounds_and_the_flat_fields_win() {
 }
 
 #[test]
-#[ignore = "vrnw: needs the notice 'placement <n> rotation ...' for a placement a layout got wrong in the shell's diagnostics"]
 fn a_placement_with_a_bad_rotation_is_refused_with_the_placement_named() {
     let (_rig, diagnostics) = boot(
         1,
@@ -665,7 +675,6 @@ fn a_bound_property_is_set_now_and_runs_again_only_when_what_it_read_changes() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Workspace.properties (property bindings on a workspace)"]
 fn a_binding_that_reads_a_collection_follows_its_membership() {
     let mut rig = world(
         2,
@@ -676,6 +685,8 @@ fn a_binding_that_reads_a_collection_follows_its_membership() {
         "globalThis.ws = gnoblin.workspaces.byId('development'); \
          ws.properties.bindText('name', () => (ws.clients.length > 2 ? 'busy' : 'quiet')); 1",
     );
+    // A binding runs the first time from the turn after the call that made it.
+    rig.settle();
     assert_eq!(rig.eval("ws.name"), "quiet");
     rig.comp.create_window(30, "third", "third");
     rig.settle();
@@ -725,7 +736,6 @@ fn a_throwing_binding_is_reported_once() {
 }
 
 #[test]
-#[ignore = "vrnw: needs the notice '<key> is not a writable property' for a binding on a property a node has not"]
 fn a_binding_on_a_property_that_does_not_exist_is_reported() {
     let mut rig = world(1, "");
     rig.eval(
@@ -783,7 +793,6 @@ fn a_binding_ends_when_its_owner_is_destroyed_and_a_second_binding_of_a_property
 }
 
 #[test]
-#[ignore = "vrnw: needs SceneNode.properties.bindNumber('x', ...) to write the value (the tree keeps 0)"]
 fn a_node_binding_writes_its_value() {
     let mut rig = world(1, "");
     rig.eval("globalThis.n = new SceneNode({ id: 'n' }); n.properties.bindNumber('x', () => 7); 1");

@@ -293,6 +293,17 @@ since = "0.2.0"
 unit = "px"
 optional = true
 
+# The placement's position, rotation and scale as one record, for a layout that computes a `transform_parts`. Its `position` moves the
+# rectangle along x and y and sets the depth along z, its `rotation` (angles, or a quaternion as `orientation`) turns the window and its
+# `scale` (an amount for each axis, or `uniform_scale`) scales it. A part left out is not applied. The flat fields win: a `rotation`,
+# `scale`, `offset_x` or `offset_y` that is given, and a `z` other than 0, is used in place of the part of the transform. A part that is
+# not finite is refused with the placement named.
+[[object.property]]
+name = "transform"
+type = "object:transform_parts"
+since = "0.2.0"
+optional = true
+
 # A divider a drag moves, as a layout describes it: dragging the pointer `span` pixels along `axis` moves `ratio` by one, in the direction
 # `direction` says. The layout holds `ratio` to `min` and `max`. With `cross`, a second divider on another axis moves with it.
 [[object]]
@@ -1226,6 +1237,14 @@ type = "list<object:gnoblin.model.client>"
 since = "0.2.0"
 readonly = true
 
+# The style of the collection's windows: the workspace scope of the style cascade for a workspace's clients, and for a selection made with
+# `where` the windows that match its query, with the queries of the collections it was made from. The selection's rank is 0.
+[[object.property]]
+name = "style"
+type = "object:style"
+since = "0.2.0"
+readonly = true
+
 # Whether `client` is in the collection now.
 [[object.method]]
 name = "contains"
@@ -1646,6 +1665,15 @@ readonly = true
 [[object.property]]
 name = "output"
 type = "uint"
+since = "0.2.0"
+readonly = true
+
+# The reactive properties of the workspace: `workspace.properties.bind_text("name", () => ...)` keeps `name` in step with what the
+# function reads, from the turn after the call and again after a change. A binding ends with the generation. It is the same
+# `node_bindings` a scene node has.
+[[object.property]]
+name = "properties"
+type = "object:node_bindings"
 since = "0.2.0"
 readonly = true
 

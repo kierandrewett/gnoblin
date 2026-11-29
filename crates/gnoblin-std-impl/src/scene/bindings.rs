@@ -43,10 +43,18 @@ struct Read {
     seen: Val,
 }
 
+/// What a binding is about: a node of the tree, or an object of the library that is not one (a workspace), named by its label in what is
+/// reported.
+#[derive(Clone)]
+pub(crate) enum BindingSubject {
+    Node(u64),
+    Object(String),
+}
+
 struct NodeBindingState {
     id: u64,
     owner: Obj,
-    node: u64,
+    subject: BindingSubject,
     property: String,
     shape: Shape,
     compute: Rc<dyn Callable>,
@@ -166,11 +174,11 @@ impl SceneWorld {
 
     /// Runs the binding `id`: computes under tracking, writes the result and records what it read.
     fn run_binding(&self, id: u64) {
-        let Some((owner, node, property, shape, compute)) = self.engine.borrow().list.iter().find_map(|binding| {
+        let Some((owner, subject, property, shape, compute)) = self.engine.borrow().list.iter().find_map(|binding| {
             (binding.id == id && !binding.disposed).then(|| {
                 (
                     binding.owner,
-                    binding.node,
+                    binding.subject.clone(),
                     binding.property.clone(),
                     binding.shape,
                     Rc::clone(&binding.compute),
@@ -219,7 +227,7 @@ impl SceneWorld {
             }
         }
         let failure = written.err().map(|fail| fail.message);
-        let label = self.label(node);
+        let label = self.subject_label(&subject);
         let mut engine = self.engine.borrow_mut();
         let Some(binding) = engine.list.iter_mut().find(|binding| binding.id == id) else {
             return;
@@ -304,7 +312,7 @@ impl SceneWorld {
             };
             let reads: Vec<String> = binding.reads.iter().filter_map(|read| self.describe(read)).collect();
             (
-                self.label(binding.node),
+                self.subject_label(&binding.subject),
                 binding.property.clone(),
                 reads,
                 binding.failure.clone(),
@@ -371,19 +379,29 @@ impl SceneWorld {
         }
     }
 
+    /// What the shell calls the subject of a binding in what is reported.
+    fn subject_label(&self, subject: &BindingSubject) -> String {
+        match subject {
+            BindingSubject::Node(node) => self.label(*node),
+            BindingSubject::Object(label) => label.clone(),
+        }
+    }
+
     /// Binds `property` of the node to what `compute` gives: the first binding of a property is replaced.
     fn bind(
         self: &Rc<Self>,
         owner: Obj,
-        node: u64,
+        subject: BindingSubject,
         property: &str,
         shape: Shape,
         compute: Rc<dyn Callable>,
     ) -> Res<u64> {
-        if !self.alive(node) {
+        if let BindingSubject::Node(node) = &subject
+            && !self.alive(*node)
+        {
             return Err(Fail::stale(format!(
                 "{}.properties.bind({property}): the object was destroyed",
-                self.label(node)
+                self.label(*node)
             )));
         }
         let id = {
@@ -400,7 +418,7 @@ impl SceneWorld {
             engine.list.push(NodeBindingState {
                 id,
                 owner,
-                node,
+                subject,
                 property: property.to_owned(),
                 shape,
                 compute,
@@ -420,7 +438,7 @@ impl SceneWorld {
 pub(crate) struct BindingsHandle {
     pub(crate) world: Rc<SceneWorld>,
     pub(crate) owner: Obj,
-    pub(crate) node: u64,
+    pub(crate) subject: BindingSubject,
 }
 
 /// One binding: the way to end it.
@@ -433,7 +451,7 @@ struct BindingHandle {
 fn bind_with(h: &BindingsHandle, cx: &mut Cx<'_>, args: &[Val], shape: Shape) -> Res<Val> {
     let property = args[0].text()?.to_owned();
     let compute = Rc::clone(args[1].closure()?);
-    let id = h.world.bind(h.owner, h.node, &property, shape, compute)?;
+    let id = h.world.bind(h.owner, h.subject.clone(), &property, shape, compute)?;
     let obj = cx.spawn(
         "node_binding",
         BindingHandle {
@@ -448,12 +466,22 @@ fn bind_with(h: &BindingsHandle, cx: &mut Cx<'_>, args: &[Val], shape: Shape) ->
 /// Makes the object of the bindings of `node`, for the `properties` of the object the call is about: a scene node, or a canvas of the
 /// toolkit (its binding ends with the canvas).
 pub(crate) fn bindings_val(cx: &mut Cx<'_>, node: u64) -> Res<Val> {
+    subject_bindings_val(cx, BindingSubject::Node(node))
+}
+
+/// Makes the object of the bindings of the library's object the call is about that is not a node, such as a workspace: `label` names it in
+/// what is reported, and a binding ends with the generation.
+pub(crate) fn object_bindings_val(cx: &mut Cx<'_>, label: String) -> Res<Val> {
+    subject_bindings_val(cx, BindingSubject::Object(label))
+}
+
+fn subject_bindings_val(cx: &mut Cx<'_>, subject: BindingSubject) -> Res<Val> {
     let obj = cx.spawn(
         "node_bindings",
         BindingsHandle {
             world: world_of(cx)?,
             owner: cx.me(),
-            node,
+            subject,
         },
     )?;
     cx.handout(obj)

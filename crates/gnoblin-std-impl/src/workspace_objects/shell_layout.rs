@@ -255,22 +255,25 @@ pub(super) fn placement_val(ctx: GnoblinCtx, placement: &Placement) -> Res<Val> 
         Val::List(placement.scale.iter().map(|scale| Val::Double(*scale)).collect()),
         placement.offset.map_or(Val::None, |(x, _)| Val::Double(x)),
         placement.offset.map_or(Val::None, |(_, y)| Val::Double(y)),
+        // The resolved placement has no transform: its parts are the flat fields.
+        Val::None,
     ]))
 }
 
-fn triple(value: Option<&Val>, default: [f64; 3], node: NodeId, what: &str) -> Res<[f64; 3]> {
+/// The three numbers of the placement `index`'s `what` (`rotation` or `scale`), or `default` when it gave none.
+fn triple(value: Option<&Val>, default: [f64; 3], index: usize, node: NodeId, what: &str) -> Res<[f64; 3]> {
     let Some(value) = value else { return Ok(default) };
-    let parts = value.list()?;
-    let [x, y, z] = parts else {
-        return Err(Fail::type_error(format!(
-            "placement for node {node}: {what} must be three finite numbers"
-        )));
+    let refuse = || {
+        Fail::type_error(format!(
+            "placement {index} {what} must be three finite numbers (the placement is for node {node})"
+        ))
+    };
+    let [x, y, z] = value.list()? else {
+        return Err(refuse());
     };
     let numbers = [x.double()?, y.double()?, z.double()?];
     if !numbers.iter().all(|number| number.is_finite()) {
-        return Err(Fail::type_error(format!(
-            "placement for node {node}: {what} must be three finite numbers"
-        )));
+        return Err(refuse());
     }
     Ok(numbers)
 }
@@ -284,7 +287,7 @@ pub(super) fn placements_of(ctx: GnoblinCtx, answer: &Val, children: &[NodeId]) 
         ))
     })?;
     let mut placements = Vec::with_capacity(items.len());
-    for item in items {
+    for (index, item) in items.iter().enumerate() {
         let fields = item.record()?;
         let node = client_of(
             ctx,
@@ -312,9 +315,24 @@ pub(super) fn placements_of(ctx: GnoblinCtx, answer: &Val, children: &[NodeId]) 
                 )));
             }
         }
-        let z = number_field(fields, 4, 0.0)?;
+        // The `transform` gives what the flat fields leave out: a flat field that is given wins. A `z` of 0 is the depth that was not
+        // given, since the record fills it in.
+        let moved = match field(fields, 9) {
+            Some(transform) => {
+                let given = crate::math::given_of(transform)?;
+                crate::math::spatial::transform_from(&format!("placement {index} transform"), &given)
+                    .map_err(Fail::from)?
+            }
+            None => Default::default(),
+        };
+        let flat_z = number_field(fields, 4, 0.0)?;
+        let z = if flat_z == 0.0 {
+            moved.position.map_or(0.0, |position| position[2])
+        } else {
+            flat_z
+        };
         let offset = match (field(fields, 7), field(fields, 8)) {
-            (None, None) => None,
+            (None, None) => moved.position.map(|position| (position[0], position[1])),
             (x, y) => Some((x.map_or(Ok(0.0), Val::double)?, y.map_or(Ok(0.0), Val::double)?)),
         };
         let numbers = [z, offset.map_or(0.0, |(x, _)| x), offset.map_or(0.0, |(_, y)| y)];
@@ -329,8 +347,14 @@ pub(super) fn placements_of(ctx: GnoblinCtx, answer: &Val, children: &[NodeId]) 
             visible: flag_field(fields, 2, true)?,
             tiled: flag_field(fields, 3, false)?,
             z,
-            rotation: triple(field(fields, 5), [0.0; 3], node, "rotation")?,
-            scale: triple(field(fields, 6), [1.0; 3], node, "scale")?,
+            rotation: triple(
+                field(fields, 5),
+                moved.rotation.unwrap_or([0.0; 3]),
+                index,
+                node,
+                "rotation",
+            )?,
+            scale: triple(field(fields, 6), moved.scale.unwrap_or([1.0; 3]), index, node, "scale")?,
             offset,
         });
     }

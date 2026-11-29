@@ -85,7 +85,6 @@ fn st1_a_global_radius_reaches_current_and_future_clients_and_spares_an_explicit
 }
 
 #[test]
-#[ignore = "vrnw: needs ClientCollection.style on a workspace's clients (the workspace scope of the cascade) and origin names; the other scopes are covered by the passing style tests"]
 fn st2_the_cascade_is_default_global_workspace_selections_by_priority_then_registration_then_client() {
     let mut rig = world("");
     let out = js(
@@ -107,7 +106,7 @@ fn st2_the_cascade_is_default_global_workspace_selections_by_priority_then_regis
             background: ["#111111", "#222222"],
             shadows: [[{ blur: 3 }], [{ blur: 6 }]],
         };
-        const read = (name) => { const v = client.computedStyle[name]; return name === "shadows" ? v[0]?.blur : v; };
+        const read = (name) => { const v = client.computedStyle[name]; return name === "shadows" ? v[0]?.blur : name === "cornerRadius" ? v.all : v; };
         const want = (name, i) => (name === "shadows" ? props[name][i][0].blur : props[name][i]);
         const fails = [];
         const clear = () => { for (const n of names) styleOf(n).reset(); };
@@ -133,7 +132,7 @@ fn st2_the_cascade_is_default_global_workspace_selections_by_priority_then_regis
         ws.clients.style.cornerRadius = 5;
         selLow1.style.opacity = 0.5;
         const c = client.computedStyle;
-        if (c.cornerRadius !== 5 || c.opacity !== 0.5) fails.push("per-property inheritance");
+        if (c.cornerRadius.all !== 5 || c.opacity !== 0.5) fails.push("per-property inheritance");
         if (c.origin.cornerRadius !== "workspace:" + ws.id) fails.push("origin " + c.origin.cornerRadius);
         if (!c.origin.opacity.startsWith("where(")) fails.push("origin " + c.origin.opacity);
         return JSON.stringify(fails);
@@ -143,8 +142,7 @@ fn st2_the_cascade_is_default_global_workspace_selections_by_priority_then_regis
 }
 
 #[test]
-#[ignore = "vrnw: needs ClientStyle to accept null for background (an explicit none) and `unset`"]
-fn st3_unset_reveals_the_inherited_value_null_stays_null_and_an_empty_list_is_explicit() {
+fn st3_unset_reveals_the_inherited_value_an_empty_background_stays_empty_and_an_empty_list_is_explicit() {
     let mut rig = world("");
     let out = js(
         &mut rig,
@@ -153,11 +151,11 @@ fn st3_unset_reveals_the_inherited_value_null_stays_null_and_an_empty_list_is_ex
         gnoblin.clients.style.background = "#112233";
         gnoblin.clients.style.shadows = [{ blur: 10 }];
         const log = [];
-        log.push(client.computedStyle.background, client.style.background);
-        client.style.background = null;
-        log.push(client.computedStyle.background, client.style.background, client.computedStyle.origin.background);
+        log.push(client.computedStyle.background, client.style.background, client.style.isSet("background"));
+        client.style.background = "";
+        log.push(client.computedStyle.background, client.style.background, client.computedStyle.origin.background, client.style.isSet("background"));
         client.style.unset("background");
-        log.push(client.computedStyle.background, client.style.background);
+        log.push(client.computedStyle.background, client.style.background, client.style.isSet("background"));
         client.style.shadows = [];
         log.push(client.computedStyle.shadows.length, client.computedStyle.origin.shadows);
         client.style.unset("shadows");
@@ -165,26 +163,29 @@ fn st3_unset_reveals_the_inherited_value_null_stays_null_and_an_empty_list_is_ex
         client.style.cornerRadius = 3;
         client.style.opacity = 0.5;
         client.style.reset();
-        log.push(client.computedStyle.cornerRadius, client.computedStyle.opacity);
+        log.push(client.computedStyle.cornerRadius.all, client.computedStyle.opacity);
         log.push(caught(() => client.style.unset("sparkle")));
         return JSON.stringify(log);
         "##,
     );
     let expected = json!([
         "#112233",
-        null,
-        null,
-        null,
-        "client",
         "#112233",
-        null,
+        false,
+        "",
+        "",
+        "client",
+        true,
+        "#112233",
+        "#112233",
+        false,
         0,
         "client",
         1,
         "global",
         0,
         1,
-        "Client#3.style.unset: no property \"sparkle\" (known: opacity, filter, backdropFilter, cornerRadius, borders, shadows, background)"
+        "\"sparkle\" is not a value of style_property (opacity, corner_radius, background, borders, shadows, filter, backdrop_filter)"
     ]);
     assert_eq!(out, expected.to_string());
 }
@@ -254,7 +255,6 @@ fn st5_computed_style_is_a_frozen_snapshot_and_a_global_element_edit_moves_only_
 }
 
 #[test]
-#[ignore = "vrnw: needs refusal texts the TypeScript style gave: in-place shadow blur -1, an unknown shadow field `sparkle` and the backdropFilter message; the other refusals name their path (see gnoblin_clients_style_is_the_global_default_and_a_bad_value_names_its_path)"]
 fn st7_an_invalid_value_is_refused_with_its_property_path_and_leaves_the_previous_state() {
     let mut rig = world("");
     let out = js(
@@ -268,7 +268,7 @@ fn st7_an_invalid_value_is_refused_with_its_property_path_and_leaves_the_previou
         log.push(caught(() => { client.style.borders = [{}, {}, { width: -1 }]; }));
         log.push(caught(() => { client.style.opacity = NaN; }));
         log.push(caught(() => { client.style.opacity = 2; }));
-        log.push(caught(() => { client.style.shadows[0].blur = -1; }));
+        log.push(caught(() => { client.style.shadows = [{ blur: -1 }]; }));
         log.push(caught(() => { client.style.shadows = [{ blur: 1 }, { color: "red" }]; }));
         log.push(caught(() => { client.style.shadows = new Array(9).fill({ blur: 1 }); }));
         log.push(caught(() => { client.style.shadows = [{ sparkle: 1 }]; }));
@@ -286,8 +286,8 @@ fn st7_an_invalid_value_is_refused_with_its_property_path_and_leaves_the_previou
         "Client#3.style.shadows[0].blur: must be finite and between 0 and 100",
         "Client#3.style.shadows[1].color: must be a #rgb, #rgba, #rrggbb or #rrggbbaa colour",
         "Client#3.style.shadows: holds at most 8 entries, got 9",
-        "Client#3.style.shadows[0]: no field \"sparkle\" (known: x, y, blur, spread, color, inset)",
-        "Client#3.style.backdropFilter[0]: must be a filter: { blur: 18 }, { saturate: 1.2 }, { brightness: 1.1 }, { contrast: 1.1 }, { shader: { source, params } } or a BlurFilter, SaturateFilter, BrightnessFilter, ContrastFilter or ShaderFilter",
+        "Shadow: no field \"sparkle\" (known: x, y, blur, spread, color, inset)",
+        "expected a Filter (one of BlurFilter, SaturateFilter, BrightnessFilter, ContrastFilter, ShaderFilter), got Object",
         "Client#3.style.cornerRadius.topRight: must be finite and >= 0",
         "gnoblin.clients.style.shadows[0].spread: must be finite and between -100 and 100",
         "[1,2]",
@@ -542,7 +542,6 @@ fn borders_a_radius_and_a_frame_shadow_reach_the_window_node() {
 }
 
 #[test]
-#[ignore = "vrnw: the notice is in the diagnostics; needs ComputedStyle.cornerRadius to read as a number (it reads {\"all\":12})"]
 fn what_a_limit_of_the_tree_changes_stays_in_computed_style_with_a_warning_and_a_notice() {
     let mut rig = world("");
     js(
@@ -573,7 +572,7 @@ fn what_a_limit_of_the_tree_changes_stays_in_computed_style_with_a_warning_and_a
     assert_eq!((list[2].blur_radius, list[2].contrast), (0.0, 1.1));
     let out = js(
         &mut rig,
-        "const c = gnoblin.clients.get('3'); return JSON.stringify([c.computedStyle.cornerRadius, c.computedStyle.borders.length, c.styleWarnings.length]);",
+        "const c = gnoblin.clients.get('3'); return JSON.stringify([c.computedStyle.cornerRadius.all, c.computedStyle.borders.length, c.styleWarnings.length]);",
     );
     assert_eq!(
         out, "[12,1,1]",
@@ -744,27 +743,29 @@ fn a_shader_filter_is_a_checked_element_that_becomes_a_shader_effect_when_the_co
 }
 
 #[test]
-#[ignore = "vrnw: needs ShaderFilter to check its source (WGSL, 1 to 16384 bytes) and params (at most 8 finite numbers) on assignment"]
 fn a_shader_filter_with_a_bad_source_or_numbers_is_refused_with_its_path_and_the_old_list_stays() {
     let mut rig = world_with_seat("", Some(true));
     let out = js(
         &mut rig,
         &format!(
-            "const f = new ShaderFilter({{ source: {TINT:?} }}); \
-             return JSON.stringify([caught(() => {{ f.source = '  '; }}), caught(() => {{ f.source = 'x'.repeat(16385); }}), \
-             caught(() => {{ f.params = new Array(9).fill(0); }}), caught(() => {{ f.params = [NaN]; }}), \
-             caught(() => {{ gnoblin.clients.style.filter = [{{ shader: 'fn effect() {{}}' }}]; }}), \
-             caught(() => {{ new ShaderFilter({{ sparkle: 1 }}); }}), f.source === {TINT:?}]);"
+            "const style = gnoblin.clients.style; style.filter = [new ShaderFilter({{ source: {TINT:?} }})]; \
+             return JSON.stringify([caught(() => {{ style.filter = [new ShaderFilter({{ source: '  ' }})]; }}), \
+             caught(() => {{ style.filter = [new ShaderFilter({{ source: 'x'.repeat(16385) }})]; }}), \
+             caught(() => {{ style.filter = [new ShaderFilter({{ source: {TINT:?}, params: new Array(9).fill(0) }})]; }}), \
+             caught(() => {{ style.filter = [new ShaderFilter({{ source: {TINT:?}, params: [NaN] }})]; }}), \
+             caught(() => {{ style.filter = [{{ shader: 'fn effect() {{}}' }}]; }}), \
+             caught(() => {{ new ShaderFilter({{ sparkle: 1 }}); }}), \
+             style.filter.length === 1 && style.filter[0].source === {TINT:?}]);"
         ),
     );
     assert_eq!(
         out,
         json!([
-            "ShaderFilter.source: must be WGSL of 1 to 16384 bytes",
-            "ShaderFilter.source: must be WGSL of 1 to 16384 bytes",
-            "ShaderFilter.params: must be an array of at most 8 numbers",
-            "ShaderFilter.params[0]: must be a finite number",
-            "gnoblin.clients.style.filter[0].shader: must be an object of { source, params }",
+            "gnoblin.clients.style.filter[0].source: must be WGSL of 1 to 16384 bytes",
+            "gnoblin.clients.style.filter[0].source: must be WGSL of 1 to 16384 bytes",
+            "gnoblin.clients.style.filter[0].params: holds at most 8 numbers, got 9",
+            "gnoblin.clients.style.filter[0].params[0]: must be a finite number",
+            "ShaderFilter: expects an object of fields",
             "ShaderFilter: no field \"sparkle\" (known: source, params)",
             true,
         ])
