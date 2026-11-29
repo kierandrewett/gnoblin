@@ -190,10 +190,13 @@ pub(crate) fn commit_staged(std: &Rc<state::Std>) -> Res<state::Id> {
     if let Some(message) = failed {
         // A layout that fails fails the transition: nothing staged is sent, and the shell puts back what it changed.
         let _ = std.st.borrow_mut().anim_take_pending();
-        return Err(Fail::refused(
-            ErrorCode::Internal,
-            format!("the layout's compute failed: {message}"),
-        ));
+        // The shell's layout says it itself (`ShellLayout::compute`); a native one gives its own words.
+        let message = if message.starts_with("the layout's compute failed") {
+            message
+        } else {
+            format!("the layout's compute failed: {message}")
+        };
+        return Err(Fail::refused(ErrorCode::Internal, message));
     }
     let result = {
         let mut st = std.st.borrow_mut();

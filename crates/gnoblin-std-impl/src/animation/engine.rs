@@ -115,6 +115,8 @@ pub(crate) struct AnimState {
     /// The core's write stage while a transition is being staged: the writes of the core's object setters (`client.opacity = 0.5`) are
     /// held with the others. None on a core built before it, whose setters send every write at once.
     hook: Option<WriteStage>,
+    /// The core's observer of the writes while a transition has a track running and nothing is staged (`sync_observer`).
+    observer: Option<WriteStage>,
 }
 
 /// How many finished transitions are remembered for `transition_info`.
@@ -184,13 +186,16 @@ impl State {
     pub(crate) fn transition_begin(&mut self, raw: &abi::GnoblinStdTransitionOptions) -> Res<()> {
         const SITE: &str = "gnoblin.requestTransition";
         if staging::active() {
-            return Err(Fail::busy(format!(
-                "{SITE}: was called inside a requestTransition callback; stage every change in the outer callback instead"
-            )).with_code(ErrorCode::InvalidState));
+            // The words of the member that was called, which the script's generated class puts in front (`GnoblinAugment.requestTransition:`).
+            return Err(Fail::busy(
+                "was called inside a requestTransition callback; stage every change in the outer callback instead",
+            )
+            .with_code(ErrorCode::InvalidState));
         }
         self.anim.pending = Some(Options::check(raw, SITE)?);
         staging::begin();
         self.anim.hook = self.write_stage();
+        self.sync_observer();
         Ok(())
     }
 
@@ -225,14 +230,53 @@ impl State {
     /// stage goes first, so nothing offered from here on is kept.
     pub(crate) fn transition_end_staging(&mut self) -> Vec<Staged> {
         self.anim.hook = None;
+        self.sync_observer();
         staging::end()
     }
 
     /// Ends staging and drops what was staged.
     pub(crate) fn transition_abort(&mut self) {
         self.anim.hook = None;
+        self.sync_observer();
         staging::end();
         self.anim.pending = None;
+    }
+
+    /// Installs the core's observer of the writes while a transition has a track running and nothing is being staged, and lets it go
+    /// when none has: a plain write of a property a running transition plays (a script's `client.opacity = 0.3`) takes the property from
+    /// it, and the transition is told through [`staging::released`] as the library's own plain writes tell it. The core has one hook, so
+    /// it is the stage while one is staged, and the observer is put back when staging ends.
+    fn sync_observer(&mut self) {
+        let wanted = !self.anim.owners.is_empty() && self.anim.hook.is_none();
+        match (wanted, self.anim.observer.is_some()) {
+            (true, false) => {
+                let ctx = self.ctx;
+                // A turn lets the transition go of the property: nothing else would run one for a script's write.
+                let seen = move |node: NodeId, key: &str, _: &gnoblin_core::host::Value| {
+                    staging::released(node.0, key);
+                    if let Some(std) = crate::state::find(ctx)
+                        && std.st.try_borrow().is_ok()
+                    {
+                        crate::turn::schedule(&std);
+                    }
+                };
+                self.anim.observer = match self.g.observe_writes(seen) {
+                    Ok(observer) => Some(observer),
+                    Err(error) if error.kind() == ErrorKind::Unsupported => None,
+                    Err(error) => {
+                        self.g.log_at(
+                            LogLevel::Warn,
+                            &format!(
+                                "gnoblin-std: a transition could not watch the writes of the core's objects: {error}"
+                            ),
+                        );
+                        None
+                    }
+                };
+            }
+            (false, true) => self.anim.observer = None,
+            _ => {}
+        }
     }
 
     /// Starts staging for the object protocol: the callback's writes are held, and what the library holds that they may change, with the
@@ -382,6 +426,7 @@ impl State {
             // Every track was refused as for an unknown node: there is nothing for the compositor to end.
             Some(_) => self.finish(id),
         }
+        self.sync_observer();
         Ok(id)
     }
 
@@ -611,6 +656,7 @@ impl State {
     /// Work the next turn does: the writes that released a property, and the transitions that had no track to wait for.
     pub(crate) fn anim_flush(&mut self) {
         self.process_released();
+        self.sync_observer();
         for id in std::mem::take(&mut self.anim.settle_next) {
             self.settle(id, false);
         }
@@ -652,6 +698,7 @@ impl State {
             drop_tween(&self.g, tween);
         }
         self.anim.owners.clear();
+        self.anim.observer = None;
     }
 
     /// The options of the transition being staged, taken as it commits.

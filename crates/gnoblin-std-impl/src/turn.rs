@@ -305,13 +305,17 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 .apply_placements(&run.tiled, &placements, &plan.cx.area),
             Err(fail) => {
                 std.st.borrow_mut().compute_failed = Some(fail.message.clone());
-                g.log_at(
-                    crate::object::failure_level(fail.code),
-                    &format!(
-                        "gnoblin-std: workspace {workspace}: the layout's compute failed: {}",
-                        fail.message
-                    ),
-                );
+                // A transition that is committing answers the failure to the shell that asked for it (`commit_staged`), so it is not
+                // also a notice of the turn.
+                if !crate::animation::staging::active() {
+                    g.log_at(
+                        crate::object::failure_level(fail.code),
+                        &format!(
+                            "gnoblin-std: workspace {workspace}: the layout's compute failed: {}",
+                            fail.message
+                        ),
+                    );
+                }
             }
         }
     }
