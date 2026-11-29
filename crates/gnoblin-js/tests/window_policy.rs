@@ -888,7 +888,7 @@ fn a_reload_keeps_the_rectangles_a_maximised_fullscreen_or_snapped_window_return
         "{}{FILL}for (const id of [\"1\", \"2\", \"3\"]) gnoblin.workspaces.add(new Workspace(id, {{ layout: new Plain() }}));\n",
         imports()
     );
-    let mut rig = common::native::ReloadRig::new(&comp, &init);
+    let mut rig = common::native::ReloadRig::new(&comp, &init, |root| honest_role_config(root));
     rig.settle();
     rig.eval(
         "WindowState.get().maximise(gnoblin.clients.get('3')); \

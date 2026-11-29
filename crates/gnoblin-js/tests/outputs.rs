@@ -863,7 +863,7 @@ fn a_reload_puts_each_output_back_on_the_workspace_it_showed() {
     comp.add_screen(A, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
     comp.add_screen(B, "output-1", (1000.0, 0.0, 600.0, 400.0), false);
     let init = format!("{IMPORTS}for (const id of [\"1\", \"2\", \"3\"]) gnoblin.workspaces.add(new Workspace(id));\n");
-    let mut rig = common::native::ReloadRig::new(&comp, &init);
+    let mut rig = common::native::ReloadRig::new(&comp, &init, |root| honest_role_config(root));
     rig.settle();
     let shown = |rig: &mut common::native::ReloadRig| {
         rig.eval("gnoblin.outputs.toList().map((o) => `${o.name}=${o.workspace?.id}`).join(' ')")

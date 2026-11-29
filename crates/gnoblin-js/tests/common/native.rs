@@ -247,12 +247,17 @@ pub struct ReloadRig {
 }
 
 impl ReloadRig {
-    /// A role whose entry is `shell_ts`, over `comp`.
-    pub fn new(comp: &FakeCompositor, shell_ts: &str) -> ReloadRig {
+    /// A role whose entry is `shell_ts`, over `comp`; `config` makes the role's configuration for the directory the entry is in (a test
+    /// of this crate passes `honest_role_config`).
+    pub fn new(
+        comp: &FakeCompositor,
+        shell_ts: &str,
+        config: impl FnOnce(&std::path::Path) -> JsRoleConfig,
+    ) -> ReloadRig {
         let dir = tempfile::tempdir().expect("a temp dir");
         let root = std::fs::canonicalize(dir.path()).expect("the temp dir exists");
         std::fs::write(root.join("shell.ts"), shell_ts).expect("shell.ts is written");
-        let config = super::honest_role_config(&root);
+        let config = config(&root);
         let mut core = NativeCore::new(comp, Arc::clone(&config.shell.clock));
         let role = core.role(config, JsRoleLinks::default());
         ReloadRig {

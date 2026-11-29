@@ -676,7 +676,7 @@ fn desktop_and_dev() -> String {
 /// A runtime role over the compositor whose entry declares `desktop` and `dev`; window 4 joins `desktop` and window 3 goes to `dev`: the
 /// first generation. A reload of it is the library's own hand-over (`gnoblin-std-impl`, `workspace/carry.rs`).
 fn first_generation(comp: &Comp) -> common::native::ReloadRig {
-    let mut rig = common::native::ReloadRig::new(comp, &desktop_and_dev());
+    let mut rig = common::native::ReloadRig::new(comp, &desktop_and_dev(), |root| common::honest_role_config(root));
     Script(comp.clone()).create_window(4, "web");
     rig.settle();
     assert_eq!(
