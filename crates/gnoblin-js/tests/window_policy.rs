@@ -767,11 +767,15 @@ fn the_last_workspace_cannot_be_removed() {
 // ---- a press on a titlebar -------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs a stock press policy: a press on a titlebar focuses and raises its window (PolicyBinding cannot be made by a script)"]
 fn a_press_on_a_titlebar_focuses_and_raises_its_window() {
     // The audit row of decorations.retired shell:74-92: the stock policy of a press on a window (`seat.focus = w`, then `raise`) holds
     // for the press on its bar too.
-    let mut rig = world(2, false, "new Layout()", "Decorations.get().start();");
+    let mut rig = world(
+        2,
+        false,
+        "new Layout()",
+        "Decorations.get().start(); FocusPolicy.get().start();",
+    );
     give_focus(&mut rig, 4);
     let bar = titlebar(&rig, 3);
     assert_eq!(
@@ -792,7 +796,12 @@ fn a_press_on_a_titlebar_focuses_and_raises_its_window() {
 
     // The same press on a window whose seat keeps the stacking (raise_on_click off) focuses and does not raise.
     drop(rig);
-    let mut rig = world(2, false, "new Layout()", "Decorations.get().start();");
+    let mut rig = world(
+        2,
+        false,
+        "new Layout()",
+        "Decorations.get().start(); FocusPolicy.get().start();",
+    );
     rig.comp.external_set(SEAT, "raise_on_click", MirrorValue::Bool(false));
     settle(&mut rig);
     give_focus(&mut rig, 4);

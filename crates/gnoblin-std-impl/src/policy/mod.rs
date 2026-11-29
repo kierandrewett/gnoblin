@@ -82,8 +82,14 @@ pub(crate) fn on_window_event(ui: &Rc<Ui>, raw: &CanvasEvent) {
     if !matches!(raw.kind.as_str(), "enter" | "motion" | "leave" | "press" | "release") {
         return;
     }
-    requests::pointer_edge(ui, &raw.kind);
-    focus::on_pointer(ui, raw.node, &raw.kind);
+    on_client_edge(ui, raw.node, &raw.kind);
+}
+
+/// A pointer edge on `client`, whether the compositor sent it for the window or the frame's canvas took it for the window: a press
+/// on a titlebar is a press on its window.
+pub(crate) fn on_client_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
+    requests::pointer_edge(ui, kind);
+    focus::on_pointer(ui, client, kind);
 }
 
 /// A key for the canvas that holds the keyboard while a window is moved or resized. Answers whether the key was used up.
@@ -133,6 +139,10 @@ pub(crate) fn reposition_with_keys(
     let member = if resize { "resizeWithKeys" } else { "moveWithKeys" };
     let client = crate::object::client::client_node(cx.ctx(), member, client)?;
     let ui = crate::ui::ui_of(cx)?;
-    let mode = if resize { 1 } else { 0 };
+    let mode = if resize {
+        reposition::MODE_RESIZE
+    } else {
+        reposition::MODE_MOVE
+    };
     reposition::begin(&ui, cx, client, mode).map(gnoblin_object::Val::Bool)
 }
