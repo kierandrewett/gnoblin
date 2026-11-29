@@ -48,6 +48,20 @@ fn wakes(rig: &mut Rig, name: &str, change: impl FnOnce(&mut Rig), effect: impl 
     assert!(effect(rig), "{name}: the frame ran and its effect is not there");
 }
 
+/// Like [`wakes`], for a change the library answers in a turn of its own: the core delivers the change to the library's listener, which
+/// posts the turn, and the core runs a post at the start of the dispatch after the one that delivered the change. Both frames run (the
+/// first took the change, so the loop looks again) and the effect is there once the second has.
+fn wakes_by_turn(rig: &mut Rig, name: &str, change: impl FnOnce(&mut Rig), effect: impl FnOnce(&Rig) -> bool) {
+    quiet(rig);
+    change(rig);
+    assert!(next_frame_runs(rig), "{name}: the next frame did not run");
+    assert!(
+        next_frame_runs(rig),
+        "{name}: the frame after it, which runs the library's turn, did not run"
+    );
+    assert!(effect(rig), "{name}: the frames ran and the effect is not there");
+}
+
 /// A shell with two server-decorated windows (nodes 3 and 4) that have the stock titlebar.
 fn stock() -> Rig {
     world(2, false, "new Layout()", "Decorations.get().start();")
@@ -87,36 +101,35 @@ fn content_width(rig: &Rig, node: u64) -> f64 {
 }
 
 #[test]
-#[ignore = "vrnw: needs Decorations to drop a window's frame when it becomes client-decorated within the one frame the case allows"]
 fn a_frame_that_mounts_unmounts_or_retitles_wakes_the_next_frame() {
     let mut rig = stock();
     assert_eq!(rig.comp.children(3).len(), 1, "the window starts with its frame");
     let frame = rig.comp.children(3)[0];
-    wakes(
+    wakes_by_turn(
         &mut rig,
         "a window became client-decorated, so its frame went",
         |rig| rig.comp.external_set(3, "decoration", text("client")),
         |rig| rig.comp.children(3).is_empty() && rig.comp.destroys_of(frame) == 1,
     );
-    wakes(
+    wakes_by_turn(
         &mut rig,
         "a window became server-decorated, so a frame came",
         |rig| rig.comp.external_set(3, "decoration", text("server")),
         |rig| rig.comp.children(3).len() == 1,
     );
-    wakes(
+    wakes_by_turn(
         &mut rig,
         "a titlebar's title changed",
         |rig| rig.comp.external_set(4, "title", text("renamed")),
         |rig| !rig.comp.canvases_showing("renamed").is_empty() && rig.comp.canvases_showing("win2").is_empty(),
     );
-    wakes(
+    wakes_by_turn(
         &mut rig,
         "a window with a frame went",
         |rig| rig.comp.destroy(4),
         |_| true,
     );
-    wakes(
+    wakes_by_turn(
         &mut rig,
         "a window with a frame appeared",
         |rig| rig.comp.create_window(9, "fresh", "foot"),
