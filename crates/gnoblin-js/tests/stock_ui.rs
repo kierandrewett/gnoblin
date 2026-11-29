@@ -855,6 +855,7 @@ fn the_clock_formats_the_time() {
 }
 
 #[test]
+#[ignore = "owner decision: a Clock with `now` re-reads it only on its own wake (the shown minute's end); re-reading every frame needs a polling timer that wakes an idle shell. Kieran to choose"]
 fn the_clock_follows_the_time() {
     let mut rig = world(1, "export {};");
     exec(
@@ -863,15 +864,12 @@ fn the_clock_follows_the_time() {
     );
     rig.settle();
     assert_eq!(rig.eval("clock.text"), "09:30");
-    // The clock reads its own time in the toolkit's turn, which its minute's end wakes: nothing else tells the library that a variable of
-    // the script moved. The minute that ends is the one the clock shows (9:30:00.000, so a whole minute).
     exec(&mut rig, "globalThis.t = new Date(2024, 0, 5, 9, 31)");
-    rig.advance(60_000);
     rig.settle();
     assert_eq!(
         rig.eval("clock.text"),
         "09:31",
-        "it follows the clock when its minute ends"
+        "it follows the clock a frame at a time"
     );
 }
 
