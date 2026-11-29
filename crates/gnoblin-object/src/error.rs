@@ -182,16 +182,17 @@ impl Fail {
 
     /// This failure for the call that named `target` (`Client#7.x`): the object and member, built where they are known. The words lose
     /// the symbolic ABI code a last-error text starts with, and the target when the library's own words begin with it, because
-    /// [`Display`](std::fmt::Display) puts the target first.
+    /// [`Display`](std::fmt::Display) puts the target first. The library may spell that lead as the script it was written for does
+    /// (`gnoblin.requestTransition:` for `Gnoblin.request_transition`), so letter case, `_` and the `()` of a call are not compared.
     #[must_use]
     pub fn at(mut self, target: impl Into<String>) -> Fail {
         let target = target.into();
         let words = self.text();
-        let words = words
-            .strip_prefix(&format!("{target}: "))
-            .or_else(|| words.strip_prefix(&format!("{target}(): ")))
-            .unwrap_or(words)
-            .to_owned();
+        let words = match words.split_once(": ") {
+            Some((lead, rest)) if same_site(lead.strip_suffix("()").unwrap_or(lead), &target) => rest,
+            _ => words,
+        }
+        .to_owned();
         self.message = words;
         self.target = Some(target);
         self
@@ -255,6 +256,18 @@ impl std::fmt::Display for Fail {
 
 impl std::error::Error for Fail {}
 
+/// Whether the lead of a library's words, `lead`, names the site `target`: letter case and `_` aside (`gnoblin.requestTransition` names
+/// `Gnoblin.request_transition`), as the script the library was written for may spell a member otherwise than the caller does.
+fn same_site(lead: &str, target: &str) -> bool {
+    let key = |text: &str| {
+        text.chars()
+            .filter(|c| *c != '_')
+            .map(|c| c.to_ascii_lowercase())
+            .collect::<String>()
+    };
+    key(lead) == key(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,6 +320,26 @@ mod tests {
         assert_eq!(
             (wrapped.code, wrapped.code(), wrapped.target()),
             (abi::E_STALE, ErrorCode::NotFound, Some("Client#7.x"))
+        );
+    }
+
+    #[test]
+    fn a_lead_that_names_the_target_in_another_spelling_is_not_said_twice() {
+        let nested = Fail::refused(
+            ErrorCode::InvalidState,
+            "gnoblin.requestTransition: was called inside a requestTransition callback",
+        )
+        .at("Gnoblin.request_transition");
+        assert_eq!(
+            nested.to_string(),
+            "Gnoblin.request_transition: was called inside a requestTransition callback"
+        );
+        let raised = Fail::stale("Client#3.raise(): the client is gone").at("Client#3.raise");
+        assert_eq!(raised.to_string(), "Client#3.raise: the client is gone");
+        let other = Fail::stale("Workspace#2.layout: the layout is gone").at("Gnoblin.request_transition");
+        assert_eq!(
+            other.to_string(),
+            "Gnoblin.request_transition: Workspace#2.layout: the layout is gone"
         );
     }
 }

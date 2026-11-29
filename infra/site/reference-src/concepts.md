@@ -139,6 +139,8 @@ A refusal names the member in the spelling of the language that made the call:
 
 The target follows the same spelling: `Keyboard#1.repeatRate` in TypeScript, `Keyboard#1.repeat_rate` in Python and Rust.
 
+A member that `gnoblin-std` adds to a core class names that class: `Gnoblin.requestTransition` in TypeScript and `Gnoblin.request_transition` in Python and Rust.
+
 ## Handler errors and time budgets
 
 Your code runs on the shell's single thread, between frames. A listener, key handler, event handler or timer that throws is reported once per site, with the file, line and column of the throw. The handler stays attached and the next one runs.

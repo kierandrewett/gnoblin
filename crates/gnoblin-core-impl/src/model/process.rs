@@ -19,6 +19,7 @@ use super::operation;
 use super::values::{enum_name, fields_of};
 use crate::events::{ExitNotice, ShellEvent};
 use crate::session;
+use crate::stage;
 
 /// One started program.
 pub(super) struct ProcessState {
@@ -301,6 +302,7 @@ pub(super) fn register(builder: &mut Builder) {
             cx.handout(op)
         })
         .method("kill", |state, cx, args| {
+            stage::forbid(&format!("Process#{}.kill()", state.id))?;
             let name = match args.first().filter(|value| !value.is_none()) {
                 Some(signal) => enum_name(cx, signal)?,
                 None => "term".to_owned(),
@@ -326,6 +328,7 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(())
         })
         .method("spawn", |_, cx, args| {
+            stage::forbid("Processes.spawn()")?;
             let argv = args[0]
                 .list()?
                 .iter()
@@ -333,7 +336,10 @@ pub(super) fn register(builder: &mut Builder) {
                 .collect::<Res<Vec<String>>>()?;
             spawn(cx, argv, args.get(1))
         })
-        .method("shell", |_, cx, args| shell(cx, args[0].text()?, args.get(1)))
+        .method("shell", |_, cx, args| {
+            stage::forbid("Processes.shell()")?;
+            shell(cx, args[0].text()?, args.get(1))
+        })
         .method("list", |_, cx, _| {
             let running: Vec<Obj> = PROCESSES.with(|processes| {
                 processes.with(cx.ctx(), |table| table.running.iter().map(|(_, obj)| *obj).collect())

@@ -408,7 +408,6 @@ fn leaving_windows_stay_drawn(rig: &mut Rig) -> bool {
 }
 
 #[test]
-#[ignore = "vrnw: needs Workspaces.show to take no time while the seat asks for reduced motion (leaving windows are still held over)"]
 fn a_workspace_show_slides_unless_the_seat_asks_for_reduced_motion() {
     // Before: "with reduced motion on, a committed swipe writes no tween and still ends in place".
     let mut rig = world(2, false, "new Layout()", "");
@@ -439,7 +438,6 @@ fn a_workspace_show_slides_unless_the_seat_asks_for_reduced_motion() {
 }
 
 #[test]
-#[ignore = "vrnw: needs WorkspaceSlideBinding to write no timed tween while the seat asks for reduced motion (2 timed writes are sent)"]
 fn a_committed_swipe_with_reduced_motion_writes_no_tween_and_ends_in_place() {
     // Before: "with reduced motion on, a committed swipe writes no tween and still ends in place".
     let mut rig = world(2, false, "new Layout()", SLIDE);
@@ -465,7 +463,6 @@ fn a_committed_swipe_with_reduced_motion_writes_no_tween_and_ends_in_place() {
 }
 
 #[test]
-#[ignore = "vrnw: needs WorkspaceSlideBinding to hide the pulled-in window at once when a short swipe goes back under reduced motion"]
 fn a_short_swipe_with_reduced_motion_goes_back_at_once() {
     // New: the slide back of the retired shell used `motion(0.2)` too.
     let mut rig = world(2, false, "new Layout()", SLIDE);

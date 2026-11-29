@@ -319,6 +319,9 @@ A failed call raises the language's own error:
 
 - A call the library refuses is a `GnoblinError` with a `code` and a `target`.
 - The target is `Class#id.member`, or `Class.member` for a function, a constructor or an object with no `id`.
+- A member an augment adds names the core class it is on (`Gnoblin.requestTransition`), not the lowered class (`GnoblinAugment`).
+- The words do not repeat the target. A lead that names it is dropped, compared without letter case, `_` and `()`, so
+  `gnoblin.requestTransition:` is dropped for `Gnoblin.request_transition`.
 - A bad argument stays a `TypeError` or a `RangeError`, with no code.
 
 - TypeScript: every generated getter, setter, method, constructor, `on` and `destroy` is wrapped to throw `GnoblinError`. The

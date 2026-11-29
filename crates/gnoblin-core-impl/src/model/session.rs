@@ -21,6 +21,7 @@ use super::operation;
 use crate::catalog;
 use crate::events::{ShellEvent, SignalDelivery};
 use crate::session as host_session;
+use crate::stage;
 use crate::values::OwnedValue;
 use crate::verbs::OwnerRequest;
 
@@ -66,6 +67,7 @@ fn settle(cx: &Cx<'_>, op: Obj, outcome: Result<(), String>) {
 
 /// Starts the verb `method` of the session object and returns the operation its answer settles.
 fn verb(cx: &Cx<'_>, method: &'static str) -> Res<Val> {
+    stage::forbid(&format!("Session.{method}()"))?;
     let (ctx, service) = (cx.ctx(), cx.me());
     hook(cx)?;
     let op = operation::begin(cx)?;

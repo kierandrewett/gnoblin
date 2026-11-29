@@ -297,6 +297,21 @@ fn settle_back(ui: &Rc<Ui>, run: &SlideFollow, to: Id) {
             nodes::write_num(&ui.g, *client, "x", *at - sign * width);
         }
     };
+    // Nothing plays under reduced motion: the windows are back where they rest and the incoming workspace is hidden at once.
+    if duration <= 0.0 {
+        for (client, at) in &outgoing {
+            if nodes::alive(&ui.g, *client) {
+                nodes::write_num(&ui.g, *client, "x", *at);
+            }
+        }
+        for (client, at) in &arriving {
+            if nodes::alive(&ui.g, *client) {
+                nodes::write_flag(&ui.g, *client, "visible", false);
+                nodes::write_num(&ui.g, *client, "x", *at);
+            }
+        }
+        return;
+    }
     request_transition(ui, duration, write);
     let weak = Rc::downgrade(ui);
     let timer = ui.g.after(duration.max(1.0) as u32, move || {

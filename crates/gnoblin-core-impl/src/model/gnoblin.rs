@@ -10,6 +10,7 @@ use super::collection::query_of;
 use super::values::fields_of;
 use super::world::{CollKind, items, matches};
 use super::{glue, handout, input, process, session as session_service, with_world};
+use crate::stage;
 
 /// The service.
 pub(super) struct RootService;
@@ -161,6 +162,7 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::Double(if input::reduced_motion(cx) { 0.0 } else { duration }))
         })
         .method("spawn", |_, cx, args| {
+            stage::forbid("Gnoblin.spawn()")?;
             let argv = args[0]
                 .list()?
                 .iter()
@@ -168,7 +170,10 @@ pub(super) fn register(builder: &mut Builder) {
                 .collect::<Res<Vec<String>>>()?;
             process::spawn(cx, argv, args.get(1))
         })
-        .method("shell", |_, cx, args| process::shell(cx, args[0].text()?, args.get(1)))
+        .method("shell", |_, cx, args| {
+            stage::forbid("Gnoblin.shell()")?;
+            process::shell(cx, args[0].text()?, args.get(1))
+        })
         .method("find_clients", |_, cx, args| find(cx, CollKind::Client, args.first()))
         .method("find_outputs", |_, cx, args| find(cx, CollKind::Output, args.first()));
     class = class

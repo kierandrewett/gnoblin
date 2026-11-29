@@ -237,7 +237,7 @@ impl Callable for JsClosure {
                 };
                 ended = match run() {
                     Ok(answer) => CallEnded::Answered(answer),
-                    Err(rquickjs::Error::Exception) => CallEnded::Raised(describe(ctx)),
+                    Err(rquickjs::Error::Exception) => CallEnded::Raised(describe(ctx, &support)),
                     Err(other) => return Err(other),
                 };
                 Ok(())
@@ -271,9 +271,23 @@ impl Callable for JsClosure {
     }
 }
 
-/// The text of the exception the context holds, cleared.
-fn describe(ctx: &Ctx<'_>) -> String {
+/// The text of the exception the context holds, cleared. The exception itself is kept in the table of references (`raised`), so the call
+/// of the script that made the library run this function can throw it as it was, when what that call fails with is this exception's
+/// words (`raised_by_callback`).
+fn describe<'js>(ctx: &Ctx<'js>, support: &Object<'js>) -> String {
     let caught = ctx.catch();
+    let message = text_of(&caught);
+    if let Ok(held) = Object::new(ctx.clone())
+        && held.set("message", message.clone()).is_ok()
+        && held.set("error", caught).is_ok()
+    {
+        let _ = support.set("raised", held);
+    }
+    message
+}
+
+/// The words of a thrown value: an `Error`'s message and stack, or the text it is.
+fn text_of(caught: &Value<'_>) -> String {
     if let Some(object) = caught.as_object().cloned()
         && let Some(exception) = Exception::from_object(object)
     {
@@ -287,6 +301,20 @@ fn describe(ctx: &Ctx<'_>) -> String {
         .as_string()
         .and_then(|text| text.to_string().ok())
         .unwrap_or_else(|| "a script exception".to_owned())
+}
+
+/// The exception a script's function raised, when `fail` is what the call that ran it failed with: a failure that carries its words
+/// is the function's own error, and the script that made the call gets that error and not a copy of its text. The record is taken, so
+/// one exception is thrown once.
+fn raised_by_callback<'js>(ctx: &Ctx<'js>, fail: &Fail) -> Option<Value<'js>> {
+    let support: Object<'js> = ctx.globals().get("__gnoblinStdSupport").ok()?;
+    let held: Object<'js> = support.get("raised").ok()?;
+    let message: String = held.get("message").ok()?;
+    if message.is_empty() || !fail.text().contains(&message) {
+        return None;
+    }
+    support.remove("raised").ok()?;
+    held.get("error").ok()
 }
 
 /// The script's `value` as a [`Val`] for a call of the namespace `namespace`: a function in it is a closure the library calls back with
@@ -470,11 +498,17 @@ fn from_val<'js>(
 /// and `abi`, the ABI's integer. The generated wrapper that made the call turns it into a `GnoblinError` that names the object and
 /// member, because only the call site knows them (`B.raise` of `object_base.js`).
 fn throw<'js>(ctx: &Ctx<'js>, fail: &Fail) -> rquickjs::Error {
+    // A failure that is the words of a function the script gave the library (a `requestTransition` callback, a layout) is that error: the
+    // script gets the one its own code threw, with its class, its `code` and its stack.
+    if let Some(error) = raised_by_callback(ctx, fail) {
+        return ctx.throw(error);
+    }
     let Some(code) = fail.reason() else {
         // The ABI has no code for a value out of range, so the words decide, as they do on the std table path
         // (`data/js/gnoblin-std/native_error.ts`): the library's bound checks say `must be above N` (the cameras' zoom, size and
-        // fov), which the TypeScript reference refused with a `RangeError`. A code for it would replace both (bead gnoblin-ds81).
-        return if fail.text().contains(" must be above ") {
+        // fov) or `expects a number from A to B` (`Transition.progress`), which the TypeScript reference refused with a `RangeError`.
+        // A code for it would replace both (bead gnoblin-ds81).
+        return if fail.text().contains(" must be above ") || fail.text().contains(": expects a number from ") {
             Exception::throw_range(ctx, fail.text())
         } else {
             Exception::throw_type(ctx, fail.text())

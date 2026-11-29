@@ -5,8 +5,13 @@
 //! [`Host::stage_writes`]: the core offers every such write to it first, and a write it keeps is not sent. The writes the node API
 //! makes ([`Node::set`](crate::host::Node::set)) are never offered, so what the library staged goes out through them.
 //!
-//! A core built before the function has no write stage: [`Host::stage_writes`] fails with [`ErrorKind::Unsupported`](crate::host::ErrorKind)
-//! and the writes of an object's setters go out as they always did.
+//! A library that only needs to hear of the writes (the transition engine, to let a running transition go of a property a plain write
+//! took) installs [`Host::observe_writes`] instead: it is offered the same writes and keeps none. The core tells the two apart: a stage
+//! answers reads of what it holds (it has a `peek`), an observer holds nothing, and a call with a side effect is refused only while a stage
+//! is installed (a `requestTransition` callback is running).
+//!
+//! A core built before the function has no write stage: [`Host::stage_writes`] and [`Host::observe_writes`] fail with
+//! [`ErrorKind::Unsupported`](crate::host::ErrorKind) and the writes of an object's setters go out as they always did.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -28,7 +33,8 @@ type Peek = Box<dyn Fn(NodeId, &str) -> Option<Value>>;
 /// What the core's trampolines call: the two closures and the value last lent to a read.
 struct StageCallbacks {
     stage: Stage,
-    peek: Peek,
+    /// None for an observer.
+    peek: Option<Peek>,
     /// The value the last `peek` answered with, which the core reads before its next call.
     lent: RefCell<Option<Lent>>,
 }
@@ -99,7 +105,11 @@ unsafe extern "C" fn peek_write(user: *mut c_void, node: GnoblinNode, key: Gnobl
     let Some(key) = key else {
         return 0;
     };
-    let Ok(Some(value)) = catch_unwind(AssertUnwindSafe(|| (hooks.peek)(NodeId(node), key))) else {
+    let Some(Ok(Some(value))) = hooks
+        .peek
+        .as_ref()
+        .map(|peek| catch_unwind(AssertUnwindSafe(|| peek(NodeId(node), key))))
+    else {
         return 0;
     };
     let lent = Lent::new(value);
@@ -113,7 +123,8 @@ impl Host {
     /// Installs a write stage on this thread: until the returned guard is dropped, every write an object's setter of the core makes to a
     /// node property (a window's `opacity`, `x`, `rotation`) is first offered to `stage(node, key, value)`, and the core does not send it
     /// when it returns true. Reads of those properties ask `peek(node, key)` first and answer with the value it returns. A timed write
-    /// is never offered. A second stage replaces the first.
+    /// is never offered. A second stage replaces the first. While a stage is installed the core refuses the calls that have a side
+    /// effect (`Client.raise`, `Gnoblin.spawn`): a stage is a callback that only stages property writes.
     ///
     /// # Errors
     ///
@@ -123,6 +134,28 @@ impl Host {
         stage: impl Fn(NodeId, &str, &Value) -> bool + 'static,
         peek: impl Fn(NodeId, &str) -> Option<Value> + 'static,
     ) -> Result<WriteStage> {
+        self.install_stage(Box::new(stage), Some(Box::new(peek)))
+    }
+
+    /// Installs an observer of the writes on this thread: until the returned guard is dropped, every write an object's setter of the core
+    /// makes to a node property is first offered to `seen(node, key, value)`, which keeps none of them (its answer is not read), and
+    /// the core sends each as it would. Nothing is held, so reads and the calls with a side effect are as without it. A second observer
+    /// or a stage replaces the first.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Unsupported`](crate::host::ErrorKind) on a core built before the write stage.
+    pub fn observe_writes(&self, seen: impl Fn(NodeId, &str, &Value) + 'static) -> Result<WriteStage> {
+        self.install_stage(
+            Box::new(move |node, key, value| {
+                seen(node, key, value);
+                false
+            }),
+            None,
+        )
+    }
+
+    fn install_stage(&self, stage: Stage, peek: Option<Peek>) -> Result<WriteStage> {
         if !supported(self.api().size) {
             return Err(CoreError::new(
                 ErrorKind::Unsupported,
@@ -132,13 +165,18 @@ impl Host {
         let guard = WriteStage {
             g: self.clone(),
             hooks: Box::new(StageCallbacks {
-                stage: Box::new(stage),
-                peek: Box::new(peek),
+                stage,
+                peek,
                 lent: RefCell::new(None),
             }),
         };
+        let peeks = guard
+            .hooks
+            .peek
+            .is_some()
+            .then_some(peek_write as abi::GnoblinWriteStagePeekFn);
         // SAFETY: `user` stays valid until the guard drops, which clears the hook; the trampolines read it as the `StageCallbacks` it is.
-        check(unsafe { (self.api().set_write_stage)(self.ctx(), Some(stage_write), Some(peek_write), guard.user()) })?;
+        check(unsafe { (self.api().set_write_stage)(self.ctx(), Some(stage_write), peeks, guard.user()) })?;
         Ok(guard)
     }
 }

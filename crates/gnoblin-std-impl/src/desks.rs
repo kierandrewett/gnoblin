@@ -544,6 +544,8 @@ impl State {
         if let Some(other) = other {
             self.set_shown(other, from);
         }
+        // The seat that asks for reduced motion gets the switch at once: nothing slides and nothing is held over.
+        let duration_ms = crate::animation::engine::motion(&self.g, duration_ms);
         if let Some(from) = from
             && from != workspace
             && duration_ms > 0.0

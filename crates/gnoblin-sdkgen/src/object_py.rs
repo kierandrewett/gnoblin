@@ -13,8 +13,8 @@ use gnoblin_schema::{
 
 use super::object_script::{ScriptView, module_of, quote};
 use super::objects::{
-    ClassMember, Member, augment_finds, augments_of, check_assign, check_foreign, ctor_properties, finds_of,
-    is_augment_setter, slots_of,
+    ClassMember, Member, augment_finds, augment_target, augments_of, check_assign, check_foreign, ctor_properties,
+    finds_of, is_augment_setter, slots_of,
 };
 use super::text::{CodeWriter, pascal, python_ident, snake};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family, py_field};
@@ -103,11 +103,13 @@ _TARGET = re.compile(r"^([A-Za-z0-9_]+)(#[^.:\s]*)?\.([a-z][a-z0-9_]*)(?=:|\()")
 _STEP = re.compile(r"\.([a-z][a-z0-9_]*)")
 
 
-def _respell(message: str, class_name: str, spell: tuple[str, dict[str, Any]]) -> str:
+def _respell(message: str, class_name: str, spell: tuple[str, dict[str, Any]], shown: str | None = None) -> str:
     """`message` with the catalog's names of the members of the class `spell` describes written as the class `class_name` spells them: the
     label of the member (`class.member`, then a record's fields or a list's indexes, then the parameter a refusal names) and the target a
-    library puts first in its own words (`Class#id.member:`). A name `spell` does not know is left as it is."""
+    library puts first in its own words (`Class#id.member:`). A name `spell` does not know is left as it is. Both are written with the class
+    a script reaches the member on, `shown`, which for a member an augment adds is the class it adds it to (`Gnoblin`)."""
     schema, members = spell
+    shown = shown or class_name
 
     def path(steps: str, names: dict[str, str]) -> str:
         return _STEP.sub(lambda step: "." + names.get(step.group(1), step.group(1)), steps)
@@ -118,7 +120,7 @@ def _respell(message: str, class_name: str, spell: tuple[str, dict[str, Any]]) -
         if entry is None:
             return found.group(0)
         spelling, names = entry
-        text = f"`{class_name}.{spelling}`{path(steps, names)}"
+        text = f"`{shown}.{spelling}`{path(steps, names)}"
         if parameter is not None:
             text += f": `{names.get(parameter, parameter)}`{path(parameter_steps, names)}"
         return text
@@ -126,36 +128,53 @@ def _respell(message: str, class_name: str, spell: tuple[str, dict[str, Any]]) -
     def target(found: re.Match[str]) -> str:
         owner, ident, name = found.groups()
         entry = members.get(name) if owner == class_name else None
-        return found.group(0) if entry is None else f"{owner}{ident or ''}.{entry[0]}"
+        return found.group(0) if entry is None else f"{shown}{ident or ''}.{entry[0]}"
 
     return _TARGET.sub(target, _LABEL.sub(label, message), count=1)
 
 
+def _site(text: str) -> str:
+    """The site `text` names, as it is compared with a target: a library may spell the member as the script it was written for did
+    (`gnoblin.requestTransition` for `Gnoblin.request_transition`), so letter case, `_` and the `()` of a call are not compared."""
+    return text.removesuffix("()").replace("_", "").lower()
+
+
 def _named(
-    error: GnoblinError, obj: Any, class_name: str, member: str, spell: tuple[str, dict[str, Any]] | None = None
+    error: GnoblinError,
+    obj: Any,
+    class_name: str,
+    member: str,
+    spell: tuple[str, dict[str, Any]] | None = None,
+    shown: str | None = None,
 ) -> GnoblinError:
     """`error` with the target `Class#id.member` (`Class.member` when there is no object or it has no id), and the message that begins with it.
-    The names of the catalog in its words are written as the class spells them when the member gives its `spell` table."""
+    The names of the catalog in its words are written as the class spells them when the member gives its `spell` table. `Class` is `shown`,
+    the class a script reaches the member on, when it is given. The words do not name the site twice: a lead that names the target is dropped."""
     if getattr(error, "target", None) is not None:
         return error
     ident = _identity(obj)
-    target = f"{class_name}.{member}" if ident is None else f"{class_name}#{ident}.{member}"
-    words = str(error) if spell is None else _respell(str(error), class_name, spell)
-    for lead in (f"{target}: ", f"{target}(): "):
-        if words.startswith(lead):
-            words = words[len(lead) :]
-            break
+    owner = shown or class_name
+    target = f"{owner}.{member}" if ident is None else f"{owner}#{ident}.{member}"
+    words = str(error) if spell is None else _respell(str(error), class_name, spell, shown)
+    lead, colon, rest = words.partition(": ")
+    if colon and lead and _site(lead) == _site(target):
+        words = rest
     error.target = target
     error.args = (f"{target}: {words}",)
     return error
 
 
 def named(
-    class_name: str | None, member: str, static: bool = False, spell: tuple[str, dict[str, Any]] | None = None
+    class_name: str | None,
+    member: str,
+    static: bool = False,
+    spell: tuple[str, dict[str, Any]] | None = None,
+    shown: str | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Makes a failure of the library in the decorated member a `GnoblinError` that names `class_name` (the class of the object when it is
     none), the object and `member`. A bad argument is a `TypeError`, and is left as it is but for the names of the catalog in its words, which
-    are written as the class spells them when the member gives its `spell` table."""
+    are written as the class spells them when the member gives its `spell` table. `shown` is the class a script reaches the member on when
+    it is not `class_name`: a member an augment adds is on the class it adds it to (`Gnoblin`), and a refusal names that one."""
 
     def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(fn)
@@ -164,11 +183,11 @@ def named(
                 return fn(*args, **kwargs)
             except GnoblinError as error:
                 obj = None if static or not args else args[0]
-                raise _named(error, obj, class_name or type(obj).__name__, member, spell) from None
+                raise _named(error, obj, class_name or type(obj).__name__, member, spell, shown) from None
             except TypeError as error:
                 if spell is not None and error.args and isinstance(error.args[0], str):
                     obj = None if static or not args else args[0]
-                    error.args = (_respell(error.args[0], class_name or type(obj).__name__, spell), *error.args[1:])
+                    error.args = (_respell(error.args[0], class_name or type(obj).__name__, spell, shown), *error.args[1:])
                 raise
 
         return run
@@ -487,6 +506,12 @@ pub(super) fn class_name(object: &ObjectType) -> String {
     values::py_class(&object.name, &object.export)
 }
 
+/// The class a script reaches the members of `object` on, which a refusal of one names: the core's class an augment adds them to
+/// (`Gnoblin`, and not the lowered `GnoblinAugment`), and `object` itself for any other class.
+fn shown_class(view: &ScriptView<'_>, object: &ObjectType) -> Result<String, String> {
+    Ok(class_name(augment_target(view.catalog, object)?.unwrap_or(object)))
+}
+
 pub(super) fn member_name(name: &str, export: &Option<String>) -> String {
     python_ident(&export.clone().unwrap_or_else(|| snake(name)))
 }
@@ -716,13 +741,19 @@ impl<'a> Py<'a> {
     }
 
     /// The decorator that makes a failure of the library in the member that follows a `GnoblinError` naming `class` and `member`. A stub
-    /// has none. `bare` is for a member that has no object (a function, a constructor). `spell` is the table of the class
+    /// has none. `class` is the class that declares the member and the one a script reaches it on ([`shown_class`]), which is written
+    /// only where it is another. `bare` is for a member that has no object (a function, a constructor). `spell` is the table of the class
     /// (`_spell_<class>`, [`Py::spell_source`]) that writes the names the library's words carry as the script spells them.
-    fn named(&self, c: &mut CodeWriter, class: &str, member: &str, bare: bool, spell: Option<&str>) {
+    fn named(&self, c: &mut CodeWriter, (class, shown): (&str, &str), member: &str, bare: bool, spell: Option<&str>) {
         if !self.stub {
             let tail = if bare { ", True" } else { "" };
             let spell = spell.map(|table| format!(", spell={table}")).unwrap_or_default();
-            c.line(format!("@_B.named({class:?}, {member:?}{tail}{spell})"));
+            let shown = if shown == class {
+                String::new()
+            } else {
+                format!(", shown={shown:?}")
+            };
+            c.line(format!("@_B.named({class:?}, {member:?}{tail}{spell}{shown})"));
         }
     }
 
@@ -1582,7 +1613,7 @@ impl<'a> Py<'a> {
         let snake_name = snake(&object.name);
         if object.kind == ObjectKind::Service {
             c.line("@classmethod");
-            self.named(c, &class_name(object), "get", true, None);
+            self.named(c, (&class_name(object), &class_name(object)), "get", true, None);
             self.def(
                 c,
                 &format!("def get(cls) -> {}", class_name(object)),
@@ -1629,7 +1660,7 @@ impl<'a> Py<'a> {
         }
         self.named(
             c,
-            &class_name(object),
+            (&class_name(object), &class_name(object)),
             "new",
             true,
             Some(&format!("_spell_{snake_name}")),
@@ -1658,8 +1689,8 @@ impl<'a> Py<'a> {
         property: &Property,
         claim: &mut impl FnMut(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let class_owned = class_name(object);
-        let class = class_owned.as_str();
+        let (class_owned, shown) = (class_name(object), shown_class(self.view, object)?);
+        let class = (class_owned.as_str(), shown.as_str());
         let schema = self.view.member_doc(&object.name, &property.name);
         let ident = member_name(&property.name, &property.extras.export.py);
         let spell = format!("_spell_{snake_name}");
@@ -1693,7 +1724,7 @@ impl<'a> Py<'a> {
         // A property the catalog says the library `always` has an object for is read as one: a none answer is the library breaking its word,
         // and is refused where it is read, not handed to the script as `None` under a type that does not allow it.
         let body = if property.always && matches!(property.ty, Type::ObjectRef(_)) {
-            let held = format!("_B.always(self._h.get({ids}), {})", quote(&format!("{class}.{ident}")));
+            let held = format!("_B.always(self._h.get({ids}), {})", quote(&format!("{shown}.{ident}")));
             self.dec(&property.ty, &held, false)?
         } else {
             self.dec(&property.ty, &format!("self._h.get({ids})"), true)?
@@ -1751,8 +1782,8 @@ impl<'a> Py<'a> {
         method: &Method,
         claim: &mut impl FnMut(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let class_owned = class_name(object);
-        let class = class_owned.as_str();
+        let (class_owned, shown) = (class_name(object), shown_class(self.view, object)?);
+        let class = (class_owned.as_str(), shown.as_str());
         let schema = self.view.member_doc(&object.name, &method.name);
         let ident = member_name(&method.name, &method.extras.export.py);
         let spell = format!("_spell_{snake_name}");
@@ -1876,7 +1907,7 @@ impl<'a> Py<'a> {
         if self.stub {
             return Ok(());
         }
-        self.named(c, &name, "implement", true, None);
+        self.named(c, (&name, &name), "implement", true, None);
         c.line(format!("def _implement_{snake_name}(obj):"));
         c.indent();
         c.line(format!("i = _ids_{snake_name}()"));
