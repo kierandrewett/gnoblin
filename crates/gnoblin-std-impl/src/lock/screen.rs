@@ -208,13 +208,14 @@ fn failures_of(ui: &Ui, cid: Cid) -> u32 {
         .sum()
 }
 
-/// How long until the screen next needs a turn: while the session is locked it ticks, to renew the lease and read the clock.
+/// How long until the screen next needs a turn: while the session is locked it ticks, to renew the lease and read the clock. Once a password
+/// was accepted the screen is down and draws nothing until the state moves, and that move wakes a turn of its own, so it does not tick.
 pub(crate) fn wake_in(ui: &Rc<Ui>) -> Option<u64> {
-    let (started, released, shown) = {
+    let (started, released, accepted, shown) = {
         let world = ui.lock.borrow();
-        (world.started, world.released, world.shown.is_some())
+        (world.started, world.released, world.accepted, world.shown.is_some())
     };
-    if !started || released {
+    if !started || released || accepted {
         return None;
     }
     (shown || ui.lock_state() != "not-locked").then_some(TICK_MS)
