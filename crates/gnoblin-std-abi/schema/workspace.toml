@@ -1393,16 +1393,6 @@ type = "object:frame_inset"
 since = "0.2.0"
 raises = ["not_found"]
 
-# The room the client's frame took when the library last fitted the window to its work area, or none while it has not fitted it. A layout
-# pass that finds another frame moves the content by what the frame gained or lost, and a reload gives the value back so the next
-# generation's frame does the same.
-[[object.property]]
-name = "fitted"
-type = "object:frame_inset"
-since = "0.2.0"
-raises = ["not_found"]
-optional = true
-
 # The least the client may be resized to; none when the shell said nothing.
 [[object.property]]
 name = "min_size"
@@ -1974,13 +1964,6 @@ type = "object:workspace"
 # Takes every workspace out of the list, closing no window. The last one goes too, which a shell that clears the list fills again.
 [[object.method]]
 name = "clear"
-since = "0.2.0"
-
-# The shell's entry has finished declaring workspaces. The runtime calls it once the entry module has loaded: a list that is still empty
-# gets the floating `desktop` now, and the windows that wait for a workspace join one, so `workspaces` is never empty for what runs after
-# the entry. A shell with no entry gets the same from the library's first turn; calling it again changes nothing.
-[[object.method]]
-name = "entry_loaded"
 since = "0.2.0"
 
 # The workspace in the list with this id, or none.

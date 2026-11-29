@@ -355,19 +355,6 @@ fn register_list(builder: &mut Builder) {
             let handle = handle_of(cx, &args[0])?;
             edit(cx.ctx(), |st| st.remove_workspace_checked(handle)).map(Val::Bool)
         })
-        .method("entry_loaded", |_, cx, _| {
-            edit(cx.ctx(), |st| {
-                // As the first turn does it, a default workspace that could not be made is the log's business.
-                if let Err(fail) = st.begin_desktop() {
-                    st.g.log_at(
-                        gnoblin_core::host::LogLevel::Warn,
-                        &format!("gnoblin-std: no default workspace: {}", fail.message),
-                    );
-                }
-                Ok(())
-            })?;
-            Ok(Val::None)
-        })
         .method("clear", |_, cx, _| {
             edit(cx.ctx(), |st| {
                 st.clear_workspaces();

@@ -291,47 +291,6 @@ fn register_state(builder: &mut Builder) {
                 Ok(())
             })
         })
-        .get("fitted", |held, _| {
-            let state = state_of(held)?;
-            Ok(if state.flags & sabi::STD_CLIENT_HAS_FITTED != 0 {
-                record(vec![
-                    Val::Double(state.fitted_top),
-                    Val::Double(state.fitted_right),
-                    Val::Double(state.fitted_bottom),
-                    Val::Double(state.fitted_left),
-                ])
-            } else {
-                Val::None
-            })
-        })
-        .set("fitted", |held, _, value| {
-            let sides = if value.is_none() {
-                None
-            } else {
-                let fields = value.record()?;
-                Some([
-                    number_field(fields, 0, 0.0)?,
-                    number_field(fields, 1, 0.0)?,
-                    number_field(fields, 2, 0.0)?,
-                    number_field(fields, 3, 0.0)?,
-                ])
-            };
-            update(held, |state| {
-                match sides {
-                    Some(sides) => {
-                        state.flags |= sabi::STD_CLIENT_HAS_FITTED;
-                        [
-                            state.fitted_top,
-                            state.fitted_right,
-                            state.fitted_bottom,
-                            state.fitted_left,
-                        ] = sides;
-                    }
-                    None => state.flags &= !sabi::STD_CLIENT_HAS_FITTED,
-                }
-                Ok(())
-            })
-        })
         .get("min_size", |held, _| {
             let state = state_of(held)?;
             Ok(if state.flags & sabi::STD_CLIENT_HAS_MIN != 0 {
