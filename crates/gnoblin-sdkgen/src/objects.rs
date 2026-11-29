@@ -209,23 +209,33 @@ pub(super) fn augments_of<'a>(
     objects: &BTreeMap<&'a str, &'a ObjectType>,
 ) -> Result<Vec<(&'a ObjectType, &'a ObjectType)>, String> {
     let mut found = Vec::new();
-    for object in objects.values().filter(|object| object.augment_of.is_some()) {
-        let class = object.augment_of.as_deref().unwrap_or_default();
-        let target = catalog
-            .schemas()
-            .iter()
-            .filter(|schema| schema.namespace.as_str() == gnoblin_schema::CORE_NAMESPACE)
-            .flat_map(|schema| schema.objects.iter())
-            .find(|candidate| candidate.name == class)
-            .ok_or_else(|| {
-                format!(
-                    "the class `{}` holds the members of an augment of `core.{class}`, which the core catalog lacks",
-                    object.name
-                )
-            })?;
-        found.push((*object, target));
+    for object in objects.values() {
+        if let Some(target) = augment_target(catalog, object)? {
+            found.push((*object, target));
+        }
     }
     Ok(found)
+}
+
+/// The class of the core's catalog whose augment `object` holds (`core.gnoblin` for `gnoblin_augment`), or none for a class that holds
+/// none. A script reaches the members on that class, so a refusal of one names it and not the lowered class.
+pub(super) fn augment_target<'a>(catalog: &'a Catalog, object: &ObjectType) -> Result<Option<&'a ObjectType>, String> {
+    let Some(class) = object.augment_of.as_deref() else {
+        return Ok(None);
+    };
+    catalog
+        .schemas()
+        .iter()
+        .filter(|schema| schema.namespace.as_str() == gnoblin_schema::CORE_NAMESPACE)
+        .flat_map(|schema| schema.objects.iter())
+        .find(|candidate| candidate.name == class)
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "the class `{}` holds the members of an augment of `core.{class}`, which the core catalog lacks",
+                object.name
+            )
+        })
 }
 
 /// One member of a class, before it is written.

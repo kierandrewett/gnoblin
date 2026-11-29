@@ -1741,7 +1741,8 @@ print("ok")
 
     /// `B.raise` of the JavaScript runtime words a refusal as the script wrote the member: the label (`class.member`), the record field or
     /// the parameter after it, and the target a library puts first in its own words. A name the table lacks, another class and an error
-    /// that is not a refusal are left as they are. Skipped where there is no `node`.
+    /// that is not a refusal are left as they are. A member an augment adds names the class a script reaches it on, and the words never
+    /// name the site twice, however the library spells it. Skipped where there is no `node`.
     #[test]
     fn the_javascript_raise_writes_the_names_as_the_script_spells_them() {
         let Some(node) = tool("node", "GNOBLIN_NODE") else {
@@ -1787,6 +1788,22 @@ const raised = B.raise(refused, { id: 1 }, "Keyboard", "repeatRate", spell);
 eq("the target of a coded failure", raised.target, "Keyboard#1.repeatRate");
 eq("the words of a coded failure", raised.message, "Keyboard#1.repeatRate: nothing `Keyboard.bindingOnly` is read-only");
 eq("no table", B.raise(new TypeError("`keyboard.binding_only` is bad"), undefined, "Keyboard", "bindingOnly").message, "`keyboard.binding_only` is bad");
+const augment = ["gnoblin_augment", { request_transition: ["requestTransition"] }];
+const nested = new Error("gnoblin.requestTransition: was called inside a requestTransition callback");
+nested.code = "invalid_state";
+nested.abi = -5;
+const once = B.raise(nested, undefined, "GnoblinAugment", "requestTransition", augment, "Gnoblin");
+eq("the target of an augment's member", once.target, "Gnoblin.requestTransition");
+eq("one site", once.message, "Gnoblin.requestTransition: was called inside a requestTransition callback");
+eq(
+  "the label of an augment's member",
+  B.raise(new TypeError("`gnoblin_augment.request_transition`: `options`.autoplay must be a boolean, got text"), undefined, "GnoblinAugment", "requestTransition", augment, "Gnoblin").message,
+  "`Gnoblin.requestTransition`: `options`.autoplay must be a boolean, got text",
+);
+const other = new Error("Workspace#2.layout: the layout is gone");
+other.code = "not_found";
+other.abi = -2;
+eq("another site is kept", B.raise(other, undefined, "Gnoblin", "requestTransition").message, "Gnoblin.requestTransition: Workspace#2.layout: the layout is gone");
 console.log("ok");
 "##,
         )
@@ -1804,7 +1821,8 @@ console.log("ok");
     }
 
     /// `_B.named` of the Python runtime, as `B.raise` is: a refusal is worded with the attribute the class gives the member (`from_` for the
-    /// member `from`), a library's failure and a bad argument alike. Skipped where there is no `python3`.
+    /// member `from`), a library's failure and a bad argument alike. A member an augment adds names the class a script reaches it on, and
+    /// the words never name the site twice, however the library spells it. Skipped where there is no `python3`.
     #[test]
     fn the_python_named_writes_the_names_as_the_script_spells_them() {
         let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
@@ -1874,6 +1892,31 @@ assert words(probe.refusal, "Probe#3.reach: nope `probe.last_colour` is read-onl
     "Probe#3.reach: nope `Probe.last_colour` is read-only",
     "Probe#3.reach",
 ), "a failure of the library"
+
+augment = ("gnoblin_augment", {"request_transition": ("request_transition", {})})
+
+
+class Augment:
+    @B.named("GnoblinAugment", "request_transition", spell=augment, shown="Gnoblin")
+    def refusal(self, message):
+        raise GnoblinError(message)
+
+    @B.named("GnoblinAugment", "request_transition", spell=augment, shown="Gnoblin")
+    def bad_argument(self, message):
+        raise TypeError(message)
+
+
+assert words(Augment().refusal, "gnoblin.requestTransition: was called inside a requestTransition callback", GnoblinError) == (
+    "Gnoblin.request_transition: was called inside a requestTransition callback",
+    "Gnoblin.request_transition",
+), "an augment's member, with one site"
+assert (
+    words(Augment().bad_argument, "`gnoblin_augment.request_transition`: `options`.autoplay must be a boolean, got text", TypeError)[0]
+    == "`Gnoblin.request_transition`: `options`.autoplay must be a boolean, got text"
+), "the label of an augment's member"
+assert words(Augment().refusal, "Workspace#2.layout: the layout is gone", GnoblinError)[0] == (
+    "Gnoblin.request_transition: Workspace#2.layout: the layout is gone"
+), "another site is kept"
 print("ok")
 "#,
         )

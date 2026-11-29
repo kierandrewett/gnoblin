@@ -11,8 +11,8 @@ use gnoblin_schema::{CallbackDecl, DefaultValue, EnumDecl, Field, Method, Object
 
 use super::object_script::{ScriptView, quote};
 use super::objects::{
-    ClassMember, Member, assign_fields, augment_finds, augments_of, check_assign, check_foreign, ctor_properties,
-    finds_of, is_augment_setter, options_type_name, slots_of,
+    ClassMember, Member, assign_fields, augment_finds, augment_target, augments_of, check_assign, check_foreign,
+    ctor_properties, finds_of, is_augment_setter, options_type_name, slots_of,
 };
 use super::text::{CodeWriter, camel, pascal, snake, ts_ident};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family, js_field};
@@ -137,9 +137,10 @@ function respellPath(path, names) {
 /**
  * `message` with the catalog's names of the members of the class `spell` describes written as the class `className` spells them: the
  * label of the member (`class.member`, then a record's fields or a list's indexes, then the parameter a refusal names) and the target
- * a library puts first in its own words (`Class#id.member:`). A name `spell` does not know is left as it is.
+ * a library puts first in its own words (`Class#id.member:`). A name `spell` does not know is left as it is. Both are written with the
+ * class a script reaches the member on, `shown`, which for a member an augment adds is the class it adds it to (`Gnoblin`).
  */
-function respell(message, className, spell) {
+function respell(message, className, spell, shown = className) {
   const [schema, members] = spell;
   const labelled = message.replace(LABEL, (whole, owner, name, path, parameter, parameterPath) => {
     const entry = owner === schema ? own(members, name) : undefined;
@@ -147,13 +148,21 @@ function respell(message, className, spell) {
       return whole;
     }
     const [spelling, names] = entry;
-    const label = `\`${className}.${spelling}\`${respellPath(path, names)}`;
+    const label = `\`${shown}.${spelling}\`${respellPath(path, names)}`;
     return parameter === undefined ? label : `${label}: \`${own(names, parameter) ?? parameter}\`${respellPath(parameterPath, names)}`;
   });
   return labelled.replace(TARGET, (whole, owner, id, name) => {
     const entry = owner === className ? own(members, name) : undefined;
-    return entry === undefined ? whole : `${owner}${id ?? ""}.${entry[0]}`;
+    return entry === undefined ? whole : `${shown}${id ?? ""}.${entry[0]}`;
   });
+}
+
+/**
+ * The site `text` names, as it is compared with a target: a library may spell the member as the script it was written for did
+ * (`gnoblin.requestTransition` for `Gnoblin.request_transition`), so letter case, `_` and the `()` of a call are not compared.
+ */
+function site(text) {
+  return text.replace(/\(\)$/, "").replace(/_/g, "").toLowerCase();
 }
 
 /**
@@ -161,12 +170,14 @@ function respell(message, className, spell) {
  * `code` as text and the `abi` integer for a failure that has a code; the call site, which knows the class, the object and the member,
  * makes it a `GnoblinError` with the target `Class#id.member` (`Class.member` when there is no object or it has no id). Anything else
  * is returned as it is: a `TypeError` for a bad argument, or an error the script's own code threw. Whichever it is, the names of the
- * catalog in its words are written as the class spells them when the call site gives its `spell` table.
+ * catalog in its words are written as the class spells them when the call site gives its `spell` table. `shown` is the class the
+ * script reaches the member on, when it is not `className`: a member an augment adds is on the class it adds it to (`Gnoblin`), and
+ * the target and the words name that one. The words do not name the site twice: a lead that names the target is dropped.
  */
-export function raise(error, self, className, member, spell) {
+export function raise(error, self, className, member, spell, shown = className) {
   if (!(error instanceof Error) || typeof error.code !== "string" || typeof error.abi !== "number") {
     if (spell !== undefined && (error instanceof TypeError || error instanceof RangeError)) {
-      const message = respell(error.message, className, spell);
+      const message = respell(error.message, className, spell, shown);
       if (message !== error.message) {
         error.message = message;
       }
@@ -174,13 +185,11 @@ export function raise(error, self, className, member, spell) {
     return error;
   }
   const id = identity(self);
-  const target = id === undefined ? `${className}.${member}` : `${className}#${id}.${member}`;
-  let message = spell === undefined ? error.message : respell(error.message, className, spell);
-  for (const lead of [`${target}: `, `${target}(): `]) {
-    if (message.startsWith(lead)) {
-      message = message.slice(lead.length);
-      break;
-    }
+  const target = id === undefined ? `${shown}.${member}` : `${shown}#${id}.${member}`;
+  let message = spell === undefined ? error.message : respell(error.message, className, spell, shown);
+  const colon = message.indexOf(": ");
+  if (colon > 0 && site(message.slice(0, colon)) === site(target)) {
+    message = message.slice(colon + 2);
   }
   return new GnoblinError(error.code, target, message);
 }
@@ -398,7 +407,7 @@ export function listen(self, namespace, ids, events, event, handler, className) 
 }
 
 /** Writes the property `name` of `self`, an object of `className`, over a time. `spell` is the table of the class (`raise`). */
-export function setTimed(self, member, value, timing, className, name, spell) {
+export function setTimed(self, member, value, timing, className, name, spell, shown = className) {
   try {
     native.setTimed(self[HANDLE], member, value, {
       seconds: need(timing?.seconds, "timing.seconds"),
@@ -407,7 +416,7 @@ export function setTimed(self, member, value, timing, className, name, spell) {
       samples: timing.samples ?? [],
     });
   } catch (error) {
-    throw raise(error, self, className, name, spell);
+    throw raise(error, self, className, name, spell, shown);
   }
 }
 
@@ -554,6 +563,12 @@ fn class_name(object: &ObjectType) -> String {
     values::js_class(&object.name, &object.export)
 }
 
+/// The class a script reaches the members of `object` on, which a refusal of one names: the core's class an augment adds them to
+/// (`Gnoblin`, and not the lowered `GnoblinAugment`), and `object` itself for any other class.
+fn shown_class(view: &ScriptView<'_>, object: &ObjectType) -> Result<String, String> {
+    Ok(class_name(augment_target(view.catalog, object)?.unwrap_or(object)))
+}
+
 pub(super) fn member_name(name: &str, export: &Option<String>) -> String {
     export.clone().unwrap_or_else(|| camel(name))
 }
@@ -569,10 +584,12 @@ fn param_name(field: &Field) -> String {
 /// The statements `body` writes, inside a `try` whose `catch` throws what `B.raise` makes of the failure: a `GnoblinError` naming the
 /// member of `class` and the object `object` (`this`, or `undefined` for a call that has none), or the error itself when it is not a
 /// failure of the library (a `TypeError` for a bad argument). `spell` is the table of the class (`spell_<class>`, [`Js::spell_source`]) that
-/// lets `B.raise` write the names the library's words carry as the script spells them.
+/// lets `B.raise` write the names the library's words carry as the script spells them. `shown` is the class the script reaches the
+/// member on ([`shown_class`]), written only where it is not `class`.
 fn guarded(
     c: &mut CodeWriter,
     class: &str,
+    shown: &str,
     member: &str,
     object: &str,
     spell: Option<&str>,
@@ -584,9 +601,13 @@ fn guarded(
     c.dedent();
     c.line("} catch (error) {");
     c.indent();
-    let spell = spell.map(|table| format!(", {table}")).unwrap_or_default();
+    let tail = match (spell, shown == class) {
+        (Some(table), true) => format!(", {table}"),
+        (None, true) => String::new(),
+        (spell, false) => format!(", {}, {}", spell.unwrap_or("undefined"), quote(shown)),
+    };
     c.line(format!(
-        "throw B.raise(error, {object}, {}, {}{spell});",
+        "throw B.raise(error, {object}, {}, {}{tail});",
         quote(class),
         quote(member)
     ));
@@ -1206,6 +1227,7 @@ impl<'a> Js<'a> {
 
     fn handle_source(&self, c: &mut CodeWriter, object: &'a ObjectType) -> Result<(), String> {
         let name = class_name(object);
+        let shown = shown_class(self.view, object)?;
         let snake_name = snake(&object.name);
         let slots = slots_of(self.view.catalog, &self.view.objects, object);
         for slot in &slots {
@@ -1289,9 +1311,11 @@ impl<'a> Js<'a> {
         for slot in &slots {
             match &slot.member {
                 Member::Property(property) => {
-                    self.property_source(c, &name, &snake_name, &lookups, property, &mut claim)?
+                    self.property_source(c, (&name, &shown), &snake_name, &lookups, property, &mut claim)?
                 }
-                Member::Method(method) => self.method_source(c, &name, &snake_name, &lookups, method, &mut claim)?,
+                Member::Method(method) => {
+                    self.method_source(c, (&name, &shown), &snake_name, &lookups, method, &mut claim)?
+                }
                 Member::Signal(_) => {}
             }
         }
@@ -1366,7 +1390,7 @@ impl<'a> Js<'a> {
             c.block(
                 "destroy() {",
                 |c| {
-                    guarded(c, &name, "destroy", "this", None, |c| {
+                    guarded(c, &name, &name, "destroy", "this", None, |c| {
                         c.line("N.destroy(this[B.HANDLE]);")
                     })
                 },
@@ -1412,6 +1436,7 @@ impl<'a> Js<'a> {
     ) -> Result<(), String> {
         let snake_name = snake(&object.name);
         let spell = format!("spell_{snake_name}");
+        let class = class_name(object);
         if object.kind == ObjectKind::Service {
             // A service is one object of its generation, which `get` and the root that holds it answer: a script that makes its own has
             // an object that is no service's, so `new` is refused and says where the service is.
@@ -1430,10 +1455,9 @@ impl<'a> Js<'a> {
                 "static get() {",
                 |c| {
                     c.line(format!("const i = ids_{snake_name}();"));
-                    guarded(c, &class_name(object), "get", "undefined", None, |c| {
+                    guarded(c, &class, &class, "get", "undefined", None, |c| {
                         c.line(format!(
-                            "return B.adopt(Object.create({}.prototype), N.create(NS, i[0], []));",
-                            class_name(object)
+                            "return B.adopt(Object.create({class}.prototype), N.create(NS, i[0], []));"
                         ));
                     });
                 },
@@ -1500,7 +1524,7 @@ impl<'a> Js<'a> {
             format!("constructor({}) {{", params.join(", ")),
             |c| {
                 c.line(&lines[0]);
-                guarded(c, &class_name(object), "new", "undefined", Some(&spell), |c| {
+                guarded(c, &class, &class, "new", "undefined", Some(&spell), |c| {
                     for line in &lines[1..] {
                         c.line(line);
                     }
@@ -1511,10 +1535,11 @@ impl<'a> Js<'a> {
         Ok(())
     }
 
+    /// The accessors of `property`. `class` is the class that declares it and the one a script reaches it on ([`shown_class`]).
     fn property_source(
         &self,
         c: &mut CodeWriter,
-        class: &str,
+        (class, shown): (&str, &str),
         snake_name: &str,
         lookups: &[MemberLookup],
         property: &Property,
@@ -1531,7 +1556,7 @@ impl<'a> Js<'a> {
             c.block(
                 format!("get {ident}() {{"),
                 |c| {
-                    guarded(c, class, &ident, "this", Some(&spell), |c| {
+                    guarded(c, class, shown, &ident, "this", Some(&spell), |c| {
                         c.line(format!("return {read};"))
                     })
                 },
@@ -1545,7 +1570,7 @@ impl<'a> Js<'a> {
             c.block(
                 format!("set {ident}(value) {{"),
                 |c| {
-                    guarded(c, class, &ident, "this", Some(&spell), |c| {
+                    guarded(c, class, shown, &ident, "this", Some(&spell), |c| {
                         c.line(format!("N.set(this[B.HANDLE], {ids}, {write});"))
                     })
                 },
@@ -1558,8 +1583,13 @@ impl<'a> Js<'a> {
                 c.block(
                     format!("{timed}(value, timing) {{"),
                     |c| {
+                        let tail = if shown == class {
+                            String::new()
+                        } else {
+                            format!(", {}", quote(shown))
+                        };
                         c.line(format!(
-                            "B.setTimed(this, {ids}, {write}, timing, {}, {}, {spell});",
+                            "B.setTimed(this, {ids}, {write}, timing, {}, {}, {spell}{tail});",
                             quote(class),
                             quote(&timed)
                         ))
@@ -1571,10 +1601,11 @@ impl<'a> Js<'a> {
         Ok(())
     }
 
+    /// The method `method`. `class` is the class that declares it and the one a script reaches it on ([`shown_class`]).
     fn method_source(
         &self,
         c: &mut CodeWriter,
-        class: &str,
+        (class, shown): (&str, &str),
         snake_name: &str,
         lookups: &[MemberLookup],
         method: &Method,
@@ -1606,6 +1637,7 @@ impl<'a> Js<'a> {
                 guarded(
                     c,
                     class,
+                    shown,
                     &ident,
                     if method.function { "undefined" } else { "this" },
                     Some(&spell),
@@ -1666,7 +1698,7 @@ impl<'a> Js<'a> {
             };
             arms.push(format!("if (member === i[{at}]) return {answer};"));
         }
-        guarded(c, &name, "implement", "undefined", None, |c| {
+        guarded(c, &name, &name, "implement", "undefined", None, |c| {
             c.line("return N.implement(NS, i[0], implemented, (member, args) => {");
             c.indent();
             for arm in &arms {

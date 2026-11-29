@@ -232,7 +232,7 @@ fn an_easing_name_is_a_css_name_and_anything_else_is_refused_before_the_callback
             &mut rig,
             "gnoblin.requestTransition(() => { g.calls += 1; }, { autoplay: 'no' })"
         ),
-        "TypeError: `GnoblinAugment.requestTransition`: `options`.autoplay must be a boolean, got text"
+        "TypeError: `Gnoblin.requestTransition`: `options`.autoplay must be a boolean, got text"
     );
     assert_eq!(
         thrown(
@@ -499,7 +499,7 @@ fn a_nested_transition_and_an_async_callback_are_errors_with_a_clear_message_and
             &mut rig,
             "gnoblin.requestTransition(() => { g.a.opacity = 0.5; gnoblin.requestTransition(() => {}, { duration: 1 }); }, { duration: 100 })"
         ),
-        "GnoblinError: GnoblinAugment.requestTransition: was called inside a requestTransition callback; stage every change in the outer callback instead"
+        "GnoblinError: Gnoblin.requestTransition: was called inside a requestTransition callback; stage every change in the outer callback instead"
     );
     assert_eq!(
         thrown(

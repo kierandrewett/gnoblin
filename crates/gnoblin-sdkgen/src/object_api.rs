@@ -41,8 +41,8 @@ use super::declarations::{Declarations, note};
 use super::describe::member_text;
 use super::docs::{DocLanguage, NO_DOCS, NamespaceDocs, base_of};
 use super::objects::{
-    Member, augment_finds, augments_of, check_foreign, crate_path_of, ctor_properties, finds_of, foreign_handle,
-    foreign_handles, options_type_name, slots_of, stem_of,
+    Member, augment_finds, augment_target, augments_of, check_foreign, crate_path_of, ctor_properties, finds_of,
+    foreign_handle, foreign_handles, options_type_name, slots_of, stem_of,
 };
 use super::text::{description_lines, pascal, rust_ident, rustdoc_text, snake};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family};
@@ -1018,16 +1018,19 @@ impl @Ids@ {
             }
         }
 
+        // A refusal of a member names the class a shell reaches it on: the core's class an augment adds it to (`Gnoblin`, through the
+        // extension trait), and not the lowered class (`GnoblinAugment`).
+        let shown = class_name(augment_target(self.catalog, object)?.unwrap_or(object));
         for slot in &slots {
             match &slot.member {
                 Member::Property(property) => {
-                    self.property_source(&mut methods, &name, &object.name, &ids_name, property, &mut claim)?;
+                    self.property_source(&mut methods, &shown, &object.name, &ids_name, property, &mut claim)?;
                 }
                 Member::Method(method) => {
-                    self.method_source(&mut methods, &name, &object.name, &ids_name, method, &mut claim)?;
+                    self.method_source(&mut methods, &shown, &object.name, &ids_name, method, &mut claim)?;
                 }
                 Member::Signal(signal) => {
-                    self.signal_source(&mut methods, &name, &object.name, &ids_name, signal, &mut claim)?;
+                    self.signal_source(&mut methods, &shown, &object.name, &ids_name, signal, &mut claim)?;
                 }
             }
         }
