@@ -112,6 +112,7 @@ fn register_collection(builder: &mut Builder) {
                  `workspace.clients`, `all` or `where`",
             ))
         })
+        .get("style", |held, cx| crate::style::objects::collection_style(cx, held.id))
         .get("length", |held, _| {
             members(held).map(|list| Val::Uint(list.len() as u64))
         })

@@ -198,6 +198,10 @@ fn register_workspace(builder: &mut Builder) {
             let coll = look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.coll))?;
             collection_val(cx, coll)
         })
+        .get("properties", |held, cx| {
+            let id = look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.id.clone()))?;
+            crate::scene::bindings::object_bindings_val(cx, format!("Workspace#{id}"))
+        })
         .get("attached", |held, _| {
             look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.attached)).map(Val::Bool)
         })

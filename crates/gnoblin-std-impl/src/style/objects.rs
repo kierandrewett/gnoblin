@@ -25,9 +25,16 @@ use crate::object::record::{
 };
 use crate::state::{Id, State};
 
+/// The selections a core collection was made by, from its own up to the root: each one's query and priority.
+type SelectionChain = Vec<(Vec<(String, Want)>, f64)>;
+
 thread_local! {
     /// The object of each style: one for each scope, so asking for a scope again gives the one object.
     static STYLE_OBJECTS: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
+
+    /// The style of each core collection a shell asked for one of: the chain of selections it was made by (a query and a priority each)
+    /// and the style, so the same collection gives the same scope.
+    static COLLECTION_STYLES: RefCell<HashMap<(GnoblinCtx, Obj), (SelectionChain, Id)>> = RefCell::new(HashMap::new());
 }
 
 /// What a `style` object holds: where its style lives.
@@ -656,7 +663,8 @@ pub(crate) fn register_collection_augment(builder: &mut Builder) {
             let read = |obj: Obj, name: &str| -> Res<Val> {
                 core.get(obj, core.member(class, gnoblin_core_abi::MEMBER_PROPERTY, name)?)
             };
-            let mut at = core_object("style", &args[0])?;
+            let held = core_object("style", &args[0])?;
+            let mut at = held;
             let mut selections = Vec::new();
             loop {
                 let parent = read(at, "parent")?;
@@ -673,14 +681,38 @@ pub(crate) fn register_collection_augment(builder: &mut Builder) {
                     "a list made with `new ClientCollection()` has no style: style its windows, or a selection made with `where`",
                 ));
             }
-            made_style(cx, |st| {
+            // One selection is one scope: asking again for the style of the same collection gives the scope it made the first time, so
+            // what was set on it is still there to read and to take back.
+            let ctx = cx.ctx();
+            let known = COLLECTION_STYLES.with(|scopes| {
+                scopes
+                    .borrow()
+                    .get(&(ctx, held))
+                    .filter(|(chain, _)| *chain == selections)
+                    .map(|(_, style)| *style)
+            });
+            let chain = selections.clone();
+            let style = edit(ctx, |st| {
+                if let Some(style) = known
+                    && st.style_scope_of(style).is_ok()
+                {
+                    return Ok(style);
+                }
                 let mut style = st.style_for(super::cascade::Scope::Collection(st.roots[0]))?;
                 for (terms, priority) in selections.into_iter().rev() {
                     style = st.style_where(style, terms, Some(priority))?;
                 }
                 Ok(style)
-            })
+            })?;
+            COLLECTION_STYLES.with(|scopes| scopes.borrow_mut().insert((ctx, held), (chain, style)));
+            style_val(cx, style)
         });
+}
+
+/// `client_collection.style` of one of the library's own collections of clients (a workspace's, or a selection of one): the style of the
+/// scope the collection is, as `of_workspace` and `where` give it.
+pub(crate) fn collection_style(cx: &mut Cx<'_>, collection: Id) -> Res<Val> {
+    made_style(cx, |st| st.style_for(super::cascade::Scope::Collection(collection)))
 }
 
 /// `client.style`: the style of the one window the core's `Client` `client` is, as `ClientStyle.ofClient` gives it.

@@ -30,6 +30,7 @@ member | client_collection.length | property uint ro | 0.2.0
 member | client_collection.members | property list<object:gnoblin.model.client> ro | 0.2.0
 member | client_collection.remove | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | client_collection.removed | signal (client:object:gnoblin.model.client) | 0.2.0
+member | client_collection.style | property object:style ro | 0.2.0
 member | client_collection.swap | method (a:object:gnoblin.model.client, b:object:gnoblin.model.client) | 0.2.0
 member | client_collection.where | method (query:object:client_query) -> object:client_collection | 0.2.0
 member | client_query.app_id | property string rw,optional | 0.2.0
@@ -122,6 +123,7 @@ member | layout_placement.offset_y | property double rw,optional | 0.2.0
 member | layout_placement.rotation | property list<double> rw,optional | 0.2.0
 member | layout_placement.scale | property list<double> rw,optional | 0.2.0
 member | layout_placement.tiled | property bool rw | 0.2.0
+member | layout_placement.transform | property object:transform_parts rw,optional | 0.2.0
 member | layout_placement.visible | property bool rw | 0.2.0
 member | layout_placement.z | property double rw | 0.2.0
 member | layout_rect.height | property double rw | 0.2.0
@@ -167,6 +169,7 @@ member | workspace.invalidate | method () | 0.2.0
 member | workspace.layout | property object:layout rw,optional | 0.2.0
 member | workspace.name | property string rw | 0.2.0
 member | workspace.output | property uint ro | 0.2.0
+member | workspace.properties | property object:node_bindings ro | 0.2.0
 member | workspace.reset_split | method (token:uint) | 0.2.0
 member | workspace.set_split | method (token:uint, ratio:double, cross_ratio?:double) | 0.2.0
 member | workspace.show | method (options?:object:show_options) | 0.2.0
