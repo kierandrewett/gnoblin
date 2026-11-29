@@ -219,7 +219,6 @@ fn a_timer_wakes_the_frame_at_its_deadline_and_not_before() {
 }
 
 #[test]
-#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn a_card_that_fades_with_the_clock_keeps_the_loop_running_until_it_ends() {
     // The toolkit asks for a turn each frame period (16 ms) while a card is up, on the core's timer: the loop wakes for it and is not
     // asked to spin in between.
