@@ -1482,6 +1482,13 @@ abi_structs! {
         /// notice. Shell thread.
         pub take_notices: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32,
 
+        /// How long until the next timer of the generations that serve falls due, in microseconds, written to `out`: zero when one is
+        /// due now, `u64::MAX` when none waits. The timers are the ones scripts and libraries made (`gnoblin.timers.after`, a library's
+        /// wake), on the clock the core was given. A shell that has a loop of its own sleeps on `wake_fd`, which the core arms for the same
+        /// timer; a shell that decides for itself whether a frame is due asks here. `E_STALE` or `E_RETIRED` for a context that is not
+        /// live. A table too short to hold this field (`table_has`) belongs to a core built before it, which cannot say. Shell thread.
+        pub next_timer: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut u64) -> i32,
+
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

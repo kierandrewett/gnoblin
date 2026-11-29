@@ -630,7 +630,9 @@ fn serve(
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .retain(|(class, _), _| class != "idle");
-                        owner_lost("the idle object went away");
+                        registry::publish_event(ShellEvent::Owner(OwnerNotice::IdleGone(
+                            "the idle object went away".to_owned(),
+                        )));
                     }
                 }
                 Observation::Signalled {

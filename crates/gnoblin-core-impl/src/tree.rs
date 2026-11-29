@@ -526,10 +526,17 @@ pub(crate) unsafe fn call(
         let wire = unsafe { read_args(args, n_args, def.args, def.name) }
             .map_err(|error| (error.code(), error.message().to_owned()))?;
         tree.call(node, def.name, wire.args, wire.text)
+            .map(|token| (token, def.name == "apply"))
             .map_err(|error| (abi::E_NO_SUCH_NODE, error.to_string()))
     });
     let token = match queued {
-        Ok(token) => token,
+        Ok((token, apply)) => {
+            if apply {
+                // The output's listeners hear the answer to a request a library made of it, as they do for one the model made.
+                crate::model::apply_asked(ctx, node, token);
+            }
+            token
+        }
         Err(error) => return fail("write_call", error),
     };
     let Some(cb) = cb else {

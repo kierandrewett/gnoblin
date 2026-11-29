@@ -326,6 +326,19 @@ impl CoreTable {
         (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
+    /// How long until the next timer of the generations that serve falls due (`next_timer`). A core built before the function, or a
+    /// context that is not live, has none to give.
+    pub(crate) fn next_timer(self, ctx: GnoblinCtx) -> Option<std::time::Duration> {
+        let end = core::mem::offset_of!(GnoblinApi, next_timer) + size_of::<usize>();
+        if !abi::table_has(self.api.size, end) {
+            return None;
+        }
+        let mut micros = u64::MAX;
+        // SAFETY: `micros` is a live local the call fills in.
+        let rc = unsafe { (self.api.next_timer)(ctx, &raw mut micros) };
+        (rc == abi::E_OK && micros != u64::MAX).then(|| std::time::Duration::from_micros(micros))
+    }
+
     /// A descriptor that turns readable when the link has something to take, owned by the caller; `None` when the link has none.
     pub(crate) fn link_fd(self, ctx: GnoblinCtx) -> Option<OwnedFd> {
         // SAFETY: the function takes only the context.

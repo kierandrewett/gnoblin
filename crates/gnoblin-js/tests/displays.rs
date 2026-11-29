@@ -525,7 +525,6 @@ fn a_refused_profile_request_is_reported_by_key() {
 }
 
 #[test]
-#[ignore = "vrnw: needs OutputCollectionListener.onApplied to hear the answer to a profile's request"]
 fn the_compositors_answer_to_a_profiles_request_reaches_the_listeners_of_the_output_as_it_does_for_apply() {
     let mut rig = world(
         false,

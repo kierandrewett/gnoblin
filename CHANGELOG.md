@@ -50,6 +50,7 @@
 - The strike policy, file watcher, spawn handling and reload logic moved from `gnoblin-js` into `gnoblin-shell-host`, and the JavaScript shell behaves as before.
 - Attaching the tree shell from a connection lacking the owner grant now fails with `not-owner` (`failed_op` -1) instead of `not-privileged`, while transactions from non-holders still return `not-privileged`.
 - Calls to `gnoblin.session.suspend()`, `hibernate()`, `reboot()` and `poweroff()` now report logind's actual answer, returning `{accepted = true}` or an error such as `denied`, `unsupported`, `busy`, `unavailable`, `timed_out` or `internal`.
+- The native core closes gaps the hand-written TypeScript library had left open (bead gnoblin-vrnw). `SessionStatus.lockState` is absent, not an error, while the session has published no lock state or the lock is unavailable. A session call still waiting when the owner connection is lost fails `unavailable`. The idle service gives its owner connection back when its last watch or hold ends. `OutputCollectionListener.onApplied` hears the answer to a hardware profile's request. `JsShell::next_wake` reports the core's timers through the new ABI function `next_timer` (appended to `GnoblinApi`, 496 to 504 bytes).
 
 #### Configuration
 

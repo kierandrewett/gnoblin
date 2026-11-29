@@ -573,6 +573,12 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
     i32::try_from(called).unwrap_or(i32::MAX)
 }
 
+/// `next_timer`: how long until the next timer of an active generation falls due. Shell thread.
+pub(crate) fn next_timer(ctx: GnoblinCtx) -> Result<Option<Duration>, i32> {
+    check_ctx(ctx, "next_timer", true)?;
+    Ok(session::with(|session| session.next_due_in(is_active)))
+}
+
 /// Brings the wake descriptor in step with the shell thread's session: the next timer of an active generation and the tree link's
 /// descriptor. Shell thread. Free until a shell asks for the descriptor.
 pub(crate) fn sync_wake() {

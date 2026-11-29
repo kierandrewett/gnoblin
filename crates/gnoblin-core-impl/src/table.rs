@@ -90,6 +90,7 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     set_write_stage: api_set_write_stage,
     node_effects_serial: api_node_effects_serial,
     take_notices: api_take_notices,
+    next_timer: api_next_timer,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -842,6 +843,20 @@ unsafe extern "C" fn api_take_notices(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> 
             Ok(notices) => unsafe { put(out, memory::lend_bytes(notices.into_bytes()), "take_notices") },
             Err(code) => code,
         }
+    })
+}
+
+unsafe extern "C" fn api_next_timer(ctx: GnoblinCtx, out: *mut u64) -> i32 {
+    guard(abi::E_PANIC, "next_timer", || match registry::next_timer(ctx) {
+        // SAFETY: the table's contract passes `out` as a writable `u64`.
+        Ok(due) => unsafe {
+            put(
+                out,
+                due.map_or(u64::MAX, |due| u64::try_from(due.as_micros()).unwrap_or(u64::MAX - 1)),
+                "next_timer",
+            )
+        },
+        Err(code) => code,
     })
 }
 

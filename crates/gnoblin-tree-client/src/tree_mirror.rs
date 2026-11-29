@@ -366,6 +366,11 @@ pub trait TreeLink {
     fn wait_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         None
     }
+    /// How long until whoever relays this link has work of its own that no message announces: the next timer of the core that holds
+    /// the compositor's connection for a shell. `Some(ZERO)` when one is due, `None` when none waits or the link has no such party.
+    fn next_wake(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// The mirror's view of one node.

@@ -171,7 +171,6 @@ fn outputs_are_a_live_collection_of_the_compositors_screens_with_their_propertie
 }
 
 #[test]
-#[ignore = "vrnw: needs Output.area and Output.connected"]
 fn an_output_has_its_own_area_and_is_connected() {
     let mut rig = world(0, true, "new Layout()");
     assert_eq!(
@@ -180,7 +179,8 @@ fn an_output_has_its_own_area_and_is_connected() {
         "the area is per output"
     );
     assert_eq!(
-        rig.eval("(() => { const o = gnoblin.outputs.at(0); return String(o.connected); })()"),
+        // The generated `Output` says it is connected with `alive` (the signal `connected` takes the name `connected`).
+        rig.eval("(() => { const o = gnoblin.outputs.at(0); return String(o.alive); })()"),
         "true"
     );
 }

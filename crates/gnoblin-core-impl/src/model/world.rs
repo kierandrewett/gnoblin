@@ -445,8 +445,9 @@ pub(super) struct World {
     pub(super) preexisting: Vec<Obj>,
     /// The windows in the order they were last focused.
     pub(super) focus: Vec<Obj>,
-    /// An `apply` waiting for its answer, by the token it went out under: the output and the operation.
-    pub(super) applications: HashMap<u64, (Obj, Obj)>,
+    /// An `apply` waiting for its answer, by the token it went out under: the output and, for one this model sent, the operation. A
+    /// request another library made of an output (a hardware profile) has none: only the output's listeners hear its answer.
+    pub(super) applications: HashMap<u64, (Obj, Option<Obj>)>,
     /// Notices the library says once.
     pub(super) noticed: HashSet<String>,
 }
@@ -747,9 +748,11 @@ impl World {
             let Some((output, operation)) = self.applications.remove(token) else {
                 continue;
             };
-            let outcome = if error.is_empty() { Ok(()) } else { Err(error.as_str()) };
-            super::operation::settle(cx, operation, outcome);
-            cx.later_on(operation, move |cx| cx.unhold(operation));
+            if let Some(operation) = operation {
+                let outcome = if error.is_empty() { Ok(()) } else { Err(error.as_str()) };
+                super::operation::settle(cx, operation, outcome);
+                cx.later_on(operation, move |cx| cx.unhold(operation));
+            }
             let alive = cx
                 .with_state::<OutputNode, _>(output, |state| state.alive)
                 .unwrap_or(false);

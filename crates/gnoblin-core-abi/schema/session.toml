@@ -67,6 +67,7 @@ name = "lock_state"
 type = "enum:lock_state"
 since = "0.2.0"
 readonly = true
+optional = true
 
 # The build identity (`gnoblin.version()`). A field the build does not give is `unknown`; credentials are removed from the remote.
 [[object]]
