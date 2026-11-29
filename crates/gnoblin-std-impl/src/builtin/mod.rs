@@ -259,6 +259,8 @@ pub(crate) trait Imp {
 pub(crate) struct Builtin {
     pub(crate) kind: &'static LayoutKindDesc,
     imp: std::cell::RefCell<Box<dyn Imp>>,
+    /// Counts what changed the layout from outside a compute.
+    revision: std::cell::Cell<u64>,
 }
 
 impl Builtin {
@@ -277,6 +279,7 @@ impl Builtin {
         Builtin {
             kind,
             imp: std::cell::RefCell::new(imp),
+            revision: std::cell::Cell::new(0),
         }
     }
 
@@ -306,10 +309,12 @@ impl Builtin {
 
     pub(crate) fn set_split(&self, token: u64, ratio: f64, cross: Option<f64>) {
         self.imp.borrow_mut().set_split(token, ratio, cross);
+        self.bump();
     }
 
     pub(crate) fn reset_split(&self, token: u64) {
         self.imp.borrow_mut().reset_split(token);
+        self.bump();
     }
 
     /// Sets one option, checked against the table.
@@ -317,6 +322,8 @@ impl Builtin {
         let mut imp = self.imp.borrow_mut();
         imp.options_mut().put(name, value);
         imp.refresh();
+        drop(imp);
+        self.bump();
     }
 
     /// The value of an option.
@@ -324,9 +331,23 @@ impl Builtin {
         self.imp.borrow().options().get(name).clone()
     }
 
-    /// Runs an action; the arguments are in the table's order.
+    /// Runs an action; the arguments are in the table's order. An action that changed the layout changes its revision.
     pub(crate) fn act(&self, action: &str, args: &[Val], env: &ActionEnv) -> Res<ActionResult> {
-        self.imp.borrow_mut().act(action, args, env)
+        let outcome = self.imp.borrow_mut().act(action, args, env)?;
+        if outcome.changed {
+            self.bump();
+        }
+        Ok(outcome)
+    }
+
+    /// The number that changes when the layout's options, its dividers or its tree do, so a workspace that asks the layout again
+    /// computes again.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision.get()
+    }
+
+    fn bump(&self) {
+        self.revision.set(self.revision.get() + 1);
     }
 }
 
