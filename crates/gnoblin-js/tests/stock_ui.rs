@@ -1300,16 +1300,13 @@ fn a_tiled_window_is_placed_again_by_its_layout_when_its_bar_comes_or_goes() {
     assert_eq!(content(&rig, 3), tile);
 }
 
+// Taking the declaration back when the shell retires is the compositor's, which clears it when the shell's connection drops (`ipc::tree_host`
+// `detach`): `crates/gnoblin/tests/js_shell.rs`, `a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window`.
+// A reload's withdrawal is `window_frame.rs`, `a_reload_takes_the_decorations_declaration_back_unless_the_new_generation_declares_it`.
 #[test]
-#[ignore = "vrnw: compositor-owned on exit: closing the native generation queues the seat's decorations_available write (false), and nothing sends it once no generation serves; the compositor clears it when the shell's connection drops (/reference/std/ui). A reload's withdrawal is checked in window_frame.rs `a_reload_takes_the_decorations_declaration_back_unless_the_new_generation_declares_it`"]
-fn the_shell_declares_that_it_draws_decorations_on_the_seat_and_takes_it_back_when_it_retires() {
-    let mut rig = world(0, DECORATED);
+fn the_shell_declares_that_it_draws_decorations_on_the_seat() {
+    let rig = world(0, DECORATED);
     assert!(declared(&rig), "the seat's decorations_available is written at boot");
-    rig.shell.retire().expect("the shell retires");
-    assert!(
-        !declared(&rig),
-        "a generation that is going away takes its declaration back, so no client is told a frame it will not get"
-    );
 }
 
 #[test]

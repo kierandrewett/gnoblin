@@ -630,6 +630,73 @@ fn a_new_window_takes_focus_and_a_window_from_before_the_config_does_not() {
     );
 }
 
+/// The lock node of a session whose lock is in `state`.
+fn lock_node(comp: &Comp, state: &str) {
+    comp.0.add_node(9, ROOT, "lock", vec![("state", text(state))]);
+}
+
+/// Runs frames until the shell has nothing left to do, and asserts it then asks for no turn: a locked, idle session sleeps, and a window
+/// waiting for the unlock does not wake it.
+fn sleeps(rig: &mut Rig) {
+    for _ in 0..20 {
+        if rig.shell.next_wake() != Some(Duration::ZERO) {
+            break;
+        }
+        rig.frame();
+    }
+    assert_eq!(
+        rig.shell.next_wake(),
+        None,
+        "a window waiting for the unlock asks for no turn"
+    );
+}
+
+#[test]
+fn a_window_that_arrives_under_the_lock_leaves_the_keyboard_with_the_window_that_had_it() {
+    // New. The compositor gives the keyboard back at the unlock to the window the seat's focus named last, so a window that took it under
+    // the lock would be the one the user comes back to.
+    let comp = world(vec![]);
+    lock_node(&comp, "locked");
+    let mut rig = boot(&comp, &config(""));
+    comp.new_window(8, "kitty", "shell");
+    rig.frame();
+    rig.frame();
+    assert!(
+        comp.ops().is_empty(),
+        "the arrival under the lock does not take the keyboard"
+    );
+    sleeps(&mut rig);
+    comp.external(9, "state", text("not-locked"));
+    rig.frame();
+    assert!(
+        comp.ops().is_empty(),
+        "window 3 has the keyboard at the unlock, and the arrival does not take it from it"
+    );
+}
+
+#[test]
+fn a_window_that_arrives_under_the_lock_takes_the_keyboard_at_the_unlock_when_no_window_has_it() {
+    // New. A session with a window and nobody to give the keyboard to would come back to a desktop that takes no key.
+    let comp = world(vec![]);
+    lock_node(&comp, "locked");
+    let mut rig = boot(&comp, &config(""));
+    comp.external(5, "focus", MirrorValue::Node(0));
+    comp.new_window(8, "kitty", "shell");
+    rig.frame();
+    rig.frame();
+    assert!(comp.ops().is_empty(), "nothing moves while the session is locked");
+    sleeps(&mut rig);
+    comp.external(9, "state", text("not-locked"));
+    // Frames and no time: the state's move is what wakes the turn that gives the arrival the keyboard, nothing polls for it.
+    rig.frame();
+    rig.frame();
+    assert_eq!(
+        comp.ops(),
+        ["set:5.focus=8"],
+        "the arrival has the keyboard once the session is unlocked"
+    );
+}
+
 #[test]
 fn a_click_focuses_the_window_and_raises_it_when_raise_on_click_is_on() {
     // Before: `Window:on_press` (retired corpus shell covers the wiring there). Window 4 is already on top, so it is focused

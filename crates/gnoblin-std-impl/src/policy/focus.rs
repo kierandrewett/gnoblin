@@ -270,6 +270,10 @@ pub(crate) struct Focus {
     pending: Vec<(u64, FocusWaiting)>,
     /// The window whose button is held, so focus and rest wait for the release.
     pressed: Option<u64>,
+    /// The latest window that arrived under the lock and would have taken the keyboard, which it takes at the unlock when no window has it.
+    deferred: Option<u64>,
+    /// The subscription that wakes a turn when the lock's state moves, while a window waits for the unlock.
+    unlock_watch: Option<Subscription>,
     listening: Vec<Subscription>,
 }
 
@@ -330,7 +334,12 @@ pub(crate) fn stop(ui: &Rc<Ui>) {
         policy.focus.started = false;
         policy.focus.pending.clear();
         policy.focus.pressed = None;
+        policy.focus.deferred = None;
+        let watch = policy.focus.unlock_watch.take();
         std::mem::take(&mut policy.focus.listening)
+            .into_iter()
+            .chain(watch)
+            .collect::<Vec<_>>()
     };
     for subscription in listening {
         let _ = subscription.unsubscribe();
@@ -342,7 +351,30 @@ pub(crate) fn started(ui: &Ui) -> bool {
     ui.policy.borrow().focus.started
 }
 
-/// A new window: it takes focus as the settings say, unless the shell found it already open.
+/// Asks for a toolkit turn when the lock's state moves, so a window that arrived under the lock gets its turn at the unlock. Nothing runs
+/// before then: a locked, idle session sleeps.
+fn watch_for_unlock(ui: &Rc<Ui>) {
+    if ui.policy.borrow().focus.unlock_watch.is_some() {
+        return;
+    }
+    let weak = Rc::downgrade(ui);
+    let watch = ui.g.on_class_property_changed("lock", "state", move |_node, _value| {
+        if let Some(ui) = weak.upgrade() {
+            ui.schedule();
+        }
+    });
+    match watch {
+        Ok(watch) => ui.policy.borrow_mut().focus.unlock_watch = Some(watch),
+        Err(error) => ui.warn(&format!(
+            "the focus policy could not watch the lock: {}",
+            crate::ui::tree::core_fail(error)
+        )),
+    }
+}
+
+/// A new window: it takes focus as the settings say, unless the shell found it already open. Under the lock it does not: the window that
+/// had the keyboard before the lock is the one the compositor gives it back to at the unlock, and a window taking it now would be the
+/// one it gives it to. The arrival takes it at the unlock instead, when no window has it then.
 fn added(ui: &Rc<Ui>, client: u64) {
     if !started(ui) {
         return;
@@ -355,7 +387,13 @@ fn added(ui: &Rc<Ui>, client: u64) {
         return;
     };
     let from_launcher = nodes::flag(&ui.g, client, "from_launcher");
-    run(ui, client, decision(&settings, Occasion::Added { from_launcher }));
+    let mut verdict = decision(&settings, Occasion::Added { from_launcher });
+    if verdict.focus && ui.lock_state() != "not-locked" {
+        verdict.focus = false;
+        watch_for_unlock(ui);
+        ui.policy.borrow_mut().focus.deferred = Some(client);
+    }
+    run(ui, client, verdict);
 }
 
 /// A window closed: what it waited for is cancelled.
@@ -448,8 +486,30 @@ fn run(ui: &Rc<Ui>, client: u64, action: FocusVerdict) {
     ui.schedule();
 }
 
+/// The window that arrived under the lock takes the keyboard once the session is unlocked, when no window has it then.
+fn take_deferred(ui: &Rc<Ui>) {
+    let Some(client) = ui.policy.borrow().focus.deferred else {
+        return;
+    };
+    if ui.lock_state() != "not-locked" {
+        return;
+    }
+    let watch = {
+        let mut policy = ui.policy.borrow_mut();
+        policy.focus.deferred = None;
+        policy.focus.unlock_watch.take()
+    };
+    if let Some(watch) = watch {
+        let _ = watch.unsubscribe();
+    }
+    if stack::alive(ui, client) && stack::focused(ui).is_none() {
+        stack::focus(ui, Some(client));
+    }
+}
+
 /// The timers that are due: a rest that focuses, a delayed raise. Runs once a frame of the toolkit.
 pub(crate) fn turn(ui: &Rc<Ui>) {
+    take_deferred(ui);
     if ui.policy.borrow().focus.pending.is_empty() {
         return;
     }

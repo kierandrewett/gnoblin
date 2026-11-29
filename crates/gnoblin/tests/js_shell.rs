@@ -1290,6 +1290,106 @@ export const swatch = new Box({ width: 120, height: 40, fill: "#336699" });
     );
 }
 
+// ---- what the compositor owns when the shell's generation ends -------------------------------------------------------------------
+//
+// The nodes a shell made and the seat's `decorations_available` it wrote are the shell's only while its connection holds the tree: when
+// the connection detaches (`ipc::tree_host::detach`) the compositor destroys the holder's nodes, leaving the windows it made itself, and
+// clears the declaration, so a window that asks for server-side decorations is told to draw its own. The fake compositor of
+// `gnoblin-js/tests` has no connection to drop, so these are the tests of that: the shell's thread ends as a process does and the tree
+// is read over a second connection. A reload's own withdrawal is `gnoblin-js/tests/window_frame.rs`.
+
+/// A `shell.ts` that frames every window with the stock titlebar and `handles` pixels of resize handle round it. The compositor gives a
+/// window no size until the shell does, and a titlebar is as wide as its window.
+fn frames_script(handles: u32) -> String {
+    format!(
+        "import {{ gnoblin }} from \"gnoblin-core\";\n\
+         import {{ Decorations }} from \"gnoblin-std\";\n\
+         const decorations = Decorations.get();\n\
+         decorations.resizeHandles = {handles};\n\
+         decorations.start();\n\
+         gnoblin.clients.addListener({{\n\
+             onAdded(client: {{ width: number; height: number }}): void {{\n\
+                 client.width = 300;\n\
+                 client.height = 200;\n\
+             }},\n\
+         }});\n"
+    )
+}
+
+#[test]
+fn a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window() {
+    let session = Session::start();
+    let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
+    mapper.map_window("org.example.decorated", "Decorated");
+    let config = tempfile::tempdir().expect("a config directory");
+    fs::write(config.path().join("shell.ts"), frames_script(0)).expect("shell.ts");
+    let shell = Shell::start(&session, config.path(), |_| {});
+    let ipc = session.ipc();
+    wait_for(
+        "the shell declares its decorations and the window has its titlebar",
+        &session,
+        &mut mapper,
+        &shell,
+        || decorations_declared(&ipc) && shows(&ipc, "Decorated"),
+    );
+    let window = scene(&ipc)
+        .into_iter()
+        .find(|window| window.app_id == "org.example.decorated")
+        .expect("the mapped window");
+    let made: Vec<u64> = canvases(&ipc).iter().map(|canvas| canvas.id).collect();
+    assert!(!made.is_empty(), "the shell made nodes for the frame");
+
+    // The generation ends with its shell, and the connection that held the tree drops.
+    let log = shell.finish();
+    assert!(shell.ended().is_none(), "the shell was stopped, not failed: {log:?}");
+    wait_for(
+        "the compositor took the retired shell's nodes and its declaration",
+        &session,
+        &mut mapper,
+        &shell,
+        || !decorations_declared(&ipc) && canvases(&ipc).is_empty(),
+    );
+    assert!(
+        scene(&ipc).iter().any(|now| now.id == window.id),
+        "the window is the compositor's and stays when the shell that framed it goes"
+    );
+    assert!(
+        log.iter().all(|line| !line.contains("threw")),
+        "the shell logged a throw: {log:#?}"
+    );
+}
+
+#[test]
+fn a_shell_that_retires_takes_every_node_it_mounted_for_a_frame_with_resize_handles() {
+    let session = Session::start();
+    let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
+    mapper.map_window("org.example.handled", "Handled");
+    let config = tempfile::tempdir().expect("a config directory");
+    fs::write(config.path().join("shell.ts"), frames_script(6)).expect("shell.ts");
+    let shell = Shell::start(&session, config.path(), |_| {});
+    let ipc = session.ipc();
+    wait_for(
+        "the window has a titlebar and its handles",
+        &session,
+        &mut mapper,
+        &shell,
+        || canvases(&ipc).len() > 10,
+    );
+
+    shell.finish();
+    wait_for(
+        "the compositor took every node of the retired shell",
+        &session,
+        &mut mapper,
+        &shell,
+        || canvases(&ipc).is_empty(),
+    );
+    assert!(
+        scene(&ipc).iter().any(|window| window.app_id == "org.example.handled"),
+        "the window stays"
+    );
+}
+
 // ---- pointer chord drags: move and resize a real window ----------------------------------------------------------
 
 /// The evdev codes of the buttons and the key the stock bindings are made of: Super+Button1 moves, Super+Button3

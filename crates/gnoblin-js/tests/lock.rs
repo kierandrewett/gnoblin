@@ -340,21 +340,9 @@ fn focus_is_not_taken_back_from_a_window_that_took_it_while_the_screen_went_down
     assert!(!rig.comp.exists(screen.entry));
 }
 
-#[test]
-#[ignore = "vrnw: compositor-owned on exit: closing the native generation queues the removal of the lock screen's canvases, and nothing sends it once no generation serves; the compositor reaps a holder's nodes when its connection detaches (gnoblin-compositor src/ipc/tree_host.rs `detach`). Whether the lock disengages on detach is not checked"]
-fn retiring_the_shell_takes_the_screen_down() {
-    let mut rig = locked();
-    assert!(rig.comp.screen().is_some());
-    // The generation goes with its core, as the loader ends it.
-    let core = rig.inner.core.as_mut().expect("the rig has a core");
-    core.close(&rig.inner.shell);
-    // No frame follows: the generation is gone, and a frame of the same generation would be a new lock screen.
-    assert!(
-        rig.comp.screen().is_none(),
-        "a generation that goes leaves no canvases on the cover"
-    );
-    assert_eq!(rig.comp.flag(LOCK, "engaged"), Some(false));
-}
+// A generation that ends takes its screen down by its connection dropping, which only the real compositor does (it reaps a holder's nodes and
+// releases its claim on the lock in `ipc::tree_host::detach`): `crates/gnoblin/tests/js_lock.rs`,
+// `retiring_the_shell_takes_its_lock_screen_down_and_hands_the_locked_session_to_the_card`.
 
 // ---- the clock ----------------------------------------------------------------------------------------------------
 
