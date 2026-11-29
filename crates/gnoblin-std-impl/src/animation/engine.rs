@@ -186,10 +186,9 @@ impl State {
     pub(crate) fn transition_begin(&mut self, raw: &abi::GnoblinStdTransitionOptions) -> Res<()> {
         const SITE: &str = "gnoblin.requestTransition";
         if staging::active() {
-            // The words of the member that was called, which the script's generated class puts in front (`GnoblinAugment.requestTransition:`).
-            return Err(Fail::busy(
-                "was called inside a requestTransition callback; stage every change in the outer callback instead",
-            )
+            return Err(Fail::busy(format!(
+                "{SITE}: was called inside a requestTransition callback; stage every change in the outer callback instead"
+            ))
             .with_code(ErrorCode::InvalidState));
         }
         self.anim.pending = Some(Options::check(raw, SITE)?);
@@ -286,6 +285,13 @@ impl State {
         raw: &abi::GnoblinStdTransitionOptions,
         rollback: Option<std::rc::Rc<dyn gnoblin_object::Callable>>,
     ) -> Res<()> {
+        if staging::active() {
+            // The words of the member that was called, which the script's generated class puts in front (`GnoblinAugment.requestTransition:`).
+            return Err(Fail::busy(
+                "was called inside a requestTransition callback; stage every change in the outer callback instead",
+            )
+            .with_code(ErrorCode::InvalidState));
+        }
         self.transition_begin(raw)?;
         self.anim.undo = Some(staging::Undo {
             rollback,
