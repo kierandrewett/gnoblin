@@ -356,7 +356,7 @@ fn a_workspace_can_be_subclassed_and_listened_to_through_its_clients() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Workspaces.list to return the script's own Workspace subclass instance (it returns a plain Workspace)"]
+#[ignore = "vrnw: owner decision: the library keeps a workspace natively and the script's `Dev extends Workspace` instance is held weakly by the generated base (`live` in object_base.js), so a script that drops its reference gets a plain Workspace back from Workspaces.list. Fixing it means the runtime holding script instances of retained classes strongly, a lifetime change for every retained class (widgets, frames, views), or a new catalog key for it; either is the owner's call"]
 fn the_workspace_collection_hands_back_the_script_subclass_instance() {
     let comp = compositor(false);
     let mut rig = rig(

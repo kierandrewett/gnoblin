@@ -4653,7 +4653,7 @@ fn hidden(ipc: &Path, app: &str) -> bool {
 }
 
 #[test]
-#[ignore = "vrnw: needs Workspace.clients.add to move a window to the workspace the second output shows: both windows keep filling the first output (1024 by 768) and the second window never fills the second one"]
+#[ignore = "vrnw: not closed in the W2Workspace wave: the gnoblin crate needs `cargo xtask stage` and a headless compositor build, which was not run. Open question: `two.clients.add(client)` from `onReady` moves the window natively (`State::transfer_client`, covered by workspaces.rs a_workspaces_clients_are_the_same_client_objects_and_adding_one_transfers_it), so the missing piece is probably which output the second workspace is shown on when the listener runs; the symptom is both windows filling the first output (1024 by 768)"]
 fn a_window_on_a_second_virtual_output_follows_to_the_first_when_it_is_unplugged_and_parked_windows_return_with_the_next_output()
  {
     // The headless backend takes outputs at runtime through the session's `OutputTap`. Two workspaces fill the output
