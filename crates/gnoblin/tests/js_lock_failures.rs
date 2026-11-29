@@ -111,10 +111,11 @@ fn a_shell_that_hangs_holding_the_lock_screen_leaves_the_session_covered_and_the
 }
 
 #[test]
-#[ignore = "vrnw: needs a way to make the stock lock screen's frame throw: `__gnoblinHost.lock.takeAnswers` is an internal of the TypeScript library and the eval fails with `__gnoblinHost is not defined`"]
 fn a_shell_whose_lock_frame_throws_every_frame_still_gets_the_card_though_it_stays_attached_and_engaged() {
     let (session, _config, mut shell) = locked_with_a_shell("");
-    shell.eval("__gnoblinHost.lock.takeAnswers = () => { throw new Error('the lock screen is broken'); }; 0");
+    // The screen reads the time of day from the `now` the shell gave it, in every frame it draws the clock: a `now` that throws
+    // is a frame of the screen that fails, from the public API.
+    shell.eval("screen.now = () => { throw new Error('the lock screen is broken'); }; 0");
     let broken = Instant::now();
     // The shell goes on running frames, and reports the failure once: it is alive and its screen is not.
     let took = the_password_is_still_needed(&session, broken, CARD_WITHIN, |window| shell.run_for(window));
@@ -126,7 +127,7 @@ fn a_shell_whose_lock_frame_throws_every_frame_still_gets_the_card_though_it_sta
         shell
             .problems
             .iter()
-            .filter(|line| line.contains("LockScreen.frame threw"))
+            .filter(|line| line.contains("threw") && line.contains("the lock screen is broken"))
             .count(),
         1,
         "the failure is reported once and not every frame: {:?}",
