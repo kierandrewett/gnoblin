@@ -240,11 +240,11 @@ fn pointer_to(rig: &mut Rig, x: f64, y: f64) {
 }
 
 #[test]
-#[ignore = "vrnw: needs a `move` request to start a pointer-following drag that registers its limit as a shell wake (the window does not follow the pointer and next_wake is None)"]
+#[ignore = "vrnw: needs JsShell::next_wake to report the core's timers: the drag follows the pointer now and its 30 s limit is a Host::after timer, but next_wake stays None on a native generation (the same gap as `a_timer_wakes_the_frame_at_its_deadline_and_not_before`)"]
 fn a_window_drag_that_runs_past_its_limit_ends_on_the_clock_with_the_pointer_still() {
     // The drag follows the pointer, which the compositor reports, so a moving pointer wakes frames of its own. One that
     // holds still is the case the limit is for: only the script's clock can end it.
-    let mut rig = world(1, false, "new Layout()", "");
+    let mut rig = world(1, false, "new Layout()", "WindowState.get().start();");
     let limit = number(&mut rig, "WindowState.get().dragLimitMs") as u64;
     pointer_to(&mut rig, 100.0, 100.0);
     rig.comp.request(3, "move", 0.0, 0.0);
@@ -276,7 +276,7 @@ fn a_window_drag_that_runs_past_its_limit_ends_on_the_clock_with_the_pointer_sti
 #[test]
 fn a_drag_past_its_limit_ends_cleanly() {
     // The frame the limit wakes ends the drag through the same path as a release: it must not report a failure.
-    let mut rig = world(1, false, "new Layout()", "");
+    let mut rig = world(1, false, "new Layout()", "WindowState.get().start();");
     let limit = number(&mut rig, "WindowState.get().dragLimitMs") as u64;
     pointer_to(&mut rig, 100.0, 100.0);
     rig.comp.request(3, "move", 0.0, 0.0);
@@ -295,9 +295,9 @@ fn a_drag_past_its_limit_ends_cleanly() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a `move` request to start a pointer-following drag that registers its limit as a shell wake (the window does not follow the pointer and next_wake is None)"]
+#[ignore = "vrnw: needs JsShell::next_wake to report the core's timers: the drag's limit is a Host::after timer, but next_wake stays None on a native generation (the same gap as `a_timer_wakes_the_frame_at_its_deadline_and_not_before`)"]
 fn a_drag_that_ends_by_the_release_leaves_nothing_to_wait_for() {
-    let mut rig = world(1, false, "new Layout()", "");
+    let mut rig = world(1, false, "new Layout()", "WindowState.get().start();");
     pointer_to(&mut rig, 100.0, 100.0);
     rig.comp.request(3, "move", 0.0, 0.0);
     settle(&mut rig);

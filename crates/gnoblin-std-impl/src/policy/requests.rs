@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin_core::host::Rect;
+use gnoblin_core::host::{Rect, Subscription};
 use gnoblin_object::server::{Builder, ShellImpl};
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
@@ -118,6 +118,8 @@ pub(crate) struct WindowRequests {
     own: Vec<(u64, HeldListener)>,
     kept: HashMap<u64, Rests>,
     drag: Option<RequestDrag>,
+    /// The seat's pointer subscriptions, which wake the toolkit for a drag a request started.
+    listening: Vec<Subscription>,
 }
 
 /// The state of a `client_request`.
@@ -547,11 +549,19 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
     }
 }
 
-/// How long until the drag's limit, in milliseconds; the toolkit also asks for a turn on every frame while a drag follows the pointer.
+/// The seat's pointer moved: a drag a request started follows it on the next turn, so the pointer wakes the toolkit while one runs.
+fn pointer_moved(ui: &Rc<Ui>) {
+    if ui.policy.borrow().requests.drag.is_some() {
+        ui.schedule();
+    }
+}
+
+/// How long until the drag's limit, in milliseconds. The pointer wakes the toolkit itself (`pointer_moved`), so the limit is all a drag
+/// that holds still waits for.
 pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
     let started = ui.policy.borrow().requests.drag.as_ref().map(|drag| drag.started)?;
     let left = (started + REQUEST_DRAG_LIMIT_MS - clock(ui)).max(0.0);
-    Some(left.min(16.0).ceil() as u64)
+    Some(left.ceil() as u64)
 }
 
 // ---- the classes ----------------------------------------------------------------------------------------------------------------------
@@ -616,13 +626,28 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .method("start", |_, cx, _| {
             let ui = ui_of(cx)?;
-            let mut policy = ui.policy.borrow_mut();
-            if !policy.requests.started {
-                policy.requests.started = true;
-                policy.requests.owner = Some(cx.me());
-                drop(policy);
-                ui.schedule();
+            if ui.policy.borrow().requests.started {
+                return Ok(Val::None);
             }
+            // The seat reports the pointer; a drag a request started follows it, so each move asks for a turn while one runs.
+            let mut listening = Vec::new();
+            for property in ["pointer_x", "pointer_y"] {
+                let weak = Rc::downgrade(&ui);
+                listening.push(
+                    ui.g.on_class_property_changed("seat", property, move |_node, _value| {
+                        if let Some(ui) = weak.upgrade() {
+                            pointer_moved(&ui);
+                        }
+                    })
+                    .map_err(crate::ui::tree::core_fail)?,
+                );
+            }
+            let mut policy = ui.policy.borrow_mut();
+            policy.requests.started = true;
+            policy.requests.owner = Some(cx.me());
+            policy.requests.listening = listening;
+            drop(policy);
+            ui.schedule();
             Ok(Val::None)
         })
         .method("add_listener", |_, cx, args| {

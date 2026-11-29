@@ -560,7 +560,6 @@ fn pointer_to(rig: &mut Rig, x: f64, y: f64) {
 }
 
 #[test]
-#[ignore = "vrnw: needs a move or resize request to start a drag that follows the seat's pointer (the window stays where it was)"]
 fn a_move_request_on_a_floating_window_follows_the_pointer_until_the_button_is_released() {
     // New. Window 3 is 300 by 200 at 10,20. The request carries no pointer: the shell reads the seat's.
     let mut rig = world(1);
@@ -583,7 +582,6 @@ fn a_move_request_on_a_floating_window_follows_the_pointer_until_the_button_is_r
 }
 
 #[test]
-#[ignore = "vrnw: needs a move or resize request to start a drag that follows the seat's pointer (the window stays where it was)"]
 fn a_move_request_keeps_the_window_in_the_work_area_as_the_pointer_drag_does() {
     // New: the same `constrainRect` as `ClientMoveBinding`, so a window cannot be dragged off the screen.
     let mut rig = world(1);
@@ -594,7 +592,6 @@ fn a_move_request_keeps_the_window_in_the_work_area_as_the_pointer_drag_does() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a move or resize request to start a drag that follows the seat's pointer (the window stays where it was)"]
 fn a_resize_request_moves_the_corner_nearest_the_pointer() {
     // New. Window 3 spans 10,20 to 310,220; the pointer is by its bottom right corner.
     let mut rig = world(1);
@@ -607,7 +604,6 @@ fn a_resize_request_moves_the_corner_nearest_the_pointer() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a move or resize request to start a drag that follows the seat's pointer (the window stays where it was)"]
 fn a_resize_request_by_an_edge_moves_that_edge_alone() {
     // New. The pointer is at the middle of the right edge, so only the width changes.
     let mut rig = world(1);
