@@ -171,7 +171,6 @@ fn a_fullscreen_window_has_no_room_taken_and_no_outlet_shown() {
 }
 
 #[test]
-#[ignore = "vrnw: needs unmaximise to return the frame where it was when an edge hid while maximised (the content comes back 10 pixels too far right: x 20, expected 10)"]
 fn an_edge_can_give_its_room_back_while_the_window_is_maximised() {
     let mut rig = world(
         0,

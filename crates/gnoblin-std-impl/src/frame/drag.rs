@@ -52,6 +52,10 @@ pub(crate) fn press(ui: &Rc<Ui>, drag: u64, x: f64, y: f64, button: u64) -> Resu
         return Ok(());
     };
     let frame = state.frame;
+    if let Some(node) = ui.frame_node_alive(frame) {
+        // The window takes the press as the stock policy has it (focus, raise) before a hook or a seat action runs.
+        crate::policy::on_client_edge(ui, node, "press");
+    }
     if button == LEFT {
         ui.frame_button(frame, Hook::Press, x, y, button)?;
     }
@@ -101,6 +105,9 @@ pub(crate) fn release(ui: &Rc<Ui>, drag: u64, x: f64, y: f64, button: u64) -> Re
     let Some(state) = ui.drag_state(drag) else {
         return Ok(false);
     };
+    if let Some(node) = ui.frame_node_alive(state.frame) {
+        crate::policy::on_client_edge(ui, node, "release");
+    }
     ui.frame_button(state.frame, Hook::Release, x, y, button)?;
     let dragging = state.from.is_some();
     if dragging {

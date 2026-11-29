@@ -594,8 +594,10 @@ fn boot(comp: &Comp, init: &str) -> Rig {
 const BASE: &str =
     "gnoblin.workspaces.add(new Workspace(\"main\", { layout: new Plain() }));\nFocusPolicy.get().start();\n";
 
-/// One floating workspace: a window can be dragged and snapped on it.
-const FLOATING: &str = "gnoblin.workspaces.add(new Workspace(\"main\", { layout: new FloatingLayout() }));\n";
+/// One floating workspace and the stock move binding: a window can be dragged and snapped on it. The layout places windows and the
+/// binding holds the drag (the starter installs it the same way).
+const FLOATING: &str = "gnoblin.workspaces.add(new Workspace(\"main\", { layout: new FloatingLayout() }));\n\
+                         new MoveBinding().install();\n";
 
 /// The `shell.ts` of a case: the one workspace of [`BASE`], then `statements`.
 fn config(statements: &str) -> String {
@@ -873,7 +875,6 @@ fn snapping_a_maximised_window_floats_it_first_and_unsnapping_restores_the_float
 }
 
 #[test]
-#[ignore = "vrnw: needs SnapZone `bottom` (the generated SnapZone is left, right or top) for the refusal check"]
 fn snapping_is_refused_when_edge_tiling_is_off_and_leaves_the_window_where_it_was() {
     // Before: "snapping is refused when edge tiling is off and leaves the window where it was".
     let comp = world(vec![]);
@@ -885,7 +886,16 @@ fn snapping_is_refused_when_edge_tiling_is_off_and_leaves_the_window_where_it_wa
         )),
         "false"
     );
-    assert_eq!(rig.eval("String(lib.snapClient(gnoblin.clients.get('3'), 'bottom', { edgeTiling: true, area: { x: 0, y: 0, width: 8, height: 6 } }))"), "false", "a zone that does not tile");
+    // The generated `SnapZone` names the zones that tile (left, right, top), so a zone that does not tile is refused as a value
+    // of the enum instead of answering false.
+    let refusal = rig.eval(
+        "(() => { try { return String(lib.snapClient(gnoblin.clients.get('3'), 'bottom', { edgeTiling: true, area: { x: 0, y: 0, width: 8, height: 6 } })); } \
+         catch (e) { return `refused: ${e.message}`; } })()",
+    );
+    assert!(
+        refusal.starts_with("refused: ") && refusal.contains("bottom"),
+        "a zone that does not tile: {refusal}"
+    );
     rig.frame();
     assert_eq!(rig.eval("String(lib.snappedZone(gnoblin.clients.get('3')))"), "null");
     assert_eq!(comp.rect(3), before, "a refused snap must not move the window");
@@ -900,11 +910,12 @@ fn drag_to(comp: &Comp, rig: &mut Rig, to: (f64, f64)) {
     comp.set_pointer(5, to.0, to.1);
     rig.frame();
     comp.chord(id, "<Super>Button1", "release");
+    // The core's matcher ends the drag in the turn after the release, and the library writes the drop the frame after that.
+    rig.frame();
     rig.frame();
 }
 
 #[test]
-#[ignore = "vrnw: needs the floating layout (or the entry) to claim the move drag a drop on an edge is made with: no live claim for <Super>Button1 (FloatingLayout has no bindings of its own; the test must install MoveBinding and the snap-on-drop rules are not shown to be there)"]
 fn dropping_a_dragged_window_on_an_edge_tiles_it_when_the_seat_has_edge_tiling_on() {
     // Before: `drag` ends with `Snap.edge_zone(s.x, s.y, work_area(), EDGE_MARGIN)` and `w:snap(zone)`; a 1000 by 800
     // work area, the default margin of 4.
@@ -921,7 +932,6 @@ fn dropping_a_dragged_window_on_an_edge_tiles_it_when_the_seat_has_edge_tiling_o
 }
 
 #[test]
-#[ignore = "vrnw: needs the floating layout (or the entry) to claim the move drag a drop on an edge is made with: no live claim for <Super>Button1 (FloatingLayout has no bindings of its own; the test must install MoveBinding and the snap-on-drop rules are not shown to be there)"]
 fn a_drop_on_an_edge_is_only_a_move_when_edge_tiling_is_off() {
     // Before: "edge tiling is off by default".
     let comp = world(vec![]);
@@ -973,7 +983,6 @@ fn the_move_bindings_snap_option_sets_the_margin_or_turns_snapping_off() {
 }
 
 #[test]
-#[ignore = "vrnw: needs the floating layout (or the entry) to claim the move drag a drop on an edge is made with: no live claim for <Super>Button1 (FloatingLayout has no bindings of its own; the test must install MoveBinding and the snap-on-drop rules are not shown to be there)"]
 fn a_snapped_window_the_user_drags_away_is_no_longer_snapped() {
     let comp = world(vec![("edge_tiling", flag(true))]);
     let mut rig = boot(&comp, FLOATING);
@@ -986,6 +995,8 @@ fn a_snapped_window_the_user_drags_away_is_no_longer_snapped() {
     comp.set_pointer(5, 400.0, 400.0);
     rig.frame();
     comp.chord(id, "<Super>Button1", "release");
+    // The core's matcher ends the drag in the turn after the release, and the library writes the drop the frame after that.
+    rig.frame();
     rig.frame();
     assert_eq!(rig.eval("String(lib.snappedZone(gnoblin.clients.get('3')))"), "null");
     assert_eq!(
