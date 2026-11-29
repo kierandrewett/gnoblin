@@ -162,7 +162,6 @@ fn boot_reads_two_windows_through_gnoblin_clients() {
 }
 
 #[test]
-#[ignore = "vrnw: needs the stock `desktop` workspace for a config that declares none"]
 fn workspaces_are_the_scripts_and_clients_are_the_compositors() {
     let comp = two_windows();
     let mut rig = rig(&comp, "import \"gnoblin-std\";\nexport {};\n");

@@ -856,49 +856,25 @@ fn a_launched_window_does_not_take_focus_but_a_window_nobody_launched_does() {
 // ---- a reload ------------------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs JsShell::workspace_snapshot / reconcile over the generated workspaces (the snapshot is empty)"]
 fn a_reload_puts_each_output_back_on_the_workspace_it_showed() {
-    // New: the snapshot a reload carries holds what each output showed, by the output's name.
-    let mut rig = world(0, true, "new Layout()");
-    exec(&mut rig, "gnoblin.outputs.at(1).show(gnoblin.workspaces.byId('3'))");
-    settle(&mut rig);
-    let snapshot = rig.shell.workspace_snapshot().expect("a snapshot");
-    assert_eq!(
-        snapshot
-            .outputs
-            .iter()
-            .map(|shown| format!("{}={}", shown.output, shown.workspace))
-            .collect::<Vec<_>>(),
-        vec!["output-0=1".to_owned(), "output-1=3".to_owned()]
-    );
-    assert_eq!(snapshot.active.as_deref(), Some("1"));
-
-    // The next generation starts on the same compositor and is told what the last one showed.
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let root = std::fs::canonicalize(dir.path()).expect("the temp dir exists");
+    // New: the library hands over what each output showed, by the output's name (`gnoblin-std-impl`, `workspace/carry.rs`). A new
+    // generation that did not would give the second output the first workspace no output shows (`2`).
+    let comp = FakeCompositor::new();
+    comp.add_screen(A, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
+    comp.add_screen(B, "output-1", (1000.0, 0.0, 600.0, 400.0), false);
     let init = format!("{IMPORTS}for (const id of [\"1\", \"2\", \"3\"]) gnoblin.workspaces.add(new Workspace(id));\n");
-    std::fs::write(root.join("shell.ts"), init).expect("shell.ts is written");
-    // The core's registry is one per process: the first generation is gone before the second starts.
-    let comp = rig.comp.clone();
-    drop(rig);
-    let (mut second, core) = common::native::shell_over_core(
-        &comp,
-        std::sync::Arc::new(gnoblin_shell_host::supervisor::ManualClock::default()),
-        honest_config(&root),
-    );
-    second
-        .load_entry(std::path::Path::new("shell.ts"))
-        .expect("shell.ts loads");
-    second.reconcile(&snapshot).expect("reconciles");
-    for _ in 0..4 {
-        second.frame().expect("a frame");
-        core.dispatch(&second);
-    }
-    let shown = second
-        .eval("gnoblin.outputs.toList().map((o) => `${o.name}=${o.workspace?.id}`).join(' ')")
-        .expect("the script runs")
-        .expect("a value");
-    assert_eq!(shown, "output-0=1 output-1=3");
+    let mut rig = common::native::ReloadRig::new(&comp, &init, |root| honest_role_config(root));
+    rig.settle();
+    let shown = |rig: &mut common::native::ReloadRig| {
+        rig.eval("gnoblin.outputs.toList().map((o) => `${o.name}=${o.workspace?.id}`).join(' ')")
+    };
+    assert_eq!(shown(&mut rig), "output-0=1 output-1=2");
+    rig.eval("gnoblin.outputs.at(1).show(gnoblin.workspaces.byId('3'))");
+    rig.settle();
+    assert_eq!(shown(&mut rig), "output-0=1 output-1=3");
+
+    rig.reload(&init);
+    assert_eq!(shown(&mut rig), "output-0=1 output-1=3");
 }
 
 // ---- Output.apply, Output.mirror, OutputProfile -------------------------------------------------------------------------

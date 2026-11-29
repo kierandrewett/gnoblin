@@ -16,6 +16,8 @@ use crate::nodes;
 use crate::state::{Id, NodeId, Notice, State};
 use gnoblin_object::ErrorCode;
 
+pub(crate) mod carry;
+
 /// A workspace.
 pub(crate) struct Workspace {
     pub(crate) id: String,
@@ -342,6 +344,23 @@ impl State {
         self.add_workspace(workspace)
     }
 
+    /// The desktop begins: a shell that declared no workspace gets its floating `desktop`, the windows that wait for a workspace join
+    /// one, and what a reload handed over (`carry`) is given back. It happens once, when the engine of a script shell says its entry has
+    /// loaded (the table's `begin_desktop`) or at the first turn, whichever comes first; a library that is not a desktop does nothing.
+    /// A failure to make the default workspace is returned after the windows were given what workspaces there are.
+    pub(crate) fn begin_desktop(&mut self) -> Res<()> {
+        if !self.desktop || self.opened {
+            return Ok(());
+        }
+        self.opened = true;
+        let made = self.ensure_default_workspace();
+        self.adopt_orphans();
+        if let Some(places) = self.carried.take() {
+            self.apply_places(&places);
+        }
+        made
+    }
+
     /// Adds a workspace to the list and gives it the windows that wait for one.
     pub(crate) fn add_workspace(&mut self, workspace: Id) -> Res<()> {
         let id = self.workspace(workspace)?.id.clone();
@@ -464,7 +483,23 @@ impl State {
     pub(crate) fn restore_client(&mut self, workspace: Id, client: NodeId, arrived: bool) -> Res<bool> {
         let attached = self.workspace(workspace)?.attached;
         let from = self.rec.get(&client).and_then(|rec| rec.workspace);
-        if !attached || !self.rec.contains_key(&client) || !nodes::alive(&self.g, client) || from == Some(workspace) {
+        if !attached || !self.rec.contains_key(&client) || !nodes::alive(&self.g, client) {
+            return Ok(false);
+        }
+        if from == Some(workspace) {
+            // The window joined this workspace before the reload was restored (the entry's end gave the windows that waited one): a
+            // workspace that was dropped from the config still offers it to the layout as an arrival.
+            let offered = self.rec.get(&client).is_some_and(|rec| rec.offered);
+            if arrived && !offered {
+                if let Some(ws) = self.ws.get_mut(&workspace) {
+                    ws.arrived.push(client);
+                    ws.dirty = true;
+                }
+                if let Some(rec) = self.rec.get_mut(&client) {
+                    rec.offered = true;
+                }
+                return Ok(true);
+            }
             return Ok(false);
         }
         self.move_client(client, Some(workspace), arrived);

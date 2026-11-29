@@ -17,7 +17,7 @@ const SWAP: &str = "<Super>Button1";
 const RESIZE: &str = "<Super>Button3";
 
 /// A shell over a screen of 1000 by 800, one seat and `n` windows (ids 3 on) in the workspace `main`, whose layout is
-/// `layout` (an expression). `counted(layout)` counts the layout's computes in `computes`. The windows are at boot, so
+/// `layout` (an expression). The windows are at boot, so
 /// none has the focus.
 fn world(n: u64, layout: &str) -> Rig {
     world_with(n, layout, DEFAULT_BINDINGS)
@@ -29,15 +29,7 @@ const DEFAULT_BINDINGS: &str = "new SwapBinding({ trigger: 'Super+MouseLeft+Drag
 
 /// Like [`world`], with `bindings` (statements) in place of the stock two.
 fn world_with(n: u64, layout: &str, bindings: &str) -> Rig {
-    let init = format!(
-        "globalThis.computes = 0;\n\
-         const counted = (layout) => {{\n\
-             const compute = layout.compute.bind(layout);\n\
-             layout.compute = (context) => {{ globalThis.computes += 1; return compute(context); }};\n\
-             return layout;\n\
-         }};\n\
-         gnoblin.workspaces.add(new Workspace(\"main\", {{ layout: {layout} }}));\n{bindings}\n"
-    );
+    let init = format!("gnoblin.workspaces.add(new Workspace(\"main\", {{ layout: {layout} }}));\n{bindings}\n");
     let mut rig = rig_setup(LIBRARY_GLOBALS, &init, move |comp| {
         comp.add_node(
             SCREEN,
@@ -88,9 +80,12 @@ fn rect(rig: &Rig, node: u64) -> String {
     rig.comp.rect(node)
 }
 
-/// How many times the layout has computed.
+/// How many times the library has computed a workspace's layout (the table's `stats`): the workspace `main` is the only one, so each is
+/// its layout's. A native layout is never called through the script, so this is where its computes show.
 fn computes(rig: &mut Rig) -> u64 {
-    rig.eval("globalThis.computes").parse().expect("a count")
+    rig.eval("__gnoblinStd.call('stats', []).computes")
+        .parse()
+        .expect("a count")
 }
 
 /// The workspace's clients in the order its layout places them, as node ids.
@@ -153,7 +148,7 @@ impl Drag {
 #[test]
 fn dropping_a_tile_on_another_trades_their_places_and_the_layout_computes_once_on_release() {
     // Snippet 051 and 104. Master stack: window 3 is the master, 4 and 5 share the stack.
-    let mut rig = world(3, "counted(new MasterStackLayout())");
+    let mut rig = world(3, "new MasterStackLayout()");
     assert_eq!(rect(&rig, 3), "0,0,500,800");
     assert_eq!(rect(&rig, 4), "500,0,500,400");
     assert_eq!(rect(&rig, 5), "500,400,500,400");
@@ -174,9 +169,8 @@ fn dropping_a_tile_on_another_trades_their_places_and_the_layout_computes_once_o
 }
 
 #[test]
-#[ignore = "vrnw: needs a way to count a native layout's computes: `counted` patches the JS object, and the library's own layout never calls the patch"]
 fn a_swap_drop_computes_the_layout_once() {
-    let mut rig = world(3, "counted(new MasterStackLayout())");
+    let mut rig = world(3, "new MasterStackLayout()");
     let before = computes(&mut rig);
     let drag = Drag::press(&mut rig, SWAP, (100.0, 100.0));
     drag.to(&mut rig, (700.0, 500.0));
@@ -187,7 +181,7 @@ fn a_swap_drop_computes_the_layout_once() {
 
 #[test]
 fn a_drop_outside_every_tile_on_the_tile_itself_or_a_cancel_changes_nothing() {
-    let mut rig = world(3, "counted(new MasterStackLayout())");
+    let mut rig = world(3, "new MasterStackLayout()");
     let before = computes(&mut rig);
     let drag = Drag::press(&mut rig, SWAP, (100.0, 100.0));
     drag.to(&mut rig, (700.0, 500.0));
@@ -263,9 +257,8 @@ fn a_floating_window_does_not_take_part_in_a_swap() {
 // ---- resizing a split ----------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs a way to count a native layout's computes: the divider follows the pointer (the rectangles match), but `counted` patches the JS object, the library's own layout never calls the patch and `computes` stays where it was (0, expected 1)"]
 fn dragging_the_master_stack_divider_changes_the_ratio_live_and_keeps_it_on_release() {
-    let mut rig = world(2, "counted(new MasterStackLayout())");
+    let mut rig = world(2, "new MasterStackLayout()");
     assert_eq!(rect(&rig, 3), "0,0,500,800");
     let before = computes(&mut rig);
     let drag = Drag::press(&mut rig, RESIZE, (500.0, 400.0));
@@ -392,11 +385,10 @@ fn a_layout_with_no_divider_declines_a_resize() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a way to count a native layout's computes: the divider follows the pointer (the rectangles match), but `counted` patches the JS object, the library's own layout never calls the patch and `computes` stays where it was (0, expected 1)"]
 fn dragging_a_dwindle_split_moves_that_split_alone() {
     // Window 3 on the left, 4 above 5 on the right: the outer split is vertical (a divider at x = 500) and the inner
     // is horizontal (a divider at y = 400).
-    let mut rig = world(3, "counted(new DwindleLayout())");
+    let mut rig = world(3, "new DwindleLayout()");
     let before = computes(&mut rig);
     // Pressed in 5 at (700, 450): the inner divider is 50 pixels away and the outer one 200.
     let drag = Drag::press(&mut rig, RESIZE, (700.0, 450.0));

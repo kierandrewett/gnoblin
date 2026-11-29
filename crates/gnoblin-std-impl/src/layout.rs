@@ -331,7 +331,7 @@ impl LayoutObj {
                 Some(revision) => catch_unwind(AssertUnwindSafe(|| unsafe { revision(foreign.user) })).unwrap_or(0),
                 None => 0,
             },
-            Kind::Builtin(_) => 0,
+            Kind::Builtin(builtin) => builtin.revision(),
             Kind::Object(object) => object.revision(),
         }
     }

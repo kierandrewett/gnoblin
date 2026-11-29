@@ -72,9 +72,9 @@ export function emit(value) {
 fn entry(body: &str) -> String {
     format!(
         "import {{ area, nodes, fmt, place, lay, thrown, rect, emit }} from \"harness\";\n\
-         import {{ FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout }} from \"gnoblin-std\";\n\
+         import {{ ClientState, FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout }} from \"gnoblin-std\";\n\
          (globalThis as any).__case = () => {{\n{body}\n}};\n\
-         void [FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout];\n"
+         void [ClientState, FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout];\n"
     )
 }
 
@@ -218,7 +218,6 @@ fn tiles_that_touch_in_the_layouts_arithmetic_touch_in_pixels_so_the_area_is_cov
 }
 
 #[test]
-#[ignore = "vrnw: needs client.frameInset (the cascade reads the frame a window has)"]
 fn a_cascade_that_runs_out_of_room_never_lands_a_window_exactly_on_another() {
     // Live verification: three windows of 700 by 476 (frame included) on 1024 by 768. The second finds no free spot and
     // cascades into the corner; the third was pinned to the same corner and hid it. The third moves back one cascade step
@@ -228,7 +227,7 @@ fn a_cascade_that_runs_out_of_room_never_lands_a_window_exactly_on_another() {
         const layout = new FloatingLayout();
         const screen = area(1024, 768);
         const clients = nodes(3);
-        for (const c of clients) { c.bounds = { x: 0, y: 0, width: 700, height: 448 }; (c as any).frameInset = { top: 28, right: 0, bottom: 0, left: 0 }; }
+        for (const c of clients) { c.bounds = { x: 0, y: 0, width: 700, height: 448 }; ClientState.of(c).inset = { top: 28, right: 0, bottom: 0, left: 0 }; }
         const [a, b, c] = clients;
         layout.clientAdded({ workspace: "w", children: [a], area: screen }, a);
         layout.clientAdded({ workspace: "w", children: [a, b], area: screen }, b);
@@ -507,7 +506,6 @@ fn floating_placement_matches_every_retired_golden() {
 }
 
 #[test]
-#[ignore = "vrnw: needs client.floatingBounds and client.frameInset (the layout places a client once, at its committed size, and keeps floating bounds it was given)"]
 fn floating_places_a_client_once_when_it_is_added() {
     // the retired shell `Floating:on_child_added`: a client at its committed size opens in free space, one with no size opens
     // at 800 by 600, an invisible client is not an obstacle, the client stops being tiled, and a second call

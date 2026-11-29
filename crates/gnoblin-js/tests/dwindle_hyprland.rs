@@ -290,7 +290,6 @@ fn a_dragged_ratio_persists_through_new_windows_and_closes() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Layout.setSplit to bump the layout's revision (the revision stays, so a workspace that only asked the layout would not compute again)"]
 fn a_dragged_ratio_bumps_the_revision() {
     let got = run(r#"
         const all = nodes(3);
@@ -955,7 +954,6 @@ fn pseudotile_takes_an_explicit_size_and_the_cell_size_for_a_window_that_has_non
 }
 
 #[test]
-#[ignore = "vrnw: needs the actions of the layout to bump layout.revision() (the revision stays; the workspace computes again all the same, see `every_action_that_changes_the_tree_makes_the_workspace_compute`)"]
 fn every_action_that_changes_the_tree_bumps_the_revision_so_the_workspace_computes() {
     let mut action = Action::new("{ preserveSplit: true }");
     action.arrive(3);

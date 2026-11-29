@@ -7,7 +7,7 @@
 //! the object it was given, or, for a layout the library made itself, an object made then and remembered.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use gnoblin_core::host::Rect;
@@ -16,6 +16,7 @@ use gnoblin_object::server::{Builder, ClassBuilder, Cx, Inits};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi as sabi;
 
+use super::look;
 use super::shell_layout::{self, LayoutMemberIds, ObjectLayout};
 use super::values::{checked_rect, client_of, member_val, rect_of, rect_val, wire_of};
 use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode, apart_from, place_rect};
@@ -159,14 +160,28 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
             let context = shell_layout::context_of(cx.ctx(), &args[0])?;
             let client = client_of(cx.ctx(), "client_added", &args[1])?;
             let g = gnoblin_core::private::gnoblin_for(cx.ctx()).map_err(|error| Fail::err(error.to_string()))?;
-            let none = HashMap::new();
-            let floated = std::collections::HashSet::new();
+            // What the library knows of the windows, as its own layout pass hands it: the room each frame takes, and whether the shell
+            // gave the new client floating bounds (the floating layout leaves those alone).
+            let (insets, floated) = look(cx.ctx(), |st| {
+                let insets: HashMap<_, _> = context
+                    .children
+                    .iter()
+                    .copied()
+                    .chain([client])
+                    .map(|one| (one, st.inset_of(one)))
+                    .collect();
+                let floated: HashSet<_> = [client]
+                    .into_iter()
+                    .filter(|one| st.has_floating_bounds(*one))
+                    .collect();
+                Ok((insets, floated))
+            })?;
             held.layout.client_added(
                 &g,
                 &context,
                 client,
                 &Known {
-                    insets: &none,
+                    insets: &insets,
                     floated: &floated,
                 },
             );

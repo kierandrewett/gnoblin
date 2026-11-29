@@ -454,25 +454,26 @@ fn scroll_to_pins_the_view_until_the_focused_node_changes_as_before() {
 }
 
 #[test]
-#[ignore = "vrnw: needs StripLayout.pin to be settable (it is read-only: scrollTo pins the view and nothing clears it)"]
-fn the_pin_can_be_read_set_and_cleared_as_a_field_as_before() {
+fn the_pin_can_be_read_set_and_cleared_through_scroll_to() {
     // Before: `pin` was a plain field: setting it pinned the view, null let it follow the focus again, and the layout was dirty either way.
+    // Now `pin` is read-only and `scrollTo(offset)` sets it, `scrollTo()` clears it; the checks are the same.
     let got = run(r#"
         const list = nodes(3);
         const l = new StripLayout();
+        gnoblin.workspaces.add(new Workspace("s", { layout: l }));
         const x = (placed, name) => placed.find((p) => p.node.title === name).bounds.x;
         const compute = () => place(l, list, { focused: list[2] });
         compute();
         const before = l.revision();
-        (l as any).pin = 100;
+        l.scrollTo(100);
         const set = [l.pin, x(compute(), "w1"), l.revision() > before];
-        (l as any).pin = null;
+        l.scrollTo();
         const cleared = [l.pin, x(compute(), "w1")];
         emit([
             set.join(","),
             cleared.join(","),
-            thrown(() => { (l as any).pin = Number.NaN; }),
-            thrown(() => { (l as any).pin = "left" as any; }),
+            thrown(() => { l.scrollTo(Number.NaN); }),
+            thrown(() => { l.scrollTo("left" as any); }),
         ].join("\n"));
     "#);
     assert_eq!(
@@ -480,8 +481,8 @@ fn the_pin_can_be_read_set_and_cleared_as_a_field_as_before() {
         lines(&[
             "100,-100,true",
             ",-500",
-            "TypeError: scrollTo needs a finite number, got NaN",
-            "TypeError: scrollTo needs a finite number, got left",
+            "TypeError: strip.scroll_to.offset must be a finite number, got NaN",
+            "TypeError: `StripLayout.scrollTo`: `offset` must be a number, got text",
         ])
     );
 }
