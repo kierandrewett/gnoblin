@@ -57,6 +57,7 @@ impl ClientState {
     /// Calls a method of the node.
     fn call(&self, method: &str) -> Res<()> {
         let target = format!("Client#{}.{method}()", self.node);
+        stage::forbid(&target)?;
         if !self.alive {
             return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the client is gone")));
         }
@@ -128,6 +129,7 @@ fn triple_rw<'a>(class: Class<'a>, name: &'static str, key: &'static str) -> Cla
 /// a parent stacks after everything under the root, so the windows the tree stacks are given the root first.
 fn raise(state: &ClientState) -> Res<()> {
     let target = format!("Client#{}.raise()", state.node);
+    stage::forbid(&target)?;
     if !state.alive {
         return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the client is gone")));
     }
@@ -160,6 +162,7 @@ fn raise(state: &ClientState) -> Res<()> {
 /// as they stack after everything under it.
 fn lower(state: &ClientState) -> Res<()> {
     let target = format!("Client#{}.lower()", state.node);
+    stage::forbid(&target)?;
     if !state.alive {
         return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the client is gone")));
     }
@@ -178,6 +181,7 @@ fn lower(state: &ClientState) -> Res<()> {
 /// Gives the window the keyboard focus: a write of the first seat's `focus`.
 fn focus(state: &ClientState) -> Res<()> {
     let target = format!("Client#{}.focus()", state.node);
+    stage::forbid(&target)?;
     if !state.alive {
         return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the client is gone")));
     }

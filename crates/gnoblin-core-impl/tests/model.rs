@@ -1625,6 +1625,53 @@ fn a_write_stage_that_keeps_a_window_write_sends_nothing_and_the_window_reads_it
 }
 
 #[test]
+fn a_stage_refuses_the_calls_with_a_side_effect_and_an_observer_only_hears_of_the_writes() {
+    let rig = Rig::new("model_dead_objects", &[]);
+    let window = rig.client(3);
+    rig.call(window, "raise", &[]).expect("raise works with no stage");
+
+    // A stage holds writes for a callback that only stages property writes: a call that acts at once is refused, and nothing changes.
+    let stage = RefCell::new(Stage::default());
+    assert_eq!(rig.stage_writes(&stage), abi::E_OK);
+    let refused = rig.call(window, "raise", &[]).expect_err("raise inside a stage");
+    assert_eq!(
+        refused.text(),
+        "Client#3.raise(): is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
+    );
+    assert_eq!(rig.clear_stage(&stage), abi::E_OK);
+    rig.call(window, "raise", &[])
+        .expect("raise works again once the stage is gone");
+
+    // An observer (a hook with no `peek`) is offered every write and keeps none, and a call with a side effect is not refused.
+    let observer = RefCell::new(Stage::default());
+    // SAFETY: `set_write_stage` is a function of the core's table, and `observer` outlives the hook.
+    let installed = unsafe {
+        (host::api().set_write_stage)(
+            rig.ctx,
+            Some(stage_write),
+            None,
+            std::ptr::from_ref(&observer).cast_mut().cast(),
+        )
+    };
+    assert_eq!(installed, abi::E_OK);
+    rig.call(window, "raise", &[]).expect("an observer refuses nothing");
+    let mark = rig.comp.sent_count();
+    rig.set(window, "opacity", &Val::Double(0.5)).unwrap();
+    rig.settle();
+    assert_eq!(
+        observer.borrow().offered,
+        [(3, "opacity".to_owned(), 0.5)],
+        "it was offered the write"
+    );
+    assert_eq!(
+        rig.sets(mark, "opacity").len(),
+        1,
+        "and the write was sent as it would be without it"
+    );
+    assert_eq!(rig.clear_stage(&observer), abi::E_OK);
+}
+
+#[test]
 fn a_timed_write_of_a_window_is_sent_with_its_timing_and_never_offered_to_the_stage() {
     let rig = Rig::new("model_dead_objects", &[]);
     let window = rig.client(3);
