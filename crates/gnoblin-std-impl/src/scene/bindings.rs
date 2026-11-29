@@ -46,7 +46,7 @@ struct Read {
 /// What a binding is about: a node of the tree, or an object of the library that is not one (a workspace), named by its label in what is
 /// reported.
 #[derive(Clone)]
-pub(crate) enum Subject {
+pub(crate) enum BindingSubject {
     Node(u64),
     Object(String),
 }
@@ -54,7 +54,7 @@ pub(crate) enum Subject {
 struct NodeBindingState {
     id: u64,
     owner: Obj,
-    subject: Subject,
+    subject: BindingSubject,
     property: String,
     shape: Shape,
     compute: Rc<dyn Callable>,
@@ -380,10 +380,10 @@ impl SceneWorld {
     }
 
     /// What the shell calls the subject of a binding in what is reported.
-    fn subject_label(&self, subject: &Subject) -> String {
+    fn subject_label(&self, subject: &BindingSubject) -> String {
         match subject {
-            Subject::Node(node) => self.label(*node),
-            Subject::Object(label) => label.clone(),
+            BindingSubject::Node(node) => self.label(*node),
+            BindingSubject::Object(label) => label.clone(),
         }
     }
 
@@ -391,12 +391,12 @@ impl SceneWorld {
     fn bind(
         self: &Rc<Self>,
         owner: Obj,
-        subject: Subject,
+        subject: BindingSubject,
         property: &str,
         shape: Shape,
         compute: Rc<dyn Callable>,
     ) -> Res<u64> {
-        if let Subject::Node(node) = &subject
+        if let BindingSubject::Node(node) = &subject
             && !self.alive(*node)
         {
             return Err(Fail::stale(format!(
@@ -438,7 +438,7 @@ impl SceneWorld {
 pub(crate) struct BindingsHandle {
     pub(crate) world: Rc<SceneWorld>,
     pub(crate) owner: Obj,
-    pub(crate) subject: Subject,
+    pub(crate) subject: BindingSubject,
 }
 
 /// One binding: the way to end it.
@@ -466,16 +466,16 @@ fn bind_with(h: &BindingsHandle, cx: &mut Cx<'_>, args: &[Val], shape: Shape) ->
 /// Makes the object of the bindings of `node`, for the `properties` of the object the call is about: a scene node, or a canvas of the
 /// toolkit (its binding ends with the canvas).
 pub(crate) fn bindings_val(cx: &mut Cx<'_>, node: u64) -> Res<Val> {
-    subject_bindings_val(cx, Subject::Node(node))
+    subject_bindings_val(cx, BindingSubject::Node(node))
 }
 
 /// Makes the object of the bindings of the library's object the call is about that is not a node, such as a workspace: `label` names it in
 /// what is reported, and a binding ends with the generation.
 pub(crate) fn object_bindings_val(cx: &mut Cx<'_>, label: String) -> Res<Val> {
-    subject_bindings_val(cx, Subject::Object(label))
+    subject_bindings_val(cx, BindingSubject::Object(label))
 }
 
-fn subject_bindings_val(cx: &mut Cx<'_>, subject: Subject) -> Res<Val> {
+fn subject_bindings_val(cx: &mut Cx<'_>, subject: BindingSubject) -> Res<Val> {
     let obj = cx.spawn(
         "node_bindings",
         BindingsHandle {
