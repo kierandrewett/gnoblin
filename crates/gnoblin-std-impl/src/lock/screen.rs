@@ -4,9 +4,10 @@
 //! answer to a password check, puts the screen up or takes it down by the lock's state, and keeps the keyboard on its entry; after the toolkit
 //! has drawn the frame it renews the compositor's lease, but only when the screen is whole.
 //!
-//! The screen is modal: while it is up the keyboard is on its entry. Something else may take it (a window that arrived under the lock and was
-//! given the focus by the policy, or a script), and the keys then go nowhere the screen can read. The screen takes the keyboard back, and a
-//! window that took it is the one that has it when the screen comes down, as it would have had it without the lock.
+//! The screen is modal: while it is up the keyboard is on its entry. Something else may take it (a script, or a menu), and the keys then go
+//! nowhere the screen can read. The screen takes the keyboard back, and a window that took it is the one that has it when the screen comes
+//! down, as it would have had it without the lock. A window that arrives under the lock is not one of those: the focus policy leaves the
+//! keyboard where it is until the unlock (`policy::focus`).
 
 use std::rc::Rc;
 

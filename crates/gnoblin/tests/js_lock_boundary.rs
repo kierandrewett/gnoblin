@@ -106,7 +106,6 @@ fn arrives_under_the_lock(session: &Session) -> (Mapper, support::KeyLog) {
 }
 
 #[test]
-#[ignore = "vrnw: needs a stock focus policy that leaves the keyboard with the window that had it when a window arrives under the lock: with the policy started the arriving window takes it, and the window that had the keyboard before the lock never hears a key after the unlock"]
 fn a_window_that_arrived_under_the_lock_leaves_the_keyboard_with_the_one_that_had_it_after_an_unlock_through_the_shells_screen()
  {
     let session = Session::start();

@@ -26,6 +26,9 @@ use crate::ui::{Ui, ui_of};
 /// How long a pointer must rest over a window before `change_on_pointer_rest` focuses it, in milliseconds.
 const REST_DELAY: f64 = 200.0;
 
+/// How often a window that arrived under the lock looks for the unlock, in milliseconds.
+const UNLOCK_LOOK_MS: u64 = 100;
+
 const MODE_CLICK: u32 = 1;
 const MODE_SLOPPY: u32 = 2;
 const MODE_FOLLOW_MOUSE: u32 = 3;
@@ -270,6 +273,8 @@ pub(crate) struct Focus {
     pending: Vec<(u64, FocusWaiting)>,
     /// The window whose button is held, so focus and rest wait for the release.
     pressed: Option<u64>,
+    /// The latest window that arrived under the lock and would have taken the keyboard, which it takes at the unlock when no window has it.
+    deferred: Option<u64>,
     listening: Vec<Subscription>,
 }
 
@@ -330,6 +335,7 @@ pub(crate) fn stop(ui: &Rc<Ui>) {
         policy.focus.started = false;
         policy.focus.pending.clear();
         policy.focus.pressed = None;
+        policy.focus.deferred = None;
         std::mem::take(&mut policy.focus.listening)
     };
     for subscription in listening {
@@ -342,7 +348,9 @@ pub(crate) fn started(ui: &Ui) -> bool {
     ui.policy.borrow().focus.started
 }
 
-/// A new window: it takes focus as the settings say, unless the shell found it already open.
+/// A new window: it takes focus as the settings say, unless the shell found it already open. Under the lock it does not: the window that
+/// had the keyboard before the lock is the one the compositor gives it back to at the unlock, and a window taking it now would be the
+/// one it gives it to. The arrival takes it at the unlock instead, when no window has it then.
 fn added(ui: &Rc<Ui>, client: u64) {
     if !started(ui) {
         return;
@@ -355,7 +363,13 @@ fn added(ui: &Rc<Ui>, client: u64) {
         return;
     };
     let from_launcher = nodes::flag(&ui.g, client, "from_launcher");
-    run(ui, client, decision(&settings, Occasion::Added { from_launcher }));
+    let mut verdict = decision(&settings, Occasion::Added { from_launcher });
+    if verdict.focus && ui.lock_state() != "not-locked" {
+        verdict.focus = false;
+        ui.policy.borrow_mut().focus.deferred = Some(client);
+        ui.schedule();
+    }
+    run(ui, client, verdict);
 }
 
 /// A window closed: what it waited for is cancelled.
@@ -448,8 +462,23 @@ fn run(ui: &Rc<Ui>, client: u64, action: FocusVerdict) {
     ui.schedule();
 }
 
+/// The window that arrived under the lock takes the keyboard once the session is unlocked, when no window has it then.
+fn take_deferred(ui: &Rc<Ui>) {
+    let Some(client) = ui.policy.borrow().focus.deferred else {
+        return;
+    };
+    if ui.lock_state() != "not-locked" {
+        return;
+    }
+    ui.policy.borrow_mut().focus.deferred = None;
+    if stack::alive(ui, client) && stack::focused(ui).is_none() {
+        stack::focus(ui, Some(client));
+    }
+}
+
 /// The timers that are due: a rest that focuses, a delayed raise. Runs once a frame of the toolkit.
 pub(crate) fn turn(ui: &Rc<Ui>) {
+    take_deferred(ui);
     if ui.policy.borrow().focus.pending.is_empty() {
         return;
     }
@@ -489,26 +518,27 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
     }
 }
 
-/// How long until the next timer is due, in milliseconds.
+/// How long until the next timer is due, in milliseconds. A window that arrived under the lock looks again for the unlock every 100 ms.
 pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
-    let pending: Vec<FocusWaiting> = ui
-        .policy
-        .borrow()
-        .focus
-        .pending
-        .iter()
-        .map(|(_, pending)| *pending)
-        .collect();
-    if pending.is_empty() {
-        return None;
-    }
+    let (pending, deferred): (Vec<FocusWaiting>, bool) = {
+        let policy = ui.policy.borrow();
+        (
+            policy.focus.pending.iter().map(|(_, pending)| *pending).collect(),
+            policy.focus.deferred.is_some(),
+        )
+    };
     let now = clock(ui);
-    pending
+    let due = pending
         .iter()
         .flat_map(|pending| [pending.focus_at, pending.raise_at])
         .flatten()
         .map(|at| (at - now).max(0.0).ceil() as u64)
-        .min()
+        .min();
+    let look_again = deferred.then_some(UNLOCK_LOOK_MS);
+    match (due, look_again) {
+        (Some(due), Some(look)) => Some(due.min(look)),
+        (due, look) => due.or(look),
+    }
 }
 
 pub(super) fn register(builder: &mut Builder) {
