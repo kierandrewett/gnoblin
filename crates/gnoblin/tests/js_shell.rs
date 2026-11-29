@@ -5546,7 +5546,6 @@ fn tap_until(what: &str, ctx: (&Session, &mut Mapper, &Shell), key: u32, app: &s
 /// back to it. The mode holds the keyboard, so the keys reach it through the compositor's seat and not through a
 /// binding: this is the path the fake link cannot show.
 #[test]
-#[ignore = "vrnw: needs client.moveWithKeys to start the keyboard mode on F11: the move hint never shows, and the seat's focus stays undefined with FocusPolicy started"]
 fn the_keyboard_moves_and_resizes_a_real_window_keeps_it_on_return_and_puts_it_back_on_escape() {
     let session = Session::start();
     let config = tempfile::tempdir().expect("a config directory");
