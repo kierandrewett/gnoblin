@@ -489,7 +489,7 @@ impl World {
         for node in nodes_of("screen") {
             self.adopt_output(cx, node, false)?;
         }
-        for node in values::windows_parents_first() {
+        for node in nodes_of("window") {
             self.adopt_client(cx, node, false)?;
         }
         self.booted = true;

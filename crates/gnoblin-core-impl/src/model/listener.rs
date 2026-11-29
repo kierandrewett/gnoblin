@@ -46,13 +46,12 @@ pub(super) struct Replay {
 }
 
 impl Replay {
-    /// Calls the listener's `on_added` with each of `calls` as the call that added it returns, so that the next line of the script runs
-    /// after the listener has been told what is there. Everything it is told after that comes from the next turn.
+    /// Calls the listener's `on_added` with each of `calls` from the next turn, as a listener added before them would have been.
     pub(super) fn tell(self, cx: &Cx<'_>, calls: Vec<Vec<Val>>) {
         if calls.is_empty() {
             return;
         }
-        cx.after_call(move |cx| {
+        cx.later(move |cx| {
             for args in calls {
                 if let Err(fail) = cx.hand_out_args(&args) {
                     cx.log(abi::LOG_WARN, &format!("a listener was not told: {fail}"));

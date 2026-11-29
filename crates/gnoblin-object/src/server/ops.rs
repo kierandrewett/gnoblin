@@ -581,19 +581,11 @@ impl Library {
             ))
         })?;
         let mut cx = Cx::new(self, &st, obj, target.class);
-        let outcome = self
-            .with_native(target.class, &target.state, run.exclusive(), |native| {
-                guarded(method.name, || run.run(native, &mut cx, &args))
-            })
-            .and_then(|answer| {
-                args.iter().for_each(Val::adopt_closures);
-                check_answer(def.name, method, &answer).map(|()| answer)
-            });
-        let tail = std::mem::take(&mut *st.tail.borrow_mut());
-        let answer = outcome?;
-        for (obj, work) in tail {
-            self.run_task(&st, obj, work);
-        }
+        let answer = self.with_native(target.class, &target.state, run.exclusive(), |native| {
+            guarded(method.name, || run.run(native, &mut cx, &args))
+        })?;
+        args.iter().for_each(Val::adopt_closures);
+        check_answer(def.name, method, &answer)?;
         Ok(answer)
     }
 
@@ -907,17 +899,15 @@ impl Library {
                     self.release_all(st, &value);
                 }
             }
-            Pending::Task { obj, run } => self.run_task(st, obj, run),
-        }
-    }
-
-    fn run_task(&self, st: &Rc<CtxState>, obj: Obj, run: Box<dyn FnOnce(&mut Cx<'_>)>) {
-        let Ok(class) = self.target(st, obj).map(|target| target.class) else {
-            return;
-        };
-        let mut cx = Cx::new(self, st, obj, class);
-        if catch_unwind(AssertUnwindSafe(|| run(&mut cx))).is_err() {
-            (self.hooks.log)(st.ctx, abi::LOG_ERROR, "a task of the object library panicked");
+            Pending::Task { obj, run } => {
+                let Ok(class) = self.target(st, obj).map(|target| target.class) else {
+                    return;
+                };
+                let mut cx = Cx::new(self, st, obj, class);
+                if catch_unwind(AssertUnwindSafe(|| run(&mut cx))).is_err() {
+                    (self.hooks.log)(st.ctx, abi::LOG_ERROR, "a task of the object library panicked");
+                }
+            }
         }
     }
 

@@ -194,14 +194,6 @@ impl<'a> Cx<'a> {
         self.lib.queue_task(self.st, obj, Box::new(work));
     }
 
-    /// Runs `work` as a call about this object when the method that is running has returned and nothing is borrowed, before the call
-    /// returns to the shell: for the one thing a call must tell the shell before it returns (a listener that is added hears what is
-    /// there at once, not from the next turn). A call that fails runs none of it. Everything else is told from the next turn
-    /// ([`Cx::later`], [`Cx::emit`]).
-    pub fn after_call(&self, work: impl FnOnce(&mut Cx<'_>) + 'static) {
-        self.st.tail.borrow_mut().push((self.me, Box::new(work)));
-    }
-
     /// Adds a listener of the signal `signal` of `obj` that the library itself runs (what an interface's methods become when a shell
     /// gives one to `add_listener`). It is told from the turn, in the order listeners were added, with the shell's.
     ///
