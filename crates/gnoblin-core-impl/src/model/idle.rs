@@ -81,6 +81,10 @@ struct IdleTable {
     watches: Vec<Obj>,
     /// The live holds: the object and the name each is held under.
     holds: Vec<(Obj, String)>,
+    /// The calls of holds and of holds given back that the compositor has not answered yet. The connection stays open until it answered
+    /// every one ([`close_unused`]): a hold given back reaches the compositor before the connection goes, and no call waits for an
+    /// answer that a closed connection can no longer bring.
+    answers: usize,
     count: u64,
     /// Whether the missing or lost connection was said already.
     reported: bool,
@@ -115,12 +119,13 @@ fn is_idle_event(event: &ShellEvent) -> bool {
     }
 }
 
-/// Gives the owner connection back when the generation has no watch and no hold left, unless something else (the session service, a
-/// shell of its own) uses it. The next watch or hold opens a new one, and reads nothing from this one's last reading.
+/// Gives the owner connection back when the generation has no watch and no hold left and no call of its own waits for an answer, unless
+/// something else (the session service, a shell of its own) uses it. The next watch or hold opens a new one, and reads nothing from this
+/// one's last reading.
 fn close_unused(ctx: GnoblinCtx) {
     let unused = IDLE.with(|idle| {
         idle.with(ctx, |table| {
-            let unused = table.watches.is_empty() && table.holds.is_empty();
+            let unused = table.watches.is_empty() && table.holds.is_empty() && table.answers == 0;
             if unused {
                 table.reading = None;
             }
@@ -130,6 +135,37 @@ fn close_unused(ctx: GnoblinCtx) {
     if unused {
         crate::session::with(crate::session::Session::close_idle_verbs);
     }
+}
+
+/// Calls `method` (`inhibit`, `uninhibit`) of the compositor's idle object for `holder`, and counts the call until the compositor answers
+/// it or the connection ends ([`IdleTable::answers`]). `refused` runs with the code of a refusal.
+///
+/// # Errors
+///
+/// The call could not go out; nothing is counted.
+fn send(
+    ctx: GnoblinCtx,
+    what: &'static str,
+    method: &str,
+    holder: &str,
+    refused: impl Fn(&str) + Send + Sync + 'static,
+) -> Res<()> {
+    let mut args = Fields::new();
+    args.insert("holder".to_owned(), Value::Text(holder.to_owned()));
+    glue::owner_call(ctx, what, "idle", method, args, move |outcome| {
+        // A generation that ended has no table, and nothing of it to close.
+        let counted = IDLE.with(|idle| idle.peek(ctx, |_| ()).is_some());
+        if !counted {
+            return;
+        }
+        IDLE.with(|idle| idle.with(ctx, |table| table.answers = table.answers.saturating_sub(1)));
+        if let Err(code) = outcome {
+            refused(&code);
+        }
+        close_unused(ctx);
+    })?;
+    IDLE.with(|idle| idle.with(ctx, |table| table.answers += 1));
+    Ok(())
 }
 
 /// Opens the owner connection and listens for what it says, once for the generation. Says once when there is none.
@@ -391,12 +427,8 @@ fn inhibit(cx: &Cx<'_>, holder: &str) -> Res<Val> {
     cx.hold(obj)?;
     let service = cx.me();
     if connected {
-        let mut args = Fields::new();
-        args.insert("holder".to_owned(), Value::Text(holder.to_owned()));
-        let sent = glue::owner_call(ctx, "idle.inhibit", "idle", "inhibit", args, move |outcome| {
-            if let Err(code) = outcome {
-                let _ = crate::object::run_in(ctx, service, |cx| refused(cx, obj, &code));
-            }
+        let sent = send(ctx, "idle.inhibit", "inhibit", holder, move |code| {
+            let _ = crate::object::run_in(ctx, service, |cx| refused(cx, obj, code));
         });
         match sent {
             Ok(()) => IDLE.with(|idle| idle.with(ctx, |table| table.holds.push((obj, holder.to_owned())))),
@@ -449,9 +481,9 @@ fn release(cx: &Cx<'_>, hold: &mut Hold) {
     hold.alive = false;
     let obj = cx.me();
     IDLE.with(|idle| idle.with(cx.ctx(), |table| table.holds.retain(|(held, _)| *held != obj)));
-    let mut args = Fields::new();
-    args.insert("holder".to_owned(), Value::Text(hold.holder.clone()));
-    if let Err(fail) = glue::owner_fire("idle.uninhibit", "idle", "uninhibit", args) {
+    // The answer is waited for, so the connection does not close under the command before it went out (`close_unused`). A refusal
+    // changes nothing: the hold is not the script's any more either way.
+    if let Err(fail) = send(cx.ctx(), "idle.uninhibit", "uninhibit", &hold.holder, |_| {}) {
         cx.log(
             abi::LOG_WARN,
             &format!("gnoblin.idle: a hold was not given back: {fail}"),

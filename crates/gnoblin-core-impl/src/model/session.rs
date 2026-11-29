@@ -261,7 +261,9 @@ fn tell(cx: &Cx<'_>, delivery: &SignalDelivery) {
     }
 }
 
-/// Listens for the signals of the session and of the configuration, once for the generation.
+/// Listens for the signals of the session and of the configuration, once for the generation. The signals come in on the owner connection,
+/// so it is opened now and kept open, as the table's `subscribe` does: the idle service may not close it when its own last watch or hold
+/// ends. Without a connection the listeners hear nothing, which `status` says.
 fn hook(cx: &Cx<'_>) -> Res<()> {
     let ctx = cx.ctx();
     let fresh = SESSION.with(|session| {
@@ -290,6 +292,7 @@ fn hook(cx: &Cx<'_>) -> Res<()> {
             }
         },
     )?;
+    let _ = host_session::with(|session| session.verbs().map(|_| ()));
     Ok(())
 }
 
