@@ -165,7 +165,7 @@ fn register_collection(builder: &mut Builder, class: &'static str, kind: CollKin
             let me = cx.me();
             let replay = listener::add(cx, me, &mut state.listeners, &args[0])?;
             if let Some(replay) = replay {
-                // What is there is told from the next turn, and what the call took is not told twice.
+                // What is there is told as this call returns, and what the call took is not told twice.
                 let calls = items_in(cx, &state.spec())
                     .into_iter()
                     .map(|member| vec![cx.object_value(member), cx.object_value(me)])

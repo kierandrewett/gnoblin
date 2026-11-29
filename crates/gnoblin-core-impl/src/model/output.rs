@@ -131,7 +131,7 @@ fn send(cx: &Cx<'_>, state: &OutputNode, text: String, notice: Option<String>, t
     let operation = cx.spawn("output_operation", OperationState::for_output(me))?;
     // The library holds the operation until the answer settles it, whatever the shell does with the value it got.
     cx.hold(operation)?;
-    with_world(cx, |world| world.applications.insert(token, (me, operation)))?;
+    with_world(cx, |world| world.applications.insert(token, (me, Some(operation))))?;
     handout(cx, operation)
 }
 

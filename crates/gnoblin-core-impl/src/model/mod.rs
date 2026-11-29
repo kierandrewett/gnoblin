@@ -111,6 +111,18 @@ fn world_booted(cx: &Cx<'_>, ctx: GnoblinCtx) {
     WORLDS.with(|worlds| worlds.borrow_mut().insert(ctx, world));
 }
 
+/// A library other than the model (a hardware profile of std) sent an `apply` to the node `node` under `token`: when the node is an
+/// output of the model, its listeners are told the answer (`applied`).
+pub(crate) fn apply_asked(ctx: GnoblinCtx, node: u64, token: u64) {
+    WORLDS.with(|worlds| {
+        if let Some(world) = worlds.borrow_mut().get_mut(&ctx)
+            && let Some(output) = world.outputs.get(&node).copied()
+        {
+            world.applications.insert(token, (output, None));
+        }
+    });
+}
+
 /// What a pump of the tree link brought: the model reads it as one batch and queues the events it implies.
 pub(crate) fn pumped(ctx: GnoblinCtx, events: &[ShellEvent]) {
     pumped_world(ctx, events);

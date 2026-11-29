@@ -45,6 +45,34 @@ pub(super) fn nodes_of(class: &str) -> Vec<u64> {
     })
 }
 
+/// The windows the compositor has published, ordered by id except that a window comes after the windows it is a child of: the order a
+/// walk of the tree visits them in.
+pub(super) fn windows_parents_first() -> Vec<u64> {
+    fn visit(tree: &TreeSession, id: u64, seen: &mut std::collections::HashSet<u64>, out: &mut Vec<u64>) {
+        if !seen.insert(id) {
+            return;
+        }
+        if let Some(parent) = tree.mirror().node(id).map(|record| record.parent)
+            && tree.class_of(parent).as_deref() == Some("window")
+        {
+            visit(tree, parent, seen, out);
+        }
+        out.push(id);
+    }
+    let windows = nodes_of("window");
+    session::with(|session| {
+        let Ok(tree) = session.tree_ref() else {
+            return windows;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut ordered = Vec::with_capacity(windows.len());
+        for id in windows {
+            visit(tree, id, &mut seen, &mut ordered);
+        }
+        ordered
+    })
+}
+
 /// The windows back to front as this tick's tree stacks them: those under the root in tree order, then the ones the compositor made
 /// without a parent, by node number (the order they were mapped in). The compositor leaves a window it maps unparented and owns where it
 /// goes until a shell parents it, so a window nobody has raised is still a window of the stack, above every window under the root.

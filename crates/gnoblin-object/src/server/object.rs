@@ -199,6 +199,8 @@ pub(crate) struct CtxState {
     pub(crate) services: RefCell<HashMap<ClassId, Obj>>,
     /// The listeners registered on a base object of another library: our registration, the namespace and its registration there.
     pub(crate) forwarded: RefCell<HashMap<u64, (&'static str, u64)>>,
+    /// Work a method asked to run as it returns ([`super::cx::Cx::after_call`]), with the object it is about.
+    pub(crate) tail: RefCell<Vec<(Obj, Box<dyn FnOnce(&mut super::cx::Cx<'_>)>)>>,
 }
 
 impl CtxState {
@@ -211,6 +213,7 @@ impl CtxState {
             scheduled: Cell::new(false),
             services: RefCell::new(HashMap::new()),
             forwarded: RefCell::new(HashMap::new()),
+            tail: RefCell::new(Vec::new()),
         }
     }
 }
