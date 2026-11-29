@@ -197,16 +197,20 @@ fn the_old_easing_names_and_the_old_timer_are_gone_from_everything_a_script_read
 }
 
 #[test]
-#[ignore = "vrnw: needs client.set and gnoblin.requestTransition (the timed writes of a window; neither is a member of the generated Client or Gnoblin)"]
 fn the_declared_easing_names_are_the_ones_the_runtime_accepts() {
-    let source = std::fs::read_to_string(repo().join("data/js/gnoblin-std/transition/easing.ts")).expect("the library");
+    // The names a script may write are the catalog's `easing` enum, which the generated declarations and the runtime both come from.
+    let source =
+        std::fs::read_to_string(repo().join("crates/gnoblin-std-abi/schema/transition.toml")).expect("the catalog");
     let declared: Vec<String> = source
+        .split("[[enum]]")
+        .find(|block| block.contains("name = \"easing\""))
+        .expect("the catalog declares `easing`")
         .lines()
-        .find_map(|line| line.trim().strip_prefix("export type Easing = "))
-        .expect("the library names `Easing`")
-        .trim_end_matches(';')
-        .split('|')
-        .map(|name| name.trim().trim_matches('"').to_owned())
+        .skip_while(|line| !line.trim_start().starts_with("values = ["))
+        .skip(1)
+        .take_while(|line| line.trim() != "]")
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .map(|line| line.trim().trim_end_matches(',').trim_matches('"').to_owned())
         .collect();
     let mut rig = world(1, false, "new Layout()", "");
     let accepted = rig.eval(
@@ -214,13 +218,14 @@ fn the_declared_easing_names_are_the_ones_the_runtime_accepts() {
          catch (e) { return e.message; } })()",
     );
     let listed = accepted
-        .rsplit("easing must be one of ")
-        .next()
+        .rsplit_once(" (")
         .expect("the message lists the names")
+        .1
+        .trim_end_matches(')')
         .split(", ")
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    assert_eq!(declared, listed, "the d.ts and the runtime name the same easings");
+    assert_eq!(declared, listed, "the catalog and the runtime name the same easings");
     assert_eq!(
         declared,
         ["linear", "ease", "ease-in", "ease-out", "ease-in-out"],
@@ -316,7 +321,6 @@ fn a_duration_of_250_is_a_quarter_of_a_second_on_the_wire_for_every_api_that_tak
 }
 
 #[test]
-#[ignore = "vrnw: needs client.set and gnoblin.requestTransition (the timed writes of a window; neither is a member of the generated Client or Gnoblin)"]
 fn client_animate_is_gone_and_set_is_the_one_timed_write_of_a_client() {
     let mut rig = world(1, false, "new Layout()", "");
     assert_eq!(
@@ -330,7 +334,7 @@ fn client_animate_is_gone_and_set_is_the_one_timed_write_of_a_client() {
     exec(
         &mut rig,
         "g.c = gnoblin.clients.get('3'); g.first = g.c.set({ opacity: 0.5 }, { duration: 250 });\n\
-         g.first.finished.then((r) => { g.cancelled = r.cancelled; });",
+         g.first.on('finished', (cancelled) => { g.cancelled = cancelled; });",
     );
     settle(&mut rig);
     exec(&mut rig, "g.c.set({ opacity: 0.25 }, { duration: 250 });");

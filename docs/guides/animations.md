@@ -255,8 +255,8 @@ staged value.
 The callback may not be asynchronous, return a value or call `requestTransition`. It may not call anything with a side effect,
 because a failed transition is rolled back and a spawned process cannot be. These calls fail inside it:
 
-- `raise()`, `focus()` and `close()` on a window
-- `gnoblin.spawn()`
+- `raise()`, `lower()`, `focus()`, `close()` and `kill()` on a window
+- `gnoblin.spawn()` and `gnoblin.shell()`, and `kill()` on a process
 - `gnoblin.session.*()`
 
 Each is an error that changes nothing. The error names the property, as in `Client#4.opacity: the client is gone`. A style, a

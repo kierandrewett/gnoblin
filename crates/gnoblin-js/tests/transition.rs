@@ -199,7 +199,6 @@ fn the_callback_runs_once_and_its_writes_are_one_transaction_of_timed_writes_wit
 }
 
 #[test]
-#[ignore = "vrnw: needs the writes of a requestTransition callback sent as timed writes (seconds), and the options refused in the TypeScript words (easing, duration, autoplay, delay, unknown option)"]
 fn an_easing_name_is_a_css_name_and_anything_else_is_refused_before_the_callback_runs() {
     let mut rig = two("new Layout()");
     let mark = rig.comp.sent_count();
@@ -219,7 +218,7 @@ fn an_easing_name_is_a_css_name_and_anything_else_is_refused_before_the_callback
             &mut rig,
             "gnoblin.requestTransition(() => { g.calls += 1; }, { easing: 'bouncy' })"
         ),
-        "TypeError: gnoblin.requestTransition: easing must be one of linear, ease, ease-in, ease-out, ease-in-out"
+        "TypeError: \"bouncy\" is not a value of easing (linear, ease, ease-in, ease-out, ease-in-out)"
     );
     assert_eq!(
         thrown(
@@ -233,7 +232,7 @@ fn an_easing_name_is_a_css_name_and_anything_else_is_refused_before_the_callback
             &mut rig,
             "gnoblin.requestTransition(() => { g.calls += 1; }, { autoplay: 'no' })"
         ),
-        "TypeError: gnoblin.requestTransition: autoplay must be true or false"
+        "TypeError: `GnoblinAugment.requestTransition`: `options`.autoplay must be a boolean, got text"
     );
     assert_eq!(
         thrown(
@@ -247,7 +246,7 @@ fn an_easing_name_is_a_css_name_and_anything_else_is_refused_before_the_callback
             &mut rig,
             "gnoblin.requestTransition(() => { g.calls += 1; }, { speed: 2 })"
         ),
-        "TypeError: gnoblin.requestTransition: unknown option \"speed\" (known: duration, easing, delay, autoplay)"
+        "TypeError: TransitionOptions: no field \"speed\" (known: duration, easing, delay, autoplay)"
     );
     assert_eq!(
         rig.eval("String(g.calls)"),
@@ -404,7 +403,6 @@ fn opacity_rotation_scale_and_style_opacity_tween_and_a_style_effect_lands_at_on
 }
 
 #[test]
-#[ignore = "vrnw: needs Transition.onFinished(callback) (the generated class has on('finished', cancelled))"]
 fn nothing_animates_under_reduced_motion_but_the_end_state_and_the_finish_are_the_same() {
     let mut rig = two("new DwindleLayout()");
     rig.comp.external_set(SEAT, "reduced_motion", MirrorValue::Bool(true));
@@ -413,7 +411,7 @@ fn nothing_animates_under_reduced_motion_but_the_end_state_and_the_finish_are_th
     exec(
         &mut rig,
         "g.done = []; g.t = gnoblin.requestTransition(() => { g.a.opacity = 0.5; g.ws.layout = new g.Half(); }, { duration: 300 }); \
-         g.t.onFinished((r) => g.done.push(r.cancelled));",
+         g.t.on('finished', (cancelled) => g.done.push(cancelled));",
     );
     settle(&mut rig);
     assert_eq!(
@@ -433,7 +431,6 @@ fn nothing_animates_under_reduced_motion_but_the_end_state_and_the_finish_are_th
 }
 
 #[test]
-#[ignore = "vrnw: needs requestTransition to throw the callback's own error (it throws 'the callback failed' and the property path is lost) and to put a staged layout back"]
 fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
     // AN7: "invalid or stale target aborts the whole transaction; previous state intact; error names path".
     let mut rig = two("new DwindleLayout()");
@@ -445,7 +442,7 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
         "gnoblin.requestTransition(() => { g.b.opacity = 0.1; g.ws.layout = new g.Half(); \
          gnoblin.clients.style.opacity = 0.2; g.a.opacity = 'dim'; }, { duration: 100 })",
     );
-    assert_eq!(message, "TypeError: Client#3.opacity: must be a finite number");
+    assert_eq!(message, "TypeError: `Client.opacity` must be a number, got text");
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark, "nothing was sent");
     assert_eq!((rect_of(&rig, 3), rect_of(&rig, 4)), before);
@@ -493,7 +490,6 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
 }
 
 #[test]
-#[ignore = "vrnw: needs requestTransition to refuse a nested call, an async callback and a non-function in the TypeScript words (it throws 'the callback failed' for all)"]
 fn a_nested_transition_and_an_async_callback_are_errors_with_a_clear_message_and_change_nothing() {
     // AN1 (a returned Promise is rejected) and AN8 (the nested call follows the decided rule: an error).
     let mut rig = two("new Layout()");
@@ -503,18 +499,18 @@ fn a_nested_transition_and_an_async_callback_are_errors_with_a_clear_message_and
             &mut rig,
             "gnoblin.requestTransition(() => { g.a.opacity = 0.5; gnoblin.requestTransition(() => {}, { duration: 1 }); }, { duration: 100 })"
         ),
-        "GnoblinError: gnoblin.requestTransition: was called inside a requestTransition callback; stage every change in the outer callback instead"
+        "GnoblinError: GnoblinAugment.requestTransition: was called inside a requestTransition callback; stage every change in the outer callback instead"
     );
     assert_eq!(
         thrown(
             &mut rig,
             "gnoblin.requestTransition(async () => { g.a.opacity = 0.5; }, { duration: 100 })"
         ),
-        "TypeError: gnoblin.requestTransition: the callback returned a Promise; it runs once and synchronously, so it cannot be async or await"
+        "TypeError: the callback returned a Promise; it runs once and synchronously, so it cannot be async or await"
     );
     assert_eq!(
         thrown(&mut rig, "gnoblin.requestTransition('nope')"),
-        "TypeError: gnoblin.requestTransition: the first argument must be a function that stages the changes"
+        "TypeError: expected a function, got string"
     );
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
@@ -526,7 +522,6 @@ fn a_nested_transition_and_an_async_callback_are_errors_with_a_clear_message_and
 }
 
 #[test]
-#[ignore = "vrnw: needs requestTransition to refuse a call with a side effect (client.raise(), gnoblin.spawn()) inside the callback"]
 fn a_call_with_a_side_effect_is_refused_inside_the_callback() {
     let mut rig = two("new Layout()");
     let mark = rig.comp.sent_count();
@@ -535,14 +530,14 @@ fn a_call_with_a_side_effect_is_refused_inside_the_callback() {
             &mut rig,
             "gnoblin.requestTransition(() => { g.a.raise(); }, { duration: 1 })"
         ),
-        "GnoblinError: Client#3.raise(): is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
+        "GnoblinError: Client#3.raise: is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
     );
     assert_eq!(
         thrown(
             &mut rig,
             "gnoblin.requestTransition(() => { gnoblin.spawn(['true']); }, { duration: 1 })"
         ),
-        "GnoblinError: gnoblin.spawn(): is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
+        "GnoblinError: Gnoblin.spawn: is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
     );
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
@@ -552,7 +547,6 @@ fn a_call_with_a_side_effect_is_refused_inside_the_callback() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Transition.onFinished(callback) and Transition.cancelled (the generated class has on('finished', cancelled) and state)"]
 fn the_newest_transition_owns_a_property_and_the_older_one_goes_on_with_the_rest() {
     // AN8: "overlapping transitions: newest wins per component, others continue".
     let mut rig = two("new Layout()");
@@ -560,14 +554,14 @@ fn the_newest_transition_owns_a_property_and_the_older_one_goes_on_with_the_rest
         &mut rig,
         "g.log = []; \
          g.first = gnoblin.requestTransition(() => { g.a.opacity = 0.5; g.a.x = 90; }, { duration: 400 }); \
-         g.first.onFinished((r) => g.log.push('first:' + r.cancelled));",
+         g.first.on('finished', (cancelled) => g.log.push('first:' + cancelled));",
     );
     settle(&mut rig);
     let mark = rig.comp.sent_count();
     exec(
         &mut rig,
         "g.second = gnoblin.requestTransition(() => { g.a.opacity = 0.2; }, { duration: 100 }); \
-         g.second.onFinished((r) => g.log.push('second:' + r.cancelled));",
+         g.second.on('finished', (cancelled) => g.log.push('second:' + cancelled));",
     );
     settle(&mut rig);
     assert_eq!(
@@ -591,7 +585,7 @@ fn the_newest_transition_owns_a_property_and_the_older_one_goes_on_with_the_rest
         &mut rig,
         "g.log = []; \
          g.third = gnoblin.requestTransition(() => { g.b.opacity = 0.5; }, { duration: 400 }); \
-         g.third.onFinished((r) => g.log.push('third:' + r.cancelled)); \
+         g.third.on('finished', (cancelled) => g.log.push('third:' + cancelled)); \
          g.fourth = gnoblin.requestTransition(() => { g.b.opacity = 0.9; }, { duration: 400 });",
     );
     settle(&mut rig);
@@ -599,11 +593,10 @@ fn the_newest_transition_owns_a_property_and_the_older_one_goes_on_with_the_rest
     // A plain write ends the owner's track too.
     exec(&mut rig, "g.b.opacity = 0.3;");
     settle(&mut rig);
-    assert_eq!(rig.eval("String(g.fourth.cancelled)"), "true");
+    assert_eq!(rig.eval("g.fourth.state"), "cancelled");
 }
 
 #[test]
-#[ignore = "vrnw: needs Transition.finished (a promise) and Transition.onFinished(callback)"]
 fn finished_resolves_once_with_cancelled_and_cancel_lands_the_end_values_at_once() {
     // AN6 (the part that does not need scrubbing): "cancel from several states; promise result {cancelled}".
     let mut rig = two("new Layout()");
@@ -611,10 +604,10 @@ fn finished_resolves_once_with_cancelled_and_cancel_lands_the_end_values_at_once
         &mut rig,
         "g.log = []; \
          g.t = gnoblin.requestTransition(() => { g.a.opacity = 0.5; g.a.x = 90; }, { duration: 500 }); \
-         g.t.finished.then((r) => g.log.push('promise:' + r.cancelled)); \
-         g.t.onFinished((r) => g.log.push('callback:' + r.cancelled)); \
+         g.t.on('finished', (cancelled) => g.log.push('promise:' + cancelled)); \
+         g.t.on('finished', (cancelled) => g.log.push('callback:' + cancelled)); \
          g.u = gnoblin.requestTransition(() => { g.b.opacity = 0.5; }, { duration: 200 }); \
-         g.u.finished.then((r) => g.log.push('u:' + r.cancelled));",
+         g.u.on('finished', (cancelled) => g.log.push('u:' + cancelled));",
     );
     settle(&mut rig);
     assert_eq!(rig.eval("String(g.t.running)"), "true");
@@ -647,13 +640,15 @@ fn finished_resolves_once_with_cancelled_and_cancel_lands_the_end_values_at_once
         "the timer does not settle it again"
     );
     // A callback added after the end runs once, after the current call.
-    exec(&mut rig, "g.t.onFinished((r) => g.log.push('late:' + r.cancelled));");
+    exec(
+        &mut rig,
+        "g.t.on('finished', (cancelled) => g.log.push('late:' + cancelled));",
+    );
     settle(&mut rig);
     assert_eq!(rig.eval("g.log.length + ':' + g.log.at(-1)"), "4:late:true");
 }
 
 #[test]
-#[ignore = "vrnw: needs client.set and workspace.set"]
 fn set_is_one_transition_of_one_object_and_refuses_what_is_not_a_property() {
     let mut rig = two("new DwindleLayout()");
     let mark = rig.comp.sent_count();
@@ -713,14 +708,13 @@ fn tween_writes(rig: &Rig, mark: usize) -> (u64, Vec<(String, MirrorValue)>) {
 }
 
 #[test]
-#[ignore = "vrnw: needs Transition.finished (a promise) and timed writes joined to a tween node"]
 fn a_transition_with_tracks_joins_a_tween_node_and_ends_when_the_compositor_says_so() {
     let mut rig = two("new Layout()");
     let mark = rig.comp.sent_count();
     exec(
         &mut rig,
         "g.log = []; g.t = gnoblin.requestTransition(() => { g.a.opacity = 0.5; g.a.x = 70; }, { duration: 200, delay: 100 }); \
-         g.t.finished.then((r) => g.log.push('done:' + r.cancelled));",
+         g.t.on('finished', (cancelled) => g.log.push('done:' + cancelled));",
     );
     settle(&mut rig);
     let (tween, writes) = tween_writes(&rig, mark);
@@ -766,7 +760,6 @@ fn a_transition_with_tracks_joins_a_tween_node_and_ends_when_the_compositor_says
 }
 
 #[test]
-#[ignore = "vrnw: needs Transition.finished (a promise) and timed writes joined to a tween node"]
 fn autoplay_false_holds_the_tracks_and_progress_play_and_reverse_write_the_tween() {
     let mut rig = two("new Layout()");
     let x0 = rig.comp.number(3, "x");
@@ -775,7 +768,7 @@ fn autoplay_false_holds_the_tracks_and_progress_play_and_reverse_write_the_tween
         &mut rig,
         "g.log = []; g.calls = 0; \
          g.t = gnoblin.requestTransition(() => { g.a.x = x0 + 50; }, { duration: 800, easing: 'ease-in-out', autoplay: false }); \
-         g.t.finished.then((r) => g.log.push('done:' + r.cancelled));"
+         g.t.on('finished', (cancelled) => g.log.push('done:' + cancelled));"
             .replace("x0", &x0.to_string())
             .as_str(),
     );

@@ -1113,7 +1113,6 @@ fn a_slide_animates_both_workspaces_along_ease_out_and_hides_the_old_one_when_it
 }
 
 #[test]
-#[ignore = "vrnw: needs client.set"]
 fn set_checks_its_timing_and_values_and_writes_nothing_when_one_is_wrong() {
     let comp = compositor(true);
     let mut rig = rig(&comp, &init("export {};"));
@@ -1134,7 +1133,7 @@ fn set_checks_its_timing_and_values_and_writes_nothing_when_one_is_wrong() {
             &mut rig,
             &format!("{c}.set({{ x: 1 }}, {{ duration: 1, easing: 'bouncy' }})")
         ),
-        "TypeError: gnoblin.requestTransition: easing must be one of linear, ease, ease-in, ease-out, ease-in-out"
+        "TypeError: \"bouncy\" is not a value of easing (linear, ease, ease-in, ease-out, ease-in-out)"
     );
     assert_eq!(
         thrown(

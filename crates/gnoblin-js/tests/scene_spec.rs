@@ -226,13 +226,12 @@ fn a_transform_with_a_part_it_has_not_is_refused() {
 }
 
 #[test]
-#[ignore = "vrnw: needs client.set"]
 fn a_client_takes_a_transform_in_set_as_one_atomic_write_and_reads_position_and_committed_size() {
     let mut rig = world(1, "");
     let mark = rig.comp.sent_count();
     rig.eval(
         "globalThis.c = gnoblin.clients.at(0); \
-         c.set({ opacity: 0.92, visible: true, transform: { rotation: { x: 0, y: 0.12, z: 0 } } }, { duration: 250, easing: 'ease-out' }); 1",
+         c.set({ opacity: 0.92, visible: true, rotation: [0, 0.12, 0] }, { duration: 250, easing: 'ease-out' }); 1",
     );
     rig.frame();
     assert_eq!(rig.comp.sent_count() - mark, 1, "one transaction");
@@ -248,7 +247,7 @@ fn a_client_takes_a_transform_in_set_as_one_atomic_write_and_reads_position_and_
     );
     // Without options it is atomic and immediate.
     let mark = rig.comp.sent_count();
-    rig.eval("c.set({ opacity: 1, transform: { position: { x: 30, y: 40, z: -5 }, scale: 1.5 } }); 1");
+    rig.eval("c.set({ opacity: 1, position: [30, 40, -5], scale: [1.5, 1.5, 1.5] }); 1");
     rig.frame();
     assert_eq!(rig.comp.sent_count() - mark, 1, "one transaction");
     rig.settle();
@@ -272,10 +271,10 @@ fn a_client_takes_a_transform_in_set_as_one_atomic_write_and_reads_position_and_
     rig.eval("c.width = 400; 1");
     rig.frame();
     close(number(&mut rig, "c.width"), 400.0, "the asked width");
-    let message = thrown(&mut rig, "c.set({ transform: { pose: 1 } })");
+    let message = thrown(&mut rig, "c.set({ pose: [1, 2, 3] })");
     assert!(
-        message.contains("a transform has position, rotation and scale only"),
-        "{message}"
+        message.contains("set: pose is not a writable property"),
+        "a part the window has not is refused: {message}"
     );
 }
 
