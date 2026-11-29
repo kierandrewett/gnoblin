@@ -635,6 +635,22 @@ fn lock_node(comp: &Comp, state: &str) {
     comp.0.add_node(9, ROOT, "lock", vec![("state", text(state))]);
 }
 
+/// Runs frames until the shell has nothing left to do, and asserts it then asks for no turn: a locked, idle session sleeps, and a window
+/// waiting for the unlock does not wake it.
+fn sleeps(rig: &mut Rig) {
+    for _ in 0..20 {
+        if rig.shell.next_wake() != Some(Duration::ZERO) {
+            break;
+        }
+        rig.frame();
+    }
+    assert_eq!(
+        rig.shell.next_wake(),
+        None,
+        "a window waiting for the unlock asks for no turn"
+    );
+}
+
 #[test]
 fn a_window_that_arrives_under_the_lock_leaves_the_keyboard_with_the_window_that_had_it() {
     // New. The compositor gives the keyboard back at the unlock to the window the seat's focus named last, so a window that took it under
@@ -649,10 +665,8 @@ fn a_window_that_arrives_under_the_lock_leaves_the_keyboard_with_the_window_that
         comp.ops().is_empty(),
         "the arrival under the lock does not take the keyboard"
     );
+    sleeps(&mut rig);
     comp.external(9, "state", text("not-locked"));
-    // The arrival looks again for the unlock on the shell's clock, every 100 ms.
-    rig.advance(100);
-    rig.frame();
     rig.frame();
     assert!(
         comp.ops().is_empty(),
@@ -671,9 +685,9 @@ fn a_window_that_arrives_under_the_lock_takes_the_keyboard_at_the_unlock_when_no
     rig.frame();
     rig.frame();
     assert!(comp.ops().is_empty(), "nothing moves while the session is locked");
+    sleeps(&mut rig);
     comp.external(9, "state", text("not-locked"));
-    // The arrival looks again for the unlock on the shell's clock, every 100 ms.
-    rig.advance(100);
+    // Frames and no time: the state's move is what wakes the turn that gives the arrival the keyboard, nothing polls for it.
     rig.frame();
     rig.frame();
     assert_eq!(
