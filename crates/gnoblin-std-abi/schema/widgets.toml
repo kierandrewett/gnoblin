@@ -386,8 +386,9 @@ type = "string"
 name = "changed"
 since = "0.2.0"
 
-# A text that shows the time, as `format` says. It follows the clock a frame at a time, and asks for a frame when its text is due to
-# change: every second for a format with the `%S` or `%T` field, every minute otherwise, on the system clock's boundaries.
+# A text that shows the time, as `format` says. It reads its time in the toolkit's turn, and asks for a turn when its text is due to
+# change: every second for a format with the `%S` or `%T` field, every minute otherwise, on the boundaries of the time it shows (`now`, or
+# the system clock). A function given as `now` runs in that turn and never inside a call, so the text follows it from the next turn.
 [[object]]
 name = "clock"
 since = "0.2.0"
@@ -402,7 +403,7 @@ type = "string"
 since = "0.2.0"
 default = "%H:%M"
 
-# The time to show, in milliseconds since the Unix epoch. Left out, the system clock.
+# The time to show, in milliseconds since the Unix epoch. Left out, the system clock. The text follows it from the toolkit's next turn.
 [[object.property]]
 name = "now"
 type = "callback:time_source"

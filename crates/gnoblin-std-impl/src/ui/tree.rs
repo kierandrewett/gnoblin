@@ -186,6 +186,13 @@ impl Ui {
         self.read(cid, |widget| widget.alive).unwrap_or(false)
     }
 
+    /// How an error path names the canvas on `node`: its class and its number. `None` for a node that is not a canvas of this toolkit.
+    pub(crate) fn label_of(&self, node: u64) -> Option<String> {
+        let w = self.w.borrow();
+        let cid = *w.by_node.get(&node)?;
+        w.get(cid).map(|widget| format!("{}#{node}", widget.kind.title()))
+    }
+
     /// Puts `child` last under `parent`: the toolkit's tree and the compositor's.
     ///
     /// # Errors
@@ -314,14 +321,16 @@ impl Ui {
         }
         let subtree = w.subtree(cid);
         let mut ended = Vec::new();
-        let mut bar_ended = false;
+        let mut objects = Vec::new();
+        let mut needs_turn = false;
         for one in subtree {
             let node = match w.get_mut(one) {
                 Some(widget) if widget.alive => {
                     widget.alive = false;
                     widget.parent = None;
                     widget.children.clear();
-                    bar_ended |= widget.kind == WidgetKind::Bar;
+                    needs_turn |= matches!(widget.kind, WidgetKind::Bar | WidgetKind::Clock | WidgetKind::Toast);
+                    objects.push(widget.obj);
                     widget.node
                 }
                 _ => continue,
@@ -333,8 +342,16 @@ impl Ui {
             w.focus_seen = None;
         }
         drop(w);
-        if bar_ended {
-            // The room a bar took goes back to the windows: the toolkit's frame tells the library.
+        // The bindings of what ended (`properties.bind`) end with it.
+        if let Some(world) = crate::scene::registry::find(self.ctx) {
+            let mut engine = world.engine.borrow_mut();
+            for obj in objects {
+                engine.owner_ended(Some(obj));
+            }
+        }
+        if needs_turn {
+            // The room a bar took goes back to the windows, and a clock or a toast that ended no longer needs the wake it asked for: the
+            // toolkit's turn tells the library and plans the wake again.
             self.schedule();
         }
         ended

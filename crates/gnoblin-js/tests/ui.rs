@@ -2,8 +2,9 @@
 //!
 //! `FakeCompositor` is an in-memory `TreeLink` that behaves as far as the toolkit needs: it applies `New`,
 //! `Insert`, `Set` and `Destroy` the way the compositor does and echoes each as a change, answers a transaction with
-//! a reply, answers a `measure` call when a test says how, and destroys a window's canvases with the window. What it
-//! cannot show (the compositor decoding the paint list and drawing it) is `crates/gnoblin/tests/js_shell.rs`'s.
+//! a reply, and destroys a window's canvases with the window. The toolkit measures text itself (see "Text and the
+//! measurer" below), so the fake is not asked to.
+//! What it cannot show (the compositor decoding the paint list and drawing it) is `crates/gnoblin/tests/js_shell.rs`'s.
 //!
 //! The Box layout cases are the retired shell's arithmetic (`Box:arrange` in `data/retired shell/gnoblin/shell/ui.retired shell`), worked by
 //! hand: the retired corpus (`the retired retired corpus`) tests the paint and the measure but has no
@@ -11,17 +12,20 @@
 //! test's byte for byte (`string.pack` in that file is `pack` here) and one list of every op is compared with
 //! `gnoblin_paint::encode`, which the compositor's own decoder reads.
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 
 use gnoblin_paint::{PaintList, PaintOp, Rgba8, decode, encode};
+use gnoblin_std_impl::ui_testing::{self, Measurer};
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 mod common;
 use common::*;
 
 /// What every init file imports.
 const IMPORTS: &str =
-    "import { Box, Canvas, Decorations, Grid, Icon, Text, Titlebar, Workspace } from \"gnoblin-std\";\n";
+    "import { Box, Canvas, Decorations, Grid, Icon, Text, Titlebar, Widget, Workspace } from \"gnoblin-std\";\n";
 
 fn rig(init_body: &str) -> Rig {
     rig_with(IMPORTS, init_body)
@@ -132,95 +136,115 @@ fn nothing_is_written_again_for_a_frame_that_changed_nothing() {
     );
 }
 
-// ---- Text and the measure call ------------------------------------------------------------------------------------
+// ---- Text and the measurer ----------------------------------------------------------------------------------------
+//
+// The toolkit measures a text in the process that holds it, with the painter the compositor draws with, so a text's size is known
+// the moment it is asked and no `measure` call goes to the compositor. A test replaces the measurer with a rule, as the toolkit's own
+// tests do (`ui_testing::set_measurer`), so a machine's fonts decide nothing. A string the rule does not know is refused, and the
+// text then takes the estimate.
 
-#[test]
-#[ignore = "vrnw: needs Text to ask the compositor to measure (no measure call is sent) and to estimate half its size a glyph (26 wide for 'Hello' at size 10, expected 25)"]
-fn a_text_asks_the_compositor_to_measure_and_takes_the_answer() {
-    let mut rig = rig("(globalThis as any).t = new Text({ text: 'Hello', size: 10 });");
-    // Until the answer the metrics are the estimate: half the size a glyph, 3/2 a line, 11/10 to the baseline.
-    assert_eq!(rig.eval("[t.width, t.height, t.ascent].join()"), "25,15,11");
-    rig.settle();
-    let node = rig.ids("[t.node]")[0];
-    let asked = rig.comp.measures();
-    assert_eq!(
-        asked,
-        [Measure {
-            token: asked[0].token,
-            node,
-            size: 10.0,
-            text: "sans\nHello".to_owned(),
-        }],
-        "one call, on the text's own node, with the size as a double and `font\\ntext`"
-    );
-    rig.comp.answer(asked[0].token, "31 15 12", "");
-    rig.settle();
-    assert_eq!(rig.eval("[t.width, t.height, t.ascent].join()"), "31,15,12");
-    assert_eq!(rig.comp.measures().len(), 1, "an answered text is not asked again");
+/// What a measurement answers: width, height and ascent, or the name of the refusal.
+type Answer = Result<(u32, u32, u32), &'static str>;
+
+/// A measurer that answers from a table and keeps every question: `font`, `size` and `text`.
+struct Scripted {
+    answers: Vec<(&'static str, Answer)>,
+    asked: RefCell<Vec<(String, f64, String)>>,
+}
+
+impl Measurer for Scripted {
+    fn measure(&self, font: &str, size: f64, text: &str) -> Answer {
+        self.asked.borrow_mut().push((font.to_owned(), size, text.to_owned()));
+        self.answers
+            .iter()
+            .find(|(known, _)| *known == text)
+            .map_or(Err("unavailable"), |(_, answer)| *answer)
+    }
+}
+
+/// Measures every text of this test with `answers` from now on. The rule is the thread's, and each test has a thread of its own.
+fn script(answers: Vec<(&'static str, Answer)>) -> Rc<Scripted> {
+    let measurer = Rc::new(Scripted {
+        answers,
+        asked: RefCell::new(Vec::new()),
+    });
+    ui_testing::set_measurer(measurer.clone());
+    measurer
+}
+
+impl Scripted {
+    /// The texts asked about so far, with the font and size each was asked at.
+    fn asked(&self) -> Vec<(String, f64, String)> {
+        self.asked.borrow().clone()
+    }
 }
 
 #[test]
-#[ignore = "vrnw: needs Text to ask the compositor to measure: no measure call is sent"]
-fn changing_the_text_falls_back_to_the_estimate_asks_again_and_ignores_a_late_answer() {
+fn a_text_is_measured_with_its_font_and_size_and_takes_the_answer() {
+    let measurer = script(vec![("Hello", Ok((31, 15, 12)))]);
     let mut rig = rig("(globalThis as any).t = new Text({ text: 'Hello', size: 10 });");
+    assert_eq!(rig.eval("[t.width, t.height, t.ascent].join()"), "31,15,12");
     rig.settle();
-    let first = rig.comp.measures()[0].token;
-    rig.comp.answer(first, "31 15 12", "");
+    assert_eq!(
+        measurer.asked(),
+        [("sans".to_owned(), 10.0, "Hello".to_owned())],
+        "one question, with the font, the size as a double and the text"
+    );
+    assert_eq!(rig.eval("[t.width, t.height, t.ascent].join()"), "31,15,12");
+    assert_eq!(measurer.asked().len(), 1, "a measured text is not asked again");
+}
+
+#[test]
+fn changing_the_text_is_measured_again_for_the_new_text() {
+    let measurer = script(vec![("Hello", Ok((31, 15, 12))), ("Hello, world", Ok((74, 15, 12)))]);
+    let mut rig = rig("(globalThis as any).t = new Text({ text: 'Hello', size: 10 });");
     rig.settle();
     assert_eq!(rig.eval("t.width"), "31");
     rig.eval("t.text = 'Hello, world'; 1");
     assert_eq!(
         rig.eval("t.width"),
-        "60",
-        "while the new answer is out the width is the estimate"
+        "74",
+        "the new text has its own measurement at once"
     );
     rig.settle();
-    let asked = rig.comp.measures();
-    assert_eq!(asked.len(), 2, "new text asks again");
-    assert_eq!(asked[1].text, "sans\nHello, world");
-    // The first question's answer arrives late: it is for text the node no longer has.
-    rig.comp.answer(first, "99 15 12", "");
-    rig.settle();
-    assert_eq!(rig.eval("t.width"), "60");
-    rig.comp.answer(asked[1].token, "74 15 12", "");
-    rig.settle();
+    let asked = measurer.asked();
+    assert_eq!(asked.len(), 2, "new text asks again: {asked:?}");
+    assert_eq!(asked[1], ("sans".to_owned(), 10.0, "Hello, world".to_owned()));
     assert_eq!(rig.eval("t.width"), "74");
 }
 
 #[test]
-#[ignore = "vrnw: needs Text to ask the compositor to measure: no measure call is sent"]
 fn a_refused_measure_keeps_the_estimate_is_reported_and_is_not_asked_again() {
+    let measurer = script(vec![("Hi", Err("unavailable"))]);
     let mut rig = rig("(globalThis as any).t = new Text({ text: 'Hi', size: 10 });");
-    rig.settle();
-    let token = rig.comp.measures()[0].token;
-    rig.comp.answer(token, "", "unavailable");
-    let diagnostics = rig.settle();
+    let mut diagnostics = rig.settle();
+    assert_eq!(rig.eval("t.width"), "10", "the estimate stays");
+    diagnostics.extend(rig.settle());
     assert!(
         diagnostics
             .iter()
             .any(|line| line.contains("measure failed: unavailable")),
         "{diagnostics:?}"
     );
-    assert_eq!(rig.eval("t.width"), "10", "the estimate stays");
-    rig.settle();
     assert_eq!(
-        rig.comp.measures().len(),
+        measurer.asked().len(),
         1,
         "a refusal is not asked again for the same text"
     );
 }
 
 #[test]
-#[ignore = "vrnw: needs Text to estimate half its size a glyph (26 wide, expected 20)"]
 fn a_multi_line_text_is_as_tall_as_its_lines_and_as_wide_as_its_widest() {
+    // Nothing measures: the estimate is half the size a glyph, 3/2 a line and 11/10 to the baseline.
+    script(Vec::new());
     let mut rig = rig("(globalThis as any).t = new Text({ text: 'a\\nbbbb\\ncc', size: 10 });");
     assert_eq!(rig.eval("[t.width, t.height].join()"), "20,45");
 }
 
 #[test]
-#[ignore = "vrnw: needs Text to estimate half its size a glyph: the cut text differs ('A long w…', expected 'A long wi…')"]
 fn a_text_that_ellipsizes_is_cut_to_the_room_its_node_has() {
     // No answer: the estimate is 19 glyphs at 5 pixels, 95 wide; 50 pixels keep 19 * 50 // 95 - 1 = 9 glyphs.
+    script(Vec::new());
     let mut rig = rig(
         "const roomy = new Text({ text: 'A long window title', size: 10, ellipsize: true });\n\
          const cut = new Text({ text: 'A long window title', size: 10, ellipsize: true, width: 50 });\n\
@@ -362,23 +386,22 @@ fn a_text_squeezed_shorter_than_its_line_is_centred_in_its_node() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a Canvas subclass's draw() returning paint ops (the generated Canvas paints through a Widget behaviour: the list is empty)"]
-fn a_canvas_paints_the_ops_its_draw_returns_in_the_encoding_the_compositor_decodes() {
-    let mut rig = rig("class Chart extends Canvas {\n\
-             draw() {\n\
+fn a_canvas_paints_the_ops_its_widget_returns_in_the_encoding_the_compositor_decodes() {
+    let mut rig = rig("class Chart extends Widget {\n\
+             paint() {\n\
                  return [\n\
                      { op: 'rect', x: 1, y: 2, width: 30, height: 40, radius: 3, fill: '#102030', stroke: '#f0a8', strokeWidth: 1.5 },\n\
                      { op: 'line', x1: 0, y1: 0, x2: 10, y2: 20, width: 2, color: '#ffffff80' },\n\
                      { op: 'text', text: 'h\\u00e9llo', x: 4, y: 5, size: 13, color: '#c6d0f5', font: 'mono' },\n\
                      { op: 'icon', name: 'window-close-symbolic', x: 1, y: 1, size: 16, color: '#fff' },\n\
-                     { op: 'pushClip', x: 0, y: 0, width: 8, height: 8, radius: 2 },\n\
-                     { op: 'popClip' },\n\
-                     { op: 'pushOpacity', alpha: 0.5 },\n\
-                     { op: 'popOpacity' },\n\
+                     { op: 'push-clip', x: 0, y: 0, width: 8, height: 8, radius: 2 },\n\
+                     { op: 'pop-clip' },\n\
+                     { op: 'push-opacity', alpha: 0.5 },\n\
+                     { op: 'pop-opacity' },\n\
                  ];\n\
              }\n\
          }\n\
-         const chart = new Chart({ width: 40, height: 40 });\n\
+         const chart = new Canvas({ width: 40, height: 40, behaviour: new Chart() });\n\
          (globalThis as any).ids = [chart.node];");
     assert!(rig.load_diagnostics.is_empty(), "{:?}", rig.load_diagnostics);
     rig.settle();
@@ -441,15 +464,16 @@ fn a_canvas_paints_the_ops_its_draw_returns_in_the_encoding_the_compositor_decod
 }
 
 #[test]
-#[ignore = "vrnw: needs a Canvas subclass's draw() returning paint ops, and a bad op named in the diagnostics"]
 fn an_op_that_cannot_be_encoded_is_reported_and_leaves_the_content_alone() {
-    let mut rig = rig("class Bad extends Canvas {\n\
+    let mut rig = rig("class Bad extends Widget {\n\
              fixed = false;\n\
-             draw() {\n\
+             paint() {\n\
                  return [{ op: 'rect', x: 0, y: 0, width: 4, height: 4, fill: this.fixed ? '#000' : 'red' }];\n\
              }\n\
          }\n\
-         const bad = new Bad({ width: 4, height: 4 });\n\
+         const painter = new Bad();\n\
+         const bad = new Canvas({ width: 4, height: 4, behaviour: painter });\n\
+         (globalThis as any).painter = painter;\n\
          (globalThis as any).bad = bad;\n\
          (globalThis as any).ids = [bad.node];");
     let diagnostics = rig.settle();
@@ -459,7 +483,8 @@ fn an_op_that_cannot_be_encoded_is_reported_and_leaves_the_content_alone() {
         "the bad op is named: {diagnostics:?}"
     );
     assert_eq!(rig.comp.content(id), None, "nothing is written for a bad op");
-    rig.eval("bad.fixed = true; 1");
+    // The widget the shell holds changed behind the toolkit's back: the canvas is asked to paint again.
+    rig.eval("painter.fixed = true; bad.invalidate(); 1");
     let diagnostics = rig.settle();
     assert_eq!(diagnostics, Vec::<String>::new());
     assert!(
@@ -530,10 +555,9 @@ fn a_titlebar_is_a_box_of_a_drag_area_with_the_title_and_the_three_buttons() {
 }
 
 #[test]
-#[ignore = "vrnw: needs TitlebarStyle.height: the generated style has no bar height, and the test sets 40 and reads the bar 40 high"]
 fn a_titlebar_follows_its_client_and_takes_its_look_from_plain_fields() {
     let mut rig = rig(
-        "Decorations.get().style = { buttons: ['close'], focusedFill: '#112233', unfocusedFill: '#445566' };\n\
+        "Decorations.get().style = { height: 40, buttons: ['close'], focusedFill: '#112233', unfocusedFill: '#445566' };\n\
          Decorations.get().start();",
     );
     rig.comp.create_window(3, "term", "foot");

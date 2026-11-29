@@ -220,13 +220,21 @@ fn a_timer_wakes_the_frame_at_its_deadline_and_not_before() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Toast to register a wake with the shell (next_wake is None while a toast fades)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn a_card_that_fades_with_the_clock_keeps_the_loop_running_until_it_ends() {
+    // The toolkit asks for a turn each frame period (16 ms) while a card is up, on the core's timer: the loop wakes for it and is not
+    // asked to spin in between.
     let mut rig = world(1, false, "new Layout()", "");
     exec(&mut rig, "Toast.show('hello')");
     for _ in 0..5 {
-        assert!(rig.next_frame_runs(), "a toast is up, so every turn draws");
-        assert_eq!(rig.shell.next_wake(), Some(Duration::ZERO));
+        rig.quiet();
+        let wait = rig
+            .shell
+            .next_wake()
+            .expect("a toast is up, so the next frame is waited for");
+        assert!(wait > Duration::ZERO && wait <= Duration::from_millis(16), "{wait:?}");
+        rig.advance(16);
+        assert!(rig.next_frame_runs(), "a toast is up, so every frame period draws");
     }
     rig.advance(10_000);
     rig.quiet();

@@ -723,7 +723,6 @@ fn the_alert_closes_when_the_window_answers_again_or_goes_and_under_a_lock() {
 }
 
 #[test]
-#[ignore = "vrnw: needs an alert that opens to close an open window menu"]
 fn a_shell_that_does_not_start_the_alert_has_none_and_an_alert_closes_an_open_window_menu() {
     let mut rig = world(1, MENU);
     stuck(&mut rig, 3, true);
@@ -856,7 +855,7 @@ fn the_clock_formats_the_time() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Clock to take a `now` option: `new Clock({ now })` throws \"Clock.new: the callback failed\""]
+#[ignore = "owner decision: a Clock with `now` re-reads it only on its own wake (the shown minute's end); re-reading every frame needs a polling timer that wakes an idle shell. Kieran to choose"]
 fn the_clock_follows_the_time() {
     let mut rig = world(1, "export {};");
     exec(
@@ -1365,7 +1364,7 @@ fn exec(rig: &mut Rig, code: &str) {
 // ---- change gating: the alert's look at the windows ----------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs NotRespondingAlerts to ask the shell for a frame when its look is due (JsShell::next_wake is None)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn an_unresponsive_window_gets_its_alert_when_the_look_a_frame_skipped_comes_due() {
     // The compositor writes `unresponsive` and that wakes a frame, which may come too soon after the last look for the
     // alert to look again. The alert then asks for a frame when its interval has passed: nothing else would send one.

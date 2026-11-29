@@ -47,6 +47,11 @@ pub(crate) fn show_at_pointer(ui: &Rc<Ui>, node: u64) {
     windows::show_at_pointer(ui, node);
 }
 
+/// Closes the open window menu and gives the keyboard back. Answers whether a menu was open.
+pub(crate) fn close(ui: &Rc<Ui>) -> bool {
+    windows::close(ui)
+}
+
 /// The toolkit's frame: the menu closes with its window or the lock, and pinned windows stay above.
 pub(crate) fn watch(ui: &Rc<Ui>) {
     windows::watch(ui);

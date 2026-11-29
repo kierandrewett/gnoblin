@@ -688,7 +688,6 @@ fn a_reload_takes_every_node_the_generation_mounted_away() {
 // ---- reactive nodes -----------------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs property bindings on UI nodes (node.properties.bind): the fill throws on `dot.properties`"]
 fn a_node_in_an_outlet_follows_the_window_through_a_binding_without_the_script_running_again() {
     let mut rig = world(
         0,
@@ -696,7 +695,9 @@ fn a_node_in_an_outlet_follows_the_window_through_a_binding_without_the_script_r
             if (!frame.server) return false;\n\
             frame.top.size = 20;\n\
             const dot = new Box({ width: 10, height: 10, fill: '#ff0000' });\n\
-            dot.properties.bind('visible', () => !client.focused);\n\
+            // The `client` a frame is given is the window as it was when the callback ran: the binding follows the live window.\n\
+            const live = gnoblin.clients.toList().find((c) => String(c.id) === client.id);\n\
+            dot.properties.bindFlag('visible', () => !live.focused);\n\
             frame.top.add(dot);\n\
             globalThis.dot = dot.node;\n\
         } });",

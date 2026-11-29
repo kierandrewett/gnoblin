@@ -263,7 +263,7 @@ fn node_members(class: Class<'_>) -> Class<'_> {
             Ok(Val::List(list))
         })
         .get("world_transform", |h, _| Ok(pose_val(&h.world_pose()?)))
-        .get("properties", |h, cx| bindings_val(cx, h))
+        .get("properties", |h, cx| bindings_val(cx, h.node))
         .method("add", |h, cx, args| {
             let child = args[0].object()?;
             let (child_node, _) = node_of(cx, child)?;

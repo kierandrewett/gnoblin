@@ -253,11 +253,13 @@ impl SceneWorld {
         self.entries.borrow_mut().get_mut(&node).map(change)
     }
 
-    /// How an error path names the node: its class and its number.
+    /// How an error path names the node: its class and its number. A canvas of the toolkit is named by its toolkit class.
     pub(crate) fn label(&self, node: u64) -> String {
         match self.entry(node) {
             Some(entry) => format!("{}#{node}", entry.kind.label()),
-            None => format!("Node#{node}"),
+            None => crate::ui::find(self.ctx)
+                .and_then(|ui| ui.label_of(node))
+                .unwrap_or_else(|| format!("Node#{node}")),
         }
     }
 

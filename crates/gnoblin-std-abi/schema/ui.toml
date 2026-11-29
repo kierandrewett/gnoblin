@@ -724,6 +724,15 @@ type = "uint"
 since = "0.2.0"
 readonly = true
 
+# The reactive properties of the canvas: `canvas.properties.bind_flag("visible", () => !client.focused)` keeps `visible` in step with what
+# the function reads, from the turn after the call and again after a change. A binding ends with the canvas. It is the same
+# `node_bindings` a scene node has.
+[[object.property]]
+name = "properties"
+type = "object:node_bindings"
+since = "0.2.0"
+readonly = true
+
 # The canvas this one is a child of, or none for the root of a tree (or one mounted on a window).
 [[object.property]]
 name = "parent"
