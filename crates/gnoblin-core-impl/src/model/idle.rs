@@ -106,12 +106,29 @@ fn reading_of_link() -> Option<(u64, u64)> {
     Some((uint("idle_ms")?, uint("inhibitors")?))
 }
 
-/// Whether an event is one the service listens for: the idle object's readings, and the end of the connection.
+/// Whether an event is one the service listens for: the idle object's readings, and the end of the connection or of the object.
 fn is_idle_event(event: &ShellEvent) -> bool {
     match event {
-        ShellEvent::Owner(OwnerNotice::Lost(_)) => true,
+        ShellEvent::Owner(OwnerNotice::Lost(_) | OwnerNotice::IdleGone(_)) => true,
         ShellEvent::Owner(OwnerNotice::Property { class, .. }) => class == "idle",
         _ => false,
+    }
+}
+
+/// Gives the owner connection back when the generation has no watch and no hold left, unless something else (the session service, a
+/// shell of its own) uses it. The next watch or hold opens a new one, and reads nothing from this one's last reading.
+fn close_unused(ctx: GnoblinCtx) {
+    let unused = IDLE.with(|idle| {
+        idle.with(ctx, |table| {
+            let unused = table.watches.is_empty() && table.holds.is_empty();
+            if unused {
+                table.reading = None;
+            }
+            unused
+        })
+    });
+    if unused {
+        crate::session::with(crate::session::Session::close_idle_verbs);
     }
 }
 
@@ -119,7 +136,7 @@ fn is_idle_event(event: &ShellEvent) -> bool {
 fn connect(cx: &Cx<'_>) -> bool {
     let ctx = cx.ctx();
     let service = cx.me();
-    let opened = crate::session::with(|session| session.verbs().map(|_| ()));
+    let opened = crate::session::with(|session| session.verbs_for_idle().map(|_| ()));
     if let Err((_, why)) = opened {
         let first = IDLE.with(|idle| {
             idle.with(ctx, |table| {
@@ -147,7 +164,7 @@ fn connect(cx: &Cx<'_>) -> bool {
         let heard = glue::hear(ctx, "idle readings", is_idle_event, move |event| {
             let event = event.clone();
             let _ = crate::object::run_in(ctx, service, |cx| match event {
-                ShellEvent::Owner(OwnerNotice::Lost(why)) => lost(cx, &why),
+                ShellEvent::Owner(OwnerNotice::Lost(why) | OwnerNotice::IdleGone(why)) => lost(cx, &why),
                 _ => deliver(cx),
             });
         });
@@ -344,6 +361,7 @@ fn cancel(cx: &Cx<'_>, watch: &mut IdleWatchState) {
     cx.emit("closed", vec![me, Val::Text("cancelled".to_owned())]);
     // What is queued for the watch is told first, and then the library lets go of it.
     cx.later_on(obj, move |cx| cx.unhold(obj));
+    close_unused(cx.ctx());
 }
 
 /// `inhibit`.
@@ -420,6 +438,7 @@ fn refused(cx: &Cx<'_>, obj: Obj, code: &str) {
         &format!("gnoblin.idle: the compositor refused the hold {holder:?}: {code}"),
     );
     cx.later_on(obj, move |cx| cx.unhold(obj));
+    close_unused(cx.ctx());
 }
 
 /// Gives a hold back.
@@ -439,6 +458,7 @@ fn release(cx: &Cx<'_>, hold: &mut Hold) {
         );
     }
     cx.later_on(obj, move |cx| cx.unhold(obj));
+    close_unused(cx.ctx());
 }
 
 pub(super) fn register(builder: &mut Builder) {

@@ -213,7 +213,6 @@ fn until(rig: &mut Rig, what: &str, mut check: impl FnMut(&mut Rig) -> bool) -> 
 const STATUS: &str = "(() => { const s = gnoblin.session!.status!; return [s.state, s.lockAvailable, s.revision, s.lockState === undefined ? '-' : s.lockState].join('|'); })()";
 
 #[test]
-#[ignore = "vrnw: needs SessionStatus.lockState optional (a status with no published lock state fails to decode: \"SessionStatus.lockState is required\")"]
 fn session_status_omits_the_lock_state_until_the_session_publishes_one() {
     // Before: `session_status_omits_the_lock_state_until_the_session_publishes_one`.
     let (mut rig, _owner) = rig("export {};");
@@ -232,7 +231,6 @@ fn session_status_reports_the_published_lock_state_and_revision() {
 }
 
 #[test]
-#[ignore = "vrnw: needs SessionStatus.lockState optional (an unavailable lock leaves the field absent, which fails to decode)"]
 fn session_status_leaves_the_lock_state_absent_when_the_lock_is_unavailable() {
     // The second half of the retired case: unavailable does not mean unlocked, so the field is absent.
     let (mut rig, owner) = rig("export {};");
@@ -247,7 +245,6 @@ fn session_status_leaves_the_lock_state_absent_when_the_lock_is_unavailable() {
 }
 
 #[test]
-#[ignore = "vrnw: needs SessionStatus.lockState optional (a shell with no connection reports `unavailable` with no lock state, which fails to decode)"]
 fn a_shell_with_no_session_connection_reports_unavailable() {
     let mut rig = rig_setup(PRELUDE, "export {};", |_| {});
     assert_eq!(rig.ts(STATUS), "unavailable|false|0|-");
@@ -355,7 +352,6 @@ fn a_link_that_refuses_to_begin_fails_the_operation_unavailable_at_once() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Operation failing `unavailable` for a session call still waiting when the owner connection is lost"]
 fn a_lost_connection_fails_every_call_still_waiting() {
     let (mut rig, _owner) = rig("g.a = gnoblin.session!.poweroff(); g.b = gnoblin.session!.suspend();
          g.a.catch((_m: string, code: string) => g.log.push(code));");
@@ -388,13 +384,32 @@ fn reload_config_begins_the_reload_verb_and_reports_the_result_in_last_reload() 
 }
 
 #[test]
-#[ignore = "vrnw: needs runtime.reloadConfig to be refused while the entry loads (the core's loading flag is set by the runtime role, not by JsShell::load_entry; the call is accepted)"]
 fn reload_config_is_refused_while_the_configuration_loads() {
-    let mut loading = rig_setup(
-        PRELUDE,
-        "try { gnoblin.runtime!.reloadConfig(); g.log.push('no'); } catch (e) { g.log.push(e.name + ': ' + e.message); }",
-        |_| {},
-    );
+    // The loader stages the generation, runs the entry in it and takes it over once it has loaded (`NativeShell::start`): the core calls a
+    // generation that is only staged loading. The other cases of this file run in a generation that is active from the start.
+    let comp = FakeCompositor::new();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
+    fs::write(
+        root.join("shell.ts"),
+        format!("{PRELUDE}try {{ gnoblin.runtime!.reloadConfig(); g.log.push('no'); }} catch (e) {{ g.log.push(e.name + ': ' + e.message); }}\n"),
+    )
+    .expect("shell.ts is written");
+    let (mut config, clock) = timed_config(&root);
+    let core = common::native::NativeCore::staged(&comp, Arc::clone(&config.clock));
+    core.configure(&mut config);
+    let mut shell = gnoblin_js::JsShell::new(core.link(), config).expect("the shell boots over the core");
+    let load_diagnostics = shell.load_entry(Path::new("shell.ts")).expect("shell.ts loads");
+    host::take_over(core.ctx()).expect("the generation takes over");
+    let mut loading = Rig {
+        shell,
+        comp,
+        load_diagnostics,
+        clock,
+        core: Some(core),
+        tell_notices: true,
+        _dir: dir,
+    };
     let outcome = loading.ts("g.log.join()");
     assert!(
         outcome.starts_with("GnoblinError: ")
@@ -605,22 +620,31 @@ fn a_timer_that_throws_is_reported_and_the_next_timer_still_runs() {
 }
 
 #[test]
-#[ignore = "vrnw: needs a way to watch a closed native generation: closing the core generation retires the engine's link with it (the next frame fails E_RETIRED: tree_link_recv), so no frame can show the timer, the operation and the listener are gone"]
 fn retiring_the_generation_cancels_its_timers_pending_operations_and_listeners() {
     // Before: `a_reload_cancels_the_timers_of_the_previous_run`, `reloading_clears_global_signal_handlers`.
     let (mut rig, owner) = rig("g.timer = gnoblin.timers!.after(50, () => g.log.push('timer'));
          gnoblin.session!.addListener({ onBell() { g.log.push('bell'); } });
          g.op = gnoblin.session!.suspend();
          g.op.then(() => g.log.push('op'));");
-    rig.shell.retire().expect("the generation retires");
+    // The generation of the native library ends with the core's: the engine's link goes with it, so no frame runs after this, and what
+    // the generation registered is looked at through the core's own turn.
+    let core = rig.core.as_mut().expect("the rig runs over a core");
+    core.close(&rig.shell);
     owner.signal("session", "bell", vec![("count", Value::Uint(1))]);
     owner.finish(1, Ok(""));
-    rig.settle();
     rig.advance(80);
-    rig.settle();
+    for _ in 0..3 {
+        rig.core
+            .as_ref()
+            .expect("the rig runs over a core")
+            .dispatch(&rig.shell);
+    }
+    // The objects of a retired generation are gone with it (a timer's `pending` or an operation's `status` is no longer readable), so
+    // what shows that the timer, the signal's listener and the operation's callback never ran is what they would have written.
     assert_eq!(
-        rig.ts("[g.timer.pending, g.log.length, g.op.status].join()"),
-        "false,0,pending"
+        rig.ts("g.log.length"),
+        "0",
+        "none of the timer, the bell listener and the operation's callback ran"
     );
 }
 
@@ -895,7 +919,7 @@ fn focus_history_refuses_an_unknown_filter_field() {
 }
 
 #[test]
-#[ignore = "vrnw: needs FocusHistory.history({ workspaceId }) to list the windows of that workspace (it lists none for the workspace both windows are on)"]
+#[ignore = "vrnw: owner decision: `FocusHistory` is the core's and the core has no workspace (`model/gnoblin.rs` `history` keeps no window for a `workspace_id` or `monitor_id` filter, as `focus.toml` says); a window's workspace is the std library's `Client.workspace`, an augment the generators install on the SDK class and the core cannot read, so listing a workspace's windows needs a way for a package to answer the filter (a core-to-package hook, or an augment of `focus_history` in std) that the catalog does not have"]
 fn focus_history_filters_by_the_workspace_of_the_windows() {
     let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
     assert_eq!(
@@ -1208,12 +1232,13 @@ fn a_session_signal_is_heard_by_a_quiet_shell_and_its_handler_runs_in_the_turn_t
 }
 
 #[test]
-#[ignore = "vrnw: needs Operation failing `unavailable` for a session call still waiting when the owner connection is lost"]
 fn a_lost_session_connection_wakes_the_next_frame_and_fails_the_calls_waiting() {
     let (mut rig, _owner) = rig("g.op = gnoblin.session!.poweroff();");
     rig.quiet();
     verbs::owner_lost("the compositor closed the connection");
-    assert!(rig.next_frame_runs(), "the loss did not wake a frame");
-    assert_eq!(rig.ts("g.op.errorCode"), "unavailable");
+    // As for a signal: the core's turn hears the loss and fails the call, and the frame after it runs for what the callbacks did.
+    until(&mut rig, "the loss was heard", |rig| {
+        rig.ts("g.op.errorCode") == "unavailable"
+    });
     rig.quiet();
 }

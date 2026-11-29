@@ -164,6 +164,9 @@ pub(crate) struct Session {
     /// How to reach the compositor's verbs, and the connection once a shell asked for it.
     verb_provider: Option<Box<dyn VerbLinkProvider>>,
     verbs: Option<Box<dyn VerbLink>>,
+    /// Whether something besides the idle service uses the connection (a session verb, a signal, a native shell's call), so that the
+    /// idle service may not close it when its own last watch or hold ends.
+    verbs_pinned: bool,
     /// How to reach the compositor's dialog slot, and the connection once a shell wanted it.
     slot_provider: Option<Arc<dyn SlotLinkProvider>>,
     slots: Option<SlotConnection>,
@@ -196,6 +199,7 @@ impl Default for Session {
             reported_revision: None,
             verb_provider: None,
             verbs: None,
+            verbs_pinned: false,
             slot_provider: None,
             slots: None,
             slot_timings: SlotTimings::default(),
@@ -234,12 +238,35 @@ impl Session {
         self.verb_provider = Some(provider);
     }
 
-    /// The connection for verbs, opened through the provider the first time it is asked for.
+    /// The connection for verbs, opened through the provider the first time it is asked for. Whoever asks keeps it open: only the idle
+    /// service gives it back ([`Self::verbs_for_idle`], [`Self::close_idle_verbs`]).
     ///
     /// # Errors
     ///
     /// The ABI code and text: the host gave the core no way to reach the compositor's verbs, or it would not open.
     pub(crate) fn verbs(&mut self) -> Result<&mut Box<dyn VerbLink>, (i32, String)> {
+        self.verbs_pinned = true;
+        self.open_verbs()
+    }
+
+    /// [`Self::verbs`] for the idle service, which closes the connection again when it has no watch and no hold left
+    /// ([`Self::close_idle_verbs`]) unless something else keeps it open.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::verbs`].
+    pub(crate) fn verbs_for_idle(&mut self) -> Result<&mut Box<dyn VerbLink>, (i32, String)> {
+        self.open_verbs()
+    }
+
+    /// Closes the connection for verbs the idle service opened, when nothing else uses it: the next call opens a new one.
+    pub(crate) fn close_idle_verbs(&mut self) {
+        if !self.verbs_pinned {
+            self.verbs = None;
+        }
+    }
+
+    fn open_verbs(&mut self) -> Result<&mut Box<dyn VerbLink>, (i32, String)> {
         if self.verbs.is_none() {
             let Some(provider) = self.verb_provider.as_ref() else {
                 return Err((

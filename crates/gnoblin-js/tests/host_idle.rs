@@ -422,7 +422,6 @@ fn the_connection_is_opened_when_a_script_first_wants_it_and_one_serves_any_numb
 }
 
 #[test]
-#[ignore = "vrnw: needs the owner connection closed when the last watch or hold ends (the native core keeps the shell's one connection open for the generation)"]
 fn the_connection_is_closed_when_it_has_no_watch_or_hold_and_a_later_watch_opens_a_new_one() {
     let mut rig = rig("g.make = () => { g.w = gnoblin.idle.watch(100); };");
     rig.eval("g.make()");

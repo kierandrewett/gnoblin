@@ -237,9 +237,10 @@ fn a_reply_that_comes_late_loses_no_write_and_keeps_their_order() {
 }
 
 #[test]
-#[ignore = "vrnw: needs the core to keep later writes behind a transaction the compositor has not answered (it sends the second at once: two transactions are out where the case expects one in flight)"]
 fn while_an_answer_is_on_its_way_later_writes_wait_behind_it() {
     let mut rig = world(2, false, "new Layout()", "");
+    // The world's own setup sent a transaction (the workspace the output shows): the count starts after it.
+    let before = rig.comp.sent_count();
     rig.comp.fault(Fault::Late { polls: 3 });
     exec(&mut rig, "gnoblin.clients.get('3').x = 101;");
     rig.frame(); // sends the transaction; the compositor applies it and says so late
@@ -249,14 +250,14 @@ fn while_an_answer_is_on_its_way_later_writes_wait_behind_it() {
     );
     rig.frame();
     assert_eq!(
-        rig.comp.sent_count(),
+        rig.comp.sent_count() - before,
         1,
         "one transaction in flight, and the next waits behind it"
     );
     for _ in 0..12 {
         rig.frame();
     }
-    assert_eq!(rig.comp.sent_count(), 2, "two transactions in all, in order");
+    assert_eq!(rig.comp.sent_count() - before, 2, "two transactions in all, in order");
 }
 
 // ---- a link that dies ----------------------------------------------------------------------------------------------

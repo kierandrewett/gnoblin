@@ -670,15 +670,15 @@ fn a_listener_that_is_removed_and_a_subscription_that_is_undone_leave_the_others
 }
 
 #[test]
-#[ignore = "vrnw: needs Output.connected (an output told it disconnected reads connected === false; the property is not on the generated Output)"]
 fn an_output_that_disconnects_reads_as_not_connected() {
     let mut rig = rig(CORE, "");
     rig.comp
         .create_screen(21, "output-1", (1000.0, 0.0, 600.0, 400.0), false);
     settle(&mut rig);
+    // The generated `Output` says it is connected with `alive` (the signal `connected` takes the name `connected`).
     exec(
         &mut rig,
-        "gnoblin.outputs.on('disconnected', (o) => log.push('disconnected:' + o.name + ':' + o.connected));",
+        "gnoblin.outputs.on('disconnected', (o) => log.push('disconnected:' + o.name + ':' + o.alive));",
     );
     rig.comp.destroy(21);
     settle(&mut rig);

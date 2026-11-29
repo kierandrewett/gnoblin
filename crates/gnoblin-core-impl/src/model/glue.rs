@@ -17,7 +17,7 @@ use gnoblin_object::server::Cx;
 use gnoblin_object::{Callable, ErrorCode, Fail, MemberId, Obj, Res, Val};
 use gnoblin_shell_host::generation::{CallbackOutcome, Release};
 
-use crate::events::ShellEvent;
+use crate::events::{AnswerNotice, OwnerNotice, ShellEvent};
 use crate::registry::{self, Subscription};
 use crate::session;
 
@@ -183,22 +183,34 @@ pub(super) fn record(cx: &Cx<'_>, class: &str, fields: Vec<Val>) -> Res<Val> {
 // ---- the compositor's owner connection --------------------------------------------------------------------------------------
 
 /// Registers `done` for the answer that comes under `token`, once: the registration ends when the answer has been told.
+///
+/// With `ends_with_connection` the answer is also told when the owner connection is lost, as the failure `unavailable`: a call that
+/// went out on that connection is never answered after it. A request that has a connection of its own does not end with it.
 pub(super) fn answer_once(
     ctx: GnoblinCtx,
     what: &'static str,
     token: u64,
+    ends_with_connection: bool,
     done: impl Fn(&crate::events::AnswerNotice) + Send + Sync + 'static,
 ) -> Res<u64> {
     let reg = Arc::new(AtomicU64::new(0));
     let own = Arc::clone(&reg);
     let subscription = Subscription {
-        matches: Box::new(
-            move |event: &ShellEvent| matches!(event, ShellEvent::Answer(answer) if answer.token == token),
-        ),
+        matches: Box::new(move |event: &ShellEvent| match event {
+            ShellEvent::Answer(answer) => answer.token == token,
+            ShellEvent::Owner(OwnerNotice::Lost(_)) => ends_with_connection,
+            _ => false,
+        }),
         call: Arc::new(move |event: &ShellEvent| {
             registry::remove_id(own.load(Ordering::Acquire));
-            if let ShellEvent::Answer(answer) = event {
-                done(answer);
+            match event {
+                ShellEvent::Answer(answer) => done(answer),
+                ShellEvent::Owner(OwnerNotice::Lost(_)) => done(&AnswerNotice {
+                    token,
+                    result: Vec::new(),
+                    error: "unavailable".to_owned(),
+                }),
+                _ => {}
             }
             CallbackOutcome::Handled
         }),
@@ -230,7 +242,7 @@ pub(super) fn owner_call(
     done: impl Fn(Result<(), String>) + Send + Sync + 'static,
 ) -> Res<()> {
     let token = crate::verbs::next_token();
-    let reg = answer_once(ctx, what, token, move |answer| {
+    let reg = answer_once(ctx, what, token, true, move |answer| {
         done(if answer.error.is_empty() {
             Ok(())
         } else {
@@ -245,10 +257,13 @@ pub(super) fn owner_call(
         args,
     };
     let sent = session::with(|session| {
-        session
-            .verbs()
-            .map_err(|(_, text)| text)
-            .and_then(|link| link.call(call))
+        if class == "idle" {
+            session.verbs_for_idle()
+        } else {
+            session.verbs()
+        }
+        .map_err(|(_, text)| text)
+        .and_then(|link| link.call(call))
     });
     sent.map_err(|text| {
         cancel(reg);
@@ -266,10 +281,13 @@ pub(super) fn owner_fire(what: &'static str, class: &str, method: &str, args: gn
         args,
     };
     session::with(|session| {
-        session
-            .verbs()
-            .map_err(|(_, text)| text)
-            .and_then(|link| link.call(call))
+        if class == "idle" {
+            session.verbs_for_idle()
+        } else {
+            session.verbs()
+        }
+        .map_err(|(_, text)| text)
+        .and_then(|link| link.call(call))
     })
     .map_err(|text| unreachable_owner(what, text))
 }
@@ -286,7 +304,7 @@ pub(super) fn owner_request(
     done: impl Fn(Result<String, (String, String)>) + Send + Sync + 'static,
 ) -> Res<()> {
     let token = crate::verbs::next_token();
-    let reg = answer_once(ctx, what, token, move |answer| {
+    let reg = answer_once(ctx, what, token, false, move |answer| {
         let text = String::from_utf8_lossy(&answer.result).into_owned();
         done(if answer.error.is_empty() {
             Ok(text)

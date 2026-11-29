@@ -109,8 +109,11 @@ pub enum OwnerNotice {
         /// The property's schema name.
         name: String,
     },
-    /// The connection ended. Nothing more arrives on it.
+    /// The connection ended. Nothing more arrives on it, and a call that went out on it is not answered.
     Lost(String),
+    /// The compositor's `idle` object went away while the connection stayed: the idle service's readings and holds ended, and a call of
+    /// another object is unaffected.
+    IdleGone(String),
 }
 
 /// What the shell's slot connection learned: the requests the compositor offers to a slot the shell claimed.

@@ -123,7 +123,7 @@ fn authenticate(cx: &Cx<'_>, password: &str) -> Res<Val> {
             .call(node, "authenticate", Vec::new(), password.to_owned())
             .map_err(|error| write_fail("gnoblin.lock.authenticate", &error))
     })?;
-    let answer = glue::answer_once(ctx, "password answer", token, move |answer| {
+    let answer = glue::answer_once(ctx, "password answer", token, false, move |answer| {
         let result = String::from_utf8_lossy(&answer.result).into_owned();
         let error = answer.error.clone();
         let _ = crate::object::run_in(ctx, service, |cx| answered(cx, token, &result, &error));
