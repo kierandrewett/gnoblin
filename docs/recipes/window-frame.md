@@ -330,4 +330,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 The bottom and right edges take their room from the window, so a tiled window is smaller by 22 pixels below and 12 on the
 right, and the strip gives its 22 pixels back while the window is maximised.
 
+A window only becomes maximised when something answers its request. The stock `shell.ts` starts
+[WindowState](/reference/std/window-state) for that, so a shell file of your own starts it too.
+
 See [ResizeHandles](/reference/std/resize-handles) for handles that take no room.

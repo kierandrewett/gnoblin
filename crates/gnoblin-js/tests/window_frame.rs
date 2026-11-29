@@ -666,23 +666,10 @@ fn the_fill_runs_again_when_the_decoration_changes_and_nothing_is_left_when_the_
     );
 }
 
-#[test]
-#[ignore = "vrnw: compositor-owned on exit: a closed native generation leaves its nodes to the compositor, which reaps a holder's nodes when its connection detaches (gnoblin-compositor src/ipc/tree_host.rs `detach`); the fake has no equivalent. A reload's removal is checked in a_reload_swaps_the_generation_and_leaves_no_node_of_the_old_one"]
-fn a_reload_takes_every_node_the_generation_mounted_away() {
-    let mut rig = world(1, "startFrames({ resizeHandles: 6 });");
-    rig.settle();
-    assert!(
-        rig.comp.canvases().len() > 10,
-        "a titlebar and handles: {}",
-        rig.comp.canvases().len()
-    );
-    rig.shell.retire().expect("retire");
-    rig.settle();
-    assert!(
-        rig.comp.canvases().is_empty(),
-        "no canvas of the old generation is left behind"
-    );
-}
+// A generation that ends leaves every node it mounted to the compositor, which destroys a holder's nodes when its connection detaches
+// (`ipc::tree_host` `detach`): `crates/gnoblin/tests/js_shell.rs`,
+// `a_shell_that_retires_takes_every_node_it_mounted_for_a_frame_with_resize_handles`. A reload's removal is
+// `a_reload_swaps_the_generation_and_leaves_no_node_of_the_old_one` below.
 
 // ---- reactive nodes -----------------------------------------------------------------------------------------------------
 
@@ -843,9 +830,16 @@ fn the_recipe_with_a_border_and_a_glow_and_no_titlebar_mounts_and_works() {
 }
 
 #[test]
-#[ignore = "vrnw: needs docs/recipes/window-frame.md ported to the generated API: the test mounts the page's own code, which imports startDecorations and the old constructors"]
 fn the_recipe_with_a_status_strip_and_a_dock_handle_mounts_and_works() {
-    let mut rig = world(0, &recipe("A status strip at the bottom and a dock handle at the side"));
+    // The stock `shell.ts` starts `WindowState` beside `Decorations`: it answers the window's request to maximise, which the strip's
+    // `hideWhen` follows. The recipe is the page's own code, so the rig starts what the shell around it starts.
+    let mut rig = world(
+        0,
+        &format!(
+            "WindowState.get().start();\n{}",
+            recipe("A status strip at the bottom and a dock handle at the side")
+        ),
+    );
     rig.comp.create_window(3, "term", "foot");
     let diagnostics = rig.settle();
     assert_eq!(diagnostics, Vec::<String>::new());
