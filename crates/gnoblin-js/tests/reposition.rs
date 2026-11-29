@@ -46,7 +46,6 @@ fn window(rig: &mut Rig, id: u64) -> (f64, f64, f64, f64) {
 }
 
 #[test]
-#[ignore = "vrnw: needs Repositioning key steps to change the window in the compositor: Right, Down leave it at 10,20, not 26,36"]
 fn an_arrow_key_moves_the_window_by_a_step_return_keeps_it_and_the_keyboard_goes_back_to_the_window() {
     // Before: "an arrow key moves the window by a step, Return keeps it and the keyboard goes back to the window".
     let mut rig = start(1);
@@ -72,7 +71,6 @@ fn an_arrow_key_moves_the_window_by_a_step_return_keeps_it_and_the_keyboard_goes
 }
 
 #[test]
-#[ignore = "vrnw: needs Repositioning key steps to change the window in the compositor: Left and Up leave the size 300x200, not 284x184"]
 fn escape_puts_the_window_back_where_it_was() {
     // Before: "Escape puts the window back where it was".
     let mut rig = start(1);
@@ -89,7 +87,6 @@ fn escape_puts_the_window_back_where_it_was() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Repositioning key steps to change the window in the compositor: Right leaves x at 10, not 26"]
 fn space_and_enter_keep_the_place_too_and_a_release_does_nothing() {
     // New: the the retired shell `on_key` names Return, KP_Enter and space and ignores `pressed == false`.
     let mut rig = start(1);
@@ -109,7 +106,6 @@ fn space_and_enter_keep_the_place_too_and_a_release_does_nothing() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Repositioning key steps to change the window in the compositor: a resize ends at 120x780, not 120x80"]
 fn a_move_stays_inside_the_work_area_and_a_resize_keeps_a_minimum_size() {
     // Before: "a move stays inside the work area and a resize keeps a minimum size".
     let mut rig = start(1);
@@ -231,7 +227,6 @@ fn the_mode_ends_when_the_window_goes_and_when_the_session_locks() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Repositioning key steps to change the window in the compositor: the first window keeps x 10, not 10 + one step"]
 fn only_one_window_is_repositioned_at_a_time_and_a_window_not_showing_is_refused() {
     // New: the retired shell `begin` ends a running mode first and refuses a window not on the desk's active workspace.
     let mut rig = start(2);

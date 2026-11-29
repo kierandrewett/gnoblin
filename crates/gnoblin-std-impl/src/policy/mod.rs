@@ -133,6 +133,10 @@ pub(crate) fn reposition_with_keys(
     let member = if resize { "resizeWithKeys" } else { "moveWithKeys" };
     let client = crate::object::client::client_node(cx.ctx(), member, client)?;
     let ui = crate::ui::ui_of(cx)?;
-    let mode = if resize { 1 } else { 0 };
+    let mode = if resize {
+        reposition::MODE_RESIZE
+    } else {
+        reposition::MODE_MOVE
+    };
     reposition::begin(&ui, cx, client, mode).map(gnoblin_object::Val::Bool)
 }
