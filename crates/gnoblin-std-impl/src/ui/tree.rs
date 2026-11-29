@@ -322,14 +322,14 @@ impl Ui {
         let subtree = w.subtree(cid);
         let mut ended = Vec::new();
         let mut objects = Vec::new();
-        let mut bar_ended = false;
+        let mut needs_turn = false;
         for one in subtree {
             let node = match w.get_mut(one) {
                 Some(widget) if widget.alive => {
                     widget.alive = false;
                     widget.parent = None;
                     widget.children.clear();
-                    bar_ended |= widget.kind == WidgetKind::Bar;
+                    needs_turn |= matches!(widget.kind, WidgetKind::Bar | WidgetKind::Clock | WidgetKind::Toast);
                     objects.push(widget.obj);
                     widget.node
                 }
@@ -349,8 +349,9 @@ impl Ui {
                 engine.owner_ended(Some(obj));
             }
         }
-        if bar_ended {
-            // The room a bar took goes back to the windows: the toolkit's frame tells the library.
+        if needs_turn {
+            // The room a bar took goes back to the windows, and a clock or a toast that ended no longer needs the wake it asked for: the
+            // toolkit's turn tells the library and plans the wake again.
             self.schedule();
         }
         ended

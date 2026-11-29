@@ -143,14 +143,17 @@ fn nothing_is_written_again_for_a_frame_that_changed_nothing() {
 // tests do (`ui_testing::set_measurer`), so a machine's fonts decide nothing. A string the rule does not know is refused, and the
 // text then takes the estimate.
 
+/// What a measurement answers: width, height and ascent, or the name of the refusal.
+type Answer = Result<(u32, u32, u32), &'static str>;
+
 /// A measurer that answers from a table and keeps every question: `font`, `size` and `text`.
 struct Scripted {
-    answers: Vec<(&'static str, Result<(u32, u32, u32), &'static str>)>,
+    answers: Vec<(&'static str, Answer)>,
     asked: RefCell<Vec<(String, f64, String)>>,
 }
 
 impl Measurer for Scripted {
-    fn measure(&self, font: &str, size: f64, text: &str) -> Result<(u32, u32, u32), &'static str> {
+    fn measure(&self, font: &str, size: f64, text: &str) -> Answer {
         self.asked.borrow_mut().push((font.to_owned(), size, text.to_owned()));
         self.answers
             .iter()
@@ -160,7 +163,7 @@ impl Measurer for Scripted {
 }
 
 /// Measures every text of this test with `answers` from now on. The rule is the thread's, and each test has a thread of its own.
-fn script(answers: Vec<(&'static str, Result<(u32, u32, u32), &'static str>)>) -> Rc<Scripted> {
+fn script(answers: Vec<(&'static str, Answer)>) -> Rc<Scripted> {
     let measurer = Rc::new(Scripted {
         answers,
         asked: RefCell::new(Vec::new()),

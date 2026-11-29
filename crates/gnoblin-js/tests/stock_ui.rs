@@ -1366,7 +1366,7 @@ fn exec(rig: &mut Rig, code: &str) {
 // ---- change gating: the alert's look at the windows ----------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs JsShell::next_wake to see the alert's wake timer (a native generation reports none)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn an_unresponsive_window_gets_its_alert_when_the_look_a_frame_skipped_comes_due() {
     // The compositor writes `unresponsive` and that wakes a frame, which may come too soon after the last look for the
     // alert to look again. The alert then asks for a frame when its interval has passed: nothing else would send one.

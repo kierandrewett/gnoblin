@@ -500,7 +500,7 @@ fn clock_world(format: &str) -> Rig {
 }
 
 #[test]
-#[ignore = "vrnw: needs JsShell::next_wake to see the clock's wake timer (a native generation reports none)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn a_clock_widget_asks_for_a_frame_when_its_minute_ends_and_draws_the_new_time_in_it() {
     let mut rig = clock_world("%H:%M");
     let node = rig
@@ -524,7 +524,7 @@ fn a_clock_widget_asks_for_a_frame_when_its_minute_ends_and_draws_the_new_time_i
 }
 
 #[test]
-#[ignore = "vrnw: needs JsShell::next_wake to see the clock's wake timer (a native generation reports none)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn a_clock_widget_that_shows_seconds_asks_for_a_frame_each_second() {
     let mut rig = clock_world("%H:%M:%S");
     rig.quiet();
@@ -533,7 +533,7 @@ fn a_clock_widget_that_shows_seconds_asks_for_a_frame_each_second() {
 }
 
 #[test]
-#[ignore = "vrnw: needs JsShell::next_wake to see the clock's wake timer (a native generation reports none)"]
+#[ignore = "vrnw: passes over the VgCore lane's core `next_timer` (JsShell::next_wake reads the core's timers); on a tree without it a native generation reports no timer. Drop this ignore with that change"]
 fn a_clock_widget_that_is_destroyed_stops_asking() {
     let mut rig = clock_world("%H:%M");
     rig.quiet();

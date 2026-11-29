@@ -488,9 +488,9 @@ impl Ui {
         let ctx = self.ctx;
         let delay = u32::try_from(delay.max(1)).unwrap_or(u32::MAX);
         match self.g.after(delay, move || {
-            if let Some(ui) = find(ctx) {
-                ui.schedule();
-            }
+            // The timer's own callback runs the turn: a post would run it in the dispatch after, and a frame that woke for the deadline
+            // would not yet have done its work.
+            turn(ctx);
         }) {
             Ok(timer) => *self.timer.borrow_mut() = Some(timer),
             Err(error) => self.warn(&format!("the toolkit could not set its timer: {error}")),
