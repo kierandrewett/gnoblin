@@ -339,6 +339,19 @@ export function callback(fn, decoders, encode) {
   return (member, args) => encode(fn(...args.map((arg, at) => decoders[at](arg))));
 }
 
+/**
+ * What a function the library calls for nothing (a callback that answers nothing) hands back. The library does not wait for a Promise,
+ * so a callback that returns one is refused with its own words instead of the library's "an object it cannot take".
+ */
+export function done(value) {
+  if (value !== null && (typeof value === "object" || typeof value === "function") && typeof value.then === "function") {
+    throw new TypeError(
+      "the callback returned a Promise; it runs once and synchronously, so it cannot be async or await",
+    );
+  }
+  return undefined;
+}
+
 /** A listener of an object's signal or property. It lasts until it is stopped or the generation ends, not until it is collected. */
 export class Listener {
   #namespace;
@@ -444,8 +457,10 @@ export function augmentCall(target, name, run) {
  * Every key must be a writable property of the object, or nothing is written. Without `options` the change is not animated.
  */
 export function assign(self, label, props, options, request) {
+  const id = identity(self);
+  const target = id === undefined ? label : `${label}#${id}`;
   if (props === null || typeof props !== "object" || Array.isArray(props)) {
-    throw new TypeError(`${label}.set: expects an object of properties`);
+    throw new TypeError(`${target}.set: expects an object of properties`);
   }
   for (const key of Object.keys(props)) {
     let found;
@@ -453,7 +468,7 @@ export function assign(self, label, props, options, request) {
       found = Object.getOwnPropertyDescriptor(at, key);
     }
     if (found === undefined || typeof found.set !== "function") {
-      throw new TypeError(`${label}.set: ${key} is not a writable property`);
+      throw new TypeError(`${target}.set: ${key} is not a writable property`);
     }
   }
   return request(() => {
@@ -727,7 +742,7 @@ impl<'a> Js<'a> {
             .collect::<Result<_, _>>()?;
         let encode = match &declared.returns {
             Some(ty) => format!("(value) => {}", self.enc(ty, "value")?),
-            None => "B.same".to_owned(),
+            None => "B.done".to_owned(),
         };
         c.line(format!(
             "function cb_{name}(fn) {{ return B.callback(fn, [{}], {encode}); }}",
