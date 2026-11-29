@@ -114,6 +114,33 @@ fn a_js_shell_that_attaches_to_a_locked_session_takes_over_from_the_card_and_unl
     assert!(problems.is_empty(), "the shell reported: {problems:?}");
 }
 
+/// A shell whose generation ends takes nothing with it that the compositor does not reap: the screen's canvases are nodes the shell
+/// made, and the compositor destroys a holder's nodes when its connection detaches (`ipc::tree_host::detach`), which also releases the
+/// shell's claim on the lock. The lock itself is the compositor's and stays: the card takes the password.
+#[test]
+fn retiring_the_shell_takes_its_lock_screen_down_and_hands_the_locked_session_to_the_card() {
+    let session = Session::start();
+    lock(&session);
+    wait_until("the session locked", &session, |seen| seen.state == "locked");
+    let config = tempfile::tempdir().expect("a config directory");
+    fs::write(config.path().join("shell.ts"), LOCK_SCREEN_SHELL).expect("shell.ts");
+    let mut shell = Shell::start(&session, config.path());
+    wait_until("the shell's lock screen engaged and painted", &session, |seen| {
+        seen.engaged && seen.texts.iter().any(|text| text == "Enter your password.")
+    });
+
+    // The generation ends with its shell: no frame follows, and its connection to the compositor drops.
+    let problems = shell.finish();
+    assert!(problems.is_empty(), "the shell reported: {problems:?}");
+    let after = wait_until("the compositor took the retired screen down", &session, |seen| {
+        seen.texts.is_empty() && !seen.engaged
+    });
+    assert_eq!(after.state, "locked", "a shell that goes never unlocks the session");
+
+    // Nobody holds the lock screen now: the compositor's card takes the password, at once, and only the right one unlocks.
+    the_password_is_still_needed(&session, Instant::now(), Duration::ZERO, std::thread::sleep);
+}
+
 // ---- a shell over a link the compositor can be made to refuse ----------------------------------------------------------
 
 #[test]
@@ -154,7 +181,6 @@ fn an_output_apply_refused_stale_base_with_no_op_named_goes_again_and_is_answere
 }
 
 #[test]
-#[ignore = "vrnw: needs the shell to report the lost password check once: the screen answers it and the rest of the test passes, but the shell reports [] where the TypeScript library reported one line containing `carries a secret`"]
 fn a_password_check_the_compositor_refused_stale_is_answered_failed_on_the_lock_screen_which_takes_the_next_attempt() {
     let session = Session::start();
     lock(&session);

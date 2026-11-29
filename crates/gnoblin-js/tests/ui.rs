@@ -769,18 +769,7 @@ fn the_close_button_of_a_decorated_window_closes_that_window() {
     assert_eq!(rig.comp.calls(), [(3, "close".to_owned())]);
 }
 
-#[test]
-#[ignore = "vrnw: compositor-owned on exit: a closed native generation leaves its nodes to the compositor, which reaps a holder's nodes when its connection detaches (gnoblin-compositor src/ipc/tree_host.rs `detach`); the fake has no equivalent. Owner: delete or move to a compositor test"]
-fn retiring_a_generation_takes_its_titlebars_away() {
-    let mut rig = rig("Decorations.get().start();");
-    rig.comp.create_window(3, "term", "foot");
-    rig.settle();
-    let bar = rig.comp.children(3)[0];
-    rig.shell.retire().expect("retire");
-    rig.settle();
-    assert_eq!(rig.comp.destroys_of(bar), 1);
-    assert!(
-        rig.comp.canvases().is_empty(),
-        "no canvas of the old generation is left behind"
-    );
-}
+// A generation that ends leaves its titlebars to the compositor, which destroys a holder's nodes when its connection detaches
+// (`ipc::tree_host` `detach`): `crates/gnoblin/tests/js_shell.rs`,
+// `a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window`.
+// A reload's removal is `window_frame.rs`, `a_reload_swaps_the_generation_and_leaves_no_node_of_the_old_one`.
