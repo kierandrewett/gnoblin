@@ -68,6 +68,7 @@ member | menu_item.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | menu_item.parent | property object:canvas ro | 0.2.0
 member | menu_item.placement | property enum:placement rw | 0.2.0
 member | menu_item.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | menu_item.properties | property object:node_bindings ro | 0.2.0
 member | menu_item.radius | property double rw | 0.2.0
 member | menu_item.remove | method (child:object:canvas) | 0.2.0
 member | menu_item.secure | property bool rw | 0.2.0
@@ -133,6 +134,7 @@ member | menu_panel.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | menu_panel.parent | property object:canvas ro | 0.2.0
 member | menu_panel.placement | property enum:placement rw | 0.2.0
 member | menu_panel.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | menu_panel.properties | property object:node_bindings ro | 0.2.0
 member | menu_panel.radius | property double rw | 0.2.0
 member | menu_panel.remove | method (child:object:canvas) | 0.2.0
 member | menu_panel.rows | property list<object:menu_item> ro | 0.2.0
@@ -186,6 +188,7 @@ member | window_menu.panel | property object:menu_panel ro | 0.2.0
 member | window_menu.parent | property object:canvas ro | 0.2.0
 member | window_menu.placement | property enum:placement rw | 0.2.0
 member | window_menu.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | window_menu.properties | property object:node_bindings ro | 0.2.0
 member | window_menu.radius | property double rw | 0.2.0
 member | window_menu.remove | method (child:object:canvas) | 0.2.0
 member | window_menu.secure | property bool rw | 0.2.0

@@ -17,7 +17,7 @@ use gnoblin_object::client::Api;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{Callable, ClassId, ErrorCode, Fail, MemberId, Obj, Res, Val};
 
-use super::registry::{NodeHandle, SceneWorld, world_of};
+use super::registry::{SceneWorld, world_of};
 use crate::math::triple_val;
 use crate::object::{core_api, with_lib};
 
@@ -445,14 +445,15 @@ fn bind_with(h: &BindingsHandle, cx: &mut Cx<'_>, args: &[Val], shape: Shape) ->
     cx.handout(obj)
 }
 
-/// Makes the object of the bindings of a node, for `properties`.
-pub(crate) fn bindings_val(cx: &mut Cx<'_>, handle: &NodeHandle) -> Res<Val> {
+/// Makes the object of the bindings of `node`, for the `properties` of the object the call is about: a scene node, or a canvas of the
+/// toolkit (its binding ends with the canvas).
+pub(crate) fn bindings_val(cx: &mut Cx<'_>, node: u64) -> Res<Val> {
     let obj = cx.spawn(
         "node_bindings",
         BindingsHandle {
             world: world_of(cx)?,
             owner: cx.me(),
-            node: handle.node,
+            node,
         },
     )?;
     cx.handout(obj)

@@ -220,7 +220,7 @@ fn a_timer_wakes_the_frame_at_its_deadline_and_not_before() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Toast to register a wake with the shell (next_wake is None while a toast fades)"]
+#[ignore = "vrnw: needs JsShell::next_wake to see the toolkit's wake timer (a native generation reports none): the lane's wake work"]
 fn a_card_that_fades_with_the_clock_keeps_the_loop_running_until_it_ends() {
     let mut rig = world(1, false, "new Layout()", "");
     exec(&mut rig, "Toast.show('hello')");

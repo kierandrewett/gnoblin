@@ -51,6 +51,7 @@ member | alert_button.parent | property object:canvas ro | 0.2.0
 member | alert_button.picked | property bool rw | 0.2.0
 member | alert_button.placement | property enum:placement rw | 0.2.0
 member | alert_button.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | alert_button.properties | property object:node_bindings ro | 0.2.0
 member | alert_button.radius | property double rw | 0.2.0
 member | alert_button.remove | method (child:object:canvas) | 0.2.0
 member | alert_button.secure | property bool rw | 0.2.0
@@ -106,6 +107,7 @@ member | launcher.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | launcher.parent | property object:canvas ro | 0.2.0
 member | launcher.placement | property enum:placement rw | 0.2.0
 member | launcher.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | launcher.properties | property object:node_bindings ro | 0.2.0
 member | launcher.radius | property double rw | 0.2.0
 member | launcher.remove | method (child:object:canvas) | 0.2.0
 member | launcher.secret | property bool rw | 0.2.0
@@ -173,6 +175,7 @@ member | not_responding_dialog.paint_default | method () -> list<object:paint_op
 member | not_responding_dialog.parent | property object:canvas ro | 0.2.0
 member | not_responding_dialog.placement | property enum:placement rw | 0.2.0
 member | not_responding_dialog.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | not_responding_dialog.properties | property object:node_bindings ro | 0.2.0
 member | not_responding_dialog.radius | property double rw | 0.2.0
 member | not_responding_dialog.remove | method (child:object:canvas) | 0.2.0
 member | not_responding_dialog.secure | property bool rw | 0.2.0

@@ -50,6 +50,9 @@ pub(crate) fn canvas_of(cx: &Cx<'_>, obj: u64) -> Res<Cid> {
 pub(crate) fn canvas_members(class: Class<'_>) -> Class<'_> {
     class
         .get("node", |h, _| h.read(|w| Val::Uint(w.node)))
+        .get("properties", |h, cx| {
+            crate::scene::bindings::bindings_val(cx, h.read(|w| w.node)?)
+        })
         .get("parent", |h, cx| {
             let parent = h.read(|w| w.parent)?.and_then(|p| h.ui.read(p, |w| w.obj));
             Ok(match parent {
@@ -366,7 +369,11 @@ fn clock_members(class: Class<'_>) -> Class<'_> {
                 change(part);
             }
         })?;
-        // The text follows the format and the clock at once, as the clock's own constructor sets it.
+        // A clock on the system's time follows the format at once. One with a clock of the shell's reads it in the toolkit's turn that
+        // the edit asked for: the shell's closure does not run inside a call of the object protocol.
+        if part(h, |p| p.now.is_some())? {
+            return Ok(());
+        }
         clock::set_text(&h.ui, h.cid).map_err(Fail::err)
     }
     class

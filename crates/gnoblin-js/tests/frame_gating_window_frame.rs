@@ -87,7 +87,7 @@ fn content_width(rig: &Rig, node: u64) -> f64 {
 }
 
 #[test]
-#[ignore = "vrnw: needs Decorations to drop a window's frame when it becomes client-decorated"]
+#[ignore = "vrnw: needs Decorations to drop a window's frame when it becomes client-decorated within the one frame the case allows"]
 fn a_frame_that_mounts_unmounts_or_retitles_wakes_the_next_frame() {
     let mut rig = stock();
     assert_eq!(rig.comp.children(3).len(), 1, "the window starts with its frame");
@@ -253,7 +253,7 @@ fn close_button(rig: &Rig, window: u64) -> u64 {
 }
 
 #[test]
-#[ignore = "vrnw: needs the Decorations close fade to register a wake with the shell (next_wake is None)"]
+#[ignore = "vrnw: needs JsShell::next_wake to see the close fade's wake timer (a native generation reports none)"]
 fn the_close_fade_ends_on_the_clock_and_a_window_that_stayed_comes_back_on_it() {
     let mut rig = stock();
     quiet(&mut rig);
@@ -296,7 +296,7 @@ fn the_close_fade_ends_on_the_clock_and_a_window_that_stayed_comes_back_on_it() 
 }
 
 #[test]
-#[ignore = "vrnw: needs the Decorations close fade to register a wake with the shell (next_wake is None)"]
+#[ignore = "vrnw: needs JsShell::next_wake to see the close fade's wake timer (a native generation reports none)"]
 fn a_close_under_reduced_motion_still_waits_to_bring_a_window_back_that_stayed() {
     let mut rig = stock();
     rig.comp.external_set(SEAT, "reduced_motion", MirrorValue::Bool(true));

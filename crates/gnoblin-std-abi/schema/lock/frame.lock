@@ -61,6 +61,7 @@ member | app_icon.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | app_icon.parent | property object:canvas ro | 0.2.0
 member | app_icon.placement | property enum:placement rw | 0.2.0
 member | app_icon.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | app_icon.properties | property object:node_bindings ro | 0.2.0
 member | app_icon.radius | property double rw | 0.2.0
 member | app_icon.remove | method (child:object:canvas) | 0.2.0
 member | app_icon.secure | property bool rw | 0.2.0
@@ -120,6 +121,7 @@ member | corner_outlet.paint_default | method () -> list<object:paint_op> | 0.2.
 member | corner_outlet.parent | property object:canvas ro | 0.2.0
 member | corner_outlet.placement | property enum:placement rw | 0.2.0
 member | corner_outlet.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | corner_outlet.properties | property object:node_bindings ro | 0.2.0
 member | corner_outlet.radius | property double rw | 0.2.0
 member | corner_outlet.remove | method (child:object:canvas) | 0.2.0
 member | corner_outlet.secure | property bool rw | 0.2.0
@@ -183,6 +185,7 @@ member | drag_area.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | drag_area.parent | property object:canvas ro | 0.2.0
 member | drag_area.placement | property enum:placement rw | 0.2.0
 member | drag_area.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | drag_area.properties | property object:node_bindings ro | 0.2.0
 member | drag_area.radius | property double rw | 0.2.0
 member | drag_area.remove | method (child:object:canvas) | 0.2.0
 member | drag_area.secure | property bool rw | 0.2.0
@@ -236,6 +239,7 @@ member | edge_outlet.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | edge_outlet.parent | property object:canvas ro | 0.2.0
 member | edge_outlet.placement | property enum:placement rw | 0.2.0
 member | edge_outlet.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | edge_outlet.properties | property object:node_bindings ro | 0.2.0
 member | edge_outlet.radius | property double rw | 0.2.0
 member | edge_outlet.remove | method (child:object:canvas) | 0.2.0
 member | edge_outlet.reserved | property double ro | 0.2.0
@@ -284,6 +288,7 @@ member | frame_backdrop.paint_default | method () -> list<object:paint_op> | 0.2
 member | frame_backdrop.parent | property object:canvas ro | 0.2.0
 member | frame_backdrop.placement | property enum:placement rw | 0.2.0
 member | frame_backdrop.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | frame_backdrop.properties | property object:node_bindings ro | 0.2.0
 member | frame_backdrop.radius | property double rw | 0.2.0
 member | frame_backdrop.remove | method (child:object:canvas) | 0.2.0
 member | frame_backdrop.secure | property bool rw | 0.2.0
@@ -324,6 +329,7 @@ member | frame_border.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | frame_border.parent | property object:canvas ro | 0.2.0
 member | frame_border.placement | property enum:placement rw | 0.2.0
 member | frame_border.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | frame_border.properties | property object:node_bindings ro | 0.2.0
 member | frame_border.radius | property double rw | 0.2.0
 member | frame_border.remove | method (child:object:canvas) | 0.2.0
 member | frame_border.secure | property bool rw | 0.2.0
@@ -381,6 +387,7 @@ member | frame_glow.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | frame_glow.parent | property object:canvas ro | 0.2.0
 member | frame_glow.placement | property enum:placement rw | 0.2.0
 member | frame_glow.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | frame_glow.properties | property object:node_bindings ro | 0.2.0
 member | frame_glow.radius | property double rw | 0.2.0
 member | frame_glow.remove | method (child:object:canvas) | 0.2.0
 member | frame_glow.secure | property bool rw | 0.2.0
@@ -438,6 +445,7 @@ member | layer_outlet.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | layer_outlet.parent | property object:canvas ro | 0.2.0
 member | layer_outlet.placement | property enum:placement rw | 0.2.0
 member | layer_outlet.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | layer_outlet.properties | property object:node_bindings ro | 0.2.0
 member | layer_outlet.radius | property double rw | 0.2.0
 member | layer_outlet.remove | method (child:object:canvas) | 0.2.0
 member | layer_outlet.secure | property bool rw | 0.2.0
@@ -489,6 +497,7 @@ member | outlet.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | outlet.parent | property object:canvas ro | 0.2.0
 member | outlet.placement | property enum:placement rw | 0.2.0
 member | outlet.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | outlet.properties | property object:node_bindings ro | 0.2.0
 member | outlet.radius | property double rw | 0.2.0
 member | outlet.remove | method (child:object:canvas) | 0.2.0
 member | outlet.secure | property bool rw | 0.2.0
@@ -534,6 +543,7 @@ member | resize_handle.paint_default | method () -> list<object:paint_op> | 0.2.
 member | resize_handle.parent | property object:canvas ro | 0.2.0
 member | resize_handle.placement | property enum:placement rw | 0.2.0
 member | resize_handle.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | resize_handle.properties | property object:node_bindings ro | 0.2.0
 member | resize_handle.radius | property double rw | 0.2.0
 member | resize_handle.remove | method (child:object:canvas) | 0.2.0
 member | resize_handle.secure | property bool rw | 0.2.0
@@ -581,6 +591,7 @@ member | resize_handles.paint_default | method () -> list<object:paint_op> | 0.2
 member | resize_handles.parent | property object:canvas ro | 0.2.0
 member | resize_handles.placement | property enum:placement rw | 0.2.0
 member | resize_handles.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | resize_handles.properties | property object:node_bindings ro | 0.2.0
 member | resize_handles.radius | property double rw | 0.2.0
 member | resize_handles.remove | method (child:object:canvas) | 0.2.0
 member | resize_handles.secure | property bool rw | 0.2.0
@@ -630,6 +641,7 @@ member | title_text.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | title_text.parent | property object:canvas ro | 0.2.0
 member | title_text.placement | property enum:placement rw | 0.2.0
 member | title_text.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | title_text.properties | property object:node_bindings ro | 0.2.0
 member | title_text.radius | property double rw | 0.2.0
 member | title_text.remove | method (child:object:canvas) | 0.2.0
 member | title_text.secure | property bool rw | 0.2.0
@@ -678,6 +690,7 @@ member | titlebar.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | titlebar.parent | property object:canvas ro | 0.2.0
 member | titlebar.placement | property enum:placement rw | 0.2.0
 member | titlebar.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | titlebar.properties | property object:node_bindings ro | 0.2.0
 member | titlebar.radius | property double rw | 0.2.0
 member | titlebar.remove | method (child:object:canvas) | 0.2.0
 member | titlebar.secure | property bool rw | 0.2.0
@@ -749,6 +762,7 @@ member | window_button.paint_default | method () -> list<object:paint_op> | 0.2.
 member | window_button.parent | property object:canvas ro | 0.2.0
 member | window_button.placement | property enum:placement rw | 0.2.0
 member | window_button.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | window_button.properties | property object:node_bindings ro | 0.2.0
 member | window_button.radius | property double rw | 0.2.0
 member | window_button.remove | method (child:object:canvas) | 0.2.0
 member | window_button.restore_icon | property string rw | 0.2.0
@@ -799,6 +813,7 @@ member | window_buttons.paint_default | method () -> list<object:paint_op> | 0.2
 member | window_buttons.parent | property object:canvas ro | 0.2.0
 member | window_buttons.placement | property enum:placement rw | 0.2.0
 member | window_buttons.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | window_buttons.properties | property object:node_bindings ro | 0.2.0
 member | window_buttons.radius | property double rw | 0.2.0
 member | window_buttons.remove | method (child:object:canvas) | 0.2.0
 member | window_buttons.restore_icon | property string rw | 0.2.0

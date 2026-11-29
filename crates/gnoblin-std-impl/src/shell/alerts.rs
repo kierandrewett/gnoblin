@@ -347,11 +347,17 @@ pub(crate) fn check(ui: &Rc<Ui>) {
 
 /// Opens the alert for `client`: the menu is closed, the card is made over the windows and takes the keyboard.
 fn show(ui: &Rc<Ui>, client: u64, screen: (f64, f64)) -> Res<()> {
+    // The shell's own way to close its menu when it gave one; without it the library's window menu is closed.
     let close_menu = ui.shell.borrow().alerts.close_menu.clone();
-    if let Some(close_menu) = close_menu
-        && let Err(fail) = close_menu.call(0, &[])
-    {
-        ui.warn(&format!("the alert could not close the window menu: {fail}"));
+    match close_menu {
+        Some(close_menu) => {
+            if let Err(fail) = close_menu.call(0, &[]) {
+                ui.warn(&format!("the alert could not close the window menu: {fail}"));
+            }
+        }
+        None => {
+            crate::menus::close(ui);
+        }
     }
     let win = nodes::text(&ui.g, client, "title");
     let secure = nodes::flag(&ui.g, client, "secure");

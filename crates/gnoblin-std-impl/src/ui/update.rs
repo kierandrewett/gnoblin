@@ -436,8 +436,14 @@ impl Ui {
     }
 
     /// Asks for a turn when a canvas that keeps time needs one: a toast's fade follows its age, so a turn runs while one is up, and a
-    /// clock changes its text on the system clock's minute or second.
+    /// clock changes its text on the minute or second of the time it shows.
     fn plan_wake(self: &Rc<Self>) {
+        /// What a canvas that keeps time is waiting for. A clock's reading is taken outside the canvases' borrow: the shell's clock runs
+        /// shell code.
+        enum Due {
+            After(u64),
+            Clock(String, Option<gnoblin_object::Closure>),
+        }
         let mut wake: Option<u64> = None;
         let ids: Vec<Cid> = self.w.borrow().widgets.keys().copied().collect();
         for cid in ids {
@@ -446,14 +452,17 @@ impl Ui {
                     return None;
                 }
                 match &widget.sp {
-                    Special::Toast(_) => Some(FRAME_MS),
-                    Special::Clock(part) => Some(clock::changes_in(&part.format)),
+                    Special::Toast(_) => Some(Due::After(FRAME_MS)),
+                    Special::Clock(part) => Some(Due::Clock(part.format.clone(), part.now.clone())),
                     _ => None,
                 }
             });
-            if let Some(Some(delay)) = due {
-                wake = Some(wake.map_or(delay, |held| held.min(delay)));
-            }
+            let delay = match due.flatten() {
+                Some(Due::After(delay)) => delay,
+                Some(Due::Clock(format, now)) => clock::changes_in(&format, clock::time_of(now.as_ref())),
+                None => continue,
+            };
+            wake = Some(wake.map_or(delay, |held| held.min(delay)));
         }
         for delay in [
             crate::frame::wake_in(self),

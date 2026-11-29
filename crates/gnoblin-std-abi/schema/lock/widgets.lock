@@ -57,6 +57,7 @@ member | bar.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | bar.parent | property object:canvas ro | 0.2.0
 member | bar.placement | property enum:placement rw | 0.2.0
 member | bar.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | bar.properties | property object:node_bindings ro | 0.2.0
 member | bar.radius | property double rw | 0.2.0
 member | bar.remove | method (child:object:canvas) | 0.2.0
 member | bar.secure | property bool rw | 0.2.0
@@ -109,6 +110,7 @@ member | clock.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | clock.parent | property object:canvas ro | 0.2.0
 member | clock.placement | property enum:placement rw | 0.2.0
 member | clock.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | clock.properties | property object:node_bindings ro | 0.2.0
 member | clock.radius | property double rw | 0.2.0
 member | clock.remove | method (child:object:canvas) | 0.2.0
 member | clock.secure | property bool rw | 0.2.0
@@ -159,6 +161,7 @@ member | entry.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | entry.parent | property object:canvas ro | 0.2.0
 member | entry.placement | property enum:placement rw | 0.2.0
 member | entry.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | entry.properties | property object:node_bindings ro | 0.2.0
 member | entry.radius | property double rw | 0.2.0
 member | entry.remove | method (child:object:canvas) | 0.2.0
 member | entry.secret | property bool rw | 0.2.0
@@ -233,6 +236,7 @@ member | toast.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | toast.parent | property object:canvas ro | 0.2.0
 member | toast.placement | property enum:placement rw | 0.2.0
 member | toast.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | toast.properties | property object:node_bindings ro | 0.2.0
 member | toast.radius | property double rw | 0.2.0
 member | toast.remove | method (child:object:canvas) | 0.2.0
 member | toast.secure | property bool rw | 0.2.0

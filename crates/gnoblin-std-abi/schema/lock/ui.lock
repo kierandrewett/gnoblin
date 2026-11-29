@@ -53,6 +53,7 @@ member | box.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | box.parent | property object:canvas ro | 0.2.0
 member | box.placement | property enum:placement rw | 0.2.0
 member | box.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | box.properties | property object:node_bindings ro | 0.2.0
 member | box.radius | property double rw | 0.2.0
 member | box.remove | method (child:object:canvas) | 0.2.0
 member | box.secure | property bool rw | 0.2.0
@@ -90,6 +91,7 @@ member | canvas.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | canvas.parent | property object:canvas ro | 0.2.0
 member | canvas.placement | property enum:placement rw | 0.2.0
 member | canvas.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | canvas.properties | property object:node_bindings ro | 0.2.0
 member | canvas.remove | method (child:object:canvas) | 0.2.0
 member | canvas.secure | property bool rw | 0.2.0
 member | canvas.to_global | method (x:double, y:double) -> object:ui_point | 0.2.0
@@ -131,6 +133,7 @@ member | grid.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | grid.parent | property object:canvas ro | 0.2.0
 member | grid.placement | property enum:placement rw | 0.2.0
 member | grid.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | grid.properties | property object:node_bindings ro | 0.2.0
 member | grid.radius | property double rw | 0.2.0
 member | grid.remove | method (child:object:canvas) | 0.2.0
 member | grid.secure | property bool rw | 0.2.0
@@ -175,6 +178,7 @@ member | icon.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | icon.parent | property object:canvas ro | 0.2.0
 member | icon.placement | property enum:placement rw | 0.2.0
 member | icon.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | icon.properties | property object:node_bindings ro | 0.2.0
 member | icon.radius | property double rw | 0.2.0
 member | icon.remove | method (child:object:canvas) | 0.2.0
 member | icon.secure | property bool rw | 0.2.0
@@ -242,6 +246,7 @@ member | text.paint_default | method () -> list<object:paint_op> | 0.2.0
 member | text.parent | property object:canvas ro | 0.2.0
 member | text.placement | property enum:placement rw | 0.2.0
 member | text.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | text.properties | property object:node_bindings ro | 0.2.0
 member | text.radius | property double rw | 0.2.0
 member | text.remove | method (child:object:canvas) | 0.2.0
 member | text.secure | property bool rw | 0.2.0

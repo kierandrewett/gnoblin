@@ -287,7 +287,8 @@ name = "now"
 type = "callback:time_source"
 since = "0.2.0"
 
-# Closes the window menu when an alert opens. Left out, nothing is closed.
+# Closes the window menu when an alert opens. Left out, the library's own window menu (`WindowMenus`) is closed; give a function to close
+# the menu of a shell that draws its own.
 [[object.property]]
 name = "close_menu"
 type = "callback:alert_close_menu"

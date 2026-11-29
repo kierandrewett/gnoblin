@@ -132,6 +132,7 @@ member | reposition_grab.paint_default | method () -> list<object:paint_op> | 0.
 member | reposition_grab.parent | property object:canvas ro | 0.2.0
 member | reposition_grab.placement | property enum:placement rw | 0.2.0
 member | reposition_grab.pointer | signal (event:object:ui_pointer_event) | 0.2.0
+member | reposition_grab.properties | property object:node_bindings ro | 0.2.0
 member | reposition_grab.radius | property double rw | 0.2.0
 member | reposition_grab.remove | method (child:object:canvas) | 0.2.0
 member | reposition_grab.secure | property bool rw | 0.2.0

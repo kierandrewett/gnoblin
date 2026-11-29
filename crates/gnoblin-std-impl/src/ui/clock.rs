@@ -140,16 +140,22 @@ pub(crate) fn format_time(format: &str, milliseconds: f64) -> String {
     out
 }
 
-/// Milliseconds until a clock with this format shows another text: the next second for a format with the `%S` or `%T` field, the next
-/// minute otherwise, on the system clock's boundaries.
-pub(crate) fn changes_in(format: &str) -> u64 {
+/// Milliseconds until a clock with this format shows another text when it shows `now` (milliseconds since the Unix epoch): the next
+/// second for a format with the `%S` or `%T` field, the next minute otherwise, on the boundaries of that time.
+pub(crate) fn changes_in(format: &str, now: f64) -> u64 {
     let period: i64 = if format.contains("%S") || format.contains("%T") {
         1000
     } else {
         60_000
     };
-    let now = epoch_ms().floor() as i64;
+    let now = now.floor() as i64;
     u64::try_from(period - now.rem_euclid(period)).unwrap_or(1)
+}
+
+/// The time a clock shows for planning its next turn: its `now`, or the system clock. A clock of the shell's that cannot be read
+/// counts as the system clock here; its refresh reports the failure.
+pub(crate) fn time_of(clock: Option<&gnoblin_object::Closure>) -> f64 {
+    reading(clock).unwrap_or_else(|_| epoch_ms())
 }
 
 /// The time a clock shows: its `now`, or the system clock.
@@ -227,10 +233,11 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_changes_on_the_second_or_the_minute() {
-        assert!(changes_in("%H:%M:%S") <= 1000);
-        assert!(changes_in("%T") <= 1000);
-        assert!(changes_in("%H:%M") <= 60_000);
-        assert!(changes_in("%H:%M") >= 1);
+    fn a_clock_changes_on_the_second_or_the_minute_of_the_time_it_shows() {
+        // FRIDAY sits on a whole second, nine seconds into its minute.
+        assert_eq!(changes_in("%H:%M:%S", FRIDAY), 1000);
+        assert_eq!(changes_in("%T", FRIDAY + 250.0), 750);
+        assert_eq!(changes_in("%H:%M", FRIDAY), 51_000);
+        assert_eq!(changes_in("%H:%M", FRIDAY + 51_000.0), 60_000);
     }
 }

@@ -723,7 +723,6 @@ fn the_alert_closes_when_the_window_answers_again_or_goes_and_under_a_lock() {
 }
 
 #[test]
-#[ignore = "vrnw: needs an alert that opens to close an open window menu"]
 fn a_shell_that_does_not_start_the_alert_has_none_and_an_alert_closes_an_open_window_menu() {
     let mut rig = world(1, MENU);
     stuck(&mut rig, 3, true);
@@ -856,7 +855,6 @@ fn the_clock_formats_the_time() {
 }
 
 #[test]
-#[ignore = "vrnw: needs Clock to take a `now` option: `new Clock({ now })` throws \"Clock.new: the callback failed\""]
 fn the_clock_follows_the_time() {
     let mut rig = world(1, "export {};");
     exec(
@@ -865,12 +863,15 @@ fn the_clock_follows_the_time() {
     );
     rig.settle();
     assert_eq!(rig.eval("clock.text"), "09:30");
+    // The clock reads its own time in the toolkit's turn, which its minute's end wakes: nothing else tells the library that a variable of
+    // the script moved. The minute that ends is the one the clock shows (9:30:00.000, so a whole minute).
     exec(&mut rig, "globalThis.t = new Date(2024, 0, 5, 9, 31)");
+    rig.advance(60_000);
     rig.settle();
     assert_eq!(
         rig.eval("clock.text"),
         "09:31",
-        "it follows the clock a frame at a time"
+        "it follows the clock when its minute ends"
     );
 }
 
@@ -1365,7 +1366,7 @@ fn exec(rig: &mut Rig, code: &str) {
 // ---- change gating: the alert's look at the windows ----------------------------------------------------------------
 
 #[test]
-#[ignore = "vrnw: needs NotRespondingAlerts to ask the shell for a frame when its look is due (JsShell::next_wake is None)"]
+#[ignore = "vrnw: needs JsShell::next_wake to see the alert's wake timer (a native generation reports none)"]
 fn an_unresponsive_window_gets_its_alert_when_the_look_a_frame_skipped_comes_due() {
     // The compositor writes `unresponsive` and that wakes a frame, which may come too soon after the last look for the
     // alert to look again. The alert then asks for a frame when its interval has passed: nothing else would send one.
