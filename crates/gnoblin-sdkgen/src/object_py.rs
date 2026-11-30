@@ -60,7 +60,7 @@ __all__ = ["Implementor", "Listener", "Timing"]
 "#;
 
 /// `gnoblin/objects/_base.py`: the runtime the generated classes share. A source file of its own, `runtime/object_base.py`, which the
-/// interpreter that runs it is tested with (`crates/gnoblin-runtime-python/src/object_base_tests.rs`).
+/// tests of `object_script.rs` run in the embedded CPython, as `gnoblin-runtime-python` runs it (`engines.rs`).
 pub(super) const BASE_PY: &str = include_str!("runtime/object_base.py");
 
 /// Whether the Python expression `written` writes a record (`_enc_rec_*`), whose refusal names its path from the member: the list or the

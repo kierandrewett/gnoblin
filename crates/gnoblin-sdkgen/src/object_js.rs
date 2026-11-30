@@ -18,7 +18,7 @@ use super::text::{CodeWriter, camel, pascal, snake, ts_ident};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family, js_field};
 
 /// The runtime every generated module imports (`gnoblin-core/generated/object_base`): a source file of its own, `runtime/object_base.js`,
-/// which the engine that runs it is tested with (`crates/gnoblin-js/tests/object_runtime.rs`).
+/// which the tests of `object_script.rs` run in QuickJS, the engine `gnoblin-js` runs it in (`engines.rs`).
 pub(super) const BASE_JS: &str = include_str!("runtime/object_base.js");
 
 /// The declarations of `object_base.js`.

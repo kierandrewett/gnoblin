@@ -315,3 +315,29 @@ fn the_options_of_a_constructor_are_set_in_the_call_that_makes_the_object() {
         "a refused create leaves no half-made object"
     );
 }
+
+#[test]
+fn a_number_out_of_range_is_a_range_error_by_the_kind_the_library_reports() {
+    let mut rig = served_rig("(globalThis as any).p = new probe.Probe(4);");
+    assert_eq!(rig.eval("p.scale(0.5)"), "2");
+    // The kind decides the class, not the words; the library names the site itself and the call names it once.
+    assert_eq!(
+        thrown(&mut rig, "p.scale(0)"),
+        "RangeError: Probe.scale: must be above 0, got 0 (undefined)"
+    );
+    assert_eq!(
+        rig.eval("(() => { try { p.scale(-1); } catch (e) { return String(e instanceof RangeError); } })()"),
+        "true"
+    );
+}
+
+#[test]
+fn a_record_refused_inside_a_list_names_the_call_its_parameter_and_its_index() {
+    let mut rig = served_rig("(globalThis as any).p = new probe.Probe(1);");
+    assert_eq!(
+        thrown(&mut rig, "p.total([{ x: 1 }, { x: 2, sparkle: 1 }])"),
+        "TypeError: Probe.total: `points`[1]: Point has no field \"sparkle\" (known: x, y, label, shade) (undefined)"
+    );
+    // A record given directly is refused in its own words, as before.
+    assert!(thrown(&mut rig, "p.reach({ sparkle: 1 })").starts_with("TypeError: Point: no field \"sparkle\""));
+}

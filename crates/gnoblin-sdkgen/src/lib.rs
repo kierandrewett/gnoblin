@@ -39,6 +39,8 @@ mod coverage;
 mod declarations;
 mod describe;
 mod docs;
+#[cfg(test)]
+mod engines;
 mod layout_schema;
 mod layouts;
 mod model;
