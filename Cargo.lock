@@ -1329,6 +1329,7 @@ dependencies = [
  "gnoblin-config-codegen",
  "gnoblin-shell-discovery",
  "gnoblin-testkit",
+ "gnoblin-wm-api",
  "rustix 1.1.6",
  "serde_json",
 ]

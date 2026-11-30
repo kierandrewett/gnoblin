@@ -60,20 +60,25 @@ pub struct WmOptions {
     pub auto_raise_delay: u64,
 }
 
-impl Default for WmOptions {
+impl WmOptions {
     /// The defaults of the configuration reference, which are the values a session gets when its
-    /// configuration omits the keys.
+    /// configuration omits the keys. A constant, so a table of defaults can be one too.
+    pub const DEFAULT: Self = Self {
+        edge_tiling: false,
+        drag_constraint: DragConstraint::WorkArea,
+        new_window_focus: NewWindowFocus::Prevent,
+        focus_mode: FocusMode::Click,
+        focus_change_on_pointer_rest: false,
+        raise_on_click: true,
+        auto_raise: false,
+        auto_raise_delay: 500,
+    };
+}
+
+impl Default for WmOptions {
+    /// [`WmOptions::DEFAULT`].
     fn default() -> Self {
-        Self {
-            edge_tiling: false,
-            drag_constraint: DragConstraint::WorkArea,
-            new_window_focus: NewWindowFocus::Prevent,
-            focus_mode: FocusMode::Click,
-            focus_change_on_pointer_rest: false,
-            raise_on_click: true,
-            auto_raise: false,
-            auto_raise_delay: 500,
-        }
+        Self::DEFAULT
     }
 }
 

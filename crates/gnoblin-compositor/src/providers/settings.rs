@@ -1,53 +1,18 @@
 //! The compositor settings a configuration observer sets by key (`setting_set`).
 //!
 //! The mechanism is core's (the frame's zoom and colour passes, the node effect that flashes, the seat policy the engine
-//! publishes); what a document means by "invert", "2x" or "hover" is the provider's. The provider says it in these keys, and
-//! this module is the only place that knows what each one does to the session.
+//! publishes); what a document means by "invert", "2x" or "hover" is the provider's. The keys, the kind of value each takes,
+//! the defaults and the encodings are one table, [`gnoblin_config::observer`], which std's observer writes with and this
+//! module reads with; this module is the only place that knows what each value does to the session.
 
 use std::time::Duration;
 
-use gnoblin_config::TitlebarAction;
+use gnoblin_config::VisualBellType;
+use gnoblin_config::observer::{ObserverSettings, SettingGroup};
+pub use gnoblin_config::observer::{SettingError, SettingValue};
 use gnoblin_render_frame::frame::{MAX_ZOOM, MIN_ZOOM};
 use gnoblin_wayland::{BellFlash, ControlHandle, MotionPolicy, Setting, TitlebarActions};
-use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
-
-/// A value a provider hands `setting_set`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum SettingValue {
-    /// A boolean.
-    Bool(bool),
-    /// A signed integer.
-    Int(i64),
-    /// An unsigned integer.
-    Uint(u64),
-    /// A double.
-    Double(f64),
-    /// Text.
-    Text(String),
-    /// Bytes.
-    Bytes(Vec<u8>),
-}
-
-/// Why a setting was not set.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SettingError {
-    /// No such key.
-    UnknownKey,
-    /// The value is not of the kind the key takes.
-    WrongType(&'static str),
-    /// The value is of the right kind and the compositor refused it.
-    Refused(String),
-}
-
-impl std::fmt::Display for SettingError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::UnknownKey => formatter.write_str("no such setting"),
-            Self::WrongType(wanted) => write!(formatter, "the setting takes {wanted}"),
-            Self::Refused(why) => formatter.write_str(why),
-        }
-    }
-}
+use gnoblin_wm_api::WmOptions;
 
 /// What a key changed, for the engine to be told.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,273 +41,83 @@ impl SettingEffect {
     }
 }
 
+/// The groups in the order a session that attaches is told them.
+const GROUPS: [SettingGroup; 5] = [
+    SettingGroup::WindowManagement,
+    SettingGroup::Zoom,
+    SettingGroup::ColourFilter,
+    SettingGroup::BellFlash,
+    SettingGroup::Motion,
+];
+
 /// The values set so far, which are applied again when the session attaches after they were set.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct HeldSettings {
-    options: WmOptions,
-    titlebar: TitlebarActions,
-    check_alive_timeout: Duration,
-    /// Whether a `wm.*` key was ever set: before one is, the engine keeps the defaults it started with.
-    window_management_set: bool,
-    zoom: Option<Setting>,
-    filter: Option<Setting>,
-    bell: Option<Setting>,
-    /// The window motion, once a `motion.*` key set a part of it: the parts not set are instant.
-    motion: Option<MotionPolicy>,
-}
-
-impl Default for HeldSettings {
-    fn default() -> Self {
-        Self {
-            options: WmOptions::default(),
-            titlebar: TitlebarActions::default(),
-            check_alive_timeout: gnoblin_wayland::Config::default().check_alive_timeout,
-            window_management_set: false,
-            zoom: None,
-            filter: None,
-            bell: None,
-            motion: None,
-        }
-    }
-}
-
-fn boolean(value: &SettingValue) -> Result<bool, SettingError> {
-    match value {
-        SettingValue::Bool(flag) => Ok(*flag),
-        _ => Err(SettingError::WrongType("a boolean")),
-    }
-}
-
-fn text(value: &SettingValue) -> Result<&str, SettingError> {
-    match value {
-        SettingValue::Text(text) => Ok(text),
-        _ => Err(SettingError::WrongType("text")),
-    }
-}
-
-fn unsigned(value: &SettingValue) -> Result<u64, SettingError> {
-    match value {
-        SettingValue::Uint(number) => Ok(*number),
-        SettingValue::Int(number) => {
-            u64::try_from(*number).map_err(|_| SettingError::Refused("the setting is not negative".to_owned()))
-        }
-        _ => Err(SettingError::WrongType("an unsigned integer")),
-    }
-}
-
-fn number(value: &SettingValue) -> Result<f64, SettingError> {
-    match value {
-        SettingValue::Double(number) => Ok(*number),
-        SettingValue::Int(number) => Ok(*number as f64),
-        SettingValue::Uint(number) => Ok(*number as f64),
-        _ => Err(SettingError::WrongType("a number")),
-    }
-}
-
-fn named<T>(value: &SettingValue, parse: impl Fn(&str) -> Option<T>, what: &str) -> Result<T, SettingError> {
-    let name = text(value)?;
-    parse(name).ok_or_else(|| SettingError::Refused(format!("`{name}` is not a {what}")))
+    /// What every key set so far says, over the values the session starts with.
+    values: ObserverSettings,
+    /// The groups a key was set in. Before one is, the engine keeps what it started with: for the window management set
+    /// the defaults, for the window motion instant parts.
+    set: Vec<SettingGroup>,
 }
 
 impl HeldSettings {
-    /// Sets `key`, and says what the session must be told.
+    /// Sets `key`, and says what the session must be told. A key that is refused changes nothing.
     pub(super) fn set(&mut self, key: &str, value: &SettingValue) -> Result<SettingEffect, SettingError> {
-        match key {
-            "a11y.zoom" => {
-                let zoom = number(value)?;
-                if !zoom.is_finite() {
-                    return Err(SettingError::Refused("the zoom is not a number".to_owned()));
-                }
-                // A zoom of one is the identity and is no magnifier; one past the frame's ceiling is clamped, not dropped.
-                let zoom = zoom.clamp(f64::from(MIN_ZOOM), f64::from(MAX_ZOOM)) as f32;
-                let setting = Setting::Zoom((zoom > MIN_ZOOM).then_some(zoom));
-                self.zoom = Some(setting);
-                Ok(SettingEffect::Compositor(setting))
-            }
-            "a11y.filter" => {
-                let SettingValue::Bytes(bytes) = value else {
-                    return Err(SettingError::WrongType("bytes"));
-                };
-                let matrix = match bytes.len() {
-                    0 => None,
-                    80 => {
-                        let mut rows = [[0.0f32; 5]; 4];
-                        for (index, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
-                            let cell = f32::from_le_bytes(*chunk);
-                            if !cell.is_finite() {
-                                return Err(SettingError::Refused("a colour matrix cell is not a number".to_owned()));
-                            }
-                            rows[index / 5][index % 5] = cell;
-                        }
-                        Some(rows)
-                    }
-                    other => {
-                        return Err(SettingError::Refused(format!(
-                            "a colour matrix is 80 bytes (4 by 5 floats), not {other}"
-                        )));
-                    }
-                };
-                let setting = Setting::ColourFilter(matrix);
-                self.filter = Some(setting);
-                Ok(SettingEffect::Compositor(setting))
-            }
-            "motion.map_fade_ms" | "motion.unmap_fade_ms" | "motion.retarget_ms" => {
-                let ms = u32::try_from(unsigned(value)?).map_err(|_| {
-                    SettingError::Refused("a motion length is a number of milliseconds a u32 holds".to_owned())
-                })?;
-                let mut policy = self.motion.unwrap_or(MotionPolicy::INSTANT);
-                match key {
-                    "motion.map_fade_ms" => policy.map_fade_ms = ms,
-                    "motion.unmap_fade_ms" => policy.unmap_fade_ms = ms,
-                    _ => policy.retarget_ms = ms,
-                }
-                self.motion = Some(policy);
-                Ok(SettingEffect::Compositor(Setting::Motion(policy)))
-            }
-            "bell.flash" => {
-                let flash = match text(value)? {
-                    "off" => BellFlash::Off,
-                    "frame" => BellFlash::Frame,
-                    "fullscreen" => BellFlash::Fullscreen,
-                    other => {
-                        return Err(SettingError::Refused(format!(
-                            "`{other}` is not off, frame or fullscreen"
-                        )));
-                    }
-                };
-                let setting = Setting::BellFlash(flash);
-                self.bell = Some(setting);
-                Ok(SettingEffect::Compositor(setting))
-            }
-            "wm.edge_tiling" => {
-                let on = boolean(value)?;
-                self.window_management(|this| {
-                    this.options.edge_tiling = on;
-                    Ok(())
-                })
-            }
-            "wm.drag_constraint" => {
-                let constraint = named(value, DragConstraint::from_name, "drag constraint")?;
-                self.window_management(|this| {
-                    this.options.drag_constraint = constraint;
-                    Ok(())
-                })
-            }
-            "wm.new_window_focus" => {
-                let focus = named(value, NewWindowFocus::from_name, "new window focus")?;
-                self.window_management(|this| {
-                    this.options.new_window_focus = focus;
-                    Ok(())
-                })
-            }
-            "wm.focus_mode" => {
-                let mode = named(value, FocusMode::from_name, "focus mode")?;
-                self.window_management(|this| {
-                    this.options.focus_mode = mode;
-                    Ok(())
-                })
-            }
-            "wm.focus_change_on_pointer_rest" => {
-                let on = boolean(value)?;
-                self.window_management(|this| {
-                    this.options.focus_change_on_pointer_rest = on;
-                    Ok(())
-                })
-            }
-            "wm.raise_on_click" => {
-                let on = boolean(value)?;
-                self.window_management(|this| {
-                    this.options.raise_on_click = on;
-                    Ok(())
-                })
-            }
-            "wm.auto_raise" => {
-                let on = boolean(value)?;
-                self.window_management(|this| {
-                    this.options.auto_raise = on;
-                    Ok(())
-                })
-            }
-            "wm.auto_raise_delay" => {
-                let delay = unsigned(value)?;
-                self.window_management(|this| {
-                    this.options.auto_raise_delay = delay;
-                    Ok(())
-                })
-            }
-            "wm.check_alive_timeout" => {
-                let timeout = Duration::from_millis(unsigned(value)?);
-                self.window_management(|this| {
-                    this.check_alive_timeout = timeout;
-                    Ok(())
-                })
-            }
-            "wm.titlebar.double_click" => {
-                let action = named(value, TitlebarAction::parse, "titlebar action")?;
-                self.window_management(|this| {
-                    this.titlebar.double_click = action;
-                    Ok(())
-                })
-            }
-            "wm.titlebar.middle_click" => {
-                let action = named(value, TitlebarAction::parse, "titlebar action")?;
-                self.window_management(|this| {
-                    this.titlebar.middle_click = action;
-                    Ok(())
-                })
-            }
-            "wm.titlebar.right_click" => {
-                let action = named(value, TitlebarAction::parse, "titlebar action")?;
-                self.window_management(|this| {
-                    this.titlebar.right_click = action;
-                    Ok(())
-                })
-            }
-            _ => Err(SettingError::UnknownKey),
+        let group = self.values.set(key, value)?.group;
+        if !self.set.contains(&group) {
+            self.set.push(group);
         }
+        Ok(self.effect(group))
     }
 
-    /// Changes the window management values with `change` and answers the whole set.
-    fn window_management(
-        &mut self,
-        change: impl FnOnce(&mut Self) -> Result<(), SettingError>,
-    ) -> Result<SettingEffect, SettingError> {
-        change(self)?;
-        self.window_management_set = true;
-        Ok(self.window_management_action())
-    }
-
-    fn window_management_action(&self) -> SettingEffect {
-        SettingEffect::WindowManagement {
-            options: self.options,
-            titlebar: self.titlebar,
-            check_alive_timeout: self.check_alive_timeout,
+    /// What the session is told for `group`, from the values held.
+    fn effect(&self, group: SettingGroup) -> SettingEffect {
+        let values = &self.values;
+        match group {
+            SettingGroup::WindowManagement => SettingEffect::WindowManagement {
+                options: values.wm,
+                titlebar: TitlebarActions {
+                    double_click: values.titlebar_double_click,
+                    middle_click: values.titlebar_middle_click,
+                    right_click: values.titlebar_right_click,
+                },
+                check_alive_timeout: Duration::from_millis(values.check_alive_timeout_ms),
+            },
+            SettingGroup::Zoom => {
+                // A zoom of one is the identity and is no magnifier; one past the frame's ceiling is clamped, not dropped.
+                let zoom = values.zoom.clamp(f64::from(MIN_ZOOM), f64::from(MAX_ZOOM)) as f32;
+                SettingEffect::Compositor(Setting::Zoom((zoom > MIN_ZOOM).then_some(zoom)))
+            }
+            SettingGroup::ColourFilter => SettingEffect::Compositor(Setting::ColourFilter(values.colour_filter)),
+            SettingGroup::BellFlash => SettingEffect::Compositor(Setting::BellFlash(match values.bell_flash {
+                None => BellFlash::Off,
+                Some(VisualBellType::FrameFlash) => BellFlash::Frame,
+                Some(VisualBellType::FullscreenFlash) => BellFlash::Fullscreen,
+            })),
+            SettingGroup::Motion => SettingEffect::Compositor(Setting::Motion(MotionPolicy {
+                map_fade_ms: values.map_fade_ms,
+                unmap_fade_ms: values.unmap_fade_ms,
+                retarget_ms: values.retarget_ms,
+            })),
         }
     }
 
     /// Everything set so far, for a session that attaches after it was set.
     pub(super) fn all(&self) -> Vec<SettingEffect> {
-        let mut actions = Vec::new();
-        if self.window_management_set {
-            actions.push(self.window_management_action());
-        }
-        for setting in [&self.zoom, &self.filter, &self.bell].into_iter().flatten() {
-            actions.push(SettingEffect::Compositor(*setting));
-        }
-        if let Some(policy) = self.motion {
-            actions.push(SettingEffect::Compositor(Setting::Motion(policy)));
-        }
-        actions
+        GROUPS
+            .into_iter()
+            .filter(|group| self.set.contains(group))
+            .map(|group| self.effect(group))
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn matrix_bytes(matrix: &[[f32; 5]; 4]) -> Vec<u8> {
-        matrix.iter().flatten().flat_map(|cell| cell.to_le_bytes()).collect()
-    }
+    use gnoblin_config::TitlebarAction;
+    use gnoblin_config::observer::{KEYS, encode_colour_matrix};
+    use gnoblin_wm_api::FocusMode;
 
     #[test]
     fn the_motion_keys_set_the_parts_of_one_policy_and_the_parts_not_set_are_instant() {
@@ -409,7 +184,7 @@ mod tests {
             [0.0, 0.0, 0.0, 1.0, 0.0],
         ];
         assert_eq!(
-            settings.set("a11y.filter", &SettingValue::Bytes(matrix_bytes(&invert))),
+            settings.set("a11y.filter", &SettingValue::Bytes(encode_colour_matrix(&invert))),
             Ok(SettingEffect::Compositor(Setting::ColourFilter(Some(invert))))
         );
         assert_eq!(
@@ -420,11 +195,11 @@ mod tests {
             settings.set("a11y.filter", &SettingValue::Bytes(vec![0; 12])),
             Err(SettingError::Refused(_))
         ));
-        let mut nan = matrix_bytes(&invert);
+        let mut nan = encode_colour_matrix(&invert);
         nan[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
         assert!(settings.set("a11y.filter", &SettingValue::Bytes(nan)).is_err());
         assert_eq!(
-            settings.set("a11y.filter", &SettingValue::Text("invert".to_owned())),
+            settings.set("a11y.filter", &SettingValue::Text("invert".into())),
             Err(SettingError::WrongType("bytes"))
         );
     }
@@ -438,15 +213,11 @@ mod tests {
             ("fullscreen", BellFlash::Fullscreen),
         ] {
             assert_eq!(
-                settings.set("bell.flash", &SettingValue::Text(name.to_owned())),
+                settings.set("bell.flash", &SettingValue::Text(name.into())),
                 Ok(SettingEffect::Compositor(Setting::BellFlash(flash)))
             );
         }
-        assert!(
-            settings
-                .set("bell.flash", &SettingValue::Text("blink".to_owned()))
-                .is_err()
-        );
+        assert!(settings.set("bell.flash", &SettingValue::Text("blink".into())).is_err());
     }
 
     #[test]
@@ -454,13 +225,13 @@ mod tests {
         let mut settings = HeldSettings::default();
         settings.set("wm.edge_tiling", &SettingValue::Bool(true)).expect("sets");
         settings
-            .set("wm.focus_mode", &SettingValue::Text("hover-strict".to_owned()))
+            .set("wm.focus_mode", &SettingValue::Text("hover-strict".into()))
             .expect("sets");
         settings
             .set("wm.auto_raise_delay", &SettingValue::Uint(250))
             .expect("sets");
         settings
-            .set("wm.titlebar.double_click", &SettingValue::Text("minimize".to_owned()))
+            .set("wm.titlebar.double_click", &SettingValue::Text("minimize".into()))
             .expect("sets");
         let Ok(SettingEffect::WindowManagement {
             options,
@@ -487,11 +258,11 @@ mod tests {
             Err(SettingError::UnknownKey)
         );
         assert_eq!(
-            settings.set("wm.edge_tiling", &SettingValue::Text("yes".to_owned())),
+            settings.set("wm.edge_tiling", &SettingValue::Text("yes".into())),
             Err(SettingError::WrongType("a boolean"))
         );
         assert!(matches!(
-            settings.set("wm.focus_mode", &SettingValue::Text("sideways".to_owned())),
+            settings.set("wm.focus_mode", &SettingValue::Text("sideways".into())),
             Err(SettingError::Refused(_))
         ));
         assert!(matches!(
@@ -506,7 +277,7 @@ mod tests {
         let mut settings = HeldSettings::default();
         assert!(settings.all().is_empty(), "nothing set, nothing to apply");
         settings
-            .set("bell.flash", &SettingValue::Text("frame".to_owned()))
+            .set("bell.flash", &SettingValue::Text("frame".into()))
             .expect("sets");
         settings
             .set("wm.raise_on_click", &SettingValue::Bool(false))
@@ -514,5 +285,60 @@ mod tests {
         let all = settings.all();
         assert_eq!(all.len(), 2);
         assert!(all.contains(&SettingEffect::Compositor(Setting::BellFlash(BellFlash::Frame))));
+    }
+
+    #[test]
+    fn the_tables_defaults_are_what_the_engine_starts_with() {
+        // Before an observer sets a window management key the engine runs its own configuration; the first key sends the
+        // whole set, so the keys not set must be what the engine already had.
+        let engine = gnoblin_wayland::Config::default();
+        let defaults = ObserverSettings::DEFAULT;
+        assert_eq!(defaults.wm, engine.wm);
+        assert_eq!(
+            Duration::from_millis(defaults.check_alive_timeout_ms),
+            engine.check_alive_timeout
+        );
+        let Some(SettingEffect::WindowManagement { titlebar, .. }) = HeldSettings::default()
+            .set("wm.edge_tiling", &SettingValue::Bool(false))
+            .ok()
+        else {
+            panic!("a window management key answers the window management set");
+        };
+        assert_eq!(titlebar, TitlebarActions::default());
+        assert_eq!(
+            HeldSettings::default().set("motion.retarget_ms", &SettingValue::Uint(0)),
+            Ok(SettingEffect::Compositor(Setting::Motion(MotionPolicy::INSTANT)))
+        );
+    }
+
+    #[test]
+    fn every_key_std_can_write_is_one_the_session_takes() {
+        let mut settings = HeldSettings::default();
+        let written = ObserverSettings {
+            zoom: 3.0,
+            colour_filter: Some([[0.5; 5]; 4]),
+            bell_flash: Some(VisualBellType::FullscreenFlash),
+            map_fade_ms: 40,
+            ..ObserverSettings::DEFAULT
+        };
+        for key in KEYS {
+            settings
+                .set(key.name, &key.encode(&written))
+                .unwrap_or_else(|error| panic!("{}: {error}", key.name));
+        }
+        assert_eq!(
+            settings.all(),
+            vec![
+                settings.effect(SettingGroup::WindowManagement),
+                SettingEffect::Compositor(Setting::Zoom(Some(3.0))),
+                SettingEffect::Compositor(Setting::ColourFilter(Some([[0.5; 5]; 4]))),
+                SettingEffect::Compositor(Setting::BellFlash(BellFlash::Fullscreen)),
+                SettingEffect::Compositor(Setting::Motion(MotionPolicy {
+                    map_fade_ms: 40,
+                    ..MotionPolicy::INSTANT
+                })),
+            ],
+            "every group the table has is applied, in order"
+        );
     }
 }

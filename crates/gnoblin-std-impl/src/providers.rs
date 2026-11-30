@@ -10,7 +10,8 @@
 //!   does not (core's default), as `register_defaults` sets them;
 //! - the configuration observer, which turns the `window-management`, `accessibility` and `compositor` sections of the accepted
 //!   document into `setting_set` calls: the window management policy and titlebar gestures, the magnifier and colour filter,
-//!   and the visual bell.
+//!   and the visual bell. What the document means is std's (`settings_of`); the keys, their kinds, defaults and encodings are
+//!   the one table both std and the compositor use, `gnoblin_config::observer`.
 //!
 //! [`register_defaults`] is the one entry. It runs from `gnoblin_std_init` (the compositor process opening std for the stock
 //! session, on a context of the host's own that never retires) and from `open` (a shell that uses std, on its own generation, so a
@@ -21,8 +22,9 @@
 use core::ffi::c_void;
 
 use gnoblin_a11y::ColourFilter;
+use gnoblin_config::VisualBellType;
+use gnoblin_config::observer::{ColourMatrix, ObserverSettings, SettingGroup, SettingValue};
 use gnoblin_config::{ColourFilter as ConfigColourFilter, Config, FocusMode as ConfiguredFocusMode, FocusNewWindows};
-use gnoblin_config::{TitlebarAction, VisualBellType};
 use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG, PROVIDER_UI, PROVIDER_WM};
 use gnoblin_provider_wire::{Exported, export_config, export_ui, export_wm};
 use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
@@ -33,26 +35,17 @@ const DEFAULT_ZOOM: f64 = 2.0;
 
 /// How long the desktop's window fades and placement tween take, in milliseconds: the look the compositor played before motion became std's
 /// to set.
-const STOCK_MOTION_MS: u64 = 200;
+const STOCK_MOTION_MS: u32 = 200;
 
 /// The size of the frame a portal dialog is first drawn into, before the compositor says how large an output is.
 const DIALOG_FRAME: (usize, usize) = (1280, 800);
 
-/// A value of a compositor setting.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum SettingArg {
-    Bool(bool),
-    Uint(u64),
-    Double(f64),
-    Text(&'static str),
-    Bytes(Vec<u8>),
-}
-
-/// The compositor settings an accepted document means, in the order they are set: every key every time, so a section the
-/// document leaves out puts its settings back to the defaults.
-pub(crate) fn settings_of(config: &Config) -> Vec<(&'static str, SettingArg)> {
+/// The compositor settings an accepted document means. Every key is sent every time ([`ObserverSettings::encode`]), so a
+/// section the document leaves out puts its settings back to the defaults of the table, [`ObserverSettings::DEFAULT`].
+pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
+    let table = ObserverSettings::DEFAULT;
     let wm = config.window_management.clone().unwrap_or_default();
-    let defaults = WmOptions::default();
+    let defaults = table.wm;
     let options = WmOptions {
         edge_tiling: wm.edge_tiling.unwrap_or(defaults.edge_tiling),
         drag_constraint: wm
@@ -91,90 +84,42 @@ pub(crate) fn settings_of(config: &Config) -> Vec<(&'static str, SettingArg)> {
     } else {
         1.0
     };
-    let filter = a11y
-        .colour_filter
-        .and_then(colour_matrix)
-        .map_or_else(Vec::new, |rows| {
-            rows.iter()
-                .flatten()
-                .flat_map(|cell| cell.to_le_bytes())
-                .collect::<Vec<u8>>()
-        });
     let compositor = config.compositor.clone().unwrap_or_default();
-    let flash = if compositor.visual_bell.unwrap_or(false) {
-        match compositor.visual_bell_type {
-            Some(VisualBellType::FrameFlash) => "frame",
-            Some(VisualBellType::FullscreenFlash) | None => "fullscreen",
-        }
+    let bell_flash = if compositor.visual_bell.unwrap_or(false) {
+        Some(compositor.visual_bell_type.unwrap_or(VisualBellType::FullscreenFlash))
     } else {
-        "off"
+        None
     };
-    vec![
-        ("wm.edge_tiling", SettingArg::Bool(options.edge_tiling)),
-        ("wm.drag_constraint", SettingArg::Text(options.drag_constraint.name())),
-        ("wm.new_window_focus", SettingArg::Text(options.new_window_focus.name())),
-        ("wm.focus_mode", SettingArg::Text(options.focus_mode.name())),
-        (
-            "wm.focus_change_on_pointer_rest",
-            SettingArg::Bool(options.focus_change_on_pointer_rest),
-        ),
-        ("wm.raise_on_click", SettingArg::Bool(options.raise_on_click)),
-        ("wm.auto_raise", SettingArg::Bool(options.auto_raise)),
-        ("wm.auto_raise_delay", SettingArg::Uint(options.auto_raise_delay)),
-        (
-            "wm.check_alive_timeout",
-            SettingArg::Uint(
-                wm.check_alive_timeout
-                    .and_then(|ms| u64::try_from(ms).ok())
-                    .unwrap_or(CHECK_ALIVE_DEFAULT_MS),
-            ),
-        ),
-        (
-            "wm.titlebar.double_click",
-            SettingArg::Text(
-                wm.action_double_click_titlebar
-                    .unwrap_or(TitlebarAction::ToggleMaximize)
-                    .as_str(),
-            ),
-        ),
-        (
-            "wm.titlebar.middle_click",
-            SettingArg::Text(
-                wm.action_middle_click_titlebar
-                    .unwrap_or(TitlebarAction::Lower)
-                    .as_str(),
-            ),
-        ),
-        (
-            "wm.titlebar.right_click",
-            SettingArg::Text(wm.action_right_click_titlebar.unwrap_or(TitlebarAction::Menu).as_str()),
-        ),
-        ("a11y.zoom", SettingArg::Double(zoom)),
-        ("a11y.filter", SettingArg::Bytes(filter)),
-        ("bell.flash", SettingArg::Text(flash)),
-    ]
-    .into_iter()
-    .chain(stock_motion())
-    .collect()
+    ObserverSettings {
+        wm: options,
+        check_alive_timeout_ms: wm
+            .check_alive_timeout
+            .and_then(|ms| u64::try_from(ms).ok())
+            .unwrap_or(table.check_alive_timeout_ms),
+        titlebar_double_click: wm.action_double_click_titlebar.unwrap_or(table.titlebar_double_click),
+        titlebar_middle_click: wm.action_middle_click_titlebar.unwrap_or(table.titlebar_middle_click),
+        titlebar_right_click: wm.action_right_click_titlebar.unwrap_or(table.titlebar_right_click),
+        zoom,
+        colour_filter: a11y.colour_filter.and_then(colour_matrix),
+        bell_flash,
+        ..stock_motion()
+    }
 }
 
 /// The desktop's window motion: the compositor's built-in fades and placement tween last as long as the stock look says. The core's own
 /// default is none (a core-only shell moves its windows itself), so this is std's policy, set for every session that has std. The
 /// document has nothing to say about it yet (`animations` is a carried section that nothing reads).
-fn stock_motion() -> [(&'static str, SettingArg); 3] {
-    [
-        ("motion.map_fade_ms", SettingArg::Uint(STOCK_MOTION_MS)),
-        ("motion.unmap_fade_ms", SettingArg::Uint(STOCK_MOTION_MS)),
-        ("motion.retarget_ms", SettingArg::Uint(STOCK_MOTION_MS)),
-    ]
+const fn stock_motion() -> ObserverSettings {
+    ObserverSettings {
+        map_fade_ms: STOCK_MOTION_MS,
+        unmap_fade_ms: STOCK_MOTION_MS,
+        retarget_ms: STOCK_MOTION_MS,
+        ..ObserverSettings::DEFAULT
+    }
 }
 
-/// How long a client may take to answer a ping before the compositor offers to close it, when the document does not say, in
-/// milliseconds. It is the configuration reference's own default.
-const CHECK_ALIVE_DEFAULT_MS: u64 = 5000;
-
 /// The colour transform rows of a configured filter, or [`None`] when it leaves colours alone.
-fn colour_matrix(filter: ConfigColourFilter) -> Option<[[f32; 5]; 4]> {
+fn colour_matrix(filter: ConfigColourFilter) -> Option<ColourMatrix> {
     let filter = match filter {
         ConfigColourFilter::None => return None,
         ConfigColourFilter::Invert => ColourFilter::Invert,
@@ -187,7 +132,7 @@ fn colour_matrix(filter: ConfigColourFilter) -> Option<[[f32; 5]; 4]> {
 }
 
 /// Calls `setting_set` with `value`.
-fn set(api: &GnoblinApi, ctx: GnoblinCtx, key: &str, value: &SettingArg) -> i32 {
+fn set(api: &GnoblinApi, ctx: GnoblinCtx, key: &str, value: &SettingValue) -> i32 {
     let mut raw = GnoblinValue {
         size: core::mem::size_of::<GnoblinValue>() as u32,
         kind: 0,
@@ -198,24 +143,28 @@ fn set(api: &GnoblinApi, ctx: GnoblinCtx, key: &str, value: &SettingArg) -> i32 
         len: 0,
     };
     match value {
-        SettingArg::Bool(flag) => {
+        SettingValue::Bool(flag) => {
             raw.kind = abi::VALUE_BOOL;
             raw.bits = u64::from(*flag);
         }
-        SettingArg::Uint(number) => {
+        SettingValue::Int(number) => {
+            raw.kind = abi::VALUE_INT;
+            raw.bits = *number as u64;
+        }
+        SettingValue::Uint(number) => {
             raw.kind = abi::VALUE_UINT;
             raw.bits = *number;
         }
-        SettingArg::Double(number) => {
+        SettingValue::Double(number) => {
             raw.kind = abi::VALUE_DOUBLE;
             raw.bits = number.to_bits();
         }
-        SettingArg::Text(text) => {
+        SettingValue::Text(text) => {
             raw.kind = abi::VALUE_TEXT;
             raw.ptr = text.as_ptr().cast();
             raw.len = text.len();
         }
-        SettingArg::Bytes(bytes) => {
+        SettingValue::Bytes(bytes) => {
             raw.kind = abi::VALUE_BYTES;
             raw.ptr = bytes.as_ptr().cast();
             raw.len = bytes.len();
@@ -229,7 +178,7 @@ fn set(api: &GnoblinApi, ctx: GnoblinCtx, key: &str, value: &SettingArg) -> i32 
 fn observe(api: &'static GnoblinApi, ctx: GnoblinCtx, document: &str) -> Result<(), String> {
     let config = Config::from_json_bytes(document.as_bytes())?;
     let mut refused = Vec::new();
-    for (key, value) in settings_of(&config) {
+    for (key, value) in settings_of(&config).encode() {
         let code = set(api, ctx, key, &value);
         if code != abi::E_OK {
             refused.push(format!("{key} ({code})"));
@@ -333,7 +282,7 @@ pub(crate) fn register_defaults(api: &'static GnoblinApi, ctx: GnoblinCtx) -> Re
     // The desktop's window motion is set as std opens, not only when a document is accepted: a session that has no document yet fades its
     // windows too, and a session with no std (core only) never gets here and keeps the core's instant default.
     let mut refused = Vec::new();
-    for (key, value) in stock_motion() {
+    for (key, value) in stock_motion().encode_group(SettingGroup::Motion) {
         let code = set(api, ctx, key, &value);
         if code != abi::E_OK {
             refused.push(format!("{key} ({code})"));
@@ -351,12 +300,16 @@ pub(crate) fn register_defaults(api: &'static GnoblinApi, ctx: GnoblinCtx) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS;
 
-    fn settings(json: &str) -> Vec<(&'static str, SettingArg)> {
+    /// What the observer sends for a document: every key of the table, as it crosses the ABI.
+    fn settings(json: &str) -> Vec<(&'static str, SettingValue)> {
         settings_of(&Config::from_json_bytes(json.as_bytes()).expect("a valid document"))
+            .encode()
+            .collect()
     }
 
-    fn value(settings: &[(&'static str, SettingArg)], key: &str) -> SettingArg {
+    fn value(settings: &[(&'static str, SettingValue)], key: &str) -> SettingValue {
         settings
             .iter()
             .find(|(name, _)| *name == key)
@@ -369,7 +322,7 @@ mod tests {
         for json in ["{}", r#"{"compositor": {"visual-bell": true}}"#] {
             let all = settings(json);
             for key in ["motion.map_fade_ms", "motion.unmap_fade_ms", "motion.retarget_ms"] {
-                assert_eq!(value(&all, key), SettingArg::Uint(200), "{key} in {json}");
+                assert_eq!(value(&all, key), SettingValue::Uint(200), "{key} in {json}");
             }
         }
     }
@@ -377,23 +330,26 @@ mod tests {
     #[test]
     fn an_empty_document_puts_every_setting_back_to_its_default() {
         let all = settings("{}");
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingArg::Bool(false));
-        assert_eq!(value(&all, "wm.drag_constraint"), SettingArg::Text("work_area"));
-        assert_eq!(value(&all, "wm.new_window_focus"), SettingArg::Text("prevent"));
-        assert_eq!(value(&all, "wm.focus_mode"), SettingArg::Text("click"));
-        assert_eq!(value(&all, "wm.raise_on_click"), SettingArg::Bool(true));
-        assert_eq!(value(&all, "wm.auto_raise_delay"), SettingArg::Uint(500));
+        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(false));
+        assert_eq!(
+            value(&all, "wm.drag_constraint"),
+            SettingValue::Text("work_area".into())
+        );
+        assert_eq!(value(&all, "wm.new_window_focus"), SettingValue::Text("prevent".into()));
+        assert_eq!(value(&all, "wm.focus_mode"), SettingValue::Text("click".into()));
+        assert_eq!(value(&all, "wm.raise_on_click"), SettingValue::Bool(true));
+        assert_eq!(value(&all, "wm.auto_raise_delay"), SettingValue::Uint(500));
         assert_eq!(
             value(&all, "wm.check_alive_timeout"),
-            SettingArg::Uint(CHECK_ALIVE_DEFAULT_MS)
+            SettingValue::Uint(CHECK_ALIVE_TIMEOUT_MS)
         );
         assert_eq!(
             value(&all, "wm.titlebar.double_click"),
-            SettingArg::Text("toggle-maximize")
+            SettingValue::Text("toggle-maximize".into())
         );
-        assert_eq!(value(&all, "a11y.zoom"), SettingArg::Double(1.0));
-        assert_eq!(value(&all, "a11y.filter"), SettingArg::Bytes(Vec::new()));
-        assert_eq!(value(&all, "bell.flash"), SettingArg::Text("off"));
+        assert_eq!(value(&all, "a11y.zoom"), SettingValue::Double(1.0));
+        assert_eq!(value(&all, "a11y.filter"), SettingValue::Bytes(Vec::new()));
+        assert_eq!(value(&all, "bell.flash"), SettingValue::Text("off".into()));
     }
 
     #[test]
@@ -401,25 +357,28 @@ mod tests {
         let all = settings(
             r#"{"window-management": {"edge-tiling": true, "constrain-drag-to-work-area": false, "focus-mode": "hover-strict", "check-alive-timeout": 1500, "focus-new-windows": "allow"}}"#,
         );
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingArg::Bool(true));
-        assert_eq!(value(&all, "wm.drag_constraint"), SettingArg::Text("minimum_strip"));
-        assert_eq!(value(&all, "wm.focus_mode"), SettingArg::Text("hover-strict"));
-        assert_eq!(value(&all, "wm.check_alive_timeout"), SettingArg::Uint(1500));
-        assert_eq!(value(&all, "wm.new_window_focus"), SettingArg::Text("allow"));
+        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(true));
+        assert_eq!(
+            value(&all, "wm.drag_constraint"),
+            SettingValue::Text("minimum_strip".into())
+        );
+        assert_eq!(value(&all, "wm.focus_mode"), SettingValue::Text("hover-strict".into()));
+        assert_eq!(value(&all, "wm.check_alive_timeout"), SettingValue::Uint(1500));
+        assert_eq!(value(&all, "wm.new_window_focus"), SettingValue::Text("allow".into()));
     }
 
     #[test]
     fn a_magnifier_without_a_factor_takes_the_schema_default_and_a_switched_off_one_is_the_identity() {
         assert_eq!(
             value(&settings(r#"{"accessibility": {"magnifier": true}}"#), "a11y.zoom"),
-            SettingArg::Double(DEFAULT_ZOOM)
+            SettingValue::Double(DEFAULT_ZOOM)
         );
         assert_eq!(
             value(
                 &settings(r#"{"accessibility": {"magnifier": false, "magnifier-zoom": 4}}"#),
                 "a11y.zoom"
             ),
-            SettingArg::Double(1.0)
+            SettingValue::Double(1.0)
         );
     }
 
@@ -433,13 +392,13 @@ mod tests {
             .flat_map(|cell| cell.to_le_bytes())
             .collect();
         assert_eq!(expected.len(), 80);
-        assert_eq!(value(&all, "a11y.filter"), SettingArg::Bytes(expected));
+        assert_eq!(value(&all, "a11y.filter"), SettingValue::Bytes(expected));
         assert_eq!(
             value(
                 &settings(r#"{"accessibility": {"colour-filter": "none"}}"#),
                 "a11y.filter"
             ),
-            SettingArg::Bytes(Vec::new())
+            SettingValue::Bytes(Vec::new())
         );
     }
 
@@ -447,21 +406,21 @@ mod tests {
     fn the_visual_bell_flashes_where_the_document_says_and_the_whole_screen_by_default() {
         assert_eq!(
             value(&settings(r#"{"compositor": {"visual-bell": true}}"#), "bell.flash"),
-            SettingArg::Text("fullscreen")
+            SettingValue::Text("fullscreen".into())
         );
         assert_eq!(
             value(
                 &settings(r#"{"compositor": {"visual-bell": true, "visual-bell-type": "frame-flash"}}"#),
                 "bell.flash"
             ),
-            SettingArg::Text("frame")
+            SettingValue::Text("frame".into())
         );
         assert_eq!(
             value(
                 &settings(r#"{"compositor": {"visual-bell-type": "frame-flash"}}"#),
                 "bell.flash"
             ),
-            SettingArg::Text("off")
+            SettingValue::Text("off".into())
         );
     }
 }

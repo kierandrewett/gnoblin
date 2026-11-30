@@ -321,7 +321,7 @@ mod tests {
     fn a_setting_set_before_the_session_is_kept_for_it() {
         let slots = ProviderSlots::new();
         slots
-            .setting_set("bell.flash", &SettingValue::Text("frame".to_owned()))
+            .setting_set("bell.flash", &SettingValue::Text("frame".into()))
             .expect("sets");
         assert_eq!(
             slots.setting_set("nope", &SettingValue::Bool(true)),
