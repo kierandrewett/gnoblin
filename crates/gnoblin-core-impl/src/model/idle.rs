@@ -152,7 +152,9 @@ fn send(
 ) -> Res<()> {
     let mut args = Fields::new();
     args.insert("holder".to_owned(), Value::Text(holder.to_owned()));
-    glue::owner_call(ctx, what, "idle", method, args, move |outcome| {
+    // Counted before the call, so an answer told inside it finds the count to take back; a call that never went out is not counted.
+    IDLE.with(|idle| idle.with(ctx, |table| table.answers += 1));
+    let sent = glue::owner_call(ctx, what, "idle", method, args, move |outcome| {
         // A generation that ended has no table, and nothing of it to close.
         let counted = IDLE.with(|idle| idle.peek(ctx, |_| ()).is_some());
         if !counted {
@@ -163,9 +165,11 @@ fn send(
             refused(&code);
         }
         close_unused(ctx);
-    })?;
-    IDLE.with(|idle| idle.with(ctx, |table| table.answers += 1));
-    Ok(())
+    });
+    if sent.is_err() {
+        IDLE.with(|idle| idle.with(ctx, |table| table.answers = table.answers.saturating_sub(1)));
+    }
+    sent
 }
 
 /// Opens the owner connection and listens for what it says, once for the generation. Says once when there is none.

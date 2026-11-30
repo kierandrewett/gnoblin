@@ -481,6 +481,19 @@ fn a_session_listener_keeps_the_connection_its_signals_come_on_when_the_last_wat
 }
 
 #[test]
+fn a_session_listener_without_an_owner_connection_still_loads_and_the_status_says_unavailable() {
+    // The listener asks for the connection its signals come on. On a system without one the registration stands and the shell loads;
+    // `status` is where the shell sees that nothing will come (`model/session.rs`, `status`).
+    let mut rig = rig_with(
+        "gnoblin.session!.addListener({ onBell(_s: any, count: number) { g.log.push('bell:' + count); } });",
+        false,
+    );
+    assert_eq!(rig.eval("gnoblin.session.status.state"), "unavailable");
+    assert!(rig.frames().is_empty());
+    assert_eq!(rig.log(), "");
+}
+
+#[test]
 fn the_connection_closes_only_once_the_compositor_answered_the_hold_and_its_release() {
     // A hold given back while its call is unanswered: closing now would leave the call waiting for an answer that can no longer come,
     // and could drop the release before it went out.
