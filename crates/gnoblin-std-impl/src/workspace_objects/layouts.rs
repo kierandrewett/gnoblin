@@ -354,12 +354,8 @@ fn replace_floating(cx: &mut Cx<'_>, held: &mut OwnedLayout, mode: PlaceMode, st
     if let Some(workspace) = held.on {
         // The workspace gets the new layout and the old one is dropped outside every borrow.
         let _ = super::edit(ctx, |st| {
-            let ws = st.workspace_mut(workspace)?;
-            if Rc::ptr_eq(&ws.layout, &old) {
-                let before = std::mem::replace(&mut ws.layout, layout);
-                ws.revision = None;
-                ws.dirty = true;
-                st.graveyard.push(before);
+            if Rc::ptr_eq(st.workspace(workspace)?.layout(), &old) {
+                st.set_layout(workspace, layout)?;
             }
             Ok(())
         });

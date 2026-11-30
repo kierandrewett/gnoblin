@@ -141,18 +141,8 @@ impl State {
         self.notices.push(Notice::new(abi::STD_EVENT_CLOSED, id, holders));
         let was_focused = self.last_focus == Some(id);
         if let Some(wid) = workspace {
-            let index = self
-                .ws
-                .get(&wid)
-                .and_then(|ws| ws.clients.iter().position(|one| *one == id));
-            let removes = self.ws.get(&wid).is_some_and(|ws| ws.layout.handles_removal());
-            if let Some(ws) = self.ws.get_mut(&wid) {
-                ws.clients.retain(|one| *one != id);
-                ws.dirty = true;
-                let coll = ws.coll;
-                self.forget_arrival(wid, id);
-                self.notices.push(Notice::new(abi::STD_EVENT_REMOVED, id, vec![coll]));
-            }
+            let removes = self.ws.get(&wid).is_some_and(|ws| ws.layout().handles_removal());
+            let index = self.drop_member(wid, id);
             if was_focused
                 && !removes
                 && let Some(index) = index
@@ -193,13 +183,8 @@ impl State {
             "decoration" => {
                 push(abi::STD_EVENT_DECORATION_CHANGED, text, 0);
                 // The frame's room round the window came or went: the workspace's layout places it again.
-                if let Some(ws) = self
-                    .rec
-                    .get(&id)
-                    .and_then(|rec| rec.workspace)
-                    .and_then(|workspace| self.ws.get_mut(&workspace))
-                {
-                    ws.dirty = true;
+                if let Some(workspace) = self.rec.get(&id).and_then(|rec| rec.workspace) {
+                    self.invalidate_workspace(workspace);
                 }
             }
             "x" | "y" | "width" | "height" => {

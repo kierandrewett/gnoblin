@@ -112,7 +112,7 @@ impl State {
             .ok_or_else(|| Fail::new(abi::E_NO_SUCH_NODE, format!("node {client} is not a client")))?;
         rec.floating = floating;
         if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
-            workspace.dirty = true;
+            workspace.invalidate();
         }
         Ok(())
     }
@@ -227,8 +227,10 @@ impl State {
         if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
             // The pass refits a window whose frame is not the one it was fitted for (`follow_frame`), which the shell may have set
             // here as well as the inset: the pass looks at the workspace's windows again.
-            workspace.scan_stale = true;
-            workspace.dirty |= changed;
+            workspace.rescan();
+            if changed {
+                workspace.invalidate();
+            }
         }
         Ok(())
     }

@@ -66,7 +66,7 @@ fn tiles_of(std: &Std, workspace: u64) -> Vec<Tile> {
     let Some(ws) = st.ws.get(&workspace) else {
         return Vec::new();
     };
-    ws.clients
+    ws.clients()
         .iter()
         .map(|client| Tile {
             id: *client,
@@ -77,7 +77,7 @@ fn tiles_of(std: &Std, workspace: u64) -> Vec<Tile> {
 }
 
 fn layout_of(std: &Std, workspace: u64) -> Option<Rc<crate::layout::LayoutObj>> {
-    std.st.borrow().ws.get(&workspace).map(|ws| Rc::clone(&ws.layout))
+    std.st.borrow().ws.get(&workspace).map(|ws| Rc::clone(ws.layout()))
 }
 
 /// What a drag in flight keeps from its start, which the rule is given back with every step.
@@ -158,9 +158,7 @@ impl RuleDrag {
                     layout.reset_split(token);
                 }
                 with_state(std, |st| {
-                    if let Some(ws) = st.ws.get_mut(&workspace) {
-                        ws.dirty = true;
-                    }
+                    st.invalidate_workspace(workspace);
                 });
             }
         }

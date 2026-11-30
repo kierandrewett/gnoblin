@@ -114,8 +114,8 @@ impl State {
         let coll = self
             .ws
             .values()
-            .find(|held| held.id == workspace)
-            .map(|held| held.coll)
+            .find(|held| held.id() == workspace)
+            .map(|held| held.collection())
             .ok_or_else(|| Fail::no_such(format!("there is no workspace `{workspace}`")))?;
         self.style_for(Scope::Collection(coll))
     }

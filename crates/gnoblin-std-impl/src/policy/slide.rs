@@ -97,10 +97,7 @@ fn index_of(ui: &Ui, workspace: Id) -> Option<i64> {
 }
 
 fn clients_of(ui: &Ui, workspace: Id) -> Vec<u64> {
-    look(ui.ctx, |st| {
-        Ok(st.ws.get(&workspace).map(|ws| ws.clients.clone()).unwrap_or_default())
-    })
-    .unwrap_or_default()
+    look(ui.ctx, |st| Ok(st.workspace_clients(workspace))).unwrap_or_default()
 }
 
 fn x_of(ui: &Ui, client: u64) -> f64 {

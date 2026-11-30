@@ -200,7 +200,7 @@ fn workspace_text(ctx: GnoblinCtx, id: crate::state::Id) -> String {
             std.st
                 .try_borrow()
                 .ok()
-                .and_then(|st| st.ws.get(&id).map(|workspace| workspace.id.clone()))
+                .and_then(|st| st.ws.get(&id).map(|workspace| workspace.id().to_owned()))
         })
         .unwrap_or_default()
 }
@@ -251,13 +251,32 @@ pub(super) fn placement_val(ctx: GnoblinCtx, placement: &Placement) -> Res<Val> 
         Val::Bool(placement.visible),
         Val::Bool(placement.tiled),
         Val::Double(placement.z),
-        Val::List(placement.rotation.iter().map(|angle| Val::Double(*angle)).collect()),
-        Val::List(placement.scale.iter().map(|scale| Val::Double(*scale)).collect()),
+        flat_triple(placement.rotation, 0.0),
+        flat_triple(placement.scale, 1.0),
         placement.offset.map_or(Val::None, |(x, _)| Val::Double(x)),
         placement.offset.map_or(Val::None, |(_, y)| Val::Double(y)),
         // The resolved placement has no transform: its parts are the flat fields.
         Val::None,
     ]))
+}
+
+/// The flat `rotation` or `scale` of a resolved placement: the three numbers, or `Val::None` for the `identity` along each axis, so a
+/// layout that spreads the placement and sets a `transform` keeps the transform's own rotation and scale.
+fn flat_triple(values: [f64; 3], identity: f64) -> Val {
+    if values == [identity; 3] {
+        return Val::None;
+    }
+    Val::List(values.iter().map(|number| Val::Double(*number)).collect())
+}
+
+/// How far the rectangle moves, from the flat `offset_x` and `offset_y` and the `transform`'s position: a flat axis that is given wins,
+/// and one that is not comes from the position (0 without one).
+fn offset_of(x: Option<&Val>, y: Option<&Val>, position: Option<[f64; 3]>) -> Res<Option<(f64, f64)>> {
+    let [px, py] = position.map_or([0.0; 2], |position| [position[0], position[1]]);
+    Ok(match (x, y, position) {
+        (None, None, None) => None,
+        (x, y, _) => Some((x.map_or(Ok(px), Val::double)?, y.map_or(Ok(py), Val::double)?)),
+    })
 }
 
 /// The three numbers of the placement `index`'s `what` (`rotation` or `scale`), or `default` when it gave none.
@@ -331,10 +350,7 @@ pub(super) fn placements_of(ctx: GnoblinCtx, answer: &Val, children: &[NodeId]) 
         } else {
             flat_z
         };
-        let offset = match (field(fields, 7), field(fields, 8)) {
-            (None, None) => moved.position.map(|position| (position[0], position[1])),
-            (x, y) => Some((x.map_or(Ok(0.0), Val::double)?, y.map_or(Ok(0.0), Val::double)?)),
-        };
+        let offset = offset_of(field(fields, 7), field(fields, 8), moved.position)?;
         let numbers = [z, offset.map_or(0.0, |(x, _)| x), offset.map_or(0.0, |(_, y)| y)];
         if !numbers.iter().all(|number| number.is_finite()) {
             return Err(Fail::type_error(format!(
@@ -415,4 +431,36 @@ pub(super) fn split_raw(value: &Val) -> Res<GnoblinStdSplit> {
         cross_max: number_field(fields, 11, 1.0)?,
         cross_ratio: number_field(fields, 12, 0.5)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn numbers(value: &Val) -> Vec<f64> {
+        value.list().unwrap().iter().map(|n| n.double().unwrap()).collect()
+    }
+
+    /// A placement with no rotation or scale leaves them out, so a layout that spreads it and sets a `transform` keeps the
+    /// transform's rotation and scale (`workspace.toml`: "left out, none" / "left out, 1 along each").
+    #[test]
+    fn identity_rotation_and_scale_are_left_out() {
+        assert!(matches!(flat_triple([0.0; 3], 0.0), Val::None));
+        assert!(matches!(flat_triple([1.0; 3], 1.0), Val::None));
+        assert_eq!(numbers(&flat_triple([0.0, 0.5, 0.0], 0.0)), [0.0, 0.5, 0.0]);
+        assert_eq!(numbers(&flat_triple([2.0, 1.0, 1.0], 1.0)), [2.0, 1.0, 1.0]);
+    }
+
+    /// Giving only one offset axis takes the other from the transform's position, not 0.
+    #[test]
+    fn a_missing_offset_axis_falls_back_to_the_transform_position() {
+        let (x, y) = (Val::Double(7.0), Val::Double(9.0));
+        let position = Some([30.0, 40.0, 5.0]);
+        assert_eq!(offset_of(Some(&x), None, position).unwrap(), Some((7.0, 40.0)));
+        assert_eq!(offset_of(None, Some(&y), position).unwrap(), Some((30.0, 9.0)));
+        assert_eq!(offset_of(Some(&x), Some(&y), position).unwrap(), Some((7.0, 9.0)));
+        assert_eq!(offset_of(None, None, position).unwrap(), Some((30.0, 40.0)));
+        assert_eq!(offset_of(Some(&x), None, None).unwrap(), Some((7.0, 0.0)));
+        assert_eq!(offset_of(None, None, None).unwrap(), None);
+    }
 }

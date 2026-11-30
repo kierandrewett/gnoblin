@@ -115,11 +115,7 @@ impl State {
             (Some(Source::Clients), _) => self.clients.clone(),
             (Some(Source::Outputs), _) => self.outputs.clone(),
             (Some(Source::Workspaces), _) => self.workspaces.clone(),
-            (Some(Source::WorkspaceClients(workspace)), _) => self
-                .ws
-                .get(&workspace)
-                .map(|workspace| workspace.clients.clone())
-                .unwrap_or_default(),
+            (Some(Source::WorkspaceClients(workspace)), _) => self.workspace_clients(workspace),
             (None, Some(parent)) => self
                 .items(parent)
                 .into_iter()
@@ -166,7 +162,7 @@ impl State {
                         .get(&member)
                         .and_then(|rec| rec.workspace)
                         .and_then(|workspace| self.ws.get(&workspace))
-                        .map(|workspace| workspace.id.clone())
+                        .map(|workspace| workspace.id().to_owned())
                         .unwrap_or_default(),
                 ),
                 _ => return None,
@@ -182,15 +178,10 @@ impl State {
             abi::STD_COLLECTION_WORKSPACES => {
                 let workspace = self.ws.get(&member)?;
                 Some(match key {
-                    "id" => Want::Text(workspace.id.clone()),
-                    "name" => Want::Text(workspace.name.clone()),
+                    "id" => Want::Text(workspace.id().to_owned()),
+                    "name" => Want::Text(workspace.name().to_owned()),
                     "active" => Want::Bool(self.is_shown(member)),
-                    "index" => Want::Number(
-                        self.workspaces
-                            .iter()
-                            .position(|w| *w == member)
-                            .map_or(-1.0, |i| i as f64),
-                    ),
+                    "index" => Want::Number(self.workspace_index(member).map_or(-1.0, |i| i as f64)),
                     _ => return None,
                 })
             }
@@ -261,7 +252,7 @@ impl State {
             && let Some(workspace) = self.rec.get(&member).and_then(|rec| rec.workspace)
             && let Some(workspace) = self.ws.get(&workspace)
         {
-            held.push(workspace.coll);
+            held.push(workspace.collection());
         }
         let mut views: Vec<Id> = self
             .colls

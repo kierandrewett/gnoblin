@@ -2562,3 +2562,21 @@ left = "gnoblin-render-frame::Draws"
 right = "gnoblin-render-vulkan::Draws"
 kind = "same-name"
 reason = "the frame crate's is what a renderer draws (its effect kinds and whether it draws Views); the Vulkan planner's private one is the buffers a frame's draws are packed into; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-log::Spec"
+right = "gnoblin-std-impl::Spec"
+kind = "same-name"
+reason = "a log filter directive, and the options a workspace is made from (its id, name and gaps): unrelated"
+
+[[allow]]
+left = "gnoblin-render::Pass"
+right = "gnoblin-std-impl::Pass"
+kind = "same-name"
+reason = "one render pass of the renderer, and what the layout pass remembers of one workspace: unrelated"
+
+[[allow]]
+left = "gnoblin-std-impl::WorkspaceSnapshot"
+right = "gnoblin-wayland-ext-workspace-v1::WorkspaceSnapshot"
+kind = "same-name"
+reason = "what the library puts back of its workspaces after a transition, and the protocol crate's own record of a workspace the compositor reported: unrelated"

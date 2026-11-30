@@ -37,6 +37,7 @@ use crate::floating::{grow, shrink};
 use crate::layout::{LayoutContext, Placement};
 use crate::nodes;
 use crate::state::{self, Id, NodeId, Notice, State, Std};
+use crate::workspace::News;
 
 /// How many passes in a row may find a placement missing before the driver stops asking.
 const LOST_RETRIES: u8 = 3;
@@ -142,7 +143,7 @@ fn layout_pass(std: &Rc<Std>, g: &Host) {
         let all = std::mem::take(&mut st.scan_all);
         if all {
             for ws in st.ws.values_mut() {
-                ws.scan_stale = true;
+                ws.rescan();
             }
         }
         st.relay_lost_writes(all);
@@ -196,7 +197,7 @@ fn reread_when_answered(std: &Rc<Std>, g: &Host, workspaces: BTreeSet<Id>) {
                 let mut st = std.st.borrow_mut();
                 for workspace in &workspaces {
                     if let Some(ws) = st.ws.get_mut(workspace) {
-                        ws.scan_stale = true;
+                        ws.rescan();
                     }
                 }
             }
@@ -208,9 +209,7 @@ fn reread_when_answered(std: &Rc<Std>, g: &Host, workspaces: BTreeSet<Id>) {
 /// Everything the pass needs to know about one workspace before it calls the layout.
 struct Plan {
     cx: LayoutContext,
-    swapped: Vec<(NodeId, NodeId)>,
-    departed: Vec<NodeId>,
-    arrived: Vec<NodeId>,
+    news: News,
 }
 
 /// What a workspace that has to be computed again is computed from.
@@ -222,7 +221,7 @@ struct Compute {
 
 fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
     // The layout and its revision first: asking for the revision calls into the shell, which must not happen inside a borrow.
-    let Some(layout) = std.st.borrow().ws.get(&workspace).map(|ws| Rc::clone(&ws.layout)) else {
+    let Some(layout) = std.st.borrow().ws.get(&workspace).map(|ws| Rc::clone(ws.layout())) else {
         return;
     };
     let revision = layout.revision();
@@ -234,10 +233,10 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
     let Some(plan) = std.st.borrow_mut().plan_workspace(workspace, revision) else {
         return;
     };
-    for (a, b) in &plan.swapped {
+    for (a, b) in &plan.news.swapped {
         layout.clients_swapped(*a, *b);
     }
-    for client in &plan.departed {
+    for client in &plan.news.departed {
         if let Some(next) = layout.client_removed(&plan.cx, *client) {
             let _ = g.window_handle(gnoblin_core::host::NodeId(next)).focus();
         }
@@ -253,13 +252,14 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
     // A window the shell gave floating bounds is where the user wants it: the floating layout leaves it alone.
     let floated: std::collections::HashSet<NodeId> = {
         let st = std.st.borrow();
-        plan.arrived
+        plan.news
+            .arrived
             .iter()
             .copied()
             .filter(|client| st.has_floating_bounds(*client))
             .collect()
     };
-    for client in &plan.arrived {
+    for client in &plan.news.arrived {
         layout.client_added(
             g,
             &plan.cx,
@@ -279,8 +279,8 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 moved = true;
             }
         }
-        if moved && let Some(ws) = st.ws.get_mut(&workspace) {
-            ws.dirty = true;
+        if moved {
+            st.invalidate_workspace(workspace);
         }
     }
     let run = std.st.borrow_mut().begin_compute(workspace, &plan);
@@ -318,7 +318,7 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
     // Hooks and compute may have changed the layout's own options: record them so they do not trigger another pass.
     let after = layout.revision();
     if let Some(ws) = std.st.borrow_mut().ws.get_mut(&workspace) {
-        ws.revision = Some(after);
+        ws.note_revision(after);
     }
 }
 
@@ -347,44 +347,22 @@ impl State {
         }
     }
 
-    /// Whether the pass has nothing to do for `workspace`, which holds when everything `plan_workspace` and `begin_compute` look at is
-    /// as the last pass saw it:
-    ///
-    /// - the layout's revision, the gaps, the area and whether a desk shows the workspace are read again here, as they are cheap;
-    /// - the windows' `focused`, `fullscreen` and `maximised` flags are not: `scan_stale` says one changed (`scan_again`, called by
-    ///   the handler of each of those properties), that a pass read staged values (`scan_all`), or that a pass read the windows that
-    ///   cover the workspace other than it had noted them, which a write the compositor has not answered may have made
-    ///   (`cover_unconfirmed`, read again once it has);
-    /// - the members and their order are compared with what was scanned, and a window that arrived, left or swapped is the layout's to
-    ///   be told of;
-    /// - the workspace is shown and dirty, or shown on an area it did not compute for: `begin_compute` starts.
-    ///
-    /// A workspace with no area to lay out in is at rest when the revision and the gaps are as they were: `plan_workspace` returns
-    /// before it looks at a window.
+    /// Whether the pass has nothing to do for `workspace` ([`crate::workspace::Workspace::at_rest`]). The layout's revision, the
+    /// area and whether a desk shows the workspace are read again here, as they are cheap; the windows' `focused`, `fullscreen` and
+    /// `maximised` flags are not: the workspace is told to read them again when one changed (`scan_again`, called by the handler of
+    /// each of those properties), when a pass read staged values (`scan_all`), and when a pass read the windows that cover the
+    /// workspace other than it had noted them, which a write the compositor has not answered may have made (`cover_unconfirmed`, read
+    /// again once it has).
     pub(crate) fn workspace_at_rest(&self, workspace: Id, revision: u64) -> bool {
         let Some(ws) = self.ws.get(&workspace) else {
             return false;
         };
-        if ws.revision != Some(revision) || (ws.gap_inner, ws.gap_outer) != ws.gaps_seen {
-            return false;
-        }
         let desk = self.desk_showing(workspace);
         let area = match desk {
             Some(desk) => self.area_of_desk(desk),
             None => self.screen_area(),
         };
-        let Some(area) = area else {
-            return true;
-        };
-        if ws.scan_stale
-            || !ws.arrived.is_empty()
-            || !ws.departed.is_empty()
-            || !ws.swapped.is_empty()
-            || ws.clients != ws.scanned
-        {
-            return false;
-        }
-        desk.is_none() || (!ws.dirty && ws.area == Some(area))
+        ws.at_rest(revision, area, desk.is_some())
     }
 
     /// A flag of `client` that `plan_workspace` reads changed (`focused`, `fullscreen`, `maximised`): the next pass over its workspace
@@ -396,7 +374,7 @@ impl State {
             .and_then(|rec| rec.workspace)
             .and_then(|workspace| self.ws.get_mut(&workspace))
         {
-            ws.scan_stale = true;
+            ws.rescan();
         }
     }
 
@@ -447,7 +425,7 @@ impl State {
                 }
                 rec.written_visible = None;
                 if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
-                    workspace.dirty = true;
+                    workspace.invalidate();
                 }
             } else {
                 // Somebody else moved it since: not a lost write, and not this pass's to undo.
@@ -459,7 +437,7 @@ impl State {
         }
     }
 
-    /// Decides what a workspace needs: marks it dirty when its layout's options, its gaps, its focus or its covering windows
+    /// Decides what a workspace needs: marks it due a compute when its layout's options, its gaps, its focus or its covering windows
     /// changed, and gathers what the layout is told. `None` when the workspace is gone or has no area to be laid out in.
     fn plan_workspace(&mut self, workspace: Id, revision: u64) -> Option<Plan> {
         let desk = self.desk_showing(workspace);
@@ -467,19 +445,12 @@ impl State {
             Some(desk) => self.area_of_desk(desk),
             None => self.screen_area(),
         };
-        let children = self.ws.get(&workspace)?.clients.clone();
         let ws = self.ws.get_mut(&workspace)?;
-        if ws.revision != Some(revision) {
-            ws.dirty = true;
-            ws.revision = Some(revision);
-        }
-        if (ws.gap_inner, ws.gap_outer) != ws.gaps_seen {
-            ws.gaps_seen = (ws.gap_inner, ws.gap_outer);
-            ws.dirty = true;
-        }
+        ws.note_layout(revision);
         let area = area?;
         // The windows are read only for a workspace with an area to be laid out in, and what is read is what `workspace_at_rest` takes
         // as known until a flag changes or the members do.
+        let children = ws.clients().to_vec();
         let focused = children
             .iter()
             .copied()
@@ -492,57 +463,33 @@ impl State {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        ws.scan_stale = false;
-        ws.scanned.clone_from(&children);
-        if focused != ws.focus_seen {
-            ws.focus_seen = focused;
-            ws.dirty = true;
-        }
-        if covering != ws.cover_seen {
-            ws.cover_seen = covering;
-            ws.dirty = true;
+        if ws.note_scan(focused, covering) {
             self.cover_unconfirmed.insert(workspace);
         }
+        let gaps = ws.gaps();
+        let mut news = ws.take_news();
+        news.arrived.retain(|client| {
+            nodes::alive(&self.g, *client) && self.rec.get(client).and_then(|rec| rec.workspace) == Some(workspace)
+        });
         let cx = LayoutContext {
             workspace,
             children,
             area,
-            gap_inner: ws.gap_inner,
-            gap_outer: ws.gap_outer,
+            gap_inner: gaps.inner(),
+            gap_outer: gaps.outer(),
             focused,
             pointer: None,
         };
-        let departed = std::mem::take(&mut ws.departed);
-        let swapped = std::mem::take(&mut ws.swapped);
-        let arrived: Vec<NodeId> = std::mem::take(&mut ws.arrived)
-            .into_iter()
-            .filter(|client| {
-                nodes::alive(&self.g, *client) && self.rec.get(client).and_then(|rec| rec.workspace) == Some(workspace)
-            })
-            .collect();
-        Some(Plan {
-            cx,
-            swapped,
-            departed,
-            arrived,
-        })
+        Some(Plan { cx, news })
     }
 
-    /// Starts a compute when the workspace is shown and dirty or its area moved: records the area, refits the windows to a new
+    /// Starts a compute when the workspace is shown and due one or its area moved: records the area, refits the windows to a new
     /// one, and says which clients the layout places. Floating, fullscreen and maximised windows keep their own placement, and
     /// dialogs stay with their parent and are never tiled.
     fn begin_compute(&mut self, workspace: Id, plan: &Plan) -> Option<Compute> {
         self.desk_showing(workspace)?;
         let area = plan.cx.area;
-        let ws = self.ws.get_mut(&workspace)?;
-        let area_moved = ws.area != Some(area);
-        if !(ws.dirty || area_moved) {
-            return None;
-        }
-        let before = ws.area;
-        ws.dirty = false;
-        ws.area = Some(area);
-        let moved_from = before.filter(|before| *before != area);
+        let moved_from = self.ws.get_mut(&workspace)?.begin_compute(area)?;
         if moved_from.is_some() {
             // When the work area changes, maximised windows fill it and floating windows move inside it.
             for client in plan.cx.children.clone() {
@@ -658,8 +605,7 @@ impl State {
     fn sync_visibility(&mut self) {
         for workspace in self.workspaces.clone() {
             let shown = self.is_shown(workspace) || self.holding.contains_key(&workspace);
-            let clients = self.ws.get(&workspace).map(|ws| ws.clients.clone()).unwrap_or_default();
-            for client in clients {
+            for client in self.workspace_clients(workspace) {
                 let Some(rec) = self.rec.get(&client) else {
                     continue;
                 };
@@ -683,18 +629,13 @@ impl State {
             };
             let travel = slide.direction * area.width;
             let mut moves = Vec::new();
-            for client in self.ws.get(&slide.to).map(|ws| ws.clients.clone()).unwrap_or_default() {
+            for client in self.workspace_clients(slide.to) {
                 let rest = nodes::number(&self.g, client, "x");
                 nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
                 moves.push((client, rest));
             }
             let mut resting = Vec::new();
-            for client in self
-                .ws
-                .get(&slide.from)
-                .map(|ws| ws.clients.clone())
-                .unwrap_or_default()
-            {
+            for client in self.workspace_clients(slide.from) {
                 let rest = nodes::number(&self.g, client, "x");
                 resting.push((client, rest));
                 if slide.progress > 0.0 {

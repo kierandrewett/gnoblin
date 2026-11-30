@@ -8,7 +8,7 @@ use gnoblin_std_abi as abi;
 
 use crate::object::record::{field, number_field, record};
 use crate::state::{Id, NodeId, Notice, State};
-use crate::workspace::check_gap;
+use crate::workspace::Gaps;
 
 /// A notice that no listener of the table hears: the workspace `member` was shown on the output `output`.
 pub(crate) const NOTICE_SHOWN: u32 = 0x100;
@@ -73,16 +73,16 @@ pub(super) fn checked_rect(value: &Val, what: &str) -> Res<Rect> {
 }
 
 /// A `gaps` value.
-pub(super) fn gaps_val(inner: f64, outer: f64) -> Val {
-    record(vec![Val::Double(inner), Val::Double(outer)])
+pub(super) fn gaps_val(gaps: Gaps) -> Val {
+    record(vec![Val::Double(gaps.inner()), Val::Double(gaps.outer())])
 }
 
-/// The two gaps of a `gaps` value, each a finite number of at least 0; one left out is 0.
-pub(super) fn gaps_of(value: &Val, what: &str) -> Res<(f64, f64)> {
+/// The gaps of a `gaps` value, inner then outer (one left out is 0), held to the gap rule ([`Gaps::new`]); a refusal names
+/// `{what}.inner` or `{what}.outer`.
+pub(super) fn gaps_of(value: &Val, what: &str) -> Res<Gaps> {
     let fields = value.record()?;
-    let inner = check_gap(number_field(fields, 0, 0.0)?, &format!("{what}.inner")).map_err(Fail::from)?;
-    let outer = check_gap(number_field(fields, 1, 0.0)?, &format!("{what}.outer")).map_err(Fail::from)?;
-    Ok((inner, outer))
+    let (inner, outer) = (number_field(fields, 0, 0.0)?, number_field(fields, 1, 0.0)?);
+    Gaps::new(inner, outer, what).map_err(Fail::from)
 }
 
 /// A value of an enum by the number the library's table gives it, which counts from zero where a catalog enum counts from one.
@@ -147,7 +147,7 @@ pub(super) fn told_by(st: &State, notice: &Notice) -> Vec<(SignalHome, &'static 
                     if let Some(workspace) = st
                         .ws
                         .iter()
-                        .find_map(|(id, workspace)| (workspace.coll == *holder).then_some(*id))
+                        .find_map(|(id, workspace)| (workspace.collection() == *holder).then_some(*id))
                     {
                         told.push((
                             SignalHome::Workspace(workspace),

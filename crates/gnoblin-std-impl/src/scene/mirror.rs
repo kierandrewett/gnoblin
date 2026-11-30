@@ -84,15 +84,11 @@ impl SceneWorld {
     fn workspace_source(&self, id: &str) -> Option<Source> {
         let std = crate::state::find(self.ctx)?;
         let st = std.st.try_borrow().ok()?;
-        let workspace = st
-            .workspaces
-            .iter()
-            .copied()
-            .find(|workspace| st.ws.get(workspace).is_some_and(|ws| ws.id == id))?;
+        let workspace = st.workspace_with_id(id)?;
         let clients = st
-            .ws
-            .get(&workspace)?
-            .clients
+            .workspace(workspace)
+            .ok()?
+            .clients()
             .iter()
             .map(|client| MirroredWindow {
                 node: *client,

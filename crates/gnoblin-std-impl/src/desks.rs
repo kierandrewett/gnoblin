@@ -13,6 +13,7 @@ use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode};
 use crate::layout::LayoutObj;
 use crate::nodes;
 use crate::state::{Id, NodeId, Notice, State};
+use crate::workspace::{Gaps, Spec};
 use crate::workspace_objects::{NOTICE_HIDDEN, NOTICE_SHOWN};
 use gnoblin_object::ErrorCode;
 
@@ -50,7 +51,7 @@ pub(crate) struct Policy {
     pub(crate) lead: NodeId,
     pub(crate) workspaces: u32,
     pub(crate) prefix: String,
-    pub(crate) gaps: (f64, f64),
+    pub(crate) gaps: Gaps,
     pub(crate) placement: PlaceMode,
     pub(crate) step: f64,
     /// The outputs the library asked the compositor to mirror, so a change of policy can ask it to stop.
@@ -64,7 +65,7 @@ impl Default for Policy {
             lead: 0,
             workspaces: abi::STD_WORKSPACES_MANUAL,
             prefix: "workspace-".to_owned(),
-            gaps: (0.0, 0.0),
+            gaps: Gaps::NONE,
             placement: PlaceMode::FreeSpace,
             step: DEFAULT_CASCADE_STEP,
             mirrored: Vec::new(),
@@ -244,11 +245,11 @@ impl State {
                 self.notices.push(notice);
             }
         }
-        if let Some(workspace) = next.and_then(|id| self.ws.get_mut(&id)) {
-            workspace.dirty = true;
+        if let Some(workspace) = next {
+            self.invalidate_workspace(workspace);
         }
         for changed in [before, next].into_iter().flatten() {
-            if self.ws.get(&changed).is_some_and(|ws| ws.attached) {
+            if self.ws.get(&changed).is_some_and(|ws| ws.attached()) {
                 self.recompute(abi::STD_COLLECTION_WORKSPACES, changed);
             }
         }
@@ -258,7 +259,7 @@ impl State {
     pub(crate) fn primary_workspace_id(&self) -> Option<String> {
         let desk = self.primary_desk()?;
         let shown = self.desk(self.effective_desk(desk))?.shown?;
-        self.ws.get(&shown).map(|ws| ws.id.clone())
+        self.ws.get(&shown).map(|ws| ws.id().to_owned())
     }
 
     /// Writes the id of the workspace the primary output shows to the seat's `active_workspace`, which the compositor serves to a client of
@@ -377,8 +378,8 @@ impl State {
         self.desks[at].output = Some(output);
         self.desks[at].parked = false;
         self.fill_desks();
-        if let Some(workspace) = self.desks[at].shown.and_then(|id| self.ws.get_mut(&id)) {
-            workspace.dirty = true;
+        if let Some(workspace) = self.desks[at].shown {
+            self.invalidate_workspace(workspace);
         }
         was_parked
     }
@@ -408,7 +409,7 @@ impl State {
                 && shown != target
             {
                 let area = self.area_of_desk(survivor);
-                for client in self.ws.get(&shown).map(|ws| ws.clients.clone()).unwrap_or_default() {
+                for client in self.workspace_clients(shown) {
                     if nodes::node_ref(&self.g, client, "parent_window").is_none() {
                         self.move_client(client, Some(target), true);
                         if let Some(area) = &area {
@@ -417,8 +418,8 @@ impl State {
                     }
                 }
             }
-            if let Some(workspace) = shown.and_then(|id| self.ws.get_mut(&id)) {
-                workspace.dirty = true;
+            if let Some(workspace) = shown {
+                self.invalidate_workspace(workspace);
             }
         } else {
             self.desks[at].parked = true;
@@ -462,7 +463,7 @@ impl State {
             .and_then(|desk| desk.shown)
             .and_then(|workspace| self.ws.get(&workspace))
             .and_then(|ws| {
-                ws.clients
+                ws.clients()
                     .iter()
                     .copied()
                     .find(|client| nodes::alive(&self.g, *client) && !nodes::flag(&self.g, *client, "minimised"))
@@ -503,7 +504,7 @@ impl State {
         duration_ms: f64,
         progress: f64,
     ) -> Res<()> {
-        if !self.workspace(workspace)?.attached {
+        if !self.workspace(workspace)?.attached() {
             return Err(Fail::refused(
                 ErrorCode::InvalidState,
                 "add the workspace to the list first",
@@ -564,7 +565,7 @@ impl State {
 
     /// Moves the keyboard `step` windows along the workspace's windows: nothing moves past either end.
     pub(crate) fn walk(&mut self, workspace: Id, step: i64) -> Res<()> {
-        let list = self.workspace(workspace)?.clients.clone();
+        let list = self.workspace(workspace)?.clients().to_vec();
         let focused = nodes::focused_window(&self.g, &self.clients);
         let Some(at) = list.iter().position(|client| Some(*client) == focused) else {
             return Ok(());
@@ -620,8 +621,8 @@ impl State {
                 self.set_shown(under, None);
             }
         }
-        if let Some(workspace) = self.desks[at].shown.and_then(|id| self.ws.get_mut(&id)) {
-            workspace.dirty = true;
+        if let Some(workspace) = self.desks[at].shown {
+            self.invalidate_workspace(workspace);
         }
         self.fill_desks();
     }
@@ -716,12 +717,17 @@ impl State {
             let id = loop {
                 let candidate = format!("{}{counter}", self.policy.prefix);
                 counter += 1;
-                if !self.ws.values().any(|ws| ws.attached && ws.id == candidate) {
+                if self.workspace_with_id(&candidate).is_none() {
                     break candidate;
                 }
             };
+            // Never refused: the id ends in the counter.
+            let Ok(spec) = Spec::new(id) else {
+                break;
+            };
+            let spec = spec.with_gaps(self.policy.gaps);
             let layout = LayoutObj::floating(self.policy.placement, self.policy.step);
-            let workspace = self.new_workspace(id, String::new(), self.policy.gaps, layout, true);
+            let workspace = self.new_workspace(spec, layout, true);
             let _ = self.add_workspace(workspace);
         }
     }
@@ -744,7 +750,7 @@ impl State {
                 .iter()
                 .rev()
                 .copied()
-                .find(|workspace| self.ws.get(workspace).is_some_and(|ws| ws.auto) && !self.is_shown(*workspace));
+                .find(|workspace| self.ws.get(workspace).is_some_and(|ws| ws.auto()) && !self.is_shown(*workspace));
             let Some(spare) = spare else {
                 break;
             };

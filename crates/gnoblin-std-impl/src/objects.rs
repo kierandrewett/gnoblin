@@ -75,7 +75,7 @@ impl State {
             self.insets.insert(output, (top, bottom));
         }
         for ws in self.ws.values_mut() {
-            ws.dirty = true;
+            ws.invalidate();
         }
     }
 

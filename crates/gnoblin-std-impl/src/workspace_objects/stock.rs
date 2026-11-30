@@ -9,7 +9,6 @@
 
 use std::rc::Rc;
 
-use gnoblin_core::host::Rect;
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, ClassBuilder, Cx, Inits};
 use gnoblin_object::{ErrorCode, Fail, Res, Val};
@@ -18,12 +17,9 @@ use gnoblin_std_abi::layouts::{ActionDesc, LAYOUT_KINDS, LayoutKindDesc, OptionD
 use super::layouts::{OwnedLayout, layout_members};
 use super::values::{client_of, client_val};
 use super::{edit, look};
-use crate::builtin::{ActionEnv, Builtin, OptionSet, Val as Value, decode_value, encode_value};
-use crate::floating::grow;
+use crate::builtin::{Builtin, OptionSet, Val as Value, decode_value, encode_value};
 use crate::layout::LayoutObj;
-use crate::nodes;
 use crate::object::record::enumeration;
-use crate::state::Id;
 
 /// An option or an answer of the table as the value of a property or a result. A node is the core's `Client` of the window, which the
 /// caller hands out with the answer.
@@ -75,28 +71,6 @@ fn builtin_of(held: &OwnedLayout) -> &Builtin {
         .unwrap_or_else(|| unreachable!("an object of a built-in class holds a built-in layout"))
 }
 
-/// What an action needs to know about `workspace`, as the table's `workspace_layout_act` gathers it.
-fn action_env(st: &crate::state::State, workspace: Id) -> crate::error::Res<ActionEnv> {
-    let clients = st.workspace(workspace)?.clients.clone();
-    let focused = clients
-        .iter()
-        .copied()
-        .find(|client| nodes::flag(&st.g, *client, "focused"));
-    let focused_size = focused.and_then(|client| {
-        let own = nodes::rect_of(&st.g, client);
-        if !(own.width > 0.0 && own.height > 0.0) {
-            return None;
-        }
-        let outer = grow(&Rect::new(0.0, 0.0, own.width, own.height), &st.inset_of(client));
-        Some((outer.width, outer.height))
-    });
-    Ok(ActionEnv {
-        clients,
-        focused,
-        focused_size,
-    })
-}
-
 /// Runs the action of the built-in layout `layout` on the workspace `workspace`: the arguments checked, the layout changed, the
 /// workspace asked to compute again, the keyboard handed on when the action says so.
 fn act(
@@ -124,13 +98,13 @@ fn act(
             ),
         ));
     };
-    let env = look(cx.ctx(), |st| action_env(st, workspace))?;
+    let env = look(cx.ctx(), |st| st.action_env(workspace))?;
     // The layout runs outside the library's borrow of its state.
     let builtin: &Builtin = builtin_of(held);
     let outcome = builtin.act(action.name, &values, &env).map_err(Fail::from)?;
     edit(cx.ctx(), |st| {
         if outcome.changed {
-            st.workspace_mut(workspace)?.dirty = true;
+            st.workspace_mut(workspace)?.invalidate();
         }
         if let Some(client) = outcome.focus {
             let _ = st.g.window_handle(gnoblin_core::host::NodeId(client)).focus();
@@ -207,7 +181,7 @@ fn set_option(
     builtin_of(held).set_option(option.name, checked);
     if let Some(workspace) = held.on {
         edit(cx.ctx(), |st| {
-            st.workspace_mut(workspace)?.dirty = true;
+            st.workspace_mut(workspace)?.invalidate();
             Ok(())
         })?;
     }

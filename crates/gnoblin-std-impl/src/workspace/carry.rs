@@ -190,14 +190,6 @@ impl State {
         }
     }
 
-    /// The workspace in the list with this id.
-    fn workspace_with_id(&self, id: &str) -> Option<Id> {
-        self.workspaces
-            .iter()
-            .copied()
-            .find(|workspace| self.ws.get(workspace).is_some_and(|ws| ws.id == id))
-    }
-
     /// Gives each window back to the workspace of its id (the first one when this generation has no such workspace, where a layout
     /// places it as an arrival) and each output the workspace it showed.
     pub(crate) fn apply_places(&mut self, places: &Places) {
