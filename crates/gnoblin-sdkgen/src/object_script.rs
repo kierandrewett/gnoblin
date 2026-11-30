@@ -357,6 +357,7 @@ mod tests {
     use gnoblin_schema::{Catalog, Namespace};
 
     use super::{ObjectJsTarget, ObjectPyTarget, ObjectTypesTarget, ScriptView};
+    use crate::engines::{cpython, cpython_parses, quickjs, quickjs_compiles};
     use crate::{SdkSpec, Target, object_js, object_py, workspace_root};
 
     /// A tool on `PATH`, or the one the environment names.
@@ -414,13 +415,9 @@ mod tests {
         files
     }
 
-    /// Every Python module compiles, and every stub parses. Skipped where there is no `python3`.
+    /// Every Python module compiles, and every stub parses, in the embedded CPython.
     #[test]
     fn the_python_modules_compile_and_the_stubs_parse() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         write_all(dir.path(), &files);
@@ -428,43 +425,22 @@ mod tests {
             .iter()
             .filter(|(path, _)| path.ends_with(".py") || path.ends_with(".pyi"))
         {
-            let parsed = Command::new(&python)
-                .args([
-                    "-c",
-                    "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])",
-                ])
-                .arg(dir.path().join(path))
-                .output()
-                .expect("python3 runs");
-            assert!(
-                parsed.status.success(),
-                "{path} does not parse: {}",
-                String::from_utf8_lossy(&parsed.stderr)
-            );
+            assert_eq!(cpython_parses(&dir.path().join(path)), Ok(()), "{path} does not parse");
         }
     }
 
-    /// Every JavaScript module parses as a module. Skipped where there is no `node`.
+    /// Every JavaScript module compiles as a module in QuickJS.
     #[test]
     fn the_javascript_modules_parse() {
-        let Some(node) = tool("node", "GNOBLIN_NODE") else {
-            eprintln!("node is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         for (path, text) in files.iter().filter(|(path, _)| path.ends_with(".js")) {
             let copy = dir.path().join(path.replace('/', "_").replace(".js", ".mjs"));
             fs::write(&copy, text).expect("a file");
-            let checked = Command::new(&node)
-                .arg("--check")
-                .arg(&copy)
-                .output()
-                .expect("node runs");
-            assert!(
-                checked.status.success(),
-                "{path} does not parse: {}",
-                String::from_utf8_lossy(&checked.stderr)
+            assert_eq!(
+                quickjs_compiles(&copy.display().to_string(), text),
+                Ok(()),
+                "{path} does not compile"
             );
         }
     }
@@ -472,13 +448,9 @@ mod tests {
     /// F6, F8, F9, F11, F12, F13, F15: the generated JavaScript value classes run under `node` against a stand-in for the native layer that
     /// hands a value back the way the library does (a record as an array of its fields, an enum as its id). Defaults start once and keep a
     /// zero or a `false` that is given, a required field and a field the class lacks are a `TypeError`, a family takes only the classes of
-    /// its variants and reads back as the variant its tag says, and a tag no variant has is an error. Skipped where there is no `node`.
+    /// its variants and reads back as the variant its tag says, and a tag no variant has is an error. Run in QuickJS.
     #[test]
     fn the_javascript_value_classes_default_check_their_fields_and_tell_variants_apart() {
-        let Some(node) = tool("node", "GNOBLIN_NODE") else {
-            eprintln!("node is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let text = |path: &str| {
@@ -572,16 +544,7 @@ console.log("ok");
 "##,
         )
         .expect("the check");
-        let ran = Command::new(&node)
-            .arg(dir.path().join("check.mjs"))
-            .output()
-            .expect("node runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(quickjs(&dir.path().join("check.mjs")), "ok");
     }
 
     /// The declarations type-check under `strict`, and a script that uses them as the golden script does compiles while a wrong one does
@@ -684,10 +647,6 @@ new Probe(3, { count: 4 });
     /// what a class sends and what it makes of what comes back, for an enum, a record, a list, a closure, an interface and a listener.
     #[test]
     fn the_python_classes_convert_every_kind_of_value() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let spec = SdkSpec::load(&workspace_root()).expect("the specification loads");
         let files: Vec<(String, String)> = ObjectPyTarget
@@ -711,18 +670,7 @@ new Probe(3, { count: 4 });
             dir.path().join("python/_gnoblin_objects.py"),
         )
         .expect("the stand-in");
-        let output = Command::new(&python)
-            .arg(tests.join("check_probe.py"))
-            .env("PYTHONPATH", dir.path().join("python"))
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .expect("python3 runs");
-        assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        cpython(&dir.path().join("python"), &tests.join("check_probe.py"));
     }
 
     /// A class that extends one of another namespace has the members of its base, so a script reads them off the derived class.
@@ -864,10 +812,6 @@ new Probe(3, { count: 4 });
     /// `always` one that the library answers with none is a `GnoblinError` that names it, not a `None` under a type that has none.
     #[test]
     fn an_always_property_the_library_answers_with_none_is_refused_where_it_is_read() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let spec = SdkSpec::load(&workspace_root()).expect("the specification loads");
         let files: Vec<(String, String)> = ObjectPyTarget
@@ -895,18 +839,7 @@ new Probe(3, { count: 4 });
             dir.path().join("python/_gnoblin_objects.py"),
         )
         .expect("the stand-in");
-        let output = Command::new(&python)
-            .arg(tests.join("check_always.py"))
-            .env("PYTHONPATH", dir.path().join("python"))
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .expect("python3 runs");
-        assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        cpython(&dir.path().join("python"), &tests.join("check_always.py"));
     }
 
     /// Every member of the root `gnoblin` of the catalog is a member of the stub class `GnoblinRoot`, which `from gnoblin import gnoblin`
@@ -1247,13 +1180,9 @@ new Probe(3, { count: 4 });
     }
 
     /// `B.find` of the JavaScript runtime: a table goes to the method of the kind, a function filters what the method lists, and a kind that is
-    /// not listed (or one that only the object prototype has) is refused with the kinds that work. Skipped where there is no `node`.
+    /// not listed (or one that only the object prototype has) is refused with the kinds that work. Run in QuickJS.
     #[test]
     fn the_javascript_find_picks_the_method_of_the_kind_and_refuses_the_rest() {
-        let Some(node) = tool("node", "GNOBLIN_NODE") else {
-            eprintln!("node is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1308,26 +1237,13 @@ console.log("ok");
 "##,
         )
         .expect("the check");
-        let ran = Command::new(&node)
-            .arg(dir.path().join("check.mjs"))
-            .output()
-            .expect("node runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(quickjs(&dir.path().join("check.mjs")), "ok");
     }
 
     /// `_B.find` of the Python runtime: a query, a dict and a function are filters, and a kind or a field the service lacks is refused with
-    /// what works. Skipped where there is no `python3`.
+    /// what works. Run in the embedded CPython.
     #[test]
     fn the_python_find_picks_the_method_of_the_kind_and_refuses_the_rest() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1404,18 +1320,7 @@ print("ok")
 "#,
         )
         .expect("the check");
-        let ran = Command::new(&python)
-            .arg(dir.path().join("check.py"))
-            .env("PYTHONPATH", dir.path())
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .expect("python3 runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(cpython(dir.path(), &dir.path().join("check.py")).trim(), "ok");
     }
     /// The catalog of the core with a `gnoblin.std` service `windows` of the schema text `members`, which names the core's classes.
     fn catalog_with_std(dir: &Path, members: &str) -> Catalog {
@@ -1575,13 +1480,9 @@ print("ok")
     }
 
     /// `B.refTo` of the JavaScript runtime: an instance of the class goes in as its handle, and anything else is refused by name, so a
-    /// handle of the std library (which numbers its objects as the core does) is never taken for a window. Skipped where there is no `node`.
+    /// handle of the std library (which numbers its objects as the core does) is never taken for a window. Run in QuickJS.
     #[test]
     fn the_javascript_ref_to_takes_the_class_and_refuses_everything_else() {
-        let Some(node) = tool("node", "GNOBLIN_NODE") else {
-            eprintln!("node is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1615,25 +1516,12 @@ console.log("ok");
 "##,
         )
         .expect("the check");
-        let ran = Command::new(&node)
-            .arg(dir.path().join("check.mjs"))
-            .output()
-            .expect("node runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(quickjs(&dir.path().join("check.mjs")), "ok");
     }
 
-    /// `_B.ref_to` of the Python runtime, as `B.refTo` is. Skipped where there is no `python3`.
+    /// `_B.ref_to` of the Python runtime, as `B.refTo` is. Run in the embedded CPython.
     #[test]
     fn the_python_ref_to_takes_the_class_and_refuses_everything_else() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1684,18 +1572,7 @@ print("ok")
 "#,
         )
         .expect("the check");
-        let ran = Command::new(&python)
-            .arg(dir.path().join("check.py"))
-            .env("PYTHONPATH", dir.path())
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .expect("python3 runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(cpython(dir.path(), &dir.path().join("check.py")).trim(), "ok");
     }
 
     /// Each generated class carries the spelling of its members, which `B.raise` and `_B.named` read to word a refusal as the script wrote
@@ -1742,13 +1619,9 @@ print("ok")
     /// `B.raise` of the JavaScript runtime words a refusal as the script wrote the member: the label (`class.member`), the record field or
     /// the parameter after it, and the target a library puts first in its own words. A name the table lacks, another class and an error
     /// that is not a refusal are left as they are. A member an augment adds names the class a script reaches it on, and the words never
-    /// name the site twice, however the library spells it. Skipped where there is no `node`.
+    /// name the site twice, however the library spells it. Run in QuickJS.
     #[test]
     fn the_javascript_raise_writes_the_names_as_the_script_spells_them() {
-        let Some(node) = tool("node", "GNOBLIN_NODE") else {
-            eprintln!("node is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1808,27 +1681,14 @@ console.log("ok");
 "##,
         )
         .expect("the check");
-        let ran = Command::new(&node)
-            .arg(dir.path().join("check.mjs"))
-            .output()
-            .expect("node runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(quickjs(&dir.path().join("check.mjs")), "ok");
     }
 
     /// `_B.named` of the Python runtime, as `B.raise` is: a refusal is worded with the attribute the class gives the member (`from_` for the
     /// member `from`), a library's failure and a bad argument alike. A member an augment adds names the class a script reaches it on, and
-    /// the words never name the site twice, however the library spells it. Skipped where there is no `python3`.
+    /// the words never name the site twice, however the library spells it. Run in the embedded CPython.
     #[test]
     fn the_python_named_writes_the_names_as_the_script_spells_them() {
-        let Some(python) = tool("python3", "GNOBLIN_PYTHON") else {
-            eprintln!("python3 is not installed: the check is skipped");
-            return;
-        };
         let dir = tempfile::tempdir().expect("a directory");
         let files = rendered_files();
         let base = files
@@ -1921,18 +1781,7 @@ print("ok")
 "#,
         )
         .expect("the check");
-        let ran = Command::new(&python)
-            .arg(dir.path().join("check.py"))
-            .env("PYTHONPATH", dir.path())
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .expect("python3 runs");
-        assert!(
-            ran.status.success() && String::from_utf8_lossy(&ran.stdout).trim() == "ok",
-            "{}{}",
-            String::from_utf8_lossy(&ran.stdout),
-            String::from_utf8_lossy(&ran.stderr)
-        );
+        assert_eq!(cpython(dir.path(), &dir.path().join("check.py")).trim(), "ok");
     }
 
     /// The classes of the catalog `gnoblin.std` serves take the core's `Client` where the TypeScript library took a window: the members

@@ -18,6 +18,8 @@ pub(crate) struct Fail {
     pub(crate) message: String,
     /// The script API's code. None is a bad argument (`E_TYPE`).
     reason: Option<ErrorCode>,
+    /// A bad argument that is a number out of range (`gnoblin_object::FailKind::Range`).
+    range: bool,
 }
 
 pub(crate) type Res<T, E = Fail> = Result<T, E>;
@@ -30,6 +32,7 @@ impl Fail {
             code,
             message: message.into(),
             reason: ErrorCode::of_abi(code),
+            range: false,
         }
     }
 
@@ -51,6 +54,14 @@ impl Fail {
     /// An argument of the wrong shape: the script's mistake, which carries no code.
     pub(crate) fn type_error(message: impl Into<String>) -> Fail {
         Fail::new(abi::E_TYPE, message)
+    }
+
+    /// A number outside the range it may take (`must be above 0`): a bad argument a script runtime raises as its range error.
+    pub(crate) fn range(message: impl Into<String>) -> Fail {
+        Fail {
+            range: true,
+            ..Fail::type_error(message)
+        }
     }
 
     /// A name that is not a member of what it was looked up in (`not_found`).
@@ -80,21 +91,22 @@ impl Fail {
 
 impl From<Fail> for gnoblin_object::Fail {
     fn from(fail: Fail) -> gnoblin_object::Fail {
-        let converted = gnoblin_object::Fail::new(fail.code, fail.message);
-        match fail.reason {
-            Some(code) => converted.with_code(code),
-            None => converted,
+        match (fail.reason, fail.range) {
+            (Some(code), _) => gnoblin_object::Fail::new(fail.code, fail.message).with_code(code),
+            (None, true) => gnoblin_object::Fail::range(fail.message),
+            (None, false) => gnoblin_object::Fail::new(fail.code, fail.message),
         }
     }
 }
 
+/// A failure of the object protocol as a std call's: the site it names stays first in the words, as the last-error text says it.
 impl From<gnoblin_object::Fail> for Fail {
     fn from(fail: gnoblin_object::Fail) -> Fail {
-        let reason = fail.reason();
-        let converted = Fail::new(fail.code, fail.message);
-        match reason {
-            Some(code) => converted.with_code(code),
-            None => converted,
+        Fail {
+            code: fail.code,
+            message: fail.full_text(),
+            reason: fail.reason(),
+            range: fail.kind() == gnoblin_object::FailKind::Range,
         }
     }
 }

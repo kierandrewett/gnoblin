@@ -225,7 +225,7 @@ pub fn foreign_in(value: &Val, namespace: &str) -> Res<Val> {
 /// `fail` as a failure of the call `Class.member` that has no object: a function of the class, or the making of one.
 #[must_use]
 pub fn at_class(fail: Fail, class: &str, member: &str) -> Fail {
-    fail.at(format!("{class}.{member}"))
+    fail.at(crate::site::target(class, None, member))
 }
 
 /// The id of the property `name` of `class`, which a typed class looks up once.

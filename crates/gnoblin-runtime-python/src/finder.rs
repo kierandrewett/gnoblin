@@ -81,11 +81,12 @@ from the schema, the ``gnoblin`` object, the ``verbs`` and the errors. The tree 
 
 /// The error classes the root re-exports from `gnoblin.errors`: the one thing of the runtime besides the `gnoblin` object and the `verbs`
 /// that a script takes from the package root.
-const ERRORS: [&str; 9] = [
+const ERRORS: [&str; 10] = [
     "BusyError",
     "GnoblinError",
     "MemberError",
     "NodeGoneError",
+    "RangeError",
     "RefusedError",
     "RetiredError",
     "StaleError",

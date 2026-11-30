@@ -22,7 +22,7 @@ use std::sync::Mutex;
 use gnoblin_core::host::ErrorKind;
 use gnoblin_core_abi::{self as abi, GnoblinObjectApi, GnoblinStr, MEMBER_METHOD, MEMBER_PROPERTY, MEMBER_SIGNAL};
 use gnoblin_object::client::Api;
-use gnoblin_object::{Callable, ClassId, Closure, Fail, MemberId, Obj, Res, Timing, Val};
+use gnoblin_object::{Callable, ClassId, Closure, Fail, FailKind, MemberId, Obj, Res, Timing, Val};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -49,15 +49,23 @@ fn drain() {
     }
 }
 
-/// The exception for a failed call: the kinds of the core's, with the library's own text.
+/// The exception for a failed call, chosen by the kind the library reported, never by its words: a bad argument is a `TypeError` and
+/// a number out of range a `RangeError` (`gnoblin.errors`, a `TypeError` and a `ValueError`), each with the site the library named
+/// first. Any other failure is a `GnoblinError` of the kind its ABI code says, with the script API's code in `code`, the words alone in
+/// `words` and the library's site in `lead`; a write to a read-only property carries `E_TYPE` and is one of these, not a `TypeError`.
 fn failure(fail: &Fail) -> PyErr {
-    // A bad argument carries no code: it is a `TypeError`. Any other failure is a `GnoblinError` of the kind its ABI code says, with the
-    // script API's code in `code`; a write to a read-only property carries `E_TYPE` and is one of these, not a `TypeError`.
-    let Some(code) = fail.reason() else {
-        return to_py(Some(ErrorKind::Type), fail.text());
+    let code = match fail.kind() {
+        FailKind::Type => return to_py(Some(ErrorKind::Type), &fail.full_text()),
+        FailKind::Range => return crate::errors::range_error(&fail.full_text()),
+        FailKind::State => fail.code(),
     };
     let kind = Some(ErrorKind::from_code(fail.code)).filter(|kind| *kind != ErrorKind::Type);
-    crate::errors::with_code(to_py(kind, fail.text()), code.as_str())
+    crate::errors::with_failure(
+        to_py(kind, &fail.full_text()),
+        code.as_str(),
+        fail.text(),
+        fail.target(),
+    )
 }
 
 /// The shell thread's generation, after the references the script dropped were released. Any other thread is refused.

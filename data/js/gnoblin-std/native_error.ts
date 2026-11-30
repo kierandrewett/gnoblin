@@ -27,7 +27,7 @@ export function unknownNode(error: unknown): boolean {
     return isFailure(error) && (error.code === ErrorKind.NO_SUCH_NODE || error.code === ErrorKind.NO_SUCH_MEMBER);
 }
 
-/** The script API's code for an ABI failure code. */
+/** The script API's code for an ABI failure code: the reading of `ErrorCode::of_abi` in `gnoblin-object`. */
 function codeOf(abi: number): ErrorCode {
     switch (abi) {
         case ErrorKind.NO_SUCH_NODE:
@@ -37,8 +37,10 @@ function codeOf(abi: number): ErrorCode {
         case ErrorKind.BUSY:
             return "busy";
         case ErrorKind.RETIRED:
+        case ErrorKind.THREAD:
             return "invalid_state";
         case ErrorKind.UNSUPPORTED:
+        case ErrorKind.ABI:
             return "unsupported";
         case ErrorKind.TIMEOUT:
             return "timed_out";

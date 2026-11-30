@@ -10,11 +10,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin_core_abi::{
-    self as abi, GnoblinCatalogEntry, GnoblinCtx, GnoblinImpl, GnoblinInit, GnoblinObjectApi, GnoblinReg, GnoblinStr,
-    GnoblinTiming, GnoblinValue,
+    self as abi, GnoblinCatalogEntry, GnoblinCtx, GnoblinFailure, GnoblinImpl, GnoblinInit, GnoblinObjectApi,
+    GnoblinReg, GnoblinStr, GnoblinTiming, GnoblinValue,
 };
 
-use crate::error::{ErrorCode, Fail, Res};
+use crate::error::{ErrorCode, Fail, FailKind, Res};
 use crate::value::{Callable, ClassId, Closure, MemberId, Obj, Timing, Val};
 use crate::wire::{Arena, export_closure, free_closure_user, from_raw, none_value, to_raw};
 
@@ -120,8 +120,54 @@ impl Api {
         std::str::from_utf8(&buf[..len]).ok().and_then(ErrorCode::parse)
     }
 
-    /// The failure of a call that returned `code`, with the library's words and the code it reported. Read it right after the call.
+    /// The failure the library reported as data for the call that just returned `code` (any code, for a call whose result has no room
+    /// for one), when its table has `last_failure`: its kind, its reason, the site it named and its words, copied out of the library's
+    /// loan.
+    fn reported_failure(&self, code: Option<i32>) -> Option<Fail> {
+        const END: usize = core::mem::offset_of!(GnoblinObjectApi, last_failure) + size_of::<usize>();
+        if !abi::table_has(self.raw.size, END) {
+            return None;
+        }
+        let none = GnoblinStr::borrowed("");
+        let mut out = GnoblinFailure {
+            size: size_of::<GnoblinFailure>() as u32,
+            kind: abi::FAIL_NONE,
+            code: abi::E_OK,
+            reserved: 0,
+            reason: none,
+            target: none,
+            words: none,
+        };
+        // SAFETY: `out` is a live local of the size it says.
+        if unsafe { (self.raw.last_failure)(&raw mut out) } != abi::E_OK || code.is_some_and(|code| out.code != code) {
+            return None;
+        }
+        let kind = FailKind::of_abi(out.kind)?;
+        let text = |text: GnoblinStr| -> String {
+            if text.ptr.is_null() || text.len == 0 {
+                String::new()
+            } else {
+                // SAFETY: the library lends `len` readable bytes at `ptr` until the next call into its table.
+                String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text.ptr, text.len) }).into_owned()
+            }
+        };
+        let reason = ErrorCode::parse(&text(out.reason));
+        let words = text(out.words);
+        let words = if words.is_empty() {
+            format!("the call failed with code {}", out.code)
+        } else {
+            words
+        };
+        Some(Fail::reported(out.code, kind, reason, &text(out.target), words))
+    }
+
+    /// The failure of a call that returned `code`. Read it right after the call. A library that reports its failures as data
+    /// (`last_failure`) gives the kind, the reason, the site and the words; an older one gives its words through `last_error`, and its
+    /// reason through `last_error_code` when it has that.
     fn failure(&self, code: i32) -> Fail {
+        if let Some(fail) = self.reported_failure(Some(code)) {
+            return fail;
+        }
         let reported = self.reported();
         let text = (self.last_error)();
         Fail::new(
@@ -403,7 +449,8 @@ impl Api {
         let reg = unsafe { (self.raw.listen)(self.ctx, obj, member, invoke, user, Some(drop_user)) };
         if reg == 0 {
             free_closure_user(user);
-            return Err(self.failure(abi::E_ERR));
+            // A registration has no room for a code: the library reports it with the failure, and an older one says only that it failed.
+            return Err(self.reported_failure(None).unwrap_or_else(|| self.failure(abi::E_ERR)));
         }
         Ok(reg)
     }
@@ -570,14 +617,12 @@ impl Object {
     }
 
     /// `fail` as a failure of the call of `member` on this object, where `class` is the class as the script API names it. Its target is
-    /// `Class#id.member`, with `id` the object's `id` property when its class has one and the object can still be read, and `Class.member`
-    /// otherwise. The call site is the one place that knows the three, and it reads the id only on this path, after the call failed.
+    /// [`crate::site::target`]: `Class#id.member`, with `id` the object's `id` property when its class has one and the object can still
+    /// be read, and `Class.member` otherwise. The call site is the one place that knows the three, and it reads the id only on this path,
+    /// after the call failed.
     #[must_use]
     pub fn at(&self, fail: Fail, class: &str, member: &str) -> Fail {
-        match self.id() {
-            Some(id) => fail.at(format!("{class}#{id}.{member}")),
-            None => fail.at(format!("{class}.{member}")),
-        }
+        fail.at(crate::site::target(class, self.id().as_deref(), member))
     }
 
     /// The object's `id` property as text, when its class has one.

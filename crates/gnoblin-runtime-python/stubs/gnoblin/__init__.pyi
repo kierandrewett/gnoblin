@@ -9,6 +9,7 @@ from .errors import BusyError as BusyError
 from .errors import GnoblinError as GnoblinError
 from .errors import MemberError as MemberError
 from .errors import NodeGoneError as NodeGoneError
+from .errors import RangeError as RangeError
 from .errors import RefusedError as RefusedError
 from .errors import RetiredError as RetiredError
 from .errors import StaleError as StaleError

@@ -54,4 +54,7 @@ class ThreadError(GnoblinError):
     code: str | None
     target: str | None
 
+class RangeError(TypeError, ValueError):
+    """A number outside the range the member takes: a TypeError, as every bad argument, and a ValueError."""
+
 __all__: list[str]

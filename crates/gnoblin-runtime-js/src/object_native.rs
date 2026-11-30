@@ -34,7 +34,7 @@ use gnoblin_core_abi::{self as abi, MEMBER_METHOD, MEMBER_PROPERTY, MEMBER_SIGNA
 use gnoblin_js::rquickjs::{self, Array, Ctx, Exception, Function, Object, Value};
 use gnoblin_js::{JsNative, ScriptIds};
 use gnoblin_object::client::Api;
-use gnoblin_object::{Callable, ClassId, Closure, Fail, MemberId, Obj, Res, Timing, Val};
+use gnoblin_object::{Callable, ClassId, Closure, Fail, FailKind, MemberId, Obj, Res, Timing, Val};
 
 use crate::core_native::{ScriptCallback, keep};
 use crate::std_native::{NO_SHELL, context, entered, library, mark_used, token_of, within_call};
@@ -493,31 +493,31 @@ fn from_val<'js>(
     })
 }
 
-/// The error a failed call throws. A bad argument, which carries no code, is a `TypeError` (a `RangeError` when it names a range). Any
-/// other failure is an `Error` with the library's words and two own properties: `code`, the script API's code as its snake_case text,
-/// and `abi`, the ABI's integer. The generated wrapper that made the call turns it into a `GnoblinError` that names the object and
-/// member, because only the call site knows them (`B.raise` of `object_base.js`).
+/// The error a failed call throws, chosen by the kind the library reported ([`FailKind`]), never by its words. A bad argument is a
+/// `TypeError` and a number out of range a `RangeError`, each with the library's words after the site it named, if it named one. Any
+/// other failure is an `Error` with that text and four own properties: `code`, the script API's code as its snake_case text, `abi`,
+/// the ABI's integer, `words`, the words alone, and `lead`, the site the library named (absent when it named none). The generated
+/// wrapper that made the call turns it into a `GnoblinError` that names the object and member, because only the call site knows how
+/// the script spells them (`raise` of `object_base.js`).
 fn throw<'js>(ctx: &Ctx<'js>, fail: &Fail) -> rquickjs::Error {
     // A failure that is the words of a function the script gave the library (a `requestTransition` callback, a layout) is that error: the
     // script gets the one its own code threw, with its class, its `code` and its stack.
     if let Some(error) = raised_by_callback(ctx, fail) {
         return ctx.throw(error);
     }
-    let Some(code) = fail.reason() else {
-        // The ABI has no code for a value out of range, so the words decide, as they do on the std table path
-        // (`data/js/gnoblin-std/native_error.ts`): the library's bound checks say `must be above N` (the cameras' zoom, size and
-        // fov) or `expects a number from A to B` (`Transition.progress`), which the TypeScript reference refused with a `RangeError`.
-        // A code for it would replace both (bead gnoblin-ds81).
-        return if fail.text().contains(" must be above ") || fail.text().contains(": expects a number from ") {
-            Exception::throw_range(ctx, fail.text())
-        } else {
-            Exception::throw_type(ctx, fail.text())
-        };
+    let code = match fail.kind() {
+        FailKind::Type => return Exception::throw_type(ctx, &fail.full_text()),
+        FailKind::Range => return Exception::throw_range(ctx, &fail.full_text()),
+        FailKind::State => fail.code(),
     };
-    let thrown = Exception::from_message(ctx.clone(), fail.text()).and_then(|exception| {
+    let thrown = Exception::from_message(ctx.clone(), &fail.full_text()).and_then(|exception| {
         let object = exception.as_object();
         object.set("code", code.as_str())?;
         object.set("abi", f64::from(fail.code))?;
+        object.set("words", fail.text())?;
+        if let Some(lead) = fail.target() {
+            object.set("lead", lead)?;
+        }
         Ok(exception)
     });
     match thrown {

@@ -2100,6 +2100,8 @@ dependencies = [
  "gnoblin-core-abi",
  "gnoblin-schema",
  "gnoblin-std-abi",
+ "pyo3",
+ "rquickjs",
  "tempfile",
 ]
 

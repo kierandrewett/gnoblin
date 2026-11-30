@@ -18,17 +18,22 @@
 //!    `a_small_buffer_gets_a_truncated_nul_terminated_code_and_the_full_length`.
 //! 6. The error text is the same whether or not a code is present: `the_error_text_is_the_same_with_and_without_a_code`.
 //! 7. A coded failure reads as its code: `a_refused_write_and_a_gone_object_carry_their_codes`.
+//!
+//! The whole failure as data (`GnoblinObjectApi::last_failure`, appended after `retain`): its kind, code, reason, site and words, lent
+//! until the next call and written no further than the caller's `size`, is held by
+//! `a_failure_is_reported_as_data_with_its_kind_reason_and_words`; a library built before it (a table cut short of it) gives the same
+//! failure from its last-error text and code, `a_table_without_the_failure_field_gives_the_same_failure_from_its_text`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use gnoblin_core_abi::{self as abi, GnoblinObjectApi};
+use gnoblin_core_abi::{self as abi, GnoblinFailure, GnoblinObjectApi, GnoblinStr};
 use gnoblin_object::catalog::{ArgDef, CatalogDef, ClassDef, DefaultDef, MemberDef, TypeDef};
 use gnoblin_object::client::{Api, Object, closure};
 use gnoblin_object::server::{Builder, Cx, Hooks, Library, Provider, api_table};
 use gnoblin_object::wire::{Arena, from_raw, to_raw};
-use gnoblin_object::{Callable, ErrorCode, Fail, Val};
+use gnoblin_object::{Callable, ErrorCode, Fail, FailKind, Val};
 
 const CTX: u64 = 7;
 
@@ -1079,13 +1084,14 @@ fn table_cut_to(size: u32, accessor: unsafe extern "C" fn(*mut u8, usize) -> usi
 
 const FIELD_AT: u32 = core::mem::offset_of!(GnoblinObjectApi, last_error_code) as u32;
 
+/// Where `last_failure` begins: a table cut there has `last_error_code` and not the failure as data, so the client reads the code.
+const FAILURE_AT: u32 = core::mem::offset_of!(GnoblinObjectApi, last_failure) as u32;
+
 static OLD: LazyLock<GnoblinObjectApi> = LazyLock::new(|| table_cut_to(FIELD_AT, must_not_be_called));
-static BOGUS: LazyLock<GnoblinObjectApi> =
-    LazyLock::new(|| table_cut_to(size_of::<GnoblinObjectApi>() as u32, says_bogus));
-static LONG: LazyLock<GnoblinObjectApi> =
-    LazyLock::new(|| table_cut_to(size_of::<GnoblinObjectApi>() as u32, says_too_long));
-static BINARY: LazyLock<GnoblinObjectApi> =
-    LazyLock::new(|| table_cut_to(size_of::<GnoblinObjectApi>() as u32, says_not_utf8));
+static BOGUS: LazyLock<GnoblinObjectApi> = LazyLock::new(|| table_cut_to(FAILURE_AT, says_bogus));
+static LONG: LazyLock<GnoblinObjectApi> = LazyLock::new(|| table_cut_to(FAILURE_AT, says_too_long));
+static BINARY: LazyLock<GnoblinObjectApi> = LazyLock::new(|| table_cut_to(FAILURE_AT, says_not_utf8));
+static CODE_ONLY: LazyLock<GnoblinObjectApi> = LazyLock::new(|| table_cut_to(FAILURE_AT, PROBE_API.last_error_code));
 
 unsafe extern "C" fn must_not_be_called(_: *mut u8, _: usize) -> usize {
     // A client that reads past a short table calls this; the process ends, which fails the test.
@@ -1243,6 +1249,102 @@ fn the_error_text_is_the_same_with_and_without_a_code() {
     assert_eq!(at.target(), Some("Probe#3.count"));
     assert!(at.to_string().starts_with("Probe#3.count: "), "{at}");
     assert!(at.to_string().ends_with(&words), "{at}");
+}
+
+/// The text a `GnoblinStr` the library lent.
+fn lent(text: GnoblinStr) -> String {
+    if text.len == 0 {
+        return String::new();
+    }
+    // SAFETY: the library lends `len` readable bytes until the next call into its table, and nothing called it since.
+    String::from_utf8(unsafe { std::slice::from_raw_parts(text.ptr, text.len) }.to_vec()).expect("UTF-8")
+}
+
+/// What the probe's `last_failure` says right now, asked with a struct of `size` bytes: its answer and the struct.
+fn raw_failure(size: u32) -> (i32, GnoblinFailure) {
+    let none = GnoblinStr::borrowed("");
+    let mut out = GnoblinFailure {
+        size,
+        kind: 99,
+        code: 99,
+        reserved: 0,
+        reason: none,
+        target: none,
+        words: none,
+    };
+    // SAFETY: `out` is a live local, larger than the `size` it says.
+    let answer = unsafe { (PROBE_API.last_failure)(&raw mut out) };
+    (answer, out)
+}
+
+#[test]
+fn a_failure_is_reported_as_data_with_its_kind_reason_and_words() {
+    let api = probe();
+    let class = api.class("probe").unwrap();
+    let last = api.member(class, abi::MEMBER_PROPERTY, "last").unwrap();
+    let obj = api.create(class, &[]).unwrap();
+
+    let refused = api.set(obj, last, &Val::Int(1)).unwrap_err();
+    let (answer, out) = raw_failure(size_of::<GnoblinFailure>() as u32);
+    assert_eq!((answer, out.size as usize), (abi::E_OK, size_of::<GnoblinFailure>()));
+    assert_eq!(
+        (out.kind, out.code),
+        (abi::FAIL_STATE, abi::E_TYPE),
+        "a read-only write has a reason"
+    );
+    assert_eq!(
+        (lent(out.reason), lent(out.target)),
+        ("read_only".to_owned(), String::new())
+    );
+    assert_eq!(
+        lent(out.words),
+        refused.message,
+        "the client copies the words it was lent"
+    );
+    assert_eq!(refused.kind(), FailKind::State);
+
+    let bad = api.create(api.class("point").unwrap(), &[]).unwrap_err();
+    let (_, out) = raw_failure(size_of::<GnoblinFailure>() as u32);
+    assert_eq!((out.kind, lent(out.reason)), (abi::FAIL_TYPE, String::new()));
+    assert_eq!((bad.kind(), bad.reason()), (FailKind::Type, None));
+
+    // A caller that knows only `size` and `kind` gets those, and nothing past them is written.
+    let (answer, out) = raw_failure(8);
+    assert_eq!(
+        (answer, out.size, out.kind, out.code),
+        (abi::E_OK, 8, abi::FAIL_TYPE, 99)
+    );
+    assert_eq!(
+        raw_failure(4).0,
+        abi::E_TYPE,
+        "a size that cannot hold the kind is refused"
+    );
+    // SAFETY: a null `out` is refused without being read.
+    assert_eq!(unsafe { (PROBE_API.last_failure)(std::ptr::null_mut()) }, abi::E_TYPE);
+
+    api.class("probe").unwrap();
+    assert_eq!(
+        raw_failure(size_of::<GnoblinFailure>() as u32).1.kind,
+        abi::FAIL_NONE,
+        "a success leaves no failure behind"
+    );
+}
+
+#[test]
+fn a_table_without_the_failure_field_gives_the_same_failure_from_its_text() {
+    let data = stale_read(&PROBE_API);
+    let text = stale_read(&CODE_ONLY);
+    assert_eq!(
+        (data.code, data.reason(), data.kind(), &data.message, data.target()),
+        (text.code, text.reason(), text.kind(), &text.message, text.target())
+    );
+    let api = Api::new(&CODE_ONLY, CTX, last_error);
+    let bad = api.create(api.class("point").unwrap(), &[]).unwrap_err();
+    assert_eq!(
+        bad.kind(),
+        FailKind::Type,
+        "an older library's bad argument is a type error"
+    );
 }
 
 #[test]

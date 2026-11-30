@@ -57,6 +57,19 @@ The old-table rule is the one for every appended field:
 - A client built before the field never reads it, so the integer and the text are as they were.
 - A code that is not one of the 13 words is ignored, and the integer decides.
 
+### The failure field
+
+`GnoblinObjectApi` has a field `last_failure(out)`, appended after `retain` within ABI 1.0, and a struct `GnoblinFailure`. The table grew
+from 168 to 176 bytes. It fills `out` with the last failed call of the table on the calling thread, as data:
+
+- `kind`: `FAIL_TYPE` (a bad argument), `FAIL_RANGE` (a number out of range) or `FAIL_STATE` (a failure with a reason), `FAIL_NONE` when nothing failed since the last success.
+- `code`, the `E_*` integer, and `reason`, the code `last_error_code` copies.
+- `target`, the site the library named (`Camera2D#3.zoom`), and `words`, the words without it. The last-error text joins them.
+
+The text is lent until the next call into the table on that thread. The caller sets `size`, and the library writes no byte past it.
+A client asks `table_has` first; a library built before the field gives its integer, its text and its code as before, and a client built
+before it never reads it. A script runtime picks `TypeError`, `RangeError` or `GnoblinError` from `kind`, not from the words.
+
 ### The retain field and objects of another library
 
 `GnoblinObjectApi` has a field `retain(ctx, obj)`, appended after `last_error_code` within ABI 1.0. The table grew from 160 to 168

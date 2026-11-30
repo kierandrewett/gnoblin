@@ -248,6 +248,16 @@ abi_consts! {
     pub const CATALOG_CLASS: u32 = 1;
     /// `GnoblinCatalogEntry.entry`: the entry describes a member of the class that the last class entry named.
     pub const CATALOG_MEMBER: u32 = 2;
+    /// `GnoblinFailure.kind`: no call of the table has failed on this thread since the last that succeeded.
+    pub const FAIL_NONE: u32 = 0;
+    /// `GnoblinFailure.kind`: a value of the wrong kind, or a call the class does not take. The script's mistake, with no code; a
+    /// script runtime raises its language's type error.
+    pub const FAIL_TYPE: u32 = 1;
+    /// `GnoblinFailure.kind`: a number outside the range the member takes. The script's mistake, with no code; a script runtime raises
+    /// its language's range error (`RangeError`).
+    pub const FAIL_RANGE: u32 = 2;
+    /// `GnoblinFailure.kind`: any other failure, which `GnoblinFailure.reason` says the reason of (`not_found`, `read_only`, ...).
+    pub const FAIL_STATE: u32 = 3;
 
     /// `GnoblinCtxInfo.language`: a native shell module.
     pub const LANG_NATIVE: u32 = 1;
@@ -1128,6 +1138,28 @@ abi_structs! {
         pub name: GnoblinStr,
     }
 
+    /// The last failed call of an object-protocol table on the calling thread, as data: what `last_failure` fills in. A struct that
+    /// starts with `size`, so it may grow: the caller sets `size` and the library writes no byte past it.
+    pub struct GnoblinFailure {
+        /// Size of this struct, set by the caller; the library sets it to the size it wrote.
+        pub size: u32,
+        /// `FAIL_TYPE`, `FAIL_RANGE` or `FAIL_STATE`; `FAIL_NONE` when no call has failed since the last that succeeded.
+        pub kind: u32,
+        /// The negative `E_*` code the call returned.
+        pub code: i32,
+        /// Zero.
+        pub reserved: u32,
+        /// The script API's code, snake_case ASCII (`not_found`, `read_only`, ...): what `last_error_code` copies. Empty for
+        /// `FAIL_TYPE` and `FAIL_RANGE`.
+        pub reason: GnoblinStr,
+        /// The object and member the library named as the site of the refusal (`Client#7.style.opacity`, `Camera2D#3.zoom`), or
+        /// empty: a client that knows the call's own target puts it first and drops this one when it names the same site.
+        pub target: GnoblinStr,
+        /// What went wrong, in words, without `target` and without the symbol of the ABI code. The last-error text is `target`, `: `
+        /// and these words.
+        pub words: GnoblinStr,
+    }
+
     /// The object protocol of one namespace: classes, properties, methods and signals served from a catalog through a few
     /// functions, so a class added to the catalog needs no function in `GnoblinApi` or `GnoblinStdApi`. Got from `object_api`.
     ///
@@ -1209,6 +1241,14 @@ abi_structs! {
         /// object is gone. A table too short to hold this field (`table_has`) belongs to a library built before it, whose objects
         /// another library cannot pass on.
         pub retain: unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32,
+        /// Fills `out` (whose `size` the caller set) with the last failed call of this table on this thread, as data: its kind (a
+        /// bad argument, a number out of range, or a failure with a reason), its `E_*` code, its reason, the site the library named
+        /// and its words, which the last-error text runs together. It is how a client picks its language's error from the kind and
+        /// not from the words. Returns `E_OK`, or `E_TYPE` for a null `out` or a `size` too small to hold `size` and `kind`. The text
+        /// is lent: it stays valid until the next call into this table on the calling thread. Read it right after the call that
+        /// failed. A table too short to hold this field (`table_has`) belongs to a library built before it: the integer, the
+        /// last-error text and `last_error_code` are all it says.
+        pub last_failure: unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32,
     }
 
     /// The versioned function table. `size` is the byte size of the table the core filled in; a field is present when

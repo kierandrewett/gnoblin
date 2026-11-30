@@ -37,7 +37,7 @@ fn positive(prop: &Prop, label: &str, key: &str) -> Res<f64> {
     if value > 0.0 {
         Ok(value)
     } else {
-        Err(Fail::type_error(format!("{label}.{key}: must be above 0")))
+        Err(Fail::range(format!("{label}.{key}: must be above 0")))
     }
 }
 

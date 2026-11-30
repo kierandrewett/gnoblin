@@ -5,14 +5,15 @@
 //! runs inside a panic guard, so a panic is `E_PANIC` and a last-error text, never an abort.
 #![allow(unsafe_code)]
 
-use core::cell::Cell;
+use core::cell::RefCell;
 use core::ffi::c_void;
+use core::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use gnoblin_core_abi::{
-    self as abi, GnoblinCatalogEntry, GnoblinCatalogFn, GnoblinClassId, GnoblinCtx, GnoblinDropFn, GnoblinImpl,
-    GnoblinInit, GnoblinInvokeFn, GnoblinMemberId, GnoblinObj, GnoblinObjectApi, GnoblinReg, GnoblinStr, GnoblinTiming,
-    GnoblinValue,
+    self as abi, GnoblinCatalogEntry, GnoblinCatalogFn, GnoblinClassId, GnoblinCtx, GnoblinDropFn, GnoblinFailure,
+    GnoblinImpl, GnoblinInit, GnoblinInvokeFn, GnoblinMemberId, GnoblinObj, GnoblinObjectApi, GnoblinReg, GnoblinStr,
+    GnoblinTiming, GnoblinValue,
 };
 
 use super::Library;
@@ -56,13 +57,22 @@ pub const fn api_table<P: Provider>(hash: u64) -> GnoblinObjectApi {
         track: track::<P>,
         last_error_code,
         retain: retain::<P>,
+        last_failure,
     }
 }
 
 thread_local! {
-    /// The script API's code of the last object function that failed on this thread, or none when it succeeded or failed with a bad
-    /// argument. `last_error_code` of the table reads it.
-    static LAST_CODE: Cell<Option<ErrorCode>> = const { Cell::new(None) };
+    /// The last object function that failed on this thread, or none when the last one succeeded. `last_error_code` and `last_failure`
+    /// of the table read it, and `last_failure` lends its text until the next call replaces it. The slot has no destructor (the
+    /// failure in it is dropped when the next replaces it, and the last one of a thread is left), so it answers even while the thread's
+    /// other slots are being destroyed: a library that is gone still says so (`run`).
+    static LAST: RefCell<ManuallyDrop<Option<Fail>>> = const { RefCell::new(ManuallyDrop::new(None)) };
+}
+
+/// Records the outcome of a function for `last_error_code` and `last_failure`.
+fn remember(fail: Option<Fail>) {
+    let old = LAST.with(|last| core::mem::replace(&mut *last.borrow_mut(), ManuallyDrop::new(fail)));
+    drop(ManuallyDrop::into_inner(old));
 }
 
 /// Runs one function: contains a panic, records a failure and its code, returns the integer code. A library that is gone
@@ -72,33 +82,35 @@ fn run<P: Provider>(what: &'static str, body: impl FnOnce(&Library) -> Res<()>) 
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         P::with(|lib| match body(lib) {
             Ok(()) => {
-                LAST_CODE.with(|last| last.set(None));
+                remember(None);
                 abi::E_OK
             }
             Err(fail) => {
                 (lib.hooks.set_last)(&fail);
-                LAST_CODE.with(|last| last.set(fail.reason()));
-                fail.code
+                let code = fail.code;
+                remember(Some(fail));
+                code
             }
         })
     }));
     match outcome {
         Ok(Some(code)) => code,
         Ok(None) => {
-            LAST_CODE.with(|last| last.set(ErrorCode::of_abi(abi::E_RETIRED)));
+            remember(Some(Fail::new(
+                abi::E_RETIRED,
+                format!("the library is gone with the generation that served it (`{what}`)"),
+            )));
             abi::E_RETIRED
         }
         Err(_) => {
+            let fail = Fail::new(
+                abi::E_PANIC,
+                format!("a panic was caught in the object function `{what}`"),
+            );
             let _ = catch_unwind(AssertUnwindSafe(|| {
-                P::with(|lib| {
-                    let fail = Fail::new(
-                        abi::E_PANIC,
-                        format!("a panic was caught in the object function `{what}`"),
-                    );
-                    (lib.hooks.set_last)(&fail);
-                    LAST_CODE.with(|last| last.set(fail.reason()));
-                });
+                P::with(|lib| (lib.hooks.set_last)(&fail));
             }));
+            remember(Some(fail));
             abi::E_PANIC
         }
     }
@@ -111,7 +123,9 @@ fn run<P: Provider>(what: &'static str, body: impl FnOnce(&Library) -> Res<()>) 
 ///
 /// `buf` must be null or point at `cap` writable bytes.
 unsafe extern "C" fn last_error_code(buf: *mut u8, cap: usize) -> usize {
-    let code = LAST_CODE.with(Cell::get).map_or("", ErrorCode::as_str);
+    let code = LAST
+        .with(|last| last.borrow().as_ref().and_then(Fail::reason))
+        .map_or("", ErrorCode::as_str);
     if !code.is_empty() && !buf.is_null() && cap > 0 {
         let kept = code.len().min(cap - 1);
         // SAFETY: the caller guarantees `buf` is writable for `cap` bytes; `kept + 1 <= cap`, and `code` is static text that cannot
@@ -122,6 +136,48 @@ unsafe extern "C" fn last_error_code(buf: *mut u8, cap: usize) -> usize {
         }
     }
     code.len()
+}
+
+/// `last_failure(out)` of the table: the last failed call on this thread as data, its text lent from [`LAST`] until the next call
+/// replaces it. Writes no byte past the `size` the caller set.
+///
+/// # Safety
+///
+/// `out` must be null or point at a `GnoblinFailure` whose `size` is set and that is writable for that many bytes.
+unsafe extern "C" fn last_failure(out: *mut GnoblinFailure) -> i32 {
+    const HEAD: usize = 2 * size_of::<u32>();
+    // SAFETY: the caller guarantees `out` is null or points at a struct whose `size` it set; the first field is always readable.
+    let Some(cap) = (unsafe { out.as_ref() }).map(|out| out.size as usize) else {
+        return abi::E_TYPE;
+    };
+    if cap < HEAD {
+        return abi::E_TYPE;
+    }
+    let none = GnoblinStr::borrowed("");
+    let mut filled = GnoblinFailure {
+        size: 0,
+        kind: abi::FAIL_NONE,
+        code: abi::E_OK,
+        reserved: 0,
+        reason: none,
+        target: none,
+        words: none,
+    };
+    LAST.with(|last| {
+        if let Some(fail) = last.borrow().as_ref() {
+            filled.kind = fail.kind().abi();
+            filled.code = fail.code;
+            filled.reason = GnoblinStr::borrowed(fail.reason().map_or("", ErrorCode::as_str));
+            // The strings stay where `LAST` holds them until the next call on this thread replaces the failure.
+            filled.target = GnoblinStr::borrowed(fail.target().unwrap_or(""));
+            filled.words = GnoblinStr::borrowed(fail.text());
+        }
+    });
+    let kept = cap.min(size_of::<GnoblinFailure>());
+    filled.size = kept as u32;
+    // SAFETY: `out` is writable for `cap >= kept` bytes, and `filled` is a live local that cannot overlap it.
+    unsafe { core::ptr::copy_nonoverlapping((&raw const filled).cast::<u8>(), out.cast::<u8>(), kept) };
+    abi::E_OK
 }
 
 /// [`run`] for a function that returns a registration: zero is the failure.

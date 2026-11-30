@@ -82,9 +82,8 @@ impl Std {
 ///
 /// The installed std library is not usable by this SDK, or the generation has retired.
 pub(crate) fn std_objects(core: gnoblin_object::client::Api) -> gnoblin_object::Res<Objects> {
-    let fail = |error: Error| gnoblin_object::Fail::err(error.to_string());
-    let g = gnoblin_core::__private::gnoblin_for(core.ctx()).map_err(|error| fail(error.into()))?;
-    Std::open(&g).map_err(fail)?.objects().map_err(fail)
+    let g = gnoblin_core::__private::gnoblin_for(core.ctx()).map_err(gnoblin_object::Fail::from)?;
+    Ok(Std::open(&g)?.objects()?)
 }
 
 /// The typed classes of `gnoblin.std` from the core's: a shell that has `g.objects()?` and makes classes of both libraries reaches the

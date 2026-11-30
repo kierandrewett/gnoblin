@@ -483,7 +483,7 @@ impl State {
         match op {
             abi::STD_CONTROL_SEEK => {
                 if !value.is_finite() || !(0.0..=1.0).contains(&value) {
-                    return Err(Fail::type_error(format!(
+                    return Err(Fail::range(format!(
                         "Transition.progress: expects a number from 0 to 1, not {value}"
                     )));
                 }
