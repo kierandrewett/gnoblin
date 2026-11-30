@@ -1516,6 +1516,54 @@ fn a_mapped_window_is_a_window_node_with_its_title_and_app_id() {
     session.stop().expect("the session stops cleanly");
 }
 
+/// A window's state and geometry the compositor set before any shell attached are in the snapshot the shell then reads:
+/// the composer writes them to the window's node, not only to a change stream nobody was listening to.
+#[test]
+fn a_window_maximised_before_a_shell_attaches_is_maximised_with_its_size_in_the_snapshot() {
+    let session = Session::start();
+    let mut client = Client::connect(session.wayland());
+    let window = client.map_window("org.example.window", "Maximised early");
+    client.request_maximize(&window);
+    client.roundtrip();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut request_id = 1;
+    let node = loop {
+        let (wire, _, nodes) = attach_once_released(&session, request_id);
+        drop(wire);
+        let node = window_titled(&nodes, "Maximised early").cloned();
+        let maximised = node
+            .as_ref()
+            .is_some_and(|node| node.props.iter().any(|prop| prop.key == "maximised" && prop.value_bool));
+        if maximised {
+            break node.expect("the window node");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the snapshot never held the window maximised: {nodes:?}"
+        );
+        request_id += 1;
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // A snapshot leaves out a value that holds its schema default, so a maximised window's origin (0, 0) may be absent.
+    for key in ["width", "height"] {
+        assert!(
+            node.props.iter().any(|prop| prop.key == key),
+            "the snapshot holds the window's `{key}`: {node:?}"
+        );
+    }
+    let width = node
+        .props
+        .iter()
+        .find(|prop| prop.key == "width")
+        .map(|prop| prop.value_double);
+    assert!(
+        width.is_some_and(|width| width > 0.0),
+        "the window's size is in the snapshot: {node:?}"
+    );
+    session.stop().expect("the session stops cleanly");
+}
+
 #[test]
 fn a_window_mapped_after_attach_is_published_as_created_with_its_class() {
     let session = Session::start();
