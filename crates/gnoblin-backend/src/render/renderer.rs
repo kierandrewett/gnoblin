@@ -1,14 +1,18 @@
 //! Which renderer draws an output, and the one type that holds it.
 //!
 //! [`RendererKind`] is the choice and [`AnyRenderer`] is the choice made: a software, GLES
-//! or Vulkan renderer behind the four calls an offscreen output needs. This is the only
+//! or Vulkan renderer behind the calls an offscreen output needs. This is the only
 //! place in the crate that dispatches on the renderer or tests the `vulkan` and `gles` features to
 //! do so; `render/mod.rs` explains why it is an enum and not a trait.
+//!
+//! What a renderer draws is not stated here: each renderer crate states it (`DRAWS` for its code, `device_draws()` for
+//! one renderer on its device), and [`AnyRenderer::device_draws`] and [`RendererKind::draws`] only read those answers.
 
 use gnoblin_config::{CaptureSecureTreatment, RendererChoice};
 use gnoblin_types::{Rect, Scale, Size};
 
 use gnoblin_render_frame::{
+    capabilities::Draws,
     error::RenderError,
     footprint::Footprint,
     frame::{OutputFrame, SecureTreatment},
@@ -47,12 +51,12 @@ impl RendererKind {
     /// What `compositor.renderer = auto` means.
     ///
     /// Software, because it is the reference every other renderer is compared against, it
-    /// needs no GPU, no EGL and no session, and so it is the one choice that cannot fail on
-    /// a machine where the session starts at all. Vulkan is not eligible until it draws
-    /// effects and can scan out, and GLES is not chosen for a
-    /// session that did not ask for it because a missing EGL library would then stop a
-    /// session that software would have run. The rule is written here so a backend that
-    /// honours the setting cannot grow its own.
+    /// needs no GPU, no EGL, no Vulkan loader and no session, and so it is the one choice that
+    /// cannot fail on a machine where the session starts at all. GLES and Vulkan draw every
+    /// effect kind and both scan out, but neither is chosen for a session that did not ask for
+    /// it, because a missing EGL library or Vulkan loader would then stop a session that
+    /// software would have run. The rule is written here so a backend that honours the setting
+    /// cannot grow its own.
     pub const AUTO: Self = Self::Software;
 
     /// The renderer's name, for a log line and a startup report.
@@ -76,57 +80,23 @@ impl RendererKind {
         }
     }
 
-    /// The effect kinds the renderer draws, by [`gnoblin_render::Pass::name`].
-    ///
-    /// GLES draws every kind: a blur, a shadow, an inset shadow, a border, a background, a filter and a shader. The
-    /// software renderer draws a blur, a shadow (outer and inset), a border, a background and a filter (its grade and
-    /// its blur) by computing the pixels on the CPU (`gnoblin-render-software`'s `layers` module): the blur is the GLES
-    /// kernel, reduction and grade, the shadows' falloff and the border's edge are the shaders' own arithmetic, and a
-    /// filter is drawn as GLES draws it. The Vulkan renderer draws a blur, a shadow, an inset shadow, a border, a
-    /// background and a filter (its grade and its blur) with the same shaders as GLES, the blur into images drawn before
-    /// the frame.
-    ///
-    /// The `shader` kind (a shell's own pass, accepted by the tree while `compositor.user-shaders` is on) is drawn by
-    /// the GLES and Vulkan renderers. The software renderer has no WGSL interpreter, so a node's shader pass is named in
-    /// its `skipped` list as `shader: unsupported-by-renderer` and the renderer logs why once.
+    /// What a renderer of this kind draws on a device that has everything it uses: the renderer crate's own `DRAWS`
+    /// ([`Software::DRAWS`], `Gles::DRAWS`, `Vulkan::DRAWS`). A renderer on a real device may draw less, which
+    /// [`AnyRenderer::device_draws`] answers; a backend reads this only before it has a renderer to ask. A kind this build
+    /// does not have draws nothing.
     #[must_use]
-    pub const fn effect_kinds(self) -> &'static [&'static str] {
+    pub const fn draws(self) -> Draws {
         match self {
-            Self::Gles => &[
-                "blur",
-                "shadow",
-                "inset-shadow",
-                "border",
-                "background",
-                "filter",
-                "shader",
-            ],
-            Self::Software => &["blur", "shadow", "inset-shadow", "border", "background", "filter"],
-            Self::Vulkan => &[
-                "blur",
-                "shadow",
-                "border",
-                "background",
-                "inset-shadow",
-                "filter",
-                "shader",
-            ],
+            Self::Software => Software::DRAWS,
+            #[cfg(feature = "gles")]
+            Self::Gles => Gles::DRAWS,
+            #[cfg(not(feature = "gles"))]
+            Self::Gles => Draws::NOTHING,
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan => Vulkan::DRAWS,
+            #[cfg(not(feature = "vulkan"))]
+            Self::Vulkan => Draws::NOTHING,
         }
-    }
-
-    /// Whether the renderer blurs what a `filter` effect paints, which it lists as `filter` only for the grade when this is
-    /// false. A filter that blurs is then named in the node's `skipped` list as `unsupported-filter-blur`.
-    #[must_use]
-    pub const fn draws_filter_blur(self) -> bool {
-        matches!(self, Self::Gles | Self::Software | Self::Vulkan)
-    }
-
-    /// Whether this renderer draws a View's source subtree into a texture on the GPU: GLES and Vulkan do, and the software
-    /// renderer is the CPU reference. A Vulkan device with no depth-stencil format draws none; [`AnyRenderer::draws_views`]
-    /// answers for the device a renderer is on, and a backend asks it once it has one.
-    #[must_use]
-    pub const fn draws_views(self) -> bool {
-        matches!(self, Self::Gles | Self::Vulkan)
     }
 }
 
@@ -429,17 +399,12 @@ impl AnyRenderer {
 /// What a client's GPU buffer, a capture into one and a View's picture ask of a renderer. GLES and Vulkan answer them; the
 /// software renderer reads CPU memory and answers that it cannot.
 impl AnyRenderer {
-    /// Whether this renderer draws a View's source subtree into a texture on the GPU: GLES always, Vulkan when the device has
-    /// a depth-stencil format to draw one with ([`RendererKind::draws_views`] says what the kind can do).
+    /// What this renderer draws on the device it is on: the effect kinds and whether it draws a View's source subtree
+    /// into a texture on the GPU, as the renderer crate answers it (a Vulkan device with no depth-stencil format draws no
+    /// View). [`RendererKind::draws`] is what the kind's code draws on a device that has everything.
     #[must_use]
-    pub fn draws_views(&self) -> bool {
-        match self {
-            Self::Software(_) => false,
-            #[cfg(feature = "gles")]
-            Self::Gles(_) => true,
-            #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => vulkan.gpu().draws_views(),
-        }
+    pub fn device_draws(&self) -> Draws {
+        on_renderer!(self, renderer => renderer.device_draws())
     }
 
     /// What this renderer imports of a client's GPU buffers, or `None` when it imports none.
@@ -599,7 +564,7 @@ impl AnyRenderer {
             #[cfg(feature = "gles")]
             Self::Gles(gles) => gles.read_view(scene, capture, live),
             #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) if vulkan.gpu().draws_views() => vulkan.read_view(scene, capture, live),
+            Self::Vulkan(vulkan) if vulkan.device_draws().views => vulkan.read_view(scene, capture, live),
             #[cfg(feature = "vulkan")]
             Self::Vulkan(_) => Err(RenderError::Unsupported),
         }
@@ -739,21 +704,14 @@ mod tests {
     }
 
     #[test]
-    fn the_gles_renderer_lists_every_kind_it_draws() {
-        for kind in gnoblin_render::Pass::NAMES {
-            assert!(RendererKind::Gles.effect_kinds().contains(kind), "GLES draws {kind}");
-        }
-    }
-
-    #[test]
-    fn the_vulkan_renderer_lists_every_kind_and_blurs_a_filter() {
-        for kind in gnoblin_render::Pass::NAMES {
-            assert!(
-                RendererKind::Vulkan.effect_kinds().contains(kind),
-                "Vulkan draws {kind}"
-            );
-        }
-        assert!(RendererKind::Vulkan.draws_filter_blur());
+    fn a_renderer_draws_what_its_kind_draws_on_a_device_that_has_everything() {
+        let renderer = AnyRenderer::new(RendererKind::Software, Size::new(8, 8)).expect("a software renderer");
+        assert_eq!(renderer.device_draws(), RendererKind::Software.draws());
+        assert_eq!(RendererKind::Software.draws(), Software::DRAWS);
+        #[cfg(feature = "gles")]
+        assert_eq!(RendererKind::Gles.draws(), Gles::DRAWS);
+        #[cfg(feature = "vulkan")]
+        assert_eq!(RendererKind::Vulkan.draws(), Vulkan::DRAWS);
     }
 
     #[cfg(not(feature = "vulkan"))]

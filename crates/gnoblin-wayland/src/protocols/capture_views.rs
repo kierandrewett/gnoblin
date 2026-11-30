@@ -1,6 +1,6 @@
 //! The pictures of the Views a renderer draws on the GPU, read back for the consumers that need bytes.
 //!
-//! When the backend's renderer draws a View's subtree into a texture ([`gnoblin_backend::Backend::gpu_views`]) the
+//! When the backend's renderer draws a View's subtree into a texture ([`gnoblin_backend::Capabilities::draws`]) the
 //! composer keeps no picture of the View on the CPU: the display shows the texture, and nothing is copied. A consumer
 //! that needs the pixels (an `ext-image-copy-capture` session, a PipeWire stream, the shell's `capture` still) is
 //! served from a **read-back**: the loop asks the backend for the View's picture once per revision, only for a View

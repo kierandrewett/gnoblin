@@ -1,7 +1,7 @@
 //! What the real compositor on the real Vulkan renderer tells a real client about GPU buffers, and what it refuses.
 //!
 //! A headless session draws with the Vulkan renderer (lavapipe on a machine with no GPU). The renderer answers
-//! `Backend::dmabuf` from the formats its device draws, so `zwp_linux_dmabuf_v1` is served: a software driver has no DRM
+//! `Capabilities::dmabuf` from the formats its device draws, so `zwp_linux_dmabuf_v1` is served: a software driver has no DRM
 //! render node, so version 3, which names formats and modifiers and no device. A client then shares buffers through
 //! `zwp_linux_buffer_params_v1`, and the compositor's answer is the renderer's: a single linear plane in an offered format
 //! is created when it is a real dma-buf (`/dev/udmabuf`), a file that only has the shape of one is refused because it could be

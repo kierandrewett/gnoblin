@@ -35,6 +35,7 @@
 use std::collections::BTreeSet;
 
 use gnoblin_render::{BlurParams, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass};
+use gnoblin_render_frame::effect::BlurReach;
 use gnoblin_render_frame::frame::{Layer, OutputFrame};
 use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_types::{Color, Rect, Scale, Size};
@@ -43,9 +44,6 @@ use super::plan::{
     FramePlan, PassKind, Pieces, PlanTarget, QuadDraw, Shaders, TextureSizes, TextureSlot, around, damage_of,
     image_plan, layer_shape, plan_into_damage, plan_pieces,
 };
-
-/// The largest blur radius and picture reach the planner takes, in physical pixels: the limit the GLES renderer clamps to.
-const MAX_RADIUS: f32 = 4096.0;
 
 /// A layer's glass: the group image of the part of the layer that is on the output.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,12 +166,6 @@ struct MeasuredLayer {
     factor: f32,
 }
 
-/// The reach of one blur's taps past the pixel it writes, in physical pixels: each sweep spreads the taps by four steps.
-fn reach_of(blur: &BlurParams, factor: f32) -> u32 {
-    let radius = (blur.radius * factor).clamp(1.0, MAX_RADIUS);
-    blur.passes.clamp(1, MAX_BLUR_PASSES) * ((radius / 3.0 * 4.0).ceil() as u32 + 1)
-}
-
 /// `rect` grown by `by` on every side.
 fn grown(rect: Rect, by: u32) -> Rect {
     Rect::new(
@@ -240,7 +232,7 @@ impl Planner<'_> {
     /// tap step of the vertical sweep the last write still has to make (none when the blur ran on a reduced image). Every
     /// image it made but that one is released.
     fn sweeps(&mut self, index: usize, source: u32, size: Size, blur: &BlurParams, factor: f32) -> (u32, [f32; 2]) {
-        let radius = (blur.radius * factor).clamp(1.0, MAX_RADIUS);
+        let radius = BlurReach::backdrop(blur, factor).radius;
         let sweeps = blur.passes.clamp(1, MAX_BLUR_PASSES);
         let downscale = blur.downscale.clamp(MIN_BLUR_DOWNSCALE, 1.0);
         let step = (radius / 3.0).max(0.5);
@@ -431,7 +423,7 @@ impl Planner<'_> {
             background: None,
             plan,
         });
-        let radius = (filter.blur * layer.factor).clamp(0.0, MAX_RADIUS);
+        let radius = BlurReach::filter(&filter, layer.factor).radius;
         let step = (radius / 3.0).max(0.5);
         let second = self.images.temporary(size);
         self.job(index, second, size, &[sweep(image, size, [step, 0.0])]);
@@ -484,18 +476,17 @@ fn measure(inputs: &Inputs<'_>) -> Vec<MeasuredLayer> {
 
 /// The region a layer's backdrop blur reads: its visible rectangle grown by every blur's reach, clipped to the output.
 fn region_of(layer: &MeasuredLayer, visible: Rect, output: Rect) -> Rect {
-    let reach: u32 = layer.blurs.iter().map(|blur| reach_of(blur, layer.factor)).sum();
+    let reach: u32 = layer
+        .blurs
+        .iter()
+        .map(|blur| BlurReach::backdrop(blur, layer.factor).reach)
+        .sum();
     grown(visible, reach).intersection(output).unwrap_or(visible)
 }
 
 /// The rectangle of a layer's picture: what it paints grown by the blur's reach, kept to what can reach the output.
 fn extent_of(layer: &MeasuredLayer, filter: &FilterParams, output: Rect) -> Option<Rect> {
-    let radius = (filter.blur * layer.factor).clamp(0.0, MAX_RADIUS);
-    let reach = if radius > 0.0 {
-        (radius / 3.0 * 4.0).ceil() as u32 + 1
-    } else {
-        0
-    };
+    let reach = BlurReach::filter(filter, layer.factor).reach;
     // Only what can reach the output matters: the blur spills `reach` pixels in.
     let seen = grown(output, reach);
     let painted = layer.painted.intersection(seen)?;

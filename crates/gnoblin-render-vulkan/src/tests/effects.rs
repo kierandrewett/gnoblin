@@ -15,13 +15,28 @@
 
 use gnoblin_render::{Border, FilterParams, Pass, Shadow, Vec3};
 use gnoblin_render_frame::golden;
-use gnoblin_render_frame::grade::{self, Grade};
+use gnoblin_render_frame::grade::Grade;
 
 use super::*;
 
 const BLUE: Color = Color::new(0.0, 0.0, 1.0, 1.0);
 const RED: Color = Color::new(1.0, 0.0, 0.0, 1.0);
 const GREEN: Color = Color::new(0.0, 1.0, 0.0, 1.0);
+
+#[test]
+fn the_vulkan_renderer_lists_every_kind_it_draws() {
+    for kind in gnoblin_render::Pass::NAMES {
+        assert!(Vulkan::DRAWS.effect_kinds.contains(kind), "Vulkan draws {kind}");
+    }
+    let Some(vulkan) = renderer(Size::new(8, 8)) else {
+        return;
+    };
+    assert_eq!(
+        vulkan.device_draws().effect_kinds,
+        Vulkan::DRAWS.effect_kinds,
+        "every device draws every effect"
+    );
+}
 
 fn stroke(width: f32, offset: f32, inset: bool, color: Color) -> Pass {
     Pass::Border(Border {
@@ -545,35 +560,6 @@ fn a_border_scales_with_a_fractional_output_scale() {
     assert_eq!(probe(&rounded, 30, 13), [0, 255, 0, 255], "and the top edge is whole");
 }
 
-/// 256 straight colours, one pixel each, on a 16 by 16 grid.
-fn colours() -> Vec<[u8; 3]> {
-    (0..=255u32)
-        .map(|i| [i as u8, (i * 7 % 256) as u8, (i * 13 % 256 + 40) as u8])
-        .collect()
-}
-
-/// The grades the grade tests run: a vivid one, a dull one, and one with only a contrast.
-fn grades() -> [Grade; 3] {
-    [
-        Grade {
-            saturate: 1.7,
-            brightness: 1.2,
-            contrast: 1.4,
-            noise: 0.0,
-        },
-        Grade {
-            saturate: 0.3,
-            brightness: 0.8,
-            contrast: 0.6,
-            noise: 0.0,
-        },
-        Grade {
-            contrast: 2.0,
-            ..Grade::IDENTITY
-        },
-    ]
-}
-
 fn filter_of(grade: Grade) -> Pass {
     Pass::Filter(FilterParams {
         blur: 0.0,
@@ -588,11 +574,12 @@ fn the_shader_grade_matches_the_cpu_grade_within_one_level() {
     let Some(mut vulkan) = renderer(Size::new(16, 16)) else {
         return;
     };
+    let palette = golden::grade_palette();
     let picture = bitmap(16, 16, |x, y| {
-        let [r, g, b] = colours()[(y * 16 + x) as usize];
+        let [r, g, b] = palette[(y * 16 + x) as usize];
         [r, g, b, 255]
     });
-    for grade in grades() {
+    for grade in golden::PARITY_GRADES {
         let layer = Surface {
             source: SurfaceSource::Snapshot(std::sync::Arc::new(picture.clone())),
             src: RectF {
@@ -618,7 +605,7 @@ fn the_shader_grade_matches_the_cpu_grade_within_one_level() {
         let image = vulkan.screenshot().expect("a readback");
         // The same colours as solid layers, graded on the CPU before they are drawn: the two routes agree.
         let mut solids = frame(Color::BLACK, Size::new(16, 16));
-        for (index, [r, g, b]) in colours().into_iter().enumerate() {
+        for (index, [r, g, b]) in palette.iter().copied().enumerate() {
             let mut cell = Solid::new(
                 Rect::new((index % 16) as i32, (index / 16) as i32, 1, 1),
                 Color::from_rgba8(r, g, b, 255),
@@ -628,10 +615,9 @@ fn the_shader_grade_matches_the_cpu_grade_within_one_level() {
         }
         vulkan.draw(&solids, Scale::IDENTITY).expect("the frame of solids");
         let graded_solids = vulkan.screenshot().expect("a readback");
-        for (index, [r, g, b]) in colours().into_iter().enumerate() {
+        for (index, [r, g, b]) in palette.iter().copied().enumerate() {
             let (x, y) = ((index % 16) as i32, (index / 16) as i32);
-            let want = grade::apply(grade, Color::from_rgba8(r, g, b, 255));
-            let want = [want.r, want.g, want.b].map(|channel| (channel * 255.0).round() as u8);
+            let want = golden::graded_levels(grade, [r, g, b]);
             for (what, image) in [("surface", &image), ("solid", &graded_solids)] {
                 let got = probe(image, x, y);
                 assert!(
@@ -648,7 +634,7 @@ fn the_shader_grade_matches_the_cpu_grade_within_one_level() {
 fn a_filter_grades_the_layer_and_not_what_is_behind_it() {
     let size = Size::new(32, 32);
     let mut layer = Solid::new(Rect::new(8, 8, 16, 16), colour(200, 100, 50, 255));
-    layer.effects = chain(vec![filter_of(grades()[0])]);
+    layer.effects = chain(vec![filter_of(golden::PARITY_GRADES[0])]);
     let Some(image) = drawn(size, Scale::IDENTITY, colour(200, 100, 50, 255), vec![layer]) else {
         return;
     };

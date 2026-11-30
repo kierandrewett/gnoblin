@@ -20,6 +20,10 @@
 //!
 //! The software renderer computes blur, shadow, border and background on the CPU, so a case marked `software` is checked
 //! against its picture as well. A case it draws differently, or not at all, is marked `false` with the reason beside it.
+//!
+//! The reference models the renderers' own tests share live here too, so a renderer is checked against one model and not
+//! a copy: [`reference_blur`] over [`edge_backdrop`] for the backdrop blur, and [`grade_palette`], [`PARITY_GRADES`] and
+//! [`graded_levels`] for the shader grade against [`grade::apply`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -781,6 +785,71 @@ pub fn check_all(who: &str, mut draw: impl FnMut(&OutputFrame) -> Option<Image>)
         };
         check(case, who, &image);
     }
+}
+
+/// The blur of `backdrop` at `x` as `blur.wgsl` computes it: nine taps `step` pixels apart with a Gaussian of sigma 1.5
+/// taps, normalised. It is the model a renderer's backdrop blur is checked against; the backdrop is constant down a
+/// column, so the vertical sweep leaves it as it is.
+#[must_use]
+pub fn reference_blur(backdrop: fn(i32) -> f32, x: i32, step: i32) -> f32 {
+    let mut total = 0.0;
+    let mut weights = 0.0;
+    for index in -4..=4 {
+        let weight = (-0.5 * (index * index) as f32 / 2.25).exp();
+        total += weight * backdrop(x + index * step);
+        weights += weight;
+    }
+    total / weights
+}
+
+/// The blur tests' backdrop, one channel in 0..1: black left of x = 32, white from there on.
+#[must_use]
+pub fn edge_backdrop(x: i32) -> f32 {
+    if x >= 32 { 1.0 } else { 0.0 }
+}
+
+/// 256 straight colours, one pixel each on a 16 by 16 grid, that a renderer's colour grade is checked on.
+#[must_use]
+pub fn grade_palette() -> Vec<[u8; 3]> {
+    (0..=255u32)
+        .map(|i| [i as u8, (i * 7 % 256) as u8, (i * 13 % 256 + 40) as u8])
+        .collect()
+}
+
+/// The grades a renderer's shader grade is checked against the CPU grade with: a vivid one, a dull one, one with only a
+/// contrast, one that greys and brightens, and the identity.
+pub const PARITY_GRADES: [Grade; 5] = [
+    Grade {
+        saturate: 1.7,
+        brightness: 1.2,
+        contrast: 1.4,
+        noise: 0.0,
+    },
+    Grade {
+        saturate: 0.3,
+        brightness: 0.8,
+        contrast: 0.6,
+        noise: 0.0,
+    },
+    Grade {
+        contrast: 2.0,
+        ..Grade::IDENTITY
+    },
+    Grade {
+        saturate: 0.0,
+        brightness: 2.0,
+        contrast: 1.5,
+        noise: 0.0,
+    },
+    Grade::IDENTITY,
+];
+
+/// The 8-bit levels the CPU grade gives an opaque straight colour: what a renderer's graded pixel must match within one
+/// level.
+#[must_use]
+pub fn graded_levels(grade: Grade, [r, g, b]: [u8; 3]) -> [u8; 3] {
+    let want = grade::apply(grade, Color::from_rgba8(r, g, b, 255));
+    [want.r, want.g, want.b].map(|channel| (channel * 255.0).round() as u8)
 }
 
 #[cfg(test)]

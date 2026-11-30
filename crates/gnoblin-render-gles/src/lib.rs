@@ -155,6 +155,8 @@ use gnoblin_render::{Mat4, Pass, ShaderPass};
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 
 use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Texture, UserInputs};
+use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, Model, OutputFrame, Overlay, Surface, SurfaceSource, View};
@@ -166,12 +168,6 @@ use gnoblin_render_frame::shader::uniforms::{Uniforms, UserBlock};
 use gnoblin_render_frame::shader::{ShaderCache, ShaderError, ShaderTimings};
 use std::time::Instant;
 use timing::{ShaderClock, TimerMode};
-
-/// The largest corner radius or blur radius a pass draws, in physical pixels.
-///
-/// A radius larger than half the shorter side is clamped by the shader anyway; this bound
-/// keeps the buffer arithmetic far from an overflow.
-const MAX_RADIUS: f32 = 4096.0;
 
 /// How many backdrops a frame builds inside one another. A layer whose shader reads the backdrop paints the layers
 /// below it first; if one of those reads its own, that is a second picture, and each level multiplies the work by the
@@ -260,6 +256,30 @@ pub struct ScanBuffer {
     framebuffer: Framebuffer,
     /// The texture behind the framebuffer. Kept alive for as long as the framebuffer is used.
     _texture: GlesTexture,
+}
+
+/// What the GLES renderer draws: every effect kind (a blur, a shadow, an inset shadow, a border, a background, a filter
+/// and a shader), and a View's subtree into a texture.
+impl Gles {
+    /// What this renderer's code draws. Every GLES 3 context it is made on draws all of it.
+    pub const DRAWS: Draws = Draws {
+        effect_kinds: &[
+            "blur",
+            "shadow",
+            "inset-shadow",
+            "border",
+            "background",
+            "filter",
+            "shader",
+        ],
+        views: true,
+    };
+
+    /// What this renderer draws: [`Self::DRAWS`], because a context the renderer could be made on draws all of it.
+    #[must_use]
+    pub fn device_draws(&self) -> Draws {
+        Self::DRAWS
+    }
 }
 
 impl Gles {
@@ -1255,7 +1275,7 @@ impl Painter<'_> {
         } else {
             Vec::new()
         };
-        let filter = effects::filter_of(effects);
+        let filter = effect::filter_of(effects);
         // A filter that blurs is drawn as a picture of the layer's pieces; a grade is put on each piece as it is drawn.
         let picture = flat && filter.blur > 0.0;
         let paint = EffectLayer {
@@ -1272,7 +1292,7 @@ impl Painter<'_> {
             ready: &ready,
             effects,
             grade: if flat && !picture {
-                effects::grade_of(&filter)
+                effect::grade_of(&filter)
             } else {
                 Grade::IDENTITY
             },

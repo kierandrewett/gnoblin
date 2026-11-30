@@ -178,17 +178,17 @@ pub enum SurfaceSource {
     /// imported again. Only a renderer that can import a dmabuf draws it: the software and
     /// Vulkan renderers skip the layer with a log line, and they are never offered one in a
     /// session that serves the protocol, because the compositor advertises `zwp_linux_dmabuf_v1`
-    /// only when its backend reports a renderer that can import (see `Backend::dmabuf`). A
+    /// only when its backend reports a renderer that can import (see `Capabilities::dmabuf`). A
     /// capture that has to read the pixels on the CPU (a View's) cannot read it and leaves the
     /// window out.
     Dmabuf(Dmabuf),
     /// The picture of a View, drawn by the renderer itself from the [`ViewScene`] the frame carries: a texture on the
     /// GPU, never copied to the CPU for the frame that shows it.
     ///
-    /// `src` of the layer is in the picture's own pixels, top-left first. Only the GLES renderer draws one; the
-    /// software and Vulkan renderers skip the layer with a log line, and the composer never offers one to them,
-    /// because it asks the backend whether its renderer draws a View's subtree before it emits anything of the kind
-    /// (`Backend::gpu_views`).
+    /// `src` of the layer is in the picture's own pixels, top-left first. The GLES renderer draws one, and so does the
+    /// Vulkan renderer on a device with a depth-stencil format. The others do not, and the composer never offers one to
+    /// them, because it asks the backend whether its renderer draws a View's subtree before it emits anything of the
+    /// kind (`Capabilities::draws`, the renderer's [`crate::capabilities::Draws::views`]).
     View(ViewTexture),
 }
 

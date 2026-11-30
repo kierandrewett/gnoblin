@@ -29,13 +29,16 @@
 
 use std::collections::BTreeMap;
 
-use gnoblin_render::{Border, Effects, FilterParams, Pass, ShaderKey, Shadow};
+use gnoblin_render::{Border, Effects, Pass, ShaderKey, Shadow};
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 use smithay::utils::{Physical, Rectangle};
 
 use super::blur::{BlurPicture, BlurState, Glass};
 use super::pipeline::{INSTANCE_FLOATS, UNIFORM_BYTES};
 use super::spatial::{DrawVariant, Placed, plan_models};
+use gnoblin_render_frame::effect::{
+    self, BorderRing, InsetShadow, MAX_RADIUS, OuterShadow, casts_inset, casts_outer, grade_of,
+};
 use gnoblin_render_frame::frame::{Layer, OutputFrame, Overlay, Surface, SurfaceSource};
 use gnoblin_render_frame::geometry::physical_rect;
 use gnoblin_render_frame::grade::{self, Grade};
@@ -772,9 +775,6 @@ impl Draws {
     }
 }
 
-/// The largest corner radius and blur, in physical pixels: the limit the GLES renderer clamps to.
-const MAX_RADIUS: f32 = 4096.0;
-
 /// One flat layer's geometry and paint, in physical pixels, as its effects read it.
 #[derive(Clone, Copy)]
 struct EffectParts<'a> {
@@ -790,7 +790,7 @@ struct EffectParts<'a> {
     tint: Color,
     /// The layer's own opacity, which each draw of its effects carries.
     opacity: f32,
-    /// The layer's filter grade, identity when it has none.
+    /// The layer's filter grade, identity when it has none ([`effect::grade_of`]).
     grade: Grade,
     /// Physical pixels to a logical one.
     factor: f32,
@@ -818,37 +818,10 @@ impl<'a> EffectParts<'a> {
             effects,
             tint,
             opacity,
-            grade: grade_of(effects),
+            grade: effect::grade_of(&effect::filter_of(effects)),
             factor,
         }
     }
-}
-
-/// The grade of a filter: its saturation, brightness and contrast, in the order [`grade::apply`] runs them.
-pub(super) fn grade_of_filter(filter: &FilterParams) -> Grade {
-    Grade {
-        saturate: filter.saturate,
-        brightness: filter.brightness,
-        contrast: filter.contrast,
-        noise: 0.0,
-    }
-}
-
-/// The grade of the layer's filter: its saturation, brightness and contrast, in the order [`grade::apply`] runs them.
-fn grade_of(effects: &Effects) -> Grade {
-    effects
-        .passes()
-        .iter()
-        .find_map(|pass| match pass {
-            Pass::Filter(filter) if filter.grades() => Some(Grade {
-                saturate: filter.saturate,
-                brightness: filter.brightness,
-                contrast: filter.contrast,
-                noise: 0.0,
-            }),
-            _ => None,
-        })
-        .unwrap_or(Grade::IDENTITY)
 }
 
 /// `colour` multiplied by `tint`, channel by channel, alpha included, as the solid pass does.
@@ -914,9 +887,7 @@ impl Draws {
     fn shadows(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>) {
         for pass in parts.effects.passes() {
             if let Pass::Shadow(shadow) = pass
-                && !shadow.inset
-                && shadow.opacity > 0.0
-                && shadow.color.a > 0.0
+                && casts_outer(shadow)
             {
                 self.shadow(built, damage, parts, shadow);
             }
@@ -932,9 +903,7 @@ impl Draws {
         }
         for pass in parts.effects.passes() {
             if let Pass::Shadow(shadow) = pass
-                && shadow.inset
-                && shadow.opacity > 0.0
-                && shadow.color.a > 0.0
+                && casts_inset(shadow)
             {
                 self.inset_shadow(built, damage, parts, shadow);
             }
@@ -1028,7 +997,7 @@ impl Draws {
             return;
         }
         let mut uniforms = Uniforms::surface(picture.extent, [0.0, 0.0, 1.0, 1.0], parts.tint, parts.opacity, 0.0);
-        uniforms.grade = grade_of_filter(&picture.filter).to_array();
+        uniforms.grade = grade_of(&picture.filter).to_array();
         self.push(
             built,
             PassKind::Surface,
@@ -1045,7 +1014,8 @@ impl Draws {
     /// The offset and the spread are whole pixels, as the GLES renderer rounds them, and the shader finds the shape by
     /// shrinking the quad by the blur it was grown by.
     fn shadow(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, shadow: &Shadow) {
-        let (quad, blur) = shadow_geometry(parts, shadow);
+        let base = if shadow.frame { parts.shape } else { parts.quad };
+        let OuterShadow { quad, blur } = OuterShadow::of(base, shadow, parts.factor);
         if quad.is_empty() || !quad.intersects(damage) {
             return;
         }
@@ -1074,14 +1044,13 @@ impl Draws {
         let Some(visible) = parts.quad.intersection(damage) else {
             return;
         };
-        let factor = parts.factor;
         let colour = tinted(grade::apply(parts.grade, shadow.color), parts.tint);
-        let offset = [shadow.offset.x as f32 * factor, shadow.offset.y as f32 * factor];
+        let cast = InsetShadow::of(shadow, parts.factor);
         let uniforms = Uniforms::inset_shadow(
             parts.shape,
-            offset,
-            (shadow.blur * factor).clamp(0.0, MAX_RADIUS),
-            shadow.spread * factor,
+            cast.offset,
+            cast.blur,
+            cast.spread,
             colour,
             shadow.opacity * parts.opacity,
             parts.radius,
@@ -1093,7 +1062,7 @@ impl Draws {
     /// for an inset one, inside it. The quad is the shape grown by how far the ring reaches, and a pixel more for the
     /// antialiased fringe.
     fn border(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, border: &Border) {
-        let Some((quad, grow, band)) = border_geometry(parts, border) else {
+        let Some(BorderRing { quad, grow, band }) = BorderRing::of(parts.shape, border, parts.factor) else {
             return;
         };
         if !quad.intersects(damage) {
@@ -1113,48 +1082,6 @@ pub(super) fn slot_of(surface: &Surface, index: usize) -> TextureSlot {
     }
 }
 
-/// The quad of a border, how far it is grown past the shape and the band of signed distance it paints, or `None` for a
-/// border that draws nothing.
-fn border_geometry(parts: &EffectParts<'_>, border: &Border) -> Option<(Rect, i32, (f32, f32))> {
-    let width = border.width * parts.factor;
-    if width <= 0.0 || border.color.a <= 0.0 {
-        return None;
-    }
-    let offset = border.offset * parts.factor;
-    let band = if border.inset {
-        (-(offset + width), -offset)
-    } else {
-        (offset, offset + width)
-    };
-    let reach = if border.inset { -offset } else { offset + width };
-    let grow = reach.max(0.0).ceil() as i32 + 1;
-    let shape = parts.shape;
-    let quad = Rect::new(
-        shape.x - grow,
-        shape.y - grow,
-        shape.width + 2 * grow as u32,
-        shape.height + 2 * grow as u32,
-    );
-    Some((quad, grow, band))
-}
-
-/// The quad of an outer shadow, and its blur in physical pixels: the shape moved by the offset and grown by the spread and
-/// the blur. The offset and the spread are whole pixels, as the GLES renderer rounds them.
-fn shadow_geometry(parts: &EffectParts<'_>, shadow: &Shadow) -> (Rect, f32) {
-    let factor = parts.factor;
-    let blur = (shadow.blur * factor).clamp(1.0, MAX_RADIUS);
-    let grow = blur.round() as i32 + (shadow.spread * factor).round() as i32;
-    let offset = |axis: f64| (axis as f32 * factor).round() as i32;
-    let base = if shadow.frame { parts.shape } else { parts.quad };
-    let quad = Rect::new(
-        base.x + offset(shadow.offset.x) - grow,
-        base.y + offset(shadow.offset.y) - grow,
-        (base.width as i32 + 2 * grow).max(0) as u32,
-        (base.height as i32 + 2 * grow).max(0) as u32,
-    );
-    (quad, blur)
-}
-
 /// Where a flat layer paints, for the images its effects need.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LayerShape {
@@ -1162,7 +1089,7 @@ pub(super) struct LayerShape {
     pub quad: Rect,
     /// The rectangle of everything the layer paints: its own, its shape, its outer shadows and its borders.
     pub painted: Rect,
-    /// The corner radius in physical pixels.
+    /// Physical pixels to a logical one.
     pub factor: f32,
 }
 
@@ -1172,39 +1099,12 @@ pub(super) fn layer_shape(layer: &Layer, index: usize, scale: Scale, sizes: &Tex
         return None;
     };
     let parts = &paint.parts;
-    let mut painted = union(parts.quad, parts.shape);
-    for pass in parts.effects.passes() {
-        match pass {
-            Pass::Shadow(shadow) if !shadow.inset && shadow.opacity > 0.0 && shadow.color.a > 0.0 => {
-                painted = union(painted, shadow_geometry(parts, shadow).0);
-            }
-            Pass::Border(border) => {
-                if let Some((quad, ..)) = border_geometry(parts, border) {
-                    painted = union(painted, quad);
-                }
-            }
-            _ => {}
-        }
-    }
+    let painted = effect::painted(parts.quad, parts.shape, parts.effects, parts.factor);
     Some(LayerShape {
         quad: parts.quad,
         painted,
         factor: parts.factor,
     })
-}
-
-/// The smallest rectangle that holds both.
-fn union(first: Rect, second: Rect) -> Rect {
-    let left = first.x.min(second.x);
-    let top = first.y.min(second.y);
-    let right = (i64::from(first.x) + i64::from(first.width)).max(i64::from(second.x) + i64::from(second.width));
-    let bottom = (i64::from(first.y) + i64::from(first.height)).max(i64::from(second.y) + i64::from(second.height));
-    Rect::new(
-        left,
-        top,
-        (right - i64::from(left)) as u32,
-        (bottom - i64::from(top)) as u32,
-    )
 }
 
 /// The parts of `outer` that `inner` does not cover, as rectangles that do not overlap.

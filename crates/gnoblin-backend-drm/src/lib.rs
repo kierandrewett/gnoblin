@@ -104,7 +104,7 @@ use crate::session::{SeatEvent, SeatState, Transition};
 use crate::vulkan::RebuildPacing;
 use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{
-    Backend, BackendError, BackendEvent, DmabufImportError, DmabufSupport, Host, InputEvent, InputSource, Output,
+    Backend, BackendError, BackendEvent, Capabilities, DmabufImportError, Host, InputEvent, InputSource, Output,
     Present, Target,
 };
 use gnoblin_render_frame::frame::SecureTreatment;
@@ -668,34 +668,23 @@ impl<S: Host + 'static> Backend<S> for Drm {
         self.treatment
     }
 
-    fn effect_kinds(&self) -> &'static [&'static str] {
-        self.renderer.effect_kinds()
-    }
-
-    fn draws_filter_blur(&self) -> bool {
-        self.renderer.draws_filter_blur()
-    }
-
-    fn dmabuf(&mut self) -> Option<DmabufSupport> {
-        self.scanout.dmabuf_support()
+    // A Vulkan output keeps its composed frame readable, so a capture client may be given the GPU path; a GLES output's
+    // frame is only ever in the buffer the kernel shows, so there is none to copy (see `capture`). A View's picture is
+    // on the CPU and is written either way. This backend reports no retirement (`buffers_retired` keeps the trait's
+    // default), so it cannot keep explicit sync's promise and does not offer it.
+    fn capabilities(&mut self) -> Capabilities {
+        let dmabuf = self.scanout.dmabuf_support();
+        Capabilities {
+            draws: self.scanout.draws(),
+            capture: dmabuf.clone().filter(|_| self.renderer == RendererKind::Vulkan),
+            pictures: dmabuf.clone(),
+            dmabuf,
+            explicit_sync: None,
+        }
     }
 
     fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<(), DmabufImportError> {
         self.scanout.import_dmabuf(dmabuf)
-    }
-
-    // A Vulkan output keeps its composed frame readable, so a capture client may be given the GPU path; a GLES output's
-    // frame is only ever in the buffer the kernel shows, so there is none to copy (see `capture`). A View's picture is
-    // on the CPU and is written either way.
-    fn dmabuf_capture_support(&mut self, output: OutputId) -> Option<DmabufSupport> {
-        if self.renderer != RendererKind::Vulkan || !self.outputs.iter().any(|known| known.id == output) {
-            return None;
-        }
-        self.scanout.dmabuf_support()
-    }
-
-    fn dmabuf_picture_support(&mut self) -> Option<DmabufSupport> {
-        self.scanout.dmabuf_support()
     }
 
     fn copy_to_dmabuf(
@@ -728,11 +717,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
         dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,
     ) -> Result<Image, gnoblin_backend::DmabufCopyError> {
         self.scanout.read_dmabuf(dmabuf)
-    }
-
-    fn gpu_views(&self) -> bool {
-        // GLES and Vulkan draw a View's subtree into a texture on the GPU.
-        self.renderer.draws_views()
     }
 
     fn read_view(

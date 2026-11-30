@@ -10,9 +10,9 @@
 //!
 //! # When the global exists
 //!
-//! Only when the backend reports a renderer that can import a dmabuf ([`Backend::dmabuf`]). The
-//! GLES renderer on a display with `EGL_EXT_image_dma_buf_import` does; the software renderer, the
-//! Vulkan renderer and a session with no output do not, and in those sessions the global is never
+//! Only when the backend reports a renderer that can import a dmabuf ([`Capabilities::dmabuf`]). The
+//! GLES renderer on a display with `EGL_EXT_image_dma_buf_import` and a render node does, and so does the Vulkan
+//! renderer; the software renderer and a session with no output do not, and in those sessions the global is never
 //! created, so a client sees no `zwp_linux_dmabuf_v1` and shares memory. A global that was
 //! advertised and could not be drawn would be worse than none.
 //!
@@ -67,7 +67,7 @@
 //! 6. **A dmabuf commit is applied before the GPU is done.** The commit holds behind a blocker on
 //!    the buffer's fences; a buffer that is already ready adds none: `a_commit_waits_for_the_buffers_fences`.
 //!
-//! [`Backend::dmabuf`]: gnoblin_backend::Backend::dmabuf
+//! [`Capabilities::dmabuf`]: gnoblin_backend::Capabilities::dmabuf
 //! [`SurfaceSource::Dmabuf`]: gnoblin_render_frame::frame::SurfaceSource::Dmabuf
 
 use smithay::backend::allocator::dmabuf::Dmabuf;

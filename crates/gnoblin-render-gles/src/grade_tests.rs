@@ -30,14 +30,7 @@ fn the_scenes_the_software_renderer_draws_match_the_same_goldens() {
     }
 }
 
-/// 256 straight colours, one pixel each, on a 16 by 16 grid.
-fn colours() -> Vec<[u8; 3]> {
-    (0..=255u32)
-        .map(|i| [i as u8, (i * 7 % 256) as u8, (i * 13 % 256 + 40) as u8])
-        .collect()
-}
-
-/// Draws `pass` over each of the `colours` on a 16 by 16 target and reads the picture back.
+/// Draws `pass` over each colour of [`golden::grade_palette`] on a 16 by 16 target and reads the picture back.
 fn solid_grid(renderer: &mut Gles, grade: Grade) -> Image {
     let Gles {
         device, target, passes, ..
@@ -45,7 +38,7 @@ fn solid_grid(renderer: &mut Gles, grade: Grade) -> Image {
     let mut bytes = Vec::new();
     device.clear(target, Color::BLACK);
     device.begin(target).expect("bound");
-    for (index, [r, g, b]) in colours().into_iter().enumerate() {
+    for (index, [r, g, b]) in golden::grade_palette().into_iter().enumerate() {
         let cell = Rect::new((index % 16) as i32, (index / 16) as i32, 1, 1);
         let mut uniforms = Uniforms::solid(cell, Color::from_rgba8(r, g, b, 255), Color::WHITE, 1.0);
         uniforms.grade = grade.to_array();
@@ -63,31 +56,10 @@ fn the_shader_grade_matches_the_cpu_grade_within_one_level() {
     let Some(mut renderer) = gles(Size::new(16, 16)) else {
         return;
     };
-    for grade in [
-        Grade::IDENTITY,
-        Grade {
-            saturate: 1.7,
-            brightness: 1.2,
-            contrast: 1.4,
-            noise: 0.0,
-        },
-        Grade {
-            saturate: 0.3,
-            brightness: 0.8,
-            contrast: 0.6,
-            noise: 0.0,
-        },
-        Grade {
-            saturate: 0.0,
-            brightness: 2.0,
-            contrast: 1.5,
-            noise: 0.0,
-        },
-    ] {
+    for grade in golden::PARITY_GRADES {
         let picture = solid_grid(&mut renderer, grade);
-        for (index, [r, g, b]) in colours().into_iter().enumerate() {
-            let want = grade::apply(grade, Color::from_rgba8(r, g, b, 255));
-            let want = [want.r, want.g, want.b].map(|channel| (channel * 255.0).round() as u8);
+        for (index, [r, g, b]) in golden::grade_palette().into_iter().enumerate() {
+            let want = golden::graded_levels(grade, [r, g, b]);
             let got = probe(&picture, (index % 16) as i32, (index / 16) as i32);
             assert!(
                 got.iter().zip(want).all(|(got, want)| got.abs_diff(want) <= 1),
@@ -105,7 +77,7 @@ fn an_identity_grade_leaves_every_pixel_as_it_was() {
     };
     let picture = solid_grid(&mut renderer, Grade::IDENTITY);
     assert_eq!(Grade::IDENTITY.to_array(), IDENTITY_GRADE);
-    for (index, [r, g, b]) in colours().into_iter().enumerate() {
+    for (index, [r, g, b]) in golden::grade_palette().into_iter().enumerate() {
         assert_eq!(
             probe(&picture, (index % 16) as i32, (index / 16) as i32),
             [r, g, b, 255]

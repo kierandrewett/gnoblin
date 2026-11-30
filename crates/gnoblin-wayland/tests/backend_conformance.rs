@@ -28,8 +28,8 @@ use gnoblin_backend::headless::{Headless, HeadlessConfig, HeadlessHandle};
 use gnoblin_backend::nested::{Nested, OutputSpec};
 use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{
-    Backend, BackendError, BackendEvent, DeviceInfo, DeviceKind, GammaRamp, InputEvent, Present, Stylus, TabletEvent,
-    TabletTool, TouchPhase,
+    Backend, BackendError, BackendEvent, Capabilities, DeviceInfo, DeviceKind, GammaRamp, InputEvent, Present, Stylus,
+    TabletEvent, TabletTool, TouchPhase,
 };
 use gnoblin_output::DisplayMode;
 use gnoblin_render_frame::frame::Solid;
@@ -460,25 +460,24 @@ fn gpu_renderer(rig: &mut dyn Rig, m: &mut ColumnCheck, probe: &mut Probe, kind:
     scene_matches_reference(rig, probe, GPU_TOLERANCE);
     let output = rig.first();
     let backend = rig.backend();
-    let draws_views = backend.gpu_views();
+    let answered = backend.capabilities();
     if kind == RendererKind::Gles {
-        assert!(draws_views, "GLES draws a View on the GPU");
+        assert!(answered.draws.views, "GLES draws a View on the GPU");
         m.is("gpu.views", CellStatus::Supported);
     }
-    let reference = Headless::with_config(HeadlessConfig {
+    let mut reference = Headless::with_config(HeadlessConfig {
         renderer: kind,
         ..HeadlessConfig::default()
     })
     .expect("a headless backend with the renderer the other one made");
     let reference_output = Backend::<Probe>::outputs(&reference)[0].id;
+    let expected = Backend::<Probe>::capabilities(&mut reference);
     assert_eq!(
-        Backend::<Probe>::gpu_views(&reference),
-        draws_views,
+        expected.draws.views, answered.draws.views,
         "whether a View is drawn on the GPU"
     );
     assert_eq!(
-        Backend::<Probe>::effect_kinds(&reference),
-        backend.effect_kinds(),
+        expected.draws.effect_kinds, answered.draws.effect_kinds,
         "the effects the renderer draws"
     );
     let footprint = backend.footprint(output.id);
@@ -493,11 +492,10 @@ fn gpu_renderer(rig: &mut dyn Rig, m: &mut ColumnCheck, probe: &mut Probe, kind:
         "and so does the reference"
     );
     m.is("gpu.footprint", CellStatus::Supported);
-    let mut reference = reference;
-    let offers = |backend: &mut dyn Backend<Probe>| backend.dmabuf().map(|support| support.formats.iter().count());
+    let offers = |answer: &Capabilities| answer.dmabuf.as_ref().map(|support| support.formats.iter().count());
     assert_eq!(
-        offers(backend),
-        offers(&mut reference),
+        offers(&answered),
+        offers(&expected),
         "the dmabuf formats clients are offered are the same code's answer"
     );
     m.is("gpu.dmabuf", CellStatus::Supported);

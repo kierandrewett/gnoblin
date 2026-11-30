@@ -11,10 +11,10 @@
 //! # What is offered, and when
 //!
 //! A session offers `dma_buf` (and `zwlr_screencopy` sends `linux_dmabuf`) only for a target the backend can write
-//! into: [`Backend::dmabuf_capture_support`] for an output or a window, which is read from the output's frame, and
-//! [`Backend::dmabuf_picture_support`] for a View, which is its picture uploaded. The answers are kept in
-//! [`DmabufCapture`] and learnt by [`State::refresh_dmabuf_capture`], so a protocol handler can read them without a
-//! backend. A backend that cannot, or a session with no GPU, offers shared memory only, exactly as before.
+//! into: [`Capabilities::capture`] for an output or a window, which is read from the output's frame, and
+//! [`Capabilities::pictures`] for a View, which is its picture uploaded. The answers are kept in [`DmabufCapture`] and
+//! learnt by [`State::refresh_dmabuf_capture`], so a protocol handler can read them without a backend. A backend that
+//! cannot, or a session with no GPU, offers shared memory only, exactly as before.
 //!
 //! # The rules are the same rules
 //!
@@ -39,7 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::reexports::wayland_server::Resource;
 
-use gnoblin_backend::{Backend, DmabufCopy, DmabufSource, DmabufSupport};
+use gnoblin_backend::{Backend, Capabilities, DmabufCopy, DmabufSource, DmabufSupport};
 use gnoblin_capture::{
     CaptureOutcome, CaptureSource as PixelSource, Copied, Format, FrameClaim, Session, SessionId, Target,
 };
@@ -160,17 +160,31 @@ impl State {
     ///
     /// Asked once per output and once for the pictures, then kept, so a protocol handler that has no backend can
     /// say what a session offers. It runs before the loop dispatches, so a session made in a turn finds the answer,
-    /// and again when an output appears.
-    pub(crate) fn refresh_dmabuf_capture(&mut self, backend: &mut dyn Backend<State>) {
+    /// and again when an output appears. `answered` is the backend's [`Capabilities`] when the caller has just asked
+    /// for them; otherwise they are asked here, and only when an output is new.
+    pub(crate) fn refresh_dmabuf_capture(&mut self, backend: &mut dyn Backend<State>, answered: Option<&Capabilities>) {
         let outputs: Vec<OutputId> = backend.outputs().iter().map(|output| output.id).collect();
         let known = &mut self.capture.dmabuf;
         known.frames.retain(|output, _| outputs.contains(output));
         known.asked.retain(|output| outputs.contains(output));
-        for output in outputs {
-            if !known.asked.insert(output) {
-                continue;
+        let new: Vec<OutputId> = outputs
+            .into_iter()
+            .filter(|output| !known.asked.contains(output))
+            .collect();
+        if new.is_empty() && known.pictures_asked {
+            return;
+        }
+        let asked;
+        let capabilities = match answered {
+            Some(capabilities) => capabilities,
+            None => {
+                asked = backend.capabilities();
+                &asked
             }
-            if let Some(support) = backend.dmabuf_capture_support(output) {
+        };
+        for output in new {
+            known.asked.insert(output);
+            if let Some(support) = &capabilities.capture {
                 log::info!(
                     area = "capture",
                     %output,
@@ -178,12 +192,12 @@ impl State {
                     device = ?support.main_device,
                     "captures of this output can be written into a client's GPU buffer"
                 );
-                known.frames.insert(output, support);
+                known.frames.insert(output, support.clone());
             }
         }
         if !known.pictures_asked {
             known.pictures_asked = true;
-            known.pictures = backend.dmabuf_picture_support();
+            known.pictures.clone_from(&capabilities.pictures);
             if let Some(support) = &known.pictures {
                 log::info!(
                     area = "capture",

@@ -64,10 +64,12 @@ A shell that uses only the core never maps the std library.
   publishing window lists). It runs on Smithay.
 - `crates/protocols/*`: one crate per Wayland protocol the server advertises: the global, request decoding and the
   protocol's own rules. `xtask/protocols.toml` lists them and `cargo xtask protocol-crates` writes their manifests.
-- `crates/gnoblin-backend`, `crates/gnoblin-backend-drm`: display backends (nested, headless, DRM/KMS).
+- `crates/gnoblin-backend`, `crates/gnoblin-backend-drm`: display backends (nested, headless, DRM/KMS). A backend hands
+  the host its renderer's answers in one value (`Backend::capabilities`).
 - `crates/gnoblin-render*`: the scene graph and effects (`gnoblin-render`), the renderer-neutral frame
-  (`gnoblin-render-frame`) and the GLES, Vulkan and software renderers. All live inside the core library and are chosen
-  at run time.
+  (`gnoblin-render-frame`: the frame, what a layer's effects mean in pixels, the shared shaders, and what a renderer
+  draws) and the GLES, Vulkan and software renderers, each stating what it draws on its device. All live inside the core
+  library and are chosen at run time.
 - `crates/gnoblin-input`, `crates/gnoblin-input-eis`, `crates/gnoblin-output`, `crates/gnoblin-cursor`,
   `crates/gnoblin-capture`, `crates/gnoblin-pipewire-export`, `crates/gnoblin-xwayland`: input, outputs, cursors, screen
   capture and Xwayland.

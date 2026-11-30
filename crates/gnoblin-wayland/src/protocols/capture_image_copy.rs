@@ -10,11 +10,11 @@
 //!
 //! A session always offers `wl_shm` (`argb8888`, `xrgb8888`). It also offers `dma_buf`, with the render node and the
 //! format and modifier pairs, when the backend can write the target into a client's GPU buffer
-//! ([`Backend::dmabuf_capture_support`](gnoblin_backend::Backend::dmabuf_capture_support), and
-//! `dmabuf_picture_support` for a View): a software session, a Vulkan session and a session with no GPU offer
-//! shared memory only, and a client that needs a GPU buffer finds none offered. A frame into shared memory is
-//! copied when the request arrives. A frame into a GPU buffer is queued, and the loop makes the copy where the
-//! renderer is: see [`capture_shared`](super::capture_shared) and `capture_dmabuf`.
+//! ([`Capabilities::capture`](gnoblin_backend::Capabilities::capture), and `Capabilities::pictures` for a View): a
+//! software session and a session with no GPU offer shared memory only, and a client that needs a GPU buffer finds
+//! none offered. A frame into shared memory is copied when the request arrives. A frame into a GPU buffer is queued,
+//! and the loop makes the copy where the renderer is: see [`capture_shared`](super::capture_shared) and
+//! `capture_dmabuf`.
 //!
 //! # Failure modes
 //!

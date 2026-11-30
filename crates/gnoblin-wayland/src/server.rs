@@ -476,22 +476,21 @@ impl Server {
             state.withdraw_fractional_scale();
         }
         state.loop_handle = Some(event_loop.handle());
-        // The renderer's answer to "can you import a client's GPU buffer" decides whether
-        // `zwp_linux_dmabuf_v1` exists at all, so it is asked before any client connects.
-        let dmabuf = backend.dmabuf();
+        // What the renderer does is asked once, before any client connects: its answer to "can you import a client's
+        // GPU buffer" decides whether `zwp_linux_dmabuf_v1` exists at all.
+        let capabilities = backend.capabilities();
         let display_handle = state.display_handle.clone();
-        state.start_dmabuf(dmabuf.as_ref(), &display_handle);
+        state.start_dmabuf(capabilities.dmabuf.as_ref(), &display_handle);
         // Explicit sync is offered only by a backend whose renderer says when the GPU has finished with a buffer, so a
         // release point is never signalled under a draw.
-        state.start_syncobj(backend.explicit_sync(), &display_handle);
+        state.start_syncobj(capabilities.explicit_sync.clone(), &display_handle);
         // The same for a capture: a session offers `dma_buf` only when the backend can write into a client's GPU
         // buffer, which only the backend knows.
-        state.refresh_dmabuf_capture(backend.as_mut());
+        state.refresh_dmabuf_capture(backend.as_mut(), Some(&capabilities));
         // A View's capture picture replaces a secure node the way the backend replaces a secure layer of an output.
         state.composer.set_secure_treatment(backend.secure_treatment());
         // A node asks for effects the renderer may not draw: the composer names those in its `skipped` list.
-        state.composer.set_effect_kinds(backend.effect_kinds());
-        state.composer.set_filter_blur(backend.draws_filter_blur());
+        state.composer.set_effect_kinds(capabilities.draws.effect_kinds);
         // Whether the tree accepts a shader effect: the seat says so, so a shell can adapt before it writes one.
         state.composer.set_user_shaders(config.user_shaders);
         // A renderer that finishes work after its draw (a shader pipeline built on a worker thread) wakes the loop through the
@@ -503,7 +502,7 @@ impl Server {
         // The watchdog refuses a source into the list the tree host asks, so a refused source is refused again at the next write.
         state.composer.set_shader_refusals(config.shader_refusals.clone());
         // A renderer that draws a View's subtree into a texture takes the View's description instead of its pixels.
-        state.composer.set_gpu_views(backend.gpu_views());
+        state.composer.set_gpu_views(capabilities.draws.views);
         state.liveness = crate::liveness::Liveness::new(config.check_alive_timeout);
         state.gpu_memory = crate::gpu_memory::Publisher::new(config.gpu_memory_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
@@ -938,7 +937,7 @@ impl Server {
                 state.apply_dmabuf_imports(backend.as_mut());
                 // What a capture may be written into on the GPU is learnt as outputs appear, so a session made in
                 // the next turn offers `dma_buf` exactly when the backend can fill one.
-                state.refresh_dmabuf_capture(backend.as_mut());
+                state.refresh_dmabuf_capture(backend.as_mut(), None);
                 crate::frame::render(backend.as_mut(), state, &frames, &control.screenshots);
                 // What the GPU has finished with is released to the clients that named a release point for it.
                 state.retire_syncobj(backend.as_mut());

@@ -14,6 +14,7 @@
 //! - a shader that reads a backdrop a blur is part of and gets the sharp one: `a_shader_reads_the_glass_below_it`.
 
 use gnoblin_render::{BlurParams, FilterParams, Pass, Shadow, Vec3};
+use gnoblin_render_frame::golden::{edge_backdrop, reference_blur};
 use gnoblin_render_frame::grade;
 
 use super::*;
@@ -166,23 +167,6 @@ fn a_blur_at_the_edge_repeats_the_edge() {
         g >= 90 && b >= 90 && r == 255,
         "the edge pixel repeats the white beside it: {r} {g} {b}"
     );
-}
-
-/// The blur of `backdrop` as `blur.wgsl` computes it: nine taps `step` pixels apart with a Gaussian of sigma 1.5 taps,
-/// normalised. The backdrop is constant down a column, so the vertical sweep leaves it as it is.
-fn reference_blur(backdrop: fn(i32) -> f32, x: i32, step: i32) -> f32 {
-    let mut total = 0.0;
-    let mut weights = 0.0;
-    for index in -4..=4 {
-        let weight = (-0.5 * (index * index) as f32 / 2.25).exp();
-        total += weight * backdrop(x + index * step);
-        weights += weight;
-    }
-    total / weights
-}
-
-fn edge_backdrop(x: i32) -> f32 {
-    if x >= 32 { 1.0 } else { 0.0 }
 }
 
 /// A straight (200, 100, 50) layer at `alpha`, covering `quad`, with a blur of radius 9 behind it, drawn at group `opacity`.

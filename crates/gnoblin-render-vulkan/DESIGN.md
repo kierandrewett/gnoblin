@@ -288,7 +288,7 @@ Implicit sync is the default and must work, because most clients use it:
 
 Explicit sync is `linux-drm-syncobj-v1`, using Smithay's `wayland::drm_syncobj` module (present in the pinned revision):
 
-- Served only when the backend can keep the promise: `Backend::explicit_sync` answers with the DRM device when the
+- Served only when the backend can keep the promise: `Capabilities::explicit_sync` is the DRM device when the
   renderer reports retirement (Vulkan only) and `ExplicitSync::on_node` finds a render node whose kernel supports
   `supports_syncobj_eventfd`. Lavapipe names no DRM node, so its sessions do not serve it; neither do GLES and the
   software renderer.
@@ -511,8 +511,9 @@ The magnifier and colour matrix (`view.rs`) copy the finished output into a scra
 (`downsample.rs`) averages the target into a `shown`-size image with the shared `downsample.wgsl` and reads it back. Both
 shaders gained a "source is top-down" flag (`view.wgsl` `flags.y`; `downsample.wgsl` already had `taps.z`), which GLES leaves zero.
 
-**As wired (B1).** `RendererKind::draws_views` is true for `Vulkan`, and `AnyRenderer::draws_views` answers for the device the renderer is
-on (`VulkanDevice::draws_views`), which is what `Backend::gpu_views` of the headless and nested backends ask of their first output. `view_pixels`
+**As wired (B1).** `Vulkan::DRAWS` says the code draws Views, and `Vulkan::device_draws` answers for the device the renderer is on
+(`VulkanDevice::draws_views`), which `Backend::capabilities` reads: the headless and nested backends from their first output,
+the DRM backend from its probe renderer on the shared device. `view_pixels`
 calls `Vulkan::read_view`, `release_views` calls `retire_views(&[])`, and a nested session with a supersampled output has its
 Vulkan renderer average the target (`Vulkan::downsampled`) before writing the host's shared-memory buffer, falling back to the CPU
 average if the pass fails. A capture does not use `downsampled`: it must go through `capture_redacted` so a secure layer is masked,
