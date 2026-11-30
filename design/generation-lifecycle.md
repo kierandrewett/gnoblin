@@ -493,6 +493,21 @@ phase did what it says; the full binaries of every touched crate run as well.
   abandon B; std's `stats(B)` answers `E_RETIRED`, and A's later retire hands its places to its successor only.
   Also `crates/gnoblin/tests/reload_session.rs` (example 18) and `crates/gnoblin-core-impl/tests/reload.rs`.
 - **Depends on**: nothing.
+- **Done** (lane GenRetire): COMMITS_PLACEHOLDER.
+    - std: every part that keeps state per generation registers its end with `retirement::on_retire`
+      (`crates/gnoblin-std-impl/src/retirement.rs`): the hook runs when the shutdown hooks run, and a guard the hook
+      owns runs the part's abandoned path when the core drops the hook unrun. `state::abandoned` retires without
+      hand-over. Decorations need no guard: the core rolls the stage's declaration back, and the frames end with the
+      toolkit; `stop` unsubscribes that hook, which a guard would take for an abandonment.
+    - Core: the object library keeps its shutdown hook, which runs while the successor is still staged (the model's
+      dialogs read `staged_successor` there, so moving it to the observer would turn a reload's slot release into a
+      gap). `LifecycleObserver::retired` now retires the objects and the model (`model::WORLDS` and the rest of
+      `model::forget`) of any generation whose hook did not run; a second call finds nothing.
+    - The three confirmed leaks (`HANDLES`, `STYLE_OBJECTS`, `COLLECTION_STYLES`) are freed at retire, for a
+      replaced and an abandoned generation: the leak row of section 5's table, listed under phase 3, is done here.
+    - The shell's own hooks still do not run on abandon (open question 4).
+    - Tests: `crates/gnoblin-std-impl/tests/generations.rs` and the core unit test
+      `an_abandoned_generation_s_objects_go_though_its_shutdown_hooks_never_run`.
 
 ### Phase 2: the transition stage belongs to the generation
 

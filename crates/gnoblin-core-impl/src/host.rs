@@ -157,6 +157,14 @@ pub fn end_generation(ctx: GnoblinCtx) {
     crate::registry::run_shutdown_hooks(ctx);
 }
 
+/// Throws away a generation that never took over, as a failed or abandoned reload does (`NativeModule::abandon`): none of its
+/// shutdown hooks run, everything it registered is removed (each release runs, so a library hears of it through what it registered),
+/// what it staged is dropped, and every later call from it is refused. Returns how many registrations were removed; abandoning twice
+/// does nothing the second time. For hosts that stage generations of their own, as [`stage_generation`] makes them.
+pub fn abandon_generation(ctx: GnoblinCtx) -> usize {
+    crate::registry::finish_retire(ctx)
+}
+
 /// How many module libraries are kept mapped after retirement, abandonment or a failed load.
 pub fn retired_libraries() -> usize {
     LOADER.retained_libraries()

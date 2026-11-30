@@ -142,7 +142,7 @@ fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
 fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
-    g.on_shutdown(move || shutdown(ctx)).map_err(core_fail)?;
+    crate::retirement::on_retire(g, move || shutdown(ctx), move || abandoned(ctx)).map_err(core_fail)?;
     g.on_signal_named("tree", "event", move |event| {
         if let (Some(world), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
             world.on_event(&raw);
@@ -201,6 +201,15 @@ fn shutdown(ctx: GnoblinCtx) {
         let _ = with_lib(|lib| lib.destroy(ctx, obj));
     }
     world.ending.set(true);
+    forget(ctx);
+}
+
+/// The generation was thrown away without its shutdown hooks running: its scene is forgotten. Its calls are refused now, so nothing is
+/// destroyed through it; its objects end with its other objects, and destroy nothing as they do (`ending`).
+fn abandoned(ctx: GnoblinCtx) {
+    if let Some(world) = find(ctx) {
+        world.ending.set(true);
+    }
     forget(ctx);
 }
 

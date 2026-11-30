@@ -30,6 +30,17 @@ thread_local! {
     static HANDLES: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
 }
 
+/// The generation `ctx` retired: the entries of its transitions that never settled go (a retired generation runs no turn to announce them).
+pub(crate) fn retired(ctx: GnoblinCtx) {
+    HANDLES.with(|handles| handles.borrow_mut().retain(|(owner, _), _| *owner != ctx));
+}
+
+/// How many entries `HANDLES` keeps for the generation `ctx`.
+#[cfg(feature = "testing")]
+pub(crate) fn kept_for(ctx: GnoblinCtx) -> usize {
+    HANDLES.with(|handles| handles.borrow().keys().filter(|(owner, _)| *owner == ctx).count())
+}
+
 /// What a transition was when the library last said.
 #[derive(Clone, Copy)]
 struct Info {

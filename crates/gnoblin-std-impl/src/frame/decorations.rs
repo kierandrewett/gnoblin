@@ -123,6 +123,8 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
     }
     // The window the compositor takes a frame for stops being framed when this shell goes: the declaration is taken back. The toolkit
     // of the generation is gone by the time this runs (its own hook is registered first), so the hook holds the handle itself.
+    // An abandoned generation's hook never runs, and needs no guard (`retirement.rs`): the core rolls the stage's declaration back with
+    // the stage, and the frames end with the toolkit. `stop` unsubscribes this hook, which a guard would take for an abandonment.
     let farewell = g.clone();
     listening.push(g.on_shutdown(move || withdraw(&farewell, ctx)).map_err(refuse)?);
     {

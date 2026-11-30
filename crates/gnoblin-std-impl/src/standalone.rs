@@ -8,7 +8,7 @@
 //!
 //! These functions need no `open`: the library's desktop (its default workspace, its adoption of windows, its layout pass) starts
 //! with `open`, and a shell that only asks for layouts must not get a second window manager beside its own. The layouts are held
-//! per generation, apart from the library's state, and a generation's go with it (`on_shutdown`).
+//! per generation, apart from the library's state, and a generation's go with it (`retirement::on_retire`), an abandoned one's too.
 //!
 //! The clients of a query are ids the caller chooses. The library reads nothing of them from the tree: a layout is pure over ids and
 //! rectangles. A call never touches a workspace, and posts no turn.
@@ -67,10 +67,10 @@ fn keep(ctx: GnoblinCtx, id: GnoblinStdBuiltin, layout: Rc<LayoutObj>) -> Res<()
     });
     if first {
         let registered = gnoblin_core::private::gnoblin_for(ctx).and_then(|g| {
-            g.on_shutdown(move || {
+            let forget = move || {
                 LAYOUTS.with(|all| all.borrow_mut().remove(&ctx));
-            })
-            .map(drop)
+            };
+            crate::retirement::on_retire(&g, forget, forget).map(drop)
         });
         if let Err(error) = registered {
             LAYOUTS.with(|all| all.borrow_mut().remove(&ctx));
@@ -78,6 +78,12 @@ fn keep(ctx: GnoblinCtx, id: GnoblinStdBuiltin, layout: Rc<LayoutObj>) -> Res<()
         }
     }
     Ok(())
+}
+
+/// How many built-in layouts the generation `ctx` holds.
+#[cfg(feature = "testing")]
+pub(crate) fn kept_for(ctx: GnoblinCtx) -> usize {
+    LAYOUTS.with(|all| all.borrow().get(&ctx).map_or(0, HashMap::len))
 }
 
 fn builtin(layout: &LayoutObj) -> &Builtin {

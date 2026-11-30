@@ -6,6 +6,9 @@
 //! refused with the same words by whichever way it came (`edit.rs`, `values.rs`). What the TypeScript classes did by intercepting
 //! writes to the arrays and the elements they handed out is done here by values (read a list, change it, write it back) and by the
 //! list objects, which make the scope's own copy of an inherited list on the first change.
+//!
+//! The two maps that give a scope its one object (`STYLE_OBJECTS`, `COLLECTION_STYLES`) are keyed by generation, and a generation's
+//! entries go when it retires ([`retired`]).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -35,6 +38,21 @@ thread_local! {
     /// The style of each core collection a shell asked for one of: the chain of selections it was made by (a query and a priority each)
     /// and the style, so the same collection gives the same scope.
     static COLLECTION_STYLES: RefCell<HashMap<(GnoblinCtx, Obj), (SelectionChain, Id)>> = RefCell::new(HashMap::new());
+}
+
+/// The generation `ctx` retired: the entries that named its style objects and the scopes of its core collections go. The objects end with
+/// the generation's other objects.
+pub(crate) fn retired(ctx: GnoblinCtx) {
+    STYLE_OBJECTS.with(|objects| objects.borrow_mut().retain(|(owner, _), _| *owner != ctx));
+    COLLECTION_STYLES.with(|scopes| scopes.borrow_mut().retain(|(owner, _), _| *owner != ctx));
+}
+
+/// How many entries `STYLE_OBJECTS` and `COLLECTION_STYLES` keep for the generation `ctx`.
+#[cfg(feature = "testing")]
+pub(crate) fn kept_for(ctx: GnoblinCtx) -> (usize, usize) {
+    let objects = STYLE_OBJECTS.with(|objects| objects.borrow().keys().filter(|(owner, _)| *owner == ctx).count());
+    let scopes = COLLECTION_STYLES.with(|scopes| scopes.borrow().keys().filter(|(owner, _)| *owner == ctx).count());
+    (objects, scopes)
 }
 
 /// What a `style` object holds: where its style lives.
