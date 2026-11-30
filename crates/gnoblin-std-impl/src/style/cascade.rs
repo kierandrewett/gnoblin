@@ -277,7 +277,7 @@ impl State {
         match coll.source {
             Some(Source::WorkspaceClients(ws)) => format!(
                 "Workspace#{}.clients",
-                self.ws.get(&ws).map_or_else(|| "?".to_owned(), |ws| ws.id.clone())
+                self.ws.get(&ws).map_or_else(|| "?".to_owned(), |ws| ws.id().to_owned())
             ),
             _ => "gnoblin.clients".to_owned(),
         }
@@ -302,7 +302,7 @@ impl State {
         match coll.source {
             Some(Source::WorkspaceClients(ws)) => format!(
                 "workspace:{}",
-                self.ws.get(&ws).map_or_else(|| "?".to_owned(), |ws| ws.id.clone())
+                self.ws.get(&ws).map_or_else(|| "?".to_owned(), |ws| ws.id().to_owned())
             ),
             _ => "global".to_owned(),
         }
@@ -333,7 +333,7 @@ impl State {
             .and_then(|rec| rec.workspace)
             .and_then(|ws| self.ws.get(&ws))
         {
-            layers.extend(self.layer_of(Scope::Collection(ws.coll), format!("workspace:{}", ws.id)));
+            layers.extend(self.layer_of(Scope::Collection(ws.collection()), format!("workspace:{}", ws.id())));
         }
         // Higher rank beats lower; selections of one rank keep the order they first got a style (the sort is stable).
         let mut held: Vec<Id> = self

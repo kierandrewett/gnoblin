@@ -28,7 +28,7 @@ pub(crate) fn toggle(ui: &Rc<Ui>) -> Res<bool> {
             .filter_map(|id| {
                 st.ws.get(id).map(|workspace| WorkspaceWindows {
                     shown: st.is_shown(*id),
-                    clients: workspace.clients.clone(),
+                    clients: workspace.clients().to_vec(),
                 })
             })
             .collect())

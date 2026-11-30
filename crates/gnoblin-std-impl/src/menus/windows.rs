@@ -161,12 +161,12 @@ pub(crate) fn workspace_entries(ui: &Ui, client: u64) -> Vec<Entry> {
             .filter_map(|id| {
                 let workspace = st.workspace(*id).ok()?;
                 let mut entry = Entry::of(
-                    if workspace.name.is_empty() {
-                        &workspace.id
+                    if workspace.name().is_empty() {
+                        workspace.id()
                     } else {
-                        &workspace.name
+                        workspace.name()
                     },
-                    MenuAction::MoveToWorkspace(workspace.id.clone()),
+                    MenuAction::MoveToWorkspace(workspace.id().to_owned()),
                 );
                 entry.checked = current == Some(*id);
                 entry.enabled = current != Some(*id);
@@ -221,12 +221,7 @@ pub(crate) fn act(ui: &Rc<Ui>, client: u64, action: &MenuAction) {
         }
         MenuAction::MoveToWorkspace(id) => {
             let _ = edit(ui.ctx, |st| {
-                if let Some(workspace) = st
-                    .workspaces
-                    .iter()
-                    .copied()
-                    .find(|held| st.workspace(*held).is_ok_and(|workspace| workspace.id == *id))
-                {
+                if let Some(workspace) = st.workspace_with_id(id) {
                     let _ = st.transfer_client(workspace, client);
                 }
                 Ok(())

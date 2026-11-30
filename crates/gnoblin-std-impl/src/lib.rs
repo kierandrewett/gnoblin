@@ -14,7 +14,9 @@
 //!   about callbacks: the library never runs a shell callback inside a table call or while it holds a borrow of its state.
 //! - `events`: `open`, and what the library hears from the core (a window appearing, going, changing; an output the same).
 //! - `collection`: live collections and their selections (`where`), with tracked views that announce members that stop matching.
-//! - `workspace`: workspaces and the membership of clients in them, dialogs, the keyboard when a window closes.
+//! - `workspace`: workspaces and the membership of clients in them, dialogs, the keyboard when a window closes. A workspace keeps its
+//!   fields private: its options are held to one set of rules whichever adapter they came through (`workspace::options`), and what
+//!   the layout pass knows of it, and whether it is due a compute, is its own (`workspace::pass`).
 //! - `desks`: which output shows which workspace; the output policies (separate, duplicate, extend) and the workspace policy
 //!   (manual, per output); showing a workspace, with a slide.
 //! - `layout` and `floating`: the layout objects (the library's floating layout, and a layout the shell implements through a C

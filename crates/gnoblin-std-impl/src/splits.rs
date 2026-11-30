@@ -17,13 +17,13 @@ use crate::table::{call, fill_out, mutate, read};
 
 /// The layout of `workspace`.
 fn layout_of(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace) -> Res<Rc<LayoutObj>> {
-    read(ctx, |st| st.workspace(workspace).map(|ws| Rc::clone(&ws.layout)))
+    read(ctx, |st| st.workspace_layout(workspace))
 }
 
 /// Tells the workspace that its layout changed what it computes.
 fn compute_again(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace) -> Res<i32> {
     mutate(ctx, |st| {
-        st.workspace_mut(workspace)?.dirty = true;
+        st.workspace_mut(workspace)?.invalidate();
         Ok(abi::E_OK)
     })
 }

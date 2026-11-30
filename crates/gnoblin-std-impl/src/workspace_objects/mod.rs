@@ -107,7 +107,7 @@ pub(crate) fn announce(std: &Std, notice: &Notice) {
 /// The value is not a workspace of this generation.
 pub(crate) fn workspace_id(cx: &Cx<'_>, value: &gnoblin_object::Val) -> Res<String> {
     let handle = cx.with_state(value.object()?, |held: &mut workspaces::WorkspaceRef| held.id())?;
-    look(cx.ctx(), |st| st.workspace(handle).map(|ws| ws.id.clone()))
+    look(cx.ctx(), |st| st.workspace(handle).map(|ws| ws.id().to_owned()))
 }
 
 /// The library's handle of the workspace an object of the class `workspace` stands for.

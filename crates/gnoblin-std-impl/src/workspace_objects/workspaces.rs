@@ -20,6 +20,7 @@ use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode};
 use crate::object::client::{client_node, optional_client_node, output_node, output_value};
 use crate::object::record::{field, number_field, record, text_field};
 use crate::state::{Id, NodeId, State};
+use crate::workspace::{Gaps, Spec};
 
 /// What a `workspace` object holds: the workspace the library calls `handle`, and the object of the layout it was given.
 pub(super) struct WorkspaceRef {
@@ -74,7 +75,7 @@ fn handle_of(cx: &Cx<'_>, value: &Val) -> Res<Id> {
 
 /// The workspace's id as text, for the workspace `handle`.
 fn id_of(st: &State, handle: Id) -> crate::error::Res<String> {
-    st.workspace(handle).map(|ws| ws.id.clone())
+    st.workspace(handle).map(|ws| ws.id().to_owned())
 }
 
 // ---- the workspace --------------------------------------------------------------------------------------------------------------
@@ -84,7 +85,7 @@ fn id_of(st: &State, handle: Id) -> crate::error::Res<String> {
 fn assign_layout(cx: &mut Cx<'_>, held: &mut WorkspaceRef, value: &Val) -> Res<()> {
     let obj = value.object()?;
     // The layout the workspace has now, which is not the one held when a transition that gave it was rolled back.
-    let current = look(held.ctx, |st| st.workspace(held.handle).map(|ws| Rc::clone(&ws.layout)))?;
+    let current = look(held.ctx, |st| st.workspace_layout(held.handle))?;
     if held.layout == Some(obj) && layouts::is_current(cx, obj, &current) {
         return Ok(());
     }
@@ -123,15 +124,17 @@ fn register_workspace(builder: &mut Builder) {
         .ctor(|cx, inits| {
             let ctx = cx.ctx();
             let id = match inits.take("id") {
-                Some(value) if !value.text()?.is_empty() => value.text()?.to_owned(),
-                _ => return Err(Fail::type_error("Workspace options.id must be a non-empty string")),
+                Some(value) => value.text()?.to_owned(),
+                None => String::new(),
             };
+            let spec = Spec::new(id).map_err(Fail::from)?;
             let name = inits
                 .take("name")
                 .map_or(Ok(String::new()), |value| value.text().map(str::to_owned))?;
             let gaps = inits
                 .take("gaps")
-                .map_or(Ok((0.0, 0.0)), |value| gaps_of(&value, "Workspace options.gaps"))?;
+                .map_or(Ok(Gaps::NONE), |value| gaps_of(&value, "Workspace options.gaps"))?;
+            let options = spec.named(name).with_gaps(gaps);
             // The layout is the last thing that can fail: a workspace is made only for a layout that is adopted.
             let given = match inits.take("layout") {
                 Some(value) if !value.is_none() => {
@@ -143,7 +146,7 @@ fn register_workspace(builder: &mut Builder) {
             let layout = given
                 .as_ref()
                 .map_or_else(State::default_layout, |(_, layout)| Rc::clone(layout));
-            let handle = edit(ctx, |st| Ok(st.new_workspace(id, name, gaps, layout, false)))?;
+            let handle = edit(ctx, |st| Ok(st.new_workspace(options, layout, false)))?;
             let mut held_layout = None;
             if let Some((obj, _)) = given {
                 cx.hold(obj)?;
@@ -161,49 +164,44 @@ fn register_workspace(builder: &mut Builder) {
             look(held.ctx, |st| id_of(st, held.handle)).map(Val::Text)
         })
         .get("name", |held, _| {
-            look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.name.clone())).map(Val::Text)
+            look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.name().to_owned())).map(Val::Text)
         })
         .set_ref("name", |held, cx, value| {
             let name = value.text()?.to_owned();
             edit(held.ctx, |st| {
-                st.workspace_mut(held.handle)?.name = name;
+                st.workspace_mut(held.handle)?.rename(name);
                 Ok(())
             })?;
             cx.changed("name");
             Ok(())
         })
         .get("gaps", |held, _| {
-            look(held.ctx, |st| {
-                st.workspace(held.handle).map(|ws| gaps_val(ws.gap_inner, ws.gap_outer))
-            })
+            look(held.ctx, |st| st.workspace(held.handle).map(|ws| gaps_val(ws.gaps())))
         })
         .set_ref("gaps", |held, cx, value| {
-            let (inner, outer) = gaps_of(&value, "gaps")?;
+            let gaps = gaps_of(&value, "gaps")?;
             edit(held.ctx, |st| {
-                let ws = st.workspace_mut(held.handle)?;
-                ws.gap_inner = inner;
-                ws.gap_outer = outer;
-                ws.dirty = true;
+                st.workspace_mut(held.handle)?.set_gaps(gaps);
                 Ok(())
             })?;
             cx.changed("gaps");
             Ok(())
         })
         .get("layout", |held, cx| {
-            let layout = look(held.ctx, |st| st.workspace(held.handle).map(|ws| Rc::clone(&ws.layout)))?;
+            let layout = look(held.ctx, |st| st.workspace_layout(held.handle))?;
             layouts::object_of(cx, &layout, held.handle)
         })
         .set("layout", |held, cx, value| assign_layout(cx, held, &value))
         .get("clients", |held, cx| {
-            let coll = look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.coll))?;
+            let coll = look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.collection()))?;
             collection_val(cx, coll)
         })
         .get("properties", |held, cx| {
-            let id = look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.id.clone()))?;
+            let id = look(held.ctx, |st| id_of(st, held.handle))?;
             crate::scene::bindings::object_bindings_val(cx, format!("Workspace#{id}"))
         })
         .get("attached", |held, _| {
-            look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.attached)).map(Val::Bool)
+            look(held.ctx, |st| st.workspace(held.handle).map(|ws| ws.attached())).map(Val::Bool)
         })
         .get("active", |held, _| {
             look(held.ctx, |st| {
@@ -214,11 +212,7 @@ fn register_workspace(builder: &mut Builder) {
         .get("index", |held, _| {
             look(held.ctx, |st| {
                 st.workspace(held.handle)?;
-                Ok(st
-                    .workspaces
-                    .iter()
-                    .position(|one| *one == held.handle)
-                    .map_or(-1, |at| at as i64))
+                Ok(st.workspace_index(held.handle).map_or(-1, |at| at as i64))
             })
             .map(Val::Int)
         })
@@ -235,7 +229,7 @@ fn register_workspace(builder: &mut Builder) {
         })
         .method_ref("invalidate", |held, _, _| {
             edit(held.ctx, |st| {
-                st.workspace_mut(held.handle)?.dirty = true;
+                st.workspace_mut(held.handle)?.invalidate();
                 Ok(())
             })?;
             Ok(Val::None)
@@ -255,7 +249,7 @@ fn register_workspace(builder: &mut Builder) {
                 return Err(Fail::type_error("a drag's point must be two finite numbers"));
             }
             // The layout answers outside the library's borrow, so it may read the SDK while it does.
-            let layout = look(held.ctx, |st| st.workspace(held.handle).map(|ws| Rc::clone(&ws.layout)))?;
+            let layout = look(held.ctx, |st| st.workspace_layout(held.handle))?;
             Ok(layout
                 .find_split(client, x, y)
                 .map_or(Val::None, |split| super::shell_layout::split_val(&split)))
@@ -266,19 +260,19 @@ fn register_workspace(builder: &mut Builder) {
             if !ratio.is_finite() || cross.is_infinite() {
                 return Err(Fail::type_error("a divider's ratio must be a finite number"));
             }
-            let layout = look(held.ctx, |st| st.workspace(held.handle).map(|ws| Rc::clone(&ws.layout)))?;
+            let layout = look(held.ctx, |st| st.workspace_layout(held.handle))?;
             layout.set_split(args[0].uint()?, ratio, cross);
             edit(held.ctx, |st| {
-                st.workspace_mut(held.handle)?.dirty = true;
+                st.workspace_mut(held.handle)?.invalidate();
                 Ok(())
             })?;
             Ok(Val::None)
         })
         .method_ref("reset_split", |held, _, args| {
-            let layout = look(held.ctx, |st| st.workspace(held.handle).map(|ws| Rc::clone(&ws.layout)))?;
+            let layout = look(held.ctx, |st| st.workspace_layout(held.handle))?;
             layout.reset_split(args[0].uint()?);
             edit(held.ctx, |st| {
-                st.workspace_mut(held.handle)?.dirty = true;
+                st.workspace_mut(held.handle)?.invalidate();
                 Ok(())
             })?;
             Ok(Val::None)
@@ -303,13 +297,7 @@ fn maybe_workspace(cx: &mut Cx<'_>, handle: Option<Id>) -> Res<Val> {
 
 /// The workspace of the list that has the id `id`, if there is one.
 fn workspace_named(ctx: GnoblinCtx, id: &str) -> Res<Option<Id>> {
-    look(ctx, |st| {
-        Ok(st
-            .workspaces
-            .iter()
-            .copied()
-            .find(|handle| st.ws.get(handle).is_some_and(|ws| ws.id == id)))
-    })
+    look(ctx, |st| Ok(st.workspace_with_id(id)))
 }
 
 fn register_list(builder: &mut Builder) {
@@ -516,8 +504,8 @@ pub(crate) fn find_workspaces(cx: &mut Cx<'_>, query: &Val) -> Res<Val> {
         let mut found = Vec::new();
         for (at, handle) in st.workspaces.iter().copied().enumerate() {
             let workspace = st.workspace(handle)?;
-            let holds = id.as_ref().is_none_or(|id| &workspace.id == id)
-                && name.as_ref().is_none_or(|name| &workspace.name == name)
+            let holds = id.as_ref().is_none_or(|id| workspace.id() == id)
+                && name.as_ref().is_none_or(|name| workspace.name() == name)
                 && index.is_none_or(|index| i64::try_from(at).is_ok_and(|at| at == index))
                 && active.is_none_or(|active| st.is_shown(handle) == active);
             if holds {
@@ -561,7 +549,7 @@ fn workspace_policy_val(st: &State) -> Val {
     record(vec![
         member_val(policy.workspaces),
         Val::Text(policy.prefix.clone()),
-        gaps_val(policy.gaps.0, policy.gaps.1),
+        gaps_val(policy.gaps),
         member_val(placement_wire(policy.placement)),
         Val::Double(policy.step),
     ])
@@ -593,7 +581,7 @@ fn apply_workspace_policy(ctx: GnoblinCtx, value: &Val) -> Res<()> {
     let prefix = text_field(fields, 1, "")?;
     let gaps = match field(fields, 2) {
         Some(gaps) => gaps_of(gaps, "gaps")?,
-        None => (0.0, 0.0),
+        None => Gaps::NONE,
     };
     let placement = match field(fields, 3) {
         Some(mode) => mode_of(mode)?,
@@ -634,7 +622,7 @@ fn output_desk(st: &State, output: NodeId) -> crate::error::Res<Val> {
     let info = st.output_info_of(output);
     let has_rect = info.flags & sabi::STD_OUTPUT_HAS_RECT != 0;
     let workspace = (info.workspace != 0)
-        .then(|| st.ws.get(&info.workspace).map(|ws| Val::Text(ws.id.clone())))
+        .then(|| st.ws.get(&info.workspace).map(|ws| Val::Text(ws.id().to_owned())))
         .flatten();
     Ok(record(vec![
         Val::Bool(info.flags & sabi::STD_OUTPUT_HAS_DESK != 0),

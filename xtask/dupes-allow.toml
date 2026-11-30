@@ -2550,3 +2550,21 @@ left = "gnoblin-core::Host"
 right = "gnoblin-service-core::Host"
 kind = "same-name"
 reason = "the core SDK's Host is the handle a shell generation holds on the compositor (the layer the language runtimes stand on); the service core's Host is the one privileged connection its agents share; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-log::Spec"
+right = "gnoblin-std-impl::Spec"
+kind = "same-name"
+reason = "a log filter directive, and the options a workspace is made from (its id, name and gaps): unrelated"
+
+[[allow]]
+left = "gnoblin-render::Pass"
+right = "gnoblin-std-impl::Pass"
+kind = "same-name"
+reason = "one render pass of the renderer, and what the layout pass remembers of one workspace: unrelated"
+
+[[allow]]
+left = "gnoblin-std-impl::WorkspaceSnapshot"
+right = "gnoblin-wayland-ext-workspace-v1::WorkspaceSnapshot"
+kind = "same-name"
+reason = "what the library puts back of its workspaces after a transition, and the protocol crate's own record of a workspace the compositor reported: unrelated"

@@ -3,116 +3,201 @@
 //! A workspace is a place windows are laid out in. The compositor does not know it: the library makes it, keeps its clients as a
 //! collection the shell may change, and calls its layout when it changes. Removing a workspace, or a window from one, never closes
 //! the window. This is `host/workspace.ts`, `workspaces.ts` and `membership.ts` of the TypeScript library.
+//!
+//! [`Workspace`] keeps its fields to itself. What a caller may do is an operation that keeps the workspace's rules:
+//!
+//! - its options are held to the rules of [`options`] ([`Spec`], [`Gaps`]) by every adapter, the std table and the object classes
+//!   alike;
+//! - [`Workspace::rename`], [`Workspace::set_gaps`], [`State::set_layout`] and [`Workspace::invalidate`] change what it is laid
+//!   out with, and each says whether the layout computes again;
+//! - membership changes (a client joins, leaves, moves or trades places) and the list's (a workspace is added or removed) are the
+//!   [`State`] operations of this module, which tell the layout pass ([`pass`]) what its layout has to hear;
+//! - the pass's own bookkeeping (what it last saw, whether a workspace is due a compute) is private to [`pass`], and the turn reads it
+//!   through [`Workspace::at_rest`] and the `note_*` calls.
 
 use std::rc::Rc;
 
 use gnoblin_core::host::Rect;
 use gnoblin_std_abi as abi;
 
+use crate::builtin::ActionEnv;
 use crate::error::{Fail, Res};
-use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode};
+use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode, grow};
 use crate::layout::LayoutObj;
 use crate::nodes;
 use crate::state::{Id, NodeId, Notice, State};
 use gnoblin_object::ErrorCode;
 
 pub(crate) mod carry;
+mod options;
+mod pass;
+
+pub(crate) use options::{Gaps, Spec};
+pub(crate) use pass::News;
 
 /// A workspace.
 pub(crate) struct Workspace {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) layout: Rc<LayoutObj>,
-    pub(crate) gap_inner: f64,
-    pub(crate) gap_outer: f64,
+    id: String,
+    name: String,
+    layout: Rc<LayoutObj>,
+    gaps: Gaps,
     /// The workspace is in the added list.
-    pub(crate) attached: bool,
+    attached: bool,
     /// The clients on the workspace, in order.
-    pub(crate) clients: Vec<NodeId>,
+    clients: Vec<NodeId>,
     /// The collection of `clients`.
-    pub(crate) coll: Id,
-    /// The clients that joined since the layout last heard of them.
-    pub(crate) arrived: Vec<NodeId>,
-    /// The clients that left since the layout last heard of them.
-    pub(crate) departed: Vec<NodeId>,
-    /// The pairs of clients that traded places since the layout last heard of it: it hears of them in its next pass, never inside the
-    /// call that traded them.
-    pub(crate) swapped: Vec<(NodeId, NodeId)>,
-    /// The layout has to compute again the next time the workspace is shown.
-    pub(crate) dirty: bool,
-    /// The focused client the layout last computed for: a change of focus is a reason to compute again.
-    pub(crate) focus_seen: Option<NodeId>,
-    /// The fullscreen and maximised clients the layout last computed for.
-    pub(crate) cover_seen: String,
-    /// The layout's revision when the workspace was last looked at.
-    pub(crate) revision: Option<u64>,
-    /// The gaps the layout last saw.
-    pub(crate) gaps_seen: (f64, f64),
-    /// The area the layout last computed for.
-    pub(crate) area: Option<Rect>,
-    /// A flag the layout reads of one of the workspace's windows (`focused`, `fullscreen`, `maximised`) changed since the pass last read
-    /// them: the next pass reads them again (`State::workspace_at_rest`).
-    pub(crate) scan_stale: bool,
-    /// The members the flags were last read for, in order.
-    pub(crate) scanned: Vec<NodeId>,
+    coll: Id,
     /// The library added this workspace for an output (the per-output policy), so it removes it when the output goes.
-    pub(crate) auto: bool,
+    auto: bool,
+    /// What the layout pass knows of the workspace.
+    pass: pass::Pass,
 }
 
-/// What a workspace had when a transition began staging: its layout, its gaps and its name.
-pub(crate) type WorkspaceSnapshot = Vec<(Id, Rc<LayoutObj>, (f64, f64), String)>;
+/// What the workspaces had when a transition began staging: each one's layout, gaps and name.
+pub(crate) struct WorkspaceSnapshot(Vec<(Id, KeptWorkspace)>);
 
-/// A gap that is a finite number of at least zero.
-pub(crate) fn check_gap(value: f64, what: &str) -> Res<f64> {
-    if value.is_finite() && value >= 0.0 {
-        Ok(value)
-    } else {
-        Err(Fail::type_error(format!(
-            "{what} must be a finite number of at least 0, got {value}"
-        )))
+/// What a transition puts back of one workspace.
+struct KeptWorkspace {
+    layout: Rc<LayoutObj>,
+    gaps: Gaps,
+    name: String,
+}
+
+impl Workspace {
+    /// A workspace made from `spec`, laid out by `layout`, whose clients are the collection `coll`; `auto` says the library made it for
+    /// an output. It is in no list and is computed the first time it is shown.
+    fn new(spec: Spec, layout: Rc<LayoutObj>, coll: Id, auto: bool) -> Workspace {
+        let Spec { id, name, gaps } = spec;
+        Workspace {
+            name: if name.is_empty() { id.clone() } else { name },
+            id,
+            layout,
+            gaps,
+            attached: false,
+            clients: Vec::new(),
+            coll,
+            auto,
+            pass: pass::Pass::new(gaps),
+        }
+    }
+
+    /// The id the shell gave the workspace.
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The workspace's name.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The layout that lays the workspace out.
+    pub(crate) fn layout(&self) -> &Rc<LayoutObj> {
+        &self.layout
+    }
+
+    /// The workspace's gaps.
+    pub(crate) fn gaps(&self) -> Gaps {
+        self.gaps
+    }
+
+    /// Whether the workspace is in the added list.
+    pub(crate) fn attached(&self) -> bool {
+        self.attached
+    }
+
+    /// The clients on the workspace, in order.
+    pub(crate) fn clients(&self) -> &[NodeId] {
+        &self.clients
+    }
+
+    /// The collection of the workspace's clients.
+    pub(crate) fn collection(&self) -> Id {
+        self.coll
+    }
+
+    /// Whether the library made the workspace for an output (the per-output policy).
+    pub(crate) fn auto(&self) -> bool {
+        self.auto
+    }
+
+    /// Gives the workspace another name. Nothing is laid out again: the name is not the layout's.
+    pub(crate) fn rename(&mut self, name: String) {
+        self.name = name;
+    }
+
+    /// Gives the workspace other gaps, which its layout lays the windows out with again.
+    pub(crate) fn set_gaps(&mut self, gaps: Gaps) {
+        self.gaps = gaps;
+        self.invalidate();
+    }
+
+    /// Gives the workspace `layout`, which lays it out again, and hands back the layout it had.
+    fn replace_layout(&mut self, layout: Rc<LayoutObj>) -> Rc<LayoutObj> {
+        self.layout_replaced();
+        std::mem::replace(&mut self.layout, layout)
+    }
+
+    /// What a transition puts back of the workspace.
+    fn kept(&self) -> KeptWorkspace {
+        KeptWorkspace {
+            layout: Rc::clone(&self.layout),
+            gaps: self.gaps,
+            name: self.name.clone(),
+        }
+    }
+
+    /// Puts back what [`Workspace::kept`] kept, and hands back the layout it gave up when it had another. A workspace whose layout or
+    /// gaps change is laid out again; one whose name changes is not.
+    fn restore(&mut self, kept: KeptWorkspace) -> Option<Rc<LayoutObj>> {
+        let given = (!Rc::ptr_eq(&self.layout, &kept.layout)).then(|| self.replace_layout(kept.layout));
+        if self.gaps != kept.gaps {
+            self.set_gaps(kept.gaps);
+        }
+        self.name = kept.name;
+        given
     }
 }
 
 impl State {
     /// The layout, the gaps and the name of every workspace, for a transition that may have to put them back.
     pub(crate) fn snapshot_workspaces(&self) -> WorkspaceSnapshot {
-        self.ws
-            .iter()
-            .map(|(id, ws)| {
-                (
-                    *id,
-                    Rc::clone(&ws.layout),
-                    (ws.gap_inner, ws.gap_outer),
-                    ws.name.clone(),
-                )
-            })
-            .collect()
+        WorkspaceSnapshot(self.ws.iter().map(|(id, ws)| (*id, ws.kept())).collect())
     }
 
     /// Puts back what [`State::snapshot_workspaces`] kept, for the workspaces that are still there: a layout a callback gave goes to
-    /// the graveyard, and a workspace whose layout, gaps or name changed is laid out again. A workspace made or removed since is not
+    /// the graveyard, and a workspace whose layout or gaps changed is laid out again. A workspace made or removed since is not
     /// touched.
     pub(crate) fn restore_workspaces(&mut self, snapshot: WorkspaceSnapshot) {
-        for (id, layout, gaps, name) in snapshot {
+        for (id, kept) in snapshot.0 {
             let Some(ws) = self.ws.get_mut(&id) else { continue };
-            let mut changed = false;
-            if !Rc::ptr_eq(&ws.layout, &layout) {
-                let given = std::mem::replace(&mut ws.layout, layout);
-                ws.revision = None;
+            if let Some(given) = ws.restore(kept) {
                 self.graveyard.push(given);
-                changed = true;
-            }
-            if (ws.gap_inner, ws.gap_outer) != gaps {
-                (ws.gap_inner, ws.gap_outer) = gaps;
-                changed = true;
-            }
-            if ws.name != name {
-                ws.name = name;
-            }
-            if changed {
-                ws.dirty = true;
             }
         }
+    }
+
+    /// What an action of a built-in layout needs to know about `workspace`: its clients, the one with the keyboard and that one's size
+    /// with its shadow and border. The table's `workspace_layout_act` and the object classes gather it alike.
+    pub(crate) fn action_env(&self, workspace: Id) -> Res<ActionEnv> {
+        let clients = self.workspace(workspace)?.clients().to_vec();
+        let focused = clients
+            .iter()
+            .copied()
+            .find(|client| nodes::flag(&self.g, *client, "focused"));
+        let focused_size = focused.and_then(|client| {
+            let own = nodes::rect_of(&self.g, client);
+            if !(own.width > 0.0 && own.height > 0.0) {
+                return None;
+            }
+            let outer = grow(&Rect::new(0.0, 0.0, own.width, own.height), &self.inset_of(client));
+            Some((outer.width, outer.height))
+        });
+        Ok(ActionEnv {
+            clients,
+            focused,
+            focused_size,
+        })
     }
 
     /// A floating layout with the default options.
@@ -120,46 +205,54 @@ impl State {
         LayoutObj::floating(PlaceMode::FreeSpace, DEFAULT_CASCADE_STEP)
     }
 
-    /// Makes a workspace that is not in the added list yet.
-    pub(crate) fn new_workspace(
-        &mut self,
-        id: String,
-        name: String,
-        gaps: (f64, f64),
-        layout: Rc<LayoutObj>,
-        auto: bool,
-    ) -> Id {
+    /// Makes a workspace that is not in the added list yet. `auto` says the library made it for an output (the per-output policy).
+    pub(crate) fn new_workspace(&mut self, spec: Spec, layout: Rc<LayoutObj>, auto: bool) -> Id {
         let handle = crate::state::next_id();
         let coll = self.new_root(
             abi::STD_COLLECTION_CLIENTS,
             crate::collection::Source::WorkspaceClients(handle),
         );
-        self.ws.insert(
-            handle,
-            Workspace {
-                name: if name.is_empty() { id.clone() } else { name },
-                id,
-                layout,
-                gap_inner: gaps.0,
-                gap_outer: gaps.1,
-                attached: false,
-                clients: Vec::new(),
-                coll,
-                arrived: Vec::new(),
-                departed: Vec::new(),
-                swapped: Vec::new(),
-                dirty: true,
-                focus_seen: None,
-                cover_seen: String::new(),
-                revision: None,
-                gaps_seen: gaps,
-                area: None,
-                scan_stale: true,
-                scanned: Vec::new(),
-                auto,
-            },
-        );
+        self.ws.insert(handle, Workspace::new(spec, layout, coll, auto));
         handle
+    }
+
+    /// Gives the workspace `layout`. The layout it had goes to the graveyard, dropped at the next turn outside every borrow (dropping a
+    /// foreign one runs the shell's `drop_user`), and the workspace is laid out again by the new one.
+    pub(crate) fn set_layout(&mut self, workspace: Id, layout: Rc<LayoutObj>) -> Res<()> {
+        let old = self.workspace_mut(workspace)?.replace_layout(layout);
+        self.graveyard.push(old);
+        Ok(())
+    }
+
+    /// The workspace's layout lays it out again the next time it is shown (it was just shown, or the area it is shown on changed). A
+    /// workspace that is gone is not.
+    pub(crate) fn invalidate_workspace(&mut self, workspace: Id) {
+        if let Some(ws) = self.ws.get_mut(&workspace) {
+            ws.invalidate();
+        }
+    }
+
+    /// The workspace in the added list with the id `id`.
+    pub(crate) fn workspace_with_id(&self, id: &str) -> Option<Id> {
+        self.workspaces
+            .iter()
+            .copied()
+            .find(|workspace| self.ws.get(workspace).is_some_and(|ws| ws.id == id))
+    }
+
+    /// Where the workspace is in the added list, if it is in it.
+    pub(crate) fn workspace_index(&self, workspace: Id) -> Option<usize> {
+        self.workspaces.iter().position(|one| *one == workspace)
+    }
+
+    /// The clients on the workspace, in order: none for a workspace that is gone.
+    pub(crate) fn workspace_clients(&self, workspace: Id) -> Vec<NodeId> {
+        self.ws.get(&workspace).map(|ws| ws.clients.clone()).unwrap_or_default()
+    }
+
+    /// The layout of the workspace, for a caller that calls it outside the library's borrow.
+    pub(crate) fn workspace_layout(&self, workspace: Id) -> Res<Rc<LayoutObj>> {
+        self.workspace(workspace).map(|ws| Rc::clone(&ws.layout))
     }
 
     pub(crate) fn workspace(&self, id: Id) -> Res<&Workspace> {
@@ -179,12 +272,8 @@ impl State {
         let Some(ws) = self.ws.get_mut(&workspace) else {
             return;
         };
-        ws.clients.push(client);
-        ws.dirty = true;
+        ws.joined(client, arrived);
         let coll = ws.coll;
-        if arrived {
-            ws.arrived.push(client);
-        }
         if let Some(rec) = self.rec.get_mut(&client) {
             rec.workspace = Some(workspace);
             if arrived {
@@ -197,33 +286,28 @@ impl State {
 
     /// Takes `client` out of `workspace`.
     fn unlink(&mut self, workspace: Id, client: NodeId) {
-        let Some(ws) = self.ws.get_mut(&workspace) else {
+        if !self.ws.contains_key(&workspace) {
             return;
-        };
-        let coll = ws.coll;
-        ws.clients.retain(|one| *one != client);
-        ws.dirty = true;
+        }
         if let Some(rec) = self.rec.get_mut(&client) {
             rec.workspace = None;
         }
-        self.forget_arrival(workspace, client);
-        // The listeners of the workspace's clients hear it before the selections do, as the TypeScript library queues it.
-        self.notices
-            .push(Notice::new(abi::STD_EVENT_REMOVED, client, vec![coll]));
+        self.drop_member(workspace, client);
         self.recompute(abi::STD_COLLECTION_CLIENTS, client);
     }
 
-    /// A client that leaves before its layout heard of it never was there for the layout.
-    pub(crate) fn forget_arrival(&mut self, workspace: Id, client: NodeId) {
+    /// Takes `client` out of the members of `workspace`, whose layout hears that it left unless it never heard that it arrived, and
+    /// queues the notice of the workspace's clients: their listeners hear it before the selections do, as the TypeScript library
+    /// queues it. The client's record is not touched (a window that closed is forgotten by its caller). Where it was in the order.
+    pub(crate) fn drop_member(&mut self, workspace: Id, client: NodeId) -> Option<usize> {
         let seen = self.rec.get(&client).is_some_and(|rec| rec.offered || rec.preexisting);
-        let Some(ws) = self.ws.get_mut(&workspace) else {
-            return;
-        };
-        if let Some(at) = ws.arrived.iter().position(|one| *one == client) {
-            ws.arrived.remove(at);
-        } else if seen {
-            ws.departed.push(client);
-        }
+        let ws = self.ws.get_mut(&workspace)?;
+        let at = ws.left(client);
+        ws.forget_arrival(client, seen);
+        let coll = ws.coll;
+        self.notices
+            .push(Notice::new(abi::STD_EVENT_REMOVED, client, vec![coll]));
+        at
     }
 
     /// Moves `client` to `target` (or out of every workspace when it is `None`). `arrived` says a layout may place it.
@@ -334,13 +418,8 @@ impl State {
         if !self.workspaces.is_empty() {
             return Ok(());
         }
-        let workspace = self.new_workspace(
-            "desktop".to_owned(),
-            String::new(),
-            (0.0, 0.0),
-            Self::default_layout(),
-            false,
-        );
+        let spec = Spec::new("desktop".to_owned())?;
+        let workspace = self.new_workspace(spec, Self::default_layout(), false);
         self.add_workspace(workspace)
     }
 
@@ -367,17 +446,13 @@ impl State {
         if self.workspace(workspace)?.attached {
             return Ok(());
         }
-        if self
-            .workspaces
-            .iter()
-            .any(|other| self.ws.get(other).is_some_and(|ws| ws.id == id))
-        {
+        if self.workspace_with_id(&id).is_some() {
             return Err(Fail::busy(format!("there is already a workspace with id \"{id}\""))
                 .with_code(ErrorCode::AlreadyExists));
         }
         let ws = self.workspace_mut(workspace)?;
         ws.attached = true;
-        ws.dirty = true;
+        ws.invalidate();
         self.workspaces.push(workspace);
         let root = self.roots[(abi::STD_COLLECTION_WORKSPACES - 1) as usize];
         self.notify_one(abi::STD_EVENT_ADDED, workspace, root);
@@ -425,11 +500,7 @@ impl State {
             let id = self.desks[desk].id;
             self.set_shown(id, free);
         }
-        let moving = self
-            .workspace(workspace)
-            .map(|ws| ws.clients.clone())
-            .unwrap_or_default();
-        for client in moving {
+        for client in self.workspace_clients(workspace) {
             self.move_client(client, neighbour, true);
         }
     }
@@ -492,8 +563,7 @@ impl State {
             let offered = self.rec.get(&client).is_some_and(|rec| rec.offered);
             if arrived && !offered {
                 if let Some(ws) = self.ws.get_mut(&workspace) {
-                    ws.arrived.push(client);
-                    ws.dirty = true;
+                    ws.offered(client);
                 }
                 if let Some(rec) = self.rec.get_mut(&client) {
                     rec.offered = true;
@@ -533,11 +603,7 @@ impl State {
 
     /// Removes every client from a workspace without closing the windows.
     pub(crate) fn clear_clients(&mut self, workspace: Id) {
-        for client in self
-            .workspace(workspace)
-            .map(|ws| ws.clients.clone())
-            .unwrap_or_default()
-        {
+        for client in self.workspace_clients(workspace) {
             self.detach_client(workspace, client);
         }
     }
@@ -554,9 +620,7 @@ impl State {
         if first == second {
             return Ok(());
         }
-        ws.clients.swap(first, second);
-        ws.dirty = true;
-        ws.swapped.push((a, b));
+        ws.traded(first, second, a, b);
         Ok(())
     }
 

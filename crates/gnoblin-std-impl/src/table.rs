@@ -30,7 +30,7 @@ use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode};
 use crate::layout::{Foreign, LayoutObj};
 use crate::state::{self, RegData, State, Std};
 use crate::turn::schedule;
-use crate::workspace::check_gap;
+use crate::workspace::{Gaps, Spec};
 use gnoblin_object::ErrorCode;
 
 // ---- the shape of a call ---------------------------------------------------------------------------------------------------
@@ -663,11 +663,9 @@ unsafe extern "C" fn workspace_new(
         let spec_value = unsafe { read_ext(spec, "workspace spec") }?;
         // SAFETY: as above.
         let (id, name) = unsafe { (owned(&spec_value.id)?, owned(&spec_value.name)?) };
-        if id.is_empty() {
-            return Err(Fail::type_error("Workspace options.id must be a non-empty string"));
-        }
-        let inner = check_gap(spec_value.gap_inner, "Workspace options.gaps.inner")?;
-        let outer = check_gap(spec_value.gap_outer, "Workspace options.gaps.outer")?;
+        let options = Spec::new(id)?
+            .named(name)
+            .gapped(spec_value.gap_inner, spec_value.gap_outer)?;
         // The layout is the last thing that can fail: only a layout that is adopted is freed by the library.
         let layout = if spec_value.layout.is_null() {
             Layout::Floating {
@@ -679,7 +677,7 @@ unsafe extern "C" fn workspace_new(
             unsafe { layout_spec(spec_value.layout) }?
         };
         mutate(ctx, |st| {
-            let workspace = st.new_workspace(id, name, (inner, outer), layout.build(), false);
+            let workspace = st.new_workspace(options, layout.build(), false);
             // SAFETY: the caller guarantees `out` is null or writable.
             unsafe { put(out, workspace) }?;
             Ok(abi::E_OK)
@@ -692,10 +690,7 @@ unsafe extern "C" fn workspace_by_id(ctx: GnoblinCtx, id: *const u8, len: usize,
         // SAFETY: the caller guarantees `len` readable bytes at `id`.
         let id = unsafe { utf8(id, len) }?;
         let found = read(ctx, |st| {
-            st.workspaces
-                .iter()
-                .copied()
-                .find(|workspace| st.ws.get(workspace).is_some_and(|ws| ws.id == id))
+            st.workspace_with_id(id)
                 .ok_or_else(|| Fail::no_such(format!("there is no workspace \"{id}\"")))
         })?;
         // SAFETY: the caller guarantees `out` is null or writable.
@@ -712,21 +707,21 @@ unsafe extern "C" fn workspace_info(
     call("workspace_info", || {
         let (id, name, mut info) = read(ctx, |st| {
             let ws = st.workspace(workspace)?;
-            let index = st.workspaces.iter().position(|one| *one == workspace);
+            let gaps = ws.gaps();
             Ok((
-                ws.id.clone(),
-                ws.name.clone(),
+                ws.id().to_owned(),
+                ws.name().to_owned(),
                 GnoblinStdWorkspaceInfo {
                     size: size_of::<GnoblinStdWorkspaceInfo>() as u32,
-                    attached: u32::from(ws.attached),
+                    attached: u32::from(ws.attached()),
                     id: GnoblinStr::EMPTY,
                     name: GnoblinStr::EMPTY,
-                    index: index.map_or(-1, |index| index as i64),
+                    index: st.workspace_index(workspace).map_or(-1, |index| index as i64),
                     active: u32::from(st.is_shown(workspace)),
                     reserved: 0,
                     output: st.output_showing(workspace).unwrap_or(0),
-                    gap_inner: ws.gap_inner,
-                    gap_outer: ws.gap_outer,
+                    gap_inner: gaps.inner(),
+                    gap_outer: gaps.outer(),
                 },
             ))
         })?;
@@ -764,7 +759,7 @@ unsafe extern "C" fn workspace_set_name(
         // SAFETY: the caller guarantees `len` readable bytes at `name`.
         let name = unsafe { utf8(name, len) }?.to_owned();
         mutate(ctx, |st| {
-            st.workspace_mut(workspace)?.name = name;
+            st.workspace_mut(workspace)?.rename(name);
             Ok(abi::E_OK)
         })
     })
@@ -777,13 +772,9 @@ unsafe extern "C" fn workspace_set_gaps(
     outer: f64,
 ) -> i32 {
     call("workspace_set_gaps", || {
-        let inner = check_gap(inner, "gaps.inner")?;
-        let outer = check_gap(outer, "gaps.outer")?;
+        let gaps = Gaps::new(inner, outer, "gaps")?;
         mutate(ctx, |st| {
-            let ws = st.workspace_mut(workspace)?;
-            ws.gap_inner = inner;
-            ws.gap_outer = outer;
-            ws.dirty = true;
+            st.workspace_mut(workspace)?.set_gaps(gaps);
             Ok(abi::E_OK)
         })
     })
@@ -792,14 +783,7 @@ unsafe extern "C" fn workspace_set_gaps(
 /// Gives the workspace `layout`. The old layout is dropped at the next turn, outside every borrow: dropping a foreign one runs the
 /// shell's `drop_user`.
 pub(crate) fn replace_layout(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, layout: Rc<LayoutObj>) -> Res<i32> {
-    mutate(ctx, |st| {
-        let ws = st.workspace_mut(workspace)?;
-        let old = std::mem::replace(&mut ws.layout, layout);
-        ws.revision = None;
-        ws.dirty = true;
-        st.graveyard.push(old);
-        Ok(abi::E_OK)
-    })
+    mutate(ctx, |st| st.set_layout(workspace, layout).map(|()| abi::E_OK))
 }
 
 unsafe extern "C" fn workspace_set_layout(
@@ -819,7 +803,7 @@ unsafe extern "C" fn workspace_set_layout(
 unsafe extern "C" fn workspace_invalidate(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace) -> i32 {
     call("workspace_invalidate", || {
         mutate(ctx, |st| {
-            st.workspace_mut(workspace)?.dirty = true;
+            st.workspace_mut(workspace)?.invalidate();
             Ok(abi::E_OK)
         })
     })
@@ -831,7 +815,7 @@ unsafe extern "C" fn workspace_clients(
     out: *mut GnoblinStdCollection,
 ) -> i32 {
     call("workspace_clients", || {
-        let coll = read(ctx, |st| st.workspace(workspace).map(|ws| ws.coll))?;
+        let coll = read(ctx, |st| st.workspace(workspace).map(|ws| ws.collection()))?;
         // SAFETY: the caller guarantees `out` is null or writable.
         unsafe { put(out, coll) }?;
         Ok(abi::E_OK)
@@ -895,8 +879,7 @@ unsafe extern "C" fn policy_workspaces(ctx: GnoblinCtx, policy: *const GnoblinSt
         }
         // SAFETY: as above.
         let prefix = unsafe { owned(&policy.name_prefix) }?;
-        let inner = check_gap(policy.gap_inner, "gaps.inner")?;
-        let outer = check_gap(policy.gap_outer, "gaps.outer")?;
+        let gaps = Gaps::new(policy.gap_inner, policy.gap_outer, "gaps")?;
         let (mode, step) = if policy.layout.is_null() {
             (PlaceMode::FreeSpace, DEFAULT_CASCADE_STEP)
         } else {
@@ -918,7 +901,7 @@ unsafe extern "C" fn policy_workspaces(ctx: GnoblinCtx, policy: *const GnoblinSt
             } else {
                 prefix
             };
-            st.policy.gaps = (inner, outer);
+            st.policy.gaps = gaps;
             st.policy.placement = mode;
             st.policy.step = step;
             st.apply_policies();

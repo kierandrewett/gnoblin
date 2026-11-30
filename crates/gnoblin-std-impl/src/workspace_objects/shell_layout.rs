@@ -200,7 +200,7 @@ fn workspace_text(ctx: GnoblinCtx, id: crate::state::Id) -> String {
             std.st
                 .try_borrow()
                 .ok()
-                .and_then(|st| st.ws.get(&id).map(|workspace| workspace.id.clone()))
+                .and_then(|st| st.ws.get(&id).map(|workspace| workspace.id().to_owned()))
         })
         .unwrap_or_default()
 }

@@ -1143,7 +1143,7 @@ impl State {
         };
         let (id, wanted) = (rec.id.clone(), rec.wanted);
         if let Some(workspace) = wanted {
-            if self.ws.get(&workspace).is_some_and(|ws| ws.attached) {
+            if self.ws.get(&workspace).is_some_and(|ws| ws.attached()) {
                 let _ = self.show_workspace(workspace, Some(lead), 0.0, 0.0);
                 if let Some(rec) = self.disp.displays.get_mut(&display) {
                     rec.wanted = None;
