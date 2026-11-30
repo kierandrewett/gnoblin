@@ -214,10 +214,25 @@ fn workspaces_are_a_mutable_collection_of_objects_a_script_makes() {
 
 #[test]
 fn a_config_with_no_workspace_gets_one_floating_desktop() {
+    // Importing the workspace classes made the library the desktop, as in Python and Rust, and the entry declares no workspace: the
+    // engine's `begin_desktop` when the entry has loaded gives it the floating `desktop` before anything else runs.
     let comp = compositor(false);
     let mut bare = rig(&comp, &init("export {};"));
     assert_eq!(
         bare.eval("gnoblin.workspaces.list.map((w) => w.id + ':' + w.layout.constructor.name + ':' + w.active).join()"),
+        "desktop:FloatingLayout:true"
+    );
+}
+
+#[test]
+fn a_config_that_uses_the_workspaces_and_declares_none_has_the_desktop_once_its_entry_has_loaded() {
+    // The entry reads the list and declares nothing: the desktop begins when the entry has loaded, not inside it, so a workspace the
+    // entry declares after its first read is never beside a stock one.
+    let comp = compositor(false);
+    let mut rig = rig(&comp, &init("g.during = gnoblin.workspaces.length;"));
+    assert_eq!(rig.eval("String(g.during)"), "0");
+    assert_eq!(
+        rig.eval("gnoblin.workspaces.list.map((w) => w.id + ':' + w.layout.constructor.name + ':' + w.active).join()"),
         "desktop:FloatingLayout:true"
     );
 }
@@ -1184,5 +1199,84 @@ fn a_floating_workspace_leaves_a_window_where_the_shell_put_it_when_it_joined() 
         [10, 11].map(|id| rect(&comp, id)),
         ["300,200,200,150", "300,200,200,150"],
         "both windows sit where the listener put them, not in the first free space"
+    );
+}
+
+/// The `(node, key)` of every write the compositor was sent, in order.
+fn written_keys(comp: &Comp) -> Vec<(u64, String)> {
+    comp.ops_since(0)
+        .into_iter()
+        .filter_map(|op| match op {
+            TxOp::Set { node, key, .. } => Some((node, key)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A screen, window 3 there at boot and a seat (5), for the shells below that use no workspace.
+fn world_with_a_seat() -> Comp {
+    let comp = compositor(true);
+    comp.add_node(5, ROOT, "seat", vec![]);
+    comp
+}
+
+#[test]
+fn a_shell_that_imports_the_library_and_uses_none_of_it_is_the_desktop_its_python_version_is() {
+    // Importing `gnoblin-std` opens its namespace (`B.open`, as Python's `_B.open`), which attaches the library and makes it the
+    // desktop in both languages; it begins at the first turn, so a later window is placed. The engine's `begin_desktop` when the entry
+    // has loaded adds nothing to that: it never reads `gnoblin.workspaces`, so the seat is not told an active workspace, which only a
+    // shell that uses the workspace list gets.
+    let comp = world_with_a_seat();
+    let link = Script(comp.clone());
+    let mut rig = rig(
+        &comp,
+        "import { gnoblin } from \"gnoblin-core\";\n\
+         import \"gnoblin-std\";\n\
+         (globalThis as any).root = gnoblin;\n",
+    );
+    rig.settle();
+    link.create_window(10, "late");
+    rig.settle();
+    let keys = written_keys(&comp);
+    assert!(
+        keys.contains(&(10, "x".to_owned())),
+        "the desktop the import made places a later window: {keys:?}"
+    );
+    assert!(
+        !keys.contains(&(5, "active_workspace".to_owned())),
+        "only a shell that uses the workspace list tells the seat its active workspace: {keys:?}"
+    );
+}
+
+#[test]
+fn a_shell_that_imports_the_library_only_for_a_shader_is_the_desktop_its_python_and_rust_versions_are() {
+    // examples/19-shader-tint: the shell puts a `ShaderFilter` on the style of every window and uses no workspace. Importing the library
+    // attaches it, and the attach makes it the desktop in every language (TypeScript and Python through `gnoblin-std-dyn`'s `object_api`
+    // when the module opens its namespace, Rust through `Std::open`), which begins at the first turn: a later window is placed. What only
+    // a shell that uses the workspace list gets is not done: the seat is not told an active workspace.
+    let comp = world_with_a_seat();
+    let link = Script(comp.clone());
+    let mut rig = rig(
+        &comp,
+        "import { gnoblin } from \"gnoblin-core\";\n\
+         import { ShaderFilter } from \"gnoblin-std\";\n\
+         const TINT = 'fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c; }';\n\
+         gnoblin.clients.style.filter = [new ShaderFilter({ source: TINT, params: [1.0, 0.55, 0.2, 0.25] })];\n",
+    );
+    rig.settle();
+    link.create_window(10, "late");
+    rig.settle();
+    let keys = written_keys(&comp);
+    assert!(
+        keys.contains(&(3, "effects".to_owned())) && keys.contains(&(10, "effects".to_owned())),
+        "the shader reached both windows: {keys:?}"
+    );
+    assert!(
+        keys.contains(&(10, "x".to_owned())),
+        "the desktop the attach made places a later window, as in Python and Rust: {keys:?}"
+    );
+    assert!(
+        !keys.contains(&(5, "active_workspace".to_owned())),
+        "only a shell that uses the workspace list tells the seat its active workspace: {keys:?}"
     );
 }

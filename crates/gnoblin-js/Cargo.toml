@@ -60,6 +60,8 @@ serde.workspace = true
 # The bytecode cache names each file by the SHA-256 of what its bytecode is made from and checks a file against the
 # SHA-256 it was written with (the `bytecode` module).
 sha2.workspace = true
+# The codes of the native libraries' ABI a call into the std table may fail with, which the engine tells apart (`begin_desktop`).
+gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 
 [build-dependencies]
 # The generated half of the stock library (`gnoblin-core/generated`, `gnoblin-std/generated`) is rendered at build time and embedded.
@@ -83,7 +85,6 @@ gnoblin-testkit = { path = "../gnoblin-testkit" }
 # `embed` module is what makes the engine's link a view of the core's tree and installs `__gnoblinStd`. A development dependency is
 # what `impl-sealed` allows: a test target may load the implementation, and that edge cannot ship.
 gnoblin-core-impl = { path = "../gnoblin-core-impl" }
-gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 # `testing`: the counter of trips to the core that `tests/turn_scans.rs` compares across a turn.
 gnoblin-std-impl = { path = "../gnoblin-std-impl", features = ["testing"] }
 # The library that serves the `probe` catalog, one class of every kind, which `tests/object_probe.rs` runs the generated classes against.

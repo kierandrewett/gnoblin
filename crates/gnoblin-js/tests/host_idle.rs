@@ -31,6 +31,8 @@ struct Idle {
     opened: u32,
     closed: u32,
     refuse_inhibit: bool,
+    /// The tokens of the calls the compositor has not answered.
+    unanswered: Vec<u64>,
 }
 
 #[derive(Clone, Default)]
@@ -59,6 +61,8 @@ impl VerbLink for FakeIdleLink {
                     code: "too-many-inhibitors".to_owned(),
                 }),
             );
+        } else {
+            idle.unanswered.push(call.token);
         }
         Ok(())
     }
@@ -102,6 +106,24 @@ impl FakeIdle {
 
     fn closed(&self) -> u32 {
         self.state().closed
+    }
+
+    /// The compositor answers every call it has not answered yet, as done.
+    fn answer_all(&self) {
+        let tokens = std::mem::take(&mut self.state().unanswered);
+        for token in tokens {
+            verbs::answered(token, Ok(None));
+        }
+    }
+
+    /// The compositor raises the session's `bell`. It reaches the shell only over an open connection, as the compositor's signals do.
+    fn bell(&self, count: u64) {
+        if self.opened() == self.closed() {
+            return;
+        }
+        let mut fields = gnoblin_model::Fields::new();
+        fields.insert("count".to_owned(), Value::Uint(count));
+        verbs::signalled("session", "bell", 1, &fields);
     }
 }
 
@@ -437,6 +459,53 @@ fn the_connection_is_closed_when_it_has_no_watch_or_hold_and_a_later_watch_opens
     rig.eval("g.make()");
     rig.frames();
     assert_eq!(rig.idle.opened(), 2, "a later watch opens a new one");
+}
+
+#[test]
+fn a_session_listener_keeps_the_connection_its_signals_come_on_when_the_last_watch_ends() {
+    // The session's signals come in on the owner connection. A watch that ends must not close it under the listener.
+    let mut rig = rig(
+        "gnoblin.session!.addListener({ onBell(_s: any, count: number) { g.log.push('bell:' + count); } });\n\
+         g.w = gnoblin.idle.watch(100);",
+    );
+    rig.frames();
+    rig.idle.bell(1);
+    rig.frames();
+    assert_eq!(rig.log(), "bell:1");
+    rig.eval("g.w.cancel()");
+    rig.frames();
+    assert_eq!(rig.idle.closed(), 0, "the session listener still uses the connection");
+    rig.idle.bell(2);
+    rig.frames();
+    assert_eq!(rig.log(), "bell:1,bell:2", "the listener still hears the session");
+}
+
+#[test]
+fn a_session_listener_without_an_owner_connection_still_loads_and_the_status_says_unavailable() {
+    // The listener asks for the connection its signals come on. On a system without one the registration stands and the shell loads;
+    // `status` is where the shell sees that nothing will come (`model/session.rs`, `status`).
+    let mut rig = rig_with(
+        "gnoblin.session!.addListener({ onBell(_s: any, count: number) { g.log.push('bell:' + count); } });",
+        false,
+    );
+    assert_eq!(rig.eval("gnoblin.session.status.state"), "unavailable");
+    assert!(rig.frames().is_empty());
+    assert_eq!(rig.log(), "");
+}
+
+#[test]
+fn the_connection_closes_only_once_the_compositor_answered_the_hold_and_its_release() {
+    // A hold given back while its call is unanswered: closing now would leave the call waiting for an answer that can no longer come,
+    // and could drop the release before it went out.
+    let mut rig = rig("g.h = gnoblin.idle.inhibit('player');");
+    rig.frames();
+    rig.eval("g.h.release()");
+    rig.frames();
+    assert_eq!(rig.idle.calls(), ["inhibit player", "uninhibit player"]);
+    assert_eq!(rig.idle.closed(), 0, "two answers are still due");
+    rig.idle.answer_all();
+    rig.frames();
+    assert_eq!(rig.idle.closed(), 1, "nothing is held or due, so the connection goes");
 }
 
 #[test]

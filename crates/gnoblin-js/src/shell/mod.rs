@@ -377,7 +377,7 @@ impl JsShell {
         swap(&mut ShellSwap { shell: self }, generation)
     }
 
-    /// Finishes a loaded entry: a config that declared no workspace gets the stock one now, so
+    /// Finishes a loaded entry: a config that uses the workspaces and declared none gets the stock one now, so
     /// `gnoblin.workspaces` is never empty for what runs after the entry.
     fn finish_load(&mut self) -> Result<(), JsShellError> {
         if !self.legacy() {
@@ -554,19 +554,27 @@ impl JsShell {
         })
     }
 
-    /// Begins the desktop of a generation on the native library that uses the workspace classes (`gnoblin.workspaces`): a config that
-    /// declared no workspace gets the floating `desktop` and the windows that wait join a workspace now, as the library's first turn would
-    /// do it later. The call is the std table's own (`begin_desktop`, reached as `__gnoblinStd.call`), so no class of any SDK carries it.
-    /// A generation that did not import the std library has no desktop to begin.
+    /// Tells the native library that the entry has loaded (the std table's `begin_desktop`, reached as `__gnoblinStd.call`, so no class of
+    /// any SDK carries it). A generation the library is the desktop of begins it now: a config that declared no workspace gets the
+    /// floating `desktop` and the windows that wait join a workspace, as the library's first turn would do it later. The call never makes
+    /// the library the desktop and never reads `gnoblin.workspaces`, so it adds nothing to what the shell itself used: the seat is told an
+    /// active workspace only by a shell that uses the workspace list, as in Python and Rust.
+    ///
+    /// It is made for a generation that imported the std library, which installed its members on `gnoblin` (`'workspaces' in root`
+    /// asks whether the member is there, and neither reads it nor makes the service). The call is optional, as every function appended to
+    /// the table is (`contributing/abi-compatibility.md`): a library built before it (`E_UNSUPPORTED`), or one whose `begin_desktop` still
+    /// refused a generation that never opened it (`E_STALE`), leaves the beginning to its first turn, and the entry loads.
     fn begin_desktop(&self) -> Result<(), JsShellError> {
+        let source = format!(
+            "(() => {{ const root = globalThis.gnoblin; \
+             if (typeof root !== 'object' || root === null || !('workspaces' in root)) {{ return; }} \
+             try {{ globalThis.__gnoblinStd.call('begin_desktop', []); }} \
+             catch (e) {{ if (e === null || typeof e !== 'object' || (e.code !== {unsupported} && e.code !== {stale})) {{ throw e; }} }} }})()",
+            unsupported = gnoblin_core_abi::E_UNSUPPORTED,
+            stale = gnoblin_core_abi::E_STALE,
+        );
         self.generation
-            .call_budgeted(self.entry_budget, |ctx| {
-                ctx.eval::<(), _>(
-                    "(() => { const root = globalThis.gnoblin; \
-                     if (typeof root === 'object' && root !== null && 'workspaces' in root) { \
-                     void root.workspaces; globalThis.__gnoblinStd.call('begin_desktop', []); } })()",
-                )
-            })
+            .call_budgeted(self.entry_budget, |ctx| ctx.eval::<(), _>(source.as_str()))
             .map_err(JsShellError::from)
     }
 

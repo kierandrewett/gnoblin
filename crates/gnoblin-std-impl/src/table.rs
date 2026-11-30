@@ -294,9 +294,15 @@ unsafe extern "C" fn open(ctx: GnoblinCtx) -> i32 {
     call("open", || events::open(ctx).map(|()| abi::E_OK))
 }
 
+/// The script engine says the entry has loaded. It never attaches the library or makes it the desktop, so it adds nothing to what the
+/// shell itself used: a generation that is a desktop begins it now, and any other is left as it is.
 unsafe extern "C" fn begin_desktop(ctx: GnoblinCtx) -> i32 {
     call("begin_desktop", || {
-        mutate(ctx, |st| {
+        let Some(std) = state::find(ctx) else {
+            return Ok(abi::E_OK);
+        };
+        {
+            let mut st = std.st.borrow_mut();
             // As the first turn does it, a default workspace that could not be made is the log's business.
             if let Err(fail) = st.begin_desktop() {
                 st.g.log_at(
@@ -304,8 +310,9 @@ unsafe extern "C" fn begin_desktop(ctx: GnoblinCtx) -> i32 {
                     &format!("gnoblin-std: no default workspace: {}", fail.message),
                 );
             }
-            Ok(abi::E_OK)
-        })
+        }
+        schedule(&std);
+        Ok(abi::E_OK)
     })
 }
 

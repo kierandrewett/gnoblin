@@ -151,8 +151,9 @@ The rules a shell and a library keep, which the table's documentation states in 
 
 - `cargo xtask gen-sdks --check` proves the catalogs of the two libraries and their locks.
 - The golden shells prove the tables did not move what they were built against. B1 appended `object_api` to `GnoblinApi` and
-  `GnoblinStdApi`, and `set_write_stage`, `node_effects_serial` and `take_notices` were appended to `GnoblinApi` later. Later changes appended fields to `GnoblinObjectApi` (`track` in
-  B1.1, then `last_error_code` and `retain`), and no function was moved.
+  `GnoblinStdApi`. `set_write_stage`, `node_effects_serial`, `take_notices` and `next_timer` were appended to `GnoblinApi` later, and
+  `begin_desktop` to `GnoblinStdApi`. Later changes appended fields to `GnoblinObjectApi` (`track` in B1.1, then `last_error_code` and
+  `retain`), and no function was moved.
 
 ### The effects serial field
 
@@ -192,6 +193,21 @@ a frame is due has no descriptor to read, and asks here. The JavaScript runtime'
   `u64::MAX` when none waits. The timers are the ones scripts and libraries made, on the clock the core was given.
 - A context that is not live fails with `E_STALE` or `E_RETIRED`.
 - A client asks `table_has` before it calls the function. A core built before it cannot say, and the shell relies on `wake_fd`.
+
+### The begin-desktop function
+
+`GnoblinStdApi` has a function `begin_desktop(ctx)`, appended after `object_api` within ABI 1.0. The table grew from 1008 to 1016 bytes.
+
+A script engine calls it once the shell's entry has loaded. A shell whose library is its desktop and that declared no workspace then has
+its floating `desktop`, and the windows that wait have a workspace, before anything else runs. A Python or Rust shell does not call it:
+the library's first turn does the same.
+
+- It never attaches the library or makes it the desktop. It answers `E_OK` with no effect for a generation that never opened the library
+  or is not a desktop, and when the desktop has begun already.
+- `gnoblin-std-dyn` lists it as `standalone`, so a script's call does not attach the library first.
+- A caller treats it as optional. On a library built before it, the table is 1008 bytes and `gnoblin-std-dyn` answers `E_UNSUPPORTED`.
+  A library built before it stopped attaching answers `E_STALE` for a generation that never opened it. The JavaScript engine ignores both
+  codes and leaves the beginning to the first turn.
 
 ## What a shell sees
 
