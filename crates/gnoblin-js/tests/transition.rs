@@ -481,6 +481,18 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
     assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
+    // A frozen error cannot take the library's words: the full text is thrown as the library's error, with them.
+    let message = thrown(
+        &mut rig,
+        "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { throw Object.freeze(new Error('boom')); } })(); }, { duration: 100 })",
+    );
+    assert!(
+        message.starts_with("GnoblinError: ") && message.contains("the layout's compute failed: boom"),
+        "{message}"
+    );
+    settle(&mut rig);
+    assert_eq!(rig.comp.sent_count(), mark);
+    assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
     // A destroyed client is a stale target.
     rig.comp.destroy(4);
     settle(&mut rig);

@@ -17,7 +17,7 @@ use gnoblin_core::host::{ErrorKind, Host, LogLevel, NodeId, Timing, WriteStage};
 use gnoblin_std_abi as abi;
 
 use super::staging::{self, Curve, Prop, Staged};
-use super::transaction::{Options, Stage};
+use super::transaction::{Options, TransitionStage};
 use crate::error::{Fail, Res};
 use crate::nodes;
 use crate::state::{Id, Notice, State};
@@ -74,14 +74,14 @@ pub(crate) struct AnimState {
     settled: Vec<(Id, bool)>,
     /// The generation's transaction (`transaction.rs`): what a transition being staged holds, and the plain writes made since the
     /// engine last looked. The generation's `Std` holds it too.
-    stage: Rc<Stage>,
+    stage: Rc<TransitionStage>,
     /// The core's observer of the writes while a transition has a track running and nothing is staged (`sync_observer`).
     observer: Option<WriteStage>,
 }
 
 impl AnimState {
     /// The generation's transaction.
-    pub(crate) fn stage(&self) -> &Rc<Stage> {
+    pub(crate) fn stage(&self) -> &Rc<TransitionStage> {
         &self.stage
     }
 }
@@ -151,8 +151,8 @@ fn drop_tween(g: &Host, tween: u64) {
 impl State {
     /// Installs the core's observer of the writes while a transition has a track running and nothing is being staged, and lets it go
     /// when none has: a plain write of a property a running transition plays (a script's `client.opacity = 0.3`) takes the property from
-    /// it, and the transition is told through the generation's [`Stage`] as the library's own plain writes tell it. The core has one
-    /// hook, so it is the transaction's write stage while one is staged, and the observer is put back when staging ends.
+    /// it, and the transition is told through the generation's [`TransitionStage`] as the library's own plain writes tell it. The core
+    /// has one hook, so it is the transaction's write stage while one is staged, and the observer is put back when staging ends.
     pub(crate) fn sync_observer(&mut self) {
         let wanted = !self.anim.owners.is_empty() && !self.anim.stage.is_open();
         match (wanted, self.anim.observer.is_some()) {

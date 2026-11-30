@@ -16,9 +16,9 @@
 //! things around its callback (`data/js/gnoblin-std/host/rollback.ts`): a snapshot of the workspaces and the styles, put back when the
 //! callback or the commit threw.
 //!
-//! The stage belongs to the generation: each `Std` holds its [`Stage`], and a write is staged into the stage of the generation whose
-//! handle made it ([`staged`], [`stage_or_release`]). Two generations open during a reload never capture each other's writes, and a
-//! generation that retires with a stage open has it closed and its library state put back ([`retired`]).
+//! The stage belongs to the generation: each `Std` holds its [`TransitionStage`], and a write is staged into the stage of the
+//! generation whose handle made it ([`staged`], [`stage_or_release`]). Two generations open during a reload never capture each other's
+//! writes, and a generation that retires with a stage open has it closed and its library state put back ([`retired`]).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -109,7 +109,7 @@ struct Undo {
 }
 
 /// A transaction that is open: what it was begun with and what it holds.
-struct Open {
+struct OpenTransaction {
     options: Options,
     /// The staged writes, in the order the properties were first written.
     writes: Vec<Staged>,
@@ -127,20 +127,20 @@ thread_local! {
 /// One generation's transaction, when one is open, and the plain writes its engine has not looked at yet. Its `Std` holds it beside the
 /// state: a pass reads and writes through it while the state is borrowed.
 #[derive(Default)]
-pub(crate) struct Stage {
-    open: RefCell<Option<Open>>,
+pub(crate) struct TransitionStage {
+    open: RefCell<Option<OpenTransaction>>,
     released: RefCell<Vec<(u64, String)>>,
 }
 
-impl std::fmt::Debug for Stage {
+impl std::fmt::Debug for TransitionStage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Stage")
+        f.debug_struct("TransitionStage")
             .field("open", &self.is_open())
             .finish_non_exhaustive()
     }
 }
 
-impl Drop for Stage {
+impl Drop for TransitionStage {
     fn drop(&mut self) {
         if self.open.get_mut().is_some() {
             OPEN_STAGES.with(|count| count.set(count.get() - 1));
@@ -148,7 +148,7 @@ impl Drop for Stage {
     }
 }
 
-impl Stage {
+impl TransitionStage {
     /// Whether a transition is being staged.
     pub(crate) fn is_open(&self) -> bool {
         self.open.borrow().is_some()
@@ -202,12 +202,12 @@ impl Stage {
         std::mem::take(&mut *self.released.borrow_mut())
     }
 
-    fn open_with(&self, open: Open) {
+    fn open_with(&self, open: OpenTransaction) {
         *self.open.borrow_mut() = Some(open);
         OPEN_STAGES.with(|count| count.set(count.get() + 1));
     }
 
-    fn take(&self) -> Option<Open> {
+    fn take(&self) -> Option<OpenTransaction> {
         let open = self.open.borrow_mut().take();
         if open.is_some() {
             OPEN_STAGES.with(|count| count.set(count.get() - 1));
@@ -300,7 +300,7 @@ pub(crate) fn begin(
         (undo, st.g.clone())
     };
     let hook = write_stage(&g);
-    std.stage.open_with(Open {
+    std.stage.open_with(OpenTransaction {
         options,
         writes: Vec::new(),
         undo,
@@ -313,7 +313,7 @@ pub(crate) fn begin(
 /// Ends staging: the core's write stage goes first, so nothing offered from here on is kept, and the engine's observer of the writes
 /// comes back when a transition still plays.
 fn close(std: &Rc<Std>) -> Option<(Options, Vec<Staged>, Undo)> {
-    let Open {
+    let OpenTransaction {
         options,
         writes,
         undo,

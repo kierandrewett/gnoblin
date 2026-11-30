@@ -307,8 +307,9 @@ fn text_of(caught: &Value<'_>) -> String {
 /// is the function's own error, and the script that made the call gets that error and not a copy of its text. Words the library put in
 /// front of them (`the layout's compute failed: `) go in front of the error's message, so the script keeps what failed as well as its
 /// own error's class, `code` and stack. The library puts its words only in front (`ShellLayout::compute`, `transaction::commit`), so the
-/// function's text ends the failure's: a failure with anything after it is not taken as the function's error, and its full text is
-/// thrown instead, so no word is lost. The record is taken, so one exception is thrown once.
+/// function's text ends the failure's: a failure with anything after it, or an error whose message cannot take the words (a frozen
+/// error, a message with only a getter), is not taken as the function's error, and the full text is thrown instead, so no word is lost.
+/// The record is taken once its error is thrown, so one exception is thrown once.
 fn raised_by_callback<'js>(ctx: &Ctx<'js>, fail: &Fail) -> Option<Value<'js>> {
     let support: Object<'js> = ctx.globals().get("__gnoblinStdSupport").ok()?;
     let held: Object<'js> = support.get("raised").ok()?;
@@ -317,14 +318,22 @@ fn raised_by_callback<'js>(ctx: &Ctx<'js>, fail: &Fail) -> Option<Value<'js>> {
         return None;
     }
     let words = fail.text().strip_suffix(message.as_str())?;
-    support.remove("raised").ok()?;
     let error: Value<'js> = held.get("error").ok()?;
-    if !words.is_empty()
-        && let Some(object) = error.as_object()
-        && let Ok(own) = object.get::<_, String>("message")
-    {
-        let _ = object.set("message", format!("{words}{own}"));
+    if !words.is_empty() {
+        let object = error.as_object()?;
+        let own: String = object.get("message").ok()?;
+        let wanted = format!("{words}{own}");
+        if object.set("message", wanted.as_str()).is_err() {
+            // The refused write left its exception in the context; the full text is thrown instead.
+            let _ = ctx.catch();
+            return None;
+        }
+        // A frozen error can also ignore the write without a throw: read it back.
+        if object.get::<_, String>("message").ok()? != wanted {
+            return None;
+        }
     }
+    support.remove("raised").ok()?;
     Some(error)
 }
 

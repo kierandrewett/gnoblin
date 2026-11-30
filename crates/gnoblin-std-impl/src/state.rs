@@ -261,7 +261,7 @@ pub(crate) struct Std {
     pub(crate) router: RefCell<crate::bindings::BindingRouter>,
     /// The generation's transaction (`animation::transaction`), the same one its state's engine holds. Kept apart from the state: a
     /// pass reads and writes through it while the state is borrowed.
-    pub(crate) stage: Rc<crate::animation::transaction::Stage>,
+    pub(crate) stage: Rc<crate::animation::transaction::TransitionStage>,
     /// A turn is posted and has not run.
     pub(crate) scheduled: Cell<bool>,
     /// Notices are being delivered.
