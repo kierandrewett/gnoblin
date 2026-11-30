@@ -11,6 +11,7 @@
 use super::*;
 use gnoblin_render::{BlurParams, Effects, Mat4, Shadow, Vec3};
 use gnoblin_render_frame::frame::{Model, Solid};
+use gnoblin_render_frame::golden::{edge_backdrop, reference_blur};
 use gnoblin_render_software::Software;
 use gnoblin_types::Point;
 
@@ -847,25 +848,6 @@ fn an_effect_on_a_projected_layer_draws_nothing_extra() {
             assert_eq!(probe(&actual, x, y), probe(&expected, x, y), "at {x},{y}");
         }
     }
-}
-
-/// The blur of the glass tests' backdrop, as `shader/wgsl/blur.wgsl` computes it: nine taps
-/// `step` pixels apart with a Gaussian of sigma 1.5 taps, normalised. The backdrop is constant
-/// down a column, so the vertical pass leaves it as it is.
-fn reference_blur(backdrop: fn(i32) -> f32, x: i32, step: i32) -> f32 {
-    let mut total = 0.0;
-    let mut weights = 0.0;
-    for index in -4..=4 {
-        let weight = (-0.5 * (index * index) as f32 / 2.25).exp();
-        total += weight * backdrop(x + index * step);
-        weights += weight;
-    }
-    total / weights
-}
-
-/// The glass tests' backdrop: black left of x = 32, white from there on.
-fn edge_backdrop(x: i32) -> f32 {
-    if x >= 32 { 1.0 } else { 0.0 }
 }
 
 /// The glass tests' node colour: a straight (200, 100, 50) at `alpha`.

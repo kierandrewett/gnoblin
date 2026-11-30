@@ -12,14 +12,12 @@
 use smithay::utils::{Physical, Rectangle};
 
 use gnoblin_render::{Border, Shadow};
+use gnoblin_render_frame::effect::{BorderRing, InsetShadow, OuterShadow};
 use gnoblin_render_frame::grade::{self, Grade};
-use gnoblin_types::{Color, Scale};
+use gnoblin_types::{Color, Rect, Scale};
 
 /// A rectangle of the output, in physical pixels.
 pub(crate) type Area = Rectangle<i32, Physical>;
-
-/// The largest corner radius or blur radius a pass draws, in physical pixels. The GLES renderer's bound.
-pub(crate) const MAX_RADIUS: f32 = 4096.0;
 
 /// A rectangle of the output as premultiplied RGBA8 rows, packed (`width * 4` bytes a row), top row first.
 pub(crate) struct Patch {
@@ -198,6 +196,21 @@ pub(crate) fn grown(rect: Area, by: i32) -> Area {
     )
 }
 
+/// An area as the frame's rectangle, which the shared effect geometry reads.
+pub(crate) fn rect_of(area: Area) -> Rect {
+    Rect::new(
+        area.loc.x,
+        area.loc.y,
+        area.size.w.max(0) as u32,
+        area.size.h.max(0) as u32,
+    )
+}
+
+/// A rectangle of the shared effect geometry as an area of the output.
+pub(crate) fn area_of(rect: Rect) -> Area {
+    Rectangle::new((rect.x, rect.y).into(), (rect.width as i32, rect.height as i32).into())
+}
+
 /// A straight colour as premultiplied floats, with `alpha` already folded in.
 fn premultiplied(colour: Color, alpha: f32) -> [f32; 4] {
     [colour.r * alpha, colour.g * alpha, colour.b * alpha, alpha]
@@ -230,28 +243,14 @@ enum CastKind {
 impl ShadowCast {
     /// The drop shadow `held` casts from `base`, the rectangle it follows, with corner `radius`.
     ///
-    /// The geometry is the GLES renderer's: the quad is `base` moved by the offset and grown by the spread and by the
-    /// blur rounded to a pixel, and `shadow.wgsl` finds the shape by insetting that quad by the unrounded blur, so the
-    /// shape is the quad's inner rectangle and not exactly `base` grown by the spread.
+    /// The quad and the blur are [`OuterShadow`]'s, and `shadow.wgsl` finds the shape by insetting that quad by the
+    /// unrounded blur, so the shape is the quad's inner rectangle and not exactly `base` grown by the spread.
     ///
     /// `fade` is the layer's opacity, which the shadow takes as CSS's `box-shadow` does: a half-transparent window casts a
     /// half-strength shadow.
     pub(crate) fn outer(held: &Shadow, base: Area, radius: f32, fade: f32, scale: Scale) -> Self {
-        let factor = scale.as_f64() as f32;
-        let blur = (held.blur * factor).clamp(1.0, MAX_RADIUS);
-        let spread = (held.spread * factor).round() as i32;
-        let grow = blur.round() as i32 + spread;
-        let quad = grown(
-            Rectangle::new(
-                (
-                    base.loc.x + (held.offset.x as f32 * factor).round() as i32,
-                    base.loc.y + (held.offset.y as f32 * factor).round() as i32,
-                )
-                    .into(),
-                base.size,
-            ),
-            grow,
-        );
+        let OuterShadow { quad, blur } = OuterShadow::of(rect_of(base), held, scale.as_f64() as f32);
+        let quad = area_of(quad);
         let shape = RoundedShape {
             x: quad.loc.x as f32 + blur,
             y: quad.loc.y as f32 + blur,
@@ -278,15 +277,15 @@ impl ShadowCast {
     /// `fade` is the share of the layer's own opacity the shadow is drawn with: an inset shadow is part of the layer, so
     /// it fades with it, where a drop shadow behind the layer does not.
     pub(crate) fn inset(held: &Shadow, base: Area, radius: f32, fade: f32, scale: Scale) -> Self {
-        let factor = scale.as_f64() as f32;
+        let cast = InsetShadow::of(held, scale.as_f64() as f32);
         Self {
             quad: base,
             colour: held.color,
             alpha: held.color.a * held.opacity * fade,
-            blur: (held.blur * factor).clamp(1.0, MAX_RADIUS),
+            blur: cast.blur,
             kind: CastKind::Inset {
-                offset: [held.offset.x as f32 * factor, held.offset.y as f32 * factor],
-                spread: held.spread * factor,
+                offset: cast.offset,
+                spread: cast.spread,
                 shape: RoundedShape::new(base, radius),
             },
         }
@@ -389,19 +388,19 @@ pub(crate) struct Stroke {
 }
 
 impl Stroke {
-    /// The ring `held` draws along `outline` with corner `radius`, under the layer's `tint` and `opacity`.
-    pub(crate) fn new(held: &Border, outline: Area, radius: f32, tint: Color, opacity: f32, scale: Scale) -> Self {
-        let factor = scale.as_f64() as f32;
-        let width = held.width * factor;
-        let offset = held.offset * factor;
-        let (near, far) = if held.inset {
-            (-(offset + width), -offset)
-        } else {
-            (offset, offset + width)
-        };
-        let reach = if held.inset { -offset } else { offset + width };
-        let grow = reach.max(0.0).ceil() as i32 + 1;
-        Self {
+    /// The ring `held` draws along `outline` with corner `radius`, under the layer's `tint` and `opacity`, or `None` for a
+    /// border that draws nothing. The band and the quad are [`BorderRing`]'s.
+    pub(crate) fn new(
+        held: &Border,
+        outline: Area,
+        radius: f32,
+        tint: Color,
+        opacity: f32,
+        scale: Scale,
+    ) -> Option<Self> {
+        let ring = BorderRing::of(rect_of(outline), held, scale.as_f64() as f32)?;
+        let (near, far) = ring.band;
+        Some(Self {
             shape: RoundedShape::new(outline, radius),
             near,
             far,
@@ -412,8 +411,8 @@ impl Stroke {
                 held.color.a * tint.a,
             ),
             alpha: held.color.a * tint.a * opacity,
-            quad: grown(outline, grow),
-        }
+            quad: area_of(ring.quad),
+        })
     }
 
     /// How far from the outline's sides a pixel can be and still be changed by the ring, in pixels: the band's reach, a
@@ -771,7 +770,9 @@ mod tests {
             inset: true,
             color: Color::WHITE,
         };
-        Stroke::new(&held, area(8, 8, 16, 16), 0.0, Color::WHITE, 1.0, Scale::IDENTITY).draw(&mut picture);
+        Stroke::new(&held, area(8, 8, 16, 16), 0.0, Color::WHITE, 1.0, Scale::IDENTITY)
+            .expect("a ring")
+            .draw(&mut picture);
         assert_eq!(pixel(&picture, 8, 16), [255, 255, 255, 255]);
         assert_eq!(pixel(&picture, 9, 16), [255, 255, 255, 255]);
         assert_eq!(pixel(&picture, 10, 16), [0, 0, 0, 255]);
@@ -787,7 +788,9 @@ mod tests {
             inset: true,
             color: Color::WHITE,
         };
-        Stroke::new(&held, area(8, 8, 32, 32), 12.0, Color::WHITE, 1.0, Scale::IDENTITY).draw(&mut picture);
+        Stroke::new(&held, area(8, 8, 32, 32), 12.0, Color::WHITE, 1.0, Scale::IDENTITY)
+            .expect("a ring")
+            .draw(&mut picture);
         // Along the diagonal of the corner arc the ring is crossed obliquely: some pixels are part covered.
         let partial = (8..20)
             .map(|i| pixel(&picture, i, i)[0])
@@ -808,7 +811,9 @@ mod tests {
             inset: true,
             color: Color::WHITE,
         };
-        Stroke::new(&held, area(8, 8, 16, 16), 0.0, Color::WHITE, 1.0, Scale::IDENTITY).draw(&mut picture);
+        Stroke::new(&held, area(8, 8, 16, 16), 0.0, Color::WHITE, 1.0, Scale::IDENTITY)
+            .expect("a ring")
+            .draw(&mut picture);
         let level = pixel(&picture, 8, 16)[0];
         assert!(
             (100..160).contains(&level),
@@ -833,6 +838,7 @@ mod tests {
             0.5,
             Scale::IDENTITY,
         )
+        .expect("a ring")
         .draw(&mut picture);
         assert_eq!(
             pixel(&picture, 8, 16),
@@ -850,7 +856,7 @@ mod tests {
             inset: false,
             color: Color::WHITE,
         };
-        let stroke = Stroke::new(&held, outline, 10.0, Color::WHITE, 1.0, Scale::IDENTITY);
+        let stroke = Stroke::new(&held, outline, 10.0, Color::WHITE, 1.0, Scale::IDENTITY).expect("a ring");
         let strips = ring(stroke.quad, outline, stroke.reach());
         let mut whole = patch(area(0, 0, 100, 80), [0, 0, 0, 255]);
         stroke.draw(&mut whole);

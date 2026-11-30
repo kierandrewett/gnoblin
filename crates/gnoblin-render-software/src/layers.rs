@@ -38,6 +38,7 @@ use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame, ImportMem, Re
 use smithay::utils::{Physical, Rectangle, Size as PhysicalSize, Transform};
 
 use gnoblin_render::{BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, Pass, Shadow};
+use gnoblin_render_frame::effect::{self, BlurReach, MAX_RADIUS, casts_inset, casts_outer, grade_of};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::Layer;
 use gnoblin_render_frame::geometry::physical_rect;
@@ -46,7 +47,7 @@ use gnoblin_render_frame::image::READBACK_FORMAT;
 use gnoblin_types::{Color, Scale};
 
 use crate::blur::Blur;
-use crate::raster::{self, Area, MAX_RADIUS, Patch, RoundedShape, ShadowCast, Stroke};
+use crate::raster::{self, Area, Patch, RoundedShape, ShadowCast, Stroke};
 use crate::{colour, failed, layer_damage, log, source, tinted};
 
 /// The output buffer and what a layer needs to draw into it.
@@ -204,34 +205,12 @@ impl Treatment {
     };
 }
 
-/// The layer's filter: the one `Pass::Filter` of its effects, or the filter that changes nothing.
-fn filter_of(effects: &Effects) -> FilterParams {
-    effects
-        .passes()
-        .iter()
-        .find_map(|pass| match pass {
-            Pass::Filter(filter) => Some(*filter),
-            _ => None,
-        })
-        .unwrap_or(FilterParams::IDENTITY)
-}
-
-/// The grade a filter puts on colour.
-fn grade_of(filter: &FilterParams) -> Grade {
-    Grade {
-        saturate: filter.saturate,
-        brightness: filter.brightness,
-        contrast: filter.contrast,
-        noise: 0.0,
-    }
-}
-
 /// How a layer's filter treats its pieces: a grade alone grades each piece as it is drawn, a blur draws a picture.
 pub(crate) fn treatment(effects: &Effects, flat: bool) -> Treatment {
     if !flat {
         return Treatment::NONE;
     }
-    let filter = filter_of(effects);
+    let filter = effect::filter_of(effects);
     if filter.blur > 0.0 {
         Treatment {
             grade: Grade::IDENTITY,
@@ -378,7 +357,7 @@ fn paint_parts(
     }
     if flat {
         if picture {
-            filter_picture(canvas, parts, layer, texture, &filter_of(effects))?;
+            filter_picture(canvas, parts, layer, texture, &effect::filter_of(effects))?;
         } else {
             borders(canvas, effects, outline, radius, (tint, grade), opacity)?;
         }
@@ -399,23 +378,16 @@ fn filter_picture(
     texture: Option<&PixmanTexture>,
     filter: &FilterParams,
 ) -> Result<(), RenderError> {
-    let scale = canvas.scale;
-    let radius = (filter.blur * scale.as_f64() as f32).clamp(0.0, MAX_RADIUS);
-    let reach = (radius / 3.0 * 4.0).ceil() as i32 + 1;
+    let factor = canvas.scale.as_f64() as f32;
+    let BlurReach { radius, reach } = BlurReach::filter(filter, factor);
+    let reach = reach as i32;
     // What the pieces cover: the layer, its outline, every outer shadow and every border.
-    let mut painted = parts.dst.merge(parts.outline);
-    for pass in parts.effects.passes() {
-        match pass {
-            Pass::Shadow(held) if !held.inset && held.opacity > 0.0 && held.color.a > 0.0 => {
-                let base = if held.frame { parts.outline } else { parts.dst };
-                painted = painted.merge(ShadowCast::outer(held, base, parts.radius, 1.0, scale).quad);
-            }
-            Pass::Border(held) if held.width > 0.0 && held.color.a > 0.0 => {
-                painted = painted.merge(Stroke::new(held, parts.outline, parts.radius, Color::WHITE, 1.0, scale).quad);
-            }
-            _ => {}
-        }
-    }
+    let painted = raster::area_of(effect::painted(
+        raster::rect_of(parts.dst),
+        raster::rect_of(parts.outline),
+        parts.effects,
+        factor,
+    ));
     // Only what can reach the output matters: the picture's blur spills `reach` pixels in.
     let Some(painted) = painted.intersection(raster::grown(canvas.bounds(), reach)) else {
         return Ok(());
@@ -553,7 +525,7 @@ fn under_content(
     let passes = effects.passes();
     let drawn = |pass: &&Pass| match pass {
         Pass::Background { color } => color.a > 0.0 && tint.a > 0.0,
-        Pass::Shadow(held) => held.inset && held.opacity > 0.0 && held.color.a > 0.0,
+        Pass::Shadow(held) => casts_inset(held),
         _ => false,
     };
     if !passes.iter().any(|pass| drawn(&pass)) {
@@ -597,7 +569,7 @@ fn shadows(
         .passes()
         .iter()
         .filter_map(|pass| match pass {
-            Pass::Shadow(held) if !held.inset && held.opacity > 0.0 && held.color.a > 0.0 => {
+            Pass::Shadow(held) if casts_outer(held) => {
                 let graded = Shadow {
                     color: grade::apply(grade, held.color),
                     ..*held
@@ -638,7 +610,7 @@ fn blur_backdrop(
     need: Area,
     dst: Area,
 ) -> Result<(), RenderError> {
-    let radius = (held.radius * canvas.scale.as_f64() as f32).clamp(1.0, MAX_RADIUS);
+    let radius = BlurReach::backdrop(held, canvas.scale.as_f64() as f32).radius;
     let mut blur = Blur::new(
         radius,
         held.passes.clamp(1, MAX_BLUR_PASSES),
@@ -686,12 +658,12 @@ fn borders(
         .passes()
         .iter()
         .filter_map(|pass| match pass {
-            Pass::Border(held) if held.width > 0.0 && held.color.a > 0.0 => {
+            Pass::Border(held) => {
                 let graded = Border {
                     color: grade::apply(grade, held.color),
                     ..*held
                 };
-                Some(Stroke::new(&graded, outline, radius, tint, opacity, canvas.scale))
+                Stroke::new(&graded, outline, radius, tint, opacity, canvas.scale)
             }
             _ => None,
         })

@@ -30,8 +30,9 @@
 //! Grain is counted from the layer's own top-left corner, so it moves with the layer. The write that carries it is made
 //! over the layer's rectangle; the margin around it, which only a stacked blur reads, is written without grain.
 
-use gnoblin_render::{
-    BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, ShaderPass, Shadow,
+use gnoblin_render::{BlurParams, Effects, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, ShaderPass};
+use gnoblin_render_frame::effect::{
+    self, BlurReach, BorderRing, InsetShadow, OuterShadow, casts_inset, casts_outer, grade_of,
 };
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::grade::{self, Grade};
@@ -39,7 +40,7 @@ use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_types::{Color, Rect, Size};
 
 use crate::gl::{Framebuffer, GlContext, QuadPlacement, Texture};
-use crate::{MAX_RADIUS, Painter, Passes, Shaded, flipped_mapping, log};
+use crate::{Painter, Passes, Shaded, flipped_mapping, log};
 
 /// A layer, in the form each of its effects needs it.
 #[derive(Clone, Copy)]
@@ -67,83 +68,8 @@ pub(crate) struct EffectLayer<'a> {
     pub(crate) grade: Grade,
 }
 
-/// The layer's filter: the one `Pass::Filter` of its effects, or the filter that changes nothing.
-pub(crate) fn filter_of(effects: &Effects) -> FilterParams {
-    effects
-        .passes()
-        .iter()
-        .find_map(|pass| match pass {
-            Pass::Filter(filter) => Some(*filter),
-            _ => None,
-        })
-        .unwrap_or(FilterParams::IDENTITY)
-}
-
-/// The grade a filter puts on colour.
-pub(crate) fn grade_of(filter: &FilterParams) -> Grade {
-    Grade {
-        saturate: filter.saturate,
-        brightness: filter.brightness,
-        contrast: filter.contrast,
-        noise: 0.0,
-    }
-}
-
 fn shifted(rect: Rect, dx: i32, dy: i32) -> Rect {
     Rect::new(rect.x + dx, rect.y + dy, rect.width, rect.height)
-}
-
-/// The smallest rectangle holding both.
-fn union(first: Rect, second: Rect) -> Rect {
-    let left = first.x.min(second.x);
-    let top = first.y.min(second.y);
-    let right = (first.x + first.width as i32).max(second.x + second.width as i32);
-    let bottom = (first.y + first.height as i32).max(second.y + second.height as i32);
-    Rect::new(left, top, (right - left) as u32, (bottom - top) as u32)
-}
-
-/// The quad of an outer shadow of `dst` and its blur in physical pixels: `dst` moved by the offset and grown by the
-/// blur and the spread.
-fn shadow_quad(dst: Rect, shadow: &Shadow, factor: f32) -> (Rect, f32) {
-    let blur = (shadow.blur * factor).clamp(1.0, MAX_RADIUS);
-    let inset = blur.round() as i32;
-    // The shader insets the quad by `blur` on each side to find the shadow's shape, so growing the quad by `spread`
-    // grows that shape by `spread` before it is blurred.
-    let spread = (shadow.spread * factor).round() as i32;
-    let offset_x = (shadow.offset.x as f32 * factor).round() as i32;
-    let offset_y = (shadow.offset.y as f32 * factor).round() as i32;
-    let grow = inset + spread;
-    let quad = Rect::new(
-        dst.x + offset_x - grow,
-        dst.y + offset_y - grow,
-        (dst.width as i32 + 2 * grow).max(0) as u32,
-        (dst.height as i32 + 2 * grow).max(0) as u32,
-    );
-    (quad, blur)
-}
-
-/// A border's quad (the shape grown by how far the ring reaches, and one pixel more for the antialiased fringe), that
-/// growth and the ring's band of signed distance from the shape's edge. `None` for a border that draws nothing.
-fn border_geometry(shape: Rect, border: &Border, factor: f32) -> Option<(Rect, f32, (f32, f32))> {
-    let width = border.width * factor;
-    if width <= 0.0 || border.color.a <= 0.0 {
-        return None;
-    }
-    let offset = border.offset * factor;
-    let (near, far) = if border.inset {
-        (-(offset + width), -offset)
-    } else {
-        (offset, offset + width)
-    };
-    let reach = if border.inset { -offset } else { offset + width };
-    let grow = reach.max(0.0).ceil() as i32 + 1;
-    let quad = Rect::new(
-        shape.x - grow,
-        shape.y - grow,
-        shape.width + 2 * grow as u32,
-        shape.height + 2 * grow as u32,
-    );
-    Some((quad, grow as f32, (near, far)))
 }
 
 /// One sweep of the Gaussian: `from` read along `step` physical pixels (a horizontal or a vertical step), written over
@@ -260,10 +186,11 @@ impl Painter<'_> {
         let factor = self.scale.as_f64() as f32;
         for pass in paint.effects.passes() {
             let Pass::Shadow(shadow) = pass else { continue };
-            if shadow.inset || shadow.opacity <= 0.0 || shadow.color.a <= 0.0 {
+            if !casts_outer(shadow) {
                 continue;
             }
-            let (quad, blur) = shadow_quad(if shadow.frame { paint.shape } else { paint.quad }, shadow, factor);
+            let OuterShadow { quad, blur } =
+                OuterShadow::of(if shadow.frame { paint.shape } else { paint.quad }, shadow, factor);
             let mut uniforms = Uniforms::solid(
                 quad,
                 grade::apply(paint.grade, shadow.color),
@@ -307,7 +234,7 @@ impl Painter<'_> {
         let factor = self.scale.as_f64() as f32;
         for pass in paint.effects.passes() {
             let Pass::Shadow(shadow) = pass else { continue };
-            if !shadow.inset || shadow.opacity <= 0.0 || shadow.color.a <= 0.0 {
+            if !casts_inset(shadow) {
                 continue;
             }
             let colour = grade::apply(paint.grade, shadow.color);
@@ -318,13 +245,12 @@ impl Painter<'_> {
                 colour.b * tint.b,
                 colour.a * tint.a,
             );
-            let offset = [shadow.offset.x as f32 * factor, shadow.offset.y as f32 * factor];
-            let blur = (shadow.blur * factor).clamp(1.0, MAX_RADIUS);
+            let cast = InsetShadow::of(shadow, factor);
             let uniforms = Uniforms::inset_shadow(
                 paint.quad,
-                offset,
-                blur,
-                shadow.spread * factor,
+                cast.offset,
+                cast.blur,
+                cast.spread,
                 colour,
                 shadow.opacity * opacity,
                 paint.radius,
@@ -344,11 +270,11 @@ impl Painter<'_> {
         let factor = self.scale.as_f64() as f32;
         for pass in paint.effects.passes() {
             let Pass::Border(border) = pass else { continue };
-            let Some((quad, grow, band)) = border_geometry(paint.shape, border, factor) else {
+            let Some(BorderRing { quad, grow, band }) = BorderRing::of(paint.shape, border, factor) else {
                 continue;
             };
             let colour = grade::apply(paint.grade, border.color);
-            let uniforms = Uniforms::border(quad, grow, band, colour, paint.tint, opacity, paint.radius);
+            let uniforms = Uniforms::border(quad, grow as f32, band, colour, paint.tint, opacity, paint.radius);
             let Self {
                 device, passes, bytes, ..
             } = self;
@@ -423,13 +349,12 @@ impl Painter<'_> {
     /// blurred pixels rather than the scratch target's clearing colour. Each pass spreads the taps by one reach, so the
     /// margin grows with the pass count; the group keeps that whole region, so that ring is the only price of it.
     pub(crate) fn blur(&mut self, dst: Rect, blur: BlurParams, grouped: bool) -> Result<bool, RenderError> {
-        let radius = (blur.radius * self.scale.as_f64() as f32).clamp(1.0, MAX_RADIUS);
+        let BlurReach { radius, reach } = BlurReach::backdrop(&blur, self.scale.as_f64() as f32);
         let output = Rect::from_size(self.physical);
         let Some(rect) = dst.intersection(output) else {
             return Ok(false);
         };
         let sweeps = blur.passes.clamp(1, MAX_BLUR_PASSES);
-        let reach = sweeps * ((radius / 3.0 * 4.0).ceil() as u32 + 1);
         let region = Rect::new(
             rect.x.saturating_sub(reach as i32),
             rect.y.saturating_sub(reach as i32),
@@ -490,28 +415,10 @@ impl Painter<'_> {
         opacity: f32,
     ) -> Result<(), RenderError> {
         let factor = self.scale.as_f64() as f32;
-        let radius = (filter.blur * factor).clamp(0.0, MAX_RADIUS);
-        let reach = if radius > 0.0 {
-            (radius / 3.0 * 4.0).ceil() as i32 + 1
-        } else {
-            0
-        };
+        let BlurReach { radius, reach } = BlurReach::filter(filter, factor);
+        let reach = reach as i32;
         // What the pieces cover: the layer, its shape, every outer shadow and every border.
-        let mut painted = union(paint.quad, paint.shape);
-        for pass in paint.effects.passes() {
-            match pass {
-                Pass::Shadow(shadow) if !shadow.inset && shadow.opacity > 0.0 && shadow.color.a > 0.0 => {
-                    let dst = if shadow.frame { paint.shape } else { paint.quad };
-                    painted = union(painted, shadow_quad(dst, shadow, factor).0);
-                }
-                Pass::Border(border) => {
-                    if let Some((quad, ..)) = border_geometry(paint.shape, border, factor) {
-                        painted = union(painted, quad);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let painted = effect::painted(paint.quad, paint.shape, paint.effects, factor);
         // Only what can reach the output matters: the picture's blur spills `reach` pixels in.
         let output = Rect::from_size(self.physical);
         let seen = Rect::new(

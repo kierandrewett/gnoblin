@@ -11,6 +11,7 @@
 //! | ------------ | ---------------------------------------------------------------------- |
 //! | [`frame`]    | what an output draws, in numbers and client buffers, no renderer        |
 //! | [`geometry`] | the one rule that turns a logical rectangle into pixels                 |
+//! | [`effect`]   | what a layer's effects mean in pixels: grade, shadow and border quads, blur reach |
 //! | [`shader`]   | the WGSL passes and the uniform block: written once, no GPU API         |
 //! | [`view_scene`] | a View's source subtree, for a renderer that draws it into a texture    |
 //! | [`image`]    | the RGBA8 readback a screenshot, capture and the parity probes use      |
@@ -31,6 +32,8 @@
 
 /// The kernel's answer on a client's dmabuf planes, asked before a renderer maps one.
 pub mod dmabuf;
+/// What a layer's effects mean in physical pixels, read by every renderer.
+pub mod effect;
 /// Why a renderer could not draw.
 pub mod error;
 /// The bytes a renderer holds for one output, by what holds them.
