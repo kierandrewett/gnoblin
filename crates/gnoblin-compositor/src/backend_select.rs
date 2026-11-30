@@ -42,7 +42,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gnoblin_backend::nested::{NestedConfig, OutputSpec};
-use gnoblin_config::{BackendChoice, Compositor, Environment, NestedDecorations, Store};
+use gnoblin_config::{BackendChoice, Compositor, NestedDecorations};
 use gnoblin_types::Size;
 
 use crate::{Backend, SessionConfig};
@@ -290,63 +290,13 @@ fn is_socket(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|metadata| metadata.file_type().is_socket())
 }
 
-/// Sets the session's backend from the last accepted configuration in `store` (read from `source`), the
-/// environment override and the host.
+/// Selects with the real socket test and stores the result in `config`. The session start calls it with the settings of
+/// the accepted document it starts from (the defaults when there is none), the [`ENV`] override and the host.
 ///
 /// # Errors
 ///
 /// [`SelectError`] for an override no backend has, and for `nested` with no reachable host.
-pub fn configure_from_store(
-    config: &mut SessionConfig,
-    store: &Store,
-    source: &Path,
-    requested: Option<&str>,
-    host: &HostView,
-) -> Result<(), SelectError> {
-    let settings = match store.load(source) {
-        Ok(stored) => stored
-            .config
-            .compositor
-            .as_ref()
-            .map(BackendSettings::from_section)
-            .unwrap_or_default(),
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(area = "backend", %error, "no configuration file; the defaults are used");
-            BackendSettings::default()
-        }
-        Err(error) => {
-            log::warn!(area = "backend", %error, "configuration not readable; the defaults are used");
-            BackendSettings::default()
-        }
-    };
-    apply(config, &settings, requested, host)
-}
-
-/// [`configure_from_store`] for the process's own state directory, configuration path, environment and host.
-///
-/// With no configuration file the settings are the defaults, and the environment override still applies.
-///
-/// # Errors
-///
-/// The same refusals as [`configure_from_store`].
-pub fn configure_from_environment(config: &mut SessionConfig) -> Result<(), SelectError> {
-    let requested = std::env::var(ENV).ok();
-    let host = HostView::from_process();
-    let Some(store) = Store::from_env() else {
-        log::debug!(area = "backend", "no state directory is set; the defaults are used");
-        return apply(config, &BackendSettings::default(), requested.as_deref(), &host);
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path(), requested.as_deref(), &host),
-        Err(error) => {
-            log::debug!(area = "backend", %error, "no configuration file; the defaults are used");
-            apply(config, &BackendSettings::default(), requested.as_deref(), &host)
-        }
-    }
-}
-
-/// Selects with the real socket test and stores the result in `config`.
-fn apply(
+pub(crate) fn apply(
     config: &mut SessionConfig,
     settings: &BackendSettings,
     requested: Option<&str>,

@@ -48,7 +48,7 @@ use std::path::PathBuf;
 pub use path::SocketPath;
 pub(crate) use path::replace_stale_socket;
 pub use privileged::{Privileged, guardian_from_environment};
-pub(crate) use server::IpcServer;
+pub(crate) use server::{Channels, IpcServer, PrivilegedInputs, Services};
 pub use session::SessionSync;
 
 #[cfg(test)]

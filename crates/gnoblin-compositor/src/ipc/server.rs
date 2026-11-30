@@ -190,6 +190,52 @@ impl Observer for Wake {
     }
 }
 
+/// How the dispatcher hears the session: the event channel the IPC threads and the observer share, the flag the observer
+/// sets while a wake is queued, and the snapshot the session last published.
+pub(crate) struct Channels {
+    /// Where every IPC thread and the observer send their events.
+    pub(crate) events: Sender<IpcEvent>,
+    /// The dispatcher's end of [`Self::events`].
+    pub(crate) received: Receiver<IpcEvent>,
+    /// Set by the observer once it has queued a `Changed` wake.
+    pub(crate) pending: Arc<AtomicBool>,
+    /// The last published snapshot.
+    pub(crate) observation: Arc<Mutex<SessionSnapshot>>,
+}
+
+/// Who reaches the owner's members other than through the socket's peer credentials: the privileged roles the guardian
+/// hands over on its control socket, the uid whose connections are the owner's, and the EIS endpoint's consent gate.
+pub(crate) struct PrivilegedInputs {
+    /// The privileged roles this process serves.
+    pub(crate) roles: Vec<Privileged>,
+    /// The guardian's control socket, or [`None`] when no privileged connection can arrive.
+    pub(crate) guardian: Option<UnixStream>,
+    /// The owner's uid, or [`None`] for this process's own.
+    pub(crate) owner_uid: Option<u32>,
+    /// The gate every EIS connection waits on until the portal grants it input.
+    pub(crate) eis: crate::eis::EisGate,
+}
+
+/// What the dispatcher serves and reaches beside the graph.
+pub(crate) struct Services {
+    /// The shell's tree, served on the `tree` namespace.
+    pub(crate) tree: TreeHostHandle,
+    /// The X11 session the accepted document asks for, and the loop that runs it.
+    pub(crate) xwayland: crate::xwayland::XwaylandReconciler,
+    /// The power backend the power verbs reach; [`None`] refuses them `unavailable`.
+    pub(crate) power: Option<Box<dyn gnoblin_model::PowerBackend>>,
+    /// The accepted document the session started with.
+    pub(crate) started_with: gnoblin_config::Config,
+    /// Where each committed document is kept as the last accepted one, or [`None`] to keep nothing.
+    pub(crate) last_good: Option<crate::DocumentHome>,
+    /// The polkit helper the passphrase dialog runs, or [`None`] to look in the usual install paths.
+    pub(crate) polkit_helper: Option<PathBuf>,
+    /// The shell the compositor runs in its own process, if it runs one.
+    pub(crate) shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
+    /// The providers registered through the C ABI.
+    pub(crate) providers: crate::providers::ProviderSlots,
+}
+
 /// The IPC socket server of one compositor process.
 pub(crate) struct IpcServer {
     events: Sender<IpcEvent>,
@@ -214,27 +260,36 @@ impl IpcServer {
     ///
     /// [`IpcError::Bind`] when the socket cannot be bound or its mode cannot be set,
     /// and [`IpcError::Io`] when a thread cannot be created.
-    #[allow(clippy::too_many_arguments)]
     pub fn start(
         prepared: SocketPath,
         store: SessionSync,
-        events: Sender<IpcEvent>,
-        received: Receiver<IpcEvent>,
-        pending: Arc<AtomicBool>,
-        observation: Arc<Mutex<SessionSnapshot>>,
         control: ControlHandle,
-        privileged: Vec<Privileged>,
-        guardian: Option<UnixStream>,
-        xwayland: crate::xwayland::XwaylandReconciler,
-        power: Option<Box<dyn gnoblin_model::PowerBackend>>,
-        tree: TreeHostHandle,
-        eis: crate::eis::EisGate,
-        owner_uid: Option<u32>,
-        started_with: gnoblin_config::Config,
-        polkit_helper: Option<std::path::PathBuf>,
-        shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
-        providers: crate::providers::ProviderSlots,
+        channels: Channels,
+        privileged: PrivilegedInputs,
+        services: Services,
     ) -> Result<IpcServer, IpcError> {
+        let Channels {
+            events,
+            received,
+            pending,
+            observation,
+        } = channels;
+        let PrivilegedInputs {
+            roles: privileged,
+            guardian,
+            owner_uid,
+            eis,
+        } = privileged;
+        let Services {
+            tree,
+            xwayland,
+            power,
+            started_with,
+            last_good,
+            polkit_helper,
+            shell,
+            providers,
+        } = services;
         let path = prepared.path().to_path_buf();
         let listener = UnixListener::bind(&path).map_err(|source| IpcError::Bind {
             path: path.clone(),
@@ -256,6 +311,7 @@ impl IpcServer {
             requests: Requests::new(),
             reload: Reload::default(),
             applied: StartedDocuments::new(started_with),
+            last_good,
             providers: providers.clone(),
             portal: PortalService::with_ui(Box::new(providers.ui_handle())),
             secret: SecretService::new().with_helper(polkit_helper.map(HelperPath::fixed).unwrap_or_default()),
@@ -742,6 +798,8 @@ struct Dispatcher {
     shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
     /// The documents each commit is compared with, to name the settings it accepts without applying.
     applied: StartedDocuments,
+    /// Where each committed document is kept as the last accepted one; [`None`] keeps nothing.
+    last_good: Option<crate::DocumentHome>,
     /// The portal UI: admitted requests, their owners, and the open dialog.
     portal: PortalService,
     /// Where the providers registered through the C ABI are, and what they are told of an accepted document.
@@ -1362,7 +1420,7 @@ impl Dispatcher {
         };
         match config {
             Ok(config) => {
-                Self::persist_last_good(&config);
+                self.persist_last_good(&config);
                 self.store.publish_settings(&config);
                 self.portal.configure(&config);
                 self.secret.configure(&config);
@@ -1444,20 +1502,14 @@ impl Dispatcher {
     /// Save the accepted document where the services role reads it at start. The services role
     /// decides `keyring.enabled` and `prompts.enabled` from that file before the runtime has
     /// committed anything, so a commit that is not saved is invisible to them. A failed save only
-    /// means a restart cannot recover this document; the session keeps running on it.
-    fn persist_last_good(config: &gnoblin_config::Config) {
-        let Some(store) = gnoblin_config::Store::from_env() else {
+    /// means a restart cannot recover this document; the session keeps running on it. The document
+    /// is kept in the home the session's start-up document was read from; a session with none keeps nothing.
+    fn persist_last_good(&self, config: &gnoblin_config::Config) {
+        let Some(home) = &self.last_good else {
             return;
         };
-        let path = match gnoblin_config::locate(&gnoblin_config::Environment::from_env()) {
-            Ok(path) => path,
-            Err(error) => {
-                log::debug!(area = "ipc", %error, "no configuration file to record as last good");
-                return;
-            }
-        };
-        if let Err(error) = store.save(path.path(), config) {
-            log::warn!(area = "ipc", %error, "the accepted configuration could not be saved as last good");
+        if let Err(error) = home.save(config) {
+            log::warn!(area = "ipc", %error, source = %home.source().display(), "the accepted configuration could not be saved as last good");
         }
     }
 

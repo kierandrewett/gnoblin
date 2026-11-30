@@ -205,14 +205,11 @@ fn serve(shell: Option<ShellModule>) -> i32 {
     if let Err(error) = gnoblin_compat_host::session::configure(&mut config, gnoblin_compat_host::Mode::default()) {
         log::warn!("compat adapters not loaded, starting without them: {error:?}");
     }
-    gnoblin_compositor::configure_cursor_from_environment(&mut config);
-    gnoblin_compositor::configure_session_tables_from_environment(&mut config);
-    gnoblin_compositor::configure_monitors_from_environment(&mut config);
-    gnoblin_compositor::configure_xwayland_from_environment(&mut config);
-    gnoblin_compositor::configure_renderer_from_environment(&mut config);
-    // The backend is decided last: it reads the same document and the environment, and a refusal of it (a value no backend
-    // has, a nested session with no host) ends the start with the reason rather than starting headless.
-    if let Err(error) = gnoblin_compositor::configure_backend_from_environment(&mut config) {
+    // The accepted document is read once, and every start-up setting comes from it: the cursor, the session tables, the
+    // monitors, the X11 session, the renderer and then the backend, which also reads the environment. A refusal of the
+    // backend (a value no backend has, a nested session with no host) ends the start with the reason rather than starting
+    // headless. The running session keeps what the runtime commits in the same place.
+    if let Err(error) = gnoblin_compositor::StartupDocument::from_environment().apply(&mut config) {
         log::error!("{error}");
         return EXIT_FAILED;
     }
