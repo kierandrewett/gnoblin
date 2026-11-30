@@ -15,6 +15,10 @@
 //! has instead of doubling it. What a reload's generation no longer starts is stopped; a process a handler started is the
 //! user's and a reload leaves it running.
 //!
+//! The stage belongs to the staged generation, not to the thread: [`Processes::spawn_by`] holds a spawn only when the
+//! generation that asks is the one staged. The serving generation's spawns, the ones its shutdown hooks make while a reload
+//! commits included, start at once and stay its own.
+//!
 //! The tests are in `tests.rs`.
 
 use std::collections::BTreeMap;
@@ -226,16 +230,24 @@ enum Staged {
     Start { id: u64, spawn: Spawn },
 }
 
+/// The spawns kept for the generation being staged.
+struct SpawnStage {
+    /// The staged generation, whose spawns wait. `None` for a stage [`Processes::begin_stage`] opened, where every spawn made
+    /// through [`Processes::spawn`] is the stage's: the JavaScript engine's, which stages by step order.
+    generation: Option<u64>,
+    kept: Vec<Staged>,
+}
+
 /// The processes a shell started and has not seen end.
 pub struct Processes {
     next_id: u64,
     running: BTreeMap<u64, LiveProcess>,
     ends: Receiver<(u64, ProcessExit)>,
     sender: Sender<(u64, ProcessExit)>,
-    /// The generation that runs, to which a process started now belongs.
+    /// The generation that serves: the one a staged generation replaces, and the owner of a spawn that names none.
     owner: u64,
-    /// The spawns of the generation being staged, `None` when none is.
-    stage: Option<Vec<Staged>>,
+    /// The stage, `None` when no generation is staged.
+    stage: Option<SpawnStage>,
 }
 
 impl Default for Processes {
@@ -415,36 +427,64 @@ impl Processes {
         self.running.get(&id).map(|running| running.owner)
     }
 
-    /// Starts `argv` in a process group of its own, with `options` over the session's environment.
+    /// Starts `argv` in a process group of its own, with `options` over the session's environment, for the generation
+    /// `owner`.
     ///
-    /// While a generation is staged ([`begin_stage`](Self::begin_stage)) nothing starts: the spawn is checked, given the
-    /// id its handle will carry and kept, and the answer's `pid` is 0 until the generation takes over. A program the
-    /// running generation's config started with the same arguments and options is not started again: the staged
-    /// generation takes that process over, and the answer is its id and pid.
+    /// While `owner` is the staged generation ([`begin_stage_of`](Self::begin_stage_of)) nothing starts: the spawn is checked,
+    /// given the id its handle will carry and kept, and the answer's `pid` is 0 until the generation takes over. A program the
+    /// serving generation's config started with the same arguments and options is not started again: the staged generation
+    /// takes that process over, and the answer is its id and pid. Any other generation's spawn starts at once and is its own,
+    /// whether or not a stage is open: a shutdown hook of the generation a reload replaces starts what it starts, for itself.
     ///
     /// # Errors
     ///
     /// `invalid_argument` for a limit or a malformed option, `busy` at 64 running processes, and `not_found` or
     /// `internal` when the operating system refuses to start the program, with its reason.
+    pub fn spawn_by(&mut self, owner: u64, argv: &[String], options: &SpawnOptions) -> Result<Started, ProcessError> {
+        self.spawn_for(Some(owner), argv, options)
+    }
+
+    /// [`spawn_by`](Self::spawn_by) for a caller that keeps no generation ids: while a stage [`begin_stage`](Self::begin_stage)
+    /// opened is open, the spawn is the staged generation's, and otherwise the serving generation's.
+    ///
+    /// # Errors
+    ///
+    /// As [`spawn_by`](Self::spawn_by).
     pub fn spawn(&mut self, argv: &[String], options: &SpawnOptions) -> Result<Started, ProcessError> {
+        self.spawn_for(None, argv, options)
+    }
+
+    fn spawn_for(
+        &mut self,
+        owner: Option<u64>,
+        argv: &[String],
+        options: &SpawnOptions,
+    ) -> Result<Started, ProcessError> {
         checked(argv, options)?;
         let spawn = Spawn {
             argv: argv.to_vec(),
             options: options.clone(),
         };
-        if self.stage.is_some() {
+        let staged = self
+            .stage
+            .as_ref()
+            .is_some_and(|stage| stage.generation.is_none() || stage.generation == owner);
+        if staged {
             return self.stage_spawn(spawn);
         }
         let id = self.next_id;
         self.next_id += 1;
-        let pid = self.start(id, spawn, false)?;
+        let pid = self.start(id, owner.unwrap_or(self.owner), spawn, false)?;
         Ok(Started { id, pid })
     }
 
     /// Keeps a spawn of the staged generation: it adopts the running process of the generation being replaced that the
     /// config declared with the same arguments, if one is not adopted already, and otherwise waits to start.
     fn stage_spawn(&mut self, spawn: Spawn) -> Result<Started, ProcessError> {
-        let staged = self.stage.get_or_insert_with(Vec::new);
+        let Some(stage) = self.stage.as_mut() else {
+            return Err(ProcessError::new(ProcessCode::Internal, "no generation is staged"));
+        };
+        let staged = &mut stage.kept;
         let adopted = |id: &u64| {
             staged
                 .iter()
@@ -477,9 +517,9 @@ impl Processes {
         Ok(Started { id, pid: 0 })
     }
 
-    /// Starts `spawn` as process `id`, owned by the running generation, and returns its operating system id.
+    /// Starts `spawn` as process `id`, owned by the generation `owner`, and returns its operating system id.
     /// `declared` says the config's top level asked for it.
-    fn start(&mut self, id: u64, spawn: Spawn, declared: bool) -> Result<u32, ProcessError> {
+    fn start(&mut self, id: u64, owner: u64, spawn: Spawn, declared: bool) -> Result<u32, ProcessError> {
         let Spawn { argv, options } = &spawn;
         if self.running.len() >= MAX_RUNNING {
             return Err(ProcessError::new(
@@ -546,23 +586,36 @@ impl Processes {
             LiveProcess {
                 pid,
                 reaped,
-                owner: self.owner,
+                owner,
                 declared: declared.then_some(spawn),
             },
         );
         Ok(pid)
     }
 
-    /// A generation is about to be staged: what its config spawns is kept, not started, until it takes over.
+    /// The generation `generation` is about to be staged: what its config spawns ([`spawn_by`](Self::spawn_by) with its id) is
+    /// kept, not started, until it takes over. Every other generation's spawns start at once.
+    pub fn begin_stage_of(&mut self, generation: u64) {
+        self.stage = Some(SpawnStage {
+            generation: Some(generation),
+            kept: Vec::new(),
+        });
+    }
+
+    /// A generation is about to be staged, for a caller that keeps no generation ids: until the stage ends, every spawn made
+    /// through [`spawn`](Self::spawn) is kept, not started.
     pub fn begin_stage(&mut self) {
-        self.stage = Some(Vec::new());
+        self.stage = Some(SpawnStage {
+            generation: None,
+            kept: Vec::new(),
+        });
     }
 
     /// Another generation is staged inside the same stage (a restage after the first was interrupted): the spawns the
     /// first one kept are dropped, or a program both spawn would start twice. Nothing happens when no stage is open.
     pub fn restage(&mut self) {
-        if let Some(kept) = self.stage.as_mut() {
-            kept.clear();
+        if let Some(stage) = self.stage.as_mut() {
+            stage.kept.clear();
         }
     }
 
@@ -577,7 +630,7 @@ impl Processes {
     /// Returns the spawns that could not start, as `(id, why)`. Each has been ended with exit status 127 and its reason
     /// as standard error, so the handle the script holds is not left running for ever.
     pub fn end_stage(&mut self, owner: u64) -> Vec<(u64, ProcessError)> {
-        let Some(staged) = self.stage.take() else {
+        let Some(SpawnStage { kept: staged, .. }) = self.stage.take() else {
             return Vec::new();
         };
         let previous = std::mem::replace(&mut self.owner, owner);
@@ -603,7 +656,7 @@ impl Processes {
         let mut failed = Vec::new();
         for kept in staged {
             if let Staged::Start { id, spawn } = kept
-                && let Err(error) = self.start(id, spawn, true)
+                && let Err(error) = self.start(id, owner, spawn, true)
             {
                 let exit = ProcessExit {
                     exit_code: Some(127),
@@ -639,7 +692,7 @@ impl Processes {
                 format!("process {id} has ended or was never started"),
             )
         };
-        if let Some(staged) = self.stage.as_mut()
+        if let Some(staged) = self.stage.as_mut().map(|stage| &mut stage.kept)
             && let Some(at) = staged
                 .iter()
                 .position(|kept| matches!(kept, Staged::Start { id: waiting, .. } if *waiting == id))

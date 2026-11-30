@@ -214,17 +214,23 @@ pub trait LifecycleObserver: Send + Sync {
     fn staged(&self, _id: GenerationId) {}
     /// A staged generation became active. `on_shell_thread` is whether the caller is the generation's own thread.
     fn activated(&self, _id: GenerationId, _on_shell_thread: bool) {}
+    /// A generation that served is ending: its shutdown hooks and then its entry's `shutdown` run next, while everything it
+    /// registered is still in place. `successor` is the generation that replaces it in a reload, which its runtime already serves
+    /// and which takes over (`activated`) once the old one has ended; `None` when the shell stops. A generation that never served
+    /// (an abandoned stage) does not end: it only retires.
+    fn ending(&self, _old: GenerationId, _successor: Option<GenerationId>) {}
     /// A generation retired, after every registration it owned was removed. `was` is its state before: a generation that was
     /// still staged was abandoned or failed its `init`.
     fn retired(&self, _id: GenerationId, _was: GenerationState, _on_shell_thread: bool) {}
     /// The generation's `init` is about to run, on the shell thread. The loader calls it for a native generation, and
-    /// [`init_ended`](LifecycleObserver::init_ended) when `init` has returned or failed, so a host can time it.
+    /// [`init_ended`](LifecycleObserver::init_ended) when `init` has returned or failed, so a host can time it. A script's
+    /// `start` is not timed.
     fn init_begun(&self, _id: GenerationId) {}
     /// The generation's `init` returned (or failed or panicked).
     fn init_ended(&self, _id: GenerationId) {}
     /// Whether a staged generation whose `init` returned may take over a reload: `Err` says why not, and the generation that is
-    /// serving keeps serving. Asked by `NativeShell::reload` before the old generation ends; the first start has no generation to
-    /// keep and does not ask.
+    /// serving keeps serving. Asked by [`Lifecycle::commit`](crate::lifecycle::Lifecycle::commit) first, before anything of either
+    /// generation has changed; the first start has no generation to keep and does not ask.
     ///
     /// # Errors
     ///
@@ -263,6 +269,14 @@ impl<E> GenerationHost<E> {
     pub fn init_ended(&self, id: GenerationId) {
         if let Some(observer) = self.observer {
             contained((), "lifecycle observer", || observer.init_ended(id));
+        }
+    }
+
+    /// Tells the observer that `old` is ending, replaced by `successor` (`None`: the shell stops). The loader calls it once, just
+    /// before the generation's shutdown hooks run.
+    pub fn ending(&self, old: GenerationId, successor: Option<GenerationId>) {
+        if let Some(observer) = self.observer {
+            contained((), "lifecycle observer", || observer.ending(old, successor));
         }
     }
 

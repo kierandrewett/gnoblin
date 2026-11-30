@@ -278,6 +278,83 @@ fn what_the_config_no_longer_starts_is_stopped_and_what_a_handler_started_is_lef
 }
 
 #[test]
+fn a_spawn_by_the_serving_generation_during_a_stage_starts_at_once_and_stays_its_own() {
+    let mut processes = Processes::default();
+    processes.begin_stage_of(1);
+    let declared = processes
+        .spawn_by(1, &sleeping("32.5011"), &SpawnOptions::default())
+        .expect("kept");
+    assert!(processes.end_stage(1).is_empty());
+    let declared_pid = processes.pid(declared.id).expect("it runs");
+
+    // Generation 2 is staged; generation 1 still serves, and its shutdown hooks run before 2 takes over.
+    processes.begin_stage_of(2);
+    let staged = processes
+        .spawn_by(2, &sleeping("32.5012"), &SpawnOptions::default())
+        .expect("kept");
+    assert_eq!(staged.pid, 0, "the staged generation's spawn waits for the takeover");
+    let from_hook = processes
+        .spawn_by(1, &sleeping("32.5013"), &SpawnOptions::default())
+        .expect("the serving generation's spawn starts");
+    assert!(from_hook.pid > 0, "it starts at once, stage or not");
+    assert_eq!(
+        processes.owner(from_hook.id),
+        Some(1),
+        "and is the serving generation's"
+    );
+    let again = processes
+        .spawn_by(1, &sleeping("32.5011"), &SpawnOptions::default())
+        .expect("the serving generation's spawn starts");
+    assert_ne!(
+        again.id, declared.id,
+        "the serving generation never adopts: only a staged generation takes a running process over"
+    );
+
+    assert!(processes.end_stage(2).is_empty());
+    assert!(
+        processes.pid(staged.id).is_some_and(|pid| pid > 0),
+        "the staged spawn starts at the takeover"
+    );
+    assert_eq!(processes.owner(staged.id), Some(2));
+    assert_eq!(
+        processes.owner(from_hook.id),
+        Some(1),
+        "the takeover leaves the old generation's own spawn to it"
+    );
+    assert!(alive(from_hook.pid), "and running: it is not the old config's");
+    let exit = end_of(&mut processes, declared.id);
+    assert_eq!(
+        exit.signal.as_deref(),
+        Some("term"),
+        "the old config's process is stopped"
+    );
+    assert!(!alive(declared_pid));
+
+    for id in [staged.id, from_hook.id, again.id] {
+        processes.kill(id, "kill").expect("it is killed");
+        let _ = end_of(&mut processes, id);
+    }
+}
+
+#[test]
+fn a_spawn_by_another_generation_than_the_staged_one_is_never_held() {
+    let mut processes = Processes::default();
+    processes.begin_stage_of(7);
+    let other = processes
+        .spawn_by(3, &sleeping("32.5014"), &SpawnOptions::default())
+        .expect("it starts");
+    assert!(other.pid > 0);
+    let kept = processes
+        .spawn_by(7, &sleeping("32.5015"), &SpawnOptions::default())
+        .expect("kept");
+    assert_eq!(kept.pid, 0);
+    processes.abandon_stage();
+    assert_eq!(processes.running(), 1, "the abandoned stage started nothing");
+    processes.kill(other.id, "kill").expect("it is killed");
+    let _ = end_of(&mut processes, other.id);
+}
+
+#[test]
 fn a_program_that_cannot_start_when_the_generation_takes_over_ends_with_status_127_and_is_reported() {
     let mut processes = Processes::default();
     processes.begin_stage();

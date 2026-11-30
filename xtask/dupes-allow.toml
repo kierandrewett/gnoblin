@@ -2580,3 +2580,15 @@ left = "gnoblin-std-impl::WorkspaceSnapshot"
 right = "gnoblin-wayland-ext-workspace-v1::WorkspaceSnapshot"
 kind = "same-name"
 reason = "what the library puts back of its workspaces after a transition, and the protocol crate's own record of a workspace the compositor reported: unrelated"
+
+[[allow]]
+left = "gnoblin-core-impl::Lifecycle"
+right = "gnoblin-shell-host::Lifecycle"
+kind = "same-name"
+reason = "the shell host's Lifecycle owns a shell's generations and their commit order; the core's is the session's observer of those phases (a LifecycleObserver); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-shell-host::Lifecycle"
+right = "gnoblin-xwayland::Lifecycle"
+kind = "same-name"
+reason = "the shell host's Lifecycle owns a shell's generations; Xwayland's is the supervisor's state of the X server process; the name is shared, the meaning is not"

@@ -532,6 +532,9 @@ impl<E: 'static> NativeLoader<E> {
         };
         // The text a failing `start` leaves must be its own, never an earlier failure's.
         set_error(String::new());
+        // A script's `start` is not held to the init budget (design/generation-lifecycle.md, owner question 2): unlike a native
+        // `init` it runs between no `init_begun` and `init_ended`, so the lifecycle's `vet` never refuses a script generation. A
+        // budget for scripts would time this call as `load_native` times `init`.
         // SAFETY: calling the runtime's `start` with the core's table, the context made for it and the script's path, which
         // lives through the call, on the thread that becomes the shell thread. A runtime written outside the SDK may unwind,
         // so the call is contained.
@@ -781,40 +784,54 @@ impl<E: 'static> NativeModule<E> {
             .unwrap_or(GenerationState::Retired)
     }
 
-    /// Staged to active: from now the module's registrations receive events.
+    /// Staged to active: the runtime makes the generation its serving one, and from then the module's registrations receive
+    /// events. A first start, which has no generation to end in between; a reload takes the two steps apart
+    /// ([`Lifecycle::commit`](crate::lifecycle::Lifecycle::commit)).
     ///
     /// # Errors
     ///
-    /// The generation is not staged.
+    /// The generation is not staged, or its runtime could not make it the serving one.
     pub fn activate(&self) -> Result<(), String> {
-        // A runtime makes its staged generation the serving one first: when it cannot, nothing of the generation is active.
-        if let Backing::Script { runtime } = &self.backing
-            && let Some(activate) = runtime.entry().activate
-        {
-            set_error(String::new());
-            // SAFETY: `activate` is the runtime's function, in a library that stays mapped, called with the context it was made for.
-            let code = catch_unwind(AssertUnwindSafe(|| unsafe { activate(self.ctx) })).unwrap_or_else(|payload| {
-                set_error(format!(
-                    "the runtime's activate unwound across the ABI: {}",
-                    payload_text(payload.as_ref())
-                ));
-                PANICS.fetch_add(1, Ordering::Relaxed);
-                abi::E_PANIC
-            });
-            if code != abi::E_OK {
-                let message = last_error();
-                return Err(if message.is_empty() {
-                    format!(
-                        "the {} runtime could not activate the generation ({})",
-                        runtime.name,
-                        code_name(code)
-                    )
-                } else {
-                    message
-                });
-            }
-        }
+        self.activate_runtime()?;
         self.loader.host.activate(self.generation)
+    }
+
+    /// The runtime of a script makes its staged generation the serving one: when it cannot, nothing of the generation is active.
+    /// A native shell, and a runtime that serves from `start` (no `activate`), have nothing to do.
+    ///
+    /// # Errors
+    ///
+    /// The runtime's refusal, in its own words when it gave any.
+    pub(crate) fn activate_runtime(&self) -> Result<(), String> {
+        let Backing::Script { runtime } = &self.backing else {
+            return Ok(());
+        };
+        let Some(activate) = runtime.entry().activate else {
+            return Ok(());
+        };
+        set_error(String::new());
+        // SAFETY: `activate` is the runtime's function, in a library that stays mapped, called with the context it was made for.
+        let code = catch_unwind(AssertUnwindSafe(|| unsafe { activate(self.ctx) })).unwrap_or_else(|payload| {
+            set_error(format!(
+                "the runtime's activate unwound across the ABI: {}",
+                payload_text(payload.as_ref())
+            ));
+            PANICS.fetch_add(1, Ordering::Relaxed);
+            abi::E_PANIC
+        });
+        if code == abi::E_OK {
+            return Ok(());
+        }
+        let message = last_error();
+        Err(if message.is_empty() {
+            format!(
+                "the {} runtime could not activate the generation ({})",
+                runtime.name,
+                code_name(code)
+            )
+        } else {
+            message
+        })
     }
 
     /// The counters the shell keeps about itself, when it provides them.
@@ -871,14 +888,21 @@ impl<E: 'static> NativeModule<E> {
     }
 
     /// Ends the generation's own code: runs its shutdown hooks and then the entry's `shutdown`, while its registrations and
-    /// claims are still in place. A reload's commit calls this before the new generation takes over, so the old code
-    /// has finished (and may have written state for its successor) before anything of it is removed; [`retire`](Self::retire)
-    /// then removes what it registered. Ending twice does nothing the second time, and ending a retired generation does
-    /// nothing.
+    /// claims are still in place, with no generation to follow it. Ending twice does nothing the second time, and ending a
+    /// retired generation does nothing. A reload's commit ends the old generation itself, naming the generation that replaces it.
     pub fn end(&self) {
+        self.end_for(None);
+    }
+
+    /// Ends the generation's own code as [`end`](Self::end) does, telling the host's observer first which generation replaces
+    /// it (`None` when none does). A reload's commit calls this after the runtime made `successor` its serving generation and
+    /// before `successor` takes over, so the old code has finished (and may have written state for its successor) before
+    /// anything of it is removed; [`retire`](Self::retire) then removes what it registered.
+    pub(crate) fn end_for(&self, successor: Option<GenerationId>) {
         if self.state() == GenerationState::Retired || self.ended.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.loader.host.ending(self.generation, successor);
         self.loader.host.run_shutdown_hooks(self.generation);
         // SAFETY: `shutdown` is the entry's function (a shell's, or the runtime's that runs the script), in code that is still
         // mapped, called with the context it was made for.
@@ -1136,6 +1160,44 @@ fn classify_dlopen(path: &Path, copy: &Path, message: &str) -> LoadError {
         path: path.to_owned(),
         message: named.strip_prefix(&prefix).unwrap_or(&named).to_owned(),
     }
+}
+
+#[cfg(test)]
+impl<E: 'static> NativeLoader<E> {
+    /// Makes `runtime` the one that runs scripts of its name: for this crate's tests, whose fake runtimes have no library.
+    pub(crate) fn add_runtime(&self, runtime: LoadedRuntime) {
+        self.runtimes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Arc::new(runtime));
+    }
+}
+
+/// A function table whose every function aborts the process: for a test loader whose generations, run by a fake runtime, never
+/// call the table.
+#[cfg(test)]
+pub(crate) static ABORTING_TABLE: std::sync::LazyLock<GnoblinApi> = std::sync::LazyLock::new(aborting_table);
+
+#[cfg(test)]
+fn aborting_table() -> GnoblinApi {
+    extern "C" fn unreachable_entry() {
+        std::process::abort();
+    }
+    let word = size_of::<usize>();
+    let first = core::mem::offset_of!(GnoblinApi, ctx_info);
+    assert!(
+        first.is_multiple_of(word) && size_of::<GnoblinApi>().is_multiple_of(word),
+        "the table is a header and then words"
+    );
+    let mut table = core::mem::MaybeUninit::<GnoblinApi>::zeroed();
+    let words = table.as_mut_ptr().cast::<usize>();
+    for at in first / word..size_of::<GnoblinApi>() / word {
+        // SAFETY: `at` is a word inside the table, which is aligned for the table and so for a word.
+        unsafe { words.add(at).write(unreachable_entry as extern "C" fn() as usize) };
+    }
+    // SAFETY: the header's integers are zero, and every field after it is a function pointer (or an integer, for which any bits
+    // are valid): each holds the non-null address of a function, which is never called through the wrong type.
+    unsafe { table.assume_init() }
 }
 
 #[cfg(test)]

@@ -546,6 +546,14 @@ phase did what it says; the full binaries of every touched crate run as well.
 native_shell_failures}.rs`; a new `reload_scripts` case in which a Python shell imports a module lazily after a
   reload.
 - **Depends on**: nothing on the std side. It can land beside phases 1 to 3.
+- **Done** in `refactor(shell-host): one commit order in a Lifecycle that owns a generation's lifetime`, with the
+  owner's questions 2 and 3 left at today's behaviour:
+    - Q2: a script's `start` is still not timed, so `vet` never refuses a script generation; the comment at the
+      runtime's `start` call in `native.rs` (`load_script`) marks where a script budget would apply. A native `start`
+      was already timed (`init_begun`/`init_ended` around every native `init`); the first start is still not vetted.
+    - Q3: a spawn from an old generation's shutdown hook starts at once and stays the old generation's.
+    - Not done here: `fault` and the supervisor (phase 7), `successor` in `ctx_info` (phase 4) and the `ending`
+      participant in the core's `Session` (`staged_successor` stays).
 
 ### Phase 6: JavaScript as an adapter
 

@@ -214,6 +214,22 @@ impl LoadedRuntime {
     }
 }
 
+#[cfg(test)]
+impl LoadedRuntime {
+    /// A runtime with no library behind it, for this crate's tests: `entry` is the test's own, and `name` is both its name and
+    /// the one extension it runs.
+    pub(crate) fn fake(name: &str, entry: &'static GnoblinRuntimeEntry) -> Self {
+        Self {
+            handle: 0,
+            entry,
+            path: PathBuf::from(format!("/fake/{name}")),
+            name: name.to_owned(),
+            extensions: vec![name.to_owned()],
+            version: String::new(),
+        }
+    }
+}
+
 fn string_of(text: abi::GnoblinStr) -> String {
     if text.ptr.is_null() || text.len == 0 {
         return String::new();
