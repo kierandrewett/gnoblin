@@ -100,10 +100,11 @@ fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
     Fail::from(error)
 }
 
-/// A generation made its first object: its end takes every object, listener and closure with it.
+/// A generation made its first object: its end takes every object, listener and closure with it, an abandoned generation's too.
 fn first_use(ctx: GnoblinCtx) -> Res<()> {
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(core_fail)?;
-    g.on_shutdown(move || LIB.with(|lib| lib.retire(ctx)))
+    let retire = move || LIB.with(|lib| lib.retire(ctx));
+    crate::retirement::on_retire(&g, retire, retire)
         .map(drop)
         .map_err(core_fail)
 }

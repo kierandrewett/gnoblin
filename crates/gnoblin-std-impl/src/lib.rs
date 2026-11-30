@@ -28,6 +28,8 @@
 //!   becomes on a node: effects (shadows, borders, the backdrop blur), opacity and corner radius.
 //! - `scene` and `camera`: nodes, views, `Camera3D` and the flat `Camera2D`, with the checks of the TypeScript scene.
 //! - `xr`: the headset's session (the seat named `xr`), its room of panels on a ring, and the controller drags that move them.
+//! - `retirement`: how each part that keeps state for a generation hears that the generation ended: through its shutdown hook when the
+//!   generation is replaced or stopped, and through the guard the hook owns when the generation is abandoned and its hooks never run.
 //!
 //! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the
 //! generation that the shell does, made by `gnoblin_core::private::gnoblin_for`. It names the core SDK and the two ABI crates and
@@ -62,6 +64,7 @@ mod object;
 mod objects;
 mod policy;
 mod providers;
+mod retirement;
 mod scene;
 mod shell;
 mod splits;
@@ -90,4 +93,25 @@ pub use ui::testing as ui_testing;
 #[must_use]
 pub fn native_accesses() -> u64 {
     nodes::accesses()
+}
+
+/// What this thread's library still keeps for the generation `ctx`, by the name of each part that keeps state per generation: a test
+/// that ends a generation (replaced or abandoned) expects every count to be zero. Not part of the library's interface.
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+#[must_use]
+pub fn kept_for(ctx: gnoblin_core_abi::GnoblinCtx) -> Vec<(&'static str, usize)> {
+    let (style_objects, collection_styles) = style::objects::kept_for(ctx);
+    vec![
+        ("state", usize::from(state::find(ctx).is_some())),
+        ("objects", object::with_lib(|lib| lib.live_objects(ctx))),
+        ("style objects", style_objects),
+        ("collection styles", collection_styles),
+        ("transition handles", animation::objects::kept_for(ctx)),
+        ("scene", usize::from(scene::registry::find(ctx).is_some())),
+        ("toolkit", usize::from(ui::find(ctx).is_some())),
+        ("xr", usize::from(xr::find(ctx).is_some())),
+        ("xr seats watched", usize::from(xr::watching(ctx))),
+        ("standalone layouts", standalone::kept_for(ctx)),
+    ]
 }

@@ -414,17 +414,33 @@ pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Std>> {
     OPEN.with(|open| open.borrow().get(&ctx).cloned())
 }
 
-/// The generation retired: forgets its state, and every registration's `drop_user` runs now, while the shell's code is mapped.
+/// The generation retired after its shutdown hooks ran (it was replaced or stopped): its state goes, what it kept of the windows goes to
+/// the generations still open, and every registration's `drop_user` runs now, while the shell's code is mapped.
 pub(crate) fn retire(ctx: GnoblinCtx) {
+    end(ctx, true);
+}
+
+/// The generation retired without its shutdown hooks running (staged and thrown away: its `init` or `start` failed, or the reload was
+/// abandoned): its state goes as at [`retire`], and it hands nothing on. From now on its calls are refused with `E_RETIRED`, and it is not
+/// among the successors a later retirement hands the windows to.
+pub(crate) fn abandoned(ctx: GnoblinCtx) {
+    end(ctx, false);
+}
+
+/// Ends the library's state of `ctx`. Only a generation whose hooks ran (`hand_over`) hands its windows and styles on: an abandoned one
+/// never served, so it has nothing the generation that serves needs, and its calls into the core are refused.
+fn end(ctx: GnoblinCtx, hand_over: bool) {
     let std = OPEN.with(|open| open.borrow_mut().remove(&ctx));
     RETIRED.with(|retired| retired.borrow_mut().insert(ctx));
+    crate::style::objects::retired(ctx);
+    crate::animation::objects::retired(ctx);
     if let Some(std) = std {
         // A transition the generation left staging is closed first, and what the library held before it is what is handed on.
         crate::animation::transaction::retired(&std);
         // The windows this generation styled are the next one's to restyle, or come clean now when none is open: a reload commits the
         // new generation before the old one retires, so the new one's first pass comes after this and writes over what it hands on.
         let successors: Vec<Rc<Std>> = OPEN.with(|open| open.borrow().values().cloned().collect());
-        let handed = std.st.borrow_mut().retire_styles(!successors.is_empty());
+        let handed = hand_over && std.st.borrow_mut().retire_styles(!successors.is_empty());
         if handed {
             for next in &successors {
                 crate::turn::schedule(next);
@@ -432,7 +448,9 @@ pub(crate) fn retire(ctx: GnoblinCtx) {
         }
         // The windows' workspaces, what each output shows and what the library kept about each window go to the next generation by
         // workspace id: a reload of a shell in any language keeps them (`workspace/carry.rs`).
-        crate::workspace::carry::hand_over(&std, &successors);
+        if hand_over {
+            crate::workspace::carry::hand_over(&std, &successors);
+        }
         // Each binding's `drop_user` runs while the shell's code is still mapped.
         crate::bindings::retire(&std);
         crate::workspace_objects::retired(std.st.borrow().ctx);

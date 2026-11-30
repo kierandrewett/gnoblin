@@ -430,7 +430,8 @@ fn register_providers(g: &Host, ctx: GnoblinCtx) {
 /// retirement frees with the subscription.
 fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
     let ctx = std.st.borrow().ctx;
-    g.on_shutdown(move || state::retire(ctx))?;
+    // The library's state of an abandoned generation goes too, though its shutdown hooks never run (`retirement.rs`).
+    crate::retirement::on_retire(g, move || state::retire(ctx), move || state::abandoned(ctx))?;
 
     // The compositor's word that a timed write ended: the transition engine settles the transitions whose tracks all have.
     let ended = Rc::clone(std);

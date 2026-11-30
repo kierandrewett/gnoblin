@@ -1,7 +1,8 @@
 //! `gnoblin.model` through the object protocol: the catalog of `crates/gnoblin-core-abi/schema` and how it is served.
 //!
 //! `gnoblin-object` does the protocol; this module gives it the catalog (written by `gnoblin-sdkgen` at build time) and the hooks that
-//! tie it to the registry: a generation's end retires its objects, and the turn that tells listeners is a post to the shell thread.
+//! tie it to the registry: a generation's end retires its objects (through its shutdown hook, or through the lifecycle observer when an
+//! abandoned generation's hooks never run), and the turn that tells listeners is a post to the shell thread.
 //! The classes of the model are added by the lanes that own its modules, each a catalog file and an implementation here.
 #![allow(unsafe_code)]
 
@@ -82,8 +83,24 @@ unsafe extern "C" fn retire(user: *mut c_void) {
     let ctx = user as usize as GnoblinCtx;
     // What the bindings began and did not finish is ended while the shell's code is mapped and its objects are still held.
     let _ = std::panic::catch_unwind(|| crate::model::end_inflight(ctx));
+    retired(ctx);
+}
+
+/// The generation `ctx` retired: its objects, listeners and closures go, and its model. The shutdown hook above does it for a generation
+/// that is replaced or stopped, while the generation that replaces it is still staged (the model's dialogs read that). The core's
+/// lifecycle observer calls [`retired_generation`] for every generation that retires on this thread, which covers one abandoned with its
+/// hooks unrun. A second call finds nothing left.
+fn retired(ctx: GnoblinCtx) {
     LIB.with(|lib| lib.retire(ctx));
     crate::model::forget(ctx);
+}
+
+/// [`retired`] for the generation `id`, from the core's lifecycle observer on the generation's shell thread.
+pub(crate) fn retired_generation(id: gnoblin_shell_host::generation::GenerationId) {
+    retired(gnoblin_shell_host::handle::encode(
+        gnoblin_shell_host::handle::KIND_CTX,
+        id,
+    ));
 }
 
 unsafe extern "C" fn flush(user: *mut c_void) {

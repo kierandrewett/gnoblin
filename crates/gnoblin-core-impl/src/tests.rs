@@ -669,3 +669,17 @@ fn the_registry_is_empty_between_tests() {
     let _serial = serial();
     assert_eq!(registry::live_registrations(), 0, "a test leaked a registration");
 }
+
+#[test]
+fn an_abandoned_generation_s_objects_go_though_its_shutdown_hooks_never_run() {
+    let _serial = serial();
+    let staged = Gen::staged();
+    let objects = gnoblin_object::client::Api::new(&crate::object::API, staged.ctx, last_error);
+    let class = objects.class("gnoblin").expect("the core's root class");
+    objects.create(class, &[]).expect("the core's root object");
+    let held = || crate::object::with_lib(|lib| lib.live_objects(staged.ctx));
+    assert!(held() > 0, "the root object and what it made are held");
+    // Thrown away as a reload whose `init` failed is: no shutdown hook runs.
+    host::abandon_generation(staged.ctx);
+    assert_eq!(held(), 0, "the library let go of the abandoned generation's objects");
+}

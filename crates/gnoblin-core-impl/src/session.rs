@@ -983,6 +983,8 @@ impl LifecycleObserver for Lifecycle {
         crate::notices::forget(id);
         if on_shell_thread {
             with(|session| session.retired(id, was));
+            // The objects and the model of a generation whose shutdown hook never ran (an abandoned one) go now.
+            crate::object::retired_generation(id);
         }
     }
 
