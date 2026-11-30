@@ -17,3 +17,7 @@ crates/gnoblin-std-impl/tests/fixtures/reference/
 crates/gnoblin-js/tests/fixtures/paint/
 crates/gnoblin-core-impl/tests/fixtures/model/
 tests/ts-compat/old-surface/
+
+# Copied byte for byte into the generated object modules (`include_str!` in crates/gnoblin-sdkgen), which keep the
+# generator's 2-space style; a formatter would change the generated SDK text.
+crates/gnoblin-sdkgen/src/runtime/
