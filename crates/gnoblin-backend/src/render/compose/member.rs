@@ -1,0 +1,259 @@
+//! The tree classes the composer makes nodes of, and the properties it writes and reads back on them, as the `tree`
+//! schema spells them.
+//!
+//! They are constants rather than literals because a rename in the schema must be one change here, not a write the
+//! schema refuses on every node. Each class has a module of the properties the composer uses on it, and
+//! [`WRITTEN`] pairs each class with them; a property every class inherits from `node` is in [`node`] once.
+//! `gnoblin-compositor`'s `the_composers_tree_members_are_the_schemas` holds [`WRITTEN`] to the schema catalog the
+//! compositor serves, so a rename fails that test until it is made here.
+
+/// Defines each name as a constant and lists them all in `ALL`.
+macro_rules! names {
+    ($($(#[$doc:meta])* $name:ident = $text:literal;)*) => {
+        $($(#[$doc])* pub const $name: &str = $text;)*
+        /// Every name this module defines.
+        pub const ALL: &[&str] = &[$($name),*];
+    };
+}
+
+/// The classes of the nodes the composer makes.
+pub mod class {
+    names! {
+        /// The generic node: the shell's root.
+        NODE = "node";
+        /// A window's node.
+        WINDOW = "window";
+        /// An output's node.
+        SCREEN = "screen";
+        /// The main wl_seat's node.
+        SEAT = "seat";
+        /// The session lock's node.
+        LOCK = "lock";
+        /// A popup's, a subsurface's or a layer surface's node.
+        SURFACE = "surface";
+    }
+}
+
+/// Each class the composer makes with the properties it uses on it, beyond those of [`node`].
+pub const WRITTEN: &[(&str, &[&str])] = &[
+    (class::NODE, node::ALL),
+    (class::WINDOW, window::ALL),
+    (class::SCREEN, screen::ALL),
+    (class::SEAT, seat::ALL),
+    (class::LOCK, lock::ALL),
+    (class::SURFACE, surface::ALL),
+];
+
+/// The properties of `node`, which every class inherits.
+pub mod node {
+    names! {
+        /// The node's name. A screen's is `output-N`; the seat's is the wl_seat's.
+        NAME = "name";
+        /// The left edge, in logical pixels.
+        X = "x";
+        /// The top edge, in logical pixels.
+        Y = "y";
+        /// The width, in logical pixels.
+        WIDTH = "width";
+        /// The height, in logical pixels.
+        HEIGHT = "height";
+        /// Whether the node is drawn.
+        VISIBLE = "visible";
+        /// Whether a capture may not show the node and what is below it.
+        SECURE = "secure";
+        /// The effects the renderer does not draw, and why.
+        SKIPPED = "skipped";
+    }
+}
+
+/// The properties of `window`.
+pub mod window {
+    names! {
+        /// The client's title.
+        TITLE = "title";
+        /// The client's app id.
+        APP_ID = "app_id";
+        /// Whether it holds keyboard focus.
+        FOCUSED = "focused";
+        /// Whether it is fullscreen.
+        FULLSCREEN = "fullscreen";
+        /// Whether it is maximised.
+        MAXIMISED = "maximised";
+        /// Whether it is minimised.
+        MINIMISED = "minimised";
+        /// Whether the shell tiled it.
+        TILED = "tiled";
+        /// Whether its client stopped answering pings.
+        UNRESPONSIVE = "unresponsive";
+        /// The window this one is a dialog of.
+        PARENT_WINDOW = "parent_window";
+        /// Whether it opened on a launcher's token.
+        FROM_LAUNCHER = "from_launcher";
+        /// The decoration the compositor answered.
+        DECORATION = "decoration";
+        /// The decoration the client asked for.
+        DECORATION_WANTED = "decoration_wanted";
+        /// The DBus service of its application menu.
+        APPMENU_SERVICE = "appmenu_service";
+        /// The DBus path of its application menu.
+        APPMENU_PATH = "appmenu_path";
+        /// How the shell paces the client.
+        FRAME_POLICY = "frame_policy";
+        /// The rate a `throttle` policy paces at.
+        FRAME_RATE = "frame_rate";
+        /// Whether `presented` is stamped.
+        REPORT_PRESENTED = "report_presented";
+        /// When the frame that showed it reached the screen.
+        PRESENTED = "presented";
+    }
+}
+
+/// The properties of `screen`.
+pub mod screen {
+    names! {
+        /// The maker.
+        MAKE = "make";
+        /// The model.
+        MODEL = "model";
+        /// The mode, as `WxH@Hz`.
+        MODE = "mode";
+        /// The scale.
+        OUTPUT_SCALE = "output_scale";
+        /// The supersampling factor.
+        SUPERSAMPLE = "supersample";
+        /// The transform.
+        TRANSFORM = "transform";
+        /// Whether it is the primary output.
+        PRIMARY = "primary";
+        /// Whether the output is on.
+        ENABLED = "enabled";
+        /// The connector.
+        CONNECTOR = "connector";
+        /// The identity of the monitor.
+        IDENTITY = "identity";
+        /// The output this one mirrors.
+        MIRROR_OF = "mirror_of";
+        /// The bytes of the output's render target.
+        GPU_MEMORY_TARGET_BYTES = "gpu_memory_target_bytes";
+        /// The bytes of the renderer's scratch targets.
+        GPU_MEMORY_SCRATCH_BYTES = "gpu_memory_scratch_bytes";
+        /// The bytes of the renderer's upload staging.
+        GPU_MEMORY_STAGING_BYTES = "gpu_memory_staging_bytes";
+        /// The bytes of the Views' textures.
+        GPU_MEMORY_VIEWS_BYTES = "gpu_memory_views_bytes";
+        /// The bytes capture keeps of the last frame.
+        GPU_MEMORY_CAPTURE_BYTES = "gpu_memory_capture_bytes";
+        /// The output's total.
+        GPU_MEMORY_BYTES = "gpu_memory_bytes";
+        /// The bytes the session's clients hold.
+        GPU_MEMORY_CLIENTS_BYTES = "gpu_memory_clients_bytes";
+        /// The session's memory budget.
+        GPU_MEMORY_BUDGET_BYTES = "gpu_memory_budget_bytes";
+        /// How many allocations the budget refused.
+        GPU_MEMORY_REFUSED_TOTAL = "gpu_memory_refused_total";
+        /// How many bytes were evicted from caches.
+        GPU_MEMORY_EVICTED_TOTAL = "gpu_memory_evicted_total";
+    }
+}
+
+/// The properties of `seat`.
+pub mod seat {
+    names! {
+        /// The pointer's left position.
+        POINTER_X = "pointer_x";
+        /// The pointer's top position.
+        POINTER_Y = "pointer_y";
+        /// The screen under the pointer.
+        SCREEN = "screen";
+        /// The node with keyboard focus.
+        FOCUS = "focus";
+        /// The input devices.
+        DEVICE = "device";
+        /// Whether a window dropped on an edge tiles.
+        EDGE_TILING = "edge_tiling";
+        /// Whether motion is reduced.
+        REDUCED_MOTION = "reduced_motion";
+        /// Where a dragged window may go.
+        DRAG_CONSTRAINT = "drag_constraint";
+        /// How focus follows the pointer.
+        FOCUS_MODE = "focus_mode";
+        /// Whether a new window takes focus.
+        FOCUS_NEW_WINDOWS = "focus_new_windows";
+        /// Whether a click raises.
+        RAISE_ON_CLICK = "raise_on_click";
+        /// Whether hovering raises.
+        AUTO_RAISE = "auto_raise";
+        /// The hover before a raise, in milliseconds.
+        AUTO_RAISE_DELAY = "auto_raise_delay";
+        /// Whether focus waits for the pointer to rest.
+        FOCUS_CHANGE_ON_POINTER_REST = "focus_change_on_pointer_rest";
+        /// What a double click on a title bar does.
+        DOUBLE_CLICK = "double_click";
+        /// What a middle click on a title bar does.
+        MIDDLE_CLICK = "middle_click";
+        /// What a right click on a title bar does.
+        RIGHT_CLICK = "right_click";
+        /// The workspaces' names.
+        WORKSPACES = "workspaces";
+        /// The effect kinds the renderer draws.
+        EFFECT_KINDS = "effect_kinds";
+        /// Whether the tree accepts a `shader` effect.
+        USER_SHADERS = "user_shaders";
+        /// Whether the shell draws decorations.
+        DECORATIONS_AVAILABLE = "decorations_available";
+        /// The workspace the shell declared active.
+        ACTIVE_WORKSPACE = "active_workspace";
+        /// Whether the compositor's own window animations play.
+        BUILTIN_MOTION = "builtin_motion";
+        /// The scope of the shell's input grab.
+        GRABBED = "grabbed";
+        /// The shell's cursor shape.
+        CURSOR_SHAPE = "cursor_shape";
+        /// The shell's cursor image.
+        CURSOR_IMAGE = "cursor_image";
+        /// The shell's cursor hotspot, left.
+        CURSOR_HOTSPOT_X = "cursor_hotspot_x";
+        /// The shell's cursor hotspot, top.
+        CURSOR_HOTSPOT_Y = "cursor_hotspot_y";
+        /// Whether the shell hid the cursor.
+        CURSOR_HIDDEN = "cursor_hidden";
+    }
+}
+
+/// The properties of `lock`.
+pub mod lock {
+    names! {
+        /// The session lock's state.
+        STATE = "state";
+        /// Whether the shell's lock screen is up.
+        ENGAGED = "engaged";
+    }
+}
+
+/// The properties of `surface`.
+pub mod surface {
+    names! {
+        /// `popup`, `subsurface` or `layer`.
+        ROLE = "role";
+        /// Whether the surface is mapped.
+        MAPPED = "mapped";
+        /// Whether the shell places it.
+        PLACEMENT_OVERRIDE = "placement_override";
+        /// The shell's order among its siblings.
+        STACK = "stack";
+        /// The strip the shell reserves for it.
+        RESERVE = "reserve";
+        /// A layer surface's namespace.
+        NAMESPACE = "namespace";
+        /// A layer surface's layer.
+        LAYER = "layer";
+        /// The edges a layer surface is anchored to.
+        ANCHOR = "anchor";
+        /// A layer surface's margins.
+        MARGIN = "margin";
+        /// The size a layer surface asked for.
+        REQUESTED_SIZE = "requested_size";
+        /// A layer surface's exclusive zone.
+        EXCLUSIVE_ZONE = "exclusive_zone";
+    }
+}

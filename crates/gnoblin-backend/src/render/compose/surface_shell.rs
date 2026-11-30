@@ -56,7 +56,7 @@ impl Composer {
     pub(super) fn surface_placed(&self, node: NodeId) -> bool {
         self.scene.holder_attached()
             && matches!(
-                self.scene.value(node, "placement_override"),
+                self.scene.value(node, member::surface::PLACEMENT_OVERRIDE),
                 Some(TreeValue::Bool(true))
             )
     }
@@ -67,7 +67,7 @@ impl Composer {
         if !self.surface_placed(node) {
             return (protocol_behind, 0);
         }
-        let stack = match self.scene.value(node, "stack") {
+        let stack = match self.scene.value(node, member::surface::STACK) {
             Some(TreeValue::Int(stack)) => *stack,
             _ => 0,
         };
@@ -257,20 +257,18 @@ impl Composer {
         nodes.extend(self.layer_nodes.keys().copied());
         for node in nodes {
             for (key, value) in [
-                ("placement_override", TreeValue::Bool(false)),
-                ("stack", TreeValue::Int(0)),
-                ("reserve", TreeValue::ListDouble(Vec::new())),
+                (member::surface::PLACEMENT_OVERRIDE, TreeValue::Bool(false)),
+                (member::surface::STACK, TreeValue::Int(0)),
+                (member::surface::RESERVE, TreeValue::ListDouble(Vec::new())),
             ] {
-                if self.scene.value(node, key).is_some_and(|held| *held != value) {
-                    self.write_surface_value(node, key, value);
+                // Only what the shell wrote goes back: a value nobody wrote reads as its default already.
+                if self.scene.value(node, key).is_some() {
+                    self.write(node, key, value);
                 }
             }
+            // The drawn flag goes back first; the write then stores the value and publishes it.
             if self.scene.visible(node) == Some(false) && self.scene.set_visible(node, true).is_ok() {
-                self.tree_changes.push(TreeChange::Set {
-                    node,
-                    key: "visible".to_owned(),
-                    value: TreeValue::Bool(true),
-                });
+                self.write(node, member::node::VISIBLE, TreeValue::Bool(true));
             }
         }
         for owner in owners {
@@ -283,24 +281,6 @@ impl Composer {
             if let TreeOwner::Window(window) = owner {
                 self.apply_extents(window);
             }
-        }
-    }
-
-    /// Stores a value on a surface node and queues it for the next change batch.
-    pub(super) fn write_surface_value(&mut self, node: NodeId, key: &str, value: TreeValue) {
-        if self.scene.set_value(node, key, value.clone()).is_ok() {
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value,
-            });
-        }
-    }
-
-    /// Stores a value on a surface node and queues it for the next change batch, unless the node already holds it.
-    pub(super) fn publish_surface_value(&mut self, node: NodeId, key: &str, value: TreeValue) {
-        if self.scene.value(node, key) != Some(&value) {
-            self.write_surface_value(node, key, value);
         }
     }
 }

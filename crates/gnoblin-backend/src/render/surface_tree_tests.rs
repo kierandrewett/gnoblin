@@ -1281,7 +1281,8 @@ fn a_view_of_a_window_shows_the_window_geometry_not_the_shadow() {
 // A shell that holds the tree places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
 // `visible` on a `surface` node), and the composer draws and reports what it wrote.
 
-/// The shell writes `values` on `node` as a transaction would: its place as the node's offset, the rest as values.
+/// The shell writes `values` on `node` as a transaction would: its place as the node's offset and as its `x` and `y`
+/// values, the rest as values.
 fn shell_writes(composer: &mut Composer, node: NodeId, at: Option<(f32, f32)>, values: &[(&str, TreeValue)]) {
     composer.with_scene(|scene| {
         if let Some((x, y)) = at {
@@ -1291,6 +1292,8 @@ fn shell_writes(composer: &mut Composer, node: NodeId, at: Option<(f32, f32)>, v
             scene
                 .set_property(node, VisualProperty::OffsetY, PropertyValue::Number(y))
                 .expect("y");
+            scene.set_value(node, "x", TreeValue::Double(f64::from(x))).expect("x");
+            scene.set_value(node, "y", TreeValue::Double(f64::from(y))).expect("y");
         }
         for (key, value) in values {
             scene.set_value(node, key, value.clone()).expect("a value");

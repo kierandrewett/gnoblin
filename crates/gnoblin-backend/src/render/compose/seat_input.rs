@@ -29,11 +29,11 @@ impl ShellCursor {
 
 /// The seat values that make up a [`ShellCursor`], with the value each has when the shell has no say.
 const CURSOR_KEYS: [(&str, TreeValue); 5] = [
-    ("cursor_shape", TreeValue::Text(String::new())),
-    ("cursor_image", TreeValue::Bytes(Vec::new())),
-    ("cursor_hotspot_x", TreeValue::Int(0)),
-    ("cursor_hotspot_y", TreeValue::Int(0)),
-    ("cursor_hidden", TreeValue::Bool(false)),
+    (member::seat::CURSOR_SHAPE, TreeValue::Text(String::new())),
+    (member::seat::CURSOR_IMAGE, TreeValue::Bytes(Vec::new())),
+    (member::seat::CURSOR_HOTSPOT_X, TreeValue::Int(0)),
+    (member::seat::CURSOR_HOTSPOT_Y, TreeValue::Int(0)),
+    (member::seat::CURSOR_HIDDEN, TreeValue::Bool(false)),
 ];
 
 impl Composer {
@@ -65,17 +65,11 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return;
         };
-        if self.scene.text(seat, "grabbed").unwrap_or("") == scope {
+        // A seat nobody wrote a grab on reads as the empty scope already.
+        if self.scene.text(seat, member::seat::GRABBED).unwrap_or("") == scope {
             return;
         }
-        let value = TreeValue::Text(scope.to_owned());
-        if self.scene.set_value(seat, "grabbed", value.clone()).is_ok() {
-            self.tree_changes.push(TreeChange::Set {
-                node: seat,
-                key: "grabbed".to_owned(),
-                value,
-            });
-        }
+        self.write(seat, member::seat::GRABBED, TreeValue::Text(scope.to_owned()));
     }
 
     /// What the shell asked the cursor to be, read from the main seat's `cursor_*` values. Nothing set reads as
@@ -90,13 +84,23 @@ impl Composer {
             _ => 0,
         };
         ShellCursor {
-            shape: self.scene.text(seat, "cursor_shape").unwrap_or("").to_owned(),
-            image: match self.scene.value(seat, "cursor_image") {
+            shape: self
+                .scene
+                .text(seat, member::seat::CURSOR_SHAPE)
+                .unwrap_or("")
+                .to_owned(),
+            image: match self.scene.value(seat, member::seat::CURSOR_IMAGE) {
                 Some(TreeValue::Bytes(bytes)) => bytes.clone(),
                 _ => Vec::new(),
             },
-            hotspot: (number("cursor_hotspot_x"), number("cursor_hotspot_y")),
-            hidden: matches!(self.scene.value(seat, "cursor_hidden"), Some(TreeValue::Bool(true))),
+            hotspot: (
+                number(member::seat::CURSOR_HOTSPOT_X),
+                number(member::seat::CURSOR_HOTSPOT_Y),
+            ),
+            hidden: matches!(
+                self.scene.value(seat, member::seat::CURSOR_HIDDEN),
+                Some(TreeValue::Bool(true))
+            ),
         }
     }
 
@@ -107,7 +111,7 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return cursor.is_unset();
         };
-        let image_is = match self.scene.value(seat, "cursor_image") {
+        let image_is = match self.scene.value(seat, member::seat::CURSOR_IMAGE) {
             Some(TreeValue::Bytes(bytes)) => *bytes == cursor.image,
             _ => cursor.image.is_empty(),
         };
@@ -116,9 +120,15 @@ impl Composer {
             _ => 0,
         };
         image_is
-            && self.scene.text(seat, "cursor_shape").unwrap_or("") == cursor.shape
-            && (number("cursor_hotspot_x"), number("cursor_hotspot_y")) == cursor.hotspot
-            && matches!(self.scene.value(seat, "cursor_hidden"), Some(TreeValue::Bool(true))) == cursor.hidden
+            && self.scene.text(seat, member::seat::CURSOR_SHAPE).unwrap_or("") == cursor.shape
+            && (
+                number(member::seat::CURSOR_HOTSPOT_X),
+                number(member::seat::CURSOR_HOTSPOT_Y),
+            ) == cursor.hotspot
+            && matches!(
+                self.scene.value(seat, member::seat::CURSOR_HIDDEN),
+                Some(TreeValue::Bool(true))
+            ) == cursor.hidden
     }
 
     /// Gives the cursor back to the client under the pointer: clears every `cursor_*` value the shell wrote on the main
@@ -129,15 +139,9 @@ impl Composer {
             return;
         };
         for (key, default) in CURSOR_KEYS {
-            if self.scene.value(seat, key).is_none_or(|value| *value == default) {
-                continue;
-            }
-            if self.scene.set_value(seat, key, default.clone()).is_ok() {
-                self.tree_changes.push(TreeChange::Set {
-                    node: seat,
-                    key: key.to_owned(),
-                    value: default,
-                });
+            // Only what the shell wrote goes back: a value nobody wrote reads as its default already.
+            if self.scene.value(seat, key).is_some() {
+                self.write(seat, key, default);
             }
         }
     }

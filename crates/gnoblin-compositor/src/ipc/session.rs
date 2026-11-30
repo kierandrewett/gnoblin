@@ -11,6 +11,12 @@
 //! it gained is created with all its properties at once, and nothing between two
 //! snapshots can be invented.
 //!
+//! The shell's tree has its own `window` nodes, which the composer (`gnoblin_backend::render::compose`) writes on the
+//! compositor thread from the engine's window table and publishes as tree changes. That is another schema namespace
+//! (`tree`, not this graph's) with other members (a node, a decoration, a presentation stamp; no pid, icon or tag), so
+//! the graph is not fed from those changes; both take their names from the schema catalog, and both publish only
+//! what changed.
+//!
 //! Because the snapshots are whole state and the diff is computed against the last
 //! published one, a coalesced wake-up is correct: missing the *event* only means
 //! reading the newest state, never losing a change.
@@ -1310,6 +1316,27 @@ mod tests {
         // The healthy window still published its change.
         let healthy = store.windows.get(&WindowId::new(8)).expect("still published");
         assert_eq!(healthy.title, "renamed too", "one refusal must not hide the rest");
+    }
+
+    /// The tree's `window` nodes are the composer's projection of the same windows, and its names are held to the
+    /// schema the same way: each property the composer uses on a class is one the catalog this process serves declares
+    /// on that class, so a rename in the schema fails here until `gnoblin_backend::render::compose::member` follows it.
+    #[test]
+    fn the_composers_tree_members_are_the_schemas() {
+        use gnoblin_backend::render::compose::member;
+        use gnoblin_render::transaction::ClassInfo;
+
+        let classes = crate::ipc::tree::TreeClasses::new(crate::schema::catalog().expect("the schema"))
+            .expect("the tree namespace");
+        for (class, keys) in member::WRITTEN {
+            assert!(classes.has_class(class), "the tree schema has no class {class}");
+            for key in keys.iter().chain(member::node::ALL) {
+                assert!(
+                    classes.property(class, key).is_some(),
+                    "the tree schema's {class} has no property {key}"
+                );
+            }
+        }
     }
 }
 

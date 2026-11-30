@@ -2496,10 +2496,18 @@ fn a_window_state_is_published_only_when_it_changes() {
         "the same state publishes nothing"
     );
     composer.set_window_state(window, [false, true, false, false]);
+    let changes = composer.take_tree_changes();
+    let keys: Vec<&str> = changes
+        .iter()
+        .filter_map(|change| match change {
+            TreeChange::Set { key, .. } => Some(key.as_str()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(
-        composer.take_tree_changes().len(),
-        4,
-        "a changed state publishes all four"
+        keys,
+        ["focused", "fullscreen"],
+        "a changed state publishes the values that changed; the node and the mirror hold the other two already"
     );
 }
 
@@ -5369,4 +5377,143 @@ fn a_layer_surfaces_layer_has_a_key_that_follows_its_commits() {
     let second = keys_of(&mut composer, output)[0].clone().expect("a key");
     assert_eq!((second.surface, second.commit), (first.surface, first.commit + 1));
     assert_eq!(second.damage.as_deref(), Some(&[Rect::new(1, 1, 3, 3)][..]));
+}
+
+/// A tree schema with one class, `window`, whose `title` it declares a flag, so the client's text title is the wrong
+/// kind. It has the window's state flags and its rectangle, and declares no other property, so the app id is held to
+/// the scene alone.
+struct TitleIsAFlag;
+
+impl gnoblin_render::transaction::ClassInfo for TitleIsAFlag {
+    fn has_class(&self, class: &str) -> bool {
+        class == member::class::WINDOW
+    }
+
+    fn property(&self, class: &str, key: &str) -> Option<gnoblin_render::transaction::PropertyInfo> {
+        use gnoblin_render::transaction::ValueType;
+        if class != member::class::WINDOW {
+            return None;
+        }
+        let kind = match key {
+            member::window::TITLE
+            | member::window::FOCUSED
+            | member::window::FULLSCREEN
+            | member::window::MAXIMISED
+            | member::window::MINIMISED => ValueType::Bool,
+            member::node::X | member::node::Y | member::node::WIDTH | member::node::HEIGHT => ValueType::Double,
+            _ => return None,
+        };
+        Some(gnoblin_render::transaction::PropertyInfo {
+            kind,
+            readonly: true,
+            animated: false,
+        })
+    }
+
+    fn has_method(&self, _class: &str, _method: &str) -> bool {
+        false
+    }
+}
+
+/// A composer that checks its tree writes against [`TitleIsAFlag`], with a window that has a node.
+fn checked_window() -> (Composer, WindowId, NodeId) {
+    let mut composer = Composer::with_tree(SharedPainter::embedded(), Arc::new(TitleIsAFlag));
+    composer.set_output(OutputId::new(0), Rect::new(0, 0, 800, 600));
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(10, 10, 100, 100));
+    composer.set_window_content(window, Some(content()));
+    let node = node_of(&composer, window);
+    (composer, window, node)
+}
+
+/// Every value `changes` sets on `node` is the value the scene holds for it: the shell's mirror, applying them, holds
+/// what the scene holds.
+fn assert_changes_match_the_scene(composer: &mut Composer, changes: &[TreeChange], node: NodeId) {
+    for change in changes {
+        if let TreeChange::Set { node: set, key, value } = change
+            && *set == node
+        {
+            let held = composer.with_scene(|scene| scene.value(node, key).cloned());
+            assert_eq!(
+                held.as_ref(),
+                Some(value),
+                "{key} is published as a value the scene does not hold"
+            );
+        }
+    }
+}
+
+/// A write the schema refuses leaves the node's value as it was and publishes nothing, so the mirror never holds a
+/// value the scene does not: the title is a flag in this schema, and the client's text is the wrong kind. The app id,
+/// which the schema does not declare, is written and published like any value the scene took.
+#[test]
+fn a_refused_tree_write_changes_nothing_and_publishes_nothing() {
+    let (mut composer, window, node) = checked_window();
+    composer.take_tree_changes();
+
+    composer.set_window_text(window, "Editor", "org.gnoblin.Editor");
+    let changes = composer.take_tree_changes();
+    assert_eq!(
+        changes,
+        [TreeChange::Set {
+            node,
+            key: member::window::APP_ID.to_owned(),
+            value: TreeValue::Text("org.gnoblin.Editor".to_owned()),
+        }],
+        "the refused title is not published"
+    );
+    assert_changes_match_the_scene(&mut composer, &changes, node);
+    let title = composer.with_scene(|scene| scene.value(node, member::window::TITLE).cloned());
+    assert_eq!(title, None, "a refused write leaves the node as it was");
+}
+
+/// A window's focus and window-manager state are written to its node, not only published: each value in the changes is
+/// the value the scene holds, and a state that did not change publishes nothing.
+#[test]
+fn a_window_state_change_is_in_the_scene_and_in_the_changes() {
+    let (mut composer, window, node) = checked_window();
+    composer.take_tree_changes();
+
+    composer.set_window_state(window, [true, false, true, false]);
+    let changes = composer.take_tree_changes();
+    let state: Vec<(&str, bool)> = changes
+        .iter()
+        .filter_map(|change| match change {
+            TreeChange::Set {
+                node: set,
+                key,
+                value: TreeValue::Bool(on),
+            } if *set == node => Some((key.as_str(), *on)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        state,
+        [
+            (member::window::FOCUSED, true),
+            (member::window::FULLSCREEN, false),
+            (member::window::MAXIMISED, true),
+            (member::window::MINIMISED, false),
+        ]
+    );
+    assert_changes_match_the_scene(&mut composer, &changes, node);
+
+    composer.set_window_state(window, [false, false, true, false]);
+    let changes = composer.take_tree_changes();
+    assert_eq!(
+        changes,
+        [TreeChange::Set {
+            node,
+            key: member::window::FOCUSED.to_owned(),
+            value: TreeValue::Bool(false),
+        }],
+        "only the value that changed is published"
+    );
+    assert_changes_match_the_scene(&mut composer, &changes, node);
+
+    composer.set_window_state(window, [false, false, true, false]);
+    assert!(
+        composer.take_tree_changes().is_empty(),
+        "an unchanged state publishes nothing"
+    );
 }

@@ -62,15 +62,8 @@ impl Composer {
         };
         let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
         spec.input = false;
-        self.scene.insert(id, spec).ok()?;
-        let _ = self.scene.set_class(id, Some("surface".to_owned()));
-        let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-        self.tree_changes.push(TreeChange::Created {
-            node: id,
-            class: "surface".to_owned(),
-            index,
-        });
-        self.write_surface_value(id, "role", TreeValue::Text("layer".to_owned()));
+        self.create(id, spec, class::SURFACE).ok()?;
+        self.write(id, member::surface::ROLE, TreeValue::Text("layer".to_owned()));
         self.publish_layer_info(id, info);
         self.layer_nodes.insert(
             id,
@@ -88,13 +81,21 @@ impl Composer {
 
     /// Publishes the parts of a layer surface's request that changed.
     fn publish_layer_info(&mut self, node: NodeId, info: &LayerNodeInfo) {
-        self.publish_surface_value(node, "mapped", TreeValue::Bool(info.mapped));
-        self.publish_surface_value(node, "namespace", TreeValue::Text(info.namespace.clone()));
-        self.publish_surface_value(node, "layer", TreeValue::Text(info.layer.name().to_owned()));
-        self.publish_surface_value(node, "anchor", TreeValue::ListText(info.anchor.clone()));
-        self.publish_surface_value(node, "margin", TreeValue::ListDouble(info.margin.to_vec()));
-        self.publish_surface_value(node, "requested_size", TreeValue::ListDouble(info.requested.to_vec()));
-        self.publish_surface_value(node, "exclusive_zone", TreeValue::Double(info.zone));
+        let values = [
+            (member::surface::MAPPED, TreeValue::Bool(info.mapped)),
+            (member::surface::NAMESPACE, TreeValue::Text(info.namespace.clone())),
+            (member::surface::LAYER, TreeValue::Text(info.layer.name().to_owned())),
+            (member::surface::ANCHOR, TreeValue::ListText(info.anchor.clone())),
+            (member::surface::MARGIN, TreeValue::ListDouble(info.margin.to_vec())),
+            (
+                member::surface::REQUESTED_SIZE,
+                TreeValue::ListDouble(info.requested.to_vec()),
+            ),
+            (member::surface::EXCLUSIVE_ZONE, TreeValue::Double(info.zone)),
+        ];
+        for (key, value) in values {
+            self.write(node, key, value);
+        }
     }
 
     /// Brings a layer surface's node to what the surface asked for and, unless the shell places it (`shell_places`), to
@@ -143,17 +144,7 @@ impl Composer {
                 f64::from(rect.height),
             ]
         };
-        for (index, (key, value)) in ["x", "y", "width", "height"].into_iter().zip(values).enumerate() {
-            if published[index] == value {
-                continue;
-            }
-            published[index] = value;
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Double(value),
-            });
-        }
+        self.write_rect(node, &mut published, values, 0);
         if let Some(layer) = self.layer_nodes.get_mut(&node) {
             layer.published = published;
         }
@@ -189,7 +180,7 @@ impl Composer {
         let shown = self.layer_shown(node);
         let whole = |value: f64| value.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
         let size = |value: f64| value.round().clamp(0.0, f64::from(u32::MAX)) as u32;
-        let reserve = match self.scene.value(node, "reserve") {
+        let reserve = match self.scene.value(node, member::surface::RESERVE) {
             Some(TreeValue::ListDouble(insets)) if insets.len() == 4 => Some(gnoblin_types::Insets::new(
                 whole(insets[0]),
                 whole(insets[1]),
