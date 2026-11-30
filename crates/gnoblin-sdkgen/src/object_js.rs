@@ -17,547 +17,18 @@ use super::objects::{
 use super::text::{CodeWriter, camel, pascal, snake, ts_ident};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family, js_field};
 
-/// The runtime every generated module imports (`gnoblin-core/generated/object_base`).
-pub(super) const BASE_JS: &str = r#"// The runtime the generated object classes share: the native layer, the handle of a library object and the encoding of the values that
-// need a mark when they go in.
-const native = globalThis.__gnoblinObjects;
-if (native === undefined) {
-  throw new Error(
-    "the object classes need the JavaScript runtime library (libgnoblin-runtime-js): this shell host has no `__gnoblinObjects`",
-  );
-}
-
-export { native };
-
-/** The slot a library object is held in, on the object. */
-export const HANDLE = Symbol("gnoblin.handle");
-
-// A script's reference to a library object ends when the script's object is collected. The object holds a native guard of its slot
-// (`native.guard`), a value of the engine's own whose finaliser runs as the object is freed: it files the slot for release and runs no
-// script. The engine lets go of the slot at the next frame, so a script object that is made and dropped queues no promise job, and a
-// shell that does this on every event still comes to rest. (A `FinalizationRegistry` is not an option: the engine runs each of its
-// callbacks as a promise job, and a job left at the end of a frame is a frame due at once.)
-//
-// One library object is one script object: `live` maps the identity of each object the script holds (`native.key`) to its script object,
-// so an object handed over twice is the same script object both times and `===`, `indexOf` and a `Map` key work on it. The second
-// delivery's reference is released at once, since the script object already holds one. The entry of an object that was collected is
-// dropped when its identity is next handed over, or when the map has doubled since it was last swept.
-const live = new Map();
-const GUARD = Symbol("gnoblin.guard");
-let sweepAt = 256;
-
-/** Drops the entries of `live` whose script object was collected. */
-function sweep() {
-  for (const [key, ref] of live) {
-    if (ref.deref() === undefined) {
-      live.delete(key);
-    }
-  }
-  sweepAt = Math.max(256, live.size * 2);
-}
-
-/** The script object that already holds the object of `slot`, which then lets `slot` go; or none, with the key to file it under. */
-function held(slot) {
-  const key = native.key(slot);
-  const found = live.get(key)?.deref();
-  if (found !== undefined) {
-    native.release(slot);
-  } else {
-    live.delete(key);
-  }
-  return { found, key };
-}
-
-/** Makes `instance` hold `slot` filed under `key`, and drop it when the instance is collected. */
-function hold(instance, slot, key) {
-  if (live.size >= sweepAt) {
-    sweep();
-  }
-  live.set(key, new WeakRef(instance));
-  instance[HANDLE] = slot;
-  instance[GUARD] = native.guard(slot);
-  return instance;
-}
-
-const classes = new Map();
-
-/**
- * What a failed call on a library object throws: `code` says why (`not_found`, `read_only`, ...) and `target` names the object and
- * member, as in `Client#7.x`. The message begins with the target. A bad argument is not one of these: it is a `TypeError` or a
- * `RangeError`, because it is the script's own mistake and no state is involved.
- *
- * It is one class with the `GnoblinError` of the TypeScript library (`gnoblin-core/errors`), which a shell that imports both has: the
- * module that loads first makes it under a key of the symbol registry and the other takes that one, so `instanceof` holds whichever
- * module the shell imported it from.
- */
-export const GnoblinError = (globalThis[Symbol.for("gnoblin.GnoblinError")] ??= class GnoblinError extends Error {
-  constructor(code, target, message) {
-    super(`${target}: ${message}`);
-    this.name = "GnoblinError";
-    this.code = code;
-    this.target = target;
-  }
-});
-
-let naming = false;
-
-/** The `id` of `self` as text, when it has one that can be read: a failed read of it names nothing and is not another failure. */
-function identity(self) {
-  if (naming || self === undefined || self === null) {
-    return undefined;
-  }
-  naming = true;
-  try {
-    const id = self.id;
-    return typeof id === "string" || typeof id === "number" ? String(id) : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    naming = false;
-  }
-}
-
-// The library words a refusal with the names of the catalog: a member is `class.member` and a parameter or a field of a record is its
-// own name, all in snake_case. A script spells them as the generated class does, so the call site that knows both (its `spell` table,
-// `[class, { member: [spelling, { name: spelling }] }]`) writes the script's spelling in their place.
-const LABEL =
-  /`([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)`((?:\[\d+\]|\.[a-z][a-z0-9_]*)*)(?:: `([a-z][a-z0-9_]*)`((?:\[\d+\]|\.[a-z][a-z0-9_]*)*))?/g;
-const TARGET = /^([A-Za-z0-9_]+)(#[^.:\s]*)?\.([a-z][a-z0-9_]*)(?=:|\()/;
-
-/** What `map` holds under `key` as its own entry, or none. */
-function own(map, key) {
-  return map !== undefined && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
-}
-
-/** `path` (`.field` and `[index]` steps) with each field spelled as `names` spells it. */
-function respellPath(path, names) {
-  return path.replace(/\.([a-z][a-z0-9_]*)/g, (_, field) => `.${own(names, field) ?? field}`);
-}
-
-/**
- * `message` with the catalog's names of the members of the class `spell` describes written as the class `className` spells them: the
- * label of the member (`class.member`, then a record's fields or a list's indexes, then the parameter a refusal names) and the target
- * a library puts first in its own words (`Class#id.member:`). A name `spell` does not know is left as it is. Both are written with the
- * class a script reaches the member on, `shown`, which for a member an augment adds is the class it adds it to (`Gnoblin`).
- */
-function respell(message, className, spell, shown = className) {
-  const [schema, members] = spell;
-  const labelled = message.replace(LABEL, (whole, owner, name, path, parameter, parameterPath) => {
-    const entry = owner === schema ? own(members, name) : undefined;
-    if (entry === undefined) {
-      return whole;
-    }
-    const [spelling, names] = entry;
-    const label = `\`${shown}.${spelling}\`${respellPath(path, names)}`;
-    return parameter === undefined ? label : `${label}: \`${own(names, parameter) ?? parameter}\`${respellPath(parameterPath, names)}`;
-  });
-  return labelled.replace(TARGET, (whole, owner, id, name) => {
-    const entry = owner === className ? own(members, name) : undefined;
-    return entry === undefined ? whole : `${shown}${id ?? ""}.${entry[0]}`;
-  });
-}
-
-/**
- * The site `text` names, as it is compared with a target: a library may spell the member as the script it was written for did
- * (`gnoblin.requestTransition` for `Gnoblin.request_transition`), so letter case, `_` and the `()` of a call are not compared.
- */
-function site(text) {
-  return text.replace(/\(\)$/, "").replace(/_/g, "").toLowerCase();
-}
-
-/**
- * The error to throw for what a call of `member` of `className` threw. The native layer throws an `Error` with the library's words, its
- * `code` as text and the `abi` integer for a failure that has a code; the call site, which knows the class, the object and the member,
- * makes it a `GnoblinError` with the target `Class#id.member` (`Class.member` when there is no object or it has no id). Anything else
- * is returned as it is: a `TypeError` for a bad argument, or an error the script's own code threw. Whichever it is, the names of the
- * catalog in its words are written as the class spells them when the call site gives its `spell` table. `shown` is the class the
- * script reaches the member on, when it is not `className`: a member an augment adds is on the class it adds it to (`Gnoblin`), and
- * the target and the words name that one. The words do not name the site twice: a lead that names the target is dropped.
- */
-export function raise(error, self, className, member, spell, shown = className) {
-  if (!(error instanceof Error) || typeof error.code !== "string" || typeof error.abi !== "number") {
-    if (spell !== undefined && (error instanceof TypeError || error instanceof RangeError)) {
-      const message = respell(error.message, className, spell, shown);
-      if (message !== error.message) {
-        error.message = message;
-      }
-    }
-    return error;
-  }
-  const id = identity(self);
-  const target = id === undefined ? `${shown}.${member}` : `${shown}#${id}.${member}`;
-  let message = spell === undefined ? error.message : respell(error.message, className, spell, shown);
-  const colon = message.indexOf(": ");
-  if (colon > 0 && site(message.slice(0, colon)) === site(target)) {
-    message = message.slice(colon + 2);
-  }
-  return new GnoblinError(error.code, target, message);
-}
-
-/** Opens the namespace the library serves, once for this generation. Throws when the library is not installed. */
-export function open(namespace) {
-  return native.open(namespace);
-}
-
-/** The ids of the class `name` and its members `names` (`p:text`, `m:insert`, `s:changed`), asked of the library the first time they are used. */
-export function ids(namespace, name, names) {
-  let found;
-  return () => (found ??= native.ids(namespace, name, names));
-}
-
-/**
- * Makes `instance` hold `slot`, and drop it when the instance is collected. When a script object holds that library object already, that
- * one is answered and `slot` is let go.
- */
-export function adopt(instance, slot) {
-  const { found, key } = held(slot);
-  return found ?? hold(instance, slot, key);
-}
-
-/** Remembers the class a library object of the name `name` is read as. */
-export function register(namespace, name, constructor) {
-  classes.set(`${namespace}/${name}`, constructor);
-}
-
-/** An instance of the class the library says `slot` is, or of `fallback` when the script has no such class. */
-export function wrap(namespace, slot, fallback) {
-  const { found, key } = held(slot);
-  if (found !== undefined) {
-    return found;
-  }
-  let name;
-  try {
-    name = native.classOf(slot);
-  } catch (error) {
-    throw raise(error, undefined, fallback.name, "classOf");
-  }
-  const constructor = classes.get(`${namespace}/${name}`) ?? fallback;
-  return hold(Object.create(constructor.prototype), slot, key);
-}
-
-export const same = (value) => value;
-export const opt = (value, convert) => (value === undefined || value === null ? undefined : convert(value));
-
-export function need(value, what) {
-  if (value === undefined || value === null) {
-    throw new TypeError(`${what} is required`);
-  }
-  return value;
-}
-
-/** Whether a script object answers the method `name` of the interface `label`: it does with a function, and an object that holds anything else there is refused. */
-export function defines(object, name, label) {
-  const member = object[name];
-  if (typeof member === "function") {
-    return true;
-  }
-  if (member !== undefined && member !== null) {
-    throw new TypeError(`${label}.${name}: expected a function, got ${typeof member}`);
-  }
-  return false;
-}
-
-/**
- * Checks the option bag of a value class: an object, and no field the class lacks. `refused` maps a name that is not a field to the reason
- * the class refuses it, which is said in place of the list of fields.
- */
-export function fields(init, label, known, refused) {
-  if (init === null || typeof init !== "object" || Array.isArray(init)) {
-    throw new TypeError(`${label}: expects an object of fields`);
-  }
-  for (const key of Object.keys(init)) {
-    if (!known.includes(key)) {
-      if (refused !== undefined && Object.hasOwn(refused, key)) {
-        throw new TypeError(`${label}.${key} is not a field: ${refused[key]}`);
-      }
-      throw new TypeError(`${label}: no field "${key}" (known: ${known.join(", ")})`);
-    }
-  }
-}
-
-/**
- * `find(kind, filter)` of a service: the objects of one kind that match `filter`, a table of field values or a predicate. `finders`
- * maps each kind the service knows to the method that lists it and a function that answers the class of its filter, so a kind it does
- * not know is refused with the kinds that work, and so is a table with a field the class lacks.
- */
-export function find(self, label, finders, kind, filter) {
-  const entry = typeof kind === "string" && Object.hasOwn(finders, kind) ? finders[kind] : undefined;
-  if (entry === undefined) {
-    throw new TypeError(
-      `${label}.find: no kind ${JSON.stringify(kind)}; the kinds that work are ${Object.keys(finders).join(", ")}`,
-    );
-  }
-  const [method, queryClass] = entry;
-  if (typeof filter === "function") {
-    return self[method]().filter((found) => filter(found));
-  }
-  if (filter !== undefined && filter !== null && typeof filter === "object" && !(filter instanceof queryClass())) {
-    const Query = queryClass();
-    filter = new Query(filter);
-  }
-  return self[method](filter);
-}
-
-/** A record on its way in: its fields, in the catalog's order. */
-export const rec = (fields) => ({ $t: 1, $v: fields });
-
-/** A member of an enum on its way in, from its name. */
-export function enm(values, value, what) {
-  const at = typeof value === "string" ? values.indexOf(value) : -1;
-  if (at < 0) {
-    throw new TypeError(`${JSON.stringify(value)} is not a value of ${what} (${values.join(", ")})`);
-  }
-  return { $t: 2, $v: at + 1 };
-}
-
-/** Bytes on their way in. */
-export const bytes = (value) => ({ $t: 4, $v: Array.from(value) });
-
-/** An object on its way in: a library object, or a script object that implements an interface (`implement` makes the library's side). */
-export function ref(value, implement) {
-  if (value === null || typeof value !== "object") {
-    throw new TypeError(`expected an object, got ${value === null ? "null" : typeof value}`);
-  }
-  let slot = value[HANDLE];
-  if (slot === undefined) {
-    if (implement === undefined) {
-      throw new TypeError("expected an object the library made");
-    }
-    slot = adopt(value, implement(value))[HANDLE];
-  }
-  return { $t: 3, $v: slot };
-}
-
-/**
- * An object of another namespace's class on its way in. The wire carries no namespace and the two libraries issue the same handle
- * numbers, so a value that is not an instance of `Class` is refused here, before the library could mistake it for one of its own.
- */
-export function refTo(value, Class, what) {
-  if (!(value instanceof Class)) {
-    const got = value === null ? "null" : typeof value === "object" ? (value.constructor?.name ?? "an object") : typeof value;
-    throw new TypeError(`expected ${what}, got ${got}`);
-  }
-  return ref(value);
-}
-
-/** A function the library calls: `decoders` read its arguments and `encode` writes what it answers. */
-export function callback(fn, decoders, encode) {
-  if (typeof fn !== "function") {
-    throw new TypeError(`expected a function, got ${typeof fn}`);
-  }
-  return (member, args) => encode(fn(...args.map((arg, at) => decoders[at](arg))));
-}
-
-/**
- * What a function the library calls for nothing (a callback that answers nothing) hands back. The library does not wait for a Promise,
- * so a callback that returns one is refused with its own words instead of the library's "an object it cannot take".
- */
-export function done(value) {
-  if (value !== null && (typeof value === "object" || typeof value === "function") && typeof value.then === "function") {
-    throw new TypeError(
-      "the callback returned a Promise; it runs once and synchronously, so it cannot be async or await",
-    );
-  }
-  return undefined;
-}
-
-/** A listener of an object's signal or property. It lasts until it is stopped or the generation ends, not until it is collected. */
-export class Listener {
-  #namespace;
-  #registration;
-
-  constructor(namespace, registration) {
-    this.#namespace = namespace;
-    this.#registration = registration;
-  }
-
-  /** Stops hearing. A second call does nothing. */
-  stop() {
-    if (this.#registration !== 0) {
-      const registration = this.#registration;
-      this.#registration = 0;
-      try {
-        native.unlisten(this.#namespace, registration);
-      } catch (error) {
-        throw raise(error, undefined, "Listener", "stop");
-      }
-    }
-  }
-}
-
-/** Listens to `event` of `self`, an object of `className`: `events` maps an event to its member's place in `ids()` and the decoders of its arguments. */
-export function listen(self, namespace, ids, events, event, handler, className) {
-  const spec = events[event];
-  if (spec === undefined) {
-    throw new TypeError(`no event ${JSON.stringify(event)}; the events are ${Object.keys(events).join(", ")}`);
-  }
-  if (typeof handler !== "function") {
-    throw new TypeError(`expected a function, got ${typeof handler}`);
-  }
-  const [at, decoders] = spec;
-  let registration;
-  try {
-    registration = native.listen(self[HANDLE], ids()[at], (member, args) => {
-      handler(...args.map((arg, k) => decoders[k](arg)));
-    });
-  } catch (error) {
-    throw raise(error, self, className, event);
-  }
-  return new Listener(namespace, registration);
-}
-
-/** Writes the property `name` of `self`, an object of `className`, over a time. `spell` is the table of the class (`raise`). */
-export function setTimed(self, member, value, timing, className, name, spell, shown = className) {
-  try {
-    native.setTimed(self[HANDLE], member, value, {
-      seconds: need(timing?.seconds, "timing.seconds"),
-      delay: timing.delay ?? 0,
-      tween: timing.tween ?? 0,
-      samples: timing.samples ?? [],
-    });
-  } catch (error) {
-    throw raise(error, self, className, name, spell, shown);
-  }
-}
-
-/** The members already added to a class, so that loading a library again replaces its own and refuses another's. */
-const augmented = new WeakSet();
-
-function augmentable(target, name) {
-  if (name in target.prototype) {
-    const own = Object.getOwnPropertyDescriptor(target.prototype, name);
-    if (own === undefined || !augmented.has(own.get ?? own.value)) {
-      throw new TypeError(`${target.name} has a member "${name}" of its own: a library cannot add one of the same name`);
-    }
-  }
-}
-
-/**
- * Adds the property `name` to the core class `target`, which reads `read(object)` for the object it is read on. With `write`, an
- * assignment calls `write(object, value)`; without it the property is read-only.
- */
-export function augmentGet(target, name, read, write) {
-  augmentable(target, name);
-  const get = function () {
-    return read(this);
-  };
-  augmented.add(get);
-  const set =
-    write === undefined
-      ? undefined
-      : function (value) {
-          write(this, value);
-        };
-  Object.defineProperty(target.prototype, name, { configurable: true, enumerable: false, get, set });
-}
-
-/** Adds the method `name` to the core class `target`, which calls `run(object, ...args)` for the object it is called on. */
-export function augmentCall(target, name, run) {
-  augmentable(target, name);
-  const value = function (...args) {
-    return run(this, ...args);
-  };
-  augmented.add(value);
-  Object.defineProperty(target.prototype, name, { configurable: true, enumerable: false, writable: true, value });
-}
-
-/**
- * `set(props, options)` of an object: writes each property `props` names in one transition, which `request(work, options)` commits.
- * Every key must be a writable property of the object, or nothing is written. Without `options` the change is not animated.
- */
-export function assign(self, label, props, options, request) {
-  const id = identity(self);
-  const target = id === undefined ? label : `${label}#${id}`;
-  if (props === null || typeof props !== "object" || Array.isArray(props)) {
-    throw new TypeError(`${target}.set: expects an object of properties`);
-  }
-  for (const key of Object.keys(props)) {
-    let found;
-    for (let at = self; at !== null && found === undefined; at = Object.getPrototypeOf(at)) {
-      found = Object.getOwnPropertyDescriptor(at, key);
-    }
-    if (found === undefined || typeof found.set !== "function") {
-      throw new TypeError(`${target}.set: ${key} is not a writable property`);
-    }
-  }
-  return request(() => {
-    for (const [key, value] of Object.entries(props)) {
-      self[key] = value;
-    }
-  }, options ?? { duration: 0 });
-}
-
-/** Where a service class keeps the kinds its `find` knows: `[method, () => QueryClass]` by kind name. */
-export const FINDERS = Symbol("finders");
-
-/** The kinds libraries above added to a class's `find`, so loading a library again replaces its own and refuses another's. */
-const augmentedKinds = new WeakSet();
-
-/** Adds the kind `kind` to the `find` of the core class `target`: its objects are listed by the method `method`, which a library above
- * added, filtered by the record class `query()` returns. */
-export function augmentFind(target, kind, method, query) {
-  const table = target[FINDERS];
-  if (table === undefined) {
-    throw new TypeError(`${target.name} has no find: a library cannot add the kind "${kind}" to it`);
-  }
-  if (Object.hasOwn(table, kind) && !augmentedKinds.has(table[kind])) {
-    throw new TypeError(`${target.name}.find has a kind "${kind}" of its own: a library cannot add one of the same name`);
-  }
-  const entry = [method, query];
-  augmentedKinds.add(entry);
-  table[kind] = entry;
-}
-"#;
+/// The runtime every generated module imports (`gnoblin-core/generated/object_base`): a source file of its own, `runtime/object_base.js`,
+/// which the engine that runs it is tested with (`crates/gnoblin-js/tests/object_runtime.rs`).
+pub(super) const BASE_JS: &str = include_str!("runtime/object_base.js");
 
 /// The declarations of `object_base.js`.
-pub(super) const BASE_DTS: &str = r#"// The parts of the object runtime a script sees.
+pub(super) const BASE_DTS: &str = include_str!("runtime/object_base.d.ts");
 
-/** A listener of an object's signal or property. It lasts until it is stopped or the generation ends. */
-export declare class Listener {
-  /** Stops hearing. A second call does nothing. */
-  stop(): void;
+/// Whether the JavaScript expression `written` writes a record (`enc_rec_*`), whose refusal names its path from the call site: the list
+/// or the record field that holds it adds its step (`B.each`, `B.step`).
+fn writes_records(written: &str) -> bool {
+    written.contains("enc_rec_")
 }
-
-/** Why a call failed. */
-export type ErrorCode =
-  | "invalid_argument"
-  | "not_found"
-  | "already_exists"
-  | "invalid_state"
-  | "read_only"
-  | "unsupported"
-  | "denied"
-  | "busy"
-  | "cancelled"
-  | "timed_out"
-  | "unavailable"
-  | "internal"
-  | "config_rejected";
-
-/**
- * What a failed call on a library object throws. `code` says why and `target` names the object and member, as in `Client#7.x`; the
- * message begins with the target. A bad argument throws a `TypeError` or a `RangeError` instead.
- */
-export declare class GnoblinError extends Error {
-  /** Stable reason code for this failure. */
-  readonly code: ErrorCode;
-  /** The object and member the failed call named. */
-  readonly target: string;
-  constructor(code: ErrorCode, target: string, message: string);
-}
-
-/** How a property is written over a time. */
-export interface Timing {
-  /** The duration in seconds. */
-  seconds: number;
-  /** Seconds the start value is held before the change begins. */
-  delay?: number;
-  /** The `tween` node whose progress drives the write, when there is one. */
-  tween?: number;
-  /** The curve: progress from 0 to 1, spread evenly over the duration. */
-  samples?: number[];
-}
-"#;
 
 fn class_name(object: &ObjectType) -> String {
     values::js_class(&object.name, &object.export)
@@ -672,6 +143,9 @@ impl<'a> Js<'a> {
                 let item = self.enc(inner, "item")?;
                 if item == "item" {
                     e.to_owned()
+                } else if writes_records(&item) {
+                    // A refusal of a record in the list names its index (`B.refuse`).
+                    format!("B.each({e}, (item) => {item})")
                 } else {
                     format!("{e}.map((item) => {item})")
                 }
@@ -845,9 +319,10 @@ impl<'a> Js<'a> {
         format!(", {{ {} }}", reasons.join(", "))
     }
 
-    /// The expression that makes the library's value of `property` from the script's `given`.
+    /// The expression that makes the library's value of `property` from the script's `given`. A field that holds records names
+    /// itself in a refusal of one of them (`B.step`).
     fn field_in(&self, owner: &str, property: &Property, given: &str) -> Result<String, String> {
-        Ok(match absent(property) {
+        let written = match absent(property) {
             Absent::Default(default) => {
                 self.enc(&property.ty, &format!("({given} ?? {})", self.default_expr(default)))?
             }
@@ -856,6 +331,11 @@ impl<'a> Js<'a> {
                 &property.ty,
                 &format!("B.need({given}, {})", quote(&format!("{owner}.{}", js_field(property)))),
             )?,
+        };
+        Ok(if writes_records(&written) {
+            format!("B.step({}, () => {written})", quote(&js_field(property)))
+        } else {
+            written
         })
     }
 
@@ -894,7 +374,7 @@ impl<'a> Js<'a> {
         }
         c.line("if (record === null || typeof record !== \"object\") {");
         c.line(format!(
-            "  throw new TypeError(`expected a {class} object, got ${{record === null ? \"null\" : typeof record}}`);"
+            "  throw B.refuse(`expected a {class} object, got ${{record === null ? \"null\" : typeof record}}`);"
         ));
         c.line("}");
         // A bag a script wrote is checked as the class's constructor checks it: a field the class lacks is refused, not dropped.
@@ -1031,7 +511,7 @@ impl<'a> Js<'a> {
         c.line("  }");
         c.line("}");
         c.line(format!(
-            "throw new TypeError(`expected a {class} (one of {}), got ${{record === null ? \"null\" : typeof record === \"object\" ? record.constructor.name : typeof record}}`);",
+            "throw B.refuse(`expected a {class} (one of {}), got ${{record === null ? \"null\" : typeof record === \"object\" ? record.constructor.name : typeof record}}`);",
             classes.join(", ")
         ));
         c.dedent();
@@ -1138,17 +618,24 @@ impl<'a> Js<'a> {
         events
     }
 
+    /// The parameters of a method and the expressions that write its arguments. An argument that holds records names its parameter in
+    /// a refusal of one of them (`B.arg`).
     fn params_source(&self, fields: &[Field]) -> Result<(String, Vec<String>), String> {
         let names: Vec<String> = fields.iter().map(param_name).collect();
         let encoded = fields
             .iter()
             .zip(&names)
             .map(|(field, name)| {
-                if field.optional {
-                    Ok(format!("B.opt({name}, (value) => {})", self.enc(&field.ty, "value")?))
+                let written = if field.optional {
+                    format!("B.opt({name}, (value) => {})", self.enc(&field.ty, "value")?)
                 } else {
-                    self.enc(&field.ty, name)
-                }
+                    self.enc(&field.ty, name)?
+                };
+                Ok(if writes_records(&written) {
+                    format!("B.arg({}, () => {written})", quote(name))
+                } else {
+                    written
+                })
             })
             .collect::<Result<Vec<_>, String>>()?;
         Ok((names.join(", "), encoded))

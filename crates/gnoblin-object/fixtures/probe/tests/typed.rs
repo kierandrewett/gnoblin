@@ -9,7 +9,7 @@ use gnoblin_fixture_object_probe::api::{
 };
 use gnoblin_fixture_object_probe::{live_objects, objects, problems, turn};
 use gnoblin_object::typed::FromVal;
-use gnoblin_object::{ErrorCode, Fail, Val};
+use gnoblin_object::{ErrorCode, Fail, FailKind, Val};
 
 #[test]
 fn the_catalog_is_implemented() {
@@ -156,6 +156,21 @@ fn calls_take_optional_arguments_and_static_functions_need_no_object() {
     assert_eq!(refused.reason(), None);
     assert_eq!(refused.code(), ErrorCode::InvalidArgument);
     assert_eq!(refused.target(), Some("Probe.clamp"));
+}
+
+#[test]
+fn a_number_out_of_range_is_a_range_failure_that_names_its_site_once() {
+    let objects = objects();
+    let probe = Probe::new(&objects, 4).unwrap();
+    assert_eq!(probe.scale(0.5).unwrap(), 2.0);
+    let refused: Fail = probe.scale(0.0).unwrap_err();
+    // The library names the site itself, as data; the typed call names the same one, so the words say it once.
+    assert_eq!(
+        (refused.kind(), refused.code, refused.reason()),
+        (FailKind::Range, gnoblin_core_abi::E_TYPE, None)
+    );
+    assert_eq!(refused.target(), Some("Probe.scale"));
+    assert_eq!(refused.to_string(), "Probe.scale: must be above 0, got 0");
 }
 
 #[test]

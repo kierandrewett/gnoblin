@@ -32,20 +32,6 @@ thread_local! {
     static OPENED: Cell<Option<(GnoblinCtx, &'static Objects)>> = const { Cell::new(None) };
 }
 
-impl From<Fail> for CoreError {
-    fn from(fail: Fail) -> CoreError {
-        CoreError::new(ErrorKind::from_code(fail.code), fail.message)
-    }
-}
-
-/// What a handler of a typed class answers the core's errors as: `?` on a call of the core (`g.objects()?`) inside a closure that
-/// returns `Result<_, Fail>` ends the handler with the core's failure, its kind as the code and its text as the message.
-impl From<CoreError> for Fail {
-    fn from(error: CoreError) -> Fail {
-        Fail::new(error.kind().code(), error.to_string())
-    }
-}
-
 impl Host {
     /// The typed object model of `gnoblin.model` for this generation. Asked again, it gives the handle it made before, so the ids of
     /// the classes are looked up once.

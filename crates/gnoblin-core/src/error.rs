@@ -7,6 +7,7 @@
 use std::fmt;
 
 use gnoblin_core_abi as abi;
+use gnoblin_object::Fail;
 
 use crate::sys;
 
@@ -35,11 +36,14 @@ impl ErrorKind {
     }
 }
 
-/// A failed call: what kind of failure, and the core's text for it.
+/// A failed call: what kind of failure, and the core's text for it. A failure of the object protocol keeps the whole [`Fail`] it came
+/// from ([`CoreError::failure`]): its script code (`read_only`), its kind and its site (`Client#7.x`), so a shell that uses `?` on a
+/// typed call and turns the error back into a `Fail` loses none of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreError {
     kind: ErrorKind,
     message: String,
+    failure: Option<Box<Fail>>,
 }
 
 impl CoreError {
@@ -47,6 +51,7 @@ impl CoreError {
         CoreError {
             kind,
             message: message.into(),
+            failure: None,
         }
     }
 
@@ -60,9 +65,38 @@ impl CoreError {
         self.kind
     }
 
-    /// The core's text, which may be empty.
+    /// The core's text, which may be empty. A failure of the object protocol puts the site it names first (`Client#7.x: ...`).
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// The failure of the object protocol this error came from, with its script code ([`Fail::reason`]), its kind
+    /// ([`Fail::kind`]: a bad argument, a number out of range, or a failure with a code) and its site ([`Fail::target`]); none for a
+    /// failure of the core's own table.
+    pub fn failure(&self) -> Option<&Fail> {
+        self.failure.as_deref()
+    }
+}
+
+impl From<Fail> for CoreError {
+    fn from(fail: Fail) -> CoreError {
+        CoreError {
+            kind: ErrorKind::from_code(fail.code),
+            message: fail.full_text(),
+            failure: Some(Box::new(fail)),
+        }
+    }
+}
+
+/// What a handler of a typed class answers the core's errors as: `?` on a call of the core (`g.objects()?`) inside a closure that
+/// returns `Result<_, Fail>` ends the handler with the core's failure. One that came from the object protocol is that failure as it
+/// was; any other has its kind as the code and its text as the message.
+impl From<CoreError> for Fail {
+    fn from(error: CoreError) -> Fail {
+        match error.failure {
+            Some(failure) => *failure,
+            None => Fail::new(error.kind.code(), error.to_string()),
+        }
     }
 }
 
@@ -118,5 +152,23 @@ mod tests {
         let error = CoreError::new(ErrorKind::Retired, "generation 3 has been retired");
         assert_eq!(error.to_string(), "generation retired: generation 3 has been retired");
         assert_eq!(CoreError::new(ErrorKind::Busy, "").to_string(), "busy");
+    }
+
+    #[test]
+    fn a_failure_of_the_object_protocol_keeps_its_code_and_site_both_ways() {
+        let fail = Fail::read_only("`client.x` is read-only").at("Client#7.x");
+        let error = CoreError::from(fail.clone());
+        assert_eq!(error.kind(), ErrorKind::Type);
+        assert_eq!(
+            error.to_string(),
+            "wrong value type: Client#7.x: `client.x` is read-only"
+        );
+        assert_eq!(
+            error.failure().and_then(Fail::reason),
+            Some(gnoblin_object::ErrorCode::ReadOnly)
+        );
+        assert_eq!(Fail::from(error), fail, "the failure comes back as it went");
+        let refused = Fail::refused(gnoblin_object::ErrorCode::ConfigRejected, "no");
+        assert_eq!(Fail::from(CoreError::from(refused.clone())).reason(), refused.reason());
     }
 }

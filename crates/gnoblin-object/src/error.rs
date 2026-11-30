@@ -1,8 +1,10 @@
-//! A failed call: an `E_*` code of the ABI, the script API's string code, and the words that go with it.
+//! A failed call: an `E_*` code of the ABI, its kind, the script API's string code, the site it names and the words that go with it.
 //!
 //! The ABI's integer says what kind of failure it was and is what every shell has always read. `E_REFUSED` and `E_ERR` stand for several
-//! things the script API tells apart, so a failure also carries an [`ErrorCode`], the one set of `infra/site/reference-src/error-codes.md`, which a
-//! library reports through `GnoblinObjectApi::last_error_code` and a client reads beside the integer.
+//! things the script API tells apart, so a failure also carries an [`ErrorCode`], the one set of `infra/site/reference-src/error-codes.md`.
+//! A bad argument carries none, and is a type error or, for a number out of range, a range error: its [`FailKind`]. A library reports
+//! all of it as data through `GnoblinObjectApi::last_failure` (and the code alone through `last_error_code`), and a client reads it beside
+//! the integer, so no script runtime reads a kind back out of the words.
 
 use gnoblin_core_abi as abi;
 
@@ -96,6 +98,39 @@ impl ErrorCode {
     }
 }
 
+/// What kind of failure a call had: what decides the error a script runtime raises for it. A bad argument has no [`ErrorCode`]: it is
+/// a type error, or a range error when it is a number outside what the member takes. Every other failure has a code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FailKind {
+    /// A value of the wrong kind, or a call the class does not take (`TypeError`).
+    Type,
+    /// A number outside the range the member takes (`RangeError`).
+    Range,
+    /// Any other failure, which [`Fail::reason`] gives the code of (`GnoblinError`).
+    State,
+}
+
+impl FailKind {
+    /// The `FAIL_*` constant of the ABI (`GnoblinFailure.kind`).
+    pub const fn abi(self) -> u32 {
+        match self {
+            FailKind::Type => abi::FAIL_TYPE,
+            FailKind::Range => abi::FAIL_RANGE,
+            FailKind::State => abi::FAIL_STATE,
+        }
+    }
+
+    /// The kind a `FAIL_*` constant names; none for `FAIL_NONE` or a constant this client does not know.
+    pub const fn of_abi(kind: u32) -> Option<FailKind> {
+        match kind {
+            abi::FAIL_TYPE => Some(FailKind::Type),
+            abi::FAIL_RANGE => Some(FailKind::Range),
+            abi::FAIL_STATE => Some(FailKind::State),
+            _ => None,
+        }
+    }
+}
+
 impl std::fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
@@ -107,11 +142,15 @@ impl std::fmt::Display for ErrorCode {
 pub struct Fail {
     /// The negative `E_*` code the ABI returns for it. [`Fail::code`] is the script API's code for the same failure.
     pub code: i32,
-    /// What went wrong, in words, for the last-error text and the shell's log.
+    /// What went wrong, in words, for the last-error text and the shell's log. The site the failure names, when it names one, is
+    /// [`Fail::target`] and not part of the words.
     pub message: String,
     /// The script API's code. None is a bad argument (`E_TYPE`), which the script API raises as a `TypeError` with no code.
     reason: Option<ErrorCode>,
-    /// The object and member the failed call named (`Client#7.x`), set by the caller that knows them.
+    /// A bad argument that is a number out of range ([`FailKind::Range`]).
+    range: bool,
+    /// The object and member the failed call named (`Client#7.x`), set by the caller that knows them, or by the library that names a
+    /// site of its own (`Camera2D#3.zoom`).
     target: Option<String>,
 }
 
@@ -126,7 +165,24 @@ impl Fail {
             code,
             message: message.into(),
             reason: ErrorCode::of_abi(code),
+            range: false,
             target: None,
+        }
+    }
+
+    /// The failure a library reported as data (`GnoblinObjectApi::last_failure`) for a call that returned `code`: its kind, its reason
+    /// (`not_found`; ignored for a bad argument), the site it named, if any, and its words.
+    pub(crate) fn reported(code: i32, kind: FailKind, reason: Option<ErrorCode>, target: &str, words: String) -> Fail {
+        let reason = match kind {
+            FailKind::Type | FailKind::Range => None,
+            FailKind::State => reason.or(ErrorCode::of_abi(code)).or(Some(ErrorCode::InvalidArgument)),
+        };
+        Fail {
+            code,
+            message: words,
+            reason,
+            range: kind == FailKind::Range,
+            target: (!target.is_empty()).then(|| target.to_owned()),
         }
     }
 
@@ -138,6 +194,15 @@ impl Fail {
     /// A value of the wrong kind, or a call the class does not take: the script's mistake, which carries no code.
     pub fn type_error(message: impl Into<String>) -> Fail {
         Fail::new(abi::E_TYPE, message)
+    }
+
+    /// A number outside the range the member takes (`must be above 0`): a bad argument like [`Fail::type_error`], which a script runtime
+    /// raises as its range error (`RangeError`). The ABI code is `E_TYPE`, as a shell built before the kind reads it.
+    pub fn range(message: impl Into<String>) -> Fail {
+        Fail {
+            range: true,
+            ..Fail::type_error(message)
+        }
     }
 
     /// A handle of an object that is gone, or never was (`not_found`).
@@ -180,19 +245,18 @@ impl Fail {
         self
     }
 
-    /// This failure for the call that named `target` (`Client#7.x`): the object and member, built where they are known. The words lose
-    /// the symbolic ABI code a last-error text starts with, and the target when the library's own words begin with it, because
-    /// [`Display`](std::fmt::Display) puts the target first. The library may spell that lead as the script it was written for does
-    /// (`gnoblin.requestTransition:` for `Gnoblin.request_transition`), so letter case, `_` and the `()` of a call are not compared.
+    /// This failure for the call that named `target` (`Client#7.x`): the object and member, built where they are known
+    /// ([`crate::site::target`]). The words lose the symbolic ABI code a last-error text starts with. A site the failure already
+    /// names (the library's own, or the lead of its words) is dropped when it is `target` in another spelling ([`crate::site::same`]),
+    /// because [`Display`](std::fmt::Display) puts the target first, and kept before the words when it names another site.
     #[must_use]
     pub fn at(mut self, target: impl Into<String>) -> Fail {
         let target = target.into();
-        let words = self.text();
-        let words = match words.split_once(": ") {
-            Some((lead, rest)) if same_site(lead.strip_suffix("()").unwrap_or(lead), &target) => rest,
-            _ => words,
-        }
-        .to_owned();
+        let words = match self.target.take() {
+            Some(lead) if !crate::site::same(&lead, &target) => format!("{lead}: {}", self.text()),
+            Some(_) => self.text().to_owned(),
+            None => crate::site::unlead(self.text(), &target).to_owned(),
+        };
         self.message = words;
         self.target = Some(target);
         self
@@ -228,6 +292,25 @@ impl Fail {
         self.reason
     }
 
+    /// What kind of failure it was: a bad argument ([`FailKind::Type`]), a number out of range ([`FailKind::Range`]), or a failure
+    /// with a code ([`FailKind::State`]).
+    pub fn kind(&self) -> FailKind {
+        match (self.reason, self.range) {
+            (Some(_), _) => FailKind::State,
+            (None, true) => FailKind::Range,
+            (None, false) => FailKind::Type,
+        }
+    }
+
+    /// The words with the site the failure names first (`Camera2D#3.zoom: must be above 0`), without the symbolic ABI code: what a
+    /// script runtime shows for a bad argument, and what [`Display`](std::fmt::Display) shows without that symbol.
+    pub fn full_text(&self) -> String {
+        match &self.target {
+            Some(target) => format!("{target}: {}", self.text()),
+            None => self.text().to_owned(),
+        }
+    }
+
     /// The object and member of the call that failed, when the caller named them.
     pub fn target(&self) -> Option<&str> {
         self.target.as_deref()
@@ -255,18 +338,6 @@ impl std::fmt::Display for Fail {
 }
 
 impl std::error::Error for Fail {}
-
-/// Whether the lead of a library's words, `lead`, names the site `target`: letter case and `_` aside (`gnoblin.requestTransition` names
-/// `Gnoblin.request_transition`), as the script the library was written for may spell a member otherwise than the caller does.
-fn same_site(lead: &str, target: &str) -> bool {
-    let key = |text: &str| {
-        text.chars()
-            .filter(|c| *c != '_')
-            .map(|c| c.to_ascii_lowercase())
-            .collect::<String>()
-    };
-    key(lead) == key(target)
-}
 
 #[cfg(test)]
 mod tests {
@@ -341,5 +412,47 @@ mod tests {
             other.to_string(),
             "Gnoblin.request_transition: Workspace#2.layout: the layout is gone"
         );
+    }
+
+    #[test]
+    fn the_kind_is_a_type_a_range_or_a_coded_failure() {
+        assert_eq!(Fail::type_error("x").kind(), FailKind::Type);
+        let range = Fail::range("`camera.zoom` must be above 0");
+        assert_eq!(
+            (range.kind(), range.code, range.reason()),
+            (FailKind::Range, abi::E_TYPE, None)
+        );
+        assert_eq!(Fail::read_only("x").kind(), FailKind::State);
+        assert_eq!(Fail::stale("x").kind(), FailKind::State);
+        for kind in [FailKind::Type, FailKind::Range, FailKind::State] {
+            assert_eq!(FailKind::of_abi(kind.abi()), Some(kind));
+        }
+        assert_eq!(FailKind::of_abi(abi::FAIL_NONE), None);
+    }
+
+    #[test]
+    fn a_site_the_library_named_is_dropped_when_it_is_the_call_and_kept_when_it_is_another() {
+        let camera = Fail::range("must be above 0").at("Camera2D#3.zoom");
+        assert_eq!(camera.full_text(), "Camera2D#3.zoom: must be above 0");
+        assert_eq!(
+            camera.clone().at("Camera2D#3.zoom").to_string(),
+            "Camera2D#3.zoom: must be above 0"
+        );
+        let style = Fail::type_error("must be finite")
+            .at("Client#3.style.opacity")
+            .at("ClientStyle.opacity");
+        assert_eq!(
+            style.to_string(),
+            "ClientStyle.opacity: Client#3.style.opacity: must be finite"
+        );
+        assert_eq!(style.kind(), FailKind::Type);
+    }
+
+    #[test]
+    fn a_thread_or_abi_failure_is_invalid_state_or_unsupported() {
+        // `infra/site/reference-src/error-codes.md`: `invalid_state` is a call the state does not allow (the wrong thread is one) and
+        // `unsupported` what the installed library cannot do (an ABI it does not speak). `data/js/gnoblin-std/native_error.ts` agrees.
+        assert_eq!(ErrorCode::of_abi(abi::E_THREAD), Some(ErrorCode::InvalidState));
+        assert_eq!(ErrorCode::of_abi(abi::E_ABI), Some(ErrorCode::Unsupported));
     }
 }

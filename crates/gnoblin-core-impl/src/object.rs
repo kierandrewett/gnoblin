@@ -111,8 +111,9 @@ fn schedule(ctx: GnoblinCtx) {
     let _ = registry::post(ctx, flush, user_of(ctx), None);
 }
 
+/// The last-error text of a failed object call: the site it names, when it names one, then its words.
 fn set_last(fail: &Fail) {
-    set_code_error(fail.code, fail.message.clone());
+    set_code_error(fail.code, fail.full_text());
 }
 
 fn log(ctx: GnoblinCtx, level: u32, message: &str) {

@@ -6,8 +6,10 @@
 
 use gnoblin_core::host::{CoreError, ErrorKind};
 use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyTimeoutError, PyTypeError};
+use pyo3::exceptions::{PyException, PyTimeoutError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyDict, PyType};
 
 create_exception!(
     _gnoblin_core,
@@ -87,12 +89,44 @@ pub(crate) fn core_error(error: &CoreError) -> PyErr {
     to_py(Some(error.kind()), &error.to_string())
 }
 
-/// `error` with the script API's code in its `code` attribute (`not_found`, `read_only`, ...). A generated member adds the `target`.
-pub(crate) fn with_code(error: PyErr, code: &str) -> PyErr {
+/// `error`, a failure of an object call, with the script API's code in its `code` attribute (`not_found`, `read_only`, ...), its words
+/// alone in `words` and the site the library named in `lead` (none when it named none). A generated member adds the `target`
+/// (`_named` of `gnoblin.objects._base`), and drops `lead` from the words when it is that site.
+pub(crate) fn with_failure(error: PyErr, code: &str, words: &str, lead: Option<&str>) -> PyErr {
     Python::attach(|py| {
-        let _ = error.value(py).setattr("code", code);
+        let value = error.value(py);
+        let _ = value.setattr("code", code);
+        let _ = value.setattr("words", words);
+        let _ = value.setattr("lead", lead);
     });
     error
+}
+
+/// `RangeError`: a number outside the range a member takes. It is a `TypeError`, as a bad argument has always been, and a
+/// `ValueError`, as a value of the right type that is out of range is in Python; made once per interpreter.
+fn range_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
+    static RANGE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    RANGE
+        .get_or_try_init(py, || {
+            let namespace = PyDict::new(py);
+            namespace.set_item("__module__", "gnoblin.errors")?;
+            namespace.set_item(
+                "__doc__",
+                "A number outside the range the member takes: a TypeError, as every bad argument, and a ValueError.",
+            )?;
+            let bases = (py.get_type::<PyTypeError>(), py.get_type::<PyValueError>());
+            let made = py.get_type::<PyType>().call1(("RangeError", bases, namespace))?;
+            Ok::<_, PyErr>(made.cast_into::<PyType>()?.unbind())
+        })
+        .map(|range| range.bind(py))
+}
+
+/// The exception for a number out of range, with `message`.
+pub(crate) fn range_error(message: &str) -> PyErr {
+    Python::attach(|py| match range_type(py) {
+        Ok(range) => PyErr::from_type(range.clone(), message.to_owned()),
+        Err(error) => error,
+    })
 }
 
 /// Registers the exception classes in the module. `GnoblinError` has `code` and `target`, none until a failure of an object call sets them.
@@ -110,6 +144,7 @@ pub(crate) fn add_to(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("UnsupportedError", py.get_type::<UnsupportedError>())?;
     module.add("BusyError", py.get_type::<BusyError>())?;
     module.add("ThreadError", py.get_type::<ThreadError>())?;
+    module.add("RangeError", range_type(py)?)?;
     Ok(())
 }
 
@@ -123,6 +158,7 @@ pub(crate) fn build(module: &Bound<'_, PyModule>) -> PyResult<()> {
             "GnoblinError",
             "MemberError",
             "NodeGoneError",
+            "RangeError",
             "RefusedError",
             "RetiredError",
             "StaleError",

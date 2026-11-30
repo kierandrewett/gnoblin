@@ -190,6 +190,13 @@ fn build() -> Library {
                 format!("hello, {name}")
             }))
         })
+        .method("scale", |s, _, args| {
+            let factor = args[0].double()?;
+            if factor <= 0.0 {
+                return Err(Fail::range(format!("must be above 0, got {factor}")).at("Probe.scale"));
+            }
+            Ok(Val::Double(s.count as f64 * factor))
+        })
         .method("reach", |_, _, args| {
             let from = args[0].record()?;
             let (x, y) = (from[0].double()?, from[1].double()?);
@@ -271,7 +278,7 @@ fn build() -> Library {
     builder.finish(Hooks {
         first_use: |_| Ok(()),
         schedule: |_| {},
-        set_last: |fail| LAST.with(|last| *last.borrow_mut() = fail.message.clone()),
+        set_last: |fail| LAST.with(|last| *last.borrow_mut() = fail.full_text()),
         log: |_, _, _| {},
         foreign: |_: abi::GnoblinCtx, _: &str| Err(Fail::no_such("the probe has no base classes")),
     })

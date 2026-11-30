@@ -95,8 +95,9 @@ pub(crate) fn core_api(ctx: GnoblinCtx) -> Res<gnoblin_object::client::Api> {
     foreign(ctx, "gnoblin.model")
 }
 
+/// A failure of the core as the object protocol's: one the core's object protocol made is that failure as it was (`CoreError::failure`).
 fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
-    Fail::new(error.kind().code(), error.to_string())
+    Fail::from(error)
 }
 
 /// A generation made its first object: its end takes every object, listener and closure with it.
@@ -115,8 +116,9 @@ fn schedule(ctx: GnoblinCtx) {
     let _ = g.poster().post(move |_g| LIB.with(|lib| lib.flush(ctx)));
 }
 
+/// The last-error text of a failed object call: the symbol of its code, then the site it names (`Camera2D#3.zoom`), then its words.
 fn set_last(fail: &Fail) {
-    crate::error::set_last(format!("{}: {}", crate::error::code_name(fail.code), fail.message));
+    crate::error::set_last(format!("{}: {}", crate::error::code_name(fail.code), fail.full_text()));
 }
 
 fn log(ctx: GnoblinCtx, level: u32, message: &str) {

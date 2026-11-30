@@ -104,9 +104,7 @@ fn above_zero(owner: &str, name: &str, value: f64) -> Res<f64> {
     if value.is_finite() && value > 0.0 {
         Ok(value)
     } else {
-        Err(Fail::type_error(format!(
-            "{owner}: {name} must be above 0, got {value}"
-        )))
+        Err(Fail::range(format!("{owner}: {name} must be above 0, got {value}")))
     }
 }
 
@@ -824,7 +822,7 @@ fn distance(value: &str) -> Res<()> {
 
 fn scale_limits(min: f64, max: f64) -> Res<()> {
     if min > max {
-        return Err(Fail::type_error(format!(
+        return Err(Fail::range(format!(
             "ViewScaleBinding: maxScale must be above or equal to minScale ({max} is below {min})"
         )));
     }

@@ -258,6 +258,16 @@ name = "loud"
 type = "bool"
 optional = true
 
+# `count` times `factor`. A factor of 0 or less is refused as out of range, with the site the library names itself (`Probe.scale`).
+[[object.method]]
+name = "scale"
+since = "0.1.0"
+returns = "double"
+
+[[object.method.param]]
+name = "factor"
+type = "double"
+
 # The distance of a point from the origin.
 [[object.method]]
 name = "reach"
