@@ -33,7 +33,8 @@ use gnoblin_core::host::{Host, NodeId};
 use gnoblin_object::server::Builder;
 
 use crate::animation::engine::read_prop;
-use crate::animation::staging::{self, Prop};
+use crate::animation::staging::Prop;
+use crate::animation::transaction::{stage_or_release, staged};
 use crate::error::{Fail, Res};
 use crate::state::State;
 
@@ -81,7 +82,7 @@ pub(crate) struct SceneState {
 
 /// The staged value of a property while a transition is staging, else the tree's.
 pub(crate) fn read_through(g: &Host, node: u64, key: &str) -> Option<Prop> {
-    staging::peek(node, key).or_else(|| read_prop(g, node, key))
+    staged(g, node, key).or_else(|| read_prop(g, node, key))
 }
 
 /// A write of one property: skipped when the node already holds the value, held when a transition is staging, else made at once.
@@ -89,10 +90,9 @@ pub(crate) fn write(g: &Host, node: u64, label: &str, key: &str, value: Prop) ->
     if read_through(g, node, key).as_ref() == Some(&value) {
         return Ok(());
     }
-    if staging::capture(node, key, &value) {
+    if stage_or_release(g, node, key, &value) {
         return Ok(());
     }
-    staging::released(node, key);
     g.node(NodeId(node))
         .set(key, value.to_value())
         .map_err(|error| with_context(error, &format!("{label}.{key}: the shell refused the write")))

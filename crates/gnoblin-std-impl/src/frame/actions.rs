@@ -11,6 +11,7 @@ use super::client::{Hook, Win};
 use super::{CloseFade, FrameId, en};
 use crate::animation::engine::motion;
 use crate::animation::staging::Prop;
+use crate::animation::transaction;
 use crate::ui::widget::Ui;
 
 /// The fade on close: out over 0.18 s, as the window shrinks to 0.92 of its size.
@@ -67,30 +68,13 @@ impl Ui {
 /// Moves the window's `opacity` and `scale` over `duration` milliseconds, as one transition: the fade of a closing window.
 fn fade(ui: &Rc<Ui>, node: u64, opacity: f64, scale: [f64; 3], duration: f64, easing: u32) -> Result<(), String> {
     let std = crate::table::quiet_of(ui.ctx).map_err(|fail| fail.message)?;
-    let options = abi::GnoblinStdTransitionOptions {
-        size: size_of::<abi::GnoblinStdTransitionOptions>() as u32,
-        autoplay: 1,
-        easing,
-        reserved: 0,
-        duration_ms: duration,
-        delay_ms: 0.0,
-    };
-    std.st
-        .borrow_mut()
-        .transition_begin(&options)
-        .map_err(|fail| fail.message)?;
-    let staged = {
+    transaction::run(&std, &transaction::options(duration, easing), None, || {
         let mut st = std.st.borrow_mut();
         st.transition_set(node, "opacity", Prop::Number(opacity))
             .and_then(|()| st.transition_set(node, "scale", Prop::Triple(scale)))
-    };
-    if let Err(fail) = staged {
-        std.st.borrow_mut().transition_abort();
-        return Err(fail.message);
-    }
-    crate::animation::table::commit_staged(&std)
-        .map(drop)
-        .map_err(|fail| fail.message)
+    })
+    .map(drop)
+    .map_err(|fail| fail.message)
 }
 
 /// Starts the fade out of a window that is being closed, and closes it after the fade; a second call while it fades does nothing.

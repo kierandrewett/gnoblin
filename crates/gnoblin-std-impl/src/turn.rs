@@ -31,8 +31,8 @@ use gnoblin_core::host::{Host, LogLevel, Rect};
 use gnoblin_std_abi as abi;
 
 use crate::animation::easing::Easing;
-use crate::animation::engine::Options;
 use crate::animation::staging::{Curve, Prop, Staged};
+use crate::animation::transaction::Options;
 use crate::floating::{grow, shrink};
 use crate::layout::{LayoutContext, Placement};
 use crate::nodes;
@@ -301,9 +301,9 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 .apply_placements(&run.tiled, &placements, &plan.cx.area),
             Err(fail) => {
                 std.st.borrow_mut().compute_failed = Some(fail.message.clone());
-                // A transition that is committing answers the failure to the shell that asked for it (`commit_staged`), so it is not
-                // also a notice of the turn.
-                if !crate::animation::staging::active() {
+                // A transition that is committing answers the failure to the shell that asked for it (`transaction::commit`), so it is
+                // not also a notice of the turn.
+                if !std.stage.is_open() {
                     g.log_at(
                         crate::object::failure_level(fail.code),
                         &format!(

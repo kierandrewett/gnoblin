@@ -13,11 +13,11 @@ use std::rc::Rc;
 use gnoblin_core::{BindingEvent, GestureBindingHandlers};
 use gnoblin_object::server::Builder;
 use gnoblin_object::{Fail, Val};
-use gnoblin_std_abi::{GnoblinStdTransitionOptions, STD_EASING_EASE_OUT};
+use gnoblin_std_abi::STD_EASING_EASE_OUT;
 
 use super::binding::{BindStep, Flavour, PolicyBinding, gesture_handlers, members};
 use crate::animation::engine::motion;
-use crate::animation::table::commit_staged;
+use crate::animation::transaction;
 use crate::nodes;
 use crate::object::record::look;
 use crate::state::{Id, lookup_quiet};
@@ -340,15 +340,7 @@ fn request_transition(ui: &Ui, duration: f64, change: impl FnOnce(&Ui)) {
         change(ui);
         return;
     };
-    let raw = GnoblinStdTransitionOptions {
-        size: size_of::<GnoblinStdTransitionOptions>() as u32,
-        autoplay: 1,
-        easing: STD_EASING_EASE_OUT,
-        reserved: 0,
-        duration_ms: duration,
-        delay_ms: 0.0,
-    };
-    if let Err(fail) = std.st.borrow_mut().transition_begin(&raw) {
+    if let Err(fail) = transaction::begin(&std, &transaction::options(duration, STD_EASING_EASE_OUT), None) {
         ui.warn(&format!(
             "the workspace slide could not begin a transition: {}",
             fail.message
@@ -357,7 +349,7 @@ fn request_transition(ui: &Ui, duration: f64, change: impl FnOnce(&Ui)) {
         return;
     }
     change(ui);
-    if let Err(fail) = commit_staged(&std) {
+    if let Err(fail) = transaction::commit(&std) {
         ui.warn(&format!("the workspace slide's transition failed: {}", fail.message));
     }
 }

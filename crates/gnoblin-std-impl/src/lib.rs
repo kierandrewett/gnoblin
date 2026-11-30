@@ -21,8 +21,9 @@
 //!   table) and the floating placement; `fit` refits windows to a new work area.
 //! - `turn`: the pass that runs once after the listeners of a dispatch turn: it tells the listeners what changed, computes the dirty
 //!   workspaces that are shown, writes their placements, and shows and hides windows.
-//! - `animation`: the five easing curves, the staging of a transition's writes, and the engine that sends them as timed writes joined
-//!   to one `tween` node and follows the compositor's word on how each ended.
+//! - `animation`: the five easing curves, the transaction every transition goes through (begin, commit, abort and roll back, over
+//!   a stage each generation owns), and the engine that sends the staged writes as timed writes joined to one `tween` node and
+//!   follows the compositor's word on how each ended.
 //! - `style`: scopes of style (every client, a workspace's, a selection's, one client's), the cascade, and what a resolved style
 //!   becomes on a node: effects (shadows, borders, the backdrop blur), opacity and corner radius.
 //! - `scene` and `camera`: nodes, views, `Camera3D` and the flat `Camera2D`, with the checks of the TypeScript scene.

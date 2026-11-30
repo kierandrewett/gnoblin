@@ -11,12 +11,13 @@
 //! (a listener is the native form).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use gnoblin_core::host::{ErrorKind, Host, LogLevel, NodeId, Timing, WriteStage};
 use gnoblin_std_abi as abi;
 
-use super::easing::Easing;
 use super::staging::{self, Curve, Prop, Staged};
+use super::transaction::{Options, Stage};
 use crate::error::{Fail, Res};
 use crate::nodes;
 use crate::state::{Id, Notice, State};
@@ -24,43 +25,6 @@ use gnoblin_object::ErrorCode;
 
 /// The properties of a node whose change is a place: a node that is not drawn yet is put there at once, not tweened.
 const PLACE_KEYS: [&str; 4] = ["x", "y", "width", "height"];
-
-/// The checked options of a transition.
-#[derive(Clone, Debug)]
-pub(crate) struct Options {
-    pub(crate) duration_ms: f64,
-    pub(crate) delay_ms: f64,
-    pub(crate) samples: Vec<f64>,
-    pub(crate) autoplay: bool,
-}
-
-impl Options {
-    /// Checks the caller's options as `checkOptions` does: a finite duration and delay of at least 0, a known easing. `site` names the
-    /// call in the error (`gnoblin.requestTransition`), as the path of the member it was about.
-    pub(crate) fn check(raw: &abi::GnoblinStdTransitionOptions, site: &str) -> Res<Options> {
-        if !raw.duration_ms.is_finite() || raw.duration_ms < 0.0 {
-            return Err(Fail::type_error(format!(
-                "{site}: duration must be a finite number of milliseconds of at least 0"
-            )));
-        }
-        if !raw.delay_ms.is_finite() || raw.delay_ms < 0.0 {
-            return Err(Fail::type_error(format!(
-                "{site}: delay must be a finite number of milliseconds of at least 0"
-            )));
-        }
-        let easing = Easing::from_abi(raw.easing).ok_or_else(|| {
-            Fail::type_error(format!(
-                "{site}: easing must be one of linear, ease, ease-in, ease-out, ease-in-out"
-            ))
-        })?;
-        Ok(Options {
-            duration_ms: raw.duration_ms,
-            delay_ms: raw.delay_ms,
-            samples: easing.samples(),
-            autoplay: raw.autoplay != 0,
-        })
-    }
-}
 
 /// A track a transition started: where its property starts and ends, so a cancel can land it and a run back can restore it.
 #[derive(Clone, Debug)]
@@ -102,21 +66,24 @@ pub(crate) struct AnimState {
     by_tween: HashMap<u64, Id>,
     /// The transition whose track runs on each property.
     owners: HashMap<(u64, String), Id>,
-    /// The options of the transition being staged.
-    pending: Option<Options>,
     /// Transitions with no track: they settle with the next turn, after the call that made them returns.
     settle_next: Vec<Id>,
     /// Finished transitions in the order they ended, so the oldest can be forgotten.
     ended: Vec<Id>,
-    /// What the transition being staged can put back, when it was begun through the object protocol.
-    undo: Option<staging::Undo>,
     /// The transitions that settled since the turn last told the objects that stand for them: `(transition, cancelled)`.
     settled: Vec<(Id, bool)>,
-    /// The core's write stage while a transition is being staged: the writes of the core's object setters (`client.opacity = 0.5`) are
-    /// held with the others. None on a core built before it, whose setters send every write at once.
-    hook: Option<WriteStage>,
+    /// The generation's transaction (`transaction.rs`): what a transition being staged holds, and the plain writes made since the
+    /// engine last looked. The generation's `Std` holds it too.
+    stage: Rc<Stage>,
     /// The core's observer of the writes while a transition has a track running and nothing is staged (`sync_observer`).
     observer: Option<WriteStage>,
+}
+
+impl AnimState {
+    /// The generation's transaction.
+    pub(crate) fn stage(&self) -> &Rc<Stage> {
+        &self.stage
+    }
 }
 
 /// How many finished transitions are remembered for `transition_info`.
@@ -182,77 +149,19 @@ fn drop_tween(g: &Host, tween: u64) {
 }
 
 impl State {
-    /// Starts staging a transition's writes.
-    pub(crate) fn transition_begin(&mut self, raw: &abi::GnoblinStdTransitionOptions) -> Res<()> {
-        const SITE: &str = "gnoblin.requestTransition";
-        if staging::active() {
-            return Err(Fail::busy(format!(
-                "{SITE}: was called inside a requestTransition callback; stage every change in the outer callback instead"
-            ))
-            .with_code(ErrorCode::InvalidState));
-        }
-        self.anim.pending = Some(Options::check(raw, SITE)?);
-        staging::begin();
-        self.anim.hook = self.write_stage();
-        self.sync_observer();
-        Ok(())
-    }
-
-    /// Installs the core's write stage: a write an object's setter makes (a window's `opacity`) is staged here when `staging::check`
-    /// accepts it, and a read of it sees the staged value. What the check refuses goes on as a plain write, as it does without a stage.
-    /// A core without the write stage leaves those writes plain.
-    fn write_stage(&self) -> Option<WriteStage> {
-        let g = self.g.clone();
-        let staged = self.g.stage_writes(
-            move |node, key, value| {
-                let Some(prop) = Prop::from_value(value) else {
-                    return false;
-                };
-                staging::check(&g, node.0, key, &prop, false).is_ok() && staging::capture(node.0, key, &prop)
-            },
-            |node, key| staging::peek(node.0, key).map(|prop| prop.to_value()),
-        );
-        match staged {
-            Ok(stage) => Some(stage),
-            Err(error) if error.kind() == ErrorKind::Unsupported => None,
-            Err(error) => {
-                self.g.log_at(
-                    LogLevel::Warn,
-                    &format!("gnoblin-std: a transition could not stage the writes of the core's objects: {error}"),
-                );
-                None
-            }
-        }
-    }
-
-    /// Ends staging for a commit and hands over what was staged, in the order the properties were first written. The core's write
-    /// stage goes first, so nothing offered from here on is kept.
-    pub(crate) fn transition_end_staging(&mut self) -> Vec<Staged> {
-        self.anim.hook = None;
-        self.sync_observer();
-        staging::end()
-    }
-
-    /// Ends staging and drops what was staged.
-    pub(crate) fn transition_abort(&mut self) {
-        self.anim.hook = None;
-        self.sync_observer();
-        staging::end();
-        self.anim.pending = None;
-    }
-
     /// Installs the core's observer of the writes while a transition has a track running and nothing is being staged, and lets it go
     /// when none has: a plain write of a property a running transition plays (a script's `client.opacity = 0.3`) takes the property from
-    /// it, and the transition is told through [`staging::released`] as the library's own plain writes tell it. The core has one hook, so
-    /// it is the stage while one is staged, and the observer is put back when staging ends.
-    fn sync_observer(&mut self) {
-        let wanted = !self.anim.owners.is_empty() && self.anim.hook.is_none();
+    /// it, and the transition is told through the generation's [`Stage`] as the library's own plain writes tell it. The core has one
+    /// hook, so it is the transaction's write stage while one is staged, and the observer is put back when staging ends.
+    pub(crate) fn sync_observer(&mut self) {
+        let wanted = !self.anim.owners.is_empty() && !self.anim.stage.is_open();
         match (wanted, self.anim.observer.is_some()) {
             (true, false) => {
                 let ctx = self.ctx;
+                let stage = Rc::clone(&self.anim.stage);
                 // A turn lets the transition go of the property: nothing else would run one for a script's write.
                 let seen = move |node: NodeId, key: &str, _: &gnoblin_core::host::Value| {
-                    staging::released(node.0, key);
+                    stage.release(node.0, key);
                     if let Some(std) = crate::state::find(ctx)
                         && std.st.try_borrow().is_ok()
                     {
@@ -278,29 +187,6 @@ impl State {
         }
     }
 
-    /// Starts staging for the object protocol: the callback's writes are held, and what the library holds that they may change, with the
-    /// shell's rollback, is kept to put back.
-    pub(crate) fn transition_begin_undoable(
-        &mut self,
-        raw: &abi::GnoblinStdTransitionOptions,
-        rollback: Option<std::rc::Rc<dyn gnoblin_object::Callable>>,
-    ) -> Res<()> {
-        self.transition_begin(raw)?;
-        self.anim.undo = Some(staging::Undo {
-            rollback,
-            styles: self.styles.snapshot(),
-            workspaces: self.snapshot_workspaces(),
-            displays: self.snapshot_displays_value(),
-        });
-        Ok(())
-    }
-
-    /// The undo of the transition that was being staged: none for one begun through the table. A transition that committed has none
-    /// to put back; its rollback is let go.
-    pub(crate) fn transition_take_undo(&mut self) -> Option<staging::Undo> {
-        self.anim.undo.take()
-    }
-
     /// The transitions that settled since the last call.
     pub(crate) fn anim_take_settled(&mut self) -> Vec<(Id, bool)> {
         std::mem::take(&mut self.anim.settled)
@@ -309,10 +195,10 @@ impl State {
     /// Stages a write of the shell's, or makes it at once when nothing is staged (and lets go of the property a transition held).
     pub(crate) fn transition_set(&mut self, node: u64, key: &str, value: Prop) -> Res<()> {
         staging::check(&self.g, node, key, &value, false)?;
-        if staging::capture(node, key, &value) {
+        if self.anim.stage.capture(node, key, &value) {
             return Ok(());
         }
-        staging::released(node, key);
+        self.anim.stage.release(node, key);
         self.process_released();
         self.g.node(NodeId(node)).set(key, value.to_value()).map_err(Fail::from)
     }
@@ -320,13 +206,16 @@ impl State {
     /// A write of `key` of `node` was made by the shell's own engine, outside the library: the transition that played the property
     /// lets it go.
     pub(crate) fn transition_release(&mut self, node: u64, key: &str) {
-        staging::released(node, key);
+        self.anim.stage.release(node, key);
         self.process_released();
     }
 
     /// The staged value of a property while a transition is being staged, else the tree's.
     pub(crate) fn transition_get(&self, node: u64, key: &str) -> Option<Prop> {
-        staging::peek(node, key).or_else(|| read_prop(&self.g, node, key))
+        self.anim
+            .stage
+            .peek(node, key)
+            .or_else(|| read_prop(&self.g, node, key))
     }
 
     /// Sends the staged writes: the transition's tracks join one `tween` node.
@@ -442,9 +331,9 @@ impl State {
             duration_ms: duration,
             samples: options.samples.clone(),
         };
-        if staging::active() {
+        if self.anim.stage.is_open() {
             staging::check(&self.g, node, key, &value, true)?;
-            staging::keep(Staged {
+            self.anim.stage.keep(Staged {
                 node,
                 key: key.to_owned(),
                 value,
@@ -463,7 +352,7 @@ impl State {
 
     /// Plays, pauses, reverses, seeks or cancels a transition.
     pub(crate) fn transition_control(&mut self, id: Id, op: u32, value: f64) -> Res<()> {
-        if staging::active() {
+        if self.anim.stage.is_open() {
             return Err(Fail::busy("a transition cannot be controlled inside a requestTransition callback: it has a side effect, and a callback only stages property writes").with_code(ErrorCode::InvalidState));
         }
         self.process_released();
@@ -576,7 +465,7 @@ impl State {
 
     /// Takes the plain writes made since the last call and lets go of the properties they took.
     pub(crate) fn process_released(&mut self) {
-        for key_id in staging::take_released() {
+        for key_id in self.anim.stage.take_released() {
             self.release(&key_id);
         }
     }
@@ -698,10 +587,5 @@ impl State {
         }
         self.anim.owners.clear();
         self.anim.observer = None;
-    }
-
-    /// The options of the transition being staged, taken as it commits.
-    pub(crate) fn anim_take_pending(&mut self) -> Option<Options> {
-        self.anim.pending.take()
     }
 }

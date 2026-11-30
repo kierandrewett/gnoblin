@@ -259,6 +259,9 @@ pub(crate) struct Std {
     /// The pointer and gesture bindings, their claims and the drags in flight (`bindings/`). Kept apart from the state: a binding's
     /// callback runs while a drag is being routed, and the state must be free for it.
     pub(crate) router: RefCell<crate::bindings::BindingRouter>,
+    /// The generation's transaction (`animation::transaction`), the same one its state's engine holds. Kept apart from the state: a
+    /// pass reads and writes through it while the state is borrowed.
+    pub(crate) stage: Rc<crate::animation::transaction::Stage>,
     /// A turn is posted and has not run.
     pub(crate) scheduled: Cell<bool>,
     /// Notices are being delivered.
@@ -268,6 +271,7 @@ pub(crate) struct Std {
 impl Std {
     pub(crate) fn new(state: State) -> Std {
         Std {
+            stage: Rc::clone(state.anim.stage()),
             st: RefCell::new(state),
             router: RefCell::new(crate::bindings::BindingRouter::default()),
             scheduled: Cell::new(false),
@@ -415,6 +419,8 @@ pub(crate) fn retire(ctx: GnoblinCtx) {
     let std = OPEN.with(|open| open.borrow_mut().remove(&ctx));
     RETIRED.with(|retired| retired.borrow_mut().insert(ctx));
     if let Some(std) = std {
+        // A transition the generation left staging is closed first, and what the library held before it is what is handed on.
+        crate::animation::transaction::retired(&std);
         // The windows this generation styled are the next one's to restyle, or come clean now when none is open: a reload commits the
         // new generation before the old one retires, so the new one's first pass comes after this and writes over what it hands on.
         let successors: Vec<Rc<Std>> = OPEN.with(|open| open.borrow().values().cloned().collect());

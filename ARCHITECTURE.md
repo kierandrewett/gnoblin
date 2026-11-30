@@ -128,7 +128,8 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   tier that answered differs. The loader picks native or a language runtime by file content, then extension.
 - **Hot reload.** Every language uses one protocol: stage a new generation, run its `init`, commit or abandon. A failed
   reload keeps the running shell. Compositor-owned state (clients, surfaces, outputs) never lived in the shell and is
-  untouched.
+  untouched. Std's transition stage belongs to the generation (`animation/transaction.rs`): the two generations open
+  during a reload never stage each other's writes, and one that retires while staging has its stage closed.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
 - **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.
