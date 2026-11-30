@@ -129,9 +129,21 @@ fn the_shell_passes_a_client(language: Language, session: &mut Gnoblin) {
             // `set(props, options)` of the script languages: writable properties in one transition, and a read-only one refused by name
             // before anything is written. Rust writes inside `request_transition` itself and has no `set`.
             logged(session, "clients: Terminal: set wrote floating: true");
-            logged(
-                session,
-                "clients: Terminal: set refused title: TypeError: Client.set: title is not a writable property",
+            // TypeScript names the client in the target, `Client#<id>.set` (`assign` of the generated classes); Python names the class,
+            // `Client.set`.
+            let refused = logged(session, "clients: Terminal: set refused title: TypeError: Client");
+            let named = refused
+                .split_once("TypeError: Client")
+                .and_then(|(_, rest)| rest.split_once(".set: title is not a writable property"))
+                .is_some_and(|(id, _)| {
+                    id.is_empty()
+                        || id
+                            .strip_prefix('#')
+                            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                });
+            assert!(
+                named,
+                "a read-only property is refused by name before anything is written: {refused}"
             );
             logged(session, "clients: Terminal: a workspace's set wrote its name: true");
         }
