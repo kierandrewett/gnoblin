@@ -306,15 +306,19 @@ fn text_of(caught: &Value<'_>) -> String {
 /// The exception a script's function raised, when `fail` is what the call that ran it failed with: a failure that carries its words
 /// is the function's own error, and the script that made the call gets that error and not a copy of its text. Words the library put in
 /// front of them (`the layout's compute failed: `) go in front of the error's message, so the script keeps what failed as well as its
-/// own error's class, `code` and stack. The record is taken, so one exception is thrown once.
+/// own error's class, `code` and stack. The library puts its words only in front (`ShellLayout::compute`, `transaction::commit`), so the
+/// function's text ends the failure's: a failure with anything after it is not taken as the function's error, and its full text is
+/// thrown instead, so no word is lost. The record is taken, so one exception is thrown once.
 fn raised_by_callback<'js>(ctx: &Ctx<'js>, fail: &Fail) -> Option<Value<'js>> {
     let support: Object<'js> = ctx.globals().get("__gnoblinStdSupport").ok()?;
     let held: Object<'js> = support.get("raised").ok()?;
     let message: String = held.get("message").ok()?;
-    let at = fail.text().find(&message).filter(|_| !message.is_empty())?;
+    if message.is_empty() {
+        return None;
+    }
+    let words = fail.text().strip_suffix(message.as_str())?;
     support.remove("raised").ok()?;
     let error: Value<'js> = held.get("error").ok()?;
-    let words = &fail.text()[..at];
     if !words.is_empty()
         && let Some(object) = error.as_object()
         && let Ok(own) = object.get::<_, String>("message")

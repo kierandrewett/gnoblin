@@ -472,6 +472,15 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
     assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
+    // A message short enough to appear inside the library's own words, with no stack after it, keeps them whole.
+    let message = thrown(
+        &mut rig,
+        "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { const e = new Error('e'); e.stack = ''; throw e; } })(); }, { duration: 100 })",
+    );
+    assert_eq!(message, "Error: the layout's compute failed: e");
+    settle(&mut rig);
+    assert_eq!(rig.comp.sent_count(), mark);
+    assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
     // A destroyed client is a stale target.
     rig.comp.destroy(4);
     settle(&mut rig);
