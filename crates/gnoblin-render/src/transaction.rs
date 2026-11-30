@@ -50,6 +50,14 @@
 //! scene's value is not written here. The compositor plays the track later. The
 //! change is still listed in [`TreeApplied::changes`] so a mirror learns the target.
 //!
+//! # The compositor's writes
+//!
+//! The compositor reports values of its own (a window's title, a seat's pointer) through
+//! [`compositor_set`], one write at a time. It checks the value of a property the schema declares
+//! as a `set` is checked, apart from `readonly`, skips a value the node already holds, and returns
+//! the change to publish only once the scene took the value, so a mirror never holds a value the
+//! scene does not.
+//!
 //! # TreeRefusal codes
 //!
 //! [`Code::as_str`] gives each code's wire spelling.
@@ -904,6 +912,55 @@ fn set_value(
 /// that is not a whole number.
 pub fn land_at_once(scene: &mut Scene, animation: &Animation) -> Result<(), Code> {
     write_value(scene, animation.node, &animation.key, &animation.value)
+}
+
+/// The compositor's own write of `value` as `key` of `node`: a value it reports, such as a window's title or a seat's
+/// pointer, rather than one a shell sent. It is the one way the compositor writes a tree value, so the change a mirror
+/// is told of is always one the scene took.
+///
+/// The write is checked against the class the way a shell's `set` is, except that it may write a `readonly`
+/// property: those are the compositor's to report. The node must exist (`unknown-node`), and a value of a property the
+/// schema declares on the node's class must be of its kind and within its caps (`wrong-type`, `not-finite`,
+/// `too-large`, a node reference to a live node of the property's class), as [`validate_and_apply`] checks them. A
+/// property the schema does not declare on the class (a compositor run with no tree schema, or a test's table that
+/// declares only what its shell writes) is held to the scene alone: the compositor's names are held to the schema
+/// catalog where it names them, not at each write.
+///
+/// The value is stored as the tree's value, not drawn: what the compositor reports it has already done to the scene's
+/// drawn state itself. A node reference is stored as [`Scene::set_reference`] stores it, marking the node dirty so
+/// anything derived from it is refreshed; any other value as [`Scene::set_value`] stores it.
+///
+/// Returns the change to publish, or `None` when the node already holds `value`: the mirror holds it too.
+///
+/// # Errors
+///
+/// Returns the refusal's code. A refused write leaves `scene` exactly as it was.
+pub fn compositor_set(
+    scene: &mut Scene,
+    classes: &dyn ClassInfo,
+    node: NodeId,
+    key: &str,
+    value: TreeValue,
+) -> Result<Option<TreeChange>, Code> {
+    if !scene.contains(node) {
+        return Err(Code::UnknownNode);
+    }
+    if scene.value(node, key) == Some(&value) {
+        return Ok(None);
+    }
+    if let Some(info) = scene.class(node).and_then(|class| classes.property(class, key)) {
+        check_value(scene, classes, &value, &info.kind)?;
+    }
+    let stored = match &value {
+        TreeValue::Node(target) => scene.set_reference(node, key, *target),
+        _ => scene.set_value(node, key, value.clone()),
+    };
+    stored.map_err(|error| scene_code(&error))?;
+    Ok(Some(TreeChange::Set {
+        node,
+        key: key.to_owned(),
+        value,
+    }))
 }
 
 /// Set the keyboard focus of a seat node to a window node, or clear it with null. The target

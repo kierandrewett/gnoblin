@@ -26,15 +26,8 @@ impl Composer {
         let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
         spec.parent = Some(root);
         spec.input = false;
-        self.scene.insert(id, spec).ok()?;
-        let _ = self.scene.set_class(id, Some("lock".to_owned()));
-        let _ = self.scene.set_text(id, "state", "not-locked".to_owned());
-        let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-        self.tree_changes.push(TreeChange::Created {
-            node: id,
-            class: "lock".to_owned(),
-            index,
-        });
+        self.create(id, spec, class::LOCK).ok()?;
+        self.write(id, member::lock::STATE, TreeValue::Text("not-locked".to_owned()));
         self.lock_node = Some(id);
         Some(id)
     }
@@ -47,16 +40,11 @@ impl Composer {
         let Some(lock) = self.lock_node else {
             return;
         };
-        let previous = self.scene.text(lock, "state").map(str::to_owned);
+        let previous = self.scene.text(lock, member::lock::STATE).map(str::to_owned);
         if previous.as_deref() == Some(state) {
             return;
         }
-        let _ = self.scene.set_text(lock, "state", state.to_owned());
-        self.tree_changes.push(TreeChange::Set {
-            node: lock,
-            key: "state".to_owned(),
-            value: TreeValue::Text(state.to_owned()),
-        });
+        self.write(lock, member::lock::STATE, TreeValue::Text(state.to_owned()));
         if previous.as_deref() == Some("not-locked") && state != "not-locked" {
             self.lock_requested.push(lock);
         }
@@ -92,8 +80,12 @@ impl Composer {
     /// Whether the shell has engaged the lock: its lock screen is up and holds the lock UI.
     #[must_use]
     pub fn lock_ui_engaged(&self) -> bool {
-        self.lock_node
-            .is_some_and(|lock| matches!(self.scene.value(lock, "engaged"), Some(TreeValue::Bool(true))))
+        self.lock_node.is_some_and(|lock| {
+            matches!(
+                self.scene.value(lock, member::lock::ENGAGED),
+                Some(TreeValue::Bool(true))
+            )
+        })
     }
 
     /// Clears the lock node's `engaged`: the shell that set it no longer holds the tree, so nothing is holding the lock
@@ -102,13 +94,7 @@ impl Composer {
         let Some(lock) = self.lock_node else {
             return;
         };
-        if self.scene.set_value(lock, "engaged", TreeValue::Bool(false)).is_ok() {
-            self.tree_changes.push(TreeChange::Set {
-                node: lock,
-                key: "engaged".to_owned(),
-                value: TreeValue::Bool(false),
-            });
-        }
+        self.write(lock, member::lock::ENGAGED, TreeValue::Bool(false));
     }
 
     /// Draws the lock screen the shell made over a lock cover: the canvases under the `lock` node, in paint order,

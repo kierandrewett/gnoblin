@@ -28,6 +28,11 @@
 //!   client's and the rule's opacity factors fold into the opacity, so a frame draws each
 //!   window's node alone.
 //! - **The scene's damage**, taken once per iteration.
+//! - **Its own writes into the shell's tree.** Every node the composer makes for the tree and every value it reports
+//!   there (a window's title and state, a screen's mode, the seat's pointer) goes through `tree_write`: the value is
+//!   checked against the tree schema the compositor serves, skipped when the node already holds it, and the change is
+//!   recorded from what the scene took. A refused write is logged and publishes nothing. The names it writes are
+//!   [`member`]'s, held to the schema catalog by a test.
 //!
 //! # Coordinates
 //!
@@ -74,6 +79,9 @@
 //!     secure one, a View or a window below one, and a window's fade are all secure, and a View's capture never reads
 //!     the picture drawn before a mark: `a_source_below_a_secure_ancestor_is_redacted_in_the_views_capture_and_the_view_is_a_secure_layer`
 //!     and the cases beside it in `view_secure_tests.rs`.
+//! 13. **The shell's mirror holds a value the scene does not.** A change is only ever recorded from a value the scene
+//!     took, and a refused write records nothing: `a_refused_tree_write_changes_nothing_and_publishes_nothing`,
+//!     `a_window_state_change_is_in_the_scene_and_in_the_changes`.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,7 +95,7 @@ use gnoblin_animation::{Easing, PropertyValue, SampledCurve, VisualProperty, Vis
 use gnoblin_paint::{SharedPainter, decode};
 use gnoblin_render::scene_ids::NodeIdAllocator;
 use gnoblin_render::transaction::{
-    Animation, Motion, ShellTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties, land_at_once,
+    Animation, ClassInfo, Motion, ShellTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties, land_at_once,
 };
 use gnoblin_render::{
     Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
@@ -108,6 +116,12 @@ use gnoblin_render_software::{
 };
 
 use crate::log;
+
+pub mod member;
+use member::class;
+
+mod tree_write;
+use tree_write::TreeSchema;
 
 mod canvases;
 use canvases::CanvasPicture;
@@ -569,9 +583,10 @@ pub struct Composer {
     /// The visual bell's flash in progress, if any. Only one runs at a time: a bell rung
     /// during a flash restarts it.
     flash: Option<Flash>,
-    /// The tree changes made since the frame last took them: a window's node created or
-    /// destroyed, published in the next batch.
+    /// The tree changes made since the frame last took them, in the order the scene took them: see [`tree_write`].
     tree_changes: Vec<TreeChange>,
+    /// The schema the composer's own tree writes are checked against.
+    schema: TreeSchema,
     /// The `skipped` list last published for each node that had one, so only a change is sent.
     skipped_published: BTreeMap<NodeId, Vec<String>>,
     /// Window nodes created since the last take, announced to the shell as ready.
@@ -651,15 +666,21 @@ impl Default for Composer {
 }
 
 impl Composer {
-    /// An empty scene with an opaque black background, painting canvases with the embedded font alone.
+    /// An empty scene with an opaque black background, painting canvases with the embedded font alone. It has no tree
+    /// schema, so its writes are held to the scene alone.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_painter(SharedPainter::embedded())
+        Self::build(SharedPainter::embedded(), TreeSchema::none())
     }
 
-    /// An empty scene that paints `Canvas` nodes with `painter`.
+    /// An empty scene that paints `Canvas` nodes with `painter` and checks its own tree writes against `classes`, the
+    /// schema the shell's transactions are checked against.
     #[must_use]
-    pub fn with_painter(painter: SharedPainter) -> Self {
+    pub fn with_tree(painter: SharedPainter, classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
+        Self::build(painter, TreeSchema::new(classes))
+    }
+
+    fn build(painter: SharedPainter, schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
         // The shell's root takes the allocator's first id, so it is the same for the session.
@@ -670,7 +691,7 @@ impl Composer {
         scene.set_root(Some(root)).expect("the root was just inserted");
         // The root is the generic `node` of the tree schema: the shell's stock classes resolve it by name.
         scene
-            .set_class(root, Some("node".to_owned()))
+            .set_class(root, Some(class::NODE.to_owned()))
             .expect("the root was just inserted");
         Self {
             scene,
@@ -697,6 +718,7 @@ impl Composer {
             cursor: None,
             flash: None,
             tree_changes: Vec::new(),
+            schema,
             skipped_published: BTreeMap::new(),
             tree_ready: Vec::new(),
             lock_requested: Vec::new(),
@@ -791,12 +813,6 @@ impl Composer {
     /// Creates the output's screen node under the root on first sight, and publishes its
     /// geometry on every change. The name is the output's id, `output-N`.
     fn sync_screen(&mut self, output: OutputId, rect: Rect) {
-        let geometry = [
-            ("x", f64::from(rect.x)),
-            ("y", f64::from(rect.y)),
-            ("width", f64::from(rect.width)),
-            ("height", f64::from(rect.height)),
-        ];
         let node = match self.screens.get(&output).copied() {
             Some(node) => node,
             None => {
@@ -809,31 +825,25 @@ impl Composer {
                 let mut spec = NodeSpec::new(rect);
                 spec.parent = Some(root);
                 spec.input = false;
-                if self.scene.insert(id, spec).is_err() {
+                if self.create(id, spec, class::SCREEN).is_err() {
                     return;
                 }
-                let _ = self.scene.set_class(id, Some("screen".to_owned()));
-                let _ = self.scene.set_text(id, "name", format!("output-{}", output.get()));
-                let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-                self.tree_changes.push(TreeChange::Created {
-                    node: id,
-                    class: "screen".to_owned(),
-                    index,
-                });
+                self.write(
+                    id,
+                    member::node::NAME,
+                    TreeValue::Text(format!("output-{}", output.get())),
+                );
                 self.screens.insert(output, id);
                 id
             }
         };
-        for (key, value) in geometry {
-            if self.scene.number(node, key) == Some(value) {
-                continue;
-            }
-            let _ = self.scene.set_number(node, key, value);
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Double(value),
-            });
+        for (key, value) in [
+            (member::node::X, f64::from(rect.x)),
+            (member::node::Y, f64::from(rect.y)),
+            (member::node::WIDTH, f64::from(rect.width)),
+            (member::node::HEIGHT, f64::from(rect.height)),
+        ] {
+            self.write(node, key, TreeValue::Double(value));
         }
         self.publish_seat_screen();
     }
@@ -846,28 +856,20 @@ impl Composer {
             return;
         };
         let values = [
-            ("make", TreeValue::Text(info.make.clone())),
-            ("model", TreeValue::Text(info.model.clone())),
-            ("mode", TreeValue::Text(info.mode.clone())),
-            ("output_scale", TreeValue::Double(info.scale)),
-            ("supersample", TreeValue::Double(info.supersample)),
-            ("transform", TreeValue::Text("normal".to_owned())),
-            ("primary", TreeValue::Bool(info.primary)),
-            ("enabled", TreeValue::Bool(info.enabled)),
-            ("connector", TreeValue::Text(info.connector.clone())),
-            ("identity", TreeValue::Text(info.identity.clone())),
-            ("mirror_of", TreeValue::Text(info.mirror_of.clone())),
+            (member::screen::MAKE, TreeValue::Text(info.make.clone())),
+            (member::screen::MODEL, TreeValue::Text(info.model.clone())),
+            (member::screen::MODE, TreeValue::Text(info.mode.clone())),
+            (member::screen::OUTPUT_SCALE, TreeValue::Double(info.scale)),
+            (member::screen::SUPERSAMPLE, TreeValue::Double(info.supersample)),
+            (member::screen::TRANSFORM, TreeValue::Text("normal".to_owned())),
+            (member::screen::PRIMARY, TreeValue::Bool(info.primary)),
+            (member::screen::ENABLED, TreeValue::Bool(info.enabled)),
+            (member::screen::CONNECTOR, TreeValue::Text(info.connector.clone())),
+            (member::screen::IDENTITY, TreeValue::Text(info.identity.clone())),
+            (member::screen::MIRROR_OF, TreeValue::Text(info.mirror_of.clone())),
         ];
         for (key, value) in values {
-            if self.scene.value(node, key) == Some(&value) {
-                continue;
-            }
-            let _ = self.scene.set_value(node, key, value.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value,
-            });
+            self.write(node, key, value);
         }
     }
 
@@ -889,29 +891,20 @@ impl Composer {
         };
         let total = footprint.total().saturating_add(capture_cache);
         let values = [
-            ("gpu_memory_target_bytes", footprint.target),
-            ("gpu_memory_scratch_bytes", footprint.scratch),
-            ("gpu_memory_staging_bytes", footprint.staging),
-            ("gpu_memory_views_bytes", footprint.views),
-            ("gpu_memory_capture_bytes", capture_cache),
-            ("gpu_memory_bytes", total),
-            ("gpu_memory_clients_bytes", session.clients),
-            ("gpu_memory_budget_bytes", session.budget),
-            ("gpu_memory_refused_total", session.refused),
-            ("gpu_memory_evicted_total", session.evicted),
+            (member::screen::GPU_MEMORY_TARGET_BYTES, footprint.target),
+            (member::screen::GPU_MEMORY_SCRATCH_BYTES, footprint.scratch),
+            (member::screen::GPU_MEMORY_STAGING_BYTES, footprint.staging),
+            (member::screen::GPU_MEMORY_VIEWS_BYTES, footprint.views),
+            (member::screen::GPU_MEMORY_CAPTURE_BYTES, capture_cache),
+            (member::screen::GPU_MEMORY_BYTES, total),
+            (member::screen::GPU_MEMORY_CLIENTS_BYTES, session.clients),
+            (member::screen::GPU_MEMORY_BUDGET_BYTES, session.budget),
+            (member::screen::GPU_MEMORY_REFUSED_TOTAL, session.refused),
+            (member::screen::GPU_MEMORY_EVICTED_TOTAL, session.evicted),
         ];
         for (key, bytes) in values {
             // Bytes are published as doubles like every other number on the tree; a count below 2^53 is exact.
-            let value = TreeValue::Double(bytes as f64);
-            if self.scene.value(node, key) == Some(&value) {
-                continue;
-            }
-            let _ = self.scene.set_value(node, key, value.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value,
-            });
+            self.write(node, key, TreeValue::Double(bytes as f64));
         }
     }
 
@@ -1001,10 +994,12 @@ impl Composer {
             .values()
             .filter(|entry| entry.secure)
             .filter_map(|entry| entry.node);
-        let marked_nodes = self
-            .scene
-            .node_ids()
-            .filter(|node| matches!(self.scene.value(*node, "secure"), Some(TreeValue::Bool(true))));
+        let marked_nodes = self.scene.node_ids().filter(|node| {
+            matches!(
+                self.scene.value(*node, member::node::SECURE),
+                Some(TreeValue::Bool(true))
+            )
+        });
         let mut scope = BTreeSet::new();
         for root in marked_windows.chain(marked_nodes) {
             // An ancestor that is marked has taken the subtree already.
@@ -1236,13 +1231,6 @@ impl Composer {
         self.publish_dialogs_of(window);
     }
 
-    /// Removes a window's node from the scene, recording its destruction for the tree.
-    fn drop_node(&mut self, node: NodeId) {
-        if let Ok(removed) = self.scene.remove(node) {
-            self.tree_changes.push(TreeChange::Destroyed { node, removed });
-        }
-    }
-
     /// Publishes a window node's position and size to the tree, when they changed since the last
     /// publish. The rectangle is the window geometry: its origin and its size, whatever the buffer the client draws
     /// around it.
@@ -1269,29 +1257,15 @@ impl Composer {
             published[0] = f64::NAN;
             published[1] = f64::NAN;
         }
-        let mut next = published;
-        for (index, (key, value)) in ["x", "y", "width", "height"].into_iter().zip(values).enumerate() {
-            if holds && index < 2 {
-                continue;
-            }
-            if published[index] == value {
-                continue;
-            }
-            next[index] = value;
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Double(value),
-            });
-        }
+        self.write_rect(node, &mut published, values, if holds { 2 } else { 0 });
         if let Some(entry) = self.windows.get_mut(&window) {
-            entry.published_geometry = Some(next);
+            entry.published_geometry = Some(published);
         }
     }
 
-    /// Publishes a window's focus and window-manager state (`focused`, `fullscreen`, `maximised`,
-    /// `minimised`) to its node as a `set` when any of them changes. While a shell holds the tree
-    /// only `focused` is published: the other three are the shell's to write, and sending its own
+    /// Writes a window's focus and window-manager state (`focused`, `fullscreen`, `maximised`,
+    /// `minimised`) to its node, publishing each that changed, when any of them changes. While a shell holds the
+    /// tree only `focused` is written: the other three are the shell's to write, and writing its own
     /// values back would only make its next transaction stale.
     pub fn set_window_state(&mut self, window: WindowId, state: [bool; 4]) {
         let holds = self.scene.holder_attached();
@@ -1305,19 +1279,20 @@ impl Composer {
         let Some(node) = entry.node else {
             return;
         };
-        for (index, (key, value)) in ["focused", "fullscreen", "maximised", "minimised"]
-            .into_iter()
-            .zip(state)
-            .enumerate()
+        for (index, (key, value)) in [
+            member::window::FOCUSED,
+            member::window::FULLSCREEN,
+            member::window::MAXIMISED,
+            member::window::MINIMISED,
+        ]
+        .into_iter()
+        .zip(state)
+        .enumerate()
         {
             if holds && index > 0 {
                 continue;
             }
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Bool(value),
-            });
+            self.write(node, key, TreeValue::Bool(value));
         }
     }
 
@@ -1335,11 +1310,7 @@ impl Composer {
             return;
         }
         entry.published_unresponsive = unresponsive;
-        self.tree_changes.push(TreeChange::Set {
-            node,
-            key: "unresponsive".to_owned(),
-            value: TreeValue::Bool(unresponsive),
-        });
+        self.write(node, member::window::UNRESPONSIVE, TreeValue::Bool(unresponsive));
     }
 
     /// Records the window `window` is a dialog of (`xdg_toplevel.set_parent` or xdg-foreign), or that it has none, and
@@ -1414,19 +1385,14 @@ impl Composer {
         };
         let mut changes = Vec::new();
         if entry.appmenu.0 != entry.published_appmenu.0 {
-            changes.push(("appmenu_service", entry.appmenu.0.clone()));
+            changes.push((member::window::APPMENU_SERVICE, entry.appmenu.0.clone()));
         }
         if entry.appmenu.1 != entry.published_appmenu.1 {
-            changes.push(("appmenu_path", entry.appmenu.1.clone()));
+            changes.push((member::window::APPMENU_PATH, entry.appmenu.1.clone()));
         }
         entry.published_appmenu = entry.appmenu.clone();
         for (key, text) in changes {
-            let _ = self.scene.set_text(node, key, text.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Text(text),
-            });
+            self.write(node, key, TreeValue::Text(text));
         }
     }
 
@@ -1443,18 +1409,13 @@ impl Composer {
         entry.published_decoration = entry.decoration;
         let mut changes = Vec::new();
         if wanted != published_wanted {
-            changes.push(("decoration_wanted", wanted.name()));
+            changes.push((member::window::DECORATION_WANTED, wanted.name()));
         }
         if decoration != published_decoration {
-            changes.push(("decoration", decoration.name()));
+            changes.push((member::window::DECORATION, decoration.name()));
         }
         for (key, text) in changes {
-            let _ = self.scene.set_text(node, key, text.to_owned());
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Text(text.to_owned()),
-            });
+            self.write(node, key, TreeValue::Text(text.to_owned()));
         }
     }
 
@@ -1473,23 +1434,15 @@ impl Composer {
         let Some(node) = entry.node else {
             return;
         };
-        if entry.published_parent != parent_node {
-            entry.published_parent = parent_node;
-            let _ = self.scene.set_reference(node, "parent_window", parent_node);
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: "parent_window".to_owned(),
-                value: TreeValue::Node(parent_node),
-            });
+        let parent_changed = entry.published_parent != parent_node;
+        entry.published_parent = parent_node;
+        let launched = entry.from_launcher && !entry.published_from_launcher;
+        entry.published_from_launcher |= launched;
+        if parent_changed {
+            self.write(node, member::window::PARENT_WINDOW, TreeValue::Node(parent_node));
         }
-        if entry.from_launcher && !entry.published_from_launcher {
-            entry.published_from_launcher = true;
-            let _ = self.scene.set_value(node, "from_launcher", TreeValue::Bool(true));
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: "from_launcher".to_owned(),
-                value: TreeValue::Bool(true),
-            });
+        if launched {
+            self.write(node, member::window::FROM_LAUNCHER, TreeValue::Bool(true));
         }
     }
 
@@ -1517,7 +1470,11 @@ impl Composer {
         }
         let node = self.windows.get(&window)?.node?;
         let flag = |key: &str| matches!(self.scene.value(node, key), Some(TreeValue::Bool(true)));
-        Some([flag("fullscreen"), flag("maximised"), flag("minimised")])
+        Some([
+            flag(member::window::FULLSCREEN),
+            flag(member::window::MAXIMISED),
+            flag(member::window::MINIMISED),
+        ])
     }
 
     /// Whether the shell marked the window's node `tiled`. Only the shell writes it, so a session with no shell
@@ -1530,7 +1487,10 @@ impl Composer {
         let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
             return false;
         };
-        matches!(self.scene.value(node, "tiled"), Some(TreeValue::Bool(true)))
+        matches!(
+            self.scene.value(node, member::window::TILED),
+            Some(TreeValue::Bool(true))
+        )
     }
 
     /// The size of a window's node: the window geometry the client last committed (the whole surface while it set
@@ -1552,22 +1512,17 @@ impl Composer {
         let mut changed = Vec::new();
         if entry.title != title {
             entry.title = title.to_owned();
-            changed.push(("title", entry.title.clone()));
+            changed.push((member::window::TITLE, entry.title.clone()));
         }
         if entry.app_id != app_id {
             entry.app_id = app_id.to_owned();
-            changed.push(("app_id", entry.app_id.clone()));
+            changed.push((member::window::APP_ID, entry.app_id.clone()));
         }
         let Some(node) = entry.node else {
             return;
         };
         for (key, value) in changed {
-            let _ = self.scene.set_text(node, key, value.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: key.to_owned(),
-                value: TreeValue::Text(value),
-            });
+            self.write(node, key, TreeValue::Text(value));
         }
     }
 
@@ -1848,10 +1803,12 @@ impl Composer {
         let written: Vec<(WindowId, bool)> = self
             .windows
             .iter()
-            .filter_map(|(window, entry)| match self.scene.value(entry.node?, "secure")? {
-                TreeValue::Bool(secure) => Some((*window, *secure)),
-                _ => None,
-            })
+            .filter_map(
+                |(window, entry)| match self.scene.value(entry.node?, member::node::SECURE)? {
+                    TreeValue::Bool(secure) => Some((*window, *secure)),
+                    _ => None,
+                },
+            )
             .collect();
         for (window, secure) in written {
             self.set_window_secure(window, secure);
@@ -2144,17 +2101,10 @@ impl Composer {
         let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
         spec.parent = Some(root);
         spec.input = false;
-        self.scene.insert(id, spec).ok()?;
-        let _ = self.scene.set_class(id, Some("seat".to_owned()));
-        let _ = self.scene.set_text(id, "name", name.to_owned());
-        let _ = self.scene.set_number(id, "pointer_x", 0.0);
-        let _ = self.scene.set_number(id, "pointer_y", 0.0);
-        let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-        self.tree_changes.push(TreeChange::Created {
-            node: id,
-            class: "seat".to_owned(),
-            index,
-        });
+        self.create(id, spec, class::SEAT).ok()?;
+        self.write(id, member::node::NAME, TreeValue::Text(name.to_owned()));
+        self.write(id, member::seat::POINTER_X, TreeValue::Double(0.0));
+        self.write(id, member::seat::POINTER_Y, TreeValue::Double(0.0));
         self.main_seat = Some(id);
         self.publish_seat_screen();
         self.publish_effect_kinds();
@@ -2169,14 +2119,14 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return;
         };
-        let x = self.scene.number(seat, "pointer_x").unwrap_or(0.0);
-        let y = self.scene.number(seat, "pointer_y").unwrap_or(0.0);
+        let x = self.scene.number(seat, member::seat::POINTER_X).unwrap_or(0.0);
+        let y = self.scene.number(seat, member::seat::POINTER_Y).unwrap_or(0.0);
         let contains = |node: &NodeId| {
             let (Some(nx), Some(ny), Some(w), Some(h)) = (
-                self.scene.number(*node, "x"),
-                self.scene.number(*node, "y"),
-                self.scene.number(*node, "width"),
-                self.scene.number(*node, "height"),
+                self.scene.number(*node, member::node::X),
+                self.scene.number(*node, member::node::Y),
+                self.scene.number(*node, member::node::WIDTH),
+                self.scene.number(*node, member::node::HEIGHT),
             ) else {
                 return false;
             };
@@ -2188,15 +2138,7 @@ impl Composer {
             .copied()
             .find(contains)
             .or_else(|| self.screens.values().next().copied());
-        if self.scene.reference(seat, "screen") == target {
-            return;
-        }
-        let _ = self.scene.set_reference(seat, "screen", target);
-        self.tree_changes.push(TreeChange::Set {
-            node: seat,
-            key: "screen".to_owned(),
-            value: TreeValue::Node(target),
-        });
+        self.write(seat, member::seat::SCREEN, TreeValue::Node(target));
     }
 
     /// Publishes the pointer's layout position on the main seat. Only a change is published.
@@ -2204,16 +2146,8 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return;
         };
-        for (key, value) in [("pointer_x", x), ("pointer_y", y)] {
-            if self.scene.number(seat, key) == Some(value) {
-                continue;
-            }
-            let _ = self.scene.set_number(seat, key, value);
-            self.tree_changes.push(TreeChange::Set {
-                node: seat,
-                key: key.to_owned(),
-                value: TreeValue::Double(value),
-            });
+        for (key, value) in [(member::seat::POINTER_X, x), (member::seat::POINTER_Y, y)] {
+            self.write(seat, key, TreeValue::Double(value));
         }
         self.publish_seat_screen();
     }
@@ -2226,34 +2160,39 @@ impl Composer {
         };
         let reduced_motion = self.reduced_motion;
         for (key, value) in [
-            ("edge_tiling", TreeValue::Bool(policy.edge_tiling)),
-            ("reduced_motion", TreeValue::Bool(reduced_motion)),
-            ("drag_constraint", TreeValue::Text(policy.drag_constraint.to_owned())),
-            ("focus_mode", TreeValue::Text(policy.focus_mode.to_owned())),
+            (member::seat::EDGE_TILING, TreeValue::Bool(policy.edge_tiling)),
+            (member::seat::REDUCED_MOTION, TreeValue::Bool(reduced_motion)),
             (
-                "focus_new_windows",
+                member::seat::DRAG_CONSTRAINT,
+                TreeValue::Text(policy.drag_constraint.to_owned()),
+            ),
+            (member::seat::FOCUS_MODE, TreeValue::Text(policy.focus_mode.to_owned())),
+            (
+                member::seat::FOCUS_NEW_WINDOWS,
                 TreeValue::Text(policy.focus_new_windows.to_owned()),
             ),
-            ("raise_on_click", TreeValue::Bool(policy.raise_on_click)),
-            ("auto_raise", TreeValue::Bool(policy.auto_raise)),
-            ("auto_raise_delay", TreeValue::Int(policy.auto_raise_delay)),
+            (member::seat::RAISE_ON_CLICK, TreeValue::Bool(policy.raise_on_click)),
+            (member::seat::AUTO_RAISE, TreeValue::Bool(policy.auto_raise)),
+            (member::seat::AUTO_RAISE_DELAY, TreeValue::Int(policy.auto_raise_delay)),
             (
-                "focus_change_on_pointer_rest",
+                member::seat::FOCUS_CHANGE_ON_POINTER_REST,
                 TreeValue::Bool(policy.focus_change_on_pointer_rest),
             ),
-            ("double_click", TreeValue::Text(policy.double_click.to_owned())),
-            ("middle_click", TreeValue::Text(policy.middle_click.to_owned())),
-            ("right_click", TreeValue::Text(policy.right_click.to_owned())),
-            ("workspaces", TreeValue::ListText(policy.workspaces.clone())),
+            (
+                member::seat::DOUBLE_CLICK,
+                TreeValue::Text(policy.double_click.to_owned()),
+            ),
+            (
+                member::seat::MIDDLE_CLICK,
+                TreeValue::Text(policy.middle_click.to_owned()),
+            ),
+            (
+                member::seat::RIGHT_CLICK,
+                TreeValue::Text(policy.right_click.to_owned()),
+            ),
+            (member::seat::WORKSPACES, TreeValue::ListText(policy.workspaces.clone())),
         ] {
-            if self.scene.value(seat, key) != Some(&value) {
-                let _ = self.scene.set_value(seat, key, value.clone());
-                self.tree_changes.push(TreeChange::Set {
-                    node: seat,
-                    key: key.to_owned(),
-                    value,
-                });
-            }
+            self.write(seat, key, value);
         }
     }
 
@@ -2264,15 +2203,7 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return;
         };
-        let value = TreeValue::ListText(devices);
-        if self.scene.value(seat, "device") != Some(&value) {
-            let _ = self.scene.set_value(seat, "device", value.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node: seat,
-                key: "device".to_owned(),
-                value,
-            });
-        }
+        self.write(seat, member::seat::DEVICE, TreeValue::ListText(devices));
     }
 
     /// Publishes the window that holds keyboard focus on the main seat, or none. Only a change
@@ -2288,15 +2219,7 @@ impl Composer {
         }
         self.shell_focus = None;
         self.published_focus = target;
-        if self.scene.reference(seat, "focus") == target {
-            return;
-        }
-        let _ = self.scene.set_reference(seat, "focus", target);
-        self.tree_changes.push(TreeChange::Set {
-            node: seat,
-            key: "focus".to_owned(),
-            value: TreeValue::Node(target),
-        });
+        self.write(seat, member::seat::FOCUS, TreeValue::Node(target));
     }
 
     /// Records that the shell wrote the main seat's `focus` onto one of its own nodes, so the
@@ -2333,7 +2256,7 @@ impl Composer {
     pub fn decorations_declared(&self) -> bool {
         self.main_seat.is_some_and(|seat| {
             matches!(
-                self.scene.value(seat, "decorations_available"),
+                self.scene.value(seat, member::seat::DECORATIONS_AVAILABLE),
                 Some(TreeValue::Bool(true))
             )
         })
@@ -2347,7 +2270,7 @@ impl Composer {
             return None;
         }
         let seat = self.main_seat?;
-        match self.scene.value(seat, "active_workspace") {
+        match self.scene.value(seat, member::seat::ACTIVE_WORKSPACE) {
             Some(TreeValue::Text(id)) if !id.is_empty() => Some(id.clone()),
             _ => None,
         }
@@ -2359,17 +2282,7 @@ impl Composer {
         let Some(seat) = self.main_seat else {
             return;
         };
-        if self
-            .scene
-            .set_value(seat, "decorations_available", TreeValue::Bool(false))
-            .is_ok()
-        {
-            self.tree_changes.push(TreeChange::Set {
-                node: seat,
-                key: "decorations_available".to_owned(),
-                value: TreeValue::Bool(false),
-            });
-        }
+        self.write(seat, member::seat::DECORATIONS_AVAILABLE, TreeValue::Bool(false));
     }
 
     /// Whether the shell that holds the tree turned the compositor's own window animations off: the main seat's
@@ -2378,9 +2291,12 @@ impl Composer {
     #[must_use]
     pub fn builtin_motion_off(&self) -> bool {
         self.scene.holder_attached()
-            && self
-                .main_seat
-                .is_some_and(|seat| matches!(self.scene.value(seat, "builtin_motion"), Some(TreeValue::Bool(false))))
+            && self.main_seat.is_some_and(|seat| {
+                matches!(
+                    self.scene.value(seat, member::seat::BUILTIN_MOTION),
+                    Some(TreeValue::Bool(false))
+                )
+            })
     }
 
     /// Whether a window's fade in, fade out and placement tween play: motion is not reduced and the shell did not
@@ -2436,10 +2352,10 @@ impl Composer {
         let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
             return FramePolicy::Auto;
         };
-        match self.scene.value(node, "frame_policy") {
+        match self.scene.value(node, member::window::FRAME_POLICY) {
             Some(TreeValue::Text(policy)) if policy == "hold" => FramePolicy::Hold,
             Some(TreeValue::Text(policy)) if policy == "throttle" => {
-                let rate = match self.scene.value(node, "frame_rate") {
+                let rate = match self.scene.value(node, member::window::FRAME_RATE) {
                     Some(TreeValue::Double(rate)) if *rate > 0.0 => *rate,
                     _ => DEFAULT_FRAME_RATE,
                 };
@@ -2458,20 +2374,13 @@ impl Composer {
         let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
             return;
         };
-        if !matches!(self.scene.value(node, "report_presented"), Some(TreeValue::Bool(true))) {
+        if !matches!(
+            self.scene.value(node, member::window::REPORT_PRESENTED),
+            Some(TreeValue::Bool(true))
+        ) {
             return;
         }
-        let value = TreeValue::Uint(millis);
-        if self.scene.value(node, "presented") == Some(&value) {
-            return;
-        }
-        if self.scene.set_value(node, "presented", value.clone()).is_ok() {
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: "presented".to_owned(),
-                value,
-            });
-        }
+        self.write(node, member::window::PRESENTED, TreeValue::Uint(millis));
     }
 
     /// Sets what a shell wrote to control the compositor back to its default, once the shell no longer holds the tree:
@@ -2481,15 +2390,15 @@ impl Composer {
     fn release_shell_controls(&mut self) {
         let mut writes: Vec<(NodeId, &'static str, TreeValue)> = Vec::new();
         if let Some(seat) = self.main_seat
-            && self.scene.value(seat, "builtin_motion") == Some(&TreeValue::Bool(false))
+            && self.scene.value(seat, member::seat::BUILTIN_MOTION) == Some(&TreeValue::Bool(false))
         {
-            writes.push((seat, "builtin_motion", TreeValue::Bool(true)));
+            writes.push((seat, member::seat::BUILTIN_MOTION, TreeValue::Bool(true)));
         }
         for node in self.windows.values().filter_map(|entry| entry.node) {
             for (key, value) in [
-                ("frame_policy", TreeValue::Text("auto".to_owned())),
-                ("frame_rate", TreeValue::Double(DEFAULT_FRAME_RATE)),
-                ("report_presented", TreeValue::Bool(false)),
+                (member::window::FRAME_POLICY, TreeValue::Text("auto".to_owned())),
+                (member::window::FRAME_RATE, TreeValue::Double(DEFAULT_FRAME_RATE)),
+                (member::window::REPORT_PRESENTED, TreeValue::Bool(false)),
             ] {
                 if self.scene.value(node, key).is_some_and(|held| *held != value) {
                     writes.push((node, key, value));
@@ -2497,20 +2406,15 @@ impl Composer {
             }
         }
         for (node, key, value) in writes {
-            if self.scene.set_value(node, key, value.clone()).is_ok() {
-                self.tree_changes.push(TreeChange::Set {
-                    node,
-                    key: key.to_owned(),
-                    value,
-                });
-            }
+            self.write(node, key, value);
         }
     }
 
     /// The node the main seat's `focus` names, which the shell may have written.
     #[must_use]
     pub fn main_seat_focus(&self) -> Option<NodeId> {
-        self.main_seat.and_then(|seat| self.scene.reference(seat, "focus"))
+        self.main_seat
+            .and_then(|seat| self.scene.reference(seat, member::seat::FOCUS))
     }
 
     /// Whether the shell wrote the main seat's `focus` since the compositor last published it.
@@ -2882,7 +2786,7 @@ impl Composer {
         // The pointer reaches a popup or a subsurface through the protocol engine's own surface lookup, which is
         // what knows input regions, so the scene's pick passes through these nodes.
         spec.input = false;
-        if let Err(error) = self.scene.insert(id, spec) {
+        if let Err(error) = self.create(id, spec, class::SURFACE) {
             log::warn!(
                 area = "render",
                 ?error,
@@ -2890,37 +2794,13 @@ impl Composer {
             );
             return None;
         }
-        let role = surface.role.name();
-        let _ = self.scene.set_class(id, Some("surface".to_owned()));
-        let _ = self.scene.set_text(id, "role", role.to_owned());
-        let _ = self.scene.set_value(id, "mapped", TreeValue::Bool(true));
         let _ = self.scene.set_behind(id, surface.behind);
-        let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-        self.tree_changes.push(TreeChange::Created {
-            node: id,
-            class: "surface".to_owned(),
-            index,
-        });
-        let position = self
-            .scene
-            .children(parent)
-            .and_then(|children| children.iter().position(|child| *child == id))
-            .unwrap_or(0);
-        self.tree_changes.push(TreeChange::Parented {
-            node: id,
-            parent,
-            index: position,
-        });
-        for (key, value) in [
-            ("role", TreeValue::Text(role.to_owned())),
-            ("mapped", TreeValue::Bool(true)),
-        ] {
-            self.tree_changes.push(TreeChange::Set {
-                node: id,
-                key: key.to_owned(),
-                value,
-            });
-        }
+        self.write(
+            id,
+            member::surface::ROLE,
+            TreeValue::Text(surface.role.name().to_owned()),
+        );
+        self.write(id, member::surface::MAPPED, TreeValue::Bool(true));
         Some(id)
     }
 
@@ -3008,17 +2888,7 @@ impl Composer {
             f64::from(surface.content.size.width),
             f64::from(surface.content.size.height),
         ];
-        for (index, (key, value)) in ["x", "y", "width", "height"].into_iter().zip(values).enumerate() {
-            if node.published[index] == value {
-                continue;
-            }
-            node.published[index] = value;
-            self.tree_changes.push(TreeChange::Set {
-                node: node.node,
-                key: key.to_owned(),
-                value: TreeValue::Double(value),
-            });
-        }
+        self.write_rect(node.node, &mut node.published, values, 0);
     }
 
     /// Removes the nodes of a window's tree and forgets the tree, leaving the window's own node.
@@ -3456,28 +3326,19 @@ impl Composer {
 
     /// Publishes the seat's `effect_kinds` when it differs from what the seat holds.
     fn publish_effect_kinds(&mut self) {
+        let Some(seat) = self.main_seat else {
+            return;
+        };
         let value = TreeValue::ListText(self.effect_kinds.iter().map(|kind| (*kind).to_owned()).collect());
-        self.publish_seat_value("effect_kinds", value);
+        self.write(seat, member::seat::EFFECT_KINDS, value);
     }
 
     /// Publishes the seat's `user_shaders` when it differs from what the seat holds.
     fn publish_user_shaders(&mut self) {
-        self.publish_seat_value("user_shaders", TreeValue::Bool(self.user_shaders));
-    }
-
-    /// Stores `value` as the main seat's `key` and queues it for the next change batch, when the seat holds another.
-    fn publish_seat_value(&mut self, key: &str, value: TreeValue) {
         let Some(seat) = self.main_seat else {
             return;
         };
-        if self.scene.value(seat, key) != Some(&value) {
-            let _ = self.scene.set_value(seat, key, value.clone());
-            self.tree_changes.push(TreeChange::Set {
-                node: seat,
-                key: key.to_owned(),
-                value,
-            });
-        }
+        self.write(seat, member::seat::USER_SHADERS, TreeValue::Bool(self.user_shaders));
     }
 
     /// Publishes each node's read-only `skipped` list when it changes. A node whose effects the
@@ -3513,13 +3374,8 @@ impl Composer {
     /// Stores a node's `skipped` list and queues it for the next change batch. A node that is
     /// gone has nothing to write: its destruction is already queued.
     fn write_skipped(&mut self, node: NodeId, skipped: Vec<String>) {
-        let value = TreeValue::ListText(skipped);
-        if self.scene.set_value(node, "skipped", value.clone()).is_ok() {
-            self.tree_changes.push(TreeChange::Set {
-                node,
-                key: "skipped".to_owned(),
-                value,
-            });
+        if self.scene.contains(node) {
+            self.write(node, member::node::SKIPPED, TreeValue::ListText(skipped));
         }
     }
 
@@ -3633,29 +3489,17 @@ impl Composer {
                     clip: false,
                     input: true,
                 };
-                match self.scene.insert(id, spec) {
+                match self.create(id, spec, class::WINDOW) {
                     Ok(()) => {
                         let (title, app_id) = match self.windows.get(&window) {
                             Some(entry) => (entry.title.clone(), entry.app_id.clone()),
                             None => (String::new(), String::new()),
                         };
-                        let _ = self.scene.set_class(id, Some("window".to_owned()));
-                        let _ = self.scene.set_text(id, "title", title.clone());
-                        let _ = self.scene.set_text(id, "app_id", app_id.clone());
-                        let index = self.scene.root_ids().iter().position(|root| *root == id).unwrap_or(0);
-                        self.tree_changes.push(TreeChange::Created {
-                            node: id,
-                            class: "window".to_owned(),
-                            index,
-                        });
                         self.tree_ready.push(id);
-                        for (key, value) in [("title", title), ("app_id", app_id)] {
+                        for (key, value) in [(member::window::TITLE, title), (member::window::APP_ID, app_id)] {
+                            // An empty text is the schema's default, which the node reads without a write.
                             if !value.is_empty() {
-                                self.tree_changes.push(TreeChange::Set {
-                                    node: id,
-                                    key: key.to_owned(),
-                                    value: TreeValue::Text(value),
-                                });
+                                self.write(id, key, TreeValue::Text(value));
                             }
                         }
                         if let Some(entry) = self.windows.get_mut(&window) {

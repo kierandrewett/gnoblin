@@ -926,7 +926,7 @@ impl State {
             shell_cursor: crate::shell_cursor::ShellCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
-            composer: Composer::with_painter(tree.painter.clone()),
+            composer: Composer::with_tree(tree.painter.clone(), tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,
             modal_events: Vec::new(),

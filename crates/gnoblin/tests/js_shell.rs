@@ -2297,19 +2297,62 @@ fn windows_too_big_for_a_free_spot_cascade_and_never_land_exactly_on_each_other(
     // A second window fits neither in the 30 % beside the first nor in the 40 % below it.
     let (w, h) = ((width * 0.7) as i32, (height * 0.6) as i32);
     let apps = ["org.example.first", "org.example.second", "org.example.third"];
-    for app in apps {
+    for (i, app) in apps.iter().enumerate() {
         mapper.map_window_sized(app, app, w, h);
-        wait_for("the window placed", &session, &mut mapper, &shell, || {
-            rect_of(&ipc, app).is_some_and(|(_, _, placed_width, _)| placed_width > 0.0)
-        });
+        // The compositor stores the size the client committed as soon as the window maps, at the origin, and std places
+        // the window in a later layout pass that leaves no other mark in the tree. So a new window is placed once it is
+        // off every earlier window's origin, and the next one maps only then, as a user's would.
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            mapper.roundtrip();
+            let origins: Vec<Option<(f64, f64)>> = apps[..=i]
+                .iter()
+                .map(|app| {
+                    rect_of(&ipc, app)
+                        .filter(|(_, _, placed_width, _)| *placed_width > 0.0)
+                        .map(|(x, y, _, _)| (x, y))
+                })
+                .collect();
+            if origins[i].is_some() && origins[..i].iter().all(|earlier| *earlier != origins[i]) {
+                break;
+            }
+            assert!(shell.ended().is_none(), "the shell ended: {:?}", shell.ended());
+            assert!(
+                Instant::now() < deadline,
+                "two windows share an origin: {origins:?} on {width}x{height}"
+            );
+            std::thread::sleep(POLL);
+        }
     }
-    let origins: Vec<(f64, f64)> = apps
-        .iter()
-        .map(|app| {
-            let (x, y, _, _) = rect_of(&ipc, app).expect("a placed window");
-            (x, y)
-        })
-        .collect();
+    // A later pass could still move a window onto another's spot, so the origins are read once they hold still across
+    // two roundtrips.
+    let distinct = |origins: &[(f64, f64)]| {
+        origins
+            .iter()
+            .enumerate()
+            .all(|(i, a)| origins[i + 1..].iter().all(|b| a != b))
+    };
+    let deadline = Instant::now() + PATIENCE;
+    let mut previous: Option<Vec<(f64, f64)>> = None;
+    let origins = loop {
+        mapper.roundtrip();
+        let origins: Vec<(f64, f64)> = apps
+            .iter()
+            .map(|app| {
+                let (x, y, _, _) = rect_of(&ipc, app).expect("a placed window");
+                (x, y)
+            })
+            .collect();
+        if distinct(&origins) && previous.as_ref() == Some(&origins) {
+            break origins;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "two windows share an origin: {origins:?} on {width}x{height}"
+        );
+        previous = Some(origins);
+        std::thread::sleep(POLL);
+    };
     for (i, a) in origins.iter().enumerate() {
         for b in &origins[i + 1..] {
             assert_ne!(a, b, "two windows share an origin: {origins:?} on {width}x{height}");
