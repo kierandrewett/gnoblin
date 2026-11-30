@@ -10,9 +10,9 @@
 //!
 //! # When the global exists
 //!
-//! Only when the backend can keep the promise (`Backend::explicit_sync`): its renderer reports when the GPU has finished
-//! each frame, and its DRM device waits on a timeline point through an eventfd. Vulkan on a device with a render node
-//! does, and the headless and nested backends answer for it. The DRM backend implements neither `explicit_sync` nor
+//! Only when the backend can keep the promise (`Capabilities::explicit_sync`): its renderer reports when the GPU has
+//! finished each frame, and its DRM device waits on a timeline point through an eventfd. Vulkan on a device with a render
+//! node does, and the headless and nested backends answer for it. The DRM backend answers `None` and implements no
 //! `buffers_retired`, so a session on real outputs has no global. GLES, the software renderer and a software Vulkan
 //! driver (lavapipe: no DRM node) do not either, so a client there sees no global and keeps implicit sync. A global that
 //! was advertised and could not be honoured would let a client write into a buffer still being drawn.

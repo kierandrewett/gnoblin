@@ -467,18 +467,14 @@ fn assert_answers_like_headless(nested: &mut Nested, kind: gnoblin_backend::rend
     })
     .expect("a headless backend with the renderer the nested one made");
     let reference = Backend::<Probe>::outputs(&headless)[0].id;
+    let answered = Backend::<Probe>::capabilities(nested);
+    let expected = Backend::<Probe>::capabilities(&mut headless);
     assert_eq!(
-        Backend::<Probe>::effect_kinds(nested),
-        Backend::<Probe>::effect_kinds(&headless),
-        "the effects the renderer draws"
+        answered.draws, expected.draws,
+        "the effects the renderer draws and whether a View is drawn on the GPU"
     );
-    assert_eq!(
-        Backend::<Probe>::gpu_views(nested),
-        Backend::<Probe>::gpu_views(&headless),
-        "whether a View is drawn on the GPU"
-    );
-    let offers = |backend: &mut dyn Backend<Probe>| {
-        backend.dmabuf().map(|support| {
+    let offers = |answer: &gnoblin_backend::Capabilities| {
+        answer.dmabuf.as_ref().map(|support| {
             let mut formats: Vec<_> = support
                 .formats
                 .iter()
@@ -489,13 +485,13 @@ fn assert_answers_like_headless(nested: &mut Nested, kind: gnoblin_backend::rend
         })
     };
     assert_eq!(
-        offers(nested),
-        offers(&mut headless),
+        offers(&answered),
+        offers(&expected),
         "the dmabuf formats clients are offered"
     );
     assert_eq!(
-        Backend::<Probe>::dmabuf_capture_support(nested, output).is_some(),
-        Backend::<Probe>::dmabuf_capture_support(&mut headless, reference).is_some(),
+        answered.capture.is_some(),
+        expected.capture.is_some(),
         "whether a capture can be written into a client's GPU buffer"
     );
     assert_eq!(
@@ -529,7 +525,7 @@ fn a_gles_nested_session_draws_the_same_frame_and_answers_the_gpu_questions_like
             "the GLES readback is the frame the host received"
         );
         assert!(
-            Backend::<Probe>::gpu_views(&nested),
+            Backend::<Probe>::capabilities(&mut nested).draws.views,
             "GLES draws a View on the GPU, nested as on any backend"
         );
         assert_answers_like_headless(&mut nested, RendererKind::Gles);

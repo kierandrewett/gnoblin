@@ -82,6 +82,7 @@ use smithay::utils::{Buffer as BufferCoords, Physical, Rectangle, Size as Physic
 
 use gnoblin_types::{Color, Scale, Size};
 
+use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, OutputFrame, Overlay, Surface, SurfaceSource, View};
@@ -130,6 +131,27 @@ pub struct Software {
     clipped: Vec<Rectangle<i32, Physical>>,
     /// Whether the last frame left filtered pixels in the buffer.
     filtered: bool,
+}
+
+/// What the software renderer draws.
+///
+/// A blur, a shadow (outer and inset), a border, a background and a filter (its grade and its blur), each computed on
+/// the CPU (the `layers` module): the blur is the GLES kernel, reduction and grade, the shadows' falloff and the
+/// border's edge are the shaders' own arithmetic, and a filter is drawn as GLES draws it. It has no WGSL interpreter, so
+/// a node's `shader` pass is named in its `skipped` list as `shader: unsupported-by-renderer` and the renderer logs why
+/// once. A View is drawn on the CPU: this renderer is that path's reference.
+impl Software {
+    /// What this renderer's code draws, on any machine: it needs no device.
+    pub const DRAWS: Draws = Draws {
+        effect_kinds: &["blur", "shadow", "inset-shadow", "border", "background", "filter"],
+        views: false,
+    };
+
+    /// What this renderer draws: [`Self::DRAWS`], because no device narrows it.
+    #[must_use]
+    pub fn device_draws(&self) -> Draws {
+        Self::DRAWS
+    }
 }
 
 impl Software {

@@ -155,6 +155,7 @@ use gnoblin_render::{Mat4, Pass, ShaderPass};
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 
 use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Texture, UserInputs};
+use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
@@ -255,6 +256,30 @@ pub struct ScanBuffer {
     framebuffer: Framebuffer,
     /// The texture behind the framebuffer. Kept alive for as long as the framebuffer is used.
     _texture: GlesTexture,
+}
+
+/// What the GLES renderer draws: every effect kind (a blur, a shadow, an inset shadow, a border, a background, a filter
+/// and a shader), and a View's subtree into a texture.
+impl Gles {
+    /// What this renderer's code draws. Every GLES 3 context it is made on draws all of it.
+    pub const DRAWS: Draws = Draws {
+        effect_kinds: &[
+            "blur",
+            "shadow",
+            "inset-shadow",
+            "border",
+            "background",
+            "filter",
+            "shader",
+        ],
+        views: true,
+    };
+
+    /// What this renderer draws: [`Self::DRAWS`], because a context the renderer could be made on draws all of it.
+    #[must_use]
+    pub fn device_draws(&self) -> Draws {
+        Self::DRAWS
+    }
 }
 
 impl Gles {

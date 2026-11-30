@@ -6,12 +6,13 @@
 //! headless one does, because it is the same function, and a backend cannot grow its own variant of a rule.
 //!
 //! [`GpuTarget`] is what a target states (its renderer, the frame last drawn, its extent and scale) and the trait's
-//! provided methods are everything built on those. [`DmabufHub`] is the backend-wide half: what clients were
-//! offered, kept so every later import or copy is checked against the same list, and the optional stand-in
-//! importer a test uses where no device exists.
+//! provided methods are everything built on those. [`DmabufHub`] is the backend-wide half: the one
+//! [`Capabilities`](crate::Capabilities) value a backend answers, what clients were offered, kept so every later import
+//! or copy is checked against the same list, and the optional stand-in importer a test uses where no device exists.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 
+use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
@@ -20,8 +21,8 @@ use gnoblin_types::{Rect, Scale};
 
 use crate::render::renderer::{AnyRenderer, CaptureRequest, RendererKind, capture_redacted};
 use crate::{
-    DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider, DmabufSource, DmabufSupport, ExplicitSync,
-    Retirement,
+    Capabilities, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider, DmabufSource, DmabufSupport,
+    ExplicitSync, Retirement,
 };
 
 /// The pieces of a target a GPU-facing call reads, borrowed together because a redacted read needs the renderer
@@ -66,6 +67,11 @@ pub(crate) trait GpuTarget {
             AnyRenderer::draw,
             AnyRenderer::capture,
         )
+    }
+
+    /// What this target's renderer draws on the device it is on; see [`AnyRenderer::device_draws`].
+    fn device_draws(&mut self) -> Draws {
+        self.parts().renderer.device_draws()
     }
 
     /// What this target's renderer imports of a client's GPU buffers; see [`AnyRenderer::dmabuf_support`].
@@ -190,7 +196,7 @@ pub(crate) trait GpuTarget {
 pub(crate) struct DmabufHub {
     /// A stand-in for the renderers' answers; see `Headless::with_dmabuf_provider`.
     provider: Option<Box<dyn DmabufProvider>>,
-    /// What [`Backend::dmabuf`](crate::Backend::dmabuf) reported.
+    /// What [`Capabilities::dmabuf`] last reported.
     support: Option<DmabufSupport>,
     /// What the capture queries reported.
     capture: Option<DmabufSupport>,
@@ -202,6 +208,24 @@ impl DmabufHub {
         Self {
             provider: Some(provider),
             ..Self::default()
+        }
+    }
+
+    /// What the session's renderer does ([`Capabilities`]): the first output's renderer's draws, or `before` when the
+    /// backend has no output yet, and the GPU answers [`DmabufHub::query`], [`DmabufHub::explicit_sync`] and
+    /// [`DmabufHub::query_capture`] give, in that order. A picture is written by the same renderer an output's frame is,
+    /// so it is offered what a frame is.
+    pub fn capabilities<T: GpuTarget>(&mut self, before: Draws, mut first: Option<&mut T>) -> Capabilities {
+        let draws = first.as_deref_mut().map_or(before, GpuTarget::device_draws);
+        let dmabuf = self.query(first.as_deref_mut());
+        let explicit_sync = self.explicit_sync(first.as_deref_mut());
+        let capture = self.query_capture(first);
+        Capabilities {
+            draws,
+            dmabuf,
+            explicit_sync,
+            pictures: capture.clone(),
+            capture,
         }
     }
 
@@ -219,7 +243,7 @@ impl DmabufHub {
 
     /// The device explicit sync may be served on: the provider's answer, or the first output's renderer's. `None` when
     /// the renderer cannot keep the protocol's promise.
-    pub fn explicit_sync<T: GpuTarget>(&mut self, first: Option<&mut T>) -> Option<ExplicitSync> {
+    fn explicit_sync<T: GpuTarget>(&mut self, first: Option<&mut T>) -> Option<ExplicitSync> {
         match self.provider.as_mut() {
             Some(provider) => provider.explicit_sync(),
             None => first.and_then(GpuTarget::explicit_sync),
@@ -254,7 +278,7 @@ impl DmabufHub {
     /// What a capture may be written into: the provider's answer, or the first output's renderer's (see
     /// [`DmabufHub::query`]). Remembered, so each copy checks a buffer against the
     /// formats a capture client was told.
-    pub fn query_capture<T: GpuTarget>(&mut self, first: Option<&mut T>) -> Option<DmabufSupport> {
+    fn query_capture<T: GpuTarget>(&mut self, first: Option<&mut T>) -> Option<DmabufSupport> {
         let support = match self.provider.as_mut() {
             Some(provider) => provider.capture_support(),
             None => first.and_then(GpuTarget::client_dmabuf_support),

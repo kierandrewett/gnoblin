@@ -62,9 +62,8 @@ use crate::gpu::{DmabufHub, GpuTarget, TargetParts};
 use crate::input_settings::{DeviceBook, Setting, VirtualDevice};
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{
-    Backend, BackendError, BackendEvent, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider, DmabufSource,
-    DmabufSupport, ExplicitSync, GammaRamp, Host, InputEvent, InputSource, Output, OutputControls, Present, Retirement,
-    Target,
+    Backend, BackendError, BackendEvent, Capabilities, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider,
+    DmabufSource, GammaRamp, Host, InputEvent, InputSource, Output, OutputControls, Present, Retirement, Target,
 };
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
@@ -243,12 +242,6 @@ impl HeadlessTarget {
             renderer: AnyRenderer::new_sharing(kind, physical, gpu)?,
             display: None,
         })
-    }
-
-    /// Whether this target's renderer draws a View's subtree on the GPU: the device it is on says.
-    #[must_use]
-    pub fn draws_views(&self) -> bool {
-        self.renderer.draws_views()
     }
 
     /// The renderer this target draws with.
@@ -680,23 +673,10 @@ impl Headless {
         self
     }
 
-    /// What the session can import of a client's GPU buffers: the provider's answer, or the
-    /// first output's renderer's. `None` when nothing imports (the software renderer, or no output).
-    fn query_dmabuf(&mut self) -> Option<DmabufSupport> {
-        self.dmabuf.query(self.targets.first_mut())
-    }
-
     /// Imports `dmabuf` after the checks that need no driver: a format and modifier the clients
     /// were not offered, and a plane count the modifier cannot have.
     fn import(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<(), DmabufImportError> {
         self.dmabuf.import(self.targets.first_mut(), dmabuf)
-    }
-
-    /// What a capture may be written into: the provider's answer, or the first output's renderer's. `None` when
-    /// nothing can be written into (the software renderer, or no output). Remembered, so each copy checks a
-    /// buffer against the formats clients were told.
-    fn query_capture(&mut self) -> Option<DmabufSupport> {
-        self.dmabuf.query_capture(self.targets.first_mut())
     }
 
     /// Copies `source` into `dmabuf`, after the checks that need no driver: a format and modifier a capture did not
@@ -1042,38 +1022,19 @@ impl<S: Host + 'static> Backend<S> for Headless {
         Ok(())
     }
 
-    fn effect_kinds(&self) -> &'static [&'static str] {
-        self.renderer.effect_kinds()
-    }
-
-    fn draws_filter_blur(&self) -> bool {
-        self.renderer.draws_filter_blur()
-    }
-
-    fn dmabuf(&mut self) -> Option<DmabufSupport> {
-        self.query_dmabuf()
+    fn capabilities(&mut self) -> Capabilities {
+        // The device the first output draws on answers, because a Vulkan device with no depth-stencil format draws no View;
+        // before an output exists, what the renderer's kind draws does.
+        self.dmabuf
+            .capabilities(self.renderer.draws(), self.targets.first_mut())
     }
 
     fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<(), DmabufImportError> {
         self.import(dmabuf)
     }
 
-    fn explicit_sync(&mut self) -> Option<ExplicitSync> {
-        self.dmabuf.explicit_sync(self.targets.first_mut())
-    }
-
     fn buffers_retired(&mut self) -> Retirement {
         self.dmabuf.buffers_retired(self.targets.first_mut())
-    }
-
-    fn dmabuf_capture_support(&mut self, output: OutputId) -> Option<DmabufSupport> {
-        // An output this session does not drive has no frame to export.
-        self.index(output)?;
-        self.query_capture()
-    }
-
-    fn dmabuf_picture_support(&mut self) -> Option<DmabufSupport> {
-        self.query_capture()
     }
 
     fn copy_to_dmabuf(
@@ -1087,14 +1048,6 @@ impl<S: Host + 'static> Backend<S> for Headless {
 
     fn read_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<Image, DmabufCopyError> {
         self.read_from_dmabuf(dmabuf)
-    }
-
-    fn gpu_views(&self) -> bool {
-        // The device the first output draws on answers, because a Vulkan device with no depth-stencil format draws no View;
-        // before an output exists the renderer's kind does.
-        self.targets
-            .first()
-            .map_or_else(|| self.renderer.draws_views(), HeadlessTarget::draws_views)
     }
 
     fn read_view(
@@ -1216,6 +1169,7 @@ mod tests {
     use gnoblin_types::Point;
 
     use super::*;
+    use crate::DmabufSupport;
     use gnoblin_render_frame::frame::{Layer, Overlay, Solid};
     use gnoblin_types::DeviceId;
 
@@ -1644,20 +1598,25 @@ mod tests {
     #[test]
     fn a_software_session_offers_no_gpu_capture_and_a_vulkan_one_offers_its_linear_formats() {
         let mut software = Headless::new();
-        let output = software.outputs[0].id;
-        assert!(Backend::<Recorder>::dmabuf_capture_support(&mut software, output).is_none());
-        assert!(Backend::<Recorder>::dmabuf_picture_support(&mut software).is_none());
+        let answered = Backend::<Recorder>::capabilities(&mut software);
+        assert!(answered.capture.is_none());
+        assert!(answered.pictures.is_none());
+        assert_eq!(
+            answered.draws,
+            RendererKind::Software.draws(),
+            "the software renderer answers what its code draws"
+        );
         #[cfg(feature = "vulkan")]
         {
             let Ok(mut vulkan) = Headless::with_config(HeadlessConfig::vulkan()) else {
                 println!("skipping the Vulkan half: no Vulkan loader or device on this machine");
                 return;
             };
-            let output = vulkan.outputs[0].id;
-            let capture = Backend::<Recorder>::dmabuf_capture_support(&mut vulkan, output)
+            let answered = Backend::<Recorder>::capabilities(&mut vulkan);
+            let capture = answered
+                .capture
                 .expect("the Vulkan renderer writes a capture into a linear buffer");
-            let picture = Backend::<Recorder>::dmabuf_picture_support(&mut vulkan)
-                .expect("and writes a picture the CPU holds into one");
+            let picture = answered.pictures.expect("and writes a picture the CPU holds into one");
             let offered: Vec<_> = gnoblin_render_vulkan::dmabuf_formats();
             assert!(!offered.is_empty());
             for support in [&capture, &picture] {
@@ -1672,7 +1631,7 @@ mod tests {
                 );
             }
             assert!(
-                Backend::<Recorder>::gpu_views(&vulkan),
+                answered.draws.views,
                 "a Vulkan device with a depth-stencil format draws a View on the GPU"
             );
         }
@@ -1929,7 +1888,7 @@ mod tests {
         use smithay::backend::allocator::{Fourcc, Modifier};
         let mut backend = Headless::new();
         assert!(
-            backend.query_dmabuf().is_none(),
+            Backend::<Recorder>::capabilities(&mut backend).dmabuf.is_none(),
             "pixman reads CPU memory: it cannot draw a GPU buffer, so nothing is offered"
         );
         assert_eq!(
@@ -1937,9 +1896,15 @@ mod tests {
             Err(DmabufImportError::Unsupported),
             "and nothing is imported"
         );
+        let empty = Backend::<Recorder>::capabilities(&mut Headless::empty());
         assert!(
-            Headless::empty().query_dmabuf().is_none(),
+            empty.dmabuf.is_none(),
             "a session with no output has no renderer to ask"
+        );
+        assert_eq!(
+            empty.draws,
+            RendererKind::Software.draws(),
+            "and draws what its renderer's kind draws until it has one"
         );
     }
 
@@ -1949,7 +1914,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(0));
         let mut backend = Headless::new().with_dmabuf_provider(Box::new(Counting(Arc::clone(&seen))));
         assert!(
-            backend.query_dmabuf().is_some(),
+            Backend::<Recorder>::capabilities(&mut backend).dmabuf.is_some(),
             "the provider's answer replaces the renderer's"
         );
 
@@ -1995,7 +1960,7 @@ mod tests {
             .and_then(HeadlessTarget::gles)
             .map(|gles| (gles.dmabuf_formats(), gles.render_node()))
             .expect("a GLES target");
-        let offered = backend.query_dmabuf();
+        let offered = Backend::<Recorder>::capabilities(&mut backend).dmabuf;
         println!(
             "the GLES display imports {} dmabuf pair(s) on render node {node:?}",
             formats.len()

@@ -584,12 +584,6 @@ impl NestedTarget {
         self.renderer.footprint()
     }
 
-    /// Whether this target's renderer draws a View's subtree on the GPU: the device it is on says.
-    #[must_use]
-    pub fn draws_views(&self) -> bool {
-        self.renderer.draws_views()
-    }
-
     /// Applies a new configure: the mode the output is in and the scale it composes at.
     ///
     /// The buffer is replaced, so the whole output is damaged: the pixels the parent

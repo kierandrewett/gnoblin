@@ -199,6 +199,7 @@ use sync::{FrameRing, MIN_BUFFER, RetireQueue};
 use textures::TextureCache;
 
 use ash::vk;
+use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
 use gnoblin_render_frame::frame::OutputFrame;
@@ -419,8 +420,8 @@ impl VulkanDevice {
         self.context.render_node
     }
 
-    /// Whether the device draws a View's subtree into an image: it has a depth-stencil format to draw them with. A backend
-    /// answers `draws_views` from this, because a device without one skips every View layer.
+    /// Whether the device draws a View's subtree into an image: it has a depth-stencil format to draw them with. A device
+    /// without one skips every View layer, so [`Vulkan::device_draws`] answers from this.
     #[must_use]
     pub fn draws_views(&self) -> bool {
         self.extras.is_some()
@@ -507,6 +508,35 @@ pub struct Vulkan {
 
 /// The renderer of one output, under the name the design uses for it.
 pub type VulkanOutput = Vulkan;
+
+/// What the Vulkan renderer draws: a blur, a shadow, a border, a background, an inset shadow and a filter (its grade and
+/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a shell's shader, and a View's
+/// subtree into an image when the device has a depth-stencil format to draw it with.
+impl Vulkan {
+    /// What this renderer's code draws on a device that has a depth-stencil format.
+    pub const DRAWS: Draws = Draws {
+        effect_kinds: &[
+            "blur",
+            "shadow",
+            "border",
+            "background",
+            "inset-shadow",
+            "filter",
+            "shader",
+        ],
+        views: true,
+    };
+
+    /// What this renderer draws on the device it is on: [`Self::DRAWS`], with no View on a device that has no
+    /// depth-stencil format ([`VulkanDevice::draws_views`]).
+    #[must_use]
+    pub fn device_draws(&self) -> Draws {
+        Draws {
+            views: self.device.draws_views(),
+            ..Self::DRAWS
+        }
+    }
+}
 
 impl Vulkan {
     /// A renderer with a target of `physical` pixels, on the best device, which it opens for itself.

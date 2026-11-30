@@ -4,7 +4,7 @@
 //! will be drawn". Only the backend knows whether the promise can be kept, because only it owns
 //! the renderer that imports the buffers. So the compositor asks twice:
 //!
-//! 1. At start, [`Backend::dmabuf`](crate::Backend::dmabuf): *can* you import, and in which formats
+//! 1. At start, [`Capabilities::dmabuf`](crate::Capabilities::dmabuf): *can* you import, and in which formats
 //!    and on which device? `None` means the global is never created, and a client falls back to
 //!    shared memory. The software renderer and a session with no outputs answer `None`.
 //! 2. For every buffer a client sends, [`Backend::import_dmabuf`](crate::Backend::import_dmabuf):

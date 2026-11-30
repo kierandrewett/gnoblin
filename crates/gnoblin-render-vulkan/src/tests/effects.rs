@@ -23,6 +23,21 @@ const BLUE: Color = Color::new(0.0, 0.0, 1.0, 1.0);
 const RED: Color = Color::new(1.0, 0.0, 0.0, 1.0);
 const GREEN: Color = Color::new(0.0, 1.0, 0.0, 1.0);
 
+#[test]
+fn the_vulkan_renderer_lists_every_kind_it_draws() {
+    for kind in gnoblin_render::Pass::NAMES {
+        assert!(Vulkan::DRAWS.effect_kinds.contains(kind), "Vulkan draws {kind}");
+    }
+    let Some(vulkan) = renderer(Size::new(8, 8)) else {
+        return;
+    };
+    assert_eq!(
+        vulkan.device_draws().effect_kinds,
+        Vulkan::DRAWS.effect_kinds,
+        "every device draws every effect"
+    );
+}
+
 fn stroke(width: f32, offset: f32, inset: bool, color: Color) -> Pass {
     Pass::Border(Border {
         width,

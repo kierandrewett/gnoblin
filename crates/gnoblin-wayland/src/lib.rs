@@ -106,7 +106,7 @@
 //!   (`tests/dmabuf_capture.rs`, against a stand-in GPU; `tests/dmabuf_capture_gpu.rs` on a device).
 //! - **`wp_linux_drm_syncobj_v1`** — explicit sync: a client names an acquire and a release point of a DRM timeline for
 //!   each dmabuf it commits. The global exists only when the backend's renderer reports when the GPU has finished with a
-//!   buffer (`Backend::explicit_sync`, `Backend::buffers_retired`): Vulkan on a device with a render node whose kernel
+//!   buffer (`Capabilities::explicit_sync`, `Backend::buffers_retired`): Vulkan on a device with a render node whose kernel
 //!   supports syncobj eventfds. A software Vulkan driver (lavapipe), GLES and the software renderer do not serve it. A
 //!   commit waits for its acquire point without stalling the loop, and a release point is signalled when the GPU has
 //!   retired the frames that may have read the buffer. Tested in `tests/syncobj.rs`: the offer and the protocol errors

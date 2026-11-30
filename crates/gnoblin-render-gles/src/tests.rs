@@ -63,6 +63,21 @@ pub(super) fn luma(pixel: [u8; 4]) -> u32 {
 }
 
 #[test]
+fn the_gles_renderer_lists_every_kind_it_draws_and_draws_views() {
+    for kind in gnoblin_render::Pass::NAMES {
+        assert!(Gles::DRAWS.effect_kinds.contains(kind), "GLES draws {kind}");
+    }
+    let Some(renderer) = gles(Size::new(8, 8)) else {
+        return;
+    };
+    assert_eq!(
+        renderer.device_draws(),
+        Gles::DRAWS,
+        "every context draws all of it, Views included"
+    );
+}
+
+#[test]
 fn a_readback_is_top_left_first() {
     let Some(mut renderer) = gles(Size::new(64, 48)) else {
         return;

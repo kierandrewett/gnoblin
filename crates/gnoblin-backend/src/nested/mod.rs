@@ -1142,30 +1142,19 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.secure_treatment
     }
 
-    fn effect_kinds(&self) -> &'static [&'static str] {
-        self.renderer.effect_kinds()
-    }
-
-    fn draws_filter_blur(&self) -> bool {
-        self.renderer.draws_filter_blur()
-    }
-
-    fn gpu_views(&self) -> bool {
-        // The device the first output draws on answers; before an output exists, the renderer's kind does.
-        self.targets
-            .iter()
-            .flatten()
-            .next()
-            .map_or_else(|| self.renderer.draws_views(), NestedTarget::draws_views)
+    fn capabilities(&mut self) -> crate::Capabilities {
+        // The device the first output draws on answers; before an output exists, what the renderer's kind draws does.
+        let Self {
+            dmabuf,
+            targets,
+            renderer,
+            ..
+        } = self;
+        dmabuf.capabilities(renderer.draws(), targets.iter_mut().flatten().next())
     }
 
     fn footprint(&self, output: OutputId) -> gnoblin_render_frame::footprint::Footprint {
         self.target_of(output).map(NestedTarget::footprint).unwrap_or_default()
-    }
-
-    fn dmabuf(&mut self) -> Option<crate::DmabufSupport> {
-        let Self { dmabuf, targets, .. } = self;
-        dmabuf.query(targets.iter_mut().flatten().next())
     }
 
     fn import_dmabuf(
@@ -1176,26 +1165,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
         dmabuf.import(targets.iter_mut().flatten().next(), buffer)
     }
 
-    fn explicit_sync(&mut self) -> Option<crate::ExplicitSync> {
-        let Self { dmabuf, targets, .. } = self;
-        dmabuf.explicit_sync(targets.iter_mut().flatten().next())
-    }
-
     fn buffers_retired(&mut self) -> crate::Retirement {
         let Self { dmabuf, targets, .. } = self;
         dmabuf.buffers_retired(targets.iter_mut().flatten().next())
-    }
-
-    fn dmabuf_capture_support(&mut self, output: OutputId) -> Option<crate::DmabufSupport> {
-        // An output this session does not drive has no frame to export.
-        self.index(output)?;
-        let Self { dmabuf, targets, .. } = self;
-        dmabuf.query_capture(targets.iter_mut().flatten().next())
-    }
-
-    fn dmabuf_picture_support(&mut self) -> Option<crate::DmabufSupport> {
-        let Self { dmabuf, targets, .. } = self;
-        dmabuf.query_capture(targets.iter_mut().flatten().next())
     }
 
     fn copy_to_dmabuf(

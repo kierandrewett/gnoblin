@@ -4170,9 +4170,9 @@ fn an_inset_shadow_a_background_and_a_filter_are_skipped_by_a_renderer_that_does
             "a renderer with no filter",
             &["shadow", "inset-shadow", "background"][..],
         ),
-        ("software", RendererKind::Software.effect_kinds()),
-        ("gles", RendererKind::Gles.effect_kinds()),
-        ("vulkan", RendererKind::Vulkan.effect_kinds()),
+        ("software", RendererKind::Software.draws().effect_kinds),
+        ("gles", RendererKind::Gles.draws().effect_kinds),
+        ("vulkan", RendererKind::Vulkan.draws().effect_kinds),
     ] {
         let want: Vec<String> = ["inset-shadow", "background", "filter"]
             .into_iter()
@@ -4193,7 +4193,7 @@ fn an_inset_shadow_a_background_and_a_filter_are_skipped_by_a_renderer_that_does
         assert!(
             ["inset-shadow", "background", "filter"]
                 .iter()
-                .all(|kind| renderer.effect_kinds().contains(kind)),
+                .all(|kind| renderer.draws().effect_kinds.contains(kind)),
             "{} draws the three kinds",
             renderer.name()
         );
@@ -4242,7 +4242,7 @@ fn a_filter_whose_blur_the_renderer_does_not_draw_is_named_skipped_for_the_blur(
     composer.take_tree_changes();
 
     // A renderer that draws the grade and not the blur names the blur, and only on the filter that has one.
-    composer.set_effect_kinds(RendererKind::Vulkan.effect_kinds());
+    composer.set_effect_kinds(RendererKind::Vulkan.draws().effect_kinds);
     composer.set_filter_blur(false);
     composer.publish_skipped_effects();
     let changes = composer.take_tree_changes();
@@ -4345,7 +4345,7 @@ fn a_shader_pass_on_the_software_renderer_is_accepted_and_listed_skipped() {
     });
     composer.take_tree_changes();
 
-    composer.set_effect_kinds(crate::render::renderer::RendererKind::Software.effect_kinds());
+    composer.set_effect_kinds(crate::render::renderer::RendererKind::Software.draws().effect_kinds);
     composer.publish_skipped_effects();
     assert_eq!(
         queued_skipped(&mut composer, node),

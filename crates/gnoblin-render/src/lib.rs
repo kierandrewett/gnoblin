@@ -2,9 +2,9 @@
 //! for the Gnoblin compositor.
 //!
 //! This crate is the scene-side half of the renderer and contains no GPU code: no GL, no Smithay type,
-//! no output, no clock. `gnoblin-compositor` performs the draw calls this crate
-//! describes, drives [`TweenPlayer::advance`] from its frame clock, and forwards
-//! [`Scene::take_damage`] to the renderer.
+//! no output, no clock. The composer in `gnoblin-backend` (`render/compose.rs`) turns the scene this crate
+//! describes into each output's frame, a renderer crate performs the draw calls, `gnoblin-compositor` drives
+//! [`TweenPlayer::advance`] from its frame clock, and [`Scene::take_damage`] is forwarded to the renderer.
 //!
 //! Every rectangle, point, transform, vector, compositing scale and output
 //! identity comes from `gnoblin-types`; this crate adds only what a scene needs

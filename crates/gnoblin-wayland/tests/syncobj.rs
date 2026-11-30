@@ -401,7 +401,7 @@ fn a_session_on_a_software_vulkan_device_does_not_serve_syncobj() {
         }
     };
     // A software driver (lavapipe) names no DRM render node; the offer must follow the device.
-    let support = Backend::<State>::dmabuf(&mut backend);
+    let support = Backend::<State>::capabilities(&mut backend).dmabuf;
     let node = support.as_ref().and_then(|support| support.main_device);
     let expected = ExplicitSync::on_node(node).is_ok();
     println!(

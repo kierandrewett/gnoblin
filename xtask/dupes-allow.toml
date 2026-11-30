@@ -2550,3 +2550,15 @@ left = "gnoblin-core::Host"
 right = "gnoblin-service-core::Host"
 kind = "same-name"
 reason = "the core SDK's Host is the handle a shell generation holds on the compositor (the layer the language runtimes stand on); the service core's Host is the one privileged connection its agents share; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Capabilities"
+right = "gnoblin-xwayland::Capabilities"
+kind = "same-name"
+reason = "the backend's is what its renderer draws and which GPU protocols it can keep; Xwayland's is what the X server binary supports; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-render-frame::Draws"
+right = "gnoblin-render-vulkan::Draws"
+kind = "same-name"
+reason = "the frame crate's is what a renderer draws (its effect kinds and whether it draws Views); the Vulkan planner's private one is the buffers a frame's draws are packed into; the name is shared, the meaning is not"

@@ -175,6 +175,7 @@ use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::{DisplayMode, OutputDescriptor};
+use gnoblin_render_frame::capabilities::Draws;
 
 pub use input_settings::InputSettingsRefusal;
 pub use selection::{SelectionRefusal, SelectionTarget};
@@ -797,6 +798,40 @@ pub trait Host {
     fn session_selection_wanted(&mut self, _target: SelectionTarget, _mime_type: String, _fd: std::os::fd::OwnedFd) {}
 }
 
+/// What a backend's renderer does on the device it is on, in one value: everything the host asks of the renderer
+/// before it serves a client, instead of one trait method per question.
+///
+/// What a renderer draws is stated by the renderer crate itself ([`Draws`]); the backend adds what its renderer
+/// imports, writes into and syncs on. A backend answers from the renderer of its first output, which is on the device
+/// its outputs share, and before it has one from what the renderer's kind draws
+/// ([`render::renderer::RendererKind::draws`]).
+#[derive(Clone, Debug, Default)]
+pub struct Capabilities {
+    /// The effect kinds the renderer draws, and whether it draws a View's source subtree into a texture on the GPU. The
+    /// host names each effect a node asks for and the renderer cannot draw in the node's `skipped` list, and describes
+    /// a View as a [`gnoblin_render_frame::view_scene::ViewScene`] instead of drawing its picture on the CPU when the
+    /// renderer draws Views.
+    pub draws: Draws,
+    /// What clients may import of their GPU buffers, or `None`: the host then never serves `zwp_linux_dmabuf_v1`,
+    /// and a client shares memory instead. See [`crate::dmabuf`].
+    pub dmabuf: Option<DmabufSupport>,
+    /// The DRM device `wp_linux_drm_syncobj_manager_v1` imports a client's timelines on, or `None` when this backend
+    /// cannot keep the protocol's promise: the host then never serves it, and a client keeps implicit sync.
+    ///
+    /// It is `Some` only when the renderer reports when the GPU has finished reading a client's buffer
+    /// ([`Backend::buffers_retired`]) and its device can wait on a timeline point through an eventfd, which
+    /// [`ExplicitSync::on_node`] checks. See [`crate::explicit_sync`].
+    pub explicit_sync: Option<ExplicitSync>,
+    /// What a capture of an output's frame may be written into on the GPU, for every output this backend drives, or
+    /// `None` when it cannot render a frame into a client's buffer: the capture protocols then offer shared memory
+    /// only. The formats are the ones the renderer can render into, and the device is the render node a client
+    /// allocates on.
+    pub capture: Option<DmabufSupport>,
+    /// What a capture of a picture the compositor holds on the CPU (a View's) may be written into, or `None` when this
+    /// backend cannot upload one into a client's buffer.
+    pub pictures: Option<DmabufSupport>,
+}
+
 /// A backend: outputs, a target per output, an input source and the event-loop hook.
 ///
 /// `S` is the compositor state, so a backend never owns the compositor and the
@@ -872,28 +907,16 @@ pub trait Backend<S: Host + 'static> {
         gnoblin_render_frame::frame::SecureTreatment::default()
     }
 
-    /// The effect kinds (`blur`, `shadow`: [`gnoblin_render::Pass::name`]) this backend's renderer draws.
+    /// What this backend's renderer does on the device it is on: the effect kinds it draws, whether it draws Views on
+    /// the GPU, and which of the GPU protocols it can keep ([`Capabilities`]).
     ///
-    /// The default is none, so a backend that does not say is honest about it. The host reads it to name each
-    /// effect a node asks for and the renderer cannot draw in the node's `skipped` list.
-    fn effect_kinds(&self) -> &'static [&'static str] {
-        &[]
-    }
-
-    /// Whether this backend's renderer blurs what a `filter` effect paints, and not only grades it. The default is `false`,
-    /// as for [`Self::effect_kinds`]: a filter's blur is then named in the node's `skipped` list.
-    fn draws_filter_blur(&self) -> bool {
-        false
-    }
-
-    /// Whether this backend's renderer draws a View's source subtree into a texture on the GPU, so the composer
-    /// describes a View as a [`gnoblin_render_frame::view_scene::ViewScene`] instead of drawing its picture on the
-    /// CPU. The default is `false`: a View is drawn on the CPU, which is the reference path and the only one the
-    /// software and Vulkan renderers have.
+    /// The default is a backend with no renderer, so a backend that does not say is honest about it: it draws no
+    /// effect, draws a View on the CPU, and serves no dmabuf, explicit sync or GPU capture.
     ///
-    /// Asked once, before any frame.
-    fn gpu_views(&self) -> bool {
-        false
+    /// Asked before any client connects, and again when an output appears, because a backend has no renderer to ask
+    /// before its first output.
+    fn capabilities(&mut self) -> Capabilities {
+        Capabilities::default()
     }
 
     /// Reads a View's picture back to the CPU: the scene's capture variant when `capture` is set and the scene has
@@ -906,8 +929,8 @@ pub trait Backend<S: Host + 'static> {
     ///
     /// # Errors
     ///
-    /// [`gnoblin_render_frame::error::RenderError::Unsupported`] by default, matching [`Backend::gpu_views`], and the
-    /// renderer's own error when the driver refuses the texture or the read.
+    /// [`gnoblin_render_frame::error::RenderError::Unsupported`] by default, matching the default of
+    /// [`Backend::capabilities`], and the renderer's own error when the driver refuses the texture or the read.
     fn read_view(
         &mut self,
         _scene: &gnoblin_render_frame::view_scene::ViewScene,
@@ -928,21 +951,13 @@ pub trait Backend<S: Host + 'static> {
     /// holds none.
     fn release_scratch(&mut self) {}
 
-    /// What this backend can import of a client's GPU buffers, or `None` when it cannot import
-    /// any: the host then never serves `zwp_linux_dmabuf_v1`, and a client shares memory instead.
-    ///
-    /// Asked once, before any client connects. See [`crate::dmabuf`].
-    fn dmabuf(&mut self) -> Option<DmabufSupport> {
-        None
-    }
-
     /// Imports a client's GPU buffer into the renderer that will draw it, so a buffer the GPU
     /// cannot read is refused before the client uses it.
     ///
     /// # Errors
     ///
-    /// [`DmabufImportError`] naming why the buffer was refused. The default refuses everything,
-    /// matching the default of [`Backend::dmabuf`].
+    /// [`DmabufImportError`] naming why the buffer was refused. The default refuses everything, matching the default
+    /// of [`Backend::capabilities`].
     fn import_dmabuf(
         &mut self,
         _dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,
@@ -950,21 +965,10 @@ pub trait Backend<S: Host + 'static> {
         Err(DmabufImportError::Unsupported)
     }
 
-    /// The DRM device `wp_linux_drm_syncobj_manager_v1` imports a client's timelines on, or `None` when this backend
-    /// cannot keep the protocol's promise: the host then never serves it, and a client keeps implicit sync.
-    ///
-    /// A backend answers `Some` only when its renderer reports when the GPU has finished reading a client's buffer
-    /// ([`Backend::buffers_retired`]) and its device can wait on a timeline point through an eventfd, which
-    /// [`ExplicitSync::on_node`] checks. Asked once, before any client connects, after [`Backend::dmabuf`]. See
-    /// [`crate::explicit_sync`].
-    fn explicit_sync(&mut self) -> Option<ExplicitSync> {
-        None
-    }
-
     /// How many frames this backend's renderer has submitted and how many the GPU has finished, which is what the host
     /// holds a client's release point against: a buffer that frames up to `submitted` may have read is given back once
-    /// `retired` reaches that count. Asked after every turn that drew, and only while [`Backend::explicit_sync`] is
-    /// served.
+    /// `retired` reaches that count. Asked after every turn that drew, and only while [`Capabilities::explicit_sync`]
+    /// is served.
     ///
     /// A count that goes backwards is a device that was made anew, and the host reads it as every earlier frame being
     /// over. The default, all zero, is nothing outstanding.
@@ -972,32 +976,16 @@ pub trait Backend<S: Host + 'static> {
         Retirement::default()
     }
 
-    /// What a capture of `output` may be written into on the GPU, or `None` when this backend cannot render the
-    /// output's frame into a client's buffer: the capture protocols then offer shared memory only.
-    ///
-    /// The formats are the ones the renderer can render into, and the device is the render node a client allocates
-    /// on. Asked while the session runs, not once, because the answer is per output and outputs come and go. See
-    /// [`crate::dmabuf`].
-    fn dmabuf_capture_support(&mut self, _output: OutputId) -> Option<DmabufSupport> {
-        None
-    }
-
-    /// What a capture of a picture the compositor holds on the CPU (a View's) may be written into, or `None` when
-    /// this backend cannot upload one into a client's buffer.
-    fn dmabuf_picture_support(&mut self) -> Option<DmabufSupport> {
-        None
-    }
-
     /// Copies `source` into a client's GPU buffer as `copy` says, and returns once the buffer holds the pixels.
     ///
     /// A [`DmabufSource::Frame`] is the frame the output last drew, read where it is (on the GPU) with every secure
     /// layer drawn as [`Backend::secure_treatment`] says, exactly as [`Backend::capture`] does. The buffer must be
-    /// one the matching support query offered.
+    /// one [`Capabilities::capture`] or [`Capabilities::pictures`] offered.
     ///
     /// # Errors
     ///
     /// [`DmabufCopyError`] naming why nothing was written. The default cannot copy into any buffer, matching the
-    /// default of [`Backend::dmabuf_capture_support`].
+    /// default of [`Backend::capabilities`].
     fn copy_to_dmabuf(
         &mut self,
         _source: DmabufSource<'_>,

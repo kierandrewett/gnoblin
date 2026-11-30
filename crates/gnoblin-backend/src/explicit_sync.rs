@@ -8,8 +8,8 @@
 //!
 //! 1. **Whether it can be kept.** A release point must not signal while the GPU may still read the buffer. A renderer that
 //!    cannot say when its reads are over must not offer the protocol, because a client that reuses a buffer on a signalled
-//!    release writes into a picture still being drawn. [`Backend::explicit_sync`](crate::Backend::explicit_sync) answers
-//!    with the DRM device timelines are imported on, or `None` for a backend whose renderer does not report retirement.
+//!    release writes into a picture still being drawn. [`Capabilities::explicit_sync`](crate::Capabilities::explicit_sync)
+//!    is the DRM device timelines are imported on, or `None` for a backend whose renderer does not report retirement.
 //! 2. **When the reads are over.** [`Backend::buffers_retired`](crate::Backend::buffers_retired) reports how many frames
 //!    the renderer has submitted and how many the GPU has finished, which is what the compositor holds a client's release
 //!    point against.

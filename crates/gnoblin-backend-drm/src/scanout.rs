@@ -44,6 +44,7 @@ use gnoblin_backend::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupport};
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
+use gnoblin_render_frame::capabilities::Draws;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
@@ -124,6 +125,20 @@ impl Device {
         match self.api {
             DeviceApi::Gles { .. } => RendererKind::Gles,
             DeviceApi::Vulkan { .. } => RendererKind::Vulkan,
+        }
+    }
+
+    /// What the device's renderer draws on this device. Vulkan answers from its probe, which is on the device every
+    /// output shares, so a device with no depth-stencil format says it draws no View; a device the probe cannot be made
+    /// on answers what the kind draws, as a backend does before it has a renderer. A GLES context draws all of what its
+    /// code does on every display (`Gles::device_draws` is `Gles::DRAWS`), so GLES answers that without making the probe
+    /// context.
+    pub(crate) fn draws(&mut self) -> Draws {
+        match self.api {
+            DeviceApi::Gles { .. } => Gles::DRAWS,
+            DeviceApi::Vulkan { .. } => self
+                .vulkan_probe()
+                .map_or(RendererKind::Vulkan.draws(), |probe| probe.device_draws()),
         }
     }
 
