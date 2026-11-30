@@ -2550,3 +2550,15 @@ left = "gnoblin-core::Host"
 right = "gnoblin-service-core::Host"
 kind = "same-name"
 reason = "the core SDK's Host is the handle a shell generation holds on the compositor (the layer the language runtimes stand on); the service core's Host is the one privileged connection its agents share; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-core-impl::Lifecycle"
+right = "gnoblin-shell-host::Lifecycle"
+kind = "same-name"
+reason = "the shell host's Lifecycle owns a shell's generations and their commit order; the core's is the session's observer of those phases (a LifecycleObserver); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-shell-host::Lifecycle"
+right = "gnoblin-xwayland::Lifecycle"
+kind = "same-name"
+reason = "the shell host's Lifecycle owns a shell's generations; Xwayland's is the supervisor's state of the X server process; the name is shared, the meaning is not"

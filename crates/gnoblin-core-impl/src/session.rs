@@ -719,13 +719,18 @@ impl Session {
 
     // ---- processes ---------------------------------------------------------------------------------------------------
 
-    /// Starts a program, or keeps the spawn of a staged generation until it takes over.
+    /// Starts a program for the generation `owner`, or keeps it until `owner` takes over when `owner` is the staged generation.
     ///
     /// # Errors
     ///
     /// The limit or the program was refused.
-    pub(crate) fn spawn(&mut self, argv: &[String], options: &SpawnOptions) -> Result<Started, ProcessError> {
-        self.processes.spawn(argv, options)
+    pub(crate) fn spawn(
+        &mut self,
+        owner: GenerationId,
+        argv: &[String],
+        options: &SpawnOptions,
+    ) -> Result<Started, ProcessError> {
+        self.processes.spawn_by(owner, argv, options)
     }
 
     /// The operating system's process id of a program, or nothing once it ended or before it started.
@@ -863,7 +868,7 @@ impl Session {
         if let Some(tree) = self.tree.as_ref() {
             self.effects.last.retain(|node, _| tree.exists(*node));
         }
-        self.processes.begin_stage();
+        self.processes.begin_stage_of(id);
         self.stage = Some(SessionStageMark {
             generation: id,
             tick: self.tree.as_ref().map(TreeSession::mark_tick),

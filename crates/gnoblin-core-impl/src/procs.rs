@@ -112,9 +112,10 @@ pub(crate) unsafe fn spawn(
     drop_user: Option<GnoblinDropFn>,
     out: *mut GnoblinProc,
 ) -> i32 {
-    if let Err(code) = check_ctx(ctx, "spawn", true) {
-        return code;
-    }
+    let owner = match check_ctx(ctx, "spawn", true) {
+        Ok(owner) => owner,
+        Err(code) => return code,
+    };
     if argv.is_null() || n_argv == 0 {
         set_code_error(abi::E_ERR, "spawn: a program needs at least its name");
         return abi::E_ERR;
@@ -140,7 +141,7 @@ pub(crate) unsafe fn spawn(
             return abi::E_ERR;
         }
     };
-    let started = match session::with(|session| session.spawn(&words, &options)) {
+    let started = match session::with(|session| session.spawn(owner, &words, &options)) {
         Ok(started) => started,
         Err(error) => {
             let code = if error.code == ProcessCode::Busy {

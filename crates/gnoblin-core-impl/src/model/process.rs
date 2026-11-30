@@ -149,8 +149,10 @@ pub(super) fn spawn(cx: &Cx<'_>, argv: Vec<String>, options: Option<&Val>) -> Re
     let ctx = cx.ctx();
     let service = service_object(cx)?;
     hook(ctx, service)?;
-    let started =
-        session::with(|session| session.spawn(&argv, &options)).map_err(|error| failure(&error, "gnoblin.spawn"))?;
+    let owner = crate::registry::generation_of(ctx)
+        .ok_or_else(|| Fail::stale("gnoblin.spawn: the context is not a generation of this core"))?;
+    let started = session::with(|session| session.spawn(owner, &argv, &options))
+        .map_err(|error| failure(&error, "gnoblin.spawn"))?;
     let obj = cx.spawn(
         "process",
         ProcessState {

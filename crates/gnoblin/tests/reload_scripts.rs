@@ -205,3 +205,77 @@ fn example_11_a_typescript_shell_reloads_when_a_module_it_imports_is_edited() {
 fn example_11_a_python_shell_reloads_when_a_module_it_imports_is_edited() {
     run(&PYTHON);
 }
+
+/// The `lazy` line a placement of `app` wrote: the module's tag and the class of the loader that imported it (the first two
+/// words after the app id; the log may add its own text after them).
+fn lazy_line(session: &Gnoblin, app: &str) -> Option<String> {
+    let wanted = format!("lazy {app} ");
+    session.log().into_iter().find_map(|line| {
+        line.text
+            .split_once(&wanted)
+            .map(|(_, rest)| rest.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+    })
+}
+
+/// A Python shell that imports a module only when a window opens, after a reload. The reload must leave the new generation's
+/// importer in place: the old generation's end runs after the new one serves, so it releases the old generation only. When the
+/// old generation's end took the importer away, the lazy import fell through to Python's own path finder, and the module it
+/// loaded outlived the next reload: an edit of it never reached the next generation.
+#[test]
+fn a_python_shell_imports_a_module_lazily_after_a_reload_and_the_next_reload_sees_its_edit() {
+    let home = Home::new();
+    let shell = home.write(
+        "config/gnoblin/shell.py",
+        "from gnoblin import gnoblin\nfrom origin import ORIGIN\n\n\n@gnoblin.on_client_created\ndef placed(window):\n    \
+         import lazy\n    window.x, window.y, window.width, window.height = ORIGIN, ORIGIN, 500.0, 300.0\n    \
+         gnoblin.log(\"lazy %s %s %s\" % (window.app_id, lazy.TAG, type(lazy.__spec__.loader).__name__), \"info\")\n",
+    );
+    let origin = shell.with_file_name("origin.py");
+    let lazy = shell.with_file_name("lazy.py");
+    fs::write(&origin, "ORIGIN = 100.0\n").expect("the module");
+    fs::write(&lazy, "TAG = \"one\"\n").expect("the lazy module");
+    let launch = Launch::guardian(&[]).with_env("GNOBLIN_RUNTIME_DIR", &runtimes().display().to_string());
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    session.wait_log("the script shell serves", |line| {
+        line.contains("serves in process (generation 1)")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let reloads = |session: &Gnoblin| {
+        session
+            .log()
+            .iter()
+            .filter(|line| line.text.contains("the shell reloaded"))
+            .count()
+    };
+
+    fs::write(&origin, "ORIGIN = 200.0\n").expect("the edit");
+    session.wait_for("generation 2 serves", |session| reloads(session) == 1);
+    let mut client = Mapper::connect(&session.wayland());
+    client.map_window("first", "First");
+    session.wait_for("the first window imported the lazy module", |session| {
+        lazy_line(session, "first").is_some()
+    });
+    assert_eq!(
+        lazy_line(&session, "first").as_deref(),
+        Some("one _FreshLoader"),
+        "generation 2's importer loaded the module\n{}",
+        session.log_text()
+    );
+
+    fs::write(&lazy, "TAG = \"two\"\n").expect("the edit of the lazy module");
+    fs::write(&origin, "ORIGIN = 300.0\n").expect("the edit");
+    session.wait_for("generation 3 serves", |session| reloads(session) == 2);
+    client.roundtrip();
+    client.map_window("second", "Second");
+    session.wait_for("the second window imported the lazy module", |session| {
+        lazy_line(session, "second").is_some()
+    });
+    assert_eq!(
+        lazy_line(&session, "second").as_deref(),
+        Some("two _FreshLoader"),
+        "generation 3 imported the edited module afresh\n{}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
