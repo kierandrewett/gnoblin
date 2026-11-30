@@ -7,9 +7,9 @@ Owner decision (Doop choice 47, restated): shells must say exactly what a window
 Window/Client parent node, and this is what we use to determine what a window is. Anything inside that node means it's a
 window."
 
-Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`; the object model calls
-it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
-crates/gnoblin-core-impl/src/model/client.rs:1). One node, three names.
+Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`, and the object model (TypeScript `Client`,
+Python `Client`, Rust `objects::Client`) calls it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
+crates/gnoblin-core-impl/src/model/client.rs:1). One node.
 
 ## 1. The model in one page
 
@@ -180,7 +180,8 @@ already makes the window node; after this change it also makes the client's node
 client picture) is complete, and capture and XR work with zero shell lines.
 
 A core-only shell that wants a frame makes one canvas and inserts it under the window node: `new canvas`, set `content`,
-`insert_into(window)` (the call std's `mount` uses, ui/tree.rs:246-248). A sibling of the window under the root is not the
+the tree insert: Rust and Python `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248), TypeScript
+`window.add(node)` (as room.ts:112 adds a View to its parent). A sibling of the window under the root is not the
 window, and the docs say so in one sentence.
 
 ### 3.5 Eye candy inside and outside the client rectangle
@@ -285,8 +286,8 @@ No private protocol.
 ### 3.12 What std changes
 
 - Frames already mount under the window node (window_frame.rs:186-190). No change.
-- Remove the window-in-window assumption: `parentKind(...) === "window"` in xr_bridge.ts:71-74, runtime.ts:165-168 and the
-  `dialog` argument of `room.reconcile` (room.ts:130-141).
+- Remove the window-in-window assumption in the stock shell's XR library (`parentKind(...) === "window"` in xr_bridge.ts:71-74, runtime.ts:165-168 and the
+  `dialog` argument of `room.reconcile` (room.ts:130-141)); the rule is language-neutral and holds for Python and Rust shells too.
 - A std test walks the nodes std makes for a window (frame, style, menu) and asserts the window is in the ancestor chain.
   None is known to be a sibling (2.3).
 - Document the contract in /reference/std/window-frame: what you insert under the window node is the window.
