@@ -1,10 +1,10 @@
 //! The class of `transition.toml`: staging the writes of a transition, committing them as timed writes, and controlling and
 //! reporting the transition that results.
 //!
-//! `data/js/gnoblin-std/transition/` is the reference, and the engine behind it (`engine.rs`, `staging.rs`) is the same one the
-//! table's `transition_*` functions drive for the TypeScript library. What the object protocol adds is the `rollback`: the shell's own
-//! callback, held for as long as the transition is being staged, and called when the transition is aborted or its commit is refused,
-//! after the library has put back what it holds that the callback may have changed (the styles).
+//! `data/js/gnoblin-std/transition/` is the reference. The members only translate their arguments: the transaction (`transaction.rs`)
+//! begins, commits, aborts and rolls back, as it does for the table's `transition_*` functions. What the object protocol adds is the
+//! `rollback`: the shell's own callback, held for as long as the transition is being staged, and called when the transition is aborted
+//! or fails, after the library has put back what it holds that the callback may have changed.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -16,12 +16,11 @@ use gnoblin_object::{Callable, ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi as sabi;
 
 use super::easing::Easing;
-use super::engine::Options;
-use super::staging::{self, Prop};
-use super::table::commit_staged;
+use super::staging::Prop;
+use super::transaction::{self, DEFAULT_AUTOPLAY, DEFAULT_DELAY_MS, DEFAULT_DURATION_MS, DEFAULT_EASING, Options};
 use crate::object::record::{edit, enumeration, field, flag_field, look, number_field, record};
 use crate::object::with_lib;
-use crate::state::{Id, State};
+use crate::state::{Id, State, Std};
 use crate::table::quiet_of;
 use crate::turn::schedule;
 
@@ -137,15 +136,12 @@ fn options_raw(value: &Val) -> Res<sabi::GnoblinStdTransitionOptions> {
     let fields = if value.is_none() { none } else { value.record()? };
     let easing = match field(fields, 1) {
         Some(easing) => easing_of(easing)?.0,
-        None => sabi::STD_EASING_EASE_OUT,
+        None => DEFAULT_EASING,
     };
     Ok(sabi::GnoblinStdTransitionOptions {
-        size: size_of::<sabi::GnoblinStdTransitionOptions>() as u32,
-        autoplay: u32::from(flag_field(fields, 3, true)?),
-        easing,
-        reserved: 0,
-        duration_ms: number_field(fields, 0, 250.0)?,
-        delay_ms: number_field(fields, 2, 0.0)?,
+        autoplay: u32::from(flag_field(fields, 3, DEFAULT_AUTOPLAY)?),
+        delay_ms: number_field(fields, 2, DEFAULT_DELAY_MS)?,
+        ..transaction::options(number_field(fields, 0, DEFAULT_DURATION_MS)?, easing)
     })
 }
 
@@ -190,69 +186,24 @@ fn value_of(prop: Option<&Prop>) -> Val {
 
 // ---- staging --------------------------------------------------------------------------------------------------------------------
 
+/// The generation's library, which the transaction runs over.
+fn std_of(ctx: GnoblinCtx) -> Res<Rc<Std>> {
+    quiet_of(ctx).map_err(Fail::from)
+}
+
 /// Starts staging, holding `rollback` for as long as it lasts.
 fn begin(ctx: GnoblinCtx, options: &Val, rollback: Option<Rc<dyn Callable>>) -> Res<()> {
     let raw = options_raw(options)?;
-    edit(ctx, |st| st.transition_begin_undoable(&raw, rollback))
-}
-
-/// Puts back what a transition that does not commit changed: the library's own state first, then the shell's, by its rollback. A
-/// rollback that fails is reported and does not stop the failure that called it.
-fn roll_back(ctx: GnoblinCtx) {
-    let Ok(std) = quiet_of(ctx) else { return };
-    let undo = std.st.borrow_mut().transition_take_undo();
-    let Some(undo) = undo else { return };
-    let staging::Undo {
-        rollback,
-        styles,
-        workspaces,
-        displays,
-    } = undo;
-    {
-        let mut st = std.st.borrow_mut();
-        st.styles.restore(styles);
-        st.restore_workspaces(workspaces);
-        st.restore_displays_value(displays, true);
-    }
-    // The layouts a transition's callback gave are dropped outside every borrow: dropping one runs the shell's `drop_user`.
-    std.drain();
+    let std = std_of(ctx)?;
+    let begun = transaction::begin(&std, &raw, rollback);
     schedule(&std);
-    if let Some(rollback) = rollback
-        && let Err(fail) = rollback.call(0, &[])
-    {
-        std.g().log_at(
-            crate::object::failure_level(fail.code),
-            &format!("gnoblin-std: a transition's rollback failed: {}", fail.message),
-        );
-    }
+    begun.map_err(Fail::from)
 }
 
-/// Ends staging and drops what was staged, then puts back what the transition's callback may have changed.
-fn abort(ctx: GnoblinCtx) -> Res<()> {
-    let std = quiet_of(ctx).map_err(Fail::from)?;
-    if staging::active() {
-        std.st.borrow_mut().transition_abort();
-        roll_back(ctx);
-    }
-    Ok(())
-}
-
-/// Ends staging and starts the transition; when the commit is refused the transition is rolled back.
+/// Ends staging and starts the transition; a transition that fails was rolled back.
 fn commit(cx: &mut Cx<'_>) -> Res<Val> {
-    let ctx = cx.ctx();
-    let std = quiet_of(ctx).map_err(Fail::from)?;
-    match commit_staged(&std) {
-        Ok(id) => {
-            // A transition that committed has nothing to put back: the rollback is let go.
-            let undo = std.st.borrow_mut().transition_take_undo();
-            drop(undo);
-            transition_val(cx, id)
-        }
-        Err(fail) => {
-            roll_back(ctx);
-            Err(fail.into())
-        }
-    }
+    let id = transaction::commit(&std_of(cx.ctx())?)?;
+    transition_val(cx, id)
 }
 
 /// Runs `work` once, and commits what it staged: the function `transition.request`, and the root's `requestTransition` that the library
@@ -262,14 +213,10 @@ fn commit(cx: &mut Cx<'_>) -> Res<Val> {
 pub(crate) fn request(cx: &mut Cx<'_>, args: &[Val]) -> Res<Val> {
     let work = Rc::clone(args[0].closure()?);
     let rollback = (!args[2].is_none()).then(|| args[2].closure().cloned()).transpose()?;
-    begin(cx.ctx(), &args[1], rollback)?;
-    match work.call(0, &[]) {
-        Ok(_) => commit(cx),
-        Err(fail) => {
-            abort(cx.ctx())?;
-            Err(fail)
-        }
-    }
+    let raw = options_raw(&args[1])?;
+    let std = std_of(cx.ctx())?;
+    let id = transaction::run(&std, &raw, rollback, || work.call(0, &[]).map(drop))?;
+    transition_val(cx, id)
 }
 
 fn control(h: &TransitionRef, op: u32, value: f64) -> Res<Val> {
@@ -351,7 +298,10 @@ pub(crate) fn register(builder: &mut Builder) {
             Ok(Val::None)
         })
         .function("commit", |cx, _| commit(cx))
-        .function("abort", |cx, _| abort(cx.ctx()).map(|()| Val::None))
+        .function("abort", |cx, _| {
+            transaction::abort(&std_of(cx.ctx())?);
+            Ok(Val::None)
+        })
         .function("request", request)
         .function("animate", animate)
         .function("sample", |_, args| {

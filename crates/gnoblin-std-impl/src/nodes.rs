@@ -3,12 +3,16 @@
 //! A read of a node that is gone, or of a property the schema lacks, yields the empty value of its kind instead of a failure: the
 //! library asks about windows and outputs that may close in the same batch, and a layout pass must not abort on one of them. A
 //! write that fails is logged by the caller's guard; the next pass tries again.
+//!
+//! While the generation of `g` stages a transition, every read here sees what the transition staged first and every write is staged
+//! (`animation::transaction`), whatever the kind of the property.
 
 use gnoblin_core::host::{Host, NodeId, Rect, Value};
 #[cfg(feature = "testing")]
 use std::cell::Cell;
 
-use crate::animation::staging::{self, Prop};
+use crate::animation::staging::Prop;
+use crate::animation::transaction::{stage_or_release, staged};
 use crate::state::NodeId as Id;
 
 #[cfg(feature = "testing")]
@@ -43,7 +47,7 @@ pub(crate) fn alive(g: &Host, id: Id) -> bool {
 
 /// A number property, `0` when it cannot be read.
 pub(crate) fn number(g: &Host, id: Id, key: &str) -> f64 {
-    if let Some(Prop::Number(staged)) = staging::peek(id, key) {
+    if let Some(Prop::Number(staged)) = staged(g, id, key) {
         return staged;
     }
     node(g, id).get_f64(key).unwrap_or(0.0)
@@ -56,7 +60,7 @@ pub(crate) fn flag(g: &Host, id: Id, key: &str) -> bool {
 
 /// A boolean property, `default` when it cannot be read.
 pub(crate) fn flag_or(g: &Host, id: Id, key: &str, default: bool) -> bool {
-    if let Some(Prop::Bool(staged)) = staging::peek(id, key) {
+    if let Some(Prop::Bool(staged)) = staged(g, id, key) {
         return staged;
     }
     node(g, id).get_bool(key).unwrap_or(default)
@@ -64,11 +68,17 @@ pub(crate) fn flag_or(g: &Host, id: Id, key: &str, default: bool) -> bool {
 
 /// A text property, empty when it cannot be read.
 pub(crate) fn text(g: &Host, id: Id, key: &str) -> String {
+    if let Some(Prop::Text(staged)) = staged(g, id, key) {
+        return staged;
+    }
     node(g, id).get_text(key).unwrap_or_default()
 }
 
 /// A property that refers to another node: `None` for nil and for what cannot be read.
 pub(crate) fn node_ref(g: &Host, id: Id, key: &str) -> Option<Id> {
+    if let Some(Prop::Node(staged)) = staged(g, id, key) {
+        return (staged != 0).then_some(staged);
+    }
     node(g, id).get_node(key).ok().flatten().map(|other| other.id().0)
 }
 
@@ -89,7 +99,7 @@ pub(crate) fn rect_of(g: &Host, id: Id) -> Rect {
 
 /// A list of numbers (`rotation`, `scale`) as three components, `fallback` when it is not three numbers.
 pub(crate) fn triple(g: &Host, id: Id, key: &str, fallback: [f64; 3]) -> [f64; 3] {
-    if let Some(Prop::Triple(staged)) = staging::peek(id, key) {
+    if let Some(Prop::Triple(staged)) = staged(g, id, key) {
         return staged;
     }
     match node(g, id).get(key) {
@@ -101,10 +111,9 @@ pub(crate) fn triple(g: &Host, id: Id, key: &str, fallback: [f64; 3]) -> [f64; 3
 /// A write of the library's own: held while a transition is staging, else made at once (and a transition that played the property lets
 /// it go).
 fn put(g: &Host, id: Id, key: &str, value: Prop) {
-    if staging::capture(id, key, &value) {
+    if stage_or_release(g, id, key, &value) {
         return;
     }
-    staging::released(id, key);
     let _ = node(g, id).set(key, value.to_value());
 }
 
@@ -130,7 +139,7 @@ pub(crate) fn write_rect_all(g: &Host, id: Id, rect: &Rect) {
 
 /// Writes a boolean property when it differs from what the node holds.
 pub(crate) fn write_flag(g: &Host, id: Id, key: &str, value: bool) {
-    let held = match staging::peek(id, key) {
+    let held = match staged(g, id, key) {
         Some(Prop::Bool(staged)) => Some(staged),
         _ => node(g, id).get_bool(key).ok(),
     };

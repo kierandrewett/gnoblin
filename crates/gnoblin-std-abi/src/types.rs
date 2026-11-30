@@ -1424,16 +1424,20 @@ abi_structs! {
         /// Writes `easing(t)` to `out`: the CSS timing function `easing` (`STD_EASING_*`) at progress `t`.
         pub easing_sample: unsafe extern "C" fn(ctx: GnoblinCtx, easing: u32, t: f64, out: *mut f64) -> i32,
         /// Starts staging: property writes (the shell's through `transition_set`, and the library's own layout and style passes)
-        /// are held until `transition_commit`. `E_BUSY` while another transition is being staged.
+        /// are held until `transition_commit`, and what the library holds that they may move (the styles, the workspaces' layouts,
+        /// gaps and names, the displays) is kept to put back. `E_BUSY` while this generation stages another transition (each
+        /// generation has its own stage).
         pub transition_begin: unsafe extern "C" fn(ctx: GnoblinCtx, options: *const GnoblinStdTransitionOptions) -> i32,
         /// Stages a write of `key` of `node` (checked at once). Without a transition being staged the write goes straight to the tree.
         pub transition_set: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, key: *const u8, key_len: usize, value: *const GnoblinStdProp) -> i32,
         /// Reads `key` of `node`: the staged value while a transition is staged, else the tree's.
         pub transition_get: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, key: *const u8, key_len: usize, out: *mut GnoblinStdProp) -> i32,
         /// Runs the layout and style passes against the staged state, ends staging and sends the writes as timed writes joined to
-        /// one `tween` node. Writes the transition to `out`.
+        /// one `tween` node. Writes the transition to `out`. A layout that fails, or a write the host refuses, fails it: nothing
+        /// staged is sent and the library puts back its own state.
         pub transition_commit: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinStdTransition) -> i32,
-        /// Ends staging and drops what was staged.
+        /// Ends staging, drops what was staged and puts back the library's own state the staged changes moved. Nothing happens when
+        /// nothing is being staged.
         pub transition_abort: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
         /// One timed write of its own: writes `key` of `node` over the options' duration, as a transition of that one property.
         pub transition_animate: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, key: *const u8, key_len: usize, value: *const GnoblinStdProp, options: *const GnoblinStdTransitionOptions, out: *mut GnoblinStdTransition) -> i32,

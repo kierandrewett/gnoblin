@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use gnoblin_core::host::{Effect, EffectKind, NodeId};
 
 use super::values::{Entry, ListProp, MAX_GRADE, MAX_SHADERS, MAX_STYLE_LIST, Prop, Radii, ScalarProp};
-use crate::animation::staging;
+use crate::animation::{staging, transaction};
 use crate::collection::Source;
 use crate::state::{Id, State};
 
@@ -651,10 +651,9 @@ impl State {
 /// A plain write of a number, held when a transition is staging and otherwise made at once (letting go of a property a transition
 /// still plays).
 fn write_number(g: &gnoblin_core::host::Host, node: u64, key: &str, value: f64) {
-    if staging::capture(node, key, &staging::Prop::Number(value)) {
+    if transaction::stage_or_release(g, node, key, &staging::Prop::Number(value)) {
         return;
     }
-    staging::released(node, key);
     let _ = g.node(NodeId(node)).set(key, value);
 }
 

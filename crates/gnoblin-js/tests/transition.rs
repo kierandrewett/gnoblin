@@ -462,12 +462,34 @@ fn a_failing_callback_leaves_the_previous_state_and_names_the_property() {
         "0",
         "the callback failed before the layout pass"
     );
-    // A layout that throws fails the transition with its own error, and the workspace keeps its layout.
+    // A layout that throws fails the transition with its own error (its class), and the library's words say it was the compute that
+    // failed; the workspace keeps its layout.
     let message = thrown(
         &mut rig,
         "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { throw new Error('boom'); } })(); }, { duration: 100 })",
     );
-    assert_eq!(message, "Error: boom");
+    assert_eq!(message, "Error: the layout's compute failed: boom");
+    settle(&mut rig);
+    assert_eq!(rig.comp.sent_count(), mark);
+    assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
+    // A message short enough to appear inside the library's own words, with no stack after it, keeps them whole.
+    let message = thrown(
+        &mut rig,
+        "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { const e = new Error('e'); e.stack = ''; throw e; } })(); }, { duration: 100 })",
+    );
+    assert_eq!(message, "Error: the layout's compute failed: e");
+    settle(&mut rig);
+    assert_eq!(rig.comp.sent_count(), mark);
+    assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");
+    // A frozen error cannot take the library's words: the full text is thrown as the library's error, with them.
+    let message = thrown(
+        &mut rig,
+        "gnoblin.requestTransition(() => { g.ws.layout = new (class extends Layout { compute() { throw Object.freeze(new Error('boom')); } })(); }, { duration: 100 })",
+    );
+    assert!(
+        message.starts_with("GnoblinError: ") && message.contains("the layout's compute failed: boom"),
+        "{message}"
+    );
     settle(&mut rig);
     assert_eq!(rig.comp.sent_count(), mark);
     assert_eq!(rig.eval("g.ws.layout.constructor.name"), "DwindleLayout");

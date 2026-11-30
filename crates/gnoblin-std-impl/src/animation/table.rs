@@ -1,8 +1,9 @@
 //! The animation functions of the std table: easing, transitions and their controls.
 //!
-//! A transition is staged between `transition_begin` and `transition_commit`: the shell's closure runs in between (outside any borrow
-//! of the library, so it may call any table function), and its writes, and the library's own layout and style passes, are held. Commit
-//! runs those passes against the staged state, ends staging and sends what was held as timed writes.
+//! A transition is staged between `transition_begin` and `transition_commit` (or `transition_abort`): the shell's closure runs in
+//! between (outside any borrow of the library, so it may call any table function), and its writes, and the library's own layout and
+//! style passes, are held. These functions only read their arguments: the transaction (`transaction.rs`) begins, commits, aborts and
+//! rolls back, as it does for the object protocol, so a transition of the table puts back the library's state on every path too.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -17,11 +18,10 @@ use gnoblin_std_abi::{
 };
 
 use super::easing::Easing;
-use super::engine::Options;
-use super::staging::{self, Prop};
+use super::staging::Prop;
+use super::transaction::{self, Options};
 use crate::error::{Fail, Res};
 use crate::state::{self, RegData};
-use gnoblin_object::ErrorCode;
 // The animation functions need no desktop: they open the library's model alone (`state::lookup_quiet`).
 use crate::table::{
     call, call_reg, fill_out, lent, mutate_quiet as mutate, put, quiet_of as std_of, read_ext, read_quiet as read, utf8,
@@ -118,7 +118,10 @@ pub(crate) unsafe extern "C" fn transition_begin(ctx: GnoblinCtx, options: *cons
     call("transition_begin", || {
         // SAFETY: the caller guarantees `options` is null or a readable struct.
         let options = unsafe { options_in(options) }?;
-        mutate(ctx, |st| st.transition_begin(&options))?;
+        let std = std_of(ctx)?;
+        let begun = transaction::begin(&std, &options, None);
+        schedule(&std);
+        begun?;
         Ok(abi::E_OK)
     })
 }
@@ -173,45 +176,9 @@ pub(crate) unsafe extern "C" fn transition_get(
     })
 }
 
-/// Ends staging and starts the transition the staged writes make: the layout and style passes run against the staged state, so their
-/// writes are staged with the callback's, and what was held goes to the compositor as timed writes. The table's `transition_commit` and
-/// the object protocol's `Transition.commit` are this.
-pub(crate) fn commit_staged(std: &Rc<state::Std>) -> Res<state::Id> {
-    if !staging::active() {
-        return Err(
-            Fail::stale("no transition is being staged: call `transition_begin` first")
-                .with_code(ErrorCode::InvalidState),
-        );
-    }
-    std.st.borrow_mut().compute_failed = None;
-    crate::turn::settle(std);
-    let entries = std.st.borrow_mut().transition_end_staging();
-    let failed = std.st.borrow_mut().compute_failed.take();
-    if let Some(message) = failed {
-        // A layout that fails fails the transition: nothing staged is sent, and the shell puts back what it changed.
-        let _ = std.st.borrow_mut().anim_take_pending();
-        // The shell's layout says it itself (`ShellLayout::compute`); a native one gives its own words.
-        let message = if message.starts_with("the layout's compute failed") {
-            message
-        } else {
-            format!("the layout's compute failed: {message}")
-        };
-        return Err(Fail::refused(ErrorCode::Internal, message));
-    }
-    let result = {
-        let mut st = std.st.borrow_mut();
-        match st.anim_take_pending() {
-            Some(options) => st.transition_commit(entries, &options),
-            None => Err(Fail::stale("no transition is being staged").with_code(ErrorCode::InvalidState)),
-        }
-    };
-    schedule(std);
-    result
-}
-
 pub(crate) unsafe extern "C" fn transition_commit(ctx: GnoblinCtx, out: *mut GnoblinStdTransition) -> i32 {
     call("transition_commit", || {
-        let made = commit_staged(&std_of(ctx)?)?;
+        let made = transaction::commit(&std_of(ctx)?)?;
         // SAFETY: the caller guarantees `out` is null or a writable handle.
         unsafe { put(out, made) }?;
         Ok(abi::E_OK)
@@ -220,8 +187,7 @@ pub(crate) unsafe extern "C" fn transition_commit(ctx: GnoblinCtx, out: *mut Gno
 
 pub(crate) unsafe extern "C" fn transition_abort(ctx: GnoblinCtx) -> i32 {
     call("transition_abort", || {
-        let std = std_of(ctx)?;
-        std.st.borrow_mut().transition_abort();
+        transaction::abort(&std_of(ctx)?);
         Ok(abi::E_OK)
     })
 }
