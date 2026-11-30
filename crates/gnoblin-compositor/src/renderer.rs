@@ -8,9 +8,7 @@
 //! create: that is refused at startup by [`Backend::build`](crate::Backend::build) with the
 //! setting named, never by drawing with a different renderer from the one written.
 
-use std::path::Path;
-
-use gnoblin_config::{Compositor, Environment, RendererChoice, Store};
+use gnoblin_config::{Compositor, Config, RendererChoice};
 use gnoblin_wayland::MemoryLimits;
 
 use crate::SessionConfig;
@@ -37,49 +35,25 @@ pub(crate) fn limits_of(section: &Compositor) -> MemoryLimits {
     }
 }
 
-/// Sets the renderer and the capture treatment from the last accepted configuration in `store`, read from `source`.
-pub fn configure_from_store(config: &mut SessionConfig, store: &Store, source: &Path) {
-    match store.load(source) {
-        Ok(stored) => {
-            let section = stored.config.compositor.clone().unwrap_or_default();
-            config.wayland.gpu_limits = limits_of(&section);
-            config.wayland.user_shaders = section.user_shaders.unwrap_or(true);
-            apply(
-                config,
-                stored.config.compositor.as_ref().and_then(|section| section.renderer),
-                stored
-                    .config
-                    .capture
-                    .as_ref()
-                    .and_then(|section| section.secure_treatment),
-            );
-            log::debug!(area = "renderer", "loaded from the last accepted configuration");
-        }
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(area = "renderer", %error, "no configuration file; the default is used")
-        }
-        Err(error) => log::warn!(area = "renderer", %error, "configuration not readable; the default is used"),
-    }
-}
-
-/// [`configure_from_store`] for the process's own state directory and configuration path.
-///
-/// With no configuration file there is no accepted document, so the default is used.
-pub fn configure_from_environment(config: &mut SessionConfig) {
-    let Some(store) = Store::from_env() else {
-        log::debug!(area = "renderer", "no state directory is set; the default is used");
-        return;
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path()),
-        Err(error) => log::debug!(area = "renderer", %error, "no configuration file; the default is used"),
-    }
+/// Sets the renderer, the memory bounds, the user-shader switch and the capture treatment from the accepted document the
+/// session starts from.
+pub(crate) fn apply(config: &mut SessionConfig, document: &Config) {
+    let unstated = Compositor::default();
+    let section = document.compositor.as_ref().unwrap_or(&unstated);
+    config.wayland.gpu_limits = limits_of(section);
+    config.wayland.user_shaders = section.user_shaders.unwrap_or(true);
+    apply_choices(
+        config,
+        section.renderer,
+        document.capture.as_ref().and_then(|section| section.secure_treatment),
+    );
+    log::debug!(area = "renderer", "loaded from the last accepted configuration");
 }
 
 /// Sets the renderer and the capture treatment to what the sections state. A leaf a section
 /// leaves out is [`None`], which a session reads as the default: `auto` for the renderer and
 /// `mask` for secure layers.
-fn apply(
+fn apply_choices(
     config: &mut SessionConfig,
     renderer: Option<RendererChoice>,
     secure_treatment: Option<gnoblin_config::CaptureSecureTreatment>,
@@ -100,7 +74,7 @@ mod tests {
             renderer,
             ..Compositor::default()
         };
-        apply(&mut config, section.renderer, None);
+        apply_choices(&mut config, section.renderer, None);
         config.renderer
     }
 
@@ -145,7 +119,7 @@ mod tests {
     #[test]
     fn an_absent_capture_setting_is_the_default_mask() {
         let mut config = SessionConfig::default();
-        apply(&mut config, None, None);
+        apply_choices(&mut config, None, None);
         assert_eq!(config.secure_treatment, None);
     }
 
@@ -154,7 +128,7 @@ mod tests {
         use gnoblin_config::CaptureSecureTreatment;
         for treatment in [CaptureSecureTreatment::Mask, CaptureSecureTreatment::Omit] {
             let mut config = SessionConfig::default();
-            apply(&mut config, None, Some(treatment));
+            apply_choices(&mut config, None, Some(treatment));
             assert_eq!(config.secure_treatment, Some(treatment));
         }
     }

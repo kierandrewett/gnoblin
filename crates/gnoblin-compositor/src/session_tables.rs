@@ -6,9 +6,7 @@
 //! the schema before they reach this module, so an unknown protocol name or a non-boolean
 //! toggle is refused there and never arrives here.
 
-use std::path::Path;
-
-use gnoblin_config::{Environment, Store};
+use gnoblin_config::Config;
 
 use crate::SessionConfig;
 
@@ -28,44 +26,16 @@ fn workspace_names(declared: &[gnoblin_config::Workspace]) -> Vec<String> {
         .collect()
 }
 
-/// Sets the session tables of `config.wayland` from the last accepted configuration in
-/// `store`, read from `source`.
-pub fn configure_from_store(config: &mut SessionConfig, store: &Store, source: &Path) {
-    match store.load(source) {
-        Ok(stored) => {
-            config.started_with = Some(stored.config.clone());
-            config.wayland.workspace_names = workspace_names(&stored.config.workspaces);
-            config.wayland.protocols = stored.config.protocols.unwrap_or_default();
-            config.wayland.input = stored.config.input.clone();
-            config.wayland.keyboard = stored.config.input.and_then(|input| input.keyboard);
-            config.wayland.input_sources = stored.config.input_sources;
-            config.wayland.shortcuts = stored.config.shortcuts;
-            config.wayland.touchpad_gestures = stored.config.touchpad_gestures;
-            log::debug!("[session tables] loaded from the last accepted configuration");
-        }
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(%error, "[session tables] no configuration file; the defaults are used");
-        }
-        Err(error) => {
-            log::warn!(%error, "[session tables] configuration not readable; the defaults are used");
-        }
-    }
-}
-
-/// [`configure_from_store`] for the process's own state directory and configuration path.
-///
-/// With no configuration file there is no accepted document, so the defaults are used.
-pub fn configure_from_environment(config: &mut SessionConfig) {
-    let Some(store) = Store::from_env() else {
-        log::debug!("[session tables] no state directory is set; the defaults are used");
-        return;
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path()),
-        Err(error) => {
-            log::debug!(%error, "[session tables] no configuration file; the defaults are used");
-        }
-    }
+/// Sets the session tables of `config.wayland` from the accepted document the session starts from.
+pub(crate) fn apply(config: &mut SessionConfig, document: &Config) {
+    config.wayland.workspace_names = workspace_names(&document.workspaces);
+    config.wayland.protocols = document.protocols.clone().unwrap_or_default();
+    config.wayland.input = document.input.clone();
+    config.wayland.keyboard = document.input.as_ref().and_then(|input| input.keyboard.clone());
+    config.wayland.input_sources = document.input_sources.clone();
+    config.wayland.shortcuts = document.shortcuts.clone();
+    config.wayland.touchpad_gestures = document.touchpad_gestures.clone();
+    log::debug!("[session tables] loaded from the last accepted configuration");
 }
 
 #[cfg(test)]
@@ -105,15 +75,11 @@ mod tests {
         Value::table([("type", Value::string(kind)), ("id", Value::string(id))])
     }
 
-    /// Maps an accepted document into a session configuration, as the store path does.
+    /// Maps an accepted document into a session configuration, as a session start does.
     fn session_from(document: Value) -> SessionConfig {
         let config = Config::from_value(document).expect("the document is valid");
         let mut session = SessionConfig::default();
-        session.wayland.protocols = config.protocols.unwrap_or_default();
-        session.wayland.keyboard = config.input.and_then(|input| input.keyboard);
-        session.wayland.input_sources = config.input_sources;
-        session.wayland.shortcuts = config.shortcuts;
-        session.wayland.touchpad_gestures = config.touchpad_gestures;
+        apply(&mut session, &config);
         session
     }
 

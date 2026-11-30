@@ -5,9 +5,7 @@
 //! they reach this module, so a size outside the accepted range is ignored rather than
 //! clamped.
 
-use std::path::Path;
-
-use gnoblin_config::{CursorProvider, Environment, Store};
+use gnoblin_config::{Config, CursorProvider};
 use gnoblin_cursor::{DEFAULT_CURSOR_SIZE, ProviderKind};
 use gnoblin_wayland::CursorSettings;
 
@@ -15,35 +13,11 @@ use crate::SessionConfig;
 
 use crate::log;
 
-/// Sets `config.wayland.cursor` from the last accepted configuration in `store`, read from
-/// `source`.
-pub fn configure_from_store(config: &mut SessionConfig, store: &Store, source: &Path) {
-    match store.load(source) {
-        Ok(stored) => {
-            let section = stored.config.cursor.clone().unwrap_or_default();
-            let settings = cursor_settings(section);
-            log::debug!(area = "cursor", theme = %settings.theme, size = settings.size, "loaded from the last accepted configuration");
-            config.wayland.cursor = settings;
-        }
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(area = "cursor", %error, "no configuration file; the default cursor is used")
-        }
-        Err(error) => log::warn!(area = "cursor", %error, "configuration not readable; the default cursor is used"),
-    }
-}
-
-/// [`configure_from_store`] for the process's own state directory and configuration path.
-///
-/// With no configuration file there is no accepted document, so the default cursor is used.
-pub fn configure_from_environment(config: &mut SessionConfig) {
-    let Some(store) = Store::from_env() else {
-        log::debug!(area = "cursor", "no state directory is set; the default cursor is used");
-        return;
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path()),
-        Err(error) => log::debug!(area = "cursor", %error, "no configuration file; the default cursor is used"),
-    }
+/// Sets `config.wayland.cursor` from the `cursor` section of the accepted document the session starts from.
+pub(crate) fn apply(config: &mut SessionConfig, document: &Config) {
+    let settings = cursor_settings(document.cursor.clone().unwrap_or_default());
+    log::debug!(area = "cursor", theme = %settings.theme, size = settings.size, "loaded from the last accepted configuration");
+    config.wayland.cursor = settings;
 }
 
 /// The cursor settings of an accepted `cursor` section.

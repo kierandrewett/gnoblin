@@ -17,6 +17,10 @@ rustix.workspace = true
 serde_json.workspace = true
 # Which file is the configuration is which shell discovery selects: the tiers, the XDG rules and the error text.
 gnoblin-shell-discovery = { path = "../gnoblin-shell-discovery" }
+# The window management options and their names, which the configuration observer's settings (`src/observer.rs`) carry.
+# The crate holds only those types and the provider trait, over `gnoblin-types`; the other way round would pull this
+# crate's JSON store into every window manager.
+gnoblin-wm-api = { path = "../gnoblin-wm-api" }
 
 [build-dependencies]
 # The generator is the same library `cargo xtask gen-config` calls, so the build

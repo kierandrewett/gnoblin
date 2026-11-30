@@ -181,7 +181,9 @@ pub struct Config {
     /// The window management options from the configuration document.
     pub wm: WmOptions,
     /// How long a client may leave a ping unanswered before its windows are marked
-    /// unresponsive. Zero disables the liveness pings.
+    /// unresponsive. Zero disables the liveness pings. The default is the configuration observer's
+    /// ([`gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS`]), so a session no observer configures and one whose
+    /// observer sends the default agree.
     pub check_alive_timeout: Duration,
     /// How often each output's memory numbers (`gpu_memory_*`) are published to the tree. The first publication
     /// comes one period after the session starts. Zero never publishes them, which is what a test needs that reads the
@@ -295,7 +297,7 @@ impl Default for Config {
             fractional_scale: true,
             workspace_names: Vec::new(),
             wm: WmOptions::default(),
-            check_alive_timeout: Duration::from_secs(5),
+            check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
             gpu_memory_period: crate::gpu_memory::DEFAULT_PERIOD,
             gpu_limits: crate::gpu_memory::MemoryLimits::default(),
             user_shaders: true,

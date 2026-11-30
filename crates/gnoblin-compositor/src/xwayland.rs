@@ -7,13 +7,12 @@
 //! rather than with a different policy from the one written.
 
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::x11::{Restart, Start};
 use gnoblin_client::{Reporter, report};
-use gnoblin_config::{Config, Environment, Store, Xwayland};
+use gnoblin_config::{Config, Xwayland};
 
 use gnoblin_wayland::{ControlHandle, XwaylandSession};
 use gnoblin_xwayland::xsettings::{Setting, XSettings};
@@ -23,42 +22,9 @@ use crate::SessionConfig;
 
 use crate::log;
 
-/// Sets `config.xwayland` from the last accepted configuration in `store`, read from `source`.
-pub fn configure_from_store(config: &mut SessionConfig, store: &Store, source: &Path) {
-    let path = std::env::var_os("PATH");
-    match store.load(source) {
-        Ok(stored) => apply(config, stored.config.xwayland.as_ref(), path.as_deref()),
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(area = "xwayland", %error, "no configuration file; the defaults are used");
-            apply(config, None, path.as_deref());
-        }
-        Err(error) => {
-            log::warn!(area = "xwayland", %error, "configuration not readable; the defaults are used");
-            apply(config, None, path.as_deref());
-        }
-    }
-}
-
-/// [`configure_from_store`] for the process's own state directory and configuration path.
-///
-/// With no configuration file there is no accepted document, so the defaults are used.
-pub fn configure_from_environment(config: &mut SessionConfig) {
-    let Some(store) = Store::from_env() else {
-        log::debug!(area = "xwayland", "no state directory is set; the defaults are used");
-        apply(config, None, std::env::var_os("PATH").as_deref());
-        return;
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path()),
-        Err(error) => {
-            log::debug!(area = "xwayland", %error, "no configuration file; the defaults are used");
-            apply(config, None, std::env::var_os("PATH").as_deref());
-        }
-    }
-}
-
-/// Sets `config.xwayland` to what `section` states, looking for the binary on `path`.
-fn apply(config: &mut SessionConfig, section: Option<&Xwayland>, path: Option<&OsStr>) {
+/// Sets `config.xwayland` to what the `xwayland` section of the accepted document the session starts from states, or to
+/// the documented defaults when there is no document or no section, looking for the binary on `path`.
+pub(crate) fn apply(config: &mut SessionConfig, section: Option<&Xwayland>, path: Option<&OsStr>) {
     match settings_for(section, path) {
         Ok(Some(settings)) => config.xwayland = Some(settings),
         Ok(None) => {

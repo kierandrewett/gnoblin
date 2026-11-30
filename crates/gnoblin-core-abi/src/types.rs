@@ -1447,13 +1447,11 @@ abi_structs! {
         /// `E_BUSY` with `user` not adopted. Zero on failure, with `user` not adopted. Shell thread of the generation, or the
         /// thread that made a context of the host's own (std's).
         pub provider_register: unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, vtable: *const c_void, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
-        /// Sets a compositor setting by key: `a11y.zoom` (a double, at most 1 is off), `a11y.filter` (bytes, 80 for the twenty
-        /// little-endian `f32` of a 4 by 5 colour matrix, none for off), `bell.flash` (text `off`, `frame` or `fullscreen`), and the window
-        /// management keys `wm.edge_tiling`, `wm.drag_constraint`, `wm.new_window_focus`, `wm.focus_mode`,
-        /// `wm.focus_change_on_pointer_rest`, `wm.raise_on_click`, `wm.auto_raise`, `wm.auto_raise_delay`,
-        /// `wm.check_alive_timeout`, `wm.titlebar.double_click`, `wm.titlebar.middle_click` and `wm.titlebar.right_click`.
-        /// `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind, `E_REFUSED` with the reason for a
-        /// value out of range. Any thread.
+        /// Sets a compositor setting by key. The keys, the kind of value each takes, its default and its encoding are one
+        /// table, `KEYS` in `gnoblin_config::observer` (`crates/gnoblin-config/src/observer.rs`): the window management keys
+        /// (`wm.*`), the magnifier (`a11y.zoom`), the colour filter (`a11y.filter`), the visual bell (`bell.flash`) and the
+        /// window motion (`motion.*`). `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind,
+        /// `E_REFUSED` with the reason for a value out of range. Any thread.
         pub setting_set: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, value: *const GnoblinValue) -> i32,
         // ---- the guardian's reports -----------------------------------------------------------------------------------
         /// Tells the host the shell committed `document` (UTF-8 JSON, `len` bytes) as configuration `revision`, and the compositor

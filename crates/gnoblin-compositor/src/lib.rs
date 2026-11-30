@@ -78,7 +78,9 @@
 //! - a snapshot consumer is a second [`gnoblin_wayland::Observer`];
 //! - requests (prompts, polkit, GeoClue) are the [`gnoblin_model::RequestBroker`] the
 //!   dispatcher owns: a privileged connection offers one, the slot registry routes it to
-//!   the connection that provides the slot, and both sides learn its one completion.
+//!   the connection that provides the slot, and both sides learn its one completion;
+//! - a setting read only at start is one applier, a pure function of the accepted document, called from
+//!   [`StartupDocument::apply`], which reads that document once for every applier.
 
 mod backend;
 /// Which backend a started session drives: the setting, the environment override and the host.
@@ -99,6 +101,7 @@ pub mod providers;
 mod renderer;
 mod schema;
 mod session_tables;
+mod startup;
 mod xwayland;
 
 use std::os::unix::net::UnixStream;
@@ -111,15 +114,8 @@ use gnoblin_wayland::{ControlHandle, LoopError, Server, StartupError};
 #[cfg(feature = "drm")]
 pub use backend::drm_hint;
 pub use backend::{Backend, OutputTap};
-pub use backend_select::{
-    SelectError as BackendSelectError, configure_from_environment as configure_backend_from_environment,
-    configure_from_store as configure_backend_from_store,
-};
+pub use backend_select::SelectError as BackendSelectError;
 pub use compat::configure_compat_extensions;
-pub use cursor::{
-    configure_from_environment as configure_cursor_from_environment,
-    configure_from_store as configure_cursor_from_store,
-};
 pub use eis::EisGate;
 pub use gnoblin_config::{LogConsole, Logging, logging_from_environment};
 pub use gnoblin_proto::LOGOUT_EXIT_CODE;
@@ -128,23 +124,8 @@ pub use gnoblin_wayland::{Extension, Observer, SessionSnapshot, default_privileg
 pub use gnoblin_xwayland::xsettings::XSettings;
 pub use ipc::{IpcError, Privileged, SessionSync, guardian_from_environment};
 pub use log_store::open_log_file;
-pub use monitors::{
-    configure_from_environment as configure_monitors_from_environment,
-    configure_from_store as configure_monitors_from_store,
-};
-pub use renderer::{
-    configure_from_environment as configure_renderer_from_environment,
-    configure_from_store as configure_renderer_from_store,
-};
 pub use schema::catalog;
-pub use session_tables::{
-    configure_from_environment as configure_session_tables_from_environment,
-    configure_from_store as configure_session_tables_from_store,
-};
-pub use xwayland::{
-    configure_from_environment as configure_xwayland_from_environment,
-    configure_from_store as configure_xwayland_from_store,
-};
+pub use startup::{DocumentHome, StartupDocument};
 
 use gnoblin_backend::nested::NestedError;
 use gnoblin_model::ModelError;
@@ -163,13 +144,13 @@ pub struct SessionConfig {
     /// The renderer the `compositor.renderer` setting names, or [`None`] for `auto`, which is the
     /// renderer the backend draws with by default.
     ///
-    /// [`configure_renderer_from_store`] fills it from the accepted document. A renderer the
+    /// [`StartupDocument::apply`] fills it from the accepted document. A renderer the
     /// backend cannot use is refused at startup with [`Error::RendererRefused`].
     pub renderer: Option<gnoblin_config::RendererChoice>,
     /// The treatment a capture gives a secure layer, from the `capture.secure-treatment` setting,
     /// or [`None`] for the default, `mask`.
     ///
-    /// `renderer::configure_from_store` fills it from the accepted document, beside [`Self::renderer`].
+    /// [`StartupDocument::apply`] fills it from the accepted document, beside [`Self::renderer`].
     pub secure_treatment: Option<gnoblin_config::CaptureSecureTreatment>,
     /// The X11 session, or [`None`] for a session that starts no X server.
     ///
@@ -227,10 +208,15 @@ pub struct SessionConfig {
     /// The accepted document the settings this process reads only at start came from, or [`None`]
     /// when it started with none, which is the defaults.
     ///
-    /// [`configure_session_tables_from_store`] records it beside the tables it reads. A commit is
+    /// [`StartupDocument::apply`] records it beside the settings it reads. A commit is
     /// compared with it to name the settings the running compositor cannot apply
     /// (`crates/gnoblin-config/reload.md`); a test that sets those tables by hand sets this too.
     pub started_with: Option<gnoblin_config::Config>,
+    /// Where each document the runtime commits is kept as the last accepted one, so a restart, and the services role
+    /// at its start, read it back; or [`None`] to keep nothing, which is what a test that sets no home gets.
+    ///
+    /// [`StartupDocument::apply`] sets it to the home the start-up document was read from.
+    pub last_good: Option<DocumentHome>,
     /// A tap a test feeds the input events a real device sends and the EIS protocol cannot carry (a touchpad's
     /// gestures), or [`None`] for the usual session. The session fills it when it starts serving.
     pub input_tap: Option<InputTap>,
@@ -490,24 +476,36 @@ impl Compositor {
         let ipc = ipc::IpcServer::start(
             prepared,
             store,
-            events,
-            received,
-            pending,
-            observation,
             control.clone(),
-            config.privileged,
-            config.guardian,
-            xwayland::XwaylandReconciler::new(applied, xwayland_path, xwayland_factory, Arc::clone(&reporter)),
-            config.power.take(),
-            tree,
-            eis_gate.clone(),
-            config.ipc_owner_uid,
-            config.started_with.take().unwrap_or_else(|| {
-                gnoblin_config::Config::from_json_bytes(b"{}").expect("the empty document is valid")
-            }),
-            config.polkit_helper.take(),
-            config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
-            config.providers.clone(),
+            ipc::Channels {
+                events,
+                received,
+                pending,
+                observation,
+            },
+            ipc::PrivilegedInputs {
+                roles: config.privileged,
+                guardian: config.guardian,
+                owner_uid: config.ipc_owner_uid,
+                eis: eis_gate.clone(),
+            },
+            ipc::Services {
+                tree,
+                xwayland: xwayland::XwaylandReconciler::new(
+                    applied,
+                    xwayland_path,
+                    xwayland_factory,
+                    Arc::clone(&reporter),
+                ),
+                power: config.power.take(),
+                started_with: config.started_with.take().unwrap_or_else(|| {
+                    gnoblin_config::Config::from_json_bytes(b"{}").expect("the empty document is valid")
+                }),
+                last_good: config.last_good.take(),
+                polkit_helper: config.polkit_helper.take(),
+                shell: config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
+                providers: config.providers.clone(),
+            },
         )
         .map_err(Error::Ipc)?;
 

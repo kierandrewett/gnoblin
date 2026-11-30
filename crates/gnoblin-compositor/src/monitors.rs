@@ -9,9 +9,7 @@
 //! The privacy-screen request is stored on the host only. The output schema has no
 //! privacy member, so nothing applies it to hardware yet.
 
-use std::path::Path;
-
-use gnoblin_config::{Environment, Inherit, Monitors, Store};
+use gnoblin_config::{Inherit, Monitors};
 
 use gnoblin_wayland::MonitorSettings;
 
@@ -19,34 +17,10 @@ use crate::SessionConfig;
 
 use crate::log;
 
-/// Sets the monitor settings of `config.wayland` from the last accepted configuration in
-/// `store`, read from `source`.
-pub fn configure_from_store(config: &mut SessionConfig, store: &Store, source: &Path) {
-    match store.load(source) {
-        Ok(stored) => {
-            let section = stored.config.monitors.clone().unwrap_or_default();
-            config.wayland.monitors = settings(&section);
-            log::debug!(area = "monitors", "loaded from the last accepted configuration");
-        }
-        Err(error) if error.is_absent() || error.is_other_source() => {
-            log::debug!(area = "monitors", %error, "no configuration file; the defaults are used")
-        }
-        Err(error) => log::warn!(area = "monitors", %error, "configuration not readable; the defaults are used"),
-    }
-}
-
-/// [`configure_from_store`] for the process's own state directory and configuration path.
-///
-/// With no configuration file there is no accepted document, so the defaults are used.
-pub fn configure_from_environment(config: &mut SessionConfig) {
-    let Some(store) = Store::from_env() else {
-        log::debug!(area = "monitors", "no state directory is set; the defaults are used");
-        return;
-    };
-    match gnoblin_config::locate(&Environment::from_env()) {
-        Ok(path) => configure_from_store(config, &store, path.path()),
-        Err(error) => log::debug!(area = "monitors", %error, "no configuration file; the defaults are used"),
-    }
+/// Sets the monitor settings of `config.wayland` from the accepted document the session starts from.
+pub(crate) fn apply(config: &mut SessionConfig, document: &gnoblin_config::Config) {
+    config.wayland.monitors = settings_of(document);
+    log::debug!(area = "monitors", "loaded from the last accepted configuration");
 }
 
 /// The host settings a whole accepted document asks for. A document with no `monitors`

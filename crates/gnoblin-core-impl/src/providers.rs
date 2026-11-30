@@ -287,7 +287,8 @@ unsafe fn setting_value(raw: *const GnoblinValue) -> Result<SettingValue, (i32, 
         abi::VALUE_TEXT => SettingValue::Text(
             std::str::from_utf8(bytes()?)
                 .map_err(|_| (abi::E_ERR, "text that is not UTF-8".to_owned()))?
-                .to_owned(),
+                .to_owned()
+                .into(),
         ),
         abi::VALUE_BYTES => SettingValue::Bytes(bytes()?.to_vec()),
         other => return Err((abi::E_TYPE, format!("a value of kind {other} is not a setting"))),
