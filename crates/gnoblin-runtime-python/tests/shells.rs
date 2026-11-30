@@ -1676,6 +1676,82 @@ fn the_gnoblin_object_reaches_every_member_of_the_root_the_schema_declares() {
     }
 }
 
+/// A shell that makes a `Camera2D` of the std library and gives it a zoom of 0, which the camera refuses as a number out of range: once
+/// when the camera is made and once when the property is written. It logs the class of what is raised and whether each base catches it.
+const RANGE_ERROR_SHELL: &str = r#"
+from gnoblin import gnoblin
+from gnoblin.errors import RangeError
+from gnoblin.std import Camera2D
+
+camera = Camera2D(zoom=2.0)
+
+
+def report(where, error):
+    gnoblin.log(
+        "rangecheck " + where + " " + type(error).__module__ + "." + type(error).__name__
+        + " range=" + str(isinstance(error, RangeError))
+        + " type=" + str(isinstance(error, TypeError))
+        + " value=" + str(isinstance(error, ValueError))
+        + " text=" + str(error)
+    )
+
+
+try:
+    camera.zoom = 0.0
+    gnoblin.log("rangecheck write accepted")
+except TypeError as error:
+    report("write", error)
+try:
+    Camera2D(zoom=-1.0)
+    gnoblin.log("rangecheck make accepted")
+except TypeError as error:
+    report("make", error)
+gnoblin.log("rangecheck kept " + str(camera.zoom))
+gnoblin.log("rangecheck done")
+"#;
+
+#[test]
+fn a_number_out_of_range_from_python_raises_gnoblin_errors_range_error_which_a_type_error_catches() {
+    let dir = project("range-error");
+    let shell = dir.join("shell.py");
+    fs::write(&shell, RANGE_ERROR_SHELL).unwrap();
+    let run = start_in_std_prefix(&shell);
+    assert_eq!(run.code, 0, "{}", run.dump());
+    assert!(!run.stderr.contains("Traceback"), "{}", run.dump());
+    let lines: Vec<String> = run
+        .stderr
+        .lines()
+        .filter_map(|line| {
+            line.find("rangecheck ").map(|at| {
+                line[at + "rangecheck ".len()..]
+                    .split("  generation=")
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_owned()
+            })
+        })
+        .collect();
+    assert!(lines.iter().any(|line| line == "done"), "{}", run.dump());
+    // The write and the constructor each raise the library's range error: a `RangeError` of `gnoblin.errors`, caught by `TypeError` (as
+    // every bad argument is) and by `ValueError`, with the library's words about which camera, which member and why.
+    for place in ["write", "make"] {
+        let line = lines
+            .iter()
+            .find(|line| line.starts_with(&format!("{place} ")))
+            .unwrap_or_else(|| panic!("{place} raised nothing: {lines:?}\n{}", run.dump()));
+        assert!(
+            line.starts_with(&format!(
+                "{place} gnoblin.errors.RangeError range=True type=True value=True text="
+            )),
+            "{line}"
+        );
+        assert!(line.contains("zoom") && line.contains("must be above 0"), "{line}");
+    }
+    // The refused write left the camera as it was.
+    assert!(lines.iter().any(|line| line == "kept 2.0"), "{lines:?}\n{}", run.dump());
+}
+
 /// What a call from a Python script costs, in nanoseconds, for the calls the object protocol times from Rust. A measurement
 /// and not a check, so it is ignored: run it with the fixtures built in release (`cargo test -p gnoblin-runtime-python --release --test
 /// shells what_a_call_from_python_costs -- --ignored --nocapture`).
