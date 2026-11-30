@@ -493,7 +493,7 @@ phase did what it says; the full binaries of every touched crate run as well.
   abandon B; std's `stats(B)` answers `E_RETIRED`, and A's later retire hands its places to its successor only.
   Also `crates/gnoblin/tests/reload_session.rs` (example 18) and `crates/gnoblin-core-impl/tests/reload.rs`.
 - **Depends on**: nothing.
-- **Done** (lane GenRetire): COMMITS_PLACEHOLDER.
+- **Done** (lane GenRetire): `9c892991f` fix(std,core): an abandoned generation retires in std and in the core's object library.
     - std: every part that keeps state per generation registers its end with `retirement::on_retire`
       (`crates/gnoblin-std-impl/src/retirement.rs`): the hook runs when the shutdown hooks run, and a guard the hook
       owns runs the part's abandoned path when the core drops the hook unrun. `state::abandoned` retires without
