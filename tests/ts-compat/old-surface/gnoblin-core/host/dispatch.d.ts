@@ -1,4 +1,4 @@
-import type { ErrorReport } from "gnoblin-core/host/contract";
+import type { ErrorReport } from "gnoblin/host/contract";
 /** An object that provides listeners for deferred calls. */
 export interface Source {
     /** Listeners attached to this source. */

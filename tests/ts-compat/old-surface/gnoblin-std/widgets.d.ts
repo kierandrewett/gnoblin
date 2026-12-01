@@ -1,8 +1,8 @@
-import { Box } from "gnoblin-std/ui/box";
-import { Text } from "gnoblin-std/ui/text";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import { Text } from "gnoblin/std/ui/text";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
 /**
  * The text, caret and selection for an entry, measured in characters (Unicode code points). `caret` marks where
  * typing goes; the selection spans `anchor` and `caret`, and is empty when they match.

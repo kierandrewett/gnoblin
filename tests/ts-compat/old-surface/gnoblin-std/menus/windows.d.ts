@@ -1,5 +1,5 @@
-import { WindowMenu } from "gnoblin-std/menus/card";
-import type { MenuClient, MenuEntry, MenuWorld } from "gnoblin-std/menus/types";
+import { WindowMenu } from "gnoblin/std/menus/card";
+import type { MenuClient, MenuEntry, MenuWorld } from "gnoblin/std/menus/types";
 /**
  * Returns the stock entries for a window. Move and Resize are disabled for non-floating windows or clients without
  * keyboard move and resize support.

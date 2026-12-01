@@ -1,8 +1,8 @@
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Rect } from "gnoblin-core/types";
-import type { SnapClient, SnapRecord } from "gnoblin-std/snap";
-import { Box } from "gnoblin-std/ui/box";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
+import type { FrameInset } from "gnoblin/inset";
+import type { Rect } from "gnoblin/types";
+import type { SnapClient, SnapRecord } from "gnoblin/std/snap";
+import { Box } from "gnoblin/std/ui/box";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
 /** How far an arrow key moves or resizes the window, in pixels. */
 export declare const REPOSITION_STEP = 16;
 /** The least width a resize keeps, in pixels. */

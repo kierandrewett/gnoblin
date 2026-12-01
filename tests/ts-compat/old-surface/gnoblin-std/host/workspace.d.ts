@@ -1,14 +1,14 @@
-import type { Client } from "gnoblin-core/host/client";
-import { MutableCollection } from "gnoblin-core/host/collections";
-import type { Output } from "gnoblin-core/host/output";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import { Workspace as NativeWorkspace } from "gnoblin-std/emitted/classes";
-import type { ShowOptions } from "gnoblin-std/host/show";
-import type { Gaps, Layout } from "gnoblin-std/layout";
-import type { Transition } from "gnoblin-std/transition/transition";
-import type { TransitionOptions } from "gnoblin-std/transition/types";
-import type { StockLayoutName, WorkspaceOptions } from "gnoblin-std/workspace";
+import type { Client } from "gnoblin/host/client";
+import { MutableCollection } from "gnoblin/host/collections";
+import type { Output } from "gnoblin/host/output";
+import { NativeObject } from "gnoblin/native_object";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import { Workspace as NativeWorkspace } from "gnoblin/std/emitted/classes";
+import type { ShowOptions } from "gnoblin/std/host/show";
+import type { Gaps, Layout } from "gnoblin/std/layout";
+import type { Transition } from "gnoblin/std/transition/transition";
+import type { TransitionOptions } from "gnoblin/std/transition/types";
+import type { StockLayoutName, WorkspaceOptions } from "gnoblin/std/workspace";
 /**
  * A place windows are laid out in. The script makes it and adds it to `gnoblin.workspaces`; `clients` holds
  * its windows, the same `Client` objects as `gnoblin.clients`. Removing a workspace, or a window from one,

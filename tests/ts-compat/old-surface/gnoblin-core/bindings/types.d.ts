@@ -1,5 +1,5 @@
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Client } from "gnoblin-core/host/client";
+import type { FrameInset } from "gnoblin/inset";
+import type { Client } from "gnoblin/host/client";
 /** What the host passes to a hook. The fields are the host's; the library only reads the ones a hook names. */
 export interface BindingEvent {
     /** Event time supplied by the host. */

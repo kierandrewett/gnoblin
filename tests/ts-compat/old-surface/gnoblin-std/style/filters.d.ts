@@ -1,4 +1,4 @@
-import { StyleElement } from "gnoblin-std/style/element";
+import { StyleElement } from "gnoblin/std/style/element";
 /** A `BlurFilter` as a literal. `radius` is in pixels. */
 export interface BlurFilterInit {
     /** Blur radius in pixels; defaults to 12. */

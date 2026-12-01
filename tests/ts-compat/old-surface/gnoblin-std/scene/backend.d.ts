@@ -1,6 +1,6 @@
-import { GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import type { WorkspaceSource } from "gnoblin-std/scene_mirror";
+import { GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import type { WorkspaceSource } from "gnoblin/std/scene_mirror";
 /** Provides the backend and constructor state shared by scene objects. */
 export declare const sceneState: {
     /** The host the module runs on, given once by `attachScene`. */

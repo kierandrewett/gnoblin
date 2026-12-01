@@ -1,7 +1,7 @@
-import type { Point } from "gnoblin-core/bindings/types";
-import type { LayoutNode } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { ActionSource, OptionSpecs, OwnSize } from "gnoblin-std/layouts/native";
+import type { Point } from "gnoblin/bindings/types";
+import type { LayoutNode } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { ActionSource, OptionSpecs, OwnSize } from "gnoblin/std/layouts/native";
 /** What an action takes of a workspace: the nodes it holds. */
 type NodeSource = ActionSource;
 /** How a split picks its direction. `aspect` follows the shape of the cell, as Hyprland's dwindle does. */

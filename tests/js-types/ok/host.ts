@@ -1,7 +1,7 @@
 // A script that works with the objects of the shell: each is a class the native library declares, and a client takes the
 // property writes the library declares.
-import { Client, Output, gnoblin } from "gnoblin-core";
-import { FloatingLayout, Workspace } from "gnoblin-std";
+import { Client, Output, gnoblin } from "gnoblin";
+import { FloatingLayout, Workspace } from "gnoblin/std";
 
 export const clients: Client[] = [];
 

@@ -1,8 +1,8 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Collection } from "gnoblin-core/host/collections";
-import type { Source } from "gnoblin-core/host/dispatch";
-import type { Output } from "gnoblin-core/host/output";
-import type { Query } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Collection } from "gnoblin/host/collections";
+import type { Source } from "gnoblin/host/dispatch";
+import type { Output } from "gnoblin/host/output";
+import type { Query } from "gnoblin/types";
 /**
  * The kinds of object a collection holds, by the name `where` and the console know them. A package that adds a kind
  * (workspaces, displays) merges its own into this interface, so `Member` and everything typed by it follow.

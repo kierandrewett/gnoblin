@@ -1,7 +1,7 @@
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import type { Hooks, MatchEnv } from "gnoblin-core/input/hooks";
-import type { InputPointerMessage } from "gnoblin-core/input/messages";
-import type { ClaimEntry, Registration } from "gnoblin-core/input/registration";
+import type { BindingClient } from "gnoblin/bindings/types";
+import type { Hooks, MatchEnv } from "gnoblin/input/hooks";
+import type { InputPointerMessage } from "gnoblin/input/messages";
+import type { ClaimEntry, Registration } from "gnoblin/input/registration";
 /** The pointer drags in flight on one context, by claim. */
 export declare class PointerMatcher {
     #private;

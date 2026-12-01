@@ -1,6 +1,6 @@
-import type { ParsedTrigger } from "gnoblin-core/bindings/trigger_types";
-import type { BindingEvent, BindingOptions, DragEvent } from "gnoblin-core/bindings/types";
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { ParsedTrigger } from "gnoblin/bindings/trigger_types";
+import type { BindingEvent, BindingOptions, DragEvent } from "gnoblin/bindings/types";
+import type { ErrorCode } from "gnoblin/errors";
 /** Two bindings of one collection match one input at one priority: the matcher could not choose. */
 export declare class BindingConflictError extends Error {
     /** The trigger is taken at that priority. */

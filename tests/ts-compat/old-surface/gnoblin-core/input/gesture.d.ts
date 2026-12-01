@@ -1,7 +1,7 @@
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import type { Hooks, MatchEnv } from "gnoblin-core/input/hooks";
-import type { InputGestureMessage } from "gnoblin-core/input/messages";
-import type { ClaimEntry, Registration } from "gnoblin-core/input/registration";
+import type { BindingClient } from "gnoblin/bindings/types";
+import type { Hooks, MatchEnv } from "gnoblin/input/hooks";
+import type { InputGestureMessage } from "gnoblin/input/messages";
+import type { ClaimEntry, Registration } from "gnoblin/input/registration";
 /** Minimum progress for a swipe action to run when the gesture ends. */
 export declare const SWIPE_COMMIT: number;
 /** Minimum progress for a pinch action to run when the gesture ends. */

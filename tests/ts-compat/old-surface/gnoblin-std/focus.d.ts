@@ -1,4 +1,4 @@
-import type { SeatSettings } from "gnoblin-core/input/host";
+import type { SeatSettings } from "gnoblin/input/host";
 /** The focus modes: `click` focuses on a click, `sloppy` follows the pointer, `follow-mouse` acts on entry only. */
 export type FocusMode = "click" | "sloppy" | "follow-mouse";
 /** Whether a window started from a launcher takes focus (`allow`) or not (`prevent`). */

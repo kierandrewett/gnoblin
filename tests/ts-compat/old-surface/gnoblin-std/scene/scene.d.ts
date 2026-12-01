@@ -1,4 +1,4 @@
-import { Node } from "gnoblin-std/scene/node";
+import { Node } from "gnoblin/std/scene/node";
 /**
  * The scene drawn by the shell. Its root holds script-created nodes such as `Node`, `View` and `Camera3D`. Clients and
  * workspaces are available through `gnoblin.clients` and `gnoblin.workspaces`; they are not scene-tree nodes.

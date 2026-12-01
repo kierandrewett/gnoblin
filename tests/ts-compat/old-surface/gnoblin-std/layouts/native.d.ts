@@ -1,10 +1,10 @@
-import { Builtin } from "gnoblin-std/emitted/classes";
-import type { Option, Placement as LibraryPlacement } from "gnoblin-std/emitted/records";
-import type { Init } from "gnoblin-std/emitted/native";
-import type { Point } from "gnoblin-core/bindings/types";
-import type { LayoutSplit } from "gnoblin-std/bindings/tiling";
-import { Layout } from "gnoblin-std/layout";
-import type { LayoutContext, LayoutNode, Placement } from "gnoblin-std/layout";
+import { Builtin } from "gnoblin/std/emitted/classes";
+import type { Option, Placement as LibraryPlacement } from "gnoblin/std/emitted/records";
+import type { Init } from "gnoblin/std/emitted/native";
+import type { Point } from "gnoblin/bindings/types";
+import type { LayoutSplit } from "gnoblin/std/bindings/tiling";
+import { Layout } from "gnoblin/std/layout";
+import type { LayoutContext, LayoutNode, Placement } from "gnoblin/std/layout";
 /** What the library's actions take of a workspace: the nodes it holds, and which of them has the keyboard. */
 export interface ActionSource {
     /** The nodes the layout places, in the workspace's order. A node with a `focused` flag that is true has the keyboard. */

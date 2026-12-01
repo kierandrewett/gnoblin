@@ -1,6 +1,6 @@
-import type { FrameContext } from "gnoblin-std/frame/client";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { UiPointerEvent } from "gnoblin-std/ui/events";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { UiPointerEvent } from "gnoblin/std/ui/events";
 /**
  * The window behaviour of a drag area. A left press takes the window (`hooks.press`: it takes the focus), and a drag
  * moves the client by how far the pointer is from where it pressed, in the node's own coordinates. The node is a child

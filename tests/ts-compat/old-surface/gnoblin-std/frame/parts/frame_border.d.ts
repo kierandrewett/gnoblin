@@ -1,7 +1,7 @@
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Canvas } from "gnoblin-std/ui/canvas";
-import type { CanvasOptions } from "gnoblin-std/ui/canvas";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Canvas } from "gnoblin/std/ui/canvas";
+import type { CanvasOptions } from "gnoblin/std/ui/canvas";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 /** A colour, or a function of the window that makes one: `(client) => client.focused ? "#89b4fa" : "#45475a"`. */
 export type FrameColour = string | ((client: FrameContext["client"]) => string);
 /** Options of `FrameBorder`. */

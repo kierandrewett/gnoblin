@@ -1,5 +1,5 @@
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
 /** How a camera maps its scene into an image. */
 export type Projection = "orthographic" | "perspective" | "stereo";
 /** Initial projection and clipping values for a camera; near and far use camera-space units. */

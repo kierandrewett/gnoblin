@@ -1,5 +1,5 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Member } from "gnoblin-core/host/collection_state";
+import type { Client } from "gnoblin/host/client";
+import type { Member } from "gnoblin/host/collection_state";
 /**
  * The duration in milliseconds the shell gives an animation: `duration`, or 0 while the seat asks for reduced motion
  * (`appearance.reduced-motion`, the seat's `reduced_motion`). A 0 makes a slide, a fade or a transition an

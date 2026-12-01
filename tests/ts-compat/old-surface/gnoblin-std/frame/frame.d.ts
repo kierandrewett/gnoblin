@@ -1,13 +1,13 @@
-import { WindowActions } from "gnoblin-std/frame/actions";
-import type { FrameClient, FrameContext, FrameHooks } from "gnoblin-std/frame/client";
-import { CornerOutlet } from "gnoblin-std/frame/corner_outlet";
-import { EdgeOutlet } from "gnoblin-std/frame/edge_outlet";
-import type { FrameInset } from "gnoblin-core/inset";
-import { LayerOutlet } from "gnoblin-std/frame/layer_outlet";
-import type { FrameGeometry, Outlet, OutletOwner } from "gnoblin-std/frame/outlet";
-import { ResizeHandles } from "gnoblin-std/frame/parts/resize_handles";
-import type { ResizeHandlesOptions } from "gnoblin-std/frame/parts/resize_handles";
-import type { Rect } from "gnoblin-core/types";
+import { WindowActions } from "gnoblin/std/frame/actions";
+import type { FrameClient, FrameContext, FrameHooks } from "gnoblin/std/frame/client";
+import { CornerOutlet } from "gnoblin/std/frame/corner_outlet";
+import { EdgeOutlet } from "gnoblin/std/frame/edge_outlet";
+import type { FrameInset } from "gnoblin/inset";
+import { LayerOutlet } from "gnoblin/std/frame/layer_outlet";
+import type { FrameGeometry, Outlet, OutletOwner } from "gnoblin/std/frame/outlet";
+import { ResizeHandles } from "gnoblin/std/frame/parts/resize_handles";
+import type { ResizeHandlesOptions } from "gnoblin/std/frame/parts/resize_handles";
+import type { Rect } from "gnoblin/types";
 /**
  * What a frame is for: `server` for a window the shell frames (it has edges and an inset), `layers` for a window that
  * draws its own frame or has none, which can still have an underlay and an overlay but no edge and no inset.

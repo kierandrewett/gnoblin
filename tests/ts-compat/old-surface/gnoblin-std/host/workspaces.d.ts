@@ -1,4 +1,4 @@
-import { Workspace } from "gnoblin-std/host/workspace";
+import { Workspace } from "gnoblin/std/host/workspace";
 /** Attaches a workspace to the public root; the library gives it any windows that are waiting for one. */
 export declare function addWorkspace(workspace: Workspace): void;
 /**

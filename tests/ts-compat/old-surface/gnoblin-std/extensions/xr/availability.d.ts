@@ -1,7 +1,7 @@
-import type { ControllerTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { XRController } from "gnoblin-std/extensions/xr/controller";
-import type { XRRuntime } from "gnoblin-std/extensions/xr/runtime";
-import type { XRExtension, XRListener, XROptions } from "gnoblin-std/extensions/xr/session";
+import type { ControllerTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { XRController } from "gnoblin/std/extensions/xr/controller";
+import type { XRRuntime } from "gnoblin/std/extensions/xr/runtime";
+import type { XRExtension, XRListener, XROptions } from "gnoblin/std/extensions/xr/session";
 /** Whether `controller` holds exactly the buttons of `trigger`, on its hand. */
 export declare function matches(trigger: ControllerTriggerParts, controller: XRController): boolean;
 /** The message of an import of an extension that is not there. */
@@ -30,6 +30,6 @@ export declare class Extensions {
     removeListener(listener: Partial<XRListener>): void;
     /** What the stock shell does for an extension: `configure("xr", { room: false })` builds no room of its own. */
     configure(name: "xr", options: XROptions): void;
-    /** Throws `missingExtension` unless the extension can be used now. `gnoblin-std/extensions/xr` calls it as it loads. */
+    /** Throws `missingExtension` unless the extension can be used now. `gnoblin/std/extensions/xr` calls it as it loads. */
     require(name: "xr"): void;
 }

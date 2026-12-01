@@ -1,6 +1,6 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Output } from "gnoblin-core/host/output";
-import type { Rect } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Output } from "gnoblin/host/output";
+import type { Rect } from "gnoblin/types";
 /** What a layout tiles in on `output`: its rectangle less the bars on it. Null for a gone output or one with no size. */
 export declare function areaOf(output: Output): Rect | null;
 /** The area windows are laid out in on the primary output. Null when the tree has no output yet. */

@@ -1,5 +1,5 @@
-import { Box } from "gnoblin-std/ui/box";
-import { Text } from "gnoblin-std/ui/text";
+import { Box } from "gnoblin/std/ui/box";
+import { Text } from "gnoblin/std/ui/text";
 /** How long a toast takes to come and go. */
 export interface ToastOptions {
     /** Milliseconds to fade in. Default 120. */

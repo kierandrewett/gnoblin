@@ -1,6 +1,6 @@
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
 /** Options for an `Icon`. `size` is in logical pixels. */
 export interface IconOptions extends BoxOptions {
     /** Icon name from the installed icon theme. */

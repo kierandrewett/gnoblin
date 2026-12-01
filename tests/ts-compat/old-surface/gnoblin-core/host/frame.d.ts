@@ -1,6 +1,6 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { WindowPointerEvent } from "gnoblin-core/host/contract";
-import type { NodeId } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { WindowPointerEvent } from "gnoblin/host/contract";
+import type { NodeId } from "gnoblin/types";
 /** Raises the events one client's changed properties imply, to the listeners that held it before the change. */
 export declare function changed(client: Client): void;
 /** Processes one batch of host tree changes and returns the queued callback count. */

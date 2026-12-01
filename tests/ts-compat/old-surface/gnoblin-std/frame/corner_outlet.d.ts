@@ -1,6 +1,6 @@
-import type { OutletOwner } from "gnoblin-std/frame/outlet";
-import { Outlet } from "gnoblin-std/frame/outlet";
-import type { Rect } from "gnoblin-core/types";
+import type { OutletOwner } from "gnoblin/std/frame/outlet";
+import { Outlet } from "gnoblin/std/frame/outlet";
+import type { Rect } from "gnoblin/types";
 /** The four corners of a frame. */
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 /**

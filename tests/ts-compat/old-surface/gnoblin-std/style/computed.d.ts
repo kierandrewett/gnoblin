@@ -1,5 +1,5 @@
-import type { StyleProperty } from "gnoblin-std/style/lists";
-import type { Color, CornerRadii } from "gnoblin-std/style/values";
+import type { StyleProperty } from "gnoblin/std/style/lists";
+import type { Color, CornerRadii } from "gnoblin/std/style/values";
 /** A resolved border, as plain frozen data. */
 export interface BorderValue {
     /** Border width in pixels. */

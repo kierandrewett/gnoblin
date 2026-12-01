@@ -1,5 +1,5 @@
-import type { Binding, BindingCollection } from "gnoblin-core/bindings/binding";
-import type { BindingEvent } from "gnoblin-core/bindings/types";
+import type { Binding, BindingCollection } from "gnoblin/bindings/binding";
+import type { BindingEvent } from "gnoblin/bindings/types";
 /**
  * Binds `action` to `trigger` in `collection`. A function becomes a `KeyBinding` (a key or a click) or a
  * gesture action; `false` is a function that does nothing, so the trigger is claimed and swallowed. A drag needs the

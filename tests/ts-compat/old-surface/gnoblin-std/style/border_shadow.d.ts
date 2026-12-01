@@ -1,5 +1,5 @@
-import { StyleElement } from "gnoblin-std/style/element";
-import type { Color } from "gnoblin-std/style/values";
+import { StyleElement } from "gnoblin/std/style/element";
+import type { Color } from "gnoblin/std/style/values";
 /** The fields of a `Border`, in the order `toJSON` writes them. */
 export declare const BORDER_FIELDS: readonly ["width", "color", "offset", "inset"];
 /** A `Border` as a literal: any field may be left out. */

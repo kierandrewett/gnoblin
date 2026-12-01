@@ -1,5 +1,5 @@
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Rect } from "gnoblin-core/types";
+import type { FrameInset } from "gnoblin/inset";
+import type { Rect } from "gnoblin/types";
 /** The part of the work area a window tiles to: the left or right half, or all of it. */
 export type SnapZone = "left" | "right" | "top";
 /** How near an edge the pointer must be to name it, in pixels. A small fixed zone. */

@@ -1,5 +1,5 @@
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 /** How nodes fill the grid: left to right then down (`"row"`, the default), or top to bottom then right. */
 export type GridFill = "row" | "column";
 /** The options of `GridLayout`. Every field is optional. */

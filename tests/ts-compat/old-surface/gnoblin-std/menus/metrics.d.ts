@@ -1,4 +1,4 @@
-import type { MenuEntry } from "gnoblin-std/menus/types";
+import type { MenuEntry } from "gnoblin/std/menus/types";
 /** The height of a menu entry, in logical pixels. */
 export declare const ITEM_H = 28;
 /** The height of a separator, in logical pixels. */

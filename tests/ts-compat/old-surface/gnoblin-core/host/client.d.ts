@@ -1,11 +1,11 @@
-import type { ClientListener } from "gnoblin-core/host/listeners";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 as Position } from "gnoblin-core/math/vector";
-import type { AxisTriple, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin-core/math/spatial";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import type { ClientListener } from "gnoblin/host/listeners";
+import type { Subscriptions } from "gnoblin/subscriptions";
+import { NativeObject } from "gnoblin/native_object";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 as Position } from "gnoblin/math/vector";
+import type { AxisTriple, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin/math/spatial";
+import type { NodeId, Rect } from "gnoblin/types";
 /** How the compositor answers a window's frame callbacks: see `Client.framePolicy`. */
 export type FramePolicy = "auto" | "hold" | "throttle";
 /** The host properties frozen when a client leaves, so the object keeps its final readable state. */
@@ -179,7 +179,7 @@ export declare class Client extends NativeObject {
     focus(): void;
     /**
      * The reactive properties of the window: `client.properties.bind("opacity", () => ...)` sets `opacity` now and
-     * again whenever a property the function read changes. See `gnoblin-core/properties`.
+     * again whenever a property the function read changes. See `gnoblin/properties`.
      */
     get properties(): PropertyBindings;
     /** Shorthand for `client.properties.bind`. */

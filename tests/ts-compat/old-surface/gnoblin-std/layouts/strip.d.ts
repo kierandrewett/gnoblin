@@ -1,8 +1,8 @@
-import type { Rect } from "gnoblin-core/types";
-import type { Placement as LibraryPlacement } from "gnoblin-std/emitted/records";
-import type { LayoutContext, LayoutNode, Placement } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import type { Rect } from "gnoblin/types";
+import type { Placement as LibraryPlacement } from "gnoblin/std/emitted/records";
+import type { LayoutContext, LayoutNode, Placement } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 /**
  * A column's width as a fraction of the strip's, held to the library's 0.1 to 1. Anything but a number is an error. The bounds are the
  * library's: a one-column strip over a width of 1 is as wide as the column the library would give.

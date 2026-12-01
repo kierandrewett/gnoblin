@@ -1,7 +1,7 @@
-import type { OutputConfig } from "gnoblin-core/output_config";
-import type { ErrorCode } from "gnoblin-core/errors";
-import type { Output } from "gnoblin-core/host/output";
-import type { Operation } from "gnoblin-core/operation";
+import type { OutputConfig } from "gnoblin/output_config";
+import type { ErrorCode } from "gnoblin/errors";
+import type { Output } from "gnoblin/host/output";
+import type { Operation } from "gnoblin/operation";
 /** An output request awaiting its compositor reply and optional config notice path. */
 export interface PendingApplication {
     /** Output receiving the request. */

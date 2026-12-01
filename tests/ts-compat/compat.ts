@@ -8,7 +8,7 @@
 // file type-checks against the old declarations with the new file absent. The lane that generates `gnoblin-std.d.ts` changes that one
 // `paths` entry. NpGate deletes this directory once the owner signs off the new surface.
 
-import * as Old from "gnoblin-std";
+import * as Old from "gnoblin/std";
 import * as Next from "gnoblin-std-next";
 
 type Same<K extends keyof typeof Old & keyof typeof Next> = (typeof Next)[K] extends abstract new (

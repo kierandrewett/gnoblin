@@ -1,6 +1,6 @@
-import type { DisplayOutputCollection } from "gnoblin-std/display/types";
-import type { Display } from "gnoblin-std/display/display";
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { DisplayOutputCollection } from "gnoblin/std/display/types";
+import type { Display } from "gnoblin/std/display/display";
+import type { ErrorCode } from "gnoblin/errors";
 /** The facts a camera or display hands the manager. */
 export interface DisplayHooks {
     /** Whether `value` is a workspace of the shell. */

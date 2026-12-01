@@ -1,7 +1,7 @@
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { ResizeHandle } from "gnoblin-std/frame/parts/resize_handle";
-import type { ResizeSide } from "gnoblin-std/frame/parts/resize_handle";
-import { Box } from "gnoblin-std/ui/box";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { ResizeHandle } from "gnoblin/std/frame/parts/resize_handle";
+import type { ResizeSide } from "gnoblin/std/frame/parts/resize_handle";
+import { Box } from "gnoblin/std/ui/box";
 /** Options of `ResizeHandles`, in pixels. */
 export interface ResizeHandlesOptions {
     /** How far a handle reaches outside the frame. */

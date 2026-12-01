@@ -1,7 +1,7 @@
-import type { ControllerButton } from "gnoblin-core/bindings/trigger_types";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Ray } from "gnoblin-core/math/vector";
-import type { NodeNumber, XRWorld } from "gnoblin-std/extensions/xr/types";
+import type { ControllerButton } from "gnoblin/bindings/trigger_types";
+import { Transform3D } from "gnoblin/math/transform";
+import { Ray } from "gnoblin/math/vector";
+import type { NodeNumber, XRWorld } from "gnoblin/std/extensions/xr/types";
 /** What a shell may claim on a controller, in the order the node lists it: the names `controller.claimed` accepts. */
 export declare const CLAIMABLE_INPUTS: readonly string[];
 /**

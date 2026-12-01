@@ -1,4 +1,4 @@
-import type { FrameClient, FrameHooks } from "gnoblin-std/frame/client";
+import type { FrameClient, FrameHooks } from "gnoblin/std/frame/client";
 /** The retired Lua shell's fade on close: out over 0.18 s, as a window shrinks to 0.92 of its size. */
 export declare const CLOSE_FADE_MS = 180;
 /**

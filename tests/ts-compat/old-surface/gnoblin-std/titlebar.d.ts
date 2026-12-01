@@ -1,11 +1,11 @@
-import { WindowActions } from "gnoblin-std/frame/actions";
-import type { FrameClient, FrameHooks } from "gnoblin-std/frame/client";
-import type { FrameFill } from "gnoblin-std/frame/decorations";
-import { DragArea } from "gnoblin-std/frame/parts/drag_area";
-import { TitleText } from "gnoblin-std/frame/parts/title_text";
-import { WindowButton } from "gnoblin-std/frame/parts/window_button";
-import type { WindowButtonName } from "gnoblin-std/frame/parts/window_button";
-import { Box } from "gnoblin-std/ui/box";
+import { WindowActions } from "gnoblin/std/frame/actions";
+import type { FrameClient, FrameHooks } from "gnoblin/std/frame/client";
+import type { FrameFill } from "gnoblin/std/frame/decorations";
+import { DragArea } from "gnoblin/std/frame/parts/drag_area";
+import { TitleText } from "gnoblin/std/frame/parts/title_text";
+import { WindowButton } from "gnoblin/std/frame/parts/window_button";
+import type { WindowButtonName } from "gnoblin/std/frame/parts/window_button";
+import { Box } from "gnoblin/std/ui/box";
 /** The three window buttons, which a style can order, leave out or give other icons. */
 export type TitlebarButton = WindowButtonName;
 /** The titlebar's appearance and layout. Lengths are logical pixels. */

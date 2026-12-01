@@ -1,5 +1,5 @@
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 /** The edge the master column sits on. */
 export type Orientation = "left" | "right" | "top" | "bottom";
 /** Options of `MasterStackLayout`. */

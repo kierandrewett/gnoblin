@@ -1,7 +1,7 @@
-import type { FrameClient, FrameHooks } from "gnoblin-std/frame/client";
-import { WindowFrame } from "gnoblin-std/frame/frame";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { TitlebarStyle } from "gnoblin-std/titlebar";
+import type { FrameClient, FrameHooks } from "gnoblin/std/frame/client";
+import { WindowFrame } from "gnoblin/std/frame/frame";
+import type { FrameInset } from "gnoblin/inset";
+import type { TitlebarStyle } from "gnoblin/std/titlebar";
 /** A client the decorations can ask who draws its frame. A `Client` of the host module is one. */
 export interface DecoratedClient extends FrameClient {
     /**

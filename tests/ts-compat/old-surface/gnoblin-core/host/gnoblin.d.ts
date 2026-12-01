@@ -1,13 +1,13 @@
-import { CompositorSettings } from "gnoblin-core/devices";
-import type { Client } from "gnoblin-core/host/client";
-import type { Collection } from "gnoblin-core/host/collections";
-import type { ClientListener, CollectionListener, OutputListener } from "gnoblin-core/host/listeners";
-import type { Prefixed, Subscribe } from "gnoblin-core/subscriptions";
-import type { OutputCollection } from "gnoblin-core/host/roots";
-import type { Output } from "gnoblin-core/host/output";
-import type { Process, SpawnOptions } from "gnoblin-core/process";
-import type { FocusHistory } from "gnoblin-core/session/focus_history";
-import type { Version } from "gnoblin-core/session/types";
+import { CompositorSettings } from "gnoblin/devices";
+import type { Client } from "gnoblin/host/client";
+import type { Collection } from "gnoblin/host/collections";
+import type { ClientListener, CollectionListener, OutputListener } from "gnoblin/host/listeners";
+import type { Prefixed, Subscribe } from "gnoblin/subscriptions";
+import type { OutputCollection } from "gnoblin/host/roots";
+import type { Output } from "gnoblin/host/output";
+import type { Process, SpawnOptions } from "gnoblin/process";
+import type { FocusHistory } from "gnoblin/session/focus_history";
+import type { Version } from "gnoblin/session/types";
 /** What `find` takes: a table of field values, or a predicate that keeps an object when it returns a truthy value. */
 export type FindFilter<T> = Record<string, string | number | boolean> | ((object: T) => unknown);
 /**
@@ -34,7 +34,7 @@ export declare class Gnoblin {
     /** Launch feedback: the busy state between asking for an application and its window. */
     readonly launches: import("..").LaunchFeedback;
     /** The programs this shell started: `spawn`, `list`, `byId` and the listeners told when one ends. */
-    readonly process: import("gnoblin-core/process").ProcessTable;
+    readonly process: import("gnoblin/process").ProcessTable;
     /** Calls that run later, on the frame loop: `after(ms, fn)`, and the monotonic clock `now()` in milliseconds. */
     readonly timers: import("../operation").Timers;
     /** The session: its state, and the verbs that log out, suspend, power off or lock it. */

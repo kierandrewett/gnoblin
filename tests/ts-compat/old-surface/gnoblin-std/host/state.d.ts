@@ -1,17 +1,17 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { Output } from "gnoblin-core/host/output";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { DisplayManager } from "gnoblin-std/display_manager/manager";
-import type { XRRuntime } from "gnoblin-std/extensions/xr/runtime";
-import type { FocusPolicy } from "gnoblin-std/focus";
-import type { Decorations } from "gnoblin-std/frame/decorations";
-import type { GestureTools } from "gnoblin-std/gesture_actions";
-import type { ClientStyleState, ScopeStyle } from "gnoblin-std/host/style_scopes";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import type { WorkspaceState } from "gnoblin-std/host/workspace_state";
-import type { TransitionEngine } from "gnoblin-std/transition/engine";
-import type { Staging } from "gnoblin-std/transition/staging";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { Output } from "gnoblin/host/output";
+import type { FrameInset } from "gnoblin/inset";
+import type { DisplayManager } from "gnoblin/std/display_manager/manager";
+import type { XRRuntime } from "gnoblin/std/extensions/xr/runtime";
+import type { FocusPolicy } from "gnoblin/std/focus";
+import type { Decorations } from "gnoblin/std/frame/decorations";
+import type { GestureTools } from "gnoblin/std/gesture_actions";
+import type { ClientStyleState, ScopeStyle } from "gnoblin/std/host/style_scopes";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import type { WorkspaceState } from "gnoblin/std/host/workspace_state";
+import type { TransitionEngine } from "gnoblin/std/transition/engine";
+import type { Staging } from "gnoblin/std/transition/staging";
 /** The state of the desktop policy for one generation. */
 export declare class StdContext {
     /** Per-workspace state; a WeakMap avoids retaining removed workspaces. */

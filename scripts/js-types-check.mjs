@@ -8,7 +8,7 @@
 //
 // 1. The diagnostics are exactly the ones `// expect: TSxxxx` names in bad/, one line below the marker: the programs
 //    that must compile do, and the wrong ones fail with the right error and no other.
-// 2. `gnoblin-core`, `gnoblin-std/scene`, `gnoblin-std/extensions/xr`, ... resolve to the real source files under
+// 2. `gnoblin`, `gnoblin/std/scene`, `gnoblin/std/extensions/xr`, ... resolve to the real source files under
 //    .gnoblin/lib.
 // 3. Go-to-definition on an imported name opens the file that defines it: a class of the native library (`Client`,
 //    `Workspace`) opens its generated declarations, a class of the TypeScript library the source.
@@ -103,15 +103,15 @@ const inLibrary = (file, tail) => real(file) === real(path.join(library, tail));
 
 const importer = path.join(configDir, "scene.ts");
 for (const [name, tail] of [
-    ["gnoblin-core", "gnoblin-core/index.ts"],
-    ["gnoblin-std", "gnoblin-std/index.ts"],
-    ["gnoblin-std/scene", "gnoblin-std/scene.ts"],
-    ["gnoblin-std/scene/node", "gnoblin-std/scene/node.ts"],
-    ["gnoblin-std/extensions/xr", "gnoblin-std/extensions/xr/index.ts"],
-    ["gnoblin-std/ui", "gnoblin-std/ui.ts"],
-    ["gnoblin-std/style", "gnoblin-std/style.ts"],
-    ["gnoblin-core/input", "gnoblin-core/input.ts"],
-    ["gnoblin-std/host/workspace", "gnoblin-std/host/workspace.ts"],
+    ["gnoblin", "gnoblin-core/index.ts"],
+    ["gnoblin/std", "gnoblin-std/index.ts"],
+    ["gnoblin/std/scene", "gnoblin-std/scene.ts"],
+    ["gnoblin/std/scene/node", "gnoblin-std/scene/node.ts"],
+    ["gnoblin/std/extensions/xr", "gnoblin-std/extensions/xr/index.ts"],
+    ["gnoblin/std/ui", "gnoblin-std/ui.ts"],
+    ["gnoblin/std/style", "gnoblin-std/style.ts"],
+    ["gnoblin/input", "gnoblin-core/input.ts"],
+    ["gnoblin/std/host/workspace", "gnoblin-std/host/workspace.ts"],
 ]) {
     const resolved = ts.resolveModuleName(name, importer, parsed.options, ts.sys).resolvedModule;
     check(

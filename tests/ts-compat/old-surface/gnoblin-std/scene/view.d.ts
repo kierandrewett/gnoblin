@@ -1,7 +1,7 @@
-import { Camera3D } from "gnoblin-std/scene/camera";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
-import type { ContentFit } from "gnoblin-std/scene_mirror";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
+import type { ContentFit } from "gnoblin/std/scene_mirror";
 /** The width and height of a rectangle in a View's units. */
 export interface Size2D {
     /** Width in the View's coordinate units. */

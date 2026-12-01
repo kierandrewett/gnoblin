@@ -1,6 +1,6 @@
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import { Entry } from "gnoblin-std/widgets";
-import type { EntryOptions } from "gnoblin-std/widgets";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import { Entry } from "gnoblin/std/widgets";
+import type { EntryOptions } from "gnoblin/std/widgets";
 /** What `openLauncher` takes: any `Entry` option, and the function that runs the command. */
 export interface LauncherOptions extends EntryOptions {
     /** Starts the typed command. Default: `gnoblin.spawn`. */

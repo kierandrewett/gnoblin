@@ -1,5 +1,5 @@
-import type { WindowActions } from "gnoblin-std/frame/actions";
-import type { Rect } from "gnoblin-core/types";
+import type { WindowActions } from "gnoblin/std/frame/actions";
+import type { Rect } from "gnoblin/types";
 /** What a frame and its parts read and write of the window they frame. A `Client` of the host module is one. */
 export interface FrameClient {
     /** The title shown by the window. */

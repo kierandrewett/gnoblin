@@ -1,5 +1,5 @@
-import { MutableCollection } from "gnoblin-core/host/collections";
-import type { Output } from "gnoblin-core/host/output";
+import { MutableCollection } from "gnoblin/host/collections";
+import type { Output } from "gnoblin/host/output";
 /** `gnoblin.outputs`: the connected outputs. */
 export declare class OutputCollection extends MutableCollection<Output> {
 }

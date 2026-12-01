@@ -1,6 +1,6 @@
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point, Rect } from "gnoblin/bindings/types";
 /** Where a resize drag holds the client: the corner that moves with the pointer. */
 export type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 /** The one side that moves with the pointer when `edges` is `nearest`. */

@@ -1,9 +1,9 @@
-import { Viewport } from "gnoblin-std/display/viewport";
-import { Camera3D } from "gnoblin-std/scene/camera";
-import { Node } from "gnoblin-std/scene/node";
-import type { Ray, Vector3 } from "gnoblin-core/math/vector";
-import { View } from "gnoblin-std/scene/view";
-import { XRRoom } from "gnoblin-std/extensions/xr/room";
+import { Viewport } from "gnoblin/std/display/viewport";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import { Node } from "gnoblin/std/scene/node";
+import type { Ray, Vector3 } from "gnoblin/math/vector";
+import { View } from "gnoblin/std/scene/view";
+import { XRRoom } from "gnoblin/std/extensions/xr/room";
 /** How the XR runtime composes panels: automatically, as layers or through the projection camera. */
 export type XRComposition = "auto" | "layers" | "projection";
 /** The scene root, camera and composition the headset should render. */

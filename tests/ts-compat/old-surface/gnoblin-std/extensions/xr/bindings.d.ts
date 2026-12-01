@@ -1,12 +1,12 @@
-import { Binding } from "gnoblin-core/bindings/binding";
-import type { ControllerTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { DragEvent } from "gnoblin-core/bindings/types";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 } from "gnoblin-core/math/vector";
-import type { Plane, Ray } from "gnoblin-core/math/vector";
-import type { View } from "gnoblin-std/scene/view";
-import type { XRController } from "gnoblin-std/extensions/xr/controller";
-import type { XRRoom } from "gnoblin-std/extensions/xr/room";
+import { Binding } from "gnoblin/bindings/binding";
+import type { ControllerTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { DragEvent } from "gnoblin/bindings/types";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 } from "gnoblin/math/vector";
+import type { Plane, Ray } from "gnoblin/math/vector";
+import type { View } from "gnoblin/std/scene/view";
+import type { XRController } from "gnoblin/std/extensions/xr/controller";
+import type { XRRoom } from "gnoblin/std/extensions/xr/room";
 /**
  * Parses an XR trigger: `Grip+Drag`, `Right.Grip+Drag`, `Trigger+Grip+Drag`. The buttons are Trigger, Grip,
  * Thumbstick, Primary and Secondary, optionally prefixed `Left.` or `Right.` (one hand for the whole trigger), and

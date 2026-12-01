@@ -1,7 +1,7 @@
-import type { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import type { InputHost, InputLayout, InputWorld } from "gnoblin-core/input/host";
-import type { ClaimEntry, InputBindingInfo, Registration } from "gnoblin-core/input/registration";
+import type { BindingCollection } from "gnoblin/bindings/binding";
+import type { BindingClient } from "gnoblin/bindings/types";
+import type { InputHost, InputLayout, InputWorld } from "gnoblin/input/host";
+import type { ClaimEntry, InputBindingInfo, Registration } from "gnoblin/input/registration";
 /** Tracks the claims and registrations held by one input context. */
 export declare class ClaimTable {
     #private;

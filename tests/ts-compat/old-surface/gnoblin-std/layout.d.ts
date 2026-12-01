@@ -1,8 +1,8 @@
-import type { TransformInit } from "gnoblin-core/math/spatial";
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { LayoutSplit } from "gnoblin-std/bindings/tiling";
-import type { Point } from "gnoblin-core/bindings/types";
-import type { Rect } from "gnoblin-core/types";
+import type { TransformInit } from "gnoblin/math/spatial";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { LayoutSplit } from "gnoblin/std/bindings/tiling";
+import type { Point } from "gnoblin/bindings/types";
+import type { Rect } from "gnoblin/types";
 /** A layout places whatever the host calls a node; the library only needs its identity. */
 export type LayoutNode = object;
 /**

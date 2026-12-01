@@ -1,4 +1,4 @@
-import type { Rect } from "gnoblin-core/types";
+import type { Rect } from "gnoblin/types";
 /** The room a window's frame takes outside its content, in pixels. Every side is 0 or more. */
 export interface FrameInset {
     /** Space reserved above the content, in logical pixels. */

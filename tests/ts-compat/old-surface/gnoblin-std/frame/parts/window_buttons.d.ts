@@ -1,8 +1,8 @@
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { WindowButton } from "gnoblin-std/frame/parts/window_button";
-import type { WindowButtonName, WindowButtonOptions } from "gnoblin-std/frame/parts/window_button";
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { WindowButton } from "gnoblin/std/frame/parts/window_button";
+import type { WindowButtonName, WindowButtonOptions } from "gnoblin/std/frame/parts/window_button";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
 /** Options of `WindowButtons`. `buttons` are the buttons left to right. */
 export interface WindowButtonsOptions extends BoxOptions {
     /** Buttons to create, in left-to-right order. */
