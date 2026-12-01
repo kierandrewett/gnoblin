@@ -16,6 +16,9 @@
 //!   write given up on is reported as lost.
 //! - A refusal no newer base cures (`read-only`, `not-finite`, `too-large`, ...) gives up the op it names and sends the
 //!   others again, so one bad write costs that write and nothing else; a call that is given up is answered as failed too.
+//! - A tick of more ops than the compositor takes in one transaction ([`gnoblin_proto::TREE_MAX_OPS`]; it refuses a longer
+//!   one whole, `too-large`) goes as several: the first [`gnoblin_proto::TREE_MAX_OPS`] ops now, the rest behind them on
+//!   the next base, in order.
 //!
 //! The gate owns no mirror and no builder: it is handed both on each call, and what it cannot do itself (tell a caller
 //! that a call failed, that a write was lost) it returns in [`GateEffects`].
@@ -501,8 +504,9 @@ impl TxGate {
     }
 
     /// The transaction to send now, if the gate allows one: this tick's writes behind the ops refused stale, one write per
-    /// property, a call that carries a secret in a transaction of its own. The caller sends it and must not drop it: the
-    /// gate has recorded it as sent. `None` when the gate is shut or there is nothing to send.
+    /// property, a call that carries a secret in a transaction of its own, and no more ops than the compositor takes in one
+    /// transaction. The caller sends it and must not drop it: the gate has recorded it as sent. `None` when the gate is shut
+    /// or there is nothing to send.
     ///
     /// The builder is replaced by one that still reads what this transaction wrote until the compositor's batch brings
     /// it into the mirror, which may be ticks away.
@@ -555,6 +559,15 @@ impl TxGate {
         let (now, later) = split_secret(std::mem::take(&mut tx.ops), mirror);
         tx.ops = now;
         self.retry = later;
+        // The compositor refuses a transaction of more than `TREE_MAX_OPS` ops whole, before any op runs, so a tick that
+        // long (a shell that frames a hundred windows at boot) would never land. Its ops go as several transactions, in
+        // order: these now, the rest first on the next base, as the ops behind a secret call do. A node the first part
+        // makes is in the mirror by then, so the rest finds it.
+        if tx.ops.len() > gnoblin_proto::TREE_MAX_OPS {
+            let mut rest = tx.ops.split_off(gnoblin_proto::TREE_MAX_OPS);
+            rest.append(&mut self.retry);
+            self.retry = rest;
+        }
         if tx.ops.is_empty() {
             return None;
         }
@@ -821,6 +834,46 @@ mod tests {
             .expect("the reply opened the gate");
         assert_eq!(next.base_serial, 2);
         assert_eq!(next.ops.len(), 1);
+    }
+
+    #[test]
+    fn a_tick_longer_than_the_compositor_takes_goes_as_several_transactions_in_order() {
+        let (mut gate, mut tick, mut mirror) = (TxGate::new(), TxBuilder::new(), mirror());
+        let max = gnoblin_proto::TREE_MAX_OPS;
+        let ids: Vec<NodeId> = (100..).take(max + 5).collect();
+        for id in &ids {
+            tick.new_node(&mirror, *id, "canvas").unwrap();
+        }
+        let made = |tx: &TreeTx| -> Vec<NodeId> {
+            tx.ops
+                .iter()
+                .map(|op| match op {
+                    TxOp::New { id, .. } => *id,
+                    other => panic!("only `new` ops: {other:?}"),
+                })
+                .collect()
+        };
+        let mut effects = GateEffects::default();
+        let first = gate
+            .next_transaction(&mirror, &mut tick, &mut effects)
+            .expect("the gate is open");
+        assert_eq!(
+            made(&first),
+            ids[..max],
+            "as many ops as the compositor takes, the first ones"
+        );
+        assert!(!gate.is_settled(), "the rest waits to go");
+        assert!(
+            gate.next_transaction(&mirror, &mut tick, &mut effects).is_none(),
+            "behind the first part's reply"
+        );
+        gate.handle_reply(&mut mirror, &mut tick, &reply(first.serial, true, -1, ""), &mut effects);
+        let rest = gate
+            .next_transaction(&mirror, &mut tick, &mut effects)
+            .expect("the reply opened the gate");
+        assert_eq!(made(&rest), ids[max..], "the rest, in order, on the next base");
+        assert_eq!(rest.base_serial, first.serial);
+        assert!(effects.is_empty(), "{effects:?}");
     }
 
     #[test]
