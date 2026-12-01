@@ -69,7 +69,9 @@ A shell that uses only the core never maps the std library.
 - `crates/gnoblin-render*`: the scene graph and effects (`gnoblin-render`), the renderer-neutral frame
   (`gnoblin-render-frame`: the frame, what a layer's effects mean in pixels, the shared shaders, and what a renderer
   draws) and the GLES, Vulkan and software renderers, each stating what it draws on its device. All live inside the core
-  library and are chosen at run time.
+  library and are chosen at run time. `gnoblin-render` also holds the tree's rules with no I/O: the transaction
+  validator, the revision rule, the schema's tree classes and the wire codec of ops, changes and effects, which the
+  compositor's tree host and the test kit's fake compositor share.
 - `crates/gnoblin-input`, `crates/gnoblin-input-eis`, `crates/gnoblin-output`, `crates/gnoblin-cursor`,
   `crates/gnoblin-capture`, `crates/gnoblin-pipewire-export`, `crates/gnoblin-xwayland`: input, outputs, cursors, screen
   capture and Xwayland.

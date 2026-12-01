@@ -2002,6 +2002,8 @@ dependencies = [
  "gnoblin-animation",
  "gnoblin-log",
  "gnoblin-paint",
+ "gnoblin-proto",
+ "gnoblin-schema",
  "gnoblin-secret",
  "gnoblin-types",
 ]
@@ -2352,8 +2354,12 @@ name = "gnoblin-testkit"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-model",
+ "gnoblin-proto",
+ "gnoblin-render",
+ "gnoblin-render-frame",
  "gnoblin-schema",
  "gnoblin-tree-client",
+ "gnoblin-types",
  "serde_json",
 ]
 

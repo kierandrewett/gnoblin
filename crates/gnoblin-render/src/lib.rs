@@ -146,7 +146,10 @@ mod matrix;
 mod scene;
 pub mod scene_ids;
 pub mod transaction;
+pub mod tree_classes;
+pub mod tree_effects;
 pub mod tree_revision;
+pub mod tree_wire;
 mod tween;
 
 #[cfg(test)]

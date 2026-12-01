@@ -1326,7 +1326,7 @@ mod tests {
         use gnoblin_backend::render::compose::member;
         use gnoblin_render::transaction::ClassInfo;
 
-        let classes = crate::ipc::tree::TreeClasses::new(crate::schema::catalog().expect("the schema"))
+        let classes = gnoblin_render::tree_classes::TreeClasses::new(crate::schema::catalog().expect("the schema"))
             .expect("the tree namespace");
         for (class, keys) in member::WRITTEN {
             assert!(classes.has_class(class), "the tree schema has no class {class}");

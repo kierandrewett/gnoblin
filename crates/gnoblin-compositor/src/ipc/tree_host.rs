@@ -17,16 +17,14 @@ use gnoblin_input::GestureDelivery;
 use gnoblin_paint::SharedPainter;
 use gnoblin_proto::Envelope;
 use gnoblin_proto::tree::seat::{ChordPayload, GesturePayload, PointerButtonPayload, PointerChordPayload};
+use gnoblin_proto::tree::snapshot_node;
 use gnoblin_proto::tree::tree::{
     AnswerPayload, AttachedPayload, ChangesPayload, EventPayload, ReplyPayload, SnapshotPayload, TrackEndedPayload,
     TransactArgs,
 };
-use gnoblin_proto::tree::{change, op, snapshot_node};
-use gnoblin_proto::tree_value::WireValue;
-use gnoblin_render::transaction::{
-    ClassInfo, Code, PointerInput, ShellTrackEnd, Timing, TreeChange, TreeOp, TreeRefusal, TreeTransaction, TreeValue,
-};
-use gnoblin_secret::SecretText;
+use gnoblin_render::transaction::{ClassInfo, Code, ShellTrackEnd, TreeChange, TreeOp, TreeRefusal, TreeTransaction};
+use gnoblin_render::tree_classes::TreeClasses;
+use gnoblin_render::tree_wire::{WireRefusal, changes_payload, set_record, transaction_from_wire, wire_index};
 use gnoblin_types::{ClientId, NodeId};
 use gnoblin_wayland::{
     ChordEvent, ChordState, FrameTreeEvent, PointerButtonEvent, PointerChordEvent, TreeAnswer, TreeBatch,
@@ -35,10 +33,10 @@ use gnoblin_wayland::{
 
 use super::server::IpcEvent;
 use super::tree::{
-    AttachMode, TreeAttached, TreeClasses, TreeHolder, TreeReply, TreeSession, TreeSnapshot, observer_ops, snapshot_of,
+    AttachMode, TreeAttached, TreeHolder, TreeReply, TreeSession, TreeSnapshot, observer_ops, snapshot_of,
     tree_listing, writes_controller, writes_head_camera,
 };
-use super::tree_effects::{ShaderWrites, pass_from_wire, wire_from_pass};
+use super::tree_effects::ShaderWrites;
 use crate::log;
 
 /// The namespace the tree answers on.
@@ -326,9 +324,16 @@ impl TreeHostHandle {
         let base_serial = args.base_serial;
         // Moved out, so the ops (and any call text they carry) leave `args` and are wiped by the
         // transaction that takes them, not kept alive by the request.
-        let mut tx = match transaction(std::mem::take(&mut args.ops), &self.shaders) {
+        let mut tx = match transaction_from_wire(std::mem::take(&mut args.ops), &self.shaders) {
             Ok(tx) => tx,
-            Err(refusal) => return Some(self.refusal(refusal.code, refusal.failed_op)),
+            Err(WireRefusal { refusal, reason }) => {
+                // Why an effect entry was refused (a shader's line and column, the setting being off) goes to the log; the
+                // reply carries the code only.
+                if let Some(reason) = reason {
+                    log::warn!(area = "tree", %reason, "an effect was refused");
+                }
+                return Some(self.refusal(refusal.code, refusal.failed_op));
+            }
         };
         // An observer's seats and controllers, as the transaction would make and destroy them. They are recorded once
         // it applies.
@@ -454,15 +459,6 @@ pub fn track_ended_payload(end: &ShellTrackEnd) -> TrackEndedPayload {
         property: end.key.clone(),
         reason: if end.completed { "completed" } else { "cancelled" }.to_owned(),
         tween: end.group.map_or(0, NodeId::get),
-    }
-}
-
-/// The changes a committed transaction published, as the `changes` event.
-#[must_use]
-pub fn changes_payload(serial: u64, changes: &[TreeChange]) -> ChangesPayload {
-    ChangesPayload {
-        serial,
-        changes: changes.iter().map(change_properties).collect(),
     }
 }
 
@@ -608,61 +604,6 @@ pub fn gesture_payload(delivery: &GestureDelivery) -> GesturePayload {
     }
 }
 
-fn change_properties(change: &TreeChange) -> change::Properties {
-    match change {
-        TreeChange::Created { node, class, index } => change::Properties {
-            kind: "created".to_owned(),
-            node: node.get(),
-            class: class.clone(),
-            index: wire_index(*index),
-            ..Default::default()
-        },
-        TreeChange::Parented { node, parent, index } => change::Properties {
-            kind: "parented".to_owned(),
-            node: node.get(),
-            parent: parent.get(),
-            index: wire_index(*index),
-            ..Default::default()
-        },
-        TreeChange::Set { node, key, value } => set_properties(*node, key, value),
-        TreeChange::Destroyed { node, removed } => change::Properties {
-            kind: "destroyed".to_owned(),
-            node: node.get(),
-            removed: removed.iter().map(|removed| removed.get()).collect(),
-            ..Default::default()
-        },
-    }
-}
-
-/// The `set` record that carries `key` of `node` as `value`. The live `set` event and the
-/// snapshot's property list both use it, so a value reads the same in either.
-fn set_properties(node: NodeId, key: &str, value: &TreeValue) -> change::Properties {
-    let mut properties = change::Properties {
-        kind: "set".to_owned(),
-        node: node.get(),
-        key: key.to_owned(),
-        ..Default::default()
-    };
-    wire_value(value).write_to(&mut properties);
-    properties
-}
-
-/// A tree value as the wire carries it: a nil node is `0`, and an effect pass is its wire record.
-fn wire_value(value: &TreeValue) -> WireValue {
-    match value {
-        TreeValue::Bool(value) => WireValue::Bool(*value),
-        TreeValue::Int(value) => WireValue::Int(*value),
-        TreeValue::Uint(value) => WireValue::Uint(*value),
-        TreeValue::Double(value) => WireValue::Double(*value),
-        TreeValue::Text(value) => WireValue::Text(value.clone()),
-        TreeValue::Node(value) => WireValue::Node(value.map_or(0, NodeId::get)),
-        TreeValue::ListDouble(value) => WireValue::ListDouble(value.clone()),
-        TreeValue::ListText(value) => WireValue::ListText(value.clone()),
-        TreeValue::Effects(value) => WireValue::ListEffect(value.iter().map(wire_from_pass).collect()),
-        TreeValue::Bytes(value) => WireValue::Bytes(value.clone()),
-    }
-}
-
 /// The snapshot as the `snapshot` events, one per chunk. The last carries `last`; a tree with
 /// no nodes still sends one empty last chunk, so the client's read always ends.
 #[must_use]
@@ -696,7 +637,7 @@ pub fn snapshot_payloads(snapshot: &TreeSnapshot) -> Vec<SnapshotPayload> {
                     props: node
                         .props
                         .iter()
-                        .map(|(key, value)| set_properties(node.id, key, value))
+                        .map(|(key, value)| set_record(node.id, key, value))
                         .collect(),
                 })
                 .collect(),
@@ -828,156 +769,12 @@ impl TreeDelivery {
     }
 }
 
-/// A transaction from its wire ops. The first op that does not convert refuses the batch,
-/// with its position as `failed_op`.
-fn transaction(ops: Vec<op::Properties>, shaders: &ShaderWrites) -> Result<TreeTransaction, TreeRefusal> {
-    let converted = ops
-        .into_iter()
-        .enumerate()
-        .map(|(index, op)| {
-            tree_op(op, shaders).map_err(|code| TreeRefusal {
-                failed_op: i32::try_from(index).unwrap_or(i32::MAX),
-                code,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(TreeTransaction::new(converted))
-}
-
-/// One wire op as a transaction op. A kind this build does not know, or a value it cannot
-/// carry, is `bad-value`.
-fn tree_op(mut op: op::Properties, shaders: &ShaderWrites) -> Result<TreeOp, Code> {
-    let node = NodeId::new(op.node);
-    Ok(match op.kind.as_str() {
-        "new" => TreeOp::New {
-            class: std::mem::take(&mut op.class),
-            id: NodeId::new(op.id),
-        },
-        "insert" => TreeOp::Insert {
-            node,
-            parent: NodeId::new(op.parent),
-            // A negative index appends.
-            index: usize::try_from(op.index).ok(),
-        },
-        "destroy" => TreeOp::Destroy { node },
-        "input" => TreeOp::Input {
-            node,
-            seat: NodeId::new(op.seat),
-            input: pointer_input(&op)?,
-        },
-        "set" => TreeOp::Set {
-            node,
-            key: std::mem::take(&mut op.key),
-            value: set_value(&mut op, shaders)?,
-            timing: timing(&op),
-        },
-        "call" => {
-            // The password (or chord) moves out of the wire op into a value that never prints and
-            // is wiped on drop, before anything else can fail; the wire op is left empty.
-            let text = SecretText::new(std::mem::take(&mut op.text));
-            TreeOp::TreeCall {
-                node,
-                method: std::mem::take(&mut op.method),
-                args: call_args(&op.args)?,
-                text,
-                token: op.token,
-            }
-        }
-        _ => return Err(Code::BadValue),
-    })
-}
-
-/// The value a `set` writes, taken out of the op. The kinds are the wire's ([`WireValue`]); any other kind is
-/// `bad-value`. A list of effects refuses the whole set when one entry is not a
-/// pass the renderer can draw, so a partial chain is never written. The reason an entry is refused (a shader's line and
-/// column, the setting being off) goes to the log; the reply carries the code only.
-fn set_value(op: &mut op::Properties, shaders: &ShaderWrites) -> Result<TreeValue, Code> {
-    Ok(match WireValue::take_from(op).map_err(|_| Code::BadValue)? {
-        WireValue::Bool(value) => TreeValue::Bool(value),
-        WireValue::Int(value) => TreeValue::Int(value),
-        WireValue::Uint(value) => TreeValue::Uint(value),
-        WireValue::Double(value) => TreeValue::Double(value),
-        WireValue::Text(value) => TreeValue::Text(value),
-        WireValue::Node(value) => TreeValue::Node((value != 0).then(|| NodeId::new(value))),
-        WireValue::ListDouble(value) => TreeValue::ListDouble(value),
-        WireValue::ListText(value) => TreeValue::ListText(value),
-        WireValue::Bytes(value) => TreeValue::Bytes(value),
-        WireValue::ListEffect(entries) => TreeValue::Effects(
-            entries
-                .iter()
-                .map(|entry| {
-                    pass_from_wire(entry, shaders).map_err(|reason| {
-                        log::warn!(area = "tree", %reason, "an effect was refused");
-                        Code::BadValue
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
-    })
-}
-
-/// The pointer input an `input` op carries. An unknown `input_kind`, or a button or state that
-/// does not fit, is `bad-value`.
-fn pointer_input(op: &op::Properties) -> Result<PointerInput, Code> {
-    let button = u32::try_from(op.button).map_err(|_| Code::BadValue)?;
-    Ok(match op.input_kind.as_str() {
-        "motion" => PointerInput::Motion { x: op.x, y: op.y },
-        "button" => PointerInput::Button {
-            x: op.x,
-            y: op.y,
-            button,
-            pressed: match op.state {
-                0 => false,
-                1 => true,
-                _ => return Err(Code::BadValue),
-            },
-        },
-        "scroll" => PointerInput::Scroll {
-            x: op.x,
-            y: op.y,
-            dx: op.dx,
-            dy: op.dy,
-        },
-        "leave" => PointerInput::Leave,
-        _ => return Err(Code::BadValue),
-    })
-}
-
-/// The timing of a `set`: an instant set has none of a duration, samples, a delay or a `tween`. A duration of
-/// zero with samples is kept, so the layer refuses it as out of range; so is a delay or a `tween` with no duration,
-/// which asks for an animation the write does not carry.
-fn timing(op: &op::Properties) -> Option<Timing> {
-    if op.seconds == 0.0 && op.samples.is_empty() && op.delay == 0.0 && op.tween == 0 {
-        None
-    } else {
-        Some(Timing {
-            seconds: op.seconds,
-            delay: op.delay,
-            group: (op.tween != 0).then(|| NodeId::new(op.tween)),
-            samples: op.samples.clone(),
-        })
-    }
-}
-
-/// A call's arguments: little-endian `i64`s packed back to back. Bytes that do not make whole
-/// `i64`s are `bad-value`.
-fn call_args(bytes: &[u8]) -> Result<Vec<i64>, Code> {
-    let (chunks, rest) = bytes.as_chunks::<8>();
-    if !rest.is_empty() {
-        return Err(Code::BadValue);
-    }
-    Ok(chunks.iter().map(|chunk| i64::from_le_bytes(*chunk)).collect())
-}
-
-fn wire_index(index: usize) -> i64 {
-    i64::try_from(index).unwrap_or(i64::MAX)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ipc::tree::{TreeReply, snapshot_of};
     use gnoblin_render::{Actor, NodeSpec, Scene};
+    use gnoblin_secret::SecretText;
     use gnoblin_types::Rect;
     use gnoblin_wayland::TreeFrame;
     use prost::Message;
