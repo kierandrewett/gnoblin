@@ -38,7 +38,8 @@ yarn test:pages   # after yarn build: headless Chrome over key pages
 ```
 
 `yarn test:pages` opens the built pages in headless Chrome. It uses `google-chrome`, `google-chrome-stable` or `chromium` from your
-`PATH`; set `CHROME` to use another browser. Add `--shots DIR` to save a screenshot of every page.
+`PATH`; set `CHROME` to use another browser. Add `--shots DIR` to save a screenshot of every page. The sweeps over many pages keep
+several pages open at once; set `CHECK_PAGES_JOBS` to change how many (default: the number of CPU cores, at least 4).
 
 - The key pages open in light and dark, at desktop, tablet and phone sizes. It fails on console errors, failed requests, horizontal
   overflow and images that do not load, and checks that search finds a page.
