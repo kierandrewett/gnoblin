@@ -7,7 +7,7 @@ Start with [build from source](../docs/install-source.md). Gnoblin is a Cargo wo
 
 ```sh
 just build              # cargo build --workspace --all-targets
-cargo xtask stage       # stage the core and std libraries beside target/debug/gnoblin
+cargo xtask stage       # stage the core, std and services libraries beside target/debug/gnoblin
 ```
 
 The compositor lives in `libgnoblin_core_impl.so`, not in the `gnoblin` launcher, so a launcher built alone needs the
