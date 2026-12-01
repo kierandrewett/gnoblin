@@ -33,7 +33,7 @@ fn flags_of(st: &State, client: NodeId) -> u32 {
     set(nodes::flag(&st.g, client, "fullscreen"), STD_DRAG_CLIENT_FULLSCREEN);
     set(nodes::flag(&st.g, client, "maximised"), STD_DRAG_CLIENT_MAXIMISED);
     set(nodes::flag(&st.g, client, "tiled"), STD_DRAG_CLIENT_TILED);
-    set(rec.is_some_and(|rec| rec.floating), STD_DRAG_CLIENT_FLOATING);
+    set(rec.is_some_and(|rec| rec.state.floating()), STD_DRAG_CLIENT_FLOATING);
     set(
         nodes::node_ref(&st.g, client, "parent_window").is_some(),
         STD_DRAG_CLIENT_DIALOG,
@@ -55,8 +55,8 @@ fn view_of(std: &Std, client: NodeId) -> ClientView {
         flags: flags_of(&st, client),
         bounds: nodes::rect_of(&st.g, client),
         inset: st.inset_of(client),
-        min: rec.and_then(|rec| rec.min),
-        max: rec.and_then(|rec| rec.max),
+        min: rec.and_then(|rec| rec.state.min()),
+        max: rec.and_then(|rec| rec.state.max()),
     }
 }
 
@@ -140,7 +140,7 @@ impl RuleDrag {
             if let Some(floating) = outcome.floating
                 && let Some(rec) = st.rec.get_mut(&client)
             {
-                rec.float_rect = Some(floating);
+                rec.state.left_at(floating);
             }
             if let (Some(zone), Some(area)) = (outcome.snap_zone, event.work_area) {
                 st.snap_client(client, zone, &area, true);

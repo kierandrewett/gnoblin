@@ -84,11 +84,9 @@ fn workspace_of(ui: &Ui, client: u64) -> Option<u64> {
 
 /// Whether the library holds the window as snapped to an edge.
 fn snapped(ui: &Ui, client: u64) -> bool {
-    look(ui.ctx, |st| {
-        Ok(st.rec.get(&client).is_some_and(|rec| rec.snap.is_some()))
-    })
-    .ok()
-    .unwrap_or(false)
+    look(ui.ctx, |st| Ok(st.snap_of(client).is_some()))
+        .ok()
+        .unwrap_or(false)
 }
 
 /// The windows under the root, back to front.
@@ -241,13 +239,13 @@ fn maximise(ui: &Rc<Ui>, client: u64, on: bool) {
         let before = nodes::rect_of(&ui.g, client);
         ui.menus.borrow_mut().kept.insert(client, before);
         let _ = edit(ui.ctx, |st| {
-            if st.rec.get(&client).is_some_and(|rec| rec.snap.is_some()) {
+            if st.snap_of(client).is_some() {
                 st.unsnap_client(client, false);
             }
             let before = nodes::rect_of(&st.g, client);
             let inset = st.inset_of(client);
             if let Some(rec) = st.rec.get_mut(&client) {
-                rec.float_rect = Some(before);
+                rec.state.left_at(before);
             }
             nodes::write_flag(&st.g, client, "maximised", true);
             if let Some(area) = st.work_area_of_client(client) {

@@ -26,6 +26,8 @@ use crate::collection::Coll;
 use crate::desks::{Desk, Policy, Slide};
 use crate::error::{Fail, Res};
 use crate::layout::LayoutObj;
+use crate::shell_state::ClientProps;
+use crate::turn::PlacementWrite;
 use crate::workspace::Workspace;
 use gnoblin_object::ErrorCode;
 
@@ -50,15 +52,22 @@ pub(crate) fn next_id() -> Id {
     })
 }
 
-/// What the library knows about one window.
+/// What the library knows about one window: where it is, what the shell says about it ([`ClientProps`]), what the layout pass wrote
+/// to it ([`PlacementWrite`]) and the bookkeeping of a dialog that follows its parent (`parent`, `last_pos`, `centred`).
+///
+/// The dialog bookkeeping is neither the shell's record nor the pass's: a shell never reads or writes it, a reload does not carry it,
+/// and the pass never looks at it. It is read and written by `events.rs` (a dialog follows its parent, focus goes back to it) and
+/// `workspace.rs` (a dialog is centred once), the code that owns the rule, so it stays here with the window's membership.
 #[derive(Debug, Default)]
 pub(crate) struct ClientRec {
     /// The window was in the tree when the shell opened the library: a layout is not offered it as an arrival.
     pub(crate) preexisting: bool,
     /// The workspace the client is on.
     pub(crate) workspace: Option<Id>,
-    /// The shell marked the client floating: a layout leaves it where it is.
-    pub(crate) floating: bool,
+    /// What the shell says about the client and the library keeps for it.
+    pub(crate) state: ClientProps,
+    /// What the last layout pass wrote to the window's rectangle and whether it took.
+    pub(crate) writes: PlacementWrite,
     /// The client was offered to a layout as an arrival, so leaving the workspace is told to the layout.
     pub(crate) offered: bool,
     /// A dialog that was centred in its parent already.
@@ -72,30 +81,6 @@ pub(crate) struct ClientRec {
     pub(crate) parent: Option<NodeId>,
     /// Where the window was when it last changed, so a dialog follows its parent by the distance it moved.
     pub(crate) last_pos: (f64, f64),
-    /// What the last layout pass wrote to the window's rectangle, and what the window held before it did: a write the compositor
-    /// never took leaves the window at `before`, and the pass that finds it there lays the workspace out again.
-    pub(crate) expected: Option<Rect>,
-    pub(crate) before: Option<Rect>,
-    /// How many passes in a row found the expected rectangle missing.
-    pub(crate) lost: u8,
-    /// The compositor answered the transaction that carried the expected rectangle: only then can a window that did not take it
-    /// be told from one whose change has not reached the tree yet.
-    pub(crate) acked: bool,
-    /// The layout pass that wrote the expected rectangle.
-    pub(crate) write_pass: u64,
-    /// The geometry changed since the listeners were last told.
-    pub(crate) geometry_pending: bool,
-    /// The room the client's frame takes round its content (`client_set_state`).
-    pub(crate) inset: crate::floating::Inset,
-    /// The least and the most the client may be resized to, when the shell said.
-    pub(crate) min: Option<(f64, f64)>,
-    pub(crate) max: Option<(f64, f64)>,
-    /// The rectangle the client floats at, when the shell kept one.
-    pub(crate) float_rect: Option<Rect>,
-    /// The room the frame took when the client was last fitted: a layout pass that finds another has the frame keep its place.
-    pub(crate) fitted: Option<crate::floating::Inset>,
-    /// Where the client is snapped, and the rectangle it floated at before.
-    pub(crate) snap: Option<crate::client_state::Snap>,
 }
 
 /// A change that is waiting to be told to the shell's listeners.

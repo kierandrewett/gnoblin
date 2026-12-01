@@ -174,18 +174,13 @@ pub(super) fn arrange(ui: &Ui, cid: Cid, part: &HandlesPart) {
 
 /// The least and the most the window of `node` may be resized to: what the client states, else the stock least.
 fn limits(ui: &Ui, node: u64) -> ((f64, f64), Option<(f64, f64)>) {
-    let state = crate::table::read(ui.ctx, |st| Ok(st.client_state_of(node)))
-        .ok()
-        .flatten();
-    match state {
-        Some(state) => (
-            if state.flags & abi::STD_CLIENT_HAS_MIN != 0 {
-                (state.min_width, state.min_height)
-            } else {
-                MIN_SIZE
-            },
-            (state.flags & abi::STD_CLIENT_HAS_MAX != 0).then_some((state.max_width, state.max_height)),
-        ),
+    let limits = crate::table::read(ui.ctx, |st| {
+        Ok(st.client_state(node).map(|state| (state.min(), state.max())).ok())
+    })
+    .ok()
+    .flatten();
+    match limits {
+        Some((min, max)) => (min.unwrap_or(MIN_SIZE), max),
         None => (MIN_SIZE, None),
     }
 }

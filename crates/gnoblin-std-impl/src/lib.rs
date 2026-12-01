@@ -69,6 +69,7 @@ mod providers;
 mod retirement;
 mod scene;
 mod shell;
+mod shell_state;
 mod splits;
 mod standalone;
 mod state;

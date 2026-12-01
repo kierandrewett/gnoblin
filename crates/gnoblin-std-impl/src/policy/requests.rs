@@ -303,7 +303,7 @@ pub(super) fn follow_frame(ui: &Ui, client: u64, was: &crate::floating::Inset, n
         floating.width,
         floating.height,
     );
-    *floating = crate::client_state::fit_content(&moved, now, &area);
+    *floating = crate::shell_state::fit_content(&moved, now, &area);
 }
 
 /// Fills the work area and keeps the floating rectangle. Refused (false) when the window is maximised or fullscreen already.
@@ -312,13 +312,13 @@ pub(super) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
         return false;
     }
     let before = edit(ui.ctx, |st| {
-        if st.rec.get(&client).is_some_and(|rec| rec.snap.is_some()) {
+        if st.snap_of(client).is_some() {
             st.unsnap_client(client, false);
         }
         let before = nodes::rect_of(&st.g, client);
         let inset = st.inset_of(client);
         if let Some(rec) = st.rec.get_mut(&client) {
-            rec.float_rect = Some(before);
+            rec.state.left_at(before);
         }
         nodes::write_flag(&st.g, client, "maximised", true);
         if let Some(area) = st.work_area_of_client(client) {

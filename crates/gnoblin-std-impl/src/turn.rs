@@ -10,7 +10,8 @@
 //! Refusal and resend are the core's: a transaction the compositor refuses `stale-base` is sent again by the core's gate. What the
 //! core hands back as a lost write is not part of its table, so the driver finds a lost placement itself: a window that still holds
 //! what it held before the pass wrote its rectangle was never moved, and its workspace is laid out again (at most three times in a
-//! row, so a compositor that keeps refusing is not asked for ever).
+//! row, so a compositor that keeps refusing is not asked for ever). What the pass knows about the last rectangle it wrote to a window
+//! is that window's [`PlacementWrite`], whose fields only this module reads: the shell's record of the client (`shell_state.rs`) is another.
 //!
 //! A pass reads the focus, fullscreen and maximised flags of a workspace's windows only when one may have changed: the handler of each
 //! of those properties marks the workspace (`scan_again`), and a workspace that is not marked, whose members, gaps, area and layout
@@ -38,6 +39,119 @@ use crate::layout::{LayoutContext, Placement};
 use crate::nodes;
 use crate::state::{self, Id, NodeId, Notice, State, Std};
 use crate::workspace::News;
+
+/// What the layout pass knows about the last rectangle it wrote to one window, and whether the compositor took it: the record of one
+/// window's write verification, private to the pass (the shell never sees it and a reload does not carry it).
+///
+/// A write the compositor never took leaves the window at `before`, and the pass that finds it there lays the workspace out again
+/// (at most [`LOST_RETRIES`] times in a row). Until the compositor has answered the transaction that carried the write, a window that
+/// does not hold it may simply not have heard of the change, so the record is not looked at (`acknowledge`).
+#[derive(Debug, Default)]
+pub(crate) struct PlacementWrite {
+    /// What the last pass wrote to the window's rectangle, and what the window held before it did.
+    expected: Option<Rect>,
+    before: Option<Rect>,
+    /// How many passes in a row found the expected rectangle missing.
+    lost: u8,
+    /// The compositor answered the transaction that carried the expected rectangle.
+    acked: bool,
+    /// The layout pass that wrote the expected rectangle.
+    pass: u64,
+    /// The geometry changed since the listeners were last told.
+    geometry_pending: bool,
+}
+
+/// Whether the record of a window's write can be checked yet.
+enum WriteWatch {
+    /// No write is expected: the last one changed nothing, was seen to hold, was given up on, or was another's to undo.
+    Idle,
+    /// The compositor has not answered the transaction that carries the write.
+    Unanswered,
+    /// The window's rectangle says whether the write was taken (`PlacementWrite::settle`).
+    Answered,
+}
+
+/// What a window's rectangle says about the write the pass made to it.
+#[derive(Debug, PartialEq, Eq)]
+enum WriteVerdict {
+    /// No write is expected.
+    Idle,
+    /// The window holds what the pass wrote.
+    Held,
+    /// The window still holds what it held before: the write was lost, and the workspace is laid out again.
+    Lost,
+    /// The write was lost [`LOST_RETRIES`] times in a row: the pass stops asking.
+    GaveUp,
+    /// Somebody else moved the window since: not a lost write, and not this pass's to undo.
+    Moved,
+}
+
+impl PlacementWrite {
+    /// The pass wrote `bounds` to the window, which held `before`, in pass `pass`. A write that changes nothing expects nothing.
+    pub(crate) fn wrote(&mut self, before: Rect, bounds: Rect, pass: u64) {
+        let changed = before != bounds;
+        self.before = changed.then_some(before);
+        self.expected = changed.then_some(bounds);
+        self.lost = 0;
+        self.acked = false;
+        self.pass = pass;
+    }
+
+    /// Whether the window holds a rectangle the pass wrote that was not yet seen to be taken.
+    pub(crate) fn expects(&self) -> bool {
+        self.expected.is_some()
+    }
+
+    /// The compositor answered everything sent up to pass `pass`: a write of that pass or an earlier one can now be told lost.
+    pub(crate) fn acknowledge(&mut self, pass: u64) {
+        if self.pass <= pass {
+            self.acked = true;
+        }
+    }
+
+    /// The window's geometry changed: the listeners are told at the next turn.
+    pub(crate) fn geometry_changed(&mut self) {
+        self.geometry_pending = true;
+    }
+
+    /// Whether the geometry changed since the listeners were last told; they are told now.
+    pub(crate) fn take_geometry_pending(&mut self) -> bool {
+        std::mem::take(&mut self.geometry_pending)
+    }
+
+    fn watch(&self) -> WriteWatch {
+        match self.expected.zip(self.before) {
+            None => WriteWatch::Idle,
+            Some(_) if !self.acked => WriteWatch::Unanswered,
+            Some(_) => WriteWatch::Answered,
+        }
+    }
+
+    /// Compares the window's rectangle `now` with what the pass wrote, once the compositor has answered.
+    fn settle(&mut self, now: Rect) -> WriteVerdict {
+        let Some((expected, before)) = self.expected.zip(self.before) else {
+            return WriteVerdict::Idle;
+        };
+        if now == expected {
+            self.lost = 0;
+            WriteVerdict::Held
+        } else if now == before {
+            self.lost += 1;
+            if self.lost > LOST_RETRIES {
+                self.expected = None;
+                self.before = None;
+                WriteVerdict::GaveUp
+            } else {
+                WriteVerdict::Lost
+            }
+        } else {
+            self.expected = None;
+            self.before = None;
+            self.lost = 0;
+            WriteVerdict::Moved
+        }
+    }
+}
 
 /// How many passes in a row may find a placement missing before the driver stops asking.
 const LOST_RETRIES: u8 = 3;
@@ -177,9 +291,7 @@ fn acknowledge_writes(std: &Rc<Std>, g: &Host) {
     let _ = g.flush(move |_serial| {
         if let Some(std) = state::find(ctx) {
             for rec in std.st.borrow_mut().rec.values_mut() {
-                if rec.write_pass <= pass {
-                    rec.acked = true;
-                }
+                rec.writes.acknowledge(pass);
             }
         }
     });
@@ -333,7 +445,7 @@ impl State {
             let pending = self
                 .rec
                 .get_mut(&client)
-                .is_some_and(|rec| std::mem::take(&mut rec.geometry_pending));
+                .is_some_and(|rec| rec.writes.take_geometry_pending());
             if !pending || !nodes::alive(&self.g, client) {
                 continue;
             }
@@ -381,7 +493,7 @@ impl State {
     /// Whether the room the client's frame takes is not the one it was last fitted for, so that `follow_frame` has something to do.
     /// It has nothing otherwise, whatever the window's flags are: it returns before it changes anything when the two are equal.
     fn fit_pending(&self, client: NodeId) -> bool {
-        self.rec.get(&client).is_some_and(|rec| rec.fitted != Some(rec.inset))
+        self.rec.get(&client).is_some_and(|rec| rec.state.fit_pending())
     }
 
     /// Finds the windows whose placement the compositor never took: a window that still holds what it held before the last pass
@@ -401,38 +513,31 @@ impl State {
                 self.unverified.remove(&client);
                 continue;
             };
-            let Some((expected, before)) = rec.expected.zip(rec.before) else {
-                self.unverified.remove(&client);
-                continue;
-            };
-            if !rec.acked || !nodes::alive(&self.g, client) {
+            match rec.writes.watch() {
+                WriteWatch::Idle => {
+                    self.unverified.remove(&client);
+                    continue;
+                }
+                WriteWatch::Unanswered => continue,
+                WriteWatch::Answered => {}
+            }
+            if !nodes::alive(&self.g, client) {
                 continue;
             }
             let now = nodes::rect_of(&self.g, client);
             let Some(rec) = self.rec.get_mut(&client) else {
                 continue;
             };
-            if now == expected {
-                rec.lost = 0;
-                self.unverified.remove(&client);
-            } else if now == before {
-                rec.lost += 1;
-                if rec.lost > LOST_RETRIES {
-                    rec.expected = None;
-                    rec.before = None;
+            match rec.writes.settle(now) {
+                WriteVerdict::Lost => {
+                    rec.written_visible = None;
+                    if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
+                        workspace.invalidate();
+                    }
+                }
+                WriteVerdict::Held | WriteVerdict::Moved | WriteVerdict::GaveUp | WriteVerdict::Idle => {
                     self.unverified.remove(&client);
-                    continue;
                 }
-                rec.written_visible = None;
-                if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
-                    workspace.invalidate();
-                }
-            } else {
-                // Somebody else moved it since: not a lost write, and not this pass's to undo.
-                rec.expected = None;
-                rec.before = None;
-                rec.lost = 0;
-                self.unverified.remove(&client);
             }
         }
     }
@@ -504,7 +609,7 @@ impl State {
             .iter()
             .copied()
             .filter(|client| {
-                !self.rec.get(client).is_some_and(|rec| rec.floating)
+                !self.rec.get(client).is_some_and(|rec| rec.state.floating())
                     && !nodes::flag(&self.g, *client, "fullscreen")
                     && !nodes::flag(&self.g, *client, "maximised")
                     && nodes::node_ref(&self.g, *client, "parent_window").is_none()
@@ -555,11 +660,7 @@ impl State {
                 nodes::write_rect(&g, *client, &bounds);
                 let pass = self.counters.layout_passes;
                 if let Some(rec) = self.rec.get_mut(client) {
-                    rec.before = (before != bounds).then_some(before);
-                    rec.expected = (before != bounds).then_some(bounds);
-                    rec.lost = 0;
-                    rec.acked = false;
-                    rec.write_pass = pass;
+                    rec.writes.wrote(before, bounds, pass);
                 }
                 if before != bounds {
                     self.placements_written = true;
@@ -726,5 +827,108 @@ fn play_slide(std: &Rc<Std>, g: &Host, play: Play) {
             LogLevel::Warn,
             &format!("gnoblin-std: a workspace slide cannot end: {error}"),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::{PlacementWrite as Writes, WriteVerdict as Verdict, WriteWatch as Watch};
+
+    const BEFORE: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 100.0,
+    };
+    const WROTE: Rect = Rect {
+        x: 10.0,
+        y: 10.0,
+        width: 200.0,
+        height: 100.0,
+    };
+
+    fn written(pass: u64) -> Writes {
+        let mut writes = Writes::default();
+        writes.wrote(BEFORE, WROTE, pass);
+        writes
+    }
+
+    #[test]
+    fn a_write_that_changed_nothing_expects_nothing() {
+        let mut writes = Writes::default();
+        writes.wrote(BEFORE, BEFORE, 1);
+        assert!(!writes.expects());
+        assert!(matches!(writes.watch(), Watch::Idle));
+    }
+
+    #[test]
+    fn a_write_is_looked_at_only_after_the_compositor_answered_its_pass() {
+        let mut writes = written(5);
+        assert!(writes.expects());
+        assert!(matches!(writes.watch(), Watch::Unanswered));
+        writes.acknowledge(4);
+        assert!(matches!(writes.watch(), Watch::Unanswered));
+        writes.acknowledge(5);
+        assert!(matches!(writes.watch(), Watch::Answered));
+    }
+
+    #[test]
+    fn a_window_that_holds_the_write_is_settled() {
+        let mut writes = written(1);
+        writes.acknowledge(1);
+        assert_eq!(writes.settle(WROTE), Verdict::Held);
+        assert!(writes.expects(), "a held write is read again when the geometry changes");
+    }
+
+    #[test]
+    fn a_lost_write_is_asked_again_a_few_times_and_then_given_up() {
+        let mut writes = written(1);
+        writes.acknowledge(1);
+        for _ in 0..LOST_RETRIES {
+            assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        }
+        assert_eq!(writes.settle(BEFORE), Verdict::GaveUp);
+        assert!(!writes.expects());
+        assert!(matches!(writes.watch(), Watch::Idle));
+    }
+
+    #[test]
+    fn a_window_somebody_else_moved_is_not_a_lost_write() {
+        let mut writes = written(1);
+        writes.acknowledge(1);
+        assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        assert_eq!(writes.settle(Rect::new(5.0, 5.0, 50.0, 50.0)), Verdict::Moved);
+        assert!(!writes.expects());
+        // A write seen to hold forgets the passes that missed it.
+        let mut writes = written(2);
+        writes.acknowledge(2);
+        assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        assert_eq!(writes.settle(WROTE), Verdict::Held);
+        for _ in 0..LOST_RETRIES {
+            assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        }
+    }
+
+    #[test]
+    fn a_new_write_starts_again() {
+        let mut writes = written(1);
+        writes.acknowledge(1);
+        assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        writes.wrote(BEFORE, WROTE, 2);
+        assert!(matches!(writes.watch(), Watch::Unanswered));
+        writes.acknowledge(2);
+        for _ in 0..LOST_RETRIES {
+            assert_eq!(writes.settle(BEFORE), Verdict::Lost);
+        }
+    }
+
+    #[test]
+    fn geometry_is_told_once() {
+        let mut writes = Writes::default();
+        assert!(!writes.take_geometry_pending());
+        writes.geometry_changed();
+        assert!(writes.take_geometry_pending());
+        assert!(!writes.take_geometry_pending());
     }
 }

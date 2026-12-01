@@ -349,14 +349,7 @@ pub(crate) fn send_insets(ui: &Rc<Ui>) {
 /// asked again next turn.
 fn write_inset(ui: &Rc<Ui>, node: u64, inset: &Inset) -> bool {
     crate::table::mutate(ui.ctx, |st| {
-        let mut state = st
-            .client_state_of(node)
-            .ok_or_else(|| crate::error::Fail::stale(format!("node {node} is not a client")))?;
-        state.inset_top = inset.top;
-        state.inset_right = inset.right;
-        state.inset_bottom = inset.bottom;
-        state.inset_left = inset.left;
-        st.set_client_state(node, &state)
+        st.write_client_state(node, |state| state.set_inset(*inset))
     })
     .is_ok()
 }

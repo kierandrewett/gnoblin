@@ -4,10 +4,10 @@
 
 use gnoblin_core::host::Rect;
 
-use crate::client_state::fit_content;
 use crate::desks::output_rect;
 use crate::floating::shrink;
 use crate::nodes;
+use crate::shell_state::fit_content;
 use crate::state::{NodeId, State};
 
 /// A rectangle that moved to another output: shrunk to the area when larger, then moved inside it.
@@ -84,7 +84,7 @@ impl State {
         let Some(rec) = self.rec.get_mut(&client) else {
             return false;
         };
-        let previous = rec.fitted.replace(inset);
+        let previous = rec.state.fit_to(inset);
         let Some(was) = previous else {
             return false;
         };
@@ -101,15 +101,10 @@ impl State {
         };
         let mut floats = false;
         if let Some(rec) = self.rec.get_mut(&client) {
-            if let Some(snap) = rec.snap.as_mut() {
-                snap.floating = moved(&snap.floating);
-            }
-            if let Some(floating) = rec.float_rect {
-                rec.float_rect = Some(moved(&floating));
-            }
-            floats = rec.floating;
+            rec.state.follow(moved);
+            floats = rec.state.floating();
         }
-        let zone = self.rec.get(&client).and_then(|rec| rec.snap).map(|snap| snap.zone);
+        let zone = self.snap_of(client).map(|snap| snap.zone);
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
         } else if let Some(zone) = zone {
@@ -133,7 +128,7 @@ impl State {
             return;
         }
         let inset = self.inset_of(client);
-        let zone = self.rec.get(&client).and_then(|rec| rec.snap).map(|snap| snap.zone);
+        let zone = self.snap_of(client).map(|snap| snap.zone);
         if nodes::flag(&g, client, "maximised") {
             nodes::write_rect(&g, client, &shrink(area, &inset));
         } else if let Some(zone) = zone {
@@ -142,10 +137,8 @@ impl State {
             let own = nodes::rect_of(&g, client);
             nodes::write_rect(&g, client, &fit_content(&own, &inset, area));
         }
-        if let Some(rec) = self.rec.get_mut(&client)
-            && let Some(floating) = rec.float_rect
-        {
-            rec.float_rect = Some(fit_content(&floating, &inset, area));
+        if let Some(rec) = self.rec.get_mut(&client) {
+            rec.state.map_float_rect(|floating| fit_content(floating, &inset, area));
         }
     }
 }
