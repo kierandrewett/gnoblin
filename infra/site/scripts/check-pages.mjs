@@ -6,8 +6,10 @@
 // own server on build/).
 //
 // Options: --base URL (use a running server instead), --shots DIR (save full-page screenshots there).
-// CHROME points at the browser (default: google-chrome, google-chrome-stable or chromium on PATH).
+// CHROME points at the browser (default: google-chrome, google-chrome-stable or chromium on PATH). CHECK_PAGES_JOBS is how many pages
+// are open at once in the sweeps over many pages (default: the number of cores, at least 4).
 import { execFileSync, spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,65 +70,86 @@ const chrome =
 const browser = await chromium.launch({ executablePath: chrome, headless: true });
 const failures = [];
 
+// Most of a page check is waiting for the page to load and go idle, so the sweeps over many pages keep several open at once. Each task
+// has its own browser context; `failures` is sorted before it is printed, so the order the tasks finish in does not show.
+const JOBS = Number(process.env.CHECK_PAGES_JOBS) || Math.max(4, availableParallelism());
+const inParallel = async (tasks) => {
+    let next = 0;
+    const worker = async () => {
+        while (next < tasks.length) await tasks[next++]();
+    };
+    await Promise.all(Array.from({ length: Math.min(JOBS, tasks.length) }, worker));
+};
+const chunks = (list, size) =>
+    Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+const keyPageTasks = [];
 for (const [vpName, viewport] of Object.entries(VIEWPORTS)) {
     for (const scheme of ["light", "dark"]) {
-        // Reduced motion: the bands' scroll-driven fade would leave unscrolled parts of full-page screenshots blank.
-        const context = await browser.newContext({
-            viewport,
-            colorScheme: scheme,
-            reducedMotion: "reduce",
-            deviceScaleFactor: 1,
-        });
-        for (const url of PAGES) {
-            const page = await context.newPage();
-            const problems = [];
-            // The not-found page answers with 404 on purpose; Chrome logs that once.
-            let expected404 = url === "/this-page-does-not-exist";
-            page.on("console", (msg) => {
-                if (msg.type() !== "error") return;
-                if (expected404 && msg.text().includes("status of 404")) {
-                    expected404 = false;
-                    return;
+        for (const urls of chunks(PAGES, 10))
+            keyPageTasks.push(async () => {
+                // Reduced motion: the bands' scroll-driven fade would leave unscrolled parts of full-page screenshots blank.
+                const context = await browser.newContext({
+                    viewport,
+                    colorScheme: scheme,
+                    reducedMotion: "reduce",
+                    deviceScaleFactor: 1,
+                });
+                for (const url of urls) {
+                    const page = await context.newPage();
+                    const problems = [];
+                    // The not-found page answers with 404 on purpose; Chrome logs that once.
+                    let expected404 = url === "/this-page-does-not-exist";
+                    page.on("console", (msg) => {
+                        if (msg.type() !== "error") return;
+                        if (expected404 && msg.text().includes("status of 404")) {
+                            expected404 = false;
+                            return;
+                        }
+                        problems.push(`console: ${msg.text()}`);
+                    });
+                    page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
+                    page.on("requestfailed", (req) => problems.push(`request failed: ${req.url()}`));
+                    page.on("response", (res) => {
+                        // The 404 page is expected to answer with 404; nothing else should.
+                        if (res.status() >= 400 && res.url() !== base + url)
+                            problems.push(`${res.status()}: ${res.url()}`);
+                    });
+
+                    await page.goto(base + url, { waitUntil: "networkidle" });
+                    const result = await page.evaluate(async () => {
+                        for (const img of document.images) img.loading = "eager";
+                        await Promise.all(
+                            [...document.images].map((img) =>
+                                img.complete ? null : new Promise((resolve) => (img.onload = img.onerror = resolve)),
+                            ),
+                        );
+                        // Decode before the screenshot so lazily decoded images are painted.
+                        await Promise.all([...document.images].map((img) => img.decode().catch(() => null)));
+                        return {
+                            scheme: document.documentElement.dataset.scheme,
+                            overflow: document.documentElement.scrollWidth - window.innerWidth,
+                            broken: [...document.images]
+                                .filter((img) => !img.naturalWidth)
+                                .map((img) => img.currentSrc),
+                        };
+                    });
+                    if (result.scheme !== scheme) problems.push(`scheme is ${result.scheme}, expected ${scheme}`);
+                    if (result.overflow > 0) problems.push(`horizontal overflow of ${result.overflow}px`);
+                    for (const src of result.broken) problems.push(`image did not load: ${src}`);
+
+                    if (shots) {
+                        const name = `${url.replace(/^\/$/, "home").replace(/^\//, "").replace(/\//g, "_")}-${vpName}-${scheme}`;
+                        await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
+                    }
+                    for (const p of problems) failures.push(`${url} [${vpName}, ${scheme}] ${p}`);
+                    await page.close();
                 }
-                problems.push(`console: ${msg.text()}`);
+                await context.close();
             });
-            page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
-            page.on("requestfailed", (req) => problems.push(`request failed: ${req.url()}`));
-            page.on("response", (res) => {
-                // The 404 page is expected to answer with 404; nothing else should.
-                if (res.status() >= 400 && res.url() !== base + url) problems.push(`${res.status()}: ${res.url()}`);
-            });
-
-            await page.goto(base + url, { waitUntil: "networkidle" });
-            const result = await page.evaluate(async () => {
-                for (const img of document.images) img.loading = "eager";
-                await Promise.all(
-                    [...document.images].map((img) =>
-                        img.complete ? null : new Promise((resolve) => (img.onload = img.onerror = resolve)),
-                    ),
-                );
-                // Decode before the screenshot so lazily decoded images are painted.
-                await Promise.all([...document.images].map((img) => img.decode().catch(() => null)));
-                return {
-                    scheme: document.documentElement.dataset.scheme,
-                    overflow: document.documentElement.scrollWidth - window.innerWidth,
-                    broken: [...document.images].filter((img) => !img.naturalWidth).map((img) => img.currentSrc),
-                };
-            });
-            if (result.scheme !== scheme) problems.push(`scheme is ${result.scheme}, expected ${scheme}`);
-            if (result.overflow > 0) problems.push(`horizontal overflow of ${result.overflow}px`);
-            for (const src of result.broken) problems.push(`image did not load: ${src}`);
-
-            if (shots) {
-                const name = `${url.replace(/^\/$/, "home").replace(/^\//, "").replace(/\//g, "_")}-${vpName}-${scheme}`;
-                await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
-            }
-            for (const p of problems) failures.push(`${url} [${vpName}, ${scheme}] ${p}`);
-            await page.close();
-        }
-        await context.close();
     }
 }
+await inParallel(keyPageTasks);
 
 // Search. From the home page and from a docs page, at desktop and phone sizes, light and dark: open the dialog, type,
 // and expect results that show a page title, its section trail, a count and a matching heading; open a heading and
@@ -234,98 +257,116 @@ const docsPages = ["/docs"];
             );
     }
 })(path.join(site, "build/docs"));
+const docsWidthTasks = [];
 for (const width of WIDTHS) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    const page = await context.newPage();
-    for (const url of docsPages) {
-        await page.goto(base + url, { waitUntil: "load" });
-        for (const scheme of ["light", "dark"]) {
-            const found = await page.evaluate((scheme) => {
-                document.documentElement.dataset.scheme = scheme;
-                const inside = (el) => {
-                    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-                        if (getComputedStyle(p).overflowX !== "visible") return true;
-                    }
-                    return false;
-                };
-                const out = [];
-                for (const el of document.querySelectorAll("body *")) {
-                    const r = el.getBoundingClientRect();
-                    if (!r.width || !r.height || (r.left >= -1 && r.right <= innerWidth + 1) || inside(el)) continue;
-                    out.push(
-                        `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}..${Math.round(r.right)}`,
-                    );
-                    if (out.length === 3) break;
-                }
-                // The controls of each code header (tabs, Copy) must sit inside the code box: the box clips them.
-                const clipped = [];
-                for (const box of document.querySelectorAll(".code")) {
-                    const frame = box.getBoundingClientRect();
-                    if (!frame.width) continue;
-                    for (const control of box.querySelectorAll(".code-head button")) {
-                        const r = control.getBoundingClientRect();
-                        if (!r.width) continue;
-                        if (r.left < frame.left - 0.5 || r.right > frame.right + 0.5)
-                            clipped.push(
-                                `${control.textContent.trim() || control.className} ${Math.round(r.left - frame.left)}..${Math.round(r.right - frame.left)} of ${Math.round(frame.width)}`,
+    for (const urls of chunks(docsPages, 10))
+        docsWidthTasks.push(async () => {
+            const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+            const page = await context.newPage();
+            for (const url of urls) {
+                await page.goto(base + url, { waitUntil: "load" });
+                for (const scheme of ["light", "dark"]) {
+                    const found = await page.evaluate((scheme) => {
+                        document.documentElement.dataset.scheme = scheme;
+                        const inside = (el) => {
+                            for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+                                if (getComputedStyle(p).overflowX !== "visible") return true;
+                            }
+                            return false;
+                        };
+                        const out = [];
+                        for (const el of document.querySelectorAll("body *")) {
+                            const r = el.getBoundingClientRect();
+                            if (!r.width || !r.height || (r.left >= -1 && r.right <= innerWidth + 1) || inside(el))
+                                continue;
+                            out.push(
+                                `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}..${Math.round(r.right)}`,
                             );
-                    }
-                    if (clipped.length >= 3) break;
+                            if (out.length === 3) break;
+                        }
+                        // The controls of each code header (tabs, Copy) must sit inside the code box: the box clips them.
+                        const clipped = [];
+                        for (const box of document.querySelectorAll(".code")) {
+                            const frame = box.getBoundingClientRect();
+                            if (!frame.width) continue;
+                            for (const control of box.querySelectorAll(".code-head button")) {
+                                const r = control.getBoundingClientRect();
+                                if (!r.width) continue;
+                                if (r.left < frame.left - 0.5 || r.right > frame.right + 0.5)
+                                    clipped.push(
+                                        `${control.textContent.trim() || control.className} ${Math.round(r.left - frame.left)}..${Math.round(r.right - frame.left)} of ${Math.round(frame.width)}`,
+                                    );
+                            }
+                            if (clipped.length >= 3) break;
+                        }
+                        const nav = document.querySelector(".nav-col");
+                        return {
+                            clipped,
+                            over: document.documentElement.scrollWidth - innerWidth,
+                            out,
+                            navLeft:
+                                nav && getComputedStyle(nav).display !== "none"
+                                    ? nav.getBoundingClientRect().left
+                                    : null,
+                        };
+                    }, scheme);
+                    if (found.clipped.length)
+                        failures.push(
+                            `${url} [${width}, ${scheme}] code header controls leave the code box: ${found.clipped.join(", ")}`,
+                        );
+                    if (found.over > 0)
+                        failures.push(`${url} [${width}, ${scheme}] page scrolls sideways by ${found.over}px`);
+                    if (found.out.length)
+                        failures.push(`${url} [${width}, ${scheme}] outside the window: ${found.out.join(", ")}`);
+                    if (found.navLeft !== null && found.navLeft < 0)
+                        failures.push(`${url} [${width}] sidebar column starts at ${found.navLeft}px`);
                 }
-                const nav = document.querySelector(".nav-col");
-                return {
-                    clipped,
-                    over: document.documentElement.scrollWidth - innerWidth,
-                    out,
-                    navLeft: nav && getComputedStyle(nav).display !== "none" ? nav.getBoundingClientRect().left : null,
-                };
-            }, scheme);
-            if (found.clipped.length)
-                failures.push(
-                    `${url} [${width}, ${scheme}] code header controls leave the code box: ${found.clipped.join(", ")}`,
-                );
-            if (found.over > 0) failures.push(`${url} [${width}, ${scheme}] page scrolls sideways by ${found.over}px`);
-            if (found.out.length)
-                failures.push(`${url} [${width}, ${scheme}] outside the window: ${found.out.join(", ")}`);
-            if (found.navLeft !== null && found.navLeft < 0)
-                failures.push(`${url} [${width}] sidebar column starts at ${found.navLeft}px`);
-        }
-    }
-    await context.close();
+            }
+            await context.close();
+        });
 }
+await inParallel(docsWidthTasks);
 
 // Code never wraps, at any width: every line stays one line, the box scrolls on its own, the page does not, and a box
 // whose code fits has no scrollbar.
+const codeTasks = [];
 for (const width of [320, 375, 480, 768, 1280]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-    const page = await context.newPage();
-    for (const url of docsPages) {
-        await page.goto(base + url, { waitUntil: "networkidle" });
-        const found = await page.evaluate(() => {
-            const out = [];
-            if (document.documentElement.scrollWidth > innerWidth) out.push("the page scrolls sideways");
-            for (const pre of document.querySelectorAll(".code pre")) {
-                if (!pre.clientWidth) continue;
-                const style = getComputedStyle(pre);
-                if (style.whiteSpace !== "pre") out.push(`a code box has white-space ${style.whiteSpace}`);
-                const lineHeight = parseFloat(style.lineHeight);
-                for (const line of pre.querySelectorAll(".line")) {
-                    if (line.getBoundingClientRect().height > lineHeight * 1.5) {
-                        out.push(`a code line wraps: ${line.textContent.slice(0, 40)}`);
-                        break;
+    for (const urls of chunks(docsPages, 10))
+        codeTasks.push(async () => {
+            const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+            const page = await context.newPage();
+            for (const url of urls) {
+                await page.goto(base + url, { waitUntil: "networkidle" });
+                const found = await page.evaluate(() => {
+                    const out = [];
+                    if (document.documentElement.scrollWidth > innerWidth) out.push("the page scrolls sideways");
+                    for (const pre of document.querySelectorAll(".code pre")) {
+                        if (!pre.clientWidth) continue;
+                        const style = getComputedStyle(pre);
+                        if (style.whiteSpace !== "pre") out.push(`a code box has white-space ${style.whiteSpace}`);
+                        const lineHeight = parseFloat(style.lineHeight);
+                        for (const line of pre.querySelectorAll(".line")) {
+                            if (line.getBoundingClientRect().height > lineHeight * 1.5) {
+                                out.push(`a code line wraps: ${line.textContent.slice(0, 40)}`);
+                                break;
+                            }
+                        }
+                        const fits = pre.scrollWidth <= pre.clientWidth + 1;
+                        if (fits && pre.offsetHeight - pre.clientHeight > 0)
+                            out.push("a code box that fits has a scrollbar");
+                        if (fits === pre.closest(".code").classList.contains("overflow"))
+                            out.push(
+                                `a code box fade is ${fits ? "on" : "off"} when its code ${fits ? "fits" : "overflows"}`,
+                            );
                     }
-                }
-                const fits = pre.scrollWidth <= pre.clientWidth + 1;
-                if (fits && pre.offsetHeight - pre.clientHeight > 0) out.push("a code box that fits has a scrollbar");
-                if (fits === pre.closest(".code").classList.contains("overflow"))
-                    out.push(`a code box fade is ${fits ? "on" : "off"} when its code ${fits ? "fits" : "overflows"}`);
+                    return out.slice(0, 3);
+                });
+                if (found.length) failures.push(`${url} [${width}] ${found.join("; ")}`);
             }
-            return out.slice(0, 3);
+            await context.close();
         });
-        if (found.length) failures.push(`${url} [${width}] ${found.join("; ")}`);
-    }
-    await context.close();
 }
+await inParallel(codeTasks);
 
 // The language choice: stored, or `?lang=`, is applied before the first paint (the page's scripts are blocked here, so
 // only app.html and the CSS act), is remembered, and every tab group follows a tab click. Tabs and Copy are 44 px high
@@ -569,44 +610,48 @@ const LANGS = ["typescript", "python", "rust"];
 // 1. Every page of the reference opens in each language without a console error, a failed request, a missing image or a sideways scroll,
 //    at the widths where the layout changes: a phone, the band from 1280 to 1323 px (where three columns and the header once did not fit)
 //    and a wide desktop. Code and tables scroll or stack inside their own box; an element that sticks out of its scroller does not count.
+const referenceWidthTasks = [];
 for (const width of [375, 1280, 1300, 1312, 1323, 1324, 1440]) {
-    for (const lang of LANGS) {
-        const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await context.addInitScript((value) => localStorage.setItem("gnoblin-language", value), lang);
-        const page = await context.newPage();
-        const problems = [];
-        page.on("console", (msg) => msg.type() === "error" && problems.push(`console: ${msg.text()}`));
-        page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
-        page.on("requestfailed", (req) => problems.push(`request failed: ${req.url()}`));
-        for (const url of [...REFERENCE_PAGES, ...largestClassPages]) {
-            problems.length = 0;
-            await page.goto(base + url, { waitUntil: "load" });
-            const found = await page.evaluate(() => {
-                const inside = (el) => {
-                    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-                        if (getComputedStyle(p).overflowX !== "visible") return true;
+    for (const lang of LANGS)
+        referenceWidthTasks.push(async () => {
+            const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+            await context.addInitScript((value) => localStorage.setItem("gnoblin-language", value), lang);
+            const page = await context.newPage();
+            const problems = [];
+            page.on("console", (msg) => msg.type() === "error" && problems.push(`console: ${msg.text()}`));
+            page.on("pageerror", (err) => problems.push(`page error: ${err.message}`));
+            page.on("requestfailed", (req) => problems.push(`request failed: ${req.url()}`));
+            for (const url of [...REFERENCE_PAGES, ...largestClassPages]) {
+                problems.length = 0;
+                await page.goto(base + url, { waitUntil: "load" });
+                const found = await page.evaluate(() => {
+                    const inside = (el) => {
+                        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+                            if (getComputedStyle(p).overflowX !== "visible") return true;
+                        }
+                        return false;
+                    };
+                    const out = [];
+                    for (const el of document.querySelectorAll("body *")) {
+                        const r = el.getBoundingClientRect();
+                        if (!r.width || !r.height || (r.left >= -1 && r.right <= innerWidth + 1) || inside(el))
+                            continue;
+                        out.push(
+                            `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}..${Math.round(r.right)}`,
+                        );
+                        if (out.length === 3) break;
                     }
-                    return false;
-                };
-                const out = [];
-                for (const el of document.querySelectorAll("body *")) {
-                    const r = el.getBoundingClientRect();
-                    if (!r.width || !r.height || (r.left >= -1 && r.right <= innerWidth + 1) || inside(el)) continue;
-                    out.push(
-                        `${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]} ${Math.round(r.left)}..${Math.round(r.right)}`,
-                    );
-                    if (out.length === 3) break;
-                }
-                return { over: document.documentElement.scrollWidth - innerWidth, out };
-            });
-            const where = `${url} [${width}, ${lang}]`;
-            if (found.over > 0) failures.push(`${where} the page scrolls sideways by ${found.over}px`);
-            if (found.out.length) failures.push(`${where} outside the window: ${found.out.join(", ")}`);
-            for (const p of problems) failures.push(`${where} ${p}`);
-        }
-        await context.close();
-    }
+                    return { over: document.documentElement.scrollWidth - innerWidth, out };
+                });
+                const where = `${url} [${width}, ${lang}]`;
+                if (found.over > 0) failures.push(`${where} the page scrolls sideways by ${found.over}px`);
+                if (found.out.length) failures.push(`${where} outside the window: ${found.out.join(", ")}`);
+                for (const p of problems) failures.push(`${where} ${p}`);
+            }
+            await context.close();
+        });
 }
+await inParallel(referenceWidthTasks);
 
 // 2. Structure of a page, in each language: one h1 and a heading outline that never skips a level, every table with a heading cell for each
 //    column and a row heading, every anchor reachable by the keyboard, and a title.
@@ -781,92 +826,95 @@ for (const width of [375, 1280, 1300, 1312, 1323, 1324, 1440]) {
         "/reference/core/output#scale",
         "/reference/core/client#event-" + firstEvent,
     ];
+    const contrastTasks = [];
     for (const [width, langs] of [
         [1440, LANGS],
         [375, ["typescript"]],
     ]) {
         for (const scheme of ["light", "dark"]) {
-            const context = await browser.newContext({
-                viewport: { width, height: 900 },
-                colorScheme: scheme,
-                reducedMotion: "reduce",
-            });
-            const page = await context.newPage();
-            for (const lang of langs) {
-                await context.addInitScript((value) => localStorage.setItem("gnoblin-language", value), lang);
-                for (const url of CONTRAST_PAGES) {
-                    await page.goto(base + url, { waitUntil: "networkidle" });
-                    const found = await page.evaluate(() => {
-                        const parse = (css) => {
-                            let m = /^rgba?\(([^)]+)\)$/.exec(css);
-                            if (m) {
-                                const p = m[1]
-                                    .split(/[ ,/]+/)
-                                    .filter(Boolean)
-                                    .map(Number);
-                                return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 };
-                            }
-                            m = /^color\(srgb ([^)]+)\)$/.exec(css);
-                            if (m) {
-                                const p = m[1].split(/[ /]+/).filter(Boolean).map(Number);
-                                return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p[3] ?? 1 };
-                            }
-                            return null;
-                        };
-                        const over = (top, under) => ({
-                            r: top.r * top.a + under.r * (1 - top.a),
-                            g: top.g * top.a + under.g * (1 - top.a),
-                            b: top.b * top.a + under.b * (1 - top.a),
-                            a: 1,
-                        });
-                        const lum = ({ r, g, b }) => {
-                            const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-                            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-                        };
-                        const background = (el) => {
-                            const layers = [];
-                            for (let e = el; e; e = e.parentElement) {
-                                const c = parse(getComputedStyle(e).backgroundColor);
-                                if (c && c.a > 0) layers.push(c);
-                                if (c && c.a === 1) break;
-                            }
-                            let base = { r: 255, g: 255, b: 255, a: 1 };
-                            const body = parse(getComputedStyle(document.body).backgroundColor);
-                            if (body && body.a > 0) base = body;
-                            for (const layer of layers.reverse()) base = over(layer, base);
-                            return base;
-                        };
-                        const out = [];
-                        const seen = new Set();
-                        for (const el of document.querySelectorAll("main *, header *")) {
-                            if (!el.getClientRects().length) continue;
-                            const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
-                            if (!own.length) continue;
-                            const style = getComputedStyle(el);
-                            if (style.visibility === "hidden" || Number(style.opacity) < 1) continue;
-                            const fg0 = parse(style.color);
-                            if (!fg0) continue;
-                            const bg = background(el);
-                            const fg = over(fg0, bg);
-                            const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
-                            const size = parseFloat(style.fontSize);
-                            const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-                            if (ratio >= (large ? 3 : 4.5)) continue;
-                            const key = `${style.color}|${Math.round(ratio * 100)}`;
-                            if (seen.has(key)) continue;
-                            seen.add(key);
-                            out.push(
-                                `"${own[0].textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}:1 (${style.color} on ${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)}) in ${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]}`,
-                            );
-                        }
-                        return out.slice(0, 4);
+            for (const lang of langs)
+                contrastTasks.push(async () => {
+                    const context = await browser.newContext({
+                        viewport: { width, height: 900 },
+                        colorScheme: scheme,
+                        reducedMotion: "reduce",
                     });
-                    for (const f of found) failures.push(`contrast ${url} [${width}, ${scheme}, ${lang}] ${f}`);
-                }
-            }
-            await context.close();
+                    await context.addInitScript((value) => localStorage.setItem("gnoblin-language", value), lang);
+                    const page = await context.newPage();
+                    for (const url of CONTRAST_PAGES) {
+                        await page.goto(base + url, { waitUntil: "networkidle" });
+                        const found = await page.evaluate(() => {
+                            const parse = (css) => {
+                                let m = /^rgba?\(([^)]+)\)$/.exec(css);
+                                if (m) {
+                                    const p = m[1]
+                                        .split(/[ ,/]+/)
+                                        .filter(Boolean)
+                                        .map(Number);
+                                    return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 };
+                                }
+                                m = /^color\(srgb ([^)]+)\)$/.exec(css);
+                                if (m) {
+                                    const p = m[1].split(/[ /]+/).filter(Boolean).map(Number);
+                                    return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p[3] ?? 1 };
+                                }
+                                return null;
+                            };
+                            const over = (top, under) => ({
+                                r: top.r * top.a + under.r * (1 - top.a),
+                                g: top.g * top.a + under.g * (1 - top.a),
+                                b: top.b * top.a + under.b * (1 - top.a),
+                                a: 1,
+                            });
+                            const lum = ({ r, g, b }) => {
+                                const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                                return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+                            };
+                            const background = (el) => {
+                                const layers = [];
+                                for (let e = el; e; e = e.parentElement) {
+                                    const c = parse(getComputedStyle(e).backgroundColor);
+                                    if (c && c.a > 0) layers.push(c);
+                                    if (c && c.a === 1) break;
+                                }
+                                let base = { r: 255, g: 255, b: 255, a: 1 };
+                                const body = parse(getComputedStyle(document.body).backgroundColor);
+                                if (body && body.a > 0) base = body;
+                                for (const layer of layers.reverse()) base = over(layer, base);
+                                return base;
+                            };
+                            const out = [];
+                            const seen = new Set();
+                            for (const el of document.querySelectorAll("main *, header *")) {
+                                if (!el.getClientRects().length) continue;
+                                const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+                                if (!own.length) continue;
+                                const style = getComputedStyle(el);
+                                if (style.visibility === "hidden" || Number(style.opacity) < 1) continue;
+                                const fg0 = parse(style.color);
+                                if (!fg0) continue;
+                                const bg = background(el);
+                                const fg = over(fg0, bg);
+                                const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+                                const size = parseFloat(style.fontSize);
+                                const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+                                if (ratio >= (large ? 3 : 4.5)) continue;
+                                const key = `${style.color}|${Math.round(ratio * 100)}`;
+                                if (seen.has(key)) continue;
+                                seen.add(key);
+                                out.push(
+                                    `"${own[0].textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}:1 (${style.color} on ${Math.round(bg.r)},${Math.round(bg.g)},${Math.round(bg.b)}) in ${el.tagName.toLowerCase()}.${String(el.getAttribute("class") ?? "").split(" ")[0]}`,
+                                );
+                            }
+                            return out.slice(0, 4);
+                        });
+                        for (const f of found) failures.push(`contrast ${url} [${width}, ${scheme}, ${lang}] ${f}`);
+                    }
+                    await context.close();
+                });
         }
     }
+    await inParallel(contrastTasks);
 }
 
 // 6. Search finds a member by each of its three spellings, as an "API reference" result listed above the pages, and shows its name in the
@@ -1014,7 +1062,7 @@ await browser.close();
 server?.kill();
 
 if (failures.length) {
-    console.error(failures.join("\n"));
+    console.error(failures.sort().join("\n"));
     console.error(`\n${failures.length} problem(s)`);
     process.exit(1);
 }
