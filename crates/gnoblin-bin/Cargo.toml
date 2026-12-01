@@ -108,3 +108,7 @@ gnoblin-std-impl = { path = "../gnoblin-std-impl" }
 gnoblin-std-dyn = { path = "../gnoblin-std-dyn" }
 gnoblin-runtime-js = { path = "../gnoblin-runtime-js" }
 serde_json.workspace = true
+# `tests/modular/services_battery.rs` serves a fake UPower on a private bus that stands for the system bus of the session it starts.
+gnoblin-service-testkit = { path = "../gnoblin-service-testkit" }
+zbus.workspace = true
+futures-lite.workspace = true

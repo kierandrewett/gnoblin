@@ -1077,6 +1077,7 @@ name = "gnoblin-bin"
 version = "0.2.0-alpha.0"
 dependencies = [
  "clap",
+ "futures-lite",
  "gnoblin-backend",
  "gnoblin-client",
  "gnoblin-compat-host",
@@ -1091,6 +1092,7 @@ dependencies = [
  "gnoblin-paint",
  "gnoblin-proto",
  "gnoblin-runtime-js",
+ "gnoblin-service-testkit",
  "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-shell-discovery",
@@ -1110,6 +1112,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "zbus",
 ]
 
 [[package]]
@@ -1573,6 +1576,13 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-rust-layout"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-services-battery"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
