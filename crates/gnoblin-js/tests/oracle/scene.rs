@@ -192,7 +192,7 @@ fn scene_root_and_views() {
     .step("scene_root");
     s.tree("room", At::Named("xr-room"));
     s.eval(
-        "globalThis.v = new View({ id: 'panel', content: gnoblin.clients.at(0), size: { width: 0.9, height: 0.55 }, contentFit: 'contain', input: 'forward' });\n\
+        "globalThis.v = new View({ id: 'panel', content: gnoblin.clients.at(0), camera: new Camera3D({ id: 'lens', metres: 0.001 }), size: { width: 0.9, height: 0.55 }, contentFit: 'contain', input: 'forward' });\n\
          rec('input', v.input);",
     )
     .step("view_of_a_client");
@@ -278,7 +278,7 @@ fn cameras() {
         .step("stereo");
     s.tree("cam", At::Named("cam"));
     s.eval(
-        "globalThis.view = new View({ id: 'seen', content: gnoblin.clients.at(0), camera: cam, size: { width: 400, height: 300 } });\n\
+        "globalThis.view = new View({ id: 'seen', content: gnoblin.clients.at(0), camera: cam, size: { width: 4, height: 3 } });\n\
          gnoblin.scene.root.add(view); rec('view', { camera: view.camera === cam, size: [view.size.width, view.size.height] });\n\
          view.camera = null; rec('camera', view.camera);",
     )

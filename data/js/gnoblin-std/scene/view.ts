@@ -24,7 +24,7 @@ export interface ViewOptions extends NodeOptions {
     content?: object | null;
     /** The camera the content is drawn through. Null is the flat default. */
     camera?: Camera3D | null;
-    /** The View's own rectangle: the size its picture is drawn at. Written before `width` and `height`. */
+    /** The picture's size: in metres when the View has a camera, else pixels. Written after `camera`, before `width`. */
     size?: Size2D;
     /** Fitting rule used for workspace content; defaults to `stretch`. */
     contentFit?: ContentFit;
@@ -57,7 +57,8 @@ export class View extends Node {
     protected override assign(options: ViewOptions): void {
         super.assign(options);
         if (options.camera !== undefined) this.camera = options.camera;
-        if (options.size !== undefined) this.size = options.size;
+        // A View being made has the camera the options give, so its size needs no read of the node.
+        if (options.size !== undefined) this.placeSize(options.size, options.camera ?? null);
         if (options.width !== undefined) this.width = options.width;
         if (options.height !== undefined) this.height = options.height;
         if (options.contentFit !== undefined) this.contentFit = options.contentFit;
@@ -137,19 +138,36 @@ export class View extends Node {
         this.write("height", value);
     }
 
-    /** The View's picture dimensions as `{ width, height }`. */
+    /**
+     * The View's picture dimensions as `{ width, height }`: in metres when the View has a camera, else in client pixels.
+     */
     get size(): Size2D {
-        return { width: this.width, height: this.height };
+        const scale = metresOf(this.camera) ?? 1;
+        return { width: this.width * scale, height: this.height * scale };
     }
-    /** Sets the picture dimensions in client pixels. */
+    /**
+     * Sets the picture dimensions: in metres when the View has a camera (written as whole scene units of the camera's
+     * `metres`), else in client pixels.
+     */
     set size(value: Size2D) {
+        this.placeSize(value, this.camera);
+    }
+
+    /** Writes `size` for a View that draws through `camera`. */
+    private placeSize(value: Size2D, camera: Camera3D | null): void {
         if (typeof value !== "object" || value === null) {
             throw new TypeError(`${label(this)}.size: must be { width, height }`);
         }
         const width = finite(`${label(this)}.size.width`, value.width);
         const height = finite(`${label(this)}.size.height`, value.height);
-        this.width = width;
-        this.height = height;
+        const metres = metresOf(camera);
+        if (metres === null) {
+            this.width = width;
+            this.height = height;
+            return;
+        }
+        this.width = Math.round(width / metres);
+        this.height = Math.round(height / metres);
     }
 
     /** How a workspace picture fits its size: `contain`, `cover` or `stretch` (the default). */
@@ -177,4 +195,10 @@ export class View extends Node {
 function unshow(view: View): void {
     shown.get(view)?.mirror.stop();
     shown.delete(view);
+}
+
+/** Metres in one scene unit of a View's camera, or null for a View with no camera (its size stays in pixels). */
+function metresOf(camera: Camera3D | null): number | null {
+    const metres = camera?.metres;
+    return metres !== undefined && metres > 0 ? metres : null;
 }

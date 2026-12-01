@@ -123,7 +123,7 @@
       "actions": [
         {
           "action": "eval",
-          "js": "globalThis.v = new View({ id: 'panel', content: gnoblin.clients.at(0), size: { width: 0.9, height: 0.55 }, contentFit: 'contain', input: 'forward' });\nrec('input', v.input);"
+          "js": "globalThis.v = new View({ id: 'panel', content: gnoblin.clients.at(0), camera: new Camera3D({ id: 'lens', metres: 0.001 }), size: { width: 0.9, height: 0.55 }, contentFit: 'contain', input: 'forward' });\nrec('input', v.input);"
         }
       ],
       "claims_held": [
@@ -143,26 +143,29 @@
           "nodes": [
             {
               "class": "view",
-              "node": "n2",
+              "node": "n3",
               "parent": 0,
               "props": {
-                "height": 0.55,
+                "camera": {
+                  "node": "n2"
+                },
+                "height": 550.0,
                 "name": "panel",
                 "source": {
                   "node": 3
                 },
-                "width": 0.9
+                "width": 900.0
               }
             }
           ],
-          "root": "n2",
+          "root": "n3",
           "tree": "panel"
         }
       ],
       "writes": [
         [
           {
-            "class": "view",
+            "class": "camera",
             "node": "n2",
             "op": "new"
           },
@@ -170,23 +173,42 @@
             "key": "name",
             "node": "n2",
             "op": "set",
+            "value": "lens"
+          },
+          {
+            "class": "view",
+            "node": "n3",
+            "op": "new"
+          },
+          {
+            "key": "name",
+            "node": "n3",
+            "op": "set",
             "value": "panel"
           },
           {
-            "key": "width",
-            "node": "n2",
+            "key": "camera",
+            "node": "n3",
             "op": "set",
-            "value": 0.9
+            "value": {
+              "node": "n2"
+            }
+          },
+          {
+            "key": "width",
+            "node": "n3",
+            "op": "set",
+            "value": 900.0
           },
           {
             "key": "height",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
-            "value": 0.55
+            "value": 550.0
           },
           {
             "key": "source",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": {
               "node": 3
@@ -219,20 +241,23 @@
           "nodes": [
             {
               "class": "view",
-              "node": "n2",
+              "node": "n3",
               "parent": 0,
               "props": {
-                "height": 0.55,
+                "camera": {
+                  "node": "n2"
+                },
+                "height": 550.0,
                 "input": false,
                 "name": "panel",
                 "source": {
                   "node": 3
                 },
-                "width": 0.9
+                "width": 900.0
               }
             }
           ],
-          "root": "n2",
+          "root": "n3",
           "tree": "panel"
         }
       ],
@@ -240,7 +265,7 @@
         [
           {
             "key": "input",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": false
           }
@@ -271,21 +296,24 @@
           "nodes": [
             {
               "class": "view",
-              "node": "n2",
+              "node": "n3",
               "parent": 0,
               "props": {
-                "height": 0.55,
+                "camera": {
+                  "node": "n2"
+                },
+                "height": 550.0,
                 "input": true,
                 "input_mode": "capture",
                 "name": "panel",
                 "source": {
                   "node": 3
                 },
-                "width": 0.9
+                "width": 900.0
               }
             }
           ],
-          "root": "n2",
+          "root": "n3",
           "tree": "panel"
         }
       ],
@@ -293,13 +321,13 @@
         [
           {
             "key": "input_mode",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": "capture"
           },
           {
             "key": "input",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": true
           }
@@ -330,21 +358,24 @@
           "nodes": [
             {
               "class": "view",
-              "node": "n2",
+              "node": "n3",
               "parent": 0,
               "props": {
-                "height": 0.55,
+                "camera": {
+                  "node": "n2"
+                },
+                "height": 550.0,
                 "input": true,
                 "input_mode": "forward",
                 "name": "panel",
                 "source": {
                   "node": 3
                 },
-                "width": 0.9
+                "width": 900.0
               }
             }
           ],
-          "root": "n2",
+          "root": "n3",
           "tree": "panel"
         }
       ],
@@ -352,7 +383,7 @@
         [
           {
             "key": "input_mode",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": "forward"
           }
@@ -390,7 +421,7 @@
         [
           {
             "key": "input",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "value": true
           }
@@ -435,10 +466,13 @@
           "nodes": [
             {
               "class": "view",
-              "node": "n2",
+              "node": "n3",
               "parent": 0,
               "props": {
-                "height": 0.75,
+                "camera": {
+                  "node": "n2"
+                },
+                "height": 750.0,
                 "input": true,
                 "input_mode": "forward",
                 "name": "panel",
@@ -450,14 +484,14 @@
                 "source": {
                   "node": 3
                 },
-                "width": 1.2,
+                "width": 1200.0,
                 "x": 0.5,
                 "y": 0.2,
                 "z": -1.4
               }
             }
           ],
-          "root": "n2",
+          "root": "n3",
           "tree": "panel"
         }
       ],
@@ -465,12 +499,12 @@
         [
           {
             "class": "tween",
-            "node": "n3",
+            "node": "n4",
             "op": "new"
           },
           {
             "key": "x",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -508,12 +542,12 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
+            "tween": "n4",
             "value": 0.5
           },
           {
             "key": "y",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -551,12 +585,12 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
+            "tween": "n4",
             "value": 0.2
           },
           {
             "key": "z",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -594,12 +628,12 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
+            "tween": "n4",
             "value": -1.4
           },
           {
             "key": "rotation",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -637,7 +671,7 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
+            "tween": "n4",
             "value": [
               0.0,
               0.3,
@@ -646,7 +680,7 @@
           },
           {
             "key": "width",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -684,12 +718,12 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
-            "value": 1.2
+            "tween": "n4",
+            "value": 1200.0
           },
           {
             "key": "height",
-            "node": "n2",
+            "node": "n3",
             "op": "set",
             "samples": [
               0.0,
@@ -727,8 +761,8 @@
               1.0
             ],
             "seconds": 0.55,
-            "tween": "n3",
-            "value": 0.75
+            "tween": "n4",
+            "value": 750.0
           }
         ]
       ]

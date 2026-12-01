@@ -272,9 +272,10 @@ fn steps() -> Vec<(&'static str, Step)> {
         let c40 = world.client(40)?;
         let view = View::new(&world.objects)?;
         view.set_camera(&camera)?;
+        // Metres: the camera's `metres` is the default 0.001, so this is a 400 x 300 unit View.
         view.set_size(&gnoblin_std::SceneSize {
-            width: 400.0,
-            height: 300.0,
+            width: 0.4,
+            height: 0.3,
         })?;
         view.show_client(&c40)?;
         scene.add(&view.as_scene_node()?)?;

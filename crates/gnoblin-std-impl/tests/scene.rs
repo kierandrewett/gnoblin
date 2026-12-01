@@ -833,12 +833,15 @@ fn scene_root_and_views() {
     rig.step("scene_root");
     rig.tree("room", room.node());
 
+    // A View with a camera takes its size in metres: the lens is a millimetre to the unit.
+    let lens = rig.make("camera3d", &[("id", t("lens")), ("metres", d(0.001))]);
     let client = 3;
     let v = rig.make(
         "view",
         &[
             ("id", t("panel")),
             ("input", en(FORWARD)),
+            ("camera", lens.val()),
             ("size", size(0.9, 0.55)),
             ("fit", en(CONTAIN)),
             ("source", Val::Uint(client)),
@@ -982,7 +985,8 @@ fn cameras() {
         &[
             ("id", t("seen")),
             ("camera", cam.val()),
-            ("size", size(400.0, 300.0)),
+            // Metres: the camera's `metres` is 0.01, so 4 x 3 m is the 400 x 300 units this step wrote before.
+            ("size", size(4.0, 3.0)),
             ("source", Val::Uint(3)),
         ],
     );

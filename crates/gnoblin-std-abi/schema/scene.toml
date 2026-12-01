@@ -102,13 +102,13 @@ name = "scene_size"
 since = "0.2.0"
 kind = "record"
 
-# The width in client pixels.
+# The width: in metres when the view that has this size has a `camera3d`, else in client pixels. See `view.size`.
 [[object.property]]
 name = "width"
 type = "double"
 since = "0.2.0"
 
-# The height in client pixels.
+# The height: in metres when the view that has this size has a `camera3d`, else in client pixels. See `view.size`.
 [[object.property]]
 name = "height"
 type = "double"
@@ -526,29 +526,34 @@ base = "scene_node"
 retained = true
 example.typescript = '''
 import { gnoblin } from "gnoblin-core";
-import { View } from "gnoblin-std";
+import { Camera3D, View } from "gnoblin-std";
 
-const panel = new View({ size: { width: 0.9, height: 0.55 }, fit: "contain", input: "forward" });
+const camera = new Camera3D({ metres: 0.001 });
+const panel = new View({ camera, size: { width: 0.9, height: 0.55 }, fit: "contain", input: "forward" });
 const focused = gnoblin.input?.primary?.focusedClient;
 if (focused) {
     panel.showClient(focused);
 }
+gnoblin.scene.add(camera);
 gnoblin.scene.add(panel);
 '''
 example.python = '''
 from gnoblin import Gnoblin
-from gnoblin.std import ContentFit, GnoblinAugment, InputMode, SceneSize, View
+from gnoblin.std import Camera3D, ContentFit, GnoblinAugment, InputMode, SceneSize, View
 
 gnoblin = Gnoblin.get()
-panel = View(size=SceneSize(width=0.9, height=0.55), fit=ContentFit.CONTAIN, input=InputMode.FORWARD)
+camera = Camera3D(metres=0.001)
+panel = View(camera=camera, size=SceneSize(width=0.9, height=0.55), fit=ContentFit.CONTAIN, input=InputMode.FORWARD)
 focused = gnoblin.input.primary.focused_client
 if focused is not None:
     panel.show_client(focused)
-GnoblinAugment.get().scene.add(panel)
+scene = GnoblinAugment.get().scene
+scene.add(camera)
+scene.add(panel)
 '''
 example.rust = '''
 use gnoblin_core::Gnoblin;
-use gnoblin_std::{ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
+use gnoblin_std::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
 use gnoblin_std::prelude::*;
 
 #[gnoblin::main]
@@ -556,15 +561,19 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
+    // The camera first: a size written to a view that has a camera is in metres, and one written before it is taken as pixels.
+    let camera = Camera3D::new(&objects)?;
+    camera.set_metres(0.001)?;
     let panel = View::new_with(
         &objects,
         ViewOptions {
-            size: Some(SceneSize::new(0.9, 0.55)),
             fit: Some(ContentFit::Contain),
             input: Some(InputMode::Forward),
             ..ViewOptions::default()
         },
     )?;
+    panel.set_camera(&camera)?;
+    panel.set_size(&SceneSize::new(0.9, 0.55))?;
     let input = model.input()?;
     let primary = input.primary()?;
     if let Some(focused) = primary.focused_client()? {
@@ -583,30 +592,34 @@ type = "object:camera3d"
 since = "0.2.0"
 raises = ["not_found"]
 
-# The picture's rectangle in client pixels: writing it sets `width` and `height`. A value that is not finite is refused as a bad argument,
-# and neither is written then.
+# The picture's rectangle: writing it sets `width` and `height`. When the view has a `camera3d` the size is in metres and is written as whole
+# scene units, `round(metres / camera.metres)`; a view with no camera takes client pixels. The camera is read when the size is written, so
+# set the camera first: a size written before the camera is taken as pixels. Reading gives `units * camera.metres`. A value that is not finite
+# is refused as a bad argument, and neither is written then.
 [[object.property]]
 name = "size"
 type = "object:scene_size"
 since = "0.2.0"
 raises = ["not_found"]
 
-# The picture's width in client pixels. A value that is not finite is refused as a bad argument.
+# The picture's width in scene units: client pixels, or units of the camera's `metres` when the view has a camera. A value that is not finite
+# is refused as a bad argument.
 [[object.property]]
 name = "width"
 type = "double"
 since = "0.2.0"
 default = 0.0
-unit = "px"
+unit = "scene units"
 raises = ["not_found"]
 
-# The picture's height in client pixels. A value that is not finite is refused as a bad argument.
+# The picture's height in scene units: client pixels, or units of the camera's `metres` when the view has a camera. A value that is not finite
+# is refused as a bad argument.
 [[object.property]]
 name = "height"
 type = "double"
 since = "0.2.0"
 default = 0.0
-unit = "px"
+unit = "scene units"
 raises = ["not_found"]
 
 # How a workspace's picture fits the rectangle. A client is stretched whatever this says.

@@ -24,6 +24,28 @@ impl NodeHandle {
         })
     }
 
+    /// Metres in one scene unit of the camera the view draws through, which `size` is measured in, or `None` for a view with
+    /// no camera (or one whose metres are not above zero): its `size` is in pixels.
+    fn metres_per_unit(&self) -> Res<Option<f64>> {
+        let Some(Prop::Node(node)) = self.read("camera")? else {
+            return Ok(None);
+        };
+        if node == 0 || !self.world.entry(node).is_some_and(|entry| entry.kind == Kind::Camera3D) {
+            return Ok(None);
+        }
+        let held = self
+            .world
+            .state
+            .borrow()
+            .get(&self.world.g, node, "metres")
+            .map_err(Fail::from)?;
+        Ok(match held {
+            Some(Prop::Number(metres)) if metres > 0.0 => Some(metres),
+            Some(_) => None,
+            None => Some(0.001),
+        })
+    }
+
     /// A write of a size that the mirror, if there is one, follows.
     fn put_size(&self, key: &str, value: f64) -> Res<()> {
         self.put(key, Prop::Number(value))?;
@@ -46,9 +68,13 @@ pub(super) fn register(builder: &mut Builder) {
             h.put("camera", Prop::Node(node))
         })
         .get("size", |h, _| {
+            let metres = h.metres_per_unit()?.unwrap_or(1.0);
             Ok(Val::Record {
                 class: 0,
-                fields: vec![Val::Double(h.number("width")?), Val::Double(h.number("height")?)],
+                fields: vec![
+                    Val::Double(h.number("width")? * metres),
+                    Val::Double(h.number("height")? * metres),
+                ],
             })
         })
         .set("size", |h, _, value| {
@@ -58,8 +84,12 @@ pub(super) fn register(builder: &mut Builder) {
             // Both are checked before either is written.
             let width = finite(&label, "size.width", at(0)?).map_err(Fail::from)?;
             let height = finite(&label, "size.height", at(1)?).map_err(Fail::from)?;
-            h.put("width", Prop::Number(width))?;
-            h.put_size("height", height)
+            let Some(metres) = h.metres_per_unit()? else {
+                h.put("width", Prop::Number(width))?;
+                return h.put_size("height", height);
+            };
+            h.put("width", Prop::Number((width / metres).round()))?;
+            h.put_size("height", (height / metres).round())
         })
         .get("width", |h, _| Ok(Val::Double(h.number("width")?)))
         .set("width", |h, _, value| h.put_size("width", value.double()?))
