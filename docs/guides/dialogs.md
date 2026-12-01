@@ -126,7 +126,7 @@ use gnoblin_model::Provider;
 use gnoblin_types::Version;
 
 let path = socket_path(|name| std::env::var(name).ok())?;
-let mut client = Client::connect(UnixTransport::connect(&path)?, Version::new(0, 3, 0))?;
+let mut client = Client::connect(UnixTransport::connect(&path)?, Version::new(0, 2, 0))?;
 client.claim_slot("portal.ui", Provider::Shell)?;
 loop {
     if let Event::RequestOffered { request, title, message, subject, .. } = client.next_event()? {
@@ -137,9 +137,12 @@ loop {
 }
 ```
 
-Replace the version with the one your Gnoblin build serves. Only the `gnoblin-client` crate wraps slot claims; the TypeScript
-and Python SDKs do not. A second program that claims `portal.ui` while one holds it is refused. Only the holder gives the slot
-back with `release_slot`, and a holder that disconnects gives it back too.
+Replace the version with the one your Gnoblin build serves, the `ipc` line of `gnoblinctl version`. A compositor refuses a
+client whose version it cannot serve, and the refusal names both versions.
+
+Only the `gnoblin-client` crate wraps slot claims; the TypeScript and Python SDKs do not. A second program that claims
+`portal.ui` while one holds it is refused. Only the holder gives the slot back with `release_slot`, and a holder that
+disconnects gives it back too.
 
 ### What your program receives
 
