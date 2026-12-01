@@ -741,7 +741,9 @@ fn a_dialog_whose_parent_is_closed_has_no_parent_and_is_placed_as_a_normal_windo
     let mut rig = world(1, false, "new Layout()");
     rig.comp.destroy(3);
     settle(&mut rig);
-    create_dialog(&mut rig, 30, 3);
+    // The client named window 3 its parent, but 3 has closed: the compositor resolves the parent when the dialog maps
+    // (`sync_window_role` in gnoblin-wayland finds no window for it) and gives the node no `parent_window`.
+    create_dialog(&mut rig, 30, 0);
     assert_eq!(rig.eval("String(gnoblin.clients.get('30').parentWindow)"), "undefined");
     assert_eq!(
         workspace_of(&mut rig, 30),

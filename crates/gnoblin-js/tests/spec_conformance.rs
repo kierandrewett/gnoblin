@@ -337,7 +337,8 @@ fn boot(files: &[(&str, String)], probe: Option<&str>, session_first: bool) -> R
             ("primary", MirrorValue::Bool(true)),
         ],
     );
-    // The desktop's seat has the Firefox window focused and three devices; the lock is the one the shell expects.
+    // The desktop's seat has three devices and the Firefox window focused (given once the window is there, below); the
+    // lock is the one the shell expects.
     comp.add_node(
         21,
         ROOT,
@@ -346,7 +347,6 @@ fn boot(files: &[(&str, String)], probe: Option<&str>, session_first: bool) -> R
             ("name", MirrorValue::Text("seat0".to_owned())),
             ("pointer_x", MirrorValue::Double(0.0)),
             ("pointer_y", MirrorValue::Double(0.0)),
-            ("focus", MirrorValue::Node(3)),
             (
                 "device",
                 MirrorValue::Texts(vec![
@@ -378,6 +378,7 @@ fn boot(files: &[(&str, String)], probe: Option<&str>, session_first: bool) -> R
         }
         comp.add_node(id, ROOT, "window", props);
     }
+    comp.preset(21, "focus", MirrorValue::Node(3));
     let (config, clock) = timed_config(&root);
     let outcome = (|| {
         // Over a core with the std library loaded, as the compositor runs it: the stock layouts are the library's.

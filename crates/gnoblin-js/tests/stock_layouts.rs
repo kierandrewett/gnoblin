@@ -81,7 +81,8 @@ fn entry(body: &str) -> String {
 /// A screen and 200 windows (ids 3 on), none of them on a workspace.
 fn world() -> FakeCompositor {
     let comp = FakeCompositor::new();
-    comp.add_screen(20, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
+    // The screen's id is outside the windows' 3..203: a node id is one node (20 was both, and the window replaced it).
+    comp.add_screen(1000, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
     for id in 3..203 {
         comp.add_node(
             id,

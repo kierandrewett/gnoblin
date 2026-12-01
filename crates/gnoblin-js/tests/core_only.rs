@@ -33,16 +33,18 @@ class Watch extends ClientListener {
 }
 gnoblin.clients.addListener(new Watch());
 
-// It places them itself: the windows side by side across the first output, each as tall as the output.
+// It places them itself: the windows side by side across the first output, each as tall as the output. The compositor
+// takes a size in whole pixels, so each column's edges are floored: the last column takes what the others leave.
 function tile(): void {
     const output = gnoblin.outputs.at(0);
     if (output === undefined) {
         return;
     }
     const windows = gnoblin.clients.toList();
-    const width = output.width / windows.length;
+    const edge = (at: number) => output.x + Math.floor((at * output.width) / windows.length);
     windows.forEach((client, at) => {
-        client.bounds = { x: output.x + at * width, y: output.y, width, height: output.height };
+        const x = edge(at);
+        client.bounds = { x, y: output.y, width: edge(at + 1) - x, height: output.height };
     });
 }
 class Tiler extends ClientCollectionListener {
@@ -114,13 +116,10 @@ fn a_shell_that_imports_only_gnoblin_core_observes_places_binds_and_spawns_and_l
     rig.comp.create_window(5, "three", "app.three");
     rig.settle();
     assert_eq!(rig.eval("log.slice(2).join('|')"), "added 5");
-    let third = 1000.0 / 3.0;
-    for (node, at) in [(3, 0.0), (4, 1.0), (5, 2.0)] {
-        assert!(
-            (number(&rig.comp, node, "x") - at * third).abs() < 1e-6,
-            "window {node}"
-        );
-        assert!((number(&rig.comp, node, "width") - third).abs() < 1e-6, "window {node}");
+    // Three columns of a 1000 pixel output, at whole pixels: 333, 333 and 334 wide.
+    for (node, x, width) in [(3, 0.0, 333.0), (4, 333.0, 333.0), (5, 666.0, 334.0)] {
+        assert_eq!(number(&rig.comp, node, "x"), x, "window {node}");
+        assert_eq!(number(&rig.comp, node, "width"), width, "window {node}");
     }
 
     // A title change reaches the typed listener, and a window that goes is removed from the collection, told to the

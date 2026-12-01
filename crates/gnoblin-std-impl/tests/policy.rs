@@ -221,7 +221,7 @@ fn the_settings_are_the_seats_with_its_words_translated() {
     seat(&mut rig, "focus_mode", text("hover-strict"));
     veq!(read(&focus)[0], en(3));
     seat(&mut rig, "focus_new_windows", text("allow"));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Double(40.0));
+    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
     let fields = read(&focus);
     veq!((fields[1].clone(), fields[4].clone()), (en(1), d(40.0)));
     seat(&mut rig, "focus_mode", text("sticky"));
@@ -338,7 +338,7 @@ fn auto_raise_lifts_the_hovered_focused_window_after_the_delay_unless_the_pointe
     let mut rig = Rig::scratch_policy(2);
     seat(&mut rig, "focus_mode", text("hover"));
     seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Double(40.0));
+    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
     let (_focus, clock) = started_focus(&rig);
     edge(&mut rig, 3, "enter");
     veq!(focus_of(&rig), 3, "entering focuses at once; the raise waits");
@@ -365,7 +365,7 @@ fn auto_raise_is_off_by_default_and_a_window_that_lost_focus_is_not_raised() {
     clock.advance(&mut rig, 30);
     veq!(order(&rig, &[3, 4]), [3, 4], "auto_raise is false");
     seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Double(40.0));
+    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
     edge(&mut rig, 4, "leave");
     edge(&mut rig, 3, "enter");
     set(&mut rig, SEAT, "focus", MirrorValue::Node(4));
@@ -399,7 +399,7 @@ fn with_no_clock_given_the_delays_run_by_the_cores_clock_and_a_restart_keeps_it(
     let mut rig = Rig::scratch_policy(2);
     seat(&mut rig, "focus_mode", text("hover"));
     seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Double(40.0));
+    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
     let focus = focus_policy(&rig);
     focus.call("start", &[]);
     edge(&mut rig, 3, "enter");

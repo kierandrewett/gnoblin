@@ -203,9 +203,11 @@ const WINDOW: u64 = 5;
 fn locked() -> Rig {
     let mut rig = rig_setup(IMPORTS, "", |comp| {
         comp.add_node(LOCK, ROOT, "lock", vec![("state", text("locked"))]);
-        comp.add_node(SEAT, ROOT, "seat", vec![("focus", MirrorValue::Node(WINDOW))]);
+        comp.add_node(SEAT, ROOT, "seat", Vec::new());
         comp.add_window(WINDOW, "Editor", "foot");
         comp.add_screen(A, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
+        // The seat's focus names the window once it is there.
+        comp.preset(SEAT, "focus", MirrorValue::Node(WINDOW));
     });
     settle(&mut rig);
     rig
