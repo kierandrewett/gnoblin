@@ -179,6 +179,10 @@ carries no std code and no cargo feature chooses between the two:
 vtable, and the core wraps a registered vtable as the trait the compositor drives. The lock card, the slot mechanism and
 the portal's request queue and reply validation stay in core.
 
+`libgnoblin-services.so.1` registers no provider. It serves the classes of `gnoblin.services` and depends on the core alone,
+and no crate of the core or of std names one of its crates: `cargo xtask deps` fails the edge (`services-beside-std`). The call
+layer of the script runtimes, `gnoblin-std-dyn`, is the one exception, because it opens the library.
+
 ```sh
 just core-only        # builds the core, fails if it links a std crate, and runs the no-provider suites
 ```
