@@ -36,7 +36,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let placed = Rc::new(Cell::new(0usize));
     let place = {
         let placed = Rc::clone(&placed);
-        move |window: &Client| {
+        move |g: &Gnoblin, window: &Client| {
             let n = placed.get();
             placed.set(n + 1);
             if let Err(error) = window.set_bounds(&cascade(n)) {
@@ -48,8 +48,8 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }
     };
     // The listener hears the windows that are open already as well as the ones that open later.
-    g.on_client_created(move |window, _| {
-        place(&window);
+    g.on_client_created(move |g, window, _| {
+        place(g, &window);
         if let Err(error) = window.focus() {
             g.log(&format!(
                 "cannot focus window {}: {error}",
@@ -59,21 +59,14 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     })?
     .keep();
 
-    g.bind("<Super>Return", move || {
-        if let Err(error) = g.spawn(&["foot".to_owned()], None) {
-            g.log(&format!("cannot start a terminal: {error}"));
-        }
-    })?;
+    // A callback that fails has its error written to the log, so the terminal's start needs no handling here.
+    g.bind("<Super>Return", |g| g.spawn(&["foot".to_owned()], None))?;
 
-    g.bind("<Super>q", move || {
-        let focused = g
-            .clients()
-            .and_then(|all| all.to_list())
-            .ok()
-            .and_then(|all| all.into_iter().find(|w| w.focused().unwrap_or(false)));
-        if let Some(window) = focused {
-            let _ = window.close();
+    g.bind("<Super>q", |g| {
+        if let Some(window) = g.clients()?.focused()? {
+            window.close()?;
         }
+        Ok::<(), gnoblin::Fail>(())
     })?;
 
     g.log("minimal core shell is running");

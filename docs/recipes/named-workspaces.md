@@ -103,9 +103,7 @@ use gnoblin::std::prelude::*;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspaces = Workspaces::get(&objects)?;
-    let model = Gnoblin::get(&g.objects()?)?;
-    let input = model.input()?;
-    let seat = input.primary()?;
+    let seat = g.input()?.primary()?;
 
     let layouts = [
         ("write", "Write", MonocleLayout::new(&objects)?.as_layout()?),
@@ -122,7 +120,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         workspaces.add(&workspace)?;
         seat.bind(
             &format!("Super+{}", index + 1),
-            Some(move |_event| {
+            Some(move |_: &Gnoblin, _event| {
                 workspace.show(None)?;
                 Ok(true)
             }),
@@ -130,11 +128,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         )?;
     }
 
-    let clients = model.clients()?;
     let workspaces = Workspaces::get(&objects)?;
-    let workspaces_for_bind = Workspaces::get(&objects)?;
-    clients
-        .on_added(move |client: Client, _collection| {
+    g.clients()?
+        .on_added(move |_, client: Client, _collection| {
             let write = workspaces.by_id("write").ok().flatten();
             if let Some(write) = write
                 && client.app_id().is_ok_and(|app_id| app_id == "org.gnome.TextEditor")
@@ -146,8 +142,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     seat.bind(
         "Super+Shift+w",
-        Some(move |_event| {
-            if let (Some(focused), Some(write)) = (input.focused_client()?, workspaces_for_bind.by_id("write")?) {
+        Some(|g: &Gnoblin, _event| {
+            if let (Some(focused), Some(write)) = (g.input()?.focused_client()?, Workspaces::get(&g.objects()?.std()?)?.by_id("write")?) {
                 focused.move_to_workspace(&write)?;
             }
             Ok(true)

@@ -128,7 +128,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             duration: 200.0,
             ..TransitionOptions::default()
         },
-        Some(move || {
+        Some(move |_: &Gnoblin| {
             counted.set(counted.get() + 1);
             Ok(())
         }),

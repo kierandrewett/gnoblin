@@ -667,7 +667,7 @@ pub(super) fn register(builder: &mut Builder) {
             for property in ["pointer_x", "pointer_y"] {
                 let weak = Rc::downgrade(&ui);
                 listening.push(
-                    ui.g.on_class_property_changed("seat", property, move |_node, _value| {
+                    ui.g.on_class_property_changed("seat", property, move |_, _node, _value| {
                         if let Some(ui) = weak.upgrade() {
                             pointer_moved(&ui);
                         }

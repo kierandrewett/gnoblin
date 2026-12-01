@@ -286,7 +286,7 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     });
     for chord in CHORDS {
         let shell = Rc::clone(&shell);
-        g.bind(chord, move || {
+        g.bind(chord, move |g| {
             if let Err(error) = shell.run(chord) {
                 g.log(&format!("cannot run {chord}: {error}"));
             }

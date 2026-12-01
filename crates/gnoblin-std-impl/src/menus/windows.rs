@@ -549,9 +549,9 @@ pub(crate) fn start(ui: &Rc<Ui>, cx: &Cx<'_>) {
             ui.schedule();
         }
     };
-    let _ = ui.g.on_client_destroyed(move |_| wake());
+    let _ = ui.g.on_client_destroyed(move |_, _| wake());
     for property in ["state", "engaged"] {
-        let _ = ui.g.on_class_property_changed("lock", property, move |_, _| wake());
+        let _ = ui.g.on_class_property_changed("lock", property, move |_, _, _| wake());
     }
     ui.schedule();
 }

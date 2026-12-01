@@ -24,15 +24,14 @@ fn main(g: &Gnoblin) {
         .clients()
         .expect("the workspace has windows")
         .expect("the workspace has a window list");
-    Gnoblin::get(&g.objects().expect("the core objects open"))
-        .and_then(|model| model.clients())
+    g.clients()
         .and_then(|all| {
-            all.on_added(move |client, _| {
+            all.on_added(move |_, client, _| {
                 let _ = clients.add(&client);
             })
         })
         .expect("the shell can listen for windows")
         .keep();
-    g.bind("Super+Return", || g.spawn(&["foot".to_owned()], None))
+    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))
         .expect("the chord can be claimed");
 }

@@ -9,7 +9,7 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
-    g.bind("Super+Return", move || {
+    g.bind("Super+Return", |g| {
         if let Err(error) = g.spawn("foot") {
             g.log(&format!("cannot start a terminal: {error}"));
         }

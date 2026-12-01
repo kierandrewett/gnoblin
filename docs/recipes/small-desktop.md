@@ -46,10 +46,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+d", move || shell.spawn(&["fuzzel".to_owned()], None))?;
-    let shell = g.clone();
-    g.bind("Super+Return", move || shell.spawn(&["foot".to_owned()], None))?;
+    g.bind("Super+d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
     Ok(())
 }
 ```

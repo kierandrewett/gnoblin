@@ -189,11 +189,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         g.log("clients: the workspace has no clients");
         return Ok(());
     };
-    let finder = Gnoblin::get(&g.objects()?)?;
     let workspaces = Workspaces::get(&objects)?;
     let checked = Cell::new(false);
     members
-        .on_added(move |client: Client| {
+        .on_added(move |g, client: Client| {
             let title = client.title().unwrap_or_default();
             let in_main = counted.add(&client).and_then(|()| counted.contains(&client));
             g.log(&format!(
@@ -201,7 +200,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 in_main.unwrap_or(false)
             ));
             // Two values of one object are equal: the library's `Client` is the one the core's own collection gives.
-            let same = finder
+            let same = g
                 .clients()
                 .ok()
                 .and_then(|clients| clients.get_by_id(&client.id().ok()?).ok().flatten())
@@ -215,7 +214,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?
         .keep();
     model
-        .on_client_created(move |client, _| {
+        .on_client_created(move |g, client, _| {
             if let Err(error) = arrived(g, &decorations, &menus, &client) {
                 g.log(&format!("clients: cannot use a window: {error}"));
             }
@@ -225,7 +224,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // A window that has closed is still a `Client`, and its last values can be read; the library says it is gone.
     let closing = Decorations::get(&objects)?;
     model
-        .on_client_closed(move |client| {
+        .on_client_closed(move |g, client| {
             let title = client.title().unwrap_or_default();
             match closing.inset_of(&client) {
                 Ok(_) => g.log(&format!("clients: {title}: a closed window was answered")),

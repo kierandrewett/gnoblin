@@ -68,17 +68,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         mode: WorkspacePolicyMode::PerOutput,
         ..WorkspacePolicy::default()
     })?;
-    let shell = g.clone();
-    Gnoblin::get(&g.objects()?)?
-        .clients()?
-        .on_added(move |client, _| {
+    g.clients()?
+        .on_added(|g, client, _| {
             let workspace = client
                 .workspace()
                 .ok()
                 .flatten()
                 .and_then(|workspace| workspace.id().ok())
                 .unwrap_or_else(|| "none".to_owned());
-            shell.log(&format!(
+            g.log(&format!(
                 "linked: client {} is on workspace {workspace}",
                 client.id().unwrap_or_default()
             ));

@@ -74,8 +74,8 @@ pub fn gnoblin_for(ctx: GnoblinCtx) -> crate::host::Result<Host> {
     Ok(Host::new(api, ctx))
 }
 
-/// The root of the object model for the entry function: made once for the generation and leaked like the host handle, so the author's
-/// closures may capture it for as long as the shell runs.
+/// The root of the object model for the entry function: [`root_of`](crate::objects::root_of) of the generation, the one root every
+/// callback of the generation is handed, made once and leaked like the host handle.
 pub fn root(host: &'static Host) -> Result<&'static crate::Gnoblin, String> {
     // The classes read the compositor's tree, so the generation attaches to it before the author's function runs: the windows that are
     // open already are in `clients` from the first line.
@@ -90,9 +90,7 @@ pub fn root(host: &'static Host) -> Result<&'static crate::Gnoblin, String> {
         Err(error) if no_compositor_link(&error) => {}
         Err(error) => return Err(error.to_string()),
     }
-    let objects = host.objects().map_err(|error| error.to_string())?;
-    let root = crate::Gnoblin::get(&objects).map_err(|error| error.to_string())?;
-    Ok(Box::leak(Box::new(root)))
+    crate::objects::root_of(host.ctx()).map_err(|error| error.to_string())
 }
 
 /// What the core says to `tree_attach` when the host gave it no link to a compositor (`Session::attach_as`, in `gnoblin-core-impl`).

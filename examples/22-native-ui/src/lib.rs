@@ -35,14 +35,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // before that go to whatever held the keyboard, so the shell says it holds the keyboard only then.
     let node = entry.node()?;
     entry
-        .on_focus_changed(move |focused| {
+        .on_focus_changed(move |g, focused| {
             if focused {
                 g.log(&format!("ui: the entry is node {node} and holds the keyboard"));
             }
         })?
         .keep();
     entry.focus()?;
-    entry.set_on_submit(move |text| {
+    entry.set_on_submit(|g, text| {
         g.log(&format!("ui: submitted {text:?}"));
         Ok(())
     })?;

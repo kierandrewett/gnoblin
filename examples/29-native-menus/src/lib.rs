@@ -17,12 +17,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // The entries: each logs the window it ran on, once the menu has closed. The provider makes them each time a menu opens.
     let made = objects.clone();
     let provider = MenuProviderHandlers {
-        items: Some(Box::new(move |_client| {
+        items: Some(Box::new(move |_, _client| {
             ["Alpha", "Beta", "Gamma"]
                 .into_iter()
                 .map(|label| {
                     let entry = MenuEntry::new(&made, label)?;
-                    entry.set_run(move |client| {
+                    entry.set_run(move |g, client| {
                         g.log(&format!("menus: ran {label} on window {client}"));
                         Ok(())
                     })?;
@@ -38,7 +38,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     std::mem::forget(provider);
 
     // A window of the app `secret` is secure: its card is.
-    g.on_client_created(|window, _| {
+    g.on_client_created(|_, window, _| {
         if window.app_id().is_ok_and(|id| id == "secret") {
             let _ = window.set_secure(true);
         }
@@ -46,7 +46,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     .keep();
 
     menus
-        .on_current_changed(move |menu| {
+        .on_current_changed(|g, menu| {
             let client = menu.client().unwrap_or_default();
             let secure = menu
                 .panel()
@@ -57,7 +57,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             g.log(&format!("menus: a card opened for window {client}, secure: {secure}"));
             if let Ok(Some(nav)) = menu.nav() {
                 let _ = nav
-                    .on_selected_changed(move |row| {
+                    .on_selected_changed(|g, row| {
                         g.log(&format!(
                             "menus: the keyboard is on {}",
                             row.label().unwrap_or_default()
@@ -66,7 +66,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                     .map(|listener| listener.keep());
             }
             let _ = menu
-                .on_closed(move || g.log("menus: the card closed"))
+                .on_closed(|g| g.log("menus: the card closed"))
                 .map(|listener| listener.keep());
         })?
         .keep();

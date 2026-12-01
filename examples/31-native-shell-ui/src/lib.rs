@@ -24,7 +24,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let alerts = NotRespondingAlerts::get(&objects)?;
     alerts.set_arm_ms(3000.0)?;
     alerts
-        .on_answered(move |client, _answer| g.log(&format!("shell-ui: the alert for window {client} ended")))?
+        .on_answered(|g, client, _answer| g.log(&format!("shell-ui: the alert for window {client} ended")))?
         .keep();
     alerts.start()?;
 
@@ -34,16 +34,16 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.log(&format!("shell-ui: the lock screen is ready, shown {}", lock.shown()?));
 
     let overview = Overview::get(&objects)?;
-    g.bind("<Super>o", move || match overview.toggle() {
+    g.bind("<Super>o", move |g| match overview.toggle() {
         Ok(on) => g.log(&format!("shell-ui: the overview is {}", if on { "on" } else { "off" })),
         Err(error) => g.log(&format!("shell-ui: the overview failed: {error}")),
     })?;
 
     let library = objects.clone();
-    g.bind("<Super>space", move || {
+    g.bind("<Super>space", move |g| {
         let opened = Launcher::open(
             &library,
-            Some(move |command: String| {
+            Some(|g: &Gnoblin, command: String| {
                 g.log(&format!("shell-ui: the launcher ran {command}"));
                 Ok(())
             }),
@@ -56,10 +56,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     // A toast fades in for 20 ms, holds for 400 ms and fades out for 20 ms, then removes itself.
     let library = objects.clone();
-    g.bind("<Super>t", move || {
+    g.bind("<Super>t", move |g| {
         // The toast reads this clock in milliseconds, in place of the toolkit's, so the fade follows the shell's own time.
         let started = std::time::Instant::now();
-        let clock = move || Ok(started.elapsed().as_secs_f64() * 1000.0);
+        let clock = move |_: &Gnoblin| Ok(started.elapsed().as_secs_f64() * 1000.0);
         match Toast::show(
             &library,
             "Toast of the shell",

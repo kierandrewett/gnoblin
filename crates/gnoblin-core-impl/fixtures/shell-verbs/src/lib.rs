@@ -26,7 +26,7 @@ fn outcome(answer: &Answer) -> String {
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
-    g.subscribe(session::CLASS, session::signal::BELL, |event| {
+    g.subscribe(session::CLASS, session::signal::BELL, |_, event| {
         match event.value(session::fields::bell::COUNT) {
             Some(ShellValue::Uint(count)) => say(&format!("bell count={count} from object {}", event.node().0)),
             other => say(&format!("bell with a payload of the wrong shape: {other:?}")),

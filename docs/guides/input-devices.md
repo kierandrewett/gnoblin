@@ -198,7 +198,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         },
     )?;
     pinch.set_action(PinchWay::In, "window.minimise")?;
-    pinch.set_function(PinchWay::Out, |event| {
+    pinch.set_function(PinchWay::Out, |_, event| {
         println!("{}", event.scale);
         Ok(())
     })?;

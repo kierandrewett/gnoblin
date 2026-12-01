@@ -793,7 +793,7 @@ use gnoblin::std::{
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
-    let columns = LayoutHandlers::new(|context| {
+    let columns = LayoutHandlers::new(|_, context| {
         let LayoutRect { x, y, width, height } = context.area;
         let count = context.children.len().max(1) as f64;
         Ok(context
@@ -1041,7 +1041,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let halves = Rc::new(RefCell::new(Halves { ratio: 0.5, width: 0.0, start: 0.5, changes: 0 }));
     let compute = {
         let halves = Rc::clone(&halves);
-        move |context: LayoutContext| {
+        move |_: &Gnoblin, context: LayoutContext| {
             let mut state = halves.borrow_mut();
             let area = context.area;
             let left = (area.width * state.ratio).floor();
@@ -1066,7 +1066,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     };
     let find_split = {
         let halves = Rc::clone(&halves);
-        move |_client: Client, _x: f64, _y: f64| {
+        move |_: &Gnoblin, _client: Client, _x: f64, _y: f64| {
             let mut state = halves.borrow_mut();
             state.start = state.ratio;
             if state.width == 0.0 {
@@ -1091,7 +1091,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     };
     let set_split = {
         let halves = Rc::clone(&halves);
-        move |_token: u64, ratio: f64, _cross_ratio: Option<f64>| {
+        move |_: &Gnoblin, _token: u64, ratio: f64, _cross_ratio: Option<f64>| {
             let mut state = halves.borrow_mut();
             state.ratio = ratio;
             state.changes += 1;
@@ -1100,7 +1100,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     };
     let reset_split = {
         let halves = Rc::clone(&halves);
-        move |_token: u64| {
+        move |_: &Gnoblin, _token: u64| {
             let mut state = halves.borrow_mut();
             state.ratio = state.start;
             state.changes += 1;
@@ -1109,7 +1109,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     };
     let revision = {
         let halves = Rc::clone(&halves);
-        move || Ok(halves.borrow().changes)
+        move |_: &Gnoblin| Ok(halves.borrow().changes)
     };
     let layout = LayoutHandlers {
         revision: Some(Box::new(revision)),
@@ -1121,7 +1121,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     .implement(&std)?;
     let workspace = Workspace::new(&std, "halves")?;
     workspace.set_layout(&layout)?;
-    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&workspace)?;
+    g.workspaces()?.add(&workspace)?;
     SplitResizeBinding::new_with(&std, SplitResizeBindingOptions { priority: None, trigger: None })?.install(None)?;
     Ok(())
 }
@@ -1506,8 +1506,6 @@ seat.bind("Super+Shift+Left", snap_left)
 seat.bind("Super+Shift+Down", unsnap)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::Gnoblin;
 use gnoblin::std::GnoblinStdExt;
 use gnoblin::std::ObjectsStdExt;
@@ -1516,17 +1514,13 @@ use gnoblin::std::{ClientState, SnapZone};
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
-    let model = Gnoblin::get(&g.objects()?)?;
-    let input = model.input()?;
-    let seat = input.primary()?;
-    let seat = Rc::new(seat);
-    let workspaces = Rc::new(model.workspaces()?);
+    let seat = g.input()?.primary()?;
 
-    let (focus, area_of, objects) = (Rc::clone(&seat), Rc::clone(&workspaces), std.clone());
+    let objects = std.clone();
     seat.bind(
         "Super+Shift+Left",
-        Some(move |_| {
-            if let (Some(client), Some(area)) = (focus.focused_client()?, area_of.area()?) {
+        Some(move |g: &Gnoblin, _| {
+            if let (Some(client), Some(area)) = (g.input()?.focused_client()?, g.workspaces()?.area()?) {
                 ClientState::of(&objects, &client)?.snap_to(SnapZone::Left, &area, Some(true))?;
             }
             Ok(true)
@@ -1534,12 +1528,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         None,
     )?;
 
-    let (focus, objects) = (Rc::clone(&seat), std.clone());
     seat.bind(
         "Super+Shift+Down",
-        Some(move |_| {
-            if let Some(client) = focus.focused_client()? {
-                ClientState::of(&objects, &client)?.unsnap()?;
+        Some(move |g: &Gnoblin, _| {
+            if let Some(client) = g.input()?.focused_client()? {
+                ClientState::of(&std, &client)?.unsnap()?;
             }
             Ok(true)
         }),
@@ -1845,8 +1838,7 @@ use gnoblin::std::{
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
-    let model = Gnoblin::get(&g.objects()?)?;
-    let workspaces = model.workspaces()?;
+    let workspaces = g.workspaces()?;
     workspaces.add(&Workspace::new_with(
         &std,
         "web",
@@ -1858,11 +1850,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         WorkspaceOptions { layout: Some(GridLayout::new(&std)?.as_layout()?), ..WorkspaceOptions::default() },
     )?)?;
 
-    let input = model.input()?;
-    let seat = input.primary()?;
+    let seat = g.input()?.primary()?;
     seat.bind(
         "Super+Tab",
-        Some(move |_| {
+        Some(move |_: &Gnoblin, _| {
             let items = workspaces.list()?;
             let current = items.iter().position(|workspace| workspace.active().unwrap_or(false));
             let next = current.map_or(0, |i| i + 1) % items.len();

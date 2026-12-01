@@ -229,12 +229,12 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
         }
     };
     let listening = vec![
-        g.on_class_property_changed("window", "unresponsive", move |_, _| wake())
+        g.on_class_property_changed("window", "unresponsive", move |_, _, _| wake())
             .map_err(refuse)?,
-        g.on_node_destroyed("window", move |_| wake()).map_err(refuse)?,
-        g.on_class_property_changed("lock", "state", move |_, _| wake())
+        g.on_node_destroyed("window", move |_, _| wake()).map_err(refuse)?,
+        g.on_class_property_changed("lock", "state", move |_, _, _| wake())
             .map_err(refuse)?,
-        g.on_class_property_changed("lock", "engaged", move |_, _| wake())
+        g.on_class_property_changed("lock", "engaged", move |_, _, _| wake())
             .map_err(refuse)?,
     ];
     {

@@ -161,8 +161,6 @@ menus.start()
 ```
 
 ```rust
-use std::rc::Rc;
-
 use gnoblin::{ClientQuery, Gnoblin};
 use gnoblin::std::{MenuEntry, MenuProviderHandlers, WindowMenus};
 use gnoblin::std::prelude::*;
@@ -171,29 +169,22 @@ use gnoblin::std::prelude::*;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let menus = WindowMenus::get(&objects)?;
-    let core = Rc::new(g.objects()?);
-    let model_for_find = core.clone();
-    let find = move |id: &str| {
+    let find = |g: &Gnoblin, id: &str| {
         let query = ClientQuery { id: Some(id.to_string()), ..Default::default() };
-        Gnoblin::get(&model_for_find)
-            .and_then(|model| model.find_clients(Some(&query)))
-            .map(|found| found.into_iter().next())
+        g.find_clients(Some(&query)).map(|found| found.into_iter().next())
     };
-    let find_on_run = find.clone();
     let made = objects.clone();
     let stock = WindowMenus::get(&objects)?;
     let provider = MenuProviderHandlers {
-        items: Some(Box::new(move |id: String| {
-            let mut entries = match find(&id)? {
+        items: Some(Box::new(move |g: &Gnoblin, id: String| {
+            let mut entries = match find(g, &id)? {
                 Some(window) => stock.default_items(&window)?,
                 None => Vec::new(),
             };
             let copy = MenuEntry::new(&made, "Copy title")?;
-            let find = find_on_run.clone();
-            let model = Gnoblin::get(&core)?;
-            copy.set_run(move |target: String| {
-                if let Some(window) = find(&target)? {
-                    model.spawn(&["wl-copy".to_string(), window.title()?], None)?;
+            copy.set_run(move |g, target: String| {
+                if let Some(window) = find(g, &target)? {
+                    g.spawn(&["wl-copy".to_string(), window.title()?], None)?;
                 }
                 Ok(())
             })?;
@@ -292,12 +283,11 @@ use gnoblin::std::prelude::*;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let core = Rc::new(g.objects()?);
     let made = objects.clone();
     let provider = MenuProviderHandlers {
-        show: Some(Box::new(move |id: String, x: f64, y: f64| {
+        show: Some(Box::new(move |g: &Gnoblin, id: String, x: f64, y: f64| {
             let query = ClientQuery { id: Some(id), ..Default::default() };
-            let Some(window) = Gnoblin::get(&core)?.find_clients(Some(&query))?.into_iter().next() else {
+            let Some(window) = g.find_clients(Some(&query))?.into_iter().next() else {
                 return Ok(());
             };
             let card = Rc::new(UiBox::new_with(
@@ -318,7 +308,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             label.set_size(14.0)?;
             card.add(&label.as_canvas()?)?;
             let pressed = Rc::clone(&card);
-            card.set_on_pointer(move |event| {
+            card.set_on_pointer(move |_, event| {
                 if event.kind == PointerKind::Press {
                     pressed.destroy()?;
                     window.close()?;

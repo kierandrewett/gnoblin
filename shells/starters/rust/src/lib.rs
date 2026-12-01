@@ -4,9 +4,6 @@
 // This file does what a shell with no shell file does, so a copy you leave unchanged behaves like the default.
 // Build it with `cargo build`; see the shell API pages for each object's details.
 
-use std::rc::Rc;
-
-
 use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
@@ -20,7 +17,6 @@ use gnoblin::std::{
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
 
     // Four floating workspaces. The first is shown until another is selected.
     // Choose a layout: FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout, DwindleLayout or StripLayout.
@@ -49,7 +45,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     NotRespondingAlerts::get(&objects)?.start()?;
     WindowState::get(&objects)?.start()?;
 
-    let seat = model.input()?.primary()?;
+    let seat = g.input()?.primary()?;
 
     // Super+1 .. Super+9 show the workspace at that position on the display under the pointer. A key past the last
     // workspace does nothing.
@@ -57,7 +53,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         let library = objects.clone();
         seat.bind(
             &format!("Super+{position}"),
-            Some(move |_event| {
+            Some(move |_: &Gnoblin, _event| {
                 if let Some(target) = Workspaces::get(&library)?.list()?.get(position - 1) {
                     target.show(Some(&ShowOptions {
                         duration: 250.0,
@@ -74,12 +70,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // Super+Left and Super+Right move focus between StripLayout columns on the display under the pointer. They do nothing
     // on other layouts.
     for (key, right) in [("Super+Left", false), ("Super+Right", true)] {
-        let model = Rc::clone(&model);
         let library = objects.clone();
         seat.bind(
             key,
-            Some(move |_event| {
-                let Some(display) = model.input()?.primary()?.active_display()? else {
+            Some(move |g: &Gnoblin, _event| {
+                let Some(display) = g.input()?.primary()?.active_display()? else {
                     return Ok(true);
                 };
                 let Some(viewport) = display.viewport()? else {
@@ -162,12 +157,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         ("XF86AudioPrev", &["playerctl", "previous"]),
     ];
     for (key, command) in media_keys {
-        let model = Rc::clone(&model);
         let command: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
         seat.bind(
             key,
-            Some(move |_event| {
-                model.spawn(&command, None)?;
+            Some(move |g: &Gnoblin, _event| {
+                g.spawn(&command, None)?;
                 Ok(true)
             }),
             None,
@@ -178,13 +172,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let library = objects.clone();
     seat.bind(
         "Super+space",
-        Some(move |_event| {
+        Some(move |_: &Gnoblin, _event| {
             // Return starts what you typed.
-            let shell = g.clone();
             Launcher::open(
                 &library,
-                Some(move |command: String| {
-                    let _ = shell.spawn(&[command], None);
+                Some(|g: &Gnoblin, command: String| {
+                    let _ = g.spawn(&[command], None);
                     Ok(())
                 }),
             )?;
@@ -194,7 +187,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     )?;
 
     // Add custom key bindings here. A key already bound above is refused; remove that binding first.
-    // seat.bind("Super+Return", Some(|_event| { let _ = g.spawn(&["foot".to_owned()], None); Ok(true) }), None)?;
+    // seat.bind("Super+Return", Some(|g: &Gnoblin, _event| { g.spawn(&["foot".to_owned()], None)?; Ok(true) }), None)?;
 
     Ok(())
 }

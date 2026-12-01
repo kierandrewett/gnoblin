@@ -45,10 +45,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+Return", move || shell.spawn(&["foot".to_owned()], None))?;
-    let shell = g.clone();
-    g.bind("Super+d", move || shell.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
+    g.bind("Super+d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
     Ok(())
 }
 ```
@@ -100,15 +98,13 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+q", move || -> gnoblin::Result<()> {
-        if let Some(client) = shell.clients()?.focused()? {
+    g.bind("Super+q", |g| -> gnoblin::Result<()> {
+        if let Some(client) = g.clients()?.focused()? {
             client.close()?;
         }
         Ok(())
     })?;
-    let shell = g.clone();
-    g.bind("Super+m", move || shell.spawn(&["notify-send".to_owned(), "Gnoblin".to_owned(), "hello".to_owned()], None))?;
+    g.bind("Super+m", |g| g.spawn(&["notify-send".to_owned(), "Gnoblin".to_owned(), "hello".to_owned()], None))?;
     Ok(())
 }
 ```
@@ -164,9 +160,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    g.bind("Super+Down", move || -> gnoblin::Res<()> {
-        let input = model.input()?;
+    g.bind("Super+Down", |g| -> gnoblin::Res<()> {
+        let input = g.input()?;
         let primary = input.primary()?;
         let Some(client) = primary.focused_client()? else { return Ok(()) };
         if client.maximised()? {
@@ -249,10 +244,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("XF86MonBrightnessUp", move || shell.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%+".to_owned()], None))?;
-    let shell = g.clone();
-    g.bind("XF86MonBrightnessDown", move || shell.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%-".to_owned()], None))?;
+    g.bind("XF86MonBrightnessUp", |g| g.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%+".to_owned()], None))?;
+    g.bind("XF86MonBrightnessDown", |g| g.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%-".to_owned()], None))?;
     Ok(())
 }
 ```
@@ -294,8 +287,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+Shift+t", move || shell.spawn(&["sh".to_owned(), "-c".to_owned(), "date >> \"$HOME/shortcut.log\"".to_owned()], None))?;
+    g.bind("Super+Shift+t", |g| g.spawn(&["sh".to_owned(), "-c".to_owned(), "date >> \"$HOME/shortcut.log\"".to_owned()], None))?;
     Ok(())
 }
 ```

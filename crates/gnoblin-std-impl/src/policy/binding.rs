@@ -198,16 +198,16 @@ pub(super) fn drag_handlers(
     let step = Rc::new(std::cell::RefCell::new(step));
     let (update, end, cancel) = (Rc::clone(&step), Rc::clone(&step), step);
     PointerDragBindingHandlers {
-        on_start: Box::new(move |event| start(&event)),
-        on_update: Some(Box::new(move |event| {
+        on_start: Box::new(move |_, event| start(&event)),
+        on_update: Some(Box::new(move |_, event| {
             update.borrow_mut()(BindStep::Update, &event);
             Ok(())
         })),
-        on_end: Some(Box::new(move |event| {
+        on_end: Some(Box::new(move |_, event| {
             end.borrow_mut()(BindStep::End, &event);
             Ok(())
         })),
-        on_cancel: Some(Box::new(move |event| {
+        on_cancel: Some(Box::new(move |_, event| {
             cancel.borrow_mut()(BindStep::Cancel, &event);
             Ok(())
         })),
@@ -223,16 +223,16 @@ pub(super) fn gesture_handlers(
     let step = Rc::new(std::cell::RefCell::new(step));
     let (update, end, cancel) = (Rc::clone(&step), Rc::clone(&step), step);
     GestureBindingHandlers {
-        on_begin: Box::new(move |event| begin(&event)),
-        on_update: Some(Box::new(move |event| {
+        on_begin: Box::new(move |_, event| begin(&event)),
+        on_update: Some(Box::new(move |_, event| {
             update.borrow_mut()(BindStep::Update, &event);
             Ok(())
         })),
-        on_end: Some(Box::new(move |event| {
+        on_end: Some(Box::new(move |_, event| {
             end.borrow_mut()(BindStep::End, &event);
             Ok(())
         })),
-        on_cancel: Some(Box::new(move |event| {
+        on_cancel: Some(Box::new(move |_, event| {
             cancel.borrow_mut()(BindStep::Cancel, &event);
             Ok(())
         })),

@@ -77,14 +77,14 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
             }),
         ),
     ];
-    let context = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
+    let context = g.input()?.primary()?;
     for (chord, make) in chords {
-        let (main, objects, shell) = (main.clone(), objects.clone(), g.clone());
+        let (main, objects) = (main.clone(), objects.clone());
         context.bind(
             chord,
-            Some(move |_| {
+            Some(move |g: &Gnoblin, _| {
                 if let Err(error) = make(&objects).and_then(|layout| Ok(main.set_layout(&layout)?)) {
-                    shell.log(&format!("cannot switch the layout: {error}"));
+                    g.log(&format!("cannot switch the layout: {error}"));
                 }
                 Ok(true)
             }),

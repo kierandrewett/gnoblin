@@ -27,7 +27,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // One function follows the drag from its start to its end. Any answer but `false` at the start takes the drag.
     context.bind(
         "Super+MouseLeft+Drag",
-        Some(move |event: BindingEvent| {
+        Some(|g: &Gnoblin, event: BindingEvent| {
             let phase = event.phase.map_or("none", BindingPhase::as_str);
             g.log(&format!(
                 "pointer: generation {GENERATION} drag {phase} dx={} dy={}",
@@ -42,7 +42,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // A click is a press that did not become a drag.
     context.bind(
         "Super+MouseRight",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log(&format!("pointer: generation {GENERATION} click"));
             Ok(true)
         }),
@@ -52,7 +52,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // A swipe: the function runs when the fingers leave the pad, if they went far enough to the left.
     context.bind(
         "Swipe3Left",
-        Some(move |event: BindingEvent| {
+        Some(|g: &Gnoblin, event: BindingEvent| {
             g.log(&format!(
                 "pointer: generation {GENERATION} swipe left, {:.2} of the way",
                 event.progress.unwrap_or(0.0)

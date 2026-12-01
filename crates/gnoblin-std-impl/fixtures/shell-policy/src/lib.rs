@@ -368,7 +368,7 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     probes(g, &shell.objects)?;
     for chord in CHORDS {
         let shell = Rc::clone(&shell);
-        g.bind(chord, move || {
+        g.bind(chord, move |g| {
             if let Err(error) = shell.run(chord) {
                 g.log(&format!("cannot run {chord}: {error}"));
             }
@@ -451,24 +451,22 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
                 probe.offset + probe.sign * (event.progress.unwrap_or(0.0) * 1000.0).round(),
             );
         };
-        let gc = g.clone();
-        let (gu, ge, gk) = (g.clone(), g.clone(), g.clone());
         let handlers = GestureBindingHandlers {
-            on_begin: Box::new(move |_| {
-                bump(&gc, FIRST_NODE, probe.starts, 1.0);
+            on_begin: Box::new(move |g, _| {
+                bump(g, FIRST_NODE, probe.starts, 1.0);
                 Ok(true)
             }),
-            on_update: Some(Box::new(move |event| {
-                follow(&gu, &event);
+            on_update: Some(Box::new(move |g, event| {
+                follow(g, &event);
                 Ok(())
             })),
-            on_end: Some(Box::new(move |event| {
-                follow(&ge, &event);
-                bump(&ge, FIRST_NODE, "y", probe.end_by);
+            on_end: Some(Box::new(move |g, event| {
+                follow(g, &event);
+                bump(g, FIRST_NODE, "y", probe.end_by);
                 Ok(())
             })),
-            on_cancel: Some(Box::new(move |_| {
-                bump(&gk, FIRST_NODE, "y", probe.cancel_by);
+            on_cancel: Some(Box::new(move |g, _| {
+                bump(g, FIRST_NODE, "y", probe.cancel_by);
                 Ok(())
             })),
         };
@@ -476,16 +474,15 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
         context.bind_gesture(probe.trigger, &handler, None)?;
     }
     for label in ['B', 'A'] {
-        let (gu, ge) = (g.clone(), g.clone());
         let handlers = PointerDragBindingHandlers {
-            on_start: Box::new(move |event| {
+            on_start: Box::new(move |_, event| {
                 let Some(client) = &event.client else {
                     return Ok(false);
                 };
                 let title = client.title().unwrap_or_default();
                 Ok(label == 'B' || title != "B")
             }),
-            on_update: Some(Box::new(move |event| {
+            on_update: Some(Box::new(move |g, event| {
                 if let Some(client) = &event.client
                     && let Ok(id) = client.id().unwrap_or_default().parse::<u64>()
                 {
@@ -494,15 +491,15 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
                     } else {
                         ("y", event.position.y)
                     };
-                    put(&gu, id, key, value);
+                    put(g, id, key, value);
                 }
                 Ok(())
             })),
-            on_end: Some(Box::new(move |event| {
+            on_end: Some(Box::new(move |g, event| {
                 if let Some(client) = &event.client
                     && let Ok(id) = client.id().unwrap_or_default().parse::<u64>()
                 {
-                    bump(&ge, id, "width", 1.0);
+                    bump(g, id, "width", 1.0);
                 }
                 Ok(())
             })),

@@ -43,13 +43,7 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    let session = model.session()?;
-    g.bind("<Super>l", move || {
-        if let Err(error) = session.lock() {
-            g.log(&format!("cannot lock the session: {error}"));
-        }
-    })?;
+    g.bind("<Super>l", |g| g.session()?.lock())?;
     Ok(())
 }
 ```

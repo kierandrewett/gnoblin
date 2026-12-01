@@ -111,23 +111,18 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?;
-    let clients = Gnoblin::get(&objects)?.clients()?;
-    clients
-        .on_added(move |client, _collection| {
+    g.clients()?
+        .on_added(|g, client, _collection| {
             if client.app_id().unwrap_or_default() == "org.gnome.TextEditor" {
                 let _ = client.set_opacity(0.0);
-                let Ok(model) = Gnoblin::get(&objects) else {
-                    return;
-                };
-                let _ = model.request_transition(
-                    move || client.set_opacity(1.0),
+                let _ = g.request_transition(
+                    move |_| client.set_opacity(1.0),
                     Some(&TransitionOptions {
-                        duration: model.motion(300.0).unwrap_or(0.0),
+                        duration: g.motion(300.0).unwrap_or(0.0),
                         easing: Easing::EaseOut,
                         ..TransitionOptions::default()
                     }),
-                    Some(|| Ok(())),
+                    Some(|_: &Gnoblin| Ok(())),
                 );
             }
         })?
@@ -191,10 +186,9 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
-    let workspace = model.workspaces()?.by_id("dev")?;
-    let client = model.input()?.primary()?.focused_client()?;
+    let workspace = g.workspaces()?.by_id("dev")?;
+    let client = g.input()?.primary()?.focused_client()?;
 
     if let (Some(workspace), Some(client)) = (workspace, client) {
         let layout = MasterStackLayout::new_with(
@@ -205,8 +199,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             },
         )?
         .as_layout()?;
-        model.request_transition(
-            move || {
+        g.request_transition(
+            move |_| {
                 client.set_opacity(0.85)?;
                 client.set_x(120.0)?;
                 workspace.set_layout(&layout)?;
@@ -217,7 +211,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 easing: Easing::EaseOut,
                 ..TransitionOptions::default()
             }),
-            Some(|| Ok(())),
+            Some(|_: &Gnoblin| Ok(())),
         )?;
     }
     Ok(())

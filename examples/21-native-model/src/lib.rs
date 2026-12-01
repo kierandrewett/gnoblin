@@ -40,7 +40,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     )?;
     let root = model.clients()?;
     terminals
-        .on_added(move |client, _| {
+        .on_added(move |g, client, _| {
             g.log(&format!(
                 "model: a terminal joined: {}",
                 client.title().unwrap_or_default()
@@ -53,7 +53,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // A selection nobody holds is freed with its listeners: this shell keeps it for as long as it runs.
     std::mem::forget(terminals);
     clients
-        .on_title_changed(move |client, title| {
+        .on_title_changed(|g, client, title| {
             g.log(&format!(
                 "model: window {} is now titled {title:?}",
                 client.id().unwrap_or_default()
@@ -61,7 +61,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         })?
         .keep();
     model
-        .on_client_closed(move |client| {
+        .on_client_closed(|g, client| {
             g.log(&format!(
                 "model: window {} closed, last titled {:?}",
                 client.id().unwrap_or_default(),

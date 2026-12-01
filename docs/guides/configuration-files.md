@@ -113,10 +113,8 @@ def bind_keys():
 use gnoblin::Gnoblin;
 
 pub fn bind_keys(g: &Gnoblin) -> gnoblin::Res<()> {
-    let term = g.clone();
-    g.bind("Super+Return", move || term.spawn(&["foot".to_owned()], None))?;
-    let launcher = g.clone();
-    g.bind("Super+d", move || launcher.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
+    g.bind("Super+d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
     Ok(())
 }
 ```

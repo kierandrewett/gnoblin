@@ -831,6 +831,62 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
 }
 
 #[test]
+fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
+    // The `v2` build claims `<Super>g` with `Gnoblin::bind` and listens for windows with the generated `on_client_created`; each callback
+    // says whether the root it is handed is the one its own entry function was given. Generation 2 and generation 3 both run `v2`.
+    let stage = stage();
+    let module = live(stage, "root-of-generation", &stage.hot["v1"]);
+    let v2 = stage.hot["v2"].to_string_lossy().into_owned();
+    let run = scenario_run(
+        stage,
+        &module,
+        &[
+            &format!("copy:{v2}"),
+            "reload",
+            "mark:two",
+            "open:60",
+            "chord:<Super>g",
+            "reload",
+            "mark:three",
+            "open:61",
+            "chord:<Super>g",
+            "status",
+        ],
+        &[],
+    );
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let status = run.lines(Some("three"), "status ");
+    assert!(status.contains(&"status generation 3 is running"), "{status:?}");
+    for (mark, window) in [("two", "60"), ("three", "61")] {
+        let section = run.section(Some(mark));
+        assert_eq!(
+            section
+                .iter()
+                .filter(|line| **line == "[shell-hot v2] the chord's root is its generation's: true")
+                .count(),
+            1,
+            "the chord of the running generation ran once and was handed its own root: {}",
+            run.dump()
+        );
+        assert!(
+            section.contains(
+                &format!("[shell-hot v2] the root of the listener for window {window} is its generation's: true")
+                    .as_str()
+            ),
+            "the listener of the running generation was handed its own root: {}",
+            run.dump()
+        );
+    }
+    assert!(
+        !run.lines(None, "[shell-hot ")
+            .iter()
+            .any(|line| line.ends_with(": false")),
+        "no callback was handed the root of another generation: {}",
+        run.dump()
+    );
+}
+
+#[test]
 fn example_10_asks_for_its_own_reload_with_a_chord_even_straight_after_a_reload() {
     // The shell's own request: a chord the shell claimed runs its callback, which calls `request_reload`; nothing but the key press
     // goes through the compositor, and the controller holds the request until the shell thread serves it. The press comes straight

@@ -31,7 +31,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // A listener hears every request of a window before the stock answer, and the first that takes one answers it.
     let state = WindowState::get(&objects)?;
     let listener = RequestListenerHandlers {
-        on_request: Box::new(move |request| {
+        on_request: Box::new(|g, request| {
             let kind = request.kind()?;
             g.log(&format!(
                 "policy: request {} of window {}",
@@ -67,14 +67,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let swipe = SwipeActionBinding::new(&objects)?;
     swipe.set_trigger("Swipe4")?;
     swipe.set_action(SwipeWay::Up, "window.toggle-maximise")?;
-    swipe.set_function(SwipeWay::Left, move |event| {
+    swipe.set_function(SwipeWay::Left, |g, event| {
         g.log(&format!("policy: swipe left went {}", event.dx));
         Ok(())
     })?;
     swipe.install(None)?;
     let pinch = PinchActionBinding::new(&objects)?;
     pinch.set_action(PinchWay::In, "window.minimise")?;
-    pinch.set_function(PinchWay::Out, move |event| {
+    pinch.set_function(PinchWay::Out, |g, event| {
         g.log(&format!("policy: pinch out to {}", event.scale));
         Ok(())
     })?;

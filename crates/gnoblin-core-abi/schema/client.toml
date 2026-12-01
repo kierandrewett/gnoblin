@@ -341,16 +341,12 @@ def focus_terminal(_event: object) -> None:
 gnoblin.input.primary.bind("Super+t", focus_terminal)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let shell = Rc::clone(&model);
-    g.bind("Super+t", move || -> gnoblin::Res<()> {
-        let clients = shell.clients()?;
+    g.bind("Super+t", |g| -> gnoblin::Res<()> {
+        let clients = g.clients()?;
         for client in clients.to_list()? {
             if client.app_id()? == "foot" {
                 client.focus()?;
@@ -1081,14 +1077,11 @@ if output:
     output.apply(OutputConfig(mode="2560x1440@60", scale=1.25)).catch(refused)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::{Gnoblin, OutputConfig, OutputQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let outputs = model.outputs()?;
+    let outputs = g.outputs()?;
     let query = OutputQuery {
         name: Some("output-1".to_owned()),
         ..OutputQuery::default()
@@ -1101,10 +1094,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         scale: Some(1.25),
         ..OutputConfig::default()
     };
-    let notifier = Rc::clone(&model);
-    output.apply(&config)?.catch(move |error, code| {
+    output.apply(&config)?.catch(|g, error, code| {
         let text = format!("Display change refused ({code}): {error}");
-        notifier.spawn(&["notify-send".to_owned(), text], None)?;
+        g.spawn(&["notify-send".to_owned(), text], None)?;
         Ok(())
     })?;
     Ok(())
@@ -1450,17 +1442,15 @@ use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Gnoblin::get(&objects)?;
-    let input = model.input()?.primary()?;
+    let input = g.input()?.primary()?;
     input.bind(
         "Super+f",
-        Some(move |_event| {
+        Some(|g: &Gnoblin, _event| {
             let query = ClientQuery {
                 app_id: Some("org.gnome.Notes".to_owned()),
                 ..Default::default()
             };
-            if let Some(notes) = model.find_clients(Some(&query))?.first() {
+            if let Some(notes) = g.find_clients(Some(&query))?.first() {
                 notes.focus()?;
             }
             Ok(true)
@@ -1597,21 +1587,15 @@ def count_downloads(event: BindingEvent) -> None:
 gnoblin.input.primary.bind("Super+c", count_downloads)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::{BindingEvent, Gnoblin, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let input = model.input()?;
-    let primary = input.primary()?;
-    let spawner = Rc::clone(&model);
+    let primary = g.input()?.primary()?;
     primary.bind(
         "Super+c",
-        Some(move |_event: BindingEvent| {
-            let count = spawner.shell(
+        Some(|g: &Gnoblin, _event: BindingEvent| {
+            let count = g.shell(
                 "ls ~/Downloads | wc -l",
                 Some(&SpawnOptions {
                     cwd: None,
@@ -1623,10 +1607,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
                     timeout: None,
                 }),
             )?;
-            let inner = Rc::clone(&spawner);
-            count.wait()?.then(move || {
+            count.wait()?.then(move |g| {
                 let text = count.exit()?.and_then(|exit| exit.stdout).unwrap_or_default();
-                inner.spawn(&["notify-send".to_owned(), format!("{} files", text.trim())], None)?;
+                g.spawn(&["notify-send".to_owned(), format!("{} files", text.trim())], None)?;
                 Ok(())
             })?;
             Ok(true)

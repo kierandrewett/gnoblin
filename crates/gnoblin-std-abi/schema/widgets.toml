@@ -296,7 +296,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     entry.set_height(36.0)?;
     entry.set_fill("#313244")?;
     entry.mount_top()?;
-    entry.set_on_submit(|text| {
+    entry.set_on_submit(|_, text| {
         println!("submitted {text}");
         Ok(())
     })?;

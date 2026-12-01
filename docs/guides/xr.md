@@ -106,7 +106,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Extensions::get(&objects)?.configure(
         "xr",
         &options,
-        Some(|client: XrClient| Ok(!client.app_id.starts_with("org.keepassxc"))),
+        Some(|_: &Gnoblin, client: XrClient| Ok(!client.app_id.starts_with("org.keepassxc"))),
     )?;
     Ok(())
 }

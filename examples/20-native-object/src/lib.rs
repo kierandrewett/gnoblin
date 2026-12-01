@@ -36,7 +36,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let heard = Rc::new(Cell::new(0_u32));
     let counter = Rc::clone(&heard);
     entry
-        .on_changed(move || {
+        .on_changed(move |g| {
             counter.set(counter.get() + 1);
             g.log(&format!("object: heard changed #{}", counter.get()));
         })?
@@ -69,7 +69,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         action.focus, action.raise
     ));
 
-    g.bind("<Super>e", move || {
+    g.bind("<Super>e", move |g| {
         let before = heard.get();
         let typed = entry.insert("!").and_then(|()| entry.text());
         match typed {

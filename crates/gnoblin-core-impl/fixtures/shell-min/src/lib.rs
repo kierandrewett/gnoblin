@@ -13,8 +13,8 @@ fn say(line: &str) {
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
     g.log("shell-min init (core only)");
-    g.on_signal_named("lock", "requested", |_event| say("[shell-min] lock.requested"))?;
-    g.on_signal_named("tree", "attached", |_event| panic!("boom from the shell callback"))?;
+    g.on_signal_named("lock", "requested", |_, _event| say("[shell-min] lock.requested"))?;
+    g.on_signal_named("tree", "attached", |_, _event| panic!("boom from the shell callback"))?;
     #[cfg(feature = "next-minor")]
     say(&format!("[shell-min] uptime_ms={:?}", g.uptime_ms()));
     Ok(())

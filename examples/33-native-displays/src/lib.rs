@@ -67,7 +67,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             Rc::clone(&profile_id),
             objects.clone(),
         );
-        move || {
+        move |g: &Gnoblin| {
             if phase.get() != 0 {
                 return;
             }
@@ -131,7 +131,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             objects.clone(),
             Rc::clone(&one),
         );
-        move |_output: u64, error: String| {
+        move |g: &Gnoblin, _output: u64, error: String| {
             if phase.get() != 1 {
                 return;
             }
@@ -211,6 +211,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     manager.on_applied(on_applied)?.keep();
 
     g.log("displays: running");
-    on_changed();
+    on_changed(g);
     Ok(())
 }

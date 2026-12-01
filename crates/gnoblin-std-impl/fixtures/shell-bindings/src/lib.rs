@@ -18,18 +18,17 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     std::mem::forget(resizing);
 
     // The shell's own drag: asked to start only past ten pixels, told where the press was, and it raises the window it started on.
-    let context = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
-    let shell = g.clone();
+    let context = g.input()?.primary()?;
     context.bind(
         "Super+MouseMiddle+Drag",
-        Some(move |event: BindingEvent| {
+        Some(|g: &Gnoblin, event: BindingEvent| {
             let position = (event.position.x, event.position.y);
             match event.phase {
                 Some(BindingPhase::Start) => {
                     let Some(client) = &event.client else {
                         return Ok(false);
                     };
-                    shell.log(&format!(
+                    g.log(&format!(
                         "raiser start {} at {},{} local {:?}",
                         client.id()?,
                         position.0,
@@ -40,15 +39,15 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
                 }
                 Some(BindingPhase::Update) => {
                     if event.client.is_some() {
-                        shell.log(&format!("raiser update {},{}", position.0, position.1));
+                        g.log(&format!("raiser update {},{}", position.0, position.1));
                     }
                 }
                 Some(BindingPhase::End) => {
                     if event.client.is_some() {
-                        shell.log("raiser end");
+                        g.log("raiser end");
                     }
                 }
-                Some(BindingPhase::Cancel) if event.client.is_some() => shell.log("raiser cancel"),
+                Some(BindingPhase::Cancel) if event.client.is_some() => g.log("raiser cancel"),
                 Some(BindingPhase::Cancel) | None => {}
             }
             Ok(true)

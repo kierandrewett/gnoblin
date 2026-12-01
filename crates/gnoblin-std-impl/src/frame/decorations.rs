@@ -113,20 +113,19 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
     let g = &ui.g;
     let refuse = |error: gnoblin_core::host::CoreError| Fail::new(error.kind().code(), error.to_string());
     let mut listening = Vec::new();
-    listening.push(g.on_node_created("window", move |_| wake(ctx)).map_err(refuse)?);
-    listening.push(g.on_node_destroyed("window", move |_| wake(ctx)).map_err(refuse)?);
+    listening.push(g.on_node_created("window", move |_, _| wake(ctx)).map_err(refuse)?);
+    listening.push(g.on_node_destroyed("window", move |_, _| wake(ctx)).map_err(refuse)?);
     for property in FOLLOWED {
         listening.push(
-            g.on_class_property_changed("window", property, move |_, _| wake(ctx))
+            g.on_class_property_changed("window", property, move |_, _, _| wake(ctx))
                 .map_err(refuse)?,
         );
     }
     // The window the compositor takes a frame for stops being framed when this shell goes: the declaration is taken back. The toolkit
-    // of the generation is gone by the time this runs (its own hook is registered first), so the hook holds the handle itself.
+    // of the generation is gone by the time this runs (its own hook is registered first), so the hook uses the handle it is given.
     // An abandoned generation's hook never runs, and needs no guard (`retirement.rs`): the core rolls the stage's declaration back with
     // the stage, and the frames end with the toolkit. `stop` unsubscribes this hook, which a guard would take for an abandonment.
-    let farewell = g.clone();
-    listening.push(g.on_shutdown(move || withdraw(&farewell, ctx)).map_err(refuse)?);
+    listening.push(g.on_shutdown(move |g| withdraw(g, ctx)).map_err(refuse)?);
     {
         let mut world = ui.frames.borrow_mut();
         world.deco.listening = listening;

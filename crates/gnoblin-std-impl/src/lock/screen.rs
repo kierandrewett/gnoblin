@@ -77,7 +77,7 @@ pub(crate) fn begin(ui: &Rc<Ui>, style: LockStyle, obj: Obj) -> Res<()> {
     let objects = ui.g.objects().map_err(core_fail)?;
     let service = Rc::new(SessionLock::get(&objects)?);
     let ctx = ui.ctx;
-    let heard = service.on_answered(move |answer| {
+    let heard = service.on_answered(move |_, answer| {
         if let Some(ui) = find(ctx) {
             ui.lock.borrow_mut().answers.push(answer);
             ui.schedule();
@@ -89,11 +89,11 @@ pub(crate) fn begin(ui: &Rc<Ui>, style: LockStyle, obj: Obj) -> Res<()> {
         }
     };
     let listening = vec![
-        ui.g.on_class_property_changed("lock", "state", move |_, _| wake())
+        ui.g.on_class_property_changed("lock", "state", move |_, _, _| wake())
             .map_err(core_fail)?,
-        ui.g.on_class_property_changed("seat", "focus", move |_, _| wake())
+        ui.g.on_class_property_changed("seat", "focus", move |_, _, _| wake())
             .map_err(core_fail)?,
-        ui.g.on_node_created("lock", move |_| wake()).map_err(core_fail)?,
+        ui.g.on_node_created("lock", move |_, _| wake()).map_err(core_fail)?,
     ];
     {
         let mut world = ui.lock.borrow_mut();

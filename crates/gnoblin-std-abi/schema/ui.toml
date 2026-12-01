@@ -497,7 +497,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let widget = WidgetHandlers {
-        paint: Some(Box::new(move || {
+        paint: Some(Box::new(move |_| {
             Ok(vec![
                 PaintOp {
                     x: Some(0.0),
@@ -682,7 +682,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     let (surface, shown) = (Rc::clone(&canvas), Rc::clone(&level));
     let meter = WidgetHandlers {
-        paint: Some(Box::new(move || {
+        paint: Some(Box::new(move |_| {
             let (width, height) = (surface.width()?, surface.height()?);
             Ok(vec![
                 PaintOp {

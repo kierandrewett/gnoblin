@@ -15,10 +15,10 @@ use gnoblin::std::{Decorations, Titlebar};
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
-    let (shell, library) = (g.clone(), objects.clone());
-    decorations.set_frame(move |client, frame| {
+    let library = objects.clone();
+    decorations.set_frame(move |g, client, frame| {
         if !frame.server()? {
-            shell.log(&format!("frame: {} draws its own frame", client.app_id));
+            g.log(&format!("frame: {} draws its own frame", client.app_id));
             return Ok(true);
         }
         Titlebar::install(&library, &frame, None)?;
@@ -26,14 +26,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             Some(top) => top.thickness()?,
             None => 0.0,
         };
-        shell.log(&format!(
+        g.log(&format!(
             "frame: {} has a titlebar and its top edge takes {taken}",
             client.app_id
         ));
         if client.title == "close me"
             && let Some(actions) = frame.actions()?
         {
-            shell.log(&format!("frame: closing {} as its close button does", client.app_id));
+            g.log(&format!("frame: closing {} as its close button does", client.app_id));
             actions.close()?;
         }
         Ok(true)

@@ -96,7 +96,7 @@ fn bind_action<E>(
     input.bind(
         trigger,
         // An action that fails declines the press, so it goes on to the next binding.
-        Some(move |_event: BindingEvent| Ok(action().unwrap_or(false))),
+        Some(move |_: &Gnoblin, _event: BindingEvent| Ok(action().unwrap_or(false))),
         None,
     )?;
     Ok(())
@@ -123,7 +123,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     )?;
     Workspaces::get(&objects)?.add(&main)?;
 
-    let input = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
+    let input = g.input()?.primary()?;
 
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+j", move || d.toggle_split())?;

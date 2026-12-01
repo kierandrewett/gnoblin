@@ -701,7 +701,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     let library = objects.clone();
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         if !frame.server()? {
             return Ok(false);
         }
@@ -867,7 +867,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     let library = objects.clone();
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         if !frame.server()? {
             return Ok(false);
         }
@@ -875,7 +875,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         if let Some(bottom) = frame.bottom()? {
             bottom.set_size(4.0)?;
             bottom.set_fill("#7c3aed")?;
-            bottom.set_hide_when(|window| Ok(window.maximised))?; // no strip on a maximised window
+            bottom.set_hide_when(|_, window| Ok(window.maximised))?; // no strip on a maximised window
         }
         Ok(true)
     })?;
@@ -1587,7 +1587,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let decorations = Decorations::get(&objects)?;
     decorations.set_resize_handles(6.0)?;
     let library = objects.clone();
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         if !frame.server()? {
             return Ok(false); // a window that draws its own frame gets none
         }
@@ -1767,8 +1767,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     decorations.rule(
         Some("org.example.Clock"),
         None,
-        Some(|client: FrameClient| Ok(!client.fullscreen)),
-        Some(|_client, frame: WindowFrame| {
+        Some(|_: &Gnoblin, client: FrameClient| Ok(!client.fullscreen)),
+        Some(|_: &Gnoblin, _client, frame: WindowFrame| {
             if let Some(top) = frame.top()? {
                 top.set_size(8.0)?; // a thin strip in place of the titlebar
                 top.set_fill("#2a2b3c")?;

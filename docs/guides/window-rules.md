@@ -35,9 +35,8 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+    g.clients()?
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Editor" {
                 let _ = client.set_maximised(true);
             }
@@ -110,10 +109,10 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+    let clients = g.clients()?;
     clients.style()?.set_opacity(1.0)?;
     clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             let _ = client.set_maximised(false);
             if client.app_id().unwrap_or_default() == "org.gnome.TextEditor" {
                 let _ = client.set_maximised(true);
@@ -177,9 +176,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let code = Workspace::new(&objects, "code")?;
     Workspaces::get(&objects)?.add(&code)?;
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(move |client: Client, _clients: ClientCollection| {
+    g.clients()?
+        .on_added(move |_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Editor" {
                 let _ = client.move_to_workspace(&code);
             }
@@ -228,9 +226,8 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+    g.clients()?
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Player" {
                 let _ = client.set_secure(true);
                 let _ = client.set_floating(true);

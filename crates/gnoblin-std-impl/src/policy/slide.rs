@@ -311,7 +311,7 @@ fn settle_back(ui: &Rc<Ui>, run: &SlideFollow, to: Id) {
     }
     request_transition(ui, duration, write);
     let weak = Rc::downgrade(ui);
-    let timer = ui.g.after(duration.max(1.0) as u32, move || {
+    let timer = ui.g.after(duration.max(1.0) as u32, move |_| {
         let Some(ui) = weak.upgrade() else {
             return;
         };

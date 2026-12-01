@@ -817,25 +817,21 @@ class Hotplug(OutputCollectionListener):
 gnoblin.outputs.add_listener(Hotplug())
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::{Gnoblin, Output, OutputCollectionListenerHandlers};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let outputs = model.outputs()?;
-    let (plugged, unplugged) = (Rc::clone(&model), Rc::clone(&model));
+    let outputs = g.outputs()?;
     let listener = OutputCollectionListenerHandlers {
-        on_connected: Some(Box::new(move |output: Output| {
+        on_connected: Some(Box::new(|g, output: Output| {
             let text = format!("{} plugged in", output.name()?);
-            plugged.spawn(&["notify-send".to_owned(), text], None)?;
+            g.spawn(&["notify-send".to_owned(), text], None)?;
             Ok(())
         })),
-        on_disconnected: Some(Box::new(move |output: Output| {
+        on_disconnected: Some(Box::new(|g, output: Output| {
             let text = format!("{} unplugged", output.name()?);
-            unplugged.spawn(&["notify-send".to_owned(), text], None)?;
+            g.spawn(&["notify-send".to_owned(), text], None)?;
             Ok(())
         })),
         ..Default::default()
@@ -998,14 +994,14 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+    let clients = g.clients()?;
     clients
-        .on_title_changed(|client, title| {
+        .on_title_changed(|_, client, title| {
             println!("{}: {title}", client.app_id().unwrap_or_default());
         })?
         .keep();
     clients
-        .on_closed(|client| {
+        .on_closed(|_, client| {
             println!("{} closed", client.app_id().unwrap_or_default());
         })?
         .keep();
@@ -1270,9 +1266,8 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 fn count(g: &Gnoblin) -> gnoblin::Res<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(|client, _collection| {
+    g.clients()?
+        .on_added(|_, client, _collection| {
             println!("{} opened", client.app_id().unwrap_or_default());
         })?
         .keep();
@@ -1460,8 +1455,7 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 fn watch_focus(g: &Gnoblin) -> gnoblin::Res<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    let focus = clients.on_focus_changed(|client, focused| {
+    let focus = g.clients()?.on_focus_changed(|_, client, focused| {
         if focused {
             println!("{}", client.app_id().unwrap_or_default());
         }
@@ -1742,9 +1736,8 @@ example.rust = '''
 use gnoblin::Gnoblin;
 
 fn watch_outputs(g: &Gnoblin) -> gnoblin::Res<()> {
-    let outputs = Gnoblin::get(&g.objects()?)?.outputs()?;
-    outputs
-        .on_connected(|output| {
+    g.outputs()?
+        .on_connected(|_, output| {
             println!("{} connected", output.connector().unwrap_or_default());
         })?
         .keep();

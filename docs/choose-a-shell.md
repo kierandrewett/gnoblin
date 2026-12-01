@@ -54,11 +54,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     g.spawn(&["waybar".to_owned()], None)?;
     g.spawn(&["mako".to_owned()], None)?;
 
-    g.bind("<Super>d", move || {
-        if let Err(error) = g.spawn(&["fuzzel".to_owned()], None) {
-            g.log(&format!("cannot start fuzzel: {error}"));
-        }
-    })?;
+    g.bind("<Super>d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
     Ok(())
 }
 ```

@@ -28,42 +28,31 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         ..WorkspacePolicy::default()
     })?;
 
-    let model = Gnoblin::get(&g.objects()?)?;
-    let shell = g.clone();
-    model
-        .clients()?
-        .on_added(move |client, _| {
+    g.clients()?
+        .on_added(|g, client, _| {
             let workspace = client
                 .workspace()
                 .ok()
                 .flatten()
                 .and_then(|workspace| workspace.id().ok())
                 .unwrap_or_else(|| "none".to_owned());
-            shell.log(&format!(
+            g.log(&format!(
                 "client {} is on workspace {workspace}",
                 client.id().unwrap_or_default()
             ));
         })?
         .keep();
 
-    g.bind("<Super>Return", move || {
-        if let Err(error) = g.spawn(&["foot".to_owned()], None) {
-            g.log(&format!("cannot start a terminal: {error}"));
-        }
-    })?;
+    // A callback that fails has its error written to the log, so the terminal's start needs no handling here.
+    g.bind("<Super>Return", |g| g.spawn(&["foot".to_owned()], None))?;
 
     for (chord, step) in [("<Super>Right", 1), ("<Super>Left", -1)] {
-        g.bind(chord, move || {
-            let walked = (|| -> gnoblin::Result<()> {
-                let focused = Gnoblin::get(&g.objects()?)?.clients()?.focused()?;
-                if let Some(workspace) = focused.and_then(|client| client.workspace().ok().flatten()) {
-                    workspace.walk(step)?;
-                }
-                Ok(())
-            })();
-            if let Err(error) = walked {
-                g.log(&format!("cannot walk the workspaces: {error}"));
+        g.bind(chord, move |g| -> gnoblin::Result<()> {
+            let focused = g.clients()?.focused()?;
+            if let Some(workspace) = focused.and_then(|client| client.workspace().ok().flatten()) {
+                workspace.walk(step)?;
             }
+            Ok(())
         })?;
     }
 

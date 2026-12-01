@@ -30,7 +30,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     };
     ClientStyle::of_clients(&objects)?.set_filter(&[tint.into()])?;
 
-    g.bind("<Super>w", move || {
+    g.bind("<Super>w", |g| {
         let said = (|| -> gnoblin::Result<Vec<String>> {
             let mut warnings = Vec::new();
             for client in g.clients()?.to_list()? {

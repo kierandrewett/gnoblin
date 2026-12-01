@@ -36,11 +36,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+b", move || {
-        if let Err(error) = g.spawn(&["waybar".to_owned()], None) {
-            g.log(&format!("cannot start waybar: {error}"));
-        }
-    })?;
+    g.bind("Super+b", |g| g.spawn(&["waybar".to_owned()], None))?;
     Ok(())
 }
 ```

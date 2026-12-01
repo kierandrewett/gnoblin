@@ -100,23 +100,19 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     retile(g, &master);
     {
         let master = Rc::clone(&master);
-        g.on_client_created(move |_window, _| retile(g, &master))?.keep();
+        g.on_client_created(move |g, _window, _| retile(g, &master))?.keep();
     }
     {
         let master = Rc::clone(&master);
-        g.on_client_closed(move |_window| retile(g, &master))?.keep();
+        g.on_client_closed(move |g, _window| retile(g, &master))?.keep();
     }
 
-    g.bind("<Super>m", move || {
+    g.bind("<Super>m", move |g| {
         if let Some(window) = focused(g) {
             *master.borrow_mut() = window.id().ok();
             retile(g, &master);
         }
     })?;
-    g.bind("<Super>Return", move || {
-        if let Err(error) = g.spawn(&["foot".to_owned()], None) {
-            g.log(&format!("cannot start a terminal: {error}"));
-        }
-    })?;
+    g.bind("<Super>Return", |g| g.spawn(&["foot".to_owned()], None))?;
     Ok(())
 }

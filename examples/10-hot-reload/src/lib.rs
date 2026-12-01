@@ -57,6 +57,9 @@ fn windows_placed(g: &Host) -> Option<u32> {
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::Res<()> {
     // Kept state, adopted nodes and posters are the host layer's: the object model has no counterpart, so this example reaches it.
+    // So are two registrations: the model's `on_client_created` also hears the windows that are open already, which habit 4 leaves
+    // alone after a reload, and the model has no repeating timer. Their callbacks are handed the host layer, as the chords' are
+    // handed the root.
     let g = root.host();
     let kept = windows_placed(g);
     let placed = Rc::new(Cell::new(kept.unwrap_or(0)));
@@ -64,26 +67,21 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
     // Habit 1 and 4: the first generation places the windows that are open; a reload finds state and leaves them alone.
     let place = {
         let placed = Rc::clone(&placed);
-        move |window: &Window| {
+        move |g: &Host, window: &Window| {
             let n = placed.get();
             placed.set(n + 1);
             let offset = STEP * f64::from(n % 8);
             if let Err(error) = window.set_geometry(Rect::new(60.0 + offset, 60.0 + offset, 640.0, 480.0)) {
-                window
-                    .gnoblin()
-                    .log(&format!("cannot place window {}: {error}", window.id().0));
+                g.log(&format!("cannot place window {}: {error}", window.id().0));
             }
-            if let Err(error) = window
-                .gnoblin()
-                .keep_state(OPENED, &placed.get().to_le_bytes(), OPENED_VERSION)
-            {
-                window.gnoblin().log(&format!("cannot keep the window count: {error}"));
+            if let Err(error) = g.keep_state(OPENED, &placed.get().to_le_bytes(), OPENED_VERSION) {
+                g.log(&format!("cannot keep the window count: {error}"));
             }
         }
     };
     if kept.is_none() {
         for window in g.windows()? {
-            place(&window);
+            place(g, &window);
         }
     }
     g.on_client_created(place)?;
@@ -105,19 +103,19 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
     {
         let badge = badge.node.clone();
         let presses = Rc::clone(&presses);
-        g.bind("<Super>n", move || {
+        root.bind("<Super>n", move |g| {
             presses.set(presses.get() + 1);
             let result = badge
                 .set("z", f64::from(presses.get()))
-                .and_then(|()| badge.gnoblin().keep_state("presses", &presses.get().to_le_bytes(), 1));
+                .and_then(|()| g.keep_state("presses", &presses.get().to_le_bytes(), 1));
             if let Err(error) = result {
-                badge.gnoblin().log(&format!("cannot count a press: {error}"));
+                g.log(&format!("cannot count a press: {error}"));
             }
         })?;
     }
-    g.bind("<Super>r", move || {
+    root.bind("<Super>r", move |root| {
         if let Err(error) = g.request_reload() {
-            g.log(&format!("cannot ask for a reload: {error}"));
+            root.log(&format!("cannot ask for a reload: {error}"));
         }
     })?;
 
@@ -125,10 +123,10 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
     {
         let badge = badge.node.clone();
         let ticks = Rc::new(Cell::new(0u32));
-        g.every(50, move || {
+        g.every(50, move |g| {
             ticks.set(ticks.get() + 1);
             if let Err(error) = badge.set("y", f64::from(ticks.get())) {
-                badge.gnoblin().log(&format!("cannot count a tick: {error}"));
+                g.log(&format!("cannot count a tick: {error}"));
             }
         })?;
     }

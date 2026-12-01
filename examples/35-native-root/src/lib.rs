@@ -15,21 +15,21 @@
 use gnoblin::{Client, ClientQuery, Finds, Gnoblin, Output};
 
 /// What the shell logs about a window that appeared: what each member of the root answers now.
-fn report(g: &Gnoblin, root: &Gnoblin, client: &Client) -> gnoblin::Res<()> {
-    let windows = root.find::<Client>(None)?.len();
-    let foot = root
+fn report(g: &Gnoblin, client: &Client) -> gnoblin::Res<()> {
+    let windows = g.find::<Client>(None)?.len();
+    let foot = g
         .find::<Client>(Some(&ClientQuery {
             app_id: Some("foot".to_owned()),
             ..ClientQuery::default()
         }))?
         .len();
     // The test a filter record cannot say is a closure, as `find(kind, function)` is in the other two languages.
-    let titled = root
+    let titled = g
         .find_matching::<Client>(|found| Ok(found.title()?.starts_with("Term")))?
         .len();
-    let outputs = root.find::<Output>(None)?.len();
-    let motion = root.motion(200.0)?;
-    let shaders = root.compositor()?.user_shaders()?;
+    let outputs = g.find::<Output>(None)?.len();
+    let motion = g.motion(200.0)?;
+    let shaders = g.compositor()?.user_shaders()?;
     g.log(&format!(
         "root: created {}: windows = {windows}, appId foot = {foot}, title starts with Term = {titled}, outputs listed = {}, \
          motion(200) = {motion}, userShaders = {shaders}",
@@ -49,12 +49,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
     let (timers, clock) = (model.timers()?, model.timers()?);
     let started = clock.now()?;
-    timers.after(40.0, move || {
+    timers.after(40.0, move |g| {
         let moved = clock.now()? - started;
         g.log(&format!("root: the timer fired after its time: {}", moved >= 39.0));
         Ok(())
     })?;
-    let never = timers.after(10.0, move || {
+    let never = timers.after(10.0, |g| {
         g.log("root: a cancelled timer ran");
         Ok(())
     })?;
@@ -67,10 +67,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         <Output as Finds<Gnoblin>>::KIND
     ));
 
-    let root = Gnoblin::get(&objects)?;
     model
-        .on_client_created(move |client, _| {
-            if let Err(error) = report(g, &root, &client) {
+        .on_client_created(|g, client, _| {
+            if let Err(error) = report(g, &client) {
                 g.log(&format!("root: cannot report a window: {error}"));
             }
         })?

@@ -209,11 +209,11 @@ fn watch_seats(ctx: GnoblinCtx) -> Res<Host> {
         WATCHED.with(|watched| watched.borrow_mut().remove(&ctx));
     };
     crate::retirement::on_retire(&g, unwatch, unwatch).map_err(core_fail)?;
-    g.on_node_created("seat", move |_| seat_changed(ctx))
+    g.on_node_created("seat", move |_, _| seat_changed(ctx))
         .map_err(core_fail)?;
-    g.on_node_destroyed("seat", move |_| seat_changed(ctx))
+    g.on_node_destroyed("seat", move |_, _| seat_changed(ctx))
         .map_err(core_fail)?;
-    let _ = g.on_class_property_changed("seat", "name", move |_, _| seat_changed(ctx));
+    let _ = g.on_class_property_changed("seat", "name", move |_, _, _| seat_changed(ctx));
     WATCHED.with(|watched| watched.borrow_mut().insert(ctx, g.clone()));
     Ok(g)
 }
@@ -321,20 +321,20 @@ fn subscribe(world: &Rc<XrWorld>) -> Res<()> {
     let g = &world.g;
     crate::retirement::on_retire(g, move || shutdown(ctx), move || abandoned(ctx)).map_err(core_fail)?;
     // The keyboard moved: the ring turns with the focus.
-    let _ = g.on_class_property_changed("seat", "focus", move |_, _| ask(ctx));
+    let _ = g.on_class_property_changed("seat", "focus", move |_, _, _| ask(ctx));
     // A compositor older than the controller class has none to follow.
-    let _ = g.on_node_created("controller", move |_| ask(ctx));
-    let _ = g.on_node_destroyed("controller", move |_| ask(ctx));
+    let _ = g.on_node_created("controller", move |_, _| ask(ctx));
+    let _ = g.on_node_destroyed("controller", move |_, _| ask(ctx));
     for key in CONTROLLER_KEYS {
-        let _ = g.on_class_property_changed("controller", key, move |_, _| ask(ctx));
+        let _ = g.on_class_property_changed("controller", key, move |_, _, _| ask(ctx));
     }
     for key in ["layer_budget", "metres", "name"] {
-        let _ = g.on_class_property_changed("camera", key, move |_, _| ask(ctx));
+        let _ = g.on_class_property_changed("camera", key, move |_, _, _| ask(ctx));
     }
-    g.on_node_created("window", move |_| ask(ctx)).map_err(core_fail)?;
-    g.on_node_destroyed("window", move |_| ask(ctx)).map_err(core_fail)?;
+    g.on_node_created("window", move |_, _| ask(ctx)).map_err(core_fail)?;
+    g.on_node_destroyed("window", move |_, _| ask(ctx)).map_err(core_fail)?;
     for key in WINDOW_KEYS {
-        let _ = g.on_class_property_changed("window", key, move |_, _| ask(ctx));
+        let _ = g.on_class_property_changed("window", key, move |_, _, _| ask(ctx));
     }
     Ok(())
 }
@@ -801,7 +801,7 @@ impl XrWorld {
         let due = drags::settle_due(self, &session).map_or(FRAME_MS, |left| left.min(FRAME_MS));
         let ctx = self.ctx;
         let delay = due.ceil().max(1.0) as u32;
-        match self.g.after(delay, move || wake(ctx)) {
+        match self.g.after(delay, move |_| wake(ctx)) {
             Ok(timer) => *self.timer.borrow_mut() = Some(timer),
             Err(error) => self.warn(&format!("xr: the frame timer could not be set: {error}")),
         }

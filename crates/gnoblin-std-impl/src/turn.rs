@@ -800,7 +800,7 @@ fn play_slide(std: &Rc<Std>, g: &Host, play: Play) {
     }
     let (from, resting) = (play.from, play.resting);
     let ms = play.duration_ms.round().clamp(1.0, f64::from(u32::MAX)) as u32;
-    let ended = g.after(ms, move || {
+    let ended = g.after(ms, move |_| {
         let Some(std) = state::find(ctx) else {
             return;
         };

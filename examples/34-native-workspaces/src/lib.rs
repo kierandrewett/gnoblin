@@ -25,7 +25,7 @@ use gnoblin::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
 
 /// Equal columns: the layout this shell implements.
 fn columns() -> LayoutHandlers {
-    LayoutHandlers::new(|context| {
+    LayoutHandlers::new(|_, context| {
         let area = context.area.clone();
         let count = context.children.len().max(1) as f64;
         let width = (area.width / count).floor();
@@ -139,10 +139,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     ));
     let held_layouts = Rc::new(RefCell::new(Vec::new()));
     if let Some(clients) = main.clients()? {
-        let (main, g) = (main.clone(), g.clone());
+        let main = main.clone();
         let counted = main.clients()?;
         clients
-            .on_added(move |client| {
+            .on_added(move |g, client| {
                 let count = counted.as_ref().and_then(|clients| clients.length().ok()).unwrap_or(0);
                 g.log(&format!(
                     "workspaces: client {} joined {}, {count} windows",
@@ -153,17 +153,16 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             .keep();
     }
 
-    let core = g.objects()?;
-    let Some(context) = Gnoblin::get(&core)?.input()?.primary().ok() else {
+    let Some(context) = g.input()?.primary().ok() else {
         g.log("workspaces: the compositor reports no seat");
         return Ok(());
     };
 
     for (at, name) in NAMES.iter().enumerate() {
-        let (workspace, g, objects, keep) = (main.clone(), g.clone(), objects.clone(), held_layouts.clone());
+        let (workspace, objects, keep) = (main.clone(), objects.clone(), held_layouts.clone());
         context.bind(
             &format!("Super+{}", at + 1),
-            Some(move |_| {
+            Some(move |g: &Gnoblin, _| {
                 let done = give_layout(&objects, &workspace, at, &keep).is_ok();
                 g.log(&format!(
                     "workspaces: {} has the {name} layout: {done}",
@@ -175,10 +174,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         )?;
     }
     for (trigger, workspace) in [("Super+9", side.clone()), ("Super+0", main.clone())] {
-        let g = g.clone();
         context.bind(
             trigger,
-            Some(move |_| {
+            Some(move |g: &Gnoblin, _| {
                 let shown = workspace.show(None).is_ok();
                 g.log(&format!(
                     "workspaces: show {}: {shown}, active {:?}",
@@ -193,13 +191,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     // One function follows the drag from the press to the end. The press picks the window under the pointer.
     let held: Rc<RefCell<Option<Held>>> = Rc::new(RefCell::new(None));
-    let Some(seat) = Gnoblin::get(&core)?.input()?.primary().ok() else {
+    let Some(seat) = g.input()?.primary().ok() else {
         return Ok(());
     };
-    let (workspace, shell) = (main.clone(), g.clone());
+    let workspace = main.clone();
     context.bind(
         "Super+MouseLeft+Drag",
-        Some(move |event: BindingEvent| {
+        Some(move |g: &Gnoblin, event: BindingEvent| {
             let at = (event.position.x, event.position.y);
             match event.phase {
                 Some(BindingPhase::Start) => {
@@ -216,10 +214,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                     let Some(split) =
                         client.and_then(|client| workspace.find_split(&client, at.0, at.1).ok().flatten())
                     else {
-                        shell.log("workspaces: the press is on no divider");
+                        g.log("workspaces: the press is on no divider");
                         return Ok(false);
                     };
-                    shell.log(&format!("workspaces: divider {} at {}", split.token, split.ratio));
+                    g.log(&format!("workspaces: divider {} at {}", split.token, split.ratio));
                     *held.borrow_mut() = Some(Held { split, from: at });
                 }
                 Some(BindingPhase::Update) => {
@@ -255,13 +253,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 }
                 Some(BindingPhase::End) => {
                     if let Some(drag) = held.borrow_mut().take() {
-                        shell.log(&format!("workspaces: divider {} dropped", drag.split.token));
+                        g.log(&format!("workspaces: divider {} dropped", drag.split.token));
                     }
                 }
                 Some(BindingPhase::Cancel) => {
                     if let Some(drag) = held.borrow_mut().take() {
                         let _ = workspace.reset_split(drag.split.token);
-                        shell.log(&format!("workspaces: divider {} put back", drag.split.token));
+                        g.log(&format!("workspaces: divider {} put back", drag.split.token));
                     }
                 }
                 None => {}

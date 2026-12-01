@@ -742,7 +742,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     )?);
     panel.show_client(&client)?;
     let handle = Rc::clone(&panel);
-    panel.on_pointer(move |event| {
+    panel.on_pointer(move |_, event| {
         if !matches!(event.edge, PointerEdge::Press) {
             return;
         }
@@ -856,12 +856,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let mut three_d = false;
     seat.bind(
         "Super+Tab",
-        Some(move |_| {
+        Some(move |g: &Gnoblin, _| {
             three_d = !three_d;
             let camera = Rc::clone(if three_d { &deep } else { &flat });
             let context = Rc::clone(&context);
-            model.request_transition(
-                move || {
+            g.request_transition(
+                move |_| {
                     if let Some(display) = context.active_display()? {
                         if let Some(viewport) = display.viewport()? {
                             viewport.set_camera(&camera)?;
@@ -873,7 +873,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                     duration: 750.0,
                     ..TransitionOptions::default()
                 }),
-                Some(|| Ok(())),
+                Some(|_: &Gnoblin| Ok(())),
             )?;
             Ok(true)
         }),
@@ -1080,7 +1080,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let primary = input.primary()?;
     if let Some(client) = primary.focused_client()? {
         if let Some(properties) = client.properties()? {
-            properties.bind_double("opacity", move || Ok(if client.focused()? { 1.0 } else { 0.7 }))?;
+            properties.bind_double("opacity", move |_| Ok(if client.focused()? { 1.0 } else { 0.7 }))?;
         }
     }
     Ok(())

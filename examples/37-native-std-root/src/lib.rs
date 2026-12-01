@@ -67,15 +67,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let ran = Rc::new(Cell::new(false));
     let marker = Rc::clone(&ran);
     model.request_transition(
-        move || {
+        move |_| {
             marker.set(true);
             Ok(())
         },
         Some(&lasting(0.0)),
-        Some(|| Ok(())),
+        Some(|_: &Gnoblin| Ok(())),
     )?;
     g.log(&format!("stdroot: requestTransition ran its work: {}", ran.get()));
-    match model.request_transition(|| Ok(()), Some(&lasting(-1.0)), Some(|| Ok(()))) {
+    match model.request_transition(|_| Ok(()), Some(&lasting(-1.0)), Some(|_: &Gnoblin| Ok(()))) {
         Ok(_) => g.log("stdroot: requestTransition refused: no"),
         Err(error) => g.log(&format!("stdroot: requestTransition refused: {error}")),
     }
@@ -120,7 +120,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             objects.clone(),
             Rc::clone(&done),
         );
-        move || {
+        move |g: &Gnoblin| {
             if done.get() || displays.length().unwrap_or(0) == 0 {
                 return;
             }
@@ -256,6 +256,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     displays.on_changed(on_changed.clone())?.keep();
 
     g.log("stdroot: running");
-    on_changed();
+    on_changed(g);
     Ok(())
 }

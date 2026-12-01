@@ -21,6 +21,11 @@
 //!   is in the catalog, whatever name `export` gives the method on a handle;
 //! - a `callback` type is a Rust closure, wherever a property, a constructor or a method takes one.
 //!
+//! Every closure the library calls (a callback, a signal listener, a property watch, the handler of an interface) is handed the root of
+//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin_core::objects::root_of`), so a shell never captures a clone
+//! of the root to reach the model from a callback. A catalog with no core (a test fixture's library) has no root, and its closures take
+//! only their arguments.
+//!
 //! `Objects` is the handle on one library for one generation. The ids of a class are looked up by name the first time a call needs
 //! them, so a shell built against an older catalog works against a newer library and fails only on a name that is missing.
 //!
@@ -130,6 +135,43 @@ struct Renderer<'a> {
     docs: &'a NamespaceDocs,
     /// Where the declarations written are noted, for the reference model.
     declarations: Option<&'a Declarations>,
+    /// The root every closure of the namespace is handed first, when the catalog has one.
+    root: Option<Root>,
+}
+
+/// The namespace and the class of the root of the object model.
+const ROOT_NAMESPACE: &str = "gnoblin.model";
+const ROOT_CLASS: &str = "gnoblin";
+
+/// The root of the object model, the class `gnoblin` of `gnoblin.model`, as the closures of a namespace receive it: a callback, a signal
+/// listener, a property watch and the handler of an interface are each called with `&Gnoblin` of the generation they run in first, so
+/// a shell's closure reaches the whole model without capturing a clone of the root.
+struct Root {
+    /// The type a closure takes a reference to: `Gnoblin` in the core's own namespace, the core's typed class in a library's.
+    ty: String,
+    /// The function that gives the root of a generation (`fn(GnoblinCtx) -> Res<&'static Gnoblin>`). In the core's namespace it is the
+    /// `root_of` of the module that includes the generated file, which is the core SDK's `objects`.
+    of: String,
+}
+
+impl Root {
+    /// The root of the catalog's object model for the closures of `namespace`, or `None` for a catalog with no core (a test fixture's
+    /// library): its closures take only their arguments.
+    fn of(catalog: &Catalog, namespace: &Namespace) -> Option<Root> {
+        let home = Namespace::parse(ROOT_NAMESPACE).ok()?;
+        let class = catalog.objects(&home).find(|object| object.name == ROOT_CLASS)?;
+        if *namespace == home {
+            return Some(Root {
+                ty: class_name(class),
+                of: "super::root_of".to_owned(),
+            });
+        }
+        let path = crate_path_of(&home).ok()?;
+        Some(Root {
+            ty: format!("{path}::{}", class_name(class)),
+            of: format!("{path}::root_of"),
+        })
+    }
 }
 
 fn class_name(object: &ObjectType) -> String {
@@ -222,6 +264,7 @@ impl<'a> Renderer<'a> {
             callbacks,
             docs,
             declarations: None,
+            root: Root::of(catalog, namespace),
         };
         let mut names = BTreeSet::new();
         for name in gen_
@@ -341,8 +384,38 @@ impl<'a> Renderer<'a> {
         };
         Ok(format!(
             "FnMut({}) -> crate::Res<{returns}> + 'static",
-            params.join(", ")
+            self.closure_params(&params)
         ))
+    }
+
+    /// The parameter list of a closure the namespace calls: `&Gnoblin` first when the catalog has a root, then `params`.
+    fn closure_params(&self, params: &[String]) -> String {
+        self.root
+            .iter()
+            .map(|root| format!("&{}", root.ty))
+            .chain(params.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The statement that keeps the generation of `objects` for a closure that finds the root when it runs, or nothing.
+    fn keep_ctx(&self, indent: &str, objects: &str) -> String {
+        if self.root.is_some() {
+            format!("{indent}let ctx = {objects}.api.ctx();\n")
+        } else {
+            String::new()
+        }
+    }
+
+    /// The arguments a closure is called with: the root of the generation (found by the expression [`Self::keep_ctx`] kept) first,
+    /// when the catalog has one, then `reads`.
+    fn closure_args(&self, reads: &[String]) -> String {
+        self.root
+            .iter()
+            .map(|root| format!("{}(ctx)?", root.of))
+            .chain(reads.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// A field or an argument as the value a closure or a signal listener receives.
@@ -1331,12 +1404,16 @@ pub struct @Options@ {
         let watch = format!("on_{}_changed", property_stem(property));
         claim(&watch)?;
         let owned = self.owned(&property.ty)?;
-        let sig =
-            format!("pub fn {watch}(&self, mut run: impl FnMut({owned}) + 'static) -> crate::Res<crate::Listener>");
+        let sig = format!(
+            "pub fn {watch}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
+            self.closure_params(&[owned])
+        );
         self.declared(schema_class, &format!("{schema}#changed"), &sig);
+        let keep = self.keep_ctx("        ", "self.objects");
+        let call = self.closure_args(&["go::typed::arg(&objects, args, 0)?".to_owned()]);
         let _ = write!(
             out,
-            "{doc_watch}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n        let objects = self.objects.clone();\n        let reg = self.objects.api.listen(self.object.handle(), {id}, move |_, args| {{\n            run(go::typed::arg(&objects, args, 0)?);\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n"
+            "{doc_watch}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let objects = self.objects.clone();\n        let reg = self.objects.api.listen(self.object.handle(), {id}, move |_, args| {{\n            run({call});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n"
         );
         Ok(())
     }
@@ -1540,20 +1617,21 @@ pub struct @Options@ {
             .collect();
         let schema = &signal.name;
         // A signal with no fields reads nothing, so it needs neither the namespace handle nor the arguments.
-        let (keep, args) = if signal.fields.is_empty() {
+        let (objects, args) = if signal.fields.is_empty() {
             ("", "_args")
         } else {
             ("        let objects = self.objects.clone();\n", "args")
         };
+        let keep = format!("{}{objects}", self.keep_ctx("        ", "self.objects"));
         let sig = format!(
             "pub fn {ident}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
-            types.join(", ")
+            self.closure_params(&types)
         );
         self.declared(schema_class, schema, &sig);
         let _ = write!(
             out,
-            "{doc_signal}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let reg = self.objects.api.listen(self.object.handle(), ids.s_{name}, move |_, {args}| {{\n            run({reads});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n",
-            reads = reads.join(", "),
+            "{doc_signal}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let reg = self.objects.api.listen(self.object.handle(), ids.s_{name}, move |_, {args}| {{\n            run({call});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n",
+            call = self.closure_args(&reads),
             name = snake(schema),
         );
         Ok(())
@@ -1600,7 +1678,8 @@ pub struct @Options@ {
                 Some(ty) => self.owned(ty)?,
                 None => "()".to_owned(),
             };
-            let closure = format!("Box<dyn FnMut({}) -> crate::Res<{returns}>>", params.join(", "));
+            let closure_params = self.closure_params(&params);
+            let closure = format!("Box<dyn FnMut({closure_params}) -> crate::Res<{returns}>>");
             let optional = !method.required;
             let note = format!(
                 "The method `{schema}`{}.",
@@ -1624,8 +1703,7 @@ pub struct @Options@ {
                 starts.push(format!("{ident}: None"));
             } else {
                 required.push(format!(
-                    "{ident}: impl FnMut({}) -> crate::Res<{returns}> + 'static",
-                    params.join(", ")
+                    "{ident}: impl FnMut({closure_params}) -> crate::Res<{returns}> + 'static"
                 ));
                 required_inits.push(format!("{ident}: Box::new({ident})"));
             }
@@ -1635,7 +1713,7 @@ pub struct @Options@ {
             let reads: Vec<String> = (0..method.params.len())
                 .map(|index| format!("go::typed::arg(objects, args, {index})?"))
                 .collect();
-            let reads = reads.join(", ");
+            let reads = self.closure_args(&reads);
             if optional {
                 marks.push(format!("if {local}.is_some() {{ implemented.push(ids.{field}); }}"));
                 arms.push(format!(
@@ -1719,7 +1797,7 @@ impl @Ids@ {
         let mut implemented = Vec::new();
         @Marks@
         @Copies@
-        let objects_for_args = objects.clone();
+@Keep@        let objects_for_args = objects.clone();
         let obj = objects.api.implement(ids.class, &implemented, move |member, args| {
             let objects = &objects_for_args;
             @Arms@
@@ -1791,6 +1869,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
                 ("Marks", &marks.join("\n        ")),
                 ("Copies", &copies.join("\n        ")),
                 ("Arms", &arms.join("\n            ")),
+                ("Keep", &self.keep_ctx("        ", "objects")),
             ],
         );
         Ok((ids, text))
@@ -1802,27 +1881,31 @@ impl go::typed::FromVal<Objects> for @Name@ {
         let reads: Vec<String> = (0..declared.params.len())
             .map(|index| format!("go::typed::arg(&objects, args, {index})?"))
             .collect();
-        // A callback with no parameters reads nothing: it keeps neither the objects nor the arguments.
-        let template = if declared.params.is_empty() {
-            r#"fn make_@Name@(_objects: &Objects, mut run: @Closure@) -> go::Val {
-    go::typed::callback(move |_args| run().map(|answer| go::typed::ToVal::to_val(&answer)))
-}
-
-"#
-        } else {
-            r#"fn make_@Name@(objects: &Objects, mut run: @Closure@) -> go::Val {
-    let objects = objects.clone();
-    go::typed::callback(move |args| run(@Reads@).map(|answer| go::typed::ToVal::to_val(&answer)))
-}
-
-"#
-        };
+        // A callback with no parameters reads nothing: it keeps neither the objects nor the arguments, and with no root to find it does
+        // not read the handle at all.
+        let reads_args = !declared.params.is_empty();
+        let keep = format!(
+            "{}{}",
+            self.keep_ctx("    ", "objects"),
+            if reads_args {
+                "    let objects = objects.clone();\n"
+            } else {
+                ""
+            }
+        );
         Ok(fill(
-            template,
+            r#"fn make_@Name@(@Param@: &Objects, mut run: @Closure@) -> go::Val {
+@Keep@    go::typed::callback(move |@Args@| run(@Call@).map(|answer| go::typed::ToVal::to_val(&answer)))
+}
+
+"#,
             &[
                 ("Name", &snake(&declared.name)),
+                ("Param", if keep.is_empty() { "_objects" } else { "objects" }),
                 ("Closure", &closure),
-                ("Reads", &reads.join(", ")),
+                ("Keep", &keep),
+                ("Args", if reads_args { "args" } else { "_args" }),
+                ("Call", &self.closure_args(&reads)),
             ],
         ))
     }

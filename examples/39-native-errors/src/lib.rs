@@ -51,12 +51,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // A window the shell has been told of is always told closed. The model reads the tree a batch at a time, so a window that opens
     // and closes within a single batch is told of neither way.
     model
-        .on_client_created(move |_client, _| g.log("errors: a window appeared"))?
+        .on_client_created(|g, _client, _| g.log("errors: a window appeared"))?
         .keep();
 
     // A window that has closed is still a `Client`; a call on it says it is gone.
     model
-        .on_client_closed(move |client| {
+        .on_client_closed(|g, client| {
             let title = client.title().unwrap_or_default();
             match client.close() {
                 Ok(()) => g.log(&format!("errors: {title}: a closed window was answered")),

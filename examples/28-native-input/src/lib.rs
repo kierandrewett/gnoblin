@@ -26,7 +26,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // A press runs the binding of the higher priority first. It declines, so the press goes on to the next.
     context.bind(
         "Super+a",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log("input: high declines Super+a");
             Ok(false)
         }),
@@ -38,7 +38,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     )?;
     context.bind(
         "Super+a",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log("input: low handles Super+a");
             Ok(true)
         }),
@@ -51,7 +51,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     // The chord the next generation of the shell is handed.
     context.bind(
         "Super+b",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log(&format!("input: generation {GENERATION} handles Super+b"));
             Ok(true)
         }),

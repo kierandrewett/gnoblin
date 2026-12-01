@@ -80,8 +80,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+Return", move || shell.spawn(&["foot".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
     g.log("myshell is running");
     Ok(())
 }
@@ -312,11 +311,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let root = Gnoblin::get(&objects)?;
-    let clients = root.clients()?;
-    let process = root.process()?;
-    let listener = clients.on_added(move |client, _collection| {
+    let process = g.process()?;
+    let listener = g.clients()?.on_added(move |_, client, _collection| {
         let (Ok(app_id), Ok(title)) = (client.app_id(), client.title()) else {
             return;
         };

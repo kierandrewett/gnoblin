@@ -355,29 +355,23 @@ input.bind("Super+l", lock)
 input.bind("Super+Shift+r", reload_config)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let input = model.input()?;
-    let context = input.primary()?;
-    let locker = Rc::clone(&model);
+    let context = g.input()?.primary()?;
     context.bind(
         "Super+l",
-        Some(move |_event| {
-            locker.session()?.lock()?;
+        Some(|g: &Gnoblin, _event| {
+            g.session()?.lock()?;
             Ok(true)
         }),
         None,
     )?;
-    let reloader = Rc::clone(&model);
     context.bind(
         "Super+Shift+r",
-        Some(move |_event| {
-            reloader.runtime()?.reload_config()?;
+        Some(|g: &Gnoblin, _event| {
+            g.runtime()?.reload_config()?;
             Ok(true)
         }),
         None,
@@ -436,17 +430,12 @@ def notify_failure(error, code):
 gnoblin.session.suspend().catch(notify_failure)
 '''
 example.rust = '''
-use std::rc::Rc;
-
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let session = model.session()?;
-    let notifier = Rc::clone(&model);
-    session.suspend()?.catch(move |error, code| {
-        notifier.spawn(&["notify-send".to_owned(), format!("Suspend failed: {code}: {error}")], None)?;
+    g.session()?.suspend()?.catch(|g, error, code| {
+        g.spawn(&["notify-send".to_owned(), format!("Suspend failed: {code}: {error}")], None)?;
         Ok(())
     })?;
     Ok(())
@@ -526,7 +515,7 @@ use gnoblin::Gnoblin;
 fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
     let session = Gnoblin::get(&objects)?.session()?;
-    session.on_bell(|_session, count| println!("Bell number {count}"))?.keep();
+    session.on_bell(|_, _session, count| println!("Bell number {count}"))?.keep();
     Ok(())
 }
 '''
