@@ -55,7 +55,7 @@ A shell that uses only the core never maps the std library.
   Nothing it writes is committed.
 - `crates/gnoblin-schema`: the classes, properties, methods, signals and error codes of the tree, with the version that
   added each member. The ABI is addressed by these names.
-- `data/js`: the hand-written TypeScript library (`gnoblin-core`, `gnoblin-std`) installed as `share/gnoblin/js`.
+- `data/js`: the hand-written TypeScript library (`gnoblin-core/`, imported as `gnoblin`, and `gnoblin-std/`, imported as `gnoblin/std`) installed as `share/gnoblin/js`.
 
 ### The compositor
 

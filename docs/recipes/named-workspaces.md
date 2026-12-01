@@ -7,8 +7,8 @@ ID with the value `gnoblinctl window list --json` prints:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import { FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, Workspaces } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, Workspaces } from "gnoblin/std";
 
 const workspaces = Workspaces.get();
 const layouts = {

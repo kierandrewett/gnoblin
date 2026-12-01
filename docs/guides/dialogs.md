@@ -26,8 +26,8 @@ answer for you, or see a passphrase.
 ::: tabs
 
 ```typescript
-import { DialogListener } from "gnoblin-core";
-import type { DialogRequest } from "gnoblin-core";
+import { DialogListener } from "gnoblin";
+import type { DialogRequest } from "gnoblin";
 
 class NoScreenshots extends DialogListener {
     onConsentRequest(request: DialogRequest) {

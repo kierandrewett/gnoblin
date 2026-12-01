@@ -2,7 +2,7 @@
 // from (src/lib/server/reference.ts). `yarn build` runs it first.
 //
 // The file is the `reference` target of the SDK generator (crates/gnoblin-sdkgen): every class, property, method, signal, enum, record and
-// callback of gnoblin-core and gnoblin-std with its description, how each language spells it and the line each SDK file declares for it.
+// callback of gnoblin and gnoblin/std with its description, how each language spells it and the line each SDK file declares for it.
 // Nothing in the site spells a member itself, and nothing it writes is committed (.generated/ is ignored by Git).
 //
 //   node scripts/reference.mjs                         run the generator (needs the Rust toolchain of the repository)

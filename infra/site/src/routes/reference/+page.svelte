@@ -11,13 +11,13 @@
     <title>API reference · Gnoblin</title>
     <meta
         name="description"
-        content="Every class, record and enum of gnoblin-core and gnoblin-std, with its properties, methods and events in TypeScript, Python and Rust."
+        content="Every class, record and enum of gnoblin and gnoblin/std, with its properties, methods and events in TypeScript, Python and Rust."
     />
 </svelte:head>
 
 <h1>API reference</h1>
 <p class="ref-lede">
-    Every class, record and enum of <code>gnoblin-core</code> and <code>gnoblin-std</code>, with its properties, methods
+    Every class, record and enum of <code>gnoblin</code> and <code>gnoblin/std</code>, with its properties, methods
     and events in TypeScript, Python and Rust. A name is spelled the way the language picked above spells it.
 </p>
 

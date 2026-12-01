@@ -296,7 +296,7 @@ gnoblinctl config init
 
 ```text
 ok  shell.ts written: /home/me/.config/gnoblin/shell.ts
-ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files, the real sources of `gnoblin-core` and `gnoblin-std`)
+ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files, the real sources of `gnoblin` and `gnoblin/std`)
 ok  gnoblin.d.ts refreshed: /home/me/.config/gnoblin/.gnoblin/gnoblin.d.ts
 ok  tsconfig.json created: /home/me/.config/gnoblin/tsconfig.json
 
@@ -407,7 +407,7 @@ ok  shell.ts  loads in the dry-run shell
 The module runs in a throwaway shell with a one second budget. It reports:
 
 - a syntax error
-- an import that does not resolve, or a name the `gnoblin-core` or `gnoblin-std` module does not export
+- an import that does not resolve, or a name the `gnoblin` or `gnoblin/std` module does not export
 - an import cycle that fails
 - a value, trigger or object the shell refuses
 - a throw at the top level
@@ -433,7 +433,7 @@ hint:  import `./` or `../` paths under the config directory, or `gnoblin`
 An import that nothing in the file uses is dropped when types are stripped, as
 TypeScript drops it, so the check never loads it. `--types` does check it.
 
-A name the `gnoblin-core` or `gnoblin-std` module does not export, and a value or
+A name the `gnoblin` or `gnoblin/std` module does not export, and a value or
 a trigger the shell refuses, are reported the way a session reports them:
 
 ```text
@@ -460,7 +460,7 @@ A file that reads live state sees that empty world. Counting windows, walking
 there is none.
 
 A file that assumes a window or an output is there, and reads a property of it,
-throws, as it does in a session with none. The `gnoblin-core` and `gnoblin-std`
+throws, as it does in a session with none. The `gnoblin` and `gnoblin/std`
 modules are the real ones and not stand-ins, so the names you import from them
 must exist.
 
@@ -499,7 +499,7 @@ With `--json`, `check` prints one document:
 `gnoblinctl types init [DIR]` writes the files an editor needs, so completion, hover and go-to-definition work with no
 build step. `DIR` defaults to the config directory, `$XDG_CONFIG_HOME/gnoblin` or `~/.config/gnoblin`.
 
-The types of `import ... from "gnoblin-core"` and `"gnoblin-std"` are the library's own TypeScript source, not a description of it. The command
+The types of `import ... from "gnoblin"` and `"gnoblin/std"` are the library's own TypeScript source, not a description of it. The command
 writes that source as files and points the compiler at them, so go-to-definition opens the file the shell runs, hover
 shows the comment written above the class, and a class extends the class it really extends (`Camera3D` is a `Node`).
 
@@ -510,8 +510,8 @@ shows the comment written above the class, and a class extends the class it real
   .gnoblin/                  generated, rewritten on every run
     tsconfig.json            the compiler options and the two `paths` that find the library
     gnoblin.d.ts             the `gnoblin` and `console` globals
-    lib/                     the library, one directory a package: `gnoblin-core` is gnoblin-core/index.ts,
-                             `gnoblin-std/scene` is gnoblin-std/scene.ts, `gnoblin-std/scene/node` is
+    lib/                     the library, one directory a package: `gnoblin` is gnoblin-core/index.ts,
+                             `gnoblin/std/scene` is gnoblin-std/scene.ts, `gnoblin/std/scene/node` is
                              gnoblin-std/scene/node.ts, and so on
     VERSION                  the release that wrote the directory
     .gitignore               so a repository that holds your config skips the directory
@@ -530,7 +530,7 @@ gnoblinctl types init
 ```
 
 ```text
-ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (200 files, the real sources of `gnoblin-core` and `gnoblin-std`)
+ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (200 files, the real sources of `gnoblin` and `gnoblin/std`)
 ok  gnoblin.d.ts refreshed: /home/me/.config/gnoblin/.gnoblin/gnoblin.d.ts
 ok  tsconfig.json created: /home/me/.config/gnoblin/tsconfig.json
 ```
@@ -622,7 +622,7 @@ The prompt shows only what the expression you just ran printed; the log has the 
 | `inspect.render(value)`, `inspect.plain(value)` | What the prompt prints for a value; the value as plain data.                    |
 
 `gnoblin.clients.focused` is the window that holds the keyboard focus, or `undefined`. `inspect` exists at the prompt, and a
-TypeScript shell can import it with `import { inspect } from "gnoblin-core"`.
+TypeScript shell can import it with `import { inspect } from "gnoblin"`.
 
 Each entry of `describeBindings()` says who owns the binding (`owner`: `context`, the seat's own bindings, `layout` or
 `device`) and where it ranks. `rank` orders the bindings of one trigger the way a press does:

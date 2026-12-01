@@ -82,7 +82,7 @@ Generated Rust is not formatted in a build: the compiler does not care, and `gen
 
 - **Rust.** `gnoblin-core` and `gnoblin-std-dyn` `include!` the file inside an inline module, so `crate::generated::...` is the path
   it always was.
-- **JavaScript and TypeScript.** `gnoblin-js` embeds `gnoblin-core/generated/*` and `gnoblin-std/generated/*` and serves them under
+- **JavaScript and TypeScript.** `gnoblin-js` embeds `gnoblin/generated/*` and `gnoblin/std/generated/*` and serves them under
   those paths beside the files of a package that is installed. A generated module wins over a file of the same path in the library
   directory, so what runs is always what this runtime was built with.
 
@@ -217,8 +217,8 @@ The rules:
   locks, and the core's locks and `abi-check` hold none of them.
 - Each generator installs the members on the core's class when the library's module is loaded, and reads each through that service for
   the generation that is running, so a member never binds to a library of another generation:
-    - TypeScript: importing `gnoblin-std` defines the members on the prototype of the core's class, and its
-      declarations merge them into it (`declare module "gnoblin-core"`).
+    - TypeScript: importing `gnoblin/std` defines the members on the prototype of the core's class, and its
+      declarations merge them into it (`declare module "gnoblin"`).
     - Python: importing `gnoblin.objects.std` sets them on the core's class. The stub of the core extends a stub-only class for each
       target (`GnoblinStdMembers`, `ClientStdMembers`, `InputContextStdMembers` and the others, written by `gnoblin.objects.std`), so a
       checker finds the members as in TypeScript. The lowered classes (`GnoblinAugment` and the others) stay for calls through the service.
@@ -303,7 +303,7 @@ protocol that `gnoblin-runtime-js` (`__gnoblinObjects`) and `gnoblin-runtime-pyt
 A class, a property, a method, a signal and the conversion of every value are rendered. Nothing is written by hand per class, and a
 class added to a catalog is a class in all three languages with no change to a runtime.
 
-The root of the object model, `gnoblin` of `gnoblin.model`, is reached as `gnoblin` in TypeScript (`gnoblin-core`), as
+The root of the object model, `gnoblin` of `gnoblin.model`, is reached as `gnoblin` in TypeScript (`import { gnoblin } from "gnoblin"`), as
 `Gnoblin::get` in Rust and as `Gnoblin.get()` in Python. Python has a second way, `from gnoblin import gnoblin`, the shell's own object:
 
 - The stub writes the root's members once, as `GnoblinRoot` in `gnoblin.objects.model`. Both `Gnoblin` and the stub of the shell's
@@ -337,7 +337,7 @@ A refusal words the member as the language spells it ([Member names in a refusal
 - Python: `Class.member_name`, from the table `_spell_<class>` that `_B.named` reads.
 - Rust: the schema's `member_name`, unchanged.
 
-| Catalog type | TypeScript (`gnoblin-std`)                                     | Python (`gnoblin.objects.std`)                       |
+| Catalog type | TypeScript (`gnoblin/std`)                                     | Python (`gnoblin.objects.std`)                       |
 | ------------ | -------------------------------------------------------------- | ---------------------------------------------------- |
 | enum         | a string-literal union (`"click" \| "sloppy"`)                 | an `IntEnum`; a name is accepted where one is read   |
 | record       | a class, and an `Init` option bag for its constructor          | a `dataclass`                                        |
@@ -475,7 +475,7 @@ same message the Rust target gives.
 
 The JavaScript is embedded in `libgnoblin-runtime-js.so` and the Python in `libgnoblin-runtime-python.so`:
 
-- the JavaScript modules are `gnoblin-std/generated/objects`, `gnoblin-core/generated/objects` and `gnoblin-core/generated/object_base`,
+- the JavaScript modules are `gnoblin/std/generated/objects`, `gnoblin/generated/objects` and `gnoblin/generated/object_base`,
   which both import;
 - the Python modules are `gnoblin.objects.std` and `gnoblin.objects.model`.
 
@@ -483,8 +483,8 @@ The declarations are what an editor and `gnoblinctl check --types` read. `gnobli
 (`editor_library_in`, which leaves the JavaScript out), and `cargo xtask dist install` writes them to `share/gnoblin/js` and
 `share/gnoblin/types/python`.
 
-Importing `gnoblin-std` opens `libgnoblin-std.so.1` and throws `gnoblin-std is not installed (looked in: ...)`
-without it, as `gnoblin-std` does; `gnoblin.objects.std` raises `ImportError` the same way.
+Importing `gnoblin/std` opens `libgnoblin-std.so.1` and throws `gnoblin-std is not installed (looked for libgnoblin-std.so.1 in ...)`
+without it; `gnoblin.objects.std` raises `ImportError` the same way.
 
 A crate that serves a catalog of its own, as a test fixture, renders the same two files with `gnoblin_sdkgen::emit_catalog_for_build`
 (`crates/gnoblin-object/fixtures/probe` covers one class of every kind, so the generated tables and the generated typed API are compiled
@@ -578,7 +578,7 @@ From it the generator writes three things:
    conversion of its values to and from `Dyn` (`gnoblin-runtime-js/src/std_native.rs`) and exposes one native,
    `__gnoblinStd.call(name, args)`. A function added to the table is callable from it the day the generator runs. The Python runtime has no
    such layer: its std classes are the object classes of `gnoblin.objects.std`.
-2. **The typed classes**: `gnoblin-std/generated/*.ts`: a class per handle type and per object of the table, a record per `repr(C)`
+2. **The typed classes**: `gnoblin-std/generated/*.ts` (imported as `gnoblin/std/generated/*`): a class per handle type and per object of the table, a record per `repr(C)`
    record, an enumeration per constant group.
 3. **The layouts and bindings**: one class per entry of `gnoblin_std_abi::layouts::{LAYOUT_KINDS, BINDING_KINDS}` with its options as
    properties (defaults, bounds and enumerations from the table), its actions as methods, and `attach`/`start`.
@@ -588,7 +588,7 @@ record that is only a list (`GnoblinStdPlacements`) is read as one. `builtin_*` 
 (`Builtin` in TypeScript): the library computes it for a shell that keeps its own workspaces.
 
 A hand-written layer remains, on purpose small. It holds the spellings of the language (`len(collection)`, `clients()`, the tile
-rounding of `Placement.tile`, a workspace in one call) and no behaviour of the desktop: in TypeScript, `gnoblin-std/native.ts`.
+rounding of `Placement.tile`, a workspace in one call) and no behaviour of the desktop: in TypeScript, `gnoblin-std/native.ts` (`gnoblin/std/native`).
 
 `crates/gnoblin-runtime-js/tests/shells.rs` holds the typed layer to the native shells' rectangles, through the real loader over the fake
 compositor:

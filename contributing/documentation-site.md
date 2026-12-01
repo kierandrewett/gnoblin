@@ -97,7 +97,7 @@ check only those: `cargo xtask docs-examples guides/shortcuts.md`. Run `yarn ins
 
 | Language   | Checked with                                                                            | What passing means                                                |
 | ---------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| TypeScript | `tsc` in strict mode, against the declarations `gnoblin-core` and `gnoblin-std` install | Every import and member exists, and every argument has its type.  |
+| TypeScript | `tsc` in strict mode, against the declarations `gnoblin` and `gnoblin/std` install      | Every import and member exists, and every argument has its type.  |
 | Python     | `pyright` in standard mode, against the stubs `gnoblin` installs                        | The same, for modules, classes, members and arguments.            |
 | Rust       | `cargo check`, in a crate that depends on `gnoblin-core` and `gnoblin-std`              | The file resolves, type-checks and borrow-checks against the SDK. |
 

@@ -123,14 +123,14 @@ pub fn bind_keys(g: &Gnoblin) -> gnoblin_core::Res<()> {
 
 :::
 
-An `appearance` module that styles windows needs the `gnoblin-std` library, which a TypeScript file loads with
-`import "gnoblin-std";`:
+An `appearance` module that styles windows needs the `gnoblin/std` library, which a TypeScript file loads with
+`import "gnoblin/std";`:
 
 ::: tabs
 
 ```typescript
 // appearance.ts
-import "gnoblin-std";
+import "gnoblin/std";
 
 export function styleWindows(): void {
     gnoblin.clients.style.cornerRadius = 12;

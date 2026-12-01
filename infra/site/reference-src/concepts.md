@@ -10,7 +10,7 @@ The desktop is a tree of objects: windows, workspaces, outputs, seats, processes
 - **Methods** are calls.
 - **Events** are things the object tells you about.
 
-`gnoblin` is the root every shell starts from. `gnoblin-core` has the compositor's own objects and a shell is complete on them alone. `gnoblin-std` adds the desktop above them: workspaces, layouts, window policy, style and widgets.
+`gnoblin` is the root every shell starts from, and the package that has the compositor's own objects: a shell is complete on them alone. `gnoblin/std` adds the desktop above them: workspaces, layouts, window policy, style and widgets.
 
 A read returns a live object or a plain value. A write to a live object asks the compositor, and the next read shows the result. An object's `id` names it in errors, as in `Client#7`.
 
@@ -58,8 +58,8 @@ A script branches on the code. TypeScript and Python check the class and read `c
 ::: tabs
 
 ```typescript
-import { GnoblinError } from "gnoblin-core";
-import { Workspace, Workspaces } from "gnoblin-std";
+import { GnoblinError } from "gnoblin";
+import { Workspace, Workspaces } from "gnoblin/std";
 
 try {
     Workspaces.get().add(new Workspace("main"));

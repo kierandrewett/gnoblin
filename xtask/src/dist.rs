@@ -155,8 +155,9 @@ enum Generated {
     StdPkgConfig,
     /// `share/gnoblin/types/gnoblin.d.ts`: the globals of a TypeScript shell (`gnoblin`, `console`), as `gnoblinctl types init` writes it.
     TypesGlobals,
-    /// `share/gnoblin/types/<package>/index.ts`: the package entry as an editor reads it, the native library's
-    /// (`gnoblin_js_types::package_entry`, which `gnoblin-js`'s `editor_library_in` also uses for `types init`).
+    /// `share/gnoblin/types/<package directory>/index.ts`: the package entry as an editor reads it, the native library's
+    /// (`gnoblin_js_types::package_entry`, which `gnoblin-js`'s `editor_library_in` also uses for `types init`). It holds the
+    /// specifier the package is imported by (`gnoblin`, `gnoblin/std`), not the name of its directory.
     TypesIndex(&'static str),
     /// `share/gnoblin/types/tsconfig.json`: the configuration that maps the two packages to the installed library and loads the globals.
     TypesConfig,
@@ -315,12 +316,12 @@ const ITEMS: &[InstallItem] = &[
     },
     InstallItem::Generated {
         to: "share/gnoblin/types/gnoblin-core/index.ts",
-        kind: Generated::TypesIndex("gnoblin-core"),
+        kind: Generated::TypesIndex("gnoblin"),
         requires_built: CORE_BUILT_NAME,
     },
     InstallItem::Generated {
         to: "share/gnoblin/types/gnoblin-std/index.ts",
-        kind: Generated::TypesIndex("gnoblin-std"),
+        kind: Generated::TypesIndex("gnoblin/std"),
         requires_built: CORE_BUILT_NAME,
     },
     InstallItem::Generated {

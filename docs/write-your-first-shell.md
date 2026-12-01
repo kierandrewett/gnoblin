@@ -105,7 +105,7 @@ Gnoblin has two libraries, and a shell chooses which it uses:
 With only the core, windows open at the top-left corner and nothing arranges them until your shell places them. Use core
 alone for a window manager with its own rules, such as a tiler. Add std for workspaces and ready-made layouts.
 
-- TypeScript imports `gnoblin-core` and `gnoblin-std`; Python imports `gnoblin` and `gnoblin.std`; Rust depends on the
+- TypeScript imports `gnoblin` and `gnoblin/std`; Python imports `gnoblin` and `gnoblin.std`; Rust depends on the
   `gnoblin-core` and `gnoblin-std` crates.
 - An install without `libgnoblin-std` runs core-only shells. A shell that uses std there fails to load and names the library.
 
@@ -282,8 +282,8 @@ from `main` in Rust. This one logs each new window to the journal:
 ::: tabs
 
 ```typescript
-import { ClientCollectionListener, gnoblin } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
+import { ClientCollectionListener, gnoblin } from "gnoblin";
+import type { Client } from "gnoblin";
 
 class WindowLog extends ClientCollectionListener {
     onAdded(client: Client) {

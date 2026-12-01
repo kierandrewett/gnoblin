@@ -1,9 +1,9 @@
 //! The docs-parity gate: a name that a reference page documents must be implemented.
 //!
 //! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin"` /
-//! `"gnoblin-std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
+//! `"gnoblin/std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
 //! files `crates/gnoblin-js/build.rs` embeds and `gnoblinctl types init` hands an editor), rendered here because no generated
-//! file is committed. The members `gnoblin-std` adds to the core's classes are `declare module` augmentations in them. The
+//! file is committed. The members `gnoblin/std` adds to the core's classes are `declare module` augmentations in them. The
 //! TypeScript library under `data/js` is not read: a page that documents a name only it has fails.
 //!
 //! Plus the schema's signals. A dotted `gnoblin.` name is followed member by member from the `Gnoblin` class through the types it
@@ -684,9 +684,9 @@ fn load_docs(root: &Path) -> Result<Vec<Mention>, String> {
 
 /// The declarations of the native library: what `gnoblin-sdkgen` renders for the `object-types` target, rendered here the way
 /// `crates/gnoblin-js/build.rs` renders them (`gnoblin_sdkgen::emit_for_build`) and `gnoblinctl types init` hands them to an
-/// editor. A bare `import ... from "gnoblin"` or `"gnoblin-std"` runs on the classes these declare
+/// editor. A bare `import ... from "gnoblin"` or `"gnoblin/std"` runs on the classes these declare
 /// (`js/gnoblin-core/generated/{object_base,objects}.d.ts`, `js/gnoblin-std/generated/objects.d.ts`), whose JavaScript is the
-/// `object-js` target of the same catalog. The members `gnoblin-std` adds to the core's classes (`gnoblin.workspaces`) are
+/// `object-js` target of the same catalog. The members `gnoblin/std` adds to the core's classes (`gnoblin.workspaces`) are
 /// declared in `declare module` blocks of the std file.
 fn native_surface(root: &Path) -> Result<String, String> {
     let spec = gnoblin_sdkgen::SdkSpec::load(root)?;

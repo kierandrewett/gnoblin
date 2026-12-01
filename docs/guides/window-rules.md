@@ -10,7 +10,7 @@ This maximises every editor window:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.clients.on("added", (client) => {
     if (client.appId === "org.example.Editor") {
@@ -76,8 +76,8 @@ for one app after it. This sets a default opacity for every window and maximises
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import "gnoblin/std";
 
 gnoblin.clients.style.opacity = 1;
 
@@ -138,8 +138,8 @@ Declare a workspace, then move a matching window to it. Look the workspace up by
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import { Workspace, Workspaces } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { Workspace, Workspaces } from "gnoblin/std";
 
 Workspaces.get().add(new Workspace("code"));
 
@@ -202,7 +202,7 @@ A listener can mark a window floating, so a tiling layout leaves it where it is,
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.clients.on("added", (client) => {
     if (client.appId === "org.example.Player") {
