@@ -7,16 +7,14 @@
 //! next change.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::LazyLock;
+use std::path::Path;
 
 use futures_lite::future::block_on;
 use gnoblin_service_testkit::Bus;
 use zbus::Connection;
 use zbus::connection::Builder;
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, Start, repo_root, staged_library_path, start_script};
+use crate::support::native_shell::{Gnoblin, Home, Launch, Start, services_shell, staged_library_path, start_script};
 use crate::{copy_example, serving};
 
 const MANAGER_PATH: &str = "/org/freedesktop/UPower";
@@ -147,40 +145,12 @@ fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: C
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Example 40's Rust shell, built into the shells' target directory once per test binary.
-fn rust_shell() -> &'static Path {
-    static SHELL: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
-        let root = repo_root();
-        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("native-shells");
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let output = Command::new(cargo)
-            .current_dir(&root)
-            .args(["build", "--locked", "--manifest-path"])
-            .arg(root.join("Cargo.toml"))
-            .args(["-p", "gnoblin-example-services-battery"])
-            .env("CARGO_TARGET_DIR", &target)
-            .output()
-            .map_err(|error| format!("cannot run cargo: {error}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "cargo build of example 40 failed:\n{}",
-                String::from_utf8_lossy(&output.stderr)
-            ));
-        }
-        Ok(target.join("debug/libservices_battery.so"))
-    });
-    match &*SHELL {
-        Ok(path) => path,
-        Err(message) => panic!("{message}"),
-    }
-}
-
 #[test]
 fn example_40_a_rust_shell_reads_the_battery_is_told_a_change_and_hears_upower_leave() {
     let bus = Bus::start();
     let upower = fake_upower(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(rust_shell())
+        .with_arg(services_shell())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SYSTEM_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

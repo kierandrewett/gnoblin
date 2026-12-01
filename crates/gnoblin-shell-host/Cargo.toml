@@ -33,3 +33,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# The SONAME the finder opens for a shell that reads services is the services ABI's own; a test holds the two together (a
+# development edge only: the host names nothing of the services library).
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }

@@ -609,6 +609,11 @@ impl<E: 'static> NativeLoader<E> {
         // be opened, so a core-only shell never maps it. When std is nowhere beside the core the shell is still opened, since the
         // loader's own path may hold std; its refusal then names what is missing.
         let std = std_library::needs_std(&target).then(open_std);
+        // The services library is found the same way: a shell that reads services names it and records no run path. A refusal
+        // when it is nowhere beside the core keeps the loader's own words, which name the file.
+        if std_library::needs_services(&target) {
+            let _ = open_services();
+        }
         let opened = open();
         if copying == Copying::Unique {
             // The mapping keeps the inode alive; the name is no longer needed.
@@ -1086,15 +1091,24 @@ pub(crate) fn dl_error() -> String {
 /// path for. Opening a library that is already open returns the same mapping, so the next shell finds std where it is.
 fn open_std() -> Result<PathBuf, StdMissing> {
     static OPENED: OnceLock<PathBuf> = OnceLock::new();
-    if let Some(path) = OPENED.get() {
+    open_beside_core(&OPENED, std_library::candidates(), "std")
+}
+
+/// Opens `libgnoblin-services.so.1` where the install put it, as [`open_std`] opens std, for a shell that reads services.
+fn open_services() -> Result<PathBuf, StdMissing> {
+    static OPENED: OnceLock<PathBuf> = OnceLock::new();
+    open_beside_core(&OPENED, std_library::services_candidates(), "services")
+}
+
+/// Opens the first of `candidates` that names a file (not the bare name) and keeps it for the life of the process, remembered in
+/// `opened`. `what` names the library in the log (`std`, `services`).
+fn open_beside_core(opened: &OnceLock<PathBuf>, candidates: Vec<PathBuf>, what: &str) -> Result<PathBuf, StdMissing> {
+    if let Some(path) = opened.get() {
         return Ok(path.clone());
     }
     let mut searched = Vec::new();
     let mut broken = None;
-    for path in std_library::candidates()
-        .into_iter()
-        .filter(|path| path.components().count() > 1)
-    {
+    for path in candidates.into_iter().filter(|path| path.components().count() > 1) {
         if !path.is_file() {
             searched.push(path);
             continue;
@@ -1103,21 +1117,21 @@ fn open_std() -> Result<PathBuf, StdMissing> {
             searched.push(path);
             continue;
         };
-        // SAFETY: `c_path` is a valid NUL-terminated string for the call. The handle is never closed: std stays loaded for as
-        // long as a shell that links it may run, which is the process.
+        // SAFETY: `c_path` is a valid NUL-terminated string for the call. The handle is never closed: the library stays loaded for
+        // as long as a shell that links it may run, which is the process.
         let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
         if handle.is_null() {
             let why = dl_error();
-            log::warn!("{}: the std library does not load: {why}", path.display());
+            log::warn!("{}: the {what} library does not load: {why}", path.display());
             broken.get_or_insert((path.clone(), why));
             searched.push(path);
             continue;
         }
         log::info!(
-            "{}: opened for a shell that links std, which the dynamic loader's own path does not reach",
+            "{}: opened for a shell that links {what}, which the dynamic loader's own path does not reach",
             path.display()
         );
-        let _ = OPENED.set(path.clone());
+        let _ = opened.set(path.clone());
         return Ok(path);
     }
     Err(StdMissing { searched, broken })
