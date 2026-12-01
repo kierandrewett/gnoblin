@@ -1,57 +1,33 @@
 [package]
 name = "gnoblin-services"
-description = "The services role: polkit, the keyring, ScreenSaver, inhibit and idle agents."
+description = "The Rust SDK for the optional Gnoblin desktop services library: the battery (and later audio, media players and the tray), as safe wrappers over the installed libgnoblin-services. It links the library and never contains a copy of it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+publish = true
+build = "build.rs"
 
 [dependencies]
-# The services role is an IPC client: it offers a request to the compositor and reads the one answer, so it
-# names the client and never an engine crate.
-gnoblin-client = { path = "../gnoblin-client" }
-# The request vocabulary the answer travels in: `Answer`, `RequestOutcome`, the
-# schema-addressed `Fields`, and the `Tick` a deadline is measured in.
-gnoblin-model = { path = "../gnoblin-model" }
-# The primitives the role loop names: the tick a deadline is measured in.
-gnoblin-types = { path = "../gnoblin-types" }
-# The configuration file the role reads its settings through: the store and the locator.
-gnoblin-config = { path = "../gnoblin-config" }
-# The version the handshake advertises is the schema's, and the wire crate is where both
-# sides of a handshake read it from.
-gnoblin-proto = { path = "../gnoblin-proto" }
-# The shared agent machinery: the offerer, the slots and the host the agents reach the
-# compositor through, so each service crate depends on them rather than on this crate.
-gnoblin-service-core = { path = "../gnoblin-service-core" }
-# The polkit authentication agent: the role serves it and offers its requests.
-gnoblin-service-polkit = { path = "../gnoblin-service-polkit" }
-# The ScreenSaver agent: the role serves it and offers its inhibits.
-gnoblin-service-screensaver = { path = "../gnoblin-service-screensaver" }
-# The SessionIdle agent: served on the ScreenSaver connection, fed from the idle object.
-gnoblin-service-sessionidle = { path = "../gnoblin-service-sessionidle" }
-# The Privacy agent: the role serves it on the session bus, and its PipeWire thread reads capture-node state.
-gnoblin-service-privacy = { path = "../gnoblin-service-privacy" }
-# The GeoClue agent: the services role links it, and the session binary reaches it through there.
-gnoblin-service-location = { path = "../gnoblin-service-location" }
-# The Secret Service agent: the role serves it when `keyring.enabled` is true.
-gnoblin-service-keyring = { path = "../gnoblin-service-keyring" }
-# The hand-off socket the Secret Service listens on sits under the runtime directory the role finds.
-gnoblin-keyring-handoff = { path = "../gnoblin-keyring-handoff" }
-# The uid the runtime directory falls back to when `XDG_RUNTIME_DIR` is unset.
-rustix.workspace = true
-# The D-Bus agents are objects on the system bus, served through zbus.
-zbus.workspace = true
-# One blocking wait per bus registration: the role has no async runtime of its own, and
-# `zbus` runs its connection on its own thread.
-futures-lite.workspace = true
-# Every refusal, cancellation and registration is logged once, and never with the
-# material of an answer.
-gnoblin-log = { path = "../gnoblin-log" }
+# The core SDK: `Gnoblin`, the root a service's closures receive, and the core's object table a service handle is reached from.
+gnoblin-core.workspace = true
+gnoblin-core-abi.workspace = true
+gnoblin-services-abi.workspace = true
+# The client half of the object protocol, which the typed classes of `gnoblin.services` are written over.
+gnoblin-object.workspace = true
 
-[dev-dependencies]
-# The private bus the D-Bus tests start for themselves, shared with the other service crates.
-gnoblin-service-testkit = { path = "../gnoblin-service-testkit" }
+[build-dependencies]
+# The link stub runs in build.rs, so the helper code is a build dependency only.
+gnoblin-services-abi = { workspace = true, features = ["build-support"] }
+# The typed classes of `gnoblin.services` are generated at build time and never committed.
+gnoblin-sdkgen.workspace = true
 
-[lints]
-workspace = true
+# The workspace table forbids unsafe code; the SDK's FFI modules need it. Only the modules that open with `#![allow(unsafe_code)]` and a
+# SAFETY note use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

@@ -12,6 +12,8 @@ publish.workspace = true
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 # The table and the records the generated calls fill in.
 gnoblin-std-abi = { path = "../gnoblin-std-abi" }
+# The table of the services library, which a runtime opens the way it opens std's, for the object table of `gnoblin.services`.
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }
 
 [build-dependencies]
 # The call of every table function is generated at build time and never committed.

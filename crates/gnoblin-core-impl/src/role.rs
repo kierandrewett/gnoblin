@@ -193,7 +193,7 @@ fn serve(shell: Option<ShellModule>) -> i32 {
     let mut config = SessionConfig {
         privileged: Privileged::declared(),
         guardian,
-        power: Some(gnoblin_services::power::system_power_backend()),
+        power: Some(gnoblin_services_role::power::system_power_backend()),
         ..SessionConfig::default()
     };
     // The privileged socket is the one door a user-declared tool uses to reach screencopy. It lives in the runtime

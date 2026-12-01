@@ -1,9 +1,9 @@
 //! Target `objects`: the catalog of each namespace a library serves, as the static tables the library is built from.
 //!
-//! For `gnoblin.model` and `gnoblin.std` this writes `rust-objects/{model,std}_catalog.rs`: a `CATALOG` (`gnoblin_object::catalog`) whose
-//! classes are ordered by name, whose members are a base class's first (so a base member has the same id in every derived class), and
-//! whose enums are classes of kind `CLASS_ENUM` with one `MEMBER_VALUE` member per value. `CATALOG_HASH` is the namespace's
-//! fingerprint. A library includes the file for its namespace and implements the classes it names.
+//! For `gnoblin.model`, `gnoblin.std` and `gnoblin.services` this writes `rust-objects/{model,std,services}_catalog.rs`: a `CATALOG`
+//! (`gnoblin_object::catalog`) whose classes are ordered by name, whose members are a base class's first (so a base member has the same
+//! id in every derived class), and whose enums are classes of kind `CLASS_ENUM` with one `MEMBER_VALUE` member per value. `CATALOG_HASH`
+//! is the namespace's fingerprint. A library includes the file for its namespace and implements the classes it names.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -39,8 +39,96 @@ pub(super) fn stem_of(namespace: &Namespace) -> Result<&'static str, String> {
     match namespace.as_str() {
         "gnoblin.model" => Ok("model"),
         "gnoblin.std" => Ok("std"),
+        "gnoblin.services" => Ok("services"),
         other => Err(format!("no library serves the namespace `{other}`")),
     }
+}
+
+/// Whether a shell imports each module of the namespace's catalog from a path of its own: `gnoblin/services/power` in TypeScript,
+/// `gnoblin.services.power` in Python and `gnoblin::services::power` in Rust. The services library's modules are services a shell
+/// takes one at a time; the core's and std's are imported from the package root.
+pub(super) fn has_module_paths(namespace: &Namespace) -> bool {
+    namespace.as_str() == "gnoblin.services"
+}
+
+/// A module of a namespace's catalog: the stem of its file and the names of what it declares, as the catalog names them.
+pub(super) struct CatalogModule<'a> {
+    /// The file's stem (`power`), which is the module's name in every language.
+    pub name: String,
+    /// Its classes, but the classes that hold an augment.
+    pub classes: Vec<&'a ObjectType>,
+    /// Its enums and callbacks.
+    pub types: Vec<&'a str>,
+}
+
+/// The modules of `namespace`'s catalog, in name order.
+pub(super) fn modules_of<'a>(catalog: &'a Catalog, namespace: &Namespace) -> Vec<CatalogModule<'a>> {
+    let mut modules: Vec<CatalogModule<'a>> = catalog
+        .schemas()
+        .iter()
+        .filter(|schema| &schema.namespace == namespace)
+        .map(|schema| CatalogModule {
+            name: std::path::Path::new(&schema.origin)
+                .file_stem()
+                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned()),
+            classes: schema
+                .objects
+                .iter()
+                .filter(|object| object.augment_of.is_none())
+                .collect(),
+            types: schema
+                .enums
+                .iter()
+                .map(|declared| declared.name.as_str())
+                .chain(schema.callbacks.iter().map(|declared| declared.name.as_str()))
+                .collect(),
+        })
+        .collect();
+    modules.sort_by(|a, b| a.name.cmp(&b.name));
+    modules
+}
+
+/// What a language declares beside a class of the same stem: its listeners' map (`PowerEvents`), the options of its constructor
+/// (`WorkspaceOptions`, `BindingCreateOptions`), the option bag of a record (`BorderInit`) and the literal of a family (`FilterLiteral`).
+const COMPANION_SUFFIXES: [&str; 5] = ["Events", "Options", "CreateOptions", "Init", "Literal"];
+
+/// The names among `declared` (what a language's rendering of the whole namespace declares) that belong to `module`: each class under
+/// its name in that language (`class_name`), each enum and callback in `PascalCase`, and the companions each class has in that language.
+pub(super) fn module_names(
+    module: &CatalogModule<'_>,
+    class_name: impl Fn(&ObjectType) -> String,
+    declared: &BTreeSet<String>,
+) -> Vec<String> {
+    let stems: Vec<String> = module
+        .classes
+        .iter()
+        .map(|object| class_name(object))
+        .chain(module.types.iter().map(|name| super::text::pascal(name)))
+        .collect();
+    declared
+        .iter()
+        .filter(|name| {
+            stems.iter().any(|stem| {
+                name.strip_prefix(stem.as_str())
+                    .is_some_and(|rest| rest.is_empty() || COMPANION_SUFFIXES.contains(&rest))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// The names a rendered module declares at its top level on a line that starts with one of `prefixes` (`export class `, `pub struct `):
+/// the word that follows the prefix.
+pub(super) fn declared_after(text: &str, prefixes: &[&str]) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| prefixes.iter().find_map(|prefix| line.strip_prefix(prefix)))
+        .map(|rest| {
+            rest.chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// The path of the crate module that holds the typed classes of a namespace, for a reference from another library's SDK.

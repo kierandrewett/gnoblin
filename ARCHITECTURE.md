@@ -10,19 +10,20 @@ Gnoblin is a Wayland compositor that does not decide what the desktop looks like
 written in Rust, Python, JavaScript or TypeScript that the compositor loads into its own process, and it may use as much
 or as little of Gnoblin's desktop library as it wants.
 
-Three layers, the dependency arrow always pointing down:
+Three layers, the dependency arrow always pointing down; the services library sits beside std, on the core alone:
 
 ```text
 myshell.so / shell.py / shell.ts      the user's shell
         |
 libgnoblin-std.so.1                   optional: clients, workspaces, layouts, bindings, animation, style
+libgnoblin-services.so.1              optional, beside std: desktop services (the battery)
         |
 libgnoblin-core.so.1                  required: Wayland server, backends, renderers, the tree, the shell host
         |
 gnoblin                               a thin launcher that links the core
 ```
 
-A shell that uses only the core never maps the std library.
+A shell that uses only the core never maps the std library, and one that reads no service never maps the services library.
 
 ## Codemap
 
@@ -35,8 +36,12 @@ A shell that uses only the core never maps the std library.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
   providers (window manager, portal dialogs, motion defaults) when a shell first uses it, and keeps everything it holds
   for one generation in that generation's record (`generation/`), which ends it in one retire order.
-- `crates/gnoblin-core-abi`, `crates/gnoblin-std-abi`: the C ABI of each library: `repr(C)` types, error codes, the
-  versioned function table, the export list and the `abi.lock` that CI checks.
+- `crates/gnoblin-services-impl`: `libgnoblin-services.so.1`, the desktop services a shell reads (the battery from UPower),
+  served as the classes of `gnoblin.services`. It registers nothing with the core; its clients of system services run on one
+  thread of its own for the whole process (`backend.rs`), and each generation is posted one turn per change.
+- `crates/gnoblin-core-abi`, `crates/gnoblin-std-abi`, `crates/gnoblin-services-abi`: the C ABI of each library: `repr(C)`
+  types, error codes, the versioned function table, the export list and the `abi.lock` that CI checks. The services table has
+  one function, `object_api`.
 - `crates/gnoblin-shell-host`: the language-neutral shell host: generation contexts and the registrations they own, the
   dispatch loop, the native module loader and its retire list, reload staging and strikes.
 - `crates/gnoblin-shell-discovery`: which shell to run. The seven tiers, installed shell entries, `--list-shells` and
@@ -45,19 +50,21 @@ A shell that uses only the core never maps the std library.
 ### The SDKs and language runtimes
 
 - `crates/gnoblin`: the Rust SDK a shell depends on: `gnoblin-core` re-exported at its root, `gnoblin-std` as `gnoblin::std`
-  (feature `std`) and `#[gnoblin::main]`. `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-macros` are its halves:
-  safe wrappers that link the installed libraries through a stub and never contain a copy of them.
+  (feature `std`), `gnoblin-services` as `gnoblin::services` (feature `services`) and `#[gnoblin::main]`. `crates/gnoblin-core`,
+  `crates/gnoblin-std`, `crates/gnoblin-services`, `crates/gnoblin-macros` are its parts: safe wrappers that link the installed
+  libraries through a stub and never contain a copy of them.
 - `crates/gnoblin-runtime-js`, `crates/gnoblin-runtime-python`: `libgnoblin-runtime-js.so` and
   `libgnoblin-runtime-python.so`. Each is a native module on the same ABI that runs script shells.
 - `crates/gnoblin-js`: the QuickJS engine behind the JavaScript runtime: TypeScript stripping (oxc), the module loader,
   the bytecode cache, budgets, the console and hot reload of a generation.
 - `crates/gnoblin-object`, `crates/gnoblin-std-dyn`, `crates/gnoblin-provider-wire`: the object protocol, the dynamic
-  call layer over the std table, and the provider vtables, each written once for every language.
+  call layer over the std table (and the opening of the services library for the script runtimes), and the provider
+  vtables, each written once for every language.
 - `crates/gnoblin-sdkgen`: generates every language binding and its editor files from the schema catalog at build time.
   Nothing it writes is committed.
 - `crates/gnoblin-schema`: the classes, properties, methods, signals and error codes of the tree, with the version that
   added each member. The ABI is addressed by these names.
-- `data/js`: the hand-written TypeScript library (`gnoblin-core/`, imported as `gnoblin`, and `gnoblin-std/`, imported as `gnoblin/std`) installed as `share/gnoblin/js`.
+- `data/js`: the hand-written TypeScript library (`gnoblin-core/`, imported as `gnoblin`, and `gnoblin-std/`, imported as `gnoblin/std`) installed as `share/gnoblin/js`; `gnoblin-services/` holds only the entry of `gnoblin/services`, whose modules are generated.
 
 ### The compositor
 
@@ -83,7 +90,7 @@ A shell that uses only the core never maps the std library.
 ### Around the compositor
 
 - `crates/gnoblin-session`: the guardian: supervision, systemd and logind, environment and recovery.
-- `crates/gnoblin-services`, `crates/gnoblin-service-*`: the services role: polkit, keyring, location, privacy,
+- `crates/gnoblin-services-role`, `crates/gnoblin-service-*`: the services role: polkit, keyring, location, privacy,
   ScreenSaver and idle agents on D-Bus.
 - `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal*`, `crates/gnoblin-std-portal`: the portal backend and
   its dialogs.
@@ -107,7 +114,8 @@ A shell that uses only the core never maps the std library.
 These hold everywhere. Most are checked by `cargo xtask deps` or a test; breaking one is a design change, not a patch.
 
 - **The arrow points down.** Std depends on the core; nothing in the core names a std crate. A shell may use the core
-  alone, and then std is never loaded.
+  alone, and then std is never loaded. The services library sits beside std: it depends on the core only, names nothing of
+  std, and nothing of the core or std names it (`services-beside-std`).
 - **One copy of the core per process.** Shells, std and the language runtimes link `libgnoblin-core.so.1` dynamically;
   the SDK links a stub that records the SONAME, so no shell carries the compositor.
 - **The ABI only grows within a major.** Function tables are appended, never reordered or retyped; structs start with a

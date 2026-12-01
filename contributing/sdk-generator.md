@@ -121,9 +121,23 @@ A generated file starts with a banner that names the generator, the target and t
 
 ## The namespaces a library serves
 
-`gnoblin.model` (the core) and `gnoblin.std` (the std library) are not the compositor's: a library serves their classes through the
-object protocol (`GnoblinObjectApi`, [the ABI page](abi-compatibility.md)). Their catalogs are schema files beside the ABI crates,
-the two ABI crates' `schema/` directories, one file per module, each with `local = true`.
+`gnoblin.model` (the core), `gnoblin.std` (the std library) and `gnoblin.services` (the services library) are not the compositor's: a
+library serves their classes through the object protocol (`GnoblinObjectApi`, [the ABI page](abi-compatibility.md)). Their catalogs
+are schema files beside the ABI crates, the three ABI crates' `schema/` directories (`MODEL_DIRS`), one file per module, each with
+`local = true`.
+
+The services library's modules are services a shell takes one at a time, so `gnoblin.services` is imported per module as well as
+whole (`objects::has_module_paths`). For each file of its catalog the generator writes an entry that re-exports what the file
+declares (the classes under each language's name, and their companions such as `PowerEvents`):
+
+- TypeScript: `js/native/gnoblin-services/<module>.js` and `js/gnoblin-services/<module>.d.ts`, imported as
+  `gnoblin/services/<module>`; `gnoblin/services` is every class.
+- Python: the package `python/gnoblin/services/` (`__init__.py` with every class, `<module>.py`), imported as
+  `gnoblin.services.<module>`.
+- Rust: a module `pub mod <module>` appended to `rust-objects/services_api.rs`, reached as `gnoblin::services::<module>`.
+
+The script runtimes route `gnoblin.services` to the services library, which they open by name, then beside the core
+(`gnoblin_std_dyn::ServicesLib`).
 
 A local file may use keys a compositor file may not:
 

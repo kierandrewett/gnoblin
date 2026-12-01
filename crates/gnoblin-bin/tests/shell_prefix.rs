@@ -28,6 +28,11 @@ struct Install {
 
 impl Install {
     fn new(with_std: bool) -> Self {
+        Self::with_libraries(if with_std { &["libgnoblin-std.so.1"] } else { &[] })
+    }
+
+    /// A prefix with the core and the staged `libraries` (`libgnoblin-std.so.1`, `libgnoblin-services.so.1`) in `lib`.
+    fn with_libraries(libraries: &[&str]) -> Self {
         let directory = tempfile::Builder::new()
             .prefix("gnoblin-shell-prefix-")
             .tempdir_in(fs::canonicalize(std::env::temp_dir()).expect("the temporary directory resolves"))
@@ -37,11 +42,7 @@ impl Install {
         fs::create_dir_all(root.join("lib")).expect("lib");
         fs::copy(BIN, root.join("bin/gnoblin")).expect("a copy of the binary");
         let built = Path::new(BIN).parent().expect("the binary's directory");
-        let mut names = vec!["libgnoblin-core.so.1"];
-        if with_std {
-            names.push("libgnoblin-std.so.1");
-        }
-        for name in names {
+        for name in std::iter::once("libgnoblin-core.so.1").chain(libraries.iter().copied()) {
             fs::copy(built.join(name), root.join("lib").join(name))
                 .unwrap_or_else(|error| panic!("{name}: {error} (run `cargo xtask stage` first)"));
         }
@@ -111,6 +112,42 @@ fn a_std_shell_runs_from_a_prefix_the_loader_does_not_search_on_the_std_beside_t
     assert!(
         session.log_text().contains("opened for a shell that links std"),
         "the host says it opened std for the shell:\n{}",
+        session.log_text()
+    );
+}
+
+/// The services library is found the way std is: a shell that reads services (example 40, which links the core and the services
+/// library and no std) records `NEEDED libgnoblin-services.so.1` and no run path, and runs from a prefix the loader does not search on
+/// the services library beside the core.
+#[test]
+fn a_services_shell_runs_from_a_prefix_the_loader_does_not_search_on_the_services_library_beside_the_core() {
+    let install = Install::with_libraries(&["libgnoblin-services.so.1"]);
+    let mut session = install.start(services_shell());
+    wait_serving_shell(&mut session);
+
+    let mapped = ours(&session);
+    let services: Vec<&String> = mapped
+        .iter()
+        .filter(|path| {
+            path.rsplit('/')
+                .next()
+                .unwrap_or(path)
+                .starts_with("libgnoblin-services")
+        })
+        .collect();
+    assert_eq!(services.len(), 1, "one services mapping: {mapped:#?}");
+    for path in &mapped {
+        assert!(
+            Path::new(path).starts_with(install.lib()),
+            "{path} is mapped from outside the prefix's lib ({})",
+            install.lib().display()
+        );
+    }
+    assert!(mapped.iter().all(|path| !is_std(path)), "no std: {mapped:#?}");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+    assert!(
+        session.log_text().contains("opened for a shell that links services"),
+        "the host says it opened the services library for the shell:\n{}",
         session.log_text()
     );
 }

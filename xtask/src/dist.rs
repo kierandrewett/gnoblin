@@ -57,6 +57,9 @@ const CORE_BUILT_NAME: &str = "libgnoblin_core_impl.so";
 /// What cargo names the std library's `cdylib` (`libgnoblin_std_impl.so`); dist installs it under the SONAME's name too.
 const STD_BUILT_NAME: &str = "libgnoblin_std_impl.so";
 
+/// What cargo names the services library's `cdylib` (`libgnoblin_services_impl.so`); dist installs it under the SONAME's name too.
+const SERVICES_BUILT_NAME: &str = "libgnoblin_services_impl.so";
+
 /// What the manifest records for a directory the install made, where a file has its sha256: the directory is ours while it
 /// stays empty, and is removed with the install only then (another package may install into it).
 const DIR_DIGEST: &str = "dir";
@@ -153,6 +156,10 @@ enum Generated {
     StdHeader,
     /// `<libdir>/pkgconfig/gnoblin-std.pc`.
     StdPkgConfig,
+    /// `include/gnoblin/services.h`.
+    ServicesHeader,
+    /// `<libdir>/pkgconfig/gnoblin-services.pc`.
+    ServicesPkgConfig,
     /// `share/gnoblin/types/gnoblin.d.ts`: the globals of a TypeScript shell (`gnoblin`, `console`), as `gnoblinctl types init` writes it.
     TypesGlobals,
     /// `share/gnoblin/types/<package directory>/index.ts`: the package entry as an editor reads it, the native library's
@@ -288,8 +295,26 @@ const ITEMS: &[InstallItem] = &[
         kind: Generated::StdPkgConfig,
         requires_built: STD_BUILT_NAME,
     },
+    // The services library, the same way, when the build wrote it: a prefix without it is a prefix whose shells read no services.
+    InstallItem::BuiltLibrary {
+        name: SERVICES_BUILT_NAME,
+        stem: "libgnoblin-services",
+        major: gnoblin_services_abi::ABI_MAJOR,
+        minor: gnoblin_services_abi::ABI_MINOR,
+        patch: gnoblin_services_abi::ABI_PATCH,
+    },
+    InstallItem::Generated {
+        to: "include/gnoblin/services.h",
+        kind: Generated::ServicesHeader,
+        requires_built: SERVICES_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "@LIBDIR@/pkgconfig/gnoblin-services.pc",
+        kind: Generated::ServicesPkgConfig,
+        requires_built: SERVICES_BUILT_NAME,
+    },
     // The stock JavaScript library as installed data (`share/gnoblin/js/<package>/`): the JavaScript runtime holds no copy and reads
-    // `gnoblin-core` and `gnoblin-std` from here, so a prefix without the std
+    // `gnoblin-core`, `gnoblin-std` and the entry of `gnoblin-services` from here, so a prefix without the std
     // directory is a prefix whose scripts get the error of example 17 when they import it.
     InstallItem::Tree {
         from: "data/js/gnoblin-core",
@@ -298,6 +323,10 @@ const ITEMS: &[InstallItem] = &[
     InstallItem::Tree {
         from: "data/js/gnoblin-std",
         to: "share/gnoblin/js/gnoblin-std",
+    },
+    InstallItem::Tree {
+        from: "data/js/gnoblin-services",
+        to: "share/gnoblin/js/gnoblin-services",
     },
     // The generated modules of both packages (`generated/*`), beside the sources that import them. The runtime serves its own copy,
     // embedded when it was built; these are what an editor opens when the installed `tsconfig.json` maps a package to this directory.
@@ -322,6 +351,11 @@ const ITEMS: &[InstallItem] = &[
     InstallItem::Generated {
         to: "share/gnoblin/types/gnoblin-std/index.ts",
         kind: Generated::TypesIndex("gnoblin/std"),
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "share/gnoblin/types/gnoblin-services/index.ts",
+        kind: Generated::TypesIndex("gnoblin/services"),
         requires_built: CORE_BUILT_NAME,
     },
     InstallItem::Generated {
@@ -781,6 +815,16 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
                             false,
                         ),
                         Generated::StdPkgConfig => (std_pkg_config(libdir).into_bytes(), true),
+                        Generated::ServicesHeader => (
+                            crate::abi_c::render_header_with(
+                                &gnoblin_services_abi::reflection(),
+                                &crate::abi_c::SERVICES_HEADER,
+                            )
+                            .map_err(DistError::Generate)?
+                            .into_bytes(),
+                            false,
+                        ),
+                        Generated::ServicesPkgConfig => (services_pkg_config(libdir).into_bytes(), true),
                         Generated::TypesGlobals => (gnoblin_js_types::render_dts().into_bytes(), false),
                         Generated::TypesIndex(package) => {
                             let entry = gnoblin_js_types::package_entry(package).ok_or_else(|| {
@@ -947,6 +991,21 @@ fn core_pkg_config(libdir: &str) -> String {
             gnoblin_core_abi::ABI_PATCH,
         ),
         None,
+    )
+}
+
+/// `gnoblin-services.pc`: the services library builds on the core's (and not on std's).
+fn services_pkg_config(libdir: &str) -> String {
+    pkg_config(
+        libdir,
+        "gnoblin-services",
+        "The Gnoblin desktop services library beside std: the battery, through the object protocol",
+        (
+            gnoblin_services_abi::ABI_MAJOR,
+            gnoblin_services_abi::ABI_MINOR,
+            gnoblin_services_abi::ABI_PATCH,
+        ),
+        Some("gnoblin-core"),
     )
 }
 

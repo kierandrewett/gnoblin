@@ -46,8 +46,9 @@ use super::declarations::{Declarations, note};
 use super::describe::member_text;
 use super::docs::{DocLanguage, NO_DOCS, NamespaceDocs, base_of};
 use super::objects::{
-    Member, augment_finds, augment_target, augments_of, check_foreign, crate_path_of, ctor_properties, finds_of,
-    foreign_handle, foreign_handles, options_type_name, slots_of, stem_of,
+    Member, augment_finds, augment_target, augments_of, check_foreign, crate_path_of, ctor_properties, declared_after,
+    finds_of, foreign_handle, foreign_handles, has_module_paths, module_names, modules_of, options_type_name, slots_of,
+    stem_of,
 };
 use super::text::{description_lines, pascal, rust_ident, rustdoc_text, snake};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family};
@@ -65,14 +66,42 @@ impl Target for ObjectApiTarget {
         let mut files = Vec::new();
         for namespace in spec.objects.namespaces() {
             let stem = stem_of(&namespace)?;
+            let mut text = render_described(&spec.objects, &namespace, spec.docs.namespace(&namespace), None)?;
+            if has_module_paths(&namespace) {
+                text.push_str(&catalog_modules(&spec.objects, &namespace, &text));
+            }
             files.push(File {
                 path: format!("rust-objects/{stem}_api.rs"),
                 comment: Some(Comment::Slashes),
-                text: render_described(&spec.objects, &namespace, spec.docs.namespace(&namespace), None)?,
+                text,
             });
         }
         Ok(files)
     }
+}
+
+/// A Rust module for each module of the catalog of `namespace`, which re-exports the types that module declares from the API `api`
+/// (`gnoblin::services::power::Power`).
+fn catalog_modules(catalog: &Catalog, namespace: &Namespace, api: &str) -> String {
+    let declared = declared_after(api, &["pub struct ", "pub enum ", "pub trait ", "pub type "]);
+    let mut text = String::new();
+    for module in modules_of(catalog, namespace) {
+        let names = module_names(
+            &module,
+            |object| values::rust_class(&object.name, &object.export),
+            &declared,
+        );
+        let _ = writeln!(
+            text,
+            "\n/// The `{name}` module of the catalog: its classes, enums and records.\npub mod {name} {{",
+            name = module.name
+        );
+        if !names.is_empty() {
+            let _ = writeln!(text, "    pub use super::{{{}}};", names.join(", "));
+        }
+        text.push_str("}\n");
+    }
+    text
 }
 
 /// Fills `@Name@` placeholders: the generated Rust is full of braces, which `format!` would make unreadable.

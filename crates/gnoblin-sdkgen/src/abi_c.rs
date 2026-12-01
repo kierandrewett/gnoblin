@@ -466,6 +466,22 @@ pub const STD_HEADER: HeaderStyle = HeaderStyle {
     entry_symbol: None,
 };
 
+/// The header of `libgnoblin-services`: `include/gnoblin/services.h`.
+pub const SERVICES_HEADER: HeaderStyle = HeaderStyle {
+    file: "services.h",
+    guard: "GNOBLIN_SERVICES_H",
+    library: "libgnoblin-services",
+    crate_name: "gnoblin-services-abi",
+    link_name: "gnoblin-services",
+    version_prefix: "SERVICES_ABI",
+    notes: &[
+        " * It builds on core.h: its one function past the header, object_api, takes the core's generation context and hands out",
+        " * the object protocol of gnoblin.services, whose classes are the services. Strings are UTF-8 (pointer, length).",
+    ],
+    includes: &["core.h"],
+    entry_symbol: None,
+};
+
 /// The text of `include/gnoblin/core.h` for this build of the ABI crate.
 pub fn render_header(reflection: &Reflection) -> Result<String, String> {
     render_header_with(reflection, &CORE_HEADER)

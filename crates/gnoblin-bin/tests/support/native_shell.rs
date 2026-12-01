@@ -407,6 +407,35 @@ fn build_std_shells() -> Result<StdShells, String> {
     })
 }
 
+/// Example 40's Rust shell (the core and the services library, no std), built into the shells' target directory once per test
+/// binary.
+pub fn services_shell() -> &'static Path {
+    static SHELL: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
+        let root = repo_root();
+        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("native-shells");
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = Command::new(cargo)
+            .current_dir(&root)
+            .args(["build", "--locked", "--manifest-path"])
+            .arg(root.join("Cargo.toml"))
+            .args(["-p", "gnoblin-example-services-battery"])
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .map_err(|error| format!("cannot run cargo: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "cargo build of example 40 failed:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        Ok(target.join("debug/libservices_battery.so"))
+    });
+    match &*SHELL {
+        Ok(path) => path,
+        Err(message) => panic!("{message}"),
+    }
+}
+
 /// The directory of the staged libraries (`cargo xtask stage` puts `libgnoblin-core.so.1` and `libgnoblin-std.so.1` beside the
 /// binary): what a std shell needs on `LD_LIBRARY_PATH`, because a shell records no run path.
 pub fn staged_library_path() -> String {

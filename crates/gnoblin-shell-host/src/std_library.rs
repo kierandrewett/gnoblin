@@ -1,14 +1,16 @@
-//! Where `libgnoblin-std.so.1` is, for the two places that open it: a native shell that links it, and the compositor of a
-//! session with no shell.
+//! Where `libgnoblin-std.so.1` and `libgnoblin-services.so.1` are, for the places that open them: a native shell that links one,
+//! and (std only) the compositor of a session with no shell.
 //!
-//! The library is looked for beside the core (`<libdir>/libgnoblin-std.so.1`, where an install and a build tree put it), then
-//! in `$GNOBLIN_STD_DIR`, then by its name through the dynamic loader's own search ([`candidates`]).
+//! Each library is looked for beside the core (`<libdir>/<soname>`, where an install and a build tree put it), then in its directory
+//! variable (`$GNOBLIN_STD_DIR`, `$GNOBLIN_SERVICES_DIR`), then by its name through the dynamic loader's own search ([`candidates`],
+//! [`services_candidates`]).
 //!
-//! A shell that uses std records `NEEDED libgnoblin-std.so.1` and, being a shell, no run path. The launcher finds the core
-//! through its own run path, but the loader does not use an executable's run path for the dependencies of a library that is
-//! `dlopen`ed, so under a prefix its default search does not reach (`/usr/local`, `/opt`) the shell would fail to load for want
-//! of std. [`needs_std`] reads the shell's `NEEDED` list from the file, so the host can open std where the install put it
-//! before it opens the shell, and a shell that links the core only never causes std to be opened.
+//! A shell that uses std records `NEEDED libgnoblin-std.so.1` and, being a shell, no run path; one that reads services records
+//! `NEEDED libgnoblin-services.so.1` the same way. The launcher finds the core through its own run path, but the loader does not use
+//! an executable's run path for the dependencies of a library that is `dlopen`ed, so under a prefix its default search does not reach
+//! (`/usr/local`, `/opt`) the shell would fail to load for want of the library. [`needs_std`] and [`needs_services`] read the shell's
+//! `NEEDED` list from the file, so the host can open the library where the install put it before it opens the shell, and a shell that
+//! does not link it never causes it to be opened.
 
 use std::fs::File;
 use std::os::unix::fs::FileExt as _;
@@ -22,22 +24,39 @@ pub const SONAME: &str = "libgnoblin-std.so.1";
 /// The environment variable that names the directory std is looked for in first.
 pub const DIR_VARIABLE: &str = "GNOBLIN_STD_DIR";
 
+/// The file name of the services library, which a shell that reads services records as `NEEDED` (`gnoblin_services_abi::SONAME`).
+pub const SERVICES_SONAME: &str = "libgnoblin-services.so.1";
+
+/// The environment variable that names the directory the services library is looked for in first.
+pub const SERVICES_DIR_VARIABLE: &str = "GNOBLIN_SERVICES_DIR";
+
 /// The places std is looked for, in order: `$GNOBLIN_STD_DIR`, the directory of the library this code runs in (the core's), then
 /// the bare name, which the dynamic loader searches by its own rules.
 #[must_use]
 pub fn candidates() -> Vec<PathBuf> {
+    candidates_of(SONAME, DIR_VARIABLE)
+}
+
+/// The places the services library is looked for, in the order of [`candidates`]: `$GNOBLIN_SERVICES_DIR`, beside the core, the bare
+/// name.
+#[must_use]
+pub fn services_candidates() -> Vec<PathBuf> {
+    candidates_of(SERVICES_SONAME, SERVICES_DIR_VARIABLE)
+}
+
+fn candidates_of(soname: &str, variable: &str) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    if let Some(dir) = std::env::var_os(DIR_VARIABLE).filter(|dir| !dir.is_empty()) {
-        found.push(PathBuf::from(dir).join(SONAME));
+    if let Some(dir) = std::env::var_os(variable).filter(|dir| !dir.is_empty()) {
+        found.push(PathBuf::from(dir).join(soname));
     }
     // The loader reports the core by the path its run path expanded to (`<prefix>/bin/../lib`): name the directory plainly, as
-    // a message that says where std was looked for has to.
+    // a message that says where a library was looked for has to.
     if let Some(core) = library_containing(candidates as fn() -> Vec<PathBuf> as *const ())
         && let Some(dir) = core.parent()
     {
-        found.push(dir.canonicalize().unwrap_or_else(|_| dir.to_owned()).join(SONAME));
+        found.push(dir.canonicalize().unwrap_or_else(|_| dir.to_owned()).join(soname));
     }
-    found.push(PathBuf::from(SONAME));
+    found.push(PathBuf::from(soname));
     found
 }
 
@@ -45,10 +64,20 @@ pub fn candidates() -> Vec<PathBuf> {
 /// or is not 64-bit little-endian ELF: the loader then reports what is wrong with it.
 #[must_use]
 pub fn needs_std(module: &Path) -> bool {
+    needs(module, SONAME)
+}
+
+/// Whether the ELF file at `module` lists the services library among its `NEEDED` libraries, by the rule of [`needs_std`].
+#[must_use]
+pub fn needs_services(module: &Path) -> bool {
+    needs(module, SERVICES_SONAME)
+}
+
+fn needs(module: &Path, soname: &str) -> bool {
     File::open(module)
         .ok()
         .and_then(|file| needed(&file))
-        .is_some_and(|names| names.iter().any(|name| name == SONAME))
+        .is_some_and(|names| names.iter().any(|name| name == soname))
 }
 
 const PT_LOAD: u32 = 1;
@@ -172,6 +201,12 @@ mod tests {
                 .collect();
             assert_eq!(names, expected, "readelf -d");
         }
+    }
+
+    #[test]
+    fn the_services_soname_is_the_services_abis() {
+        assert_eq!(SERVICES_SONAME, gnoblin_services_abi::SONAME);
+        assert!(services_candidates().iter().all(|path| path.ends_with(SERVICES_SONAME)));
     }
 
     #[test]

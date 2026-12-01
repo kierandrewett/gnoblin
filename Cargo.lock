@@ -1010,6 +1010,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core",
  "gnoblin-macros",
+ "gnoblin-services",
  "gnoblin-std",
 ]
 
@@ -1076,6 +1077,7 @@ name = "gnoblin-bin"
 version = "0.2.0-alpha.0"
 dependencies = [
  "clap",
+ "futures-lite",
  "gnoblin-backend",
  "gnoblin-client",
  "gnoblin-compat-host",
@@ -1090,7 +1092,8 @@ dependencies = [
  "gnoblin-paint",
  "gnoblin-proto",
  "gnoblin-runtime-js",
- "gnoblin-services",
+ "gnoblin-service-testkit",
+ "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-shell-discovery",
  "gnoblin-shell-host",
@@ -1109,6 +1112,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "zbus",
 ]
 
 [[package]]
@@ -1225,7 +1229,7 @@ dependencies = [
  "gnoblin-compat-x11-xsettings",
  "gnoblin-compositor",
  "gnoblin-log",
- "gnoblin-services",
+ "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-xwayland",
  "tempfile",
@@ -1381,7 +1385,7 @@ dependencies = [
  "gnoblin-provider-wire",
  "gnoblin-schema",
  "gnoblin-sdkgen",
- "gnoblin-services",
+ "gnoblin-services-role",
  "gnoblin-shell-host",
  "gnoblin-testkit",
  "gnoblin-tree-client",
@@ -1572,6 +1576,13 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-rust-layout"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-services-battery"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -2087,6 +2098,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-schema",
+ "gnoblin-services-abi",
  "gnoblin-std-abi",
  "pyo3",
  "rquickjs",
@@ -2208,6 +2220,37 @@ version = "0.2.0-alpha.0"
 name = "gnoblin-services"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-core",
+ "gnoblin-core-abi",
+ "gnoblin-object",
+ "gnoblin-sdkgen",
+ "gnoblin-services-abi",
+]
+
+[[package]]
+name = "gnoblin-services-abi"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core-abi",
+]
+
+[[package]]
+name = "gnoblin-services-impl"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "futures-lite",
+ "gnoblin-core",
+ "gnoblin-core-abi",
+ "gnoblin-object",
+ "gnoblin-sdkgen",
+ "gnoblin-services-abi",
+ "zbus",
+]
+
+[[package]]
+name = "gnoblin-services-role"
+version = "0.2.0-alpha.0"
+dependencies = [
  "futures-lite",
  "gnoblin-client",
  "gnoblin-config",
@@ -2253,6 +2296,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-log",
+ "gnoblin-services-abi",
  "notify",
  "rustix 1.1.6",
  "serde",
@@ -2285,6 +2329,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-sdkgen",
+ "gnoblin-services-abi",
  "gnoblin-std-abi",
 ]
 
@@ -6161,6 +6206,7 @@ dependencies = [
  "gnoblin-js-types",
  "gnoblin-schema",
  "gnoblin-sdkgen",
+ "gnoblin-services-abi",
  "gnoblin-shell-host",
  "gnoblin-std-abi",
  "proc-macro2",

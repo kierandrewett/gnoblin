@@ -152,7 +152,7 @@ program takes `org.freedesktop.secrets`. What it does, and what it has tested:
   while the keyring is on (`gnoblin-lua`, `role.rs`, unit tests).
 - A name already held by another program is refused with the owner named, the
   hand-off socket is not bound, and the name is not taken back (`gnoblin-service-keyring`,
-  `crates/gnoblin-services/tests/keyring_name_taken.rs`, private bus). The services role logs a warning.
+  `crates/gnoblin-services-role/tests/keyring_name_taken.rs`, private bus). The services role logs a warning.
 - `Secret` portal requests are refused by routing (static test; live refusal not run).
 - Gap, unimplemented: `portals.conf` is static and nothing rewrites it from
   `keyring.enabled`. With the keyring off the Secret route is still refused, so the

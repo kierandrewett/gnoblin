@@ -29,13 +29,16 @@ use std::process::ExitCode;
 
 use gnoblin_core_abi::reflect::Reflection;
 
-use crate::abi_c::{CORE_HEADER, HeaderStyle, STD_HEADER, canonical, parse, render_header_with};
+use crate::abi_c::{CORE_HEADER, HeaderStyle, SERVICES_HEADER, STD_HEADER, canonical, parse, render_header_with};
 
 /// The core's lock file, relative to the workspace root.
 pub const LOCK_PATH: &str = "crates/gnoblin-core-abi/abi.lock";
 
 /// The std library's lock file, relative to the workspace root.
 pub const STD_LOCK_PATH: &str = "crates/gnoblin-std-abi/abi.lock";
+
+/// The services library's lock file, relative to the workspace root.
+pub const SERVICES_LOCK_PATH: &str = "crates/gnoblin-services-abi/abi.lock";
 
 /// One library's C ABI: where its declarations come from and where its lock and header are.
 pub struct AbiTarget {
@@ -73,28 +76,38 @@ pub const STD: AbiTarget = AbiTarget {
     header: &STD_HEADER,
 };
 
+/// The ABI of `libgnoblin-services`.
+pub const SERVICES: AbiTarget = AbiTarget {
+    name: "services",
+    lock_path: SERVICES_LOCK_PATH,
+    crate_name: "gnoblin-services-abi",
+    library: "libgnoblin-services",
+    reflection: gnoblin_services_abi::reflection,
+    header: &SERVICES_HEADER,
+};
+
 /// Every ABI the workspace ships, core first.
-pub const TARGETS: [&AbiTarget; 2] = [&CORE, &STD];
+pub const TARGETS: [&AbiTarget; 3] = [&CORE, &STD, &SERVICES];
 
 /// The test-only knobs of a target's ABI crate and whether this build has each on. A build with any of them on describes a
-/// hypothetical ABI, so the lock is never compared with it.
-fn test_features(target: &AbiTarget) -> [(&'static str, bool); 2] {
-    if target.name == "core" {
-        [
+/// hypothetical ABI, so the lock is never compared with it. The services ABI has none.
+fn test_features(target: &AbiTarget) -> Vec<(&'static str, bool)> {
+    match target.name {
+        "core" => vec![
             ("next-minor", gnoblin_core_abi::NEXT_MINOR_FEATURE),
             ("next-major", gnoblin_core_abi::NEXT_MAJOR_FEATURE),
-        ]
-    } else {
-        [
+        ],
+        "std" => vec![
             ("next-minor", gnoblin_std_abi::NEXT_MINOR_FEATURE),
             ("next-major", gnoblin_std_abi::NEXT_MAJOR_FEATURE),
-        ]
+        ],
+        _ => Vec::new(),
     }
 }
 
 const USAGE: &str = "\
 usage: cargo xtask abi-check [--update]
-       cargo xtask abi-header [--std] [--out FILE]";
+       cargo xtask abi-header [--std | --services] [--out FILE]";
 
 /// An ABI version, `(major, minor)`.
 pub type Version = (u32, u32);
@@ -556,6 +569,7 @@ pub fn run_check(args: &[String]) -> ExitCode {
 pub fn run_header(args: &[String]) -> ExitCode {
     let (target, rest) = match args {
         [flag, rest @ ..] if flag == "--std" => (&STD, rest),
+        [flag, rest @ ..] if flag == "--services" => (&SERVICES, rest),
         rest => (&CORE, rest),
     };
     let out = match rest {

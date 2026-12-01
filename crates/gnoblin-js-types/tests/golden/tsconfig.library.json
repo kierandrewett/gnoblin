@@ -15,6 +15,12 @@
       "gnoblin/*": [
         "./lib/gnoblin-core/*"
       ],
+      "gnoblin/services": [
+        "./lib/gnoblin-services/index.ts"
+      ],
+      "gnoblin/services/*": [
+        "./lib/gnoblin-services/*"
+      ],
       "gnoblin/std": [
         "./lib/gnoblin-std/index.ts"
       ],

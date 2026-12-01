@@ -332,7 +332,7 @@ fn guardian(matches: &clap::ArgMatches) -> Result<(), Exit> {
 /// Runs the services role: the D-Bus agents, until the session ends.
 fn services() -> Result<(), Exit> {
     let linked = gnoblin_compat_host::services::linked_agents_from_environment();
-    match gnoblin_services::Role::from_environment().run(never_stopped, linked) {
+    match gnoblin_services_role::Role::from_environment().run(never_stopped, linked) {
         Ok(()) => Ok(()),
         Err(error) => {
             log::error!("{error}");

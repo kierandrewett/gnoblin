@@ -1,0 +1,46 @@
+[package]
+name = "gnoblin-services-impl"
+description = "libgnoblin-services: the optional library of desktop services (the battery) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "gnoblin_services_impl"
+# The cdylib is the library. The rlib exists for this crate's own unit tests; nothing else may depend on it (`impl-sealed`).
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["dbus"]
+# The clients of system services on D-Bus (UPower). Without it every service reads `available: false` with the reason `unsupported`.
+dbus = ["dep:zbus", "dep:futures-lite"]
+
+[dependencies]
+# The object protocol: the server that gives this library its classes.
+gnoblin-object = { path = "../gnoblin-object" }
+# The library acts on the compositor only through the installed core, as a shell's guest: it holds the same handle on the generation that
+# the shell does (`gnoblin_core::private::gnoblin_for`), posts its turns through the core's poster and hears a generation end through
+# its shutdown hook. It names the core SDK and the two ABI crates, never the core's implementation, and nothing of std.
+gnoblin-core = { path = "../gnoblin-core" }
+gnoblin-core-abi = { path = "../gnoblin-core-abi" }
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }
+# The client of UPower on the system bus, on one thread of the library's own.
+zbus = { workspace = true, optional = true }
+# The one blocking wait of that thread, and the streams it races.
+futures-lite = { workspace = true, optional = true }
+
+[build-dependencies]
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }
+# The static catalog of `gnoblin.services` is generated at build time and never committed.
+gnoblin-sdkgen = { path = "../gnoblin-sdkgen" }
+
+# The workspace table forbids unsafe code; a library that exports a C ABI needs it. Only the modules that open with
+# `#![allow(unsafe_code)]` and a SAFETY note use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

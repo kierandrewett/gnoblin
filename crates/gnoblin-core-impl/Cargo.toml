@@ -54,7 +54,7 @@ gnoblin-config = { path = "../gnoblin-config" }
 # The compositor's object model: the values of a verb's arguments, its answers and the signals it raises, as the owner socket carries
 # them.
 gnoblin-model = { path = "../gnoblin-model" }
-gnoblin-services = { path = "../gnoblin-services" }
+gnoblin-services-role = { path = "../gnoblin-services-role" }
 # The host: generations and their registrations, the dispatch loop, the loader and its retire list, panic containment.
 # This crate adds the C handles and the function table over it.
 gnoblin-shell-host = { path = "../gnoblin-shell-host" }

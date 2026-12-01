@@ -26,8 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gnoblin_client::wire;
 use gnoblin_model::{RequestId, Tick};
 use gnoblin_proto::{Envelope, Handshake, HandshakeKind, read_frame, write_frame};
-use gnoblin_services::link::{Host, LinkedAgent, RequestOutcome};
-use gnoblin_services::{Buses, Role};
+use gnoblin_services_role::link::{Host, LinkedAgent, RequestOutcome};
+use gnoblin_services_role::{Buses, Role};
 
 /// The version this test's peer advertises.
 const VERSION: (u32, u32, u32) = gnoblin_proto::IPC_VERSION;
@@ -93,7 +93,7 @@ impl Peer {
 /// One running role, its stop flag and the thread it owns.
 struct Running {
     stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<Result<(), gnoblin_services::RoleError>>>,
+    thread: Option<std::thread::JoinHandle<Result<(), gnoblin_services_role::RoleError>>>,
 }
 
 impl Running {
@@ -127,7 +127,7 @@ impl Running {
     }
 
     /// Ask the role to stop and report how it ended.
-    fn finish(mut self) -> Result<(), gnoblin_services::RoleError> {
+    fn finish(mut self) -> Result<(), gnoblin_services_role::RoleError> {
         self.stop.store(true, Ordering::SeqCst);
         self.thread
             .take()

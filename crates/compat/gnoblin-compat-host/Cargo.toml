@@ -34,7 +34,7 @@ gnoblin-compat-x11-xsettings = { path = "../gnoblin-compat-x11-xsettings" }
 gnoblin-compositor = { path = "../../gnoblin-compositor", default-features = false }
 gnoblin-session = { path = "../../gnoblin-session" }
 # The services role's linked-agent contract and the GeoClue agent the role always links.
-gnoblin-services = { path = "../../gnoblin-services" }
+gnoblin-services-role = { path = "../../gnoblin-services-role" }
 gnoblin-log = { path = "../../gnoblin-log" }
 
 [dev-dependencies]

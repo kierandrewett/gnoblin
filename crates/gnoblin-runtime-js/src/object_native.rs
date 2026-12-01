@@ -37,10 +37,11 @@ use gnoblin_object::client::Api;
 use gnoblin_object::{Callable, ClassId, Closure, Fail, FailKind, MemberId, Obj, Res, Timing, Val};
 
 use crate::core_native::{ScriptCallback, keep};
-use crate::std_native::{NO_SHELL, context, entered, library, mark_used, token_of, within_call};
+use crate::std_native::{NO_SHELL, context, entered, library, mark_used, services_library, token_of, within_call};
 use crate::table::{CoreTable, remembered};
 
-/// The namespaces the core serves; every other is the std library's.
+/// The namespaces the core serves. `gnoblin.services` is the services library's (`gnoblin_std_dyn::serves`), and every other is the
+/// std library's.
 const CORE_NAMESPACES: &[&str] = &["gnoblin.model"];
 
 /// One opened namespace of a generation.
@@ -569,6 +570,12 @@ fn api_for(namespace: &str) -> Result<Api, String> {
         let core: CoreTable = remembered().ok_or("no core is running this script")?;
         let raw = core.object_api(generation, namespace)?;
         return Ok(Api::new(raw, generation, crate::table::last_error));
+    }
+    if gnoblin_std_dyn::serves(namespace) {
+        let raw = services_library()?
+            .object_api(generation, namespace)
+            .map_err(|error| error.message)?;
+        return Ok(Api::new(raw, generation, gnoblin_std_dyn::services_last_error_text));
     }
     let library = library()?;
     let raw = library

@@ -9,6 +9,8 @@
 //! What is written by hand is what does not depend on the table:
 //!
 //! - [`Dyn`], the value that crosses, and [`Callable`], how the library calls a script's function or object back;
+//! - [`ServicesLib`]: finding `libgnoblin-services.so.1` the same way, for the one thing a runtime asks of it, the object table of
+//!   `gnoblin.services` (its classes are generated, like std's, and reach it through the object protocol);
 //! - [`StdLib`]: finding `libgnoblin-std.so.1` with `dlopen` (a core-only shell never maps it, so a runtime cannot link it), the
 //!   table, the failure text, and attaching the library to each generation once;
 //! - the helpers the generated code uses: argument conversion, [`MapReader`] for records, the [`Arena`] that keeps text and
@@ -26,6 +28,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/rust-std-dyn/generated.rs"));
 }
 mod library;
+mod services;
 
 use std::rc::Rc;
 
@@ -35,6 +38,7 @@ pub use arena::Arena;
 pub use convert::MapReader;
 pub use generated::{FUNCTIONS, FunctionInfo};
 pub use library::{GetApiFn, LastErrorFn, StdLib, last_error_text};
+pub use services::{ServicesLib, serves, services_last_error_text};
 
 /// A value that crosses between a script and the library.
 ///

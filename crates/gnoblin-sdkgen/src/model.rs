@@ -27,8 +27,12 @@ use super::text::doc_lines;
 pub const SCHEMA_DIR: &str = gnoblin_schema::proto::SCHEMA_DIR;
 
 /// The catalogs of the namespaces the libraries serve, relative to the workspace root: `gnoblin.model` beside the core's ABI,
-/// `gnoblin.std` beside the std library's. One file per module, one lock per file.
-pub const MODEL_DIRS: [&str; 2] = ["crates/gnoblin-core-abi/schema", "crates/gnoblin-std-abi/schema"];
+/// `gnoblin.std` beside the std library's and `gnoblin.services` beside the services library's. One file per module, one lock per file.
+pub const MODEL_DIRS: [&str; 3] = [
+    "crates/gnoblin-core-abi/schema",
+    "crates/gnoblin-std-abi/schema",
+    "crates/gnoblin-services-abi/schema",
+];
 
 /// Everything a target may read.
 pub struct SdkSpec {
@@ -36,8 +40,8 @@ pub struct SdkSpec {
     pub catalog: Catalog,
     /// [`Catalog::fingerprint`]: what `gnoblin_catalog_hash` reports and every generated header records.
     pub catalog_hash: u64,
-    /// The catalogs of the namespaces the libraries serve through the object protocol (`gnoblin.model`, `gnoblin.std`), loaded
-    /// together so a class of one can name a class of the other.
+    /// The catalogs of the namespaces the libraries serve through the object protocol (`gnoblin.model`, `gnoblin.std`,
+    /// `gnoblin.services`), loaded together so a class of one can name a class of another.
     pub objects: Catalog,
     /// The descriptions the schema files of those catalogs carry as comments: what each class, property, method, signal and enum is for.
     /// The catalog does not keep comments, so they are read from the files beside it.
@@ -57,27 +61,31 @@ impl SdkSpec {
     }
 
     /// Loads the catalog from the schema files the crates this generator was compiled with carry (`gnoblin_schema::proto::SCHEMA_PATH`,
-    /// `gnoblin_core_abi::SCHEMA_PATH`, `gnoblin_std_abi::SCHEMA_PATH`), and reflects both ABIs. A build script uses it: in the
-    /// workspace those are the workspace's own files, and in a crate from crates.io they are the files the packaged crates ship.
+    /// `gnoblin_core_abi::SCHEMA_PATH`, `gnoblin_std_abi::SCHEMA_PATH`, `gnoblin_services_abi::SCHEMA_PATH`), and reflects both ABIs. A
+    /// build script uses it: in the workspace those are the workspace's own files, and in a crate from crates.io they are the files the
+    /// packaged crates ship.
     pub fn load_packaged() -> Result<SdkSpec, String> {
         let model_dirs = [
             std::path::PathBuf::from(gnoblin_core_abi::SCHEMA_PATH),
             std::path::PathBuf::from(gnoblin_std_abi::SCHEMA_PATH),
+            std::path::PathBuf::from(gnoblin_services_abi::SCHEMA_PATH),
         ];
         SdkSpec::load_from(Path::new(gnoblin_schema::proto::SCHEMA_PATH), &model_dirs, None)
     }
 
     /// The directories every specification reads, in the order of [`SdkSpec::load_packaged`]: what a build script reruns on.
-    pub fn packaged_dirs() -> [&'static str; 3] {
+    pub fn packaged_dirs() -> [&'static str; 4] {
         [
             gnoblin_schema::proto::SCHEMA_PATH,
             gnoblin_core_abi::SCHEMA_PATH,
             gnoblin_std_abi::SCHEMA_PATH,
+            gnoblin_services_abi::SCHEMA_PATH,
         ]
     }
 
-    /// Loads the schema catalog from `schema`, the catalogs of the libraries from `model_dirs` (core, then std), and reflects both ABIs.
-    fn load_from(schema: &Path, model_dirs: &[std::path::PathBuf; 2], root: Option<&Path>) -> Result<SdkSpec, String> {
+    /// Loads the schema catalog from `schema`, the catalogs of the libraries from `model_dirs` (core, std, then services), and reflects
+    /// the ABIs of the two libraries with a function table a binding is generated for (the services library has only its object table).
+    fn load_from(schema: &Path, model_dirs: &[std::path::PathBuf; 3], root: Option<&Path>) -> Result<SdkSpec, String> {
         let catalog =
             Catalog::load_dir(schema).map_err(|error| format!("the schema catalog does not load: {error}"))?;
         let catalog_hash = catalog.fingerprint();
