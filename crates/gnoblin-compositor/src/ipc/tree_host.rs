@@ -22,6 +22,7 @@ use gnoblin_proto::tree::tree::{
     TransactArgs,
 };
 use gnoblin_proto::tree::{change, op, snapshot_node};
+use gnoblin_proto::tree_value::WireValue;
 use gnoblin_render::transaction::{
     ClassInfo, Code, PointerInput, ShellTrackEnd, Timing, TreeChange, TreeOp, TreeRefusal, TreeTransaction, TreeValue,
 };
@@ -642,49 +643,24 @@ fn set_properties(node: NodeId, key: &str, value: &TreeValue) -> change::Propert
         key: key.to_owned(),
         ..Default::default()
     };
-    match value {
-        TreeValue::Bool(value) => {
-            "bool".clone_into(&mut properties.value_kind);
-            properties.value_bool = *value;
-        }
-        TreeValue::Int(value) => {
-            "int".clone_into(&mut properties.value_kind);
-            properties.value_int = *value;
-        }
-        TreeValue::Uint(value) => {
-            "uint".clone_into(&mut properties.value_kind);
-            properties.value_uint = *value;
-        }
-        TreeValue::Double(value) => {
-            "double".clone_into(&mut properties.value_kind);
-            properties.value_double = *value;
-        }
-        TreeValue::Text(value) => {
-            "text".clone_into(&mut properties.value_kind);
-            properties.value_text.clone_from(value);
-        }
-        TreeValue::Node(value) => {
-            "node".clone_into(&mut properties.value_kind);
-            properties.value_node = value.map_or(0, NodeId::get);
-        }
-        TreeValue::ListDouble(value) => {
-            "list_double".clone_into(&mut properties.value_kind);
-            properties.value_list.clone_from(value);
-        }
-        TreeValue::ListText(value) => {
-            "list_text".clone_into(&mut properties.value_kind);
-            properties.value_texts.clone_from(value);
-        }
-        TreeValue::Effects(value) => {
-            "list_effect".clone_into(&mut properties.value_kind);
-            properties.value_effects = value.iter().map(wire_from_pass).collect();
-        }
-        TreeValue::Bytes(value) => {
-            "bytes".clone_into(&mut properties.value_kind);
-            properties.value_bytes.clone_from(value);
-        }
-    }
+    wire_value(value).write_to(&mut properties);
     properties
+}
+
+/// A tree value as the wire carries it: a nil node is `0`, and an effect pass is its wire record.
+fn wire_value(value: &TreeValue) -> WireValue {
+    match value {
+        TreeValue::Bool(value) => WireValue::Bool(*value),
+        TreeValue::Int(value) => WireValue::Int(*value),
+        TreeValue::Uint(value) => WireValue::Uint(*value),
+        TreeValue::Double(value) => WireValue::Double(*value),
+        TreeValue::Text(value) => WireValue::Text(value.clone()),
+        TreeValue::Node(value) => WireValue::Node(value.map_or(0, NodeId::get)),
+        TreeValue::ListDouble(value) => WireValue::ListDouble(value.clone()),
+        TreeValue::ListText(value) => WireValue::ListText(value.clone()),
+        TreeValue::Effects(value) => WireValue::ListEffect(value.iter().map(wire_from_pass).collect()),
+        TreeValue::Bytes(value) => WireValue::Bytes(value.clone()),
+    }
 }
 
 /// The snapshot as the `snapshot` events, one per chunk. The last carries `last`; a tree with
@@ -891,8 +867,8 @@ fn tree_op(mut op: op::Properties, shaders: &ShaderWrites) -> Result<TreeOp, Cod
         },
         "set" => TreeOp::Set {
             node,
-            key: op.key.clone(),
-            value: set_value(&op, shaders)?,
+            key: std::mem::take(&mut op.key),
+            value: set_value(&mut op, shaders)?,
             timing: timing(&op),
         },
         "call" => {
@@ -911,37 +887,33 @@ fn tree_op(mut op: op::Properties, shaders: &ShaderWrites) -> Result<TreeOp, Cod
     })
 }
 
-/// The value a `set` writes. The kinds the wire carries are bool, int, uint, double, text,
-/// node (`0` is nil), a list of doubles, a list of texts, a list of effects and bytes; any other
-/// kind is `bad-value`. A list of effects refuses the whole set when one entry is not a
+/// The value a `set` writes, taken out of the op. The kinds are the wire's ([`WireValue`]); any other kind is
+/// `bad-value`. A list of effects refuses the whole set when one entry is not a
 /// pass the renderer can draw, so a partial chain is never written. The reason an entry is refused (a shader's line and
 /// column, the setting being off) goes to the log; the reply carries the code only.
-fn set_value(op: &op::Properties, shaders: &ShaderWrites) -> Result<TreeValue, Code> {
-    match op.value_kind.as_str() {
-        "bool" => Ok(TreeValue::Bool(op.value_bool)),
-        "int" => Ok(TreeValue::Int(op.value_int)),
-        "uint" => Ok(TreeValue::Uint(op.value_uint)),
-        "double" => Ok(TreeValue::Double(op.value_double)),
-        "text" => Ok(TreeValue::Text(op.value_text.clone())),
-        "node" => Ok(TreeValue::Node(
-            (op.value_node != 0).then(|| NodeId::new(op.value_node)),
-        )),
-        "list_double" => Ok(TreeValue::ListDouble(op.value_list.clone())),
-        "list_text" => Ok(TreeValue::ListText(op.value_texts.clone())),
-        "bytes" => Ok(TreeValue::Bytes(op.value_bytes.clone())),
-        "list_effect" => op
-            .value_effects
-            .iter()
-            .map(|entry| {
-                pass_from_wire(entry, shaders).map_err(|reason| {
-                    log::warn!(area = "tree", %reason, "an effect was refused");
-                    Code::BadValue
+fn set_value(op: &mut op::Properties, shaders: &ShaderWrites) -> Result<TreeValue, Code> {
+    Ok(match WireValue::take_from(op).map_err(|_| Code::BadValue)? {
+        WireValue::Bool(value) => TreeValue::Bool(value),
+        WireValue::Int(value) => TreeValue::Int(value),
+        WireValue::Uint(value) => TreeValue::Uint(value),
+        WireValue::Double(value) => TreeValue::Double(value),
+        WireValue::Text(value) => TreeValue::Text(value),
+        WireValue::Node(value) => TreeValue::Node((value != 0).then(|| NodeId::new(value))),
+        WireValue::ListDouble(value) => TreeValue::ListDouble(value),
+        WireValue::ListText(value) => TreeValue::ListText(value),
+        WireValue::Bytes(value) => TreeValue::Bytes(value),
+        WireValue::ListEffect(entries) => TreeValue::Effects(
+            entries
+                .iter()
+                .map(|entry| {
+                    pass_from_wire(entry, shaders).map_err(|reason| {
+                        log::warn!(area = "tree", %reason, "an effect was refused");
+                        Code::BadValue
+                    })
                 })
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map(TreeValue::Effects),
-        _ => Err(Code::BadValue),
-    }
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+    })
 }
 
 /// The pointer input an `input` op carries. An unknown `input_kind`, or a button or state that

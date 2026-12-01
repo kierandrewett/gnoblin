@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub use gnoblin_proto::tree::effect;
+use gnoblin_proto::tree_value::{ValueKind, WireValue};
 use gnoblin_secret::SecretText;
 
 /// A node id. Zero is nil.
@@ -42,7 +43,7 @@ pub fn wire_class(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
-/// A property value, one variant per `value_kind` the wire carries.
+/// A property value, one variant per `value_kind` the wire carries ([`ValueKind`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum MirrorValue {
     Bool(bool),
@@ -58,22 +59,63 @@ pub enum MirrorValue {
 }
 
 impl MirrorValue {
-    /// The wire `value_kind` this value is sent as, named for a refusal message.
-    pub const fn kind_name(&self) -> &'static str {
+    /// The wire kind this value is sent as.
+    pub const fn kind(&self) -> ValueKind {
         match self {
-            Self::Bool(_) => "bool",
-            Self::Int(_) => "int",
-            Self::Uint(_) => "uint",
-            Self::Double(_) => "double",
-            Self::Text(_) => "text",
-            Self::Node(_) => "node",
-            Self::List(_) => "list",
-            Self::Texts(_) => "texts",
-            Self::Effects(_) => "effects",
-            Self::Bytes(_) => "bytes",
+            Self::Bool(_) => ValueKind::Bool,
+            Self::Int(_) => ValueKind::Int,
+            Self::Uint(_) => ValueKind::Uint,
+            Self::Double(_) => ValueKind::Double,
+            Self::Text(_) => ValueKind::Text,
+            Self::Node(_) => ValueKind::Node,
+            Self::List(_) => ValueKind::ListDouble,
+            Self::Texts(_) => ValueKind::ListText,
+            Self::Effects(_) => ValueKind::ListEffect,
+            Self::Bytes(_) => ValueKind::Bytes,
         }
     }
 
+    /// The wire `value_kind` this value is sent as (`list_double`, `list_text`, ...), named for a refusal message.
+    pub const fn kind_name(&self) -> &'static str {
+        self.kind().as_str()
+    }
+}
+
+impl From<WireValue> for MirrorValue {
+    fn from(value: WireValue) -> Self {
+        match value {
+            WireValue::Bool(value) => Self::Bool(value),
+            WireValue::Int(value) => Self::Int(value),
+            WireValue::Uint(value) => Self::Uint(value),
+            WireValue::Double(value) => Self::Double(value),
+            WireValue::Text(value) => Self::Text(value),
+            WireValue::Node(value) => Self::Node(value),
+            WireValue::ListDouble(value) => Self::List(value),
+            WireValue::ListText(value) => Self::Texts(value),
+            WireValue::ListEffect(value) => Self::Effects(value),
+            WireValue::Bytes(value) => Self::Bytes(value),
+        }
+    }
+}
+
+impl From<MirrorValue> for WireValue {
+    fn from(value: MirrorValue) -> Self {
+        match value {
+            MirrorValue::Bool(value) => Self::Bool(value),
+            MirrorValue::Int(value) => Self::Int(value),
+            MirrorValue::Uint(value) => Self::Uint(value),
+            MirrorValue::Double(value) => Self::Double(value),
+            MirrorValue::Text(value) => Self::Text(value),
+            MirrorValue::Node(value) => Self::Node(value),
+            MirrorValue::List(value) => Self::ListDouble(value),
+            MirrorValue::Texts(value) => Self::ListText(value),
+            MirrorValue::Effects(value) => Self::ListEffect(value),
+            MirrorValue::Bytes(value) => Self::Bytes(value),
+        }
+    }
+}
+
+impl MirrorValue {
     fn dump(&self) -> String {
         match self {
             Self::Bool(v) => format!("bool {v}"),

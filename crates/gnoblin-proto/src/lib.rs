@@ -25,7 +25,8 @@
 //! inherited descriptors privileged helpers arrive on. Both are here rather than in the
 //! compositor because they are the contract between two IPC peers: the guardian creates
 //! the descriptor, and the runtime and services role read it. [`report`] is the one-line
-//! channel a role child reports its readiness and its configuration commits on.
+//! channel a role child reports its readiness and its configuration commits on. [`tree_value`] is the tree's value codec:
+//! the one table of `value_kind` spellings, which both ends of the tree socket encode and decode through.
 
 mod envelope;
 mod error;
@@ -73,6 +74,7 @@ mod proto_tags;
 pub mod report;
 mod transport;
 mod tree_redact;
+pub mod tree_value;
 mod version;
 
 pub use envelope::{FLAG_SENSITIVE, UNKNOWN_MEMBER};
@@ -98,6 +100,10 @@ pub use version::{Mismatch, accepts, check};
 pub fn tree_call_is_secret(class: &str, method: &str) -> bool {
     generated::sensitive::is_sensitive("tree", &format!("{}.{method}", class.to_ascii_lowercase()))
 }
+
+/// The most ops one tree transaction may carry. The compositor refuses a longer one whole (`too-large`, naming no op) before
+/// any op runs, so a shell's gate sends a longer tick as several transactions, in order, each within this bound.
+pub const TREE_MAX_OPS: usize = 4096;
 
 /// The version type the wire, the schema and every generated surface share.
 ///

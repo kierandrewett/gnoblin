@@ -16,6 +16,7 @@ use gnoblin_proto::tree::tree::{
     TrackEndedPayload, TransactArgs,
 };
 use gnoblin_proto::tree::{change, op, snapshot_node};
+use gnoblin_proto::tree_value::WireValue;
 use gnoblin_proto::{Envelope, Kind, LENGTH_PREFIX_LEN, MAX_FRAME_LEN, read_frame, write_frame};
 
 use crate::tree_mirror::{
@@ -213,48 +214,7 @@ pub fn to_op(op: &TxOp) -> op::Properties {
                 samples: samples.clone().unwrap_or_default(),
                 ..Default::default()
             };
-            match value {
-                MirrorValue::Bool(v) => {
-                    "bool".clone_into(&mut wire.value_kind);
-                    wire.value_bool = *v;
-                }
-                MirrorValue::Int(v) => {
-                    "int".clone_into(&mut wire.value_kind);
-                    wire.value_int = *v;
-                }
-                MirrorValue::Uint(v) => {
-                    "uint".clone_into(&mut wire.value_kind);
-                    wire.value_uint = *v;
-                }
-                MirrorValue::Double(v) => {
-                    "double".clone_into(&mut wire.value_kind);
-                    wire.value_double = *v;
-                }
-                MirrorValue::Text(v) => {
-                    "text".clone_into(&mut wire.value_kind);
-                    wire.value_text = v.clone();
-                }
-                MirrorValue::Node(v) => {
-                    "node".clone_into(&mut wire.value_kind);
-                    wire.value_node = *v;
-                }
-                MirrorValue::List(v) => {
-                    "list_double".clone_into(&mut wire.value_kind);
-                    wire.value_list = v.clone();
-                }
-                MirrorValue::Texts(v) => {
-                    "list_text".clone_into(&mut wire.value_kind);
-                    wire.value_texts = v.clone();
-                }
-                MirrorValue::Effects(v) => {
-                    "list_effect".clone_into(&mut wire.value_kind);
-                    wire.value_effects = v.clone();
-                }
-                MirrorValue::Bytes(v) => {
-                    "bytes".clone_into(&mut wire.value_kind);
-                    wire.value_bytes = v.clone();
-                }
-            }
+            WireValue::from(value.clone()).write_to(&mut wire);
             wire
         }
         TxOp::Destroy { node } => op::Properties {
@@ -499,8 +459,11 @@ fn undecodable(member: &str) -> LinkError {
 fn to_snapshot_node(node: snapshot_node::Properties) -> Result<SnapshotNode, LinkError> {
     let props = node
         .props
-        .iter()
-        .map(|prop| Ok((prop.key.clone(), to_value(prop)?)))
+        .into_iter()
+        .map(|mut prop| {
+            let value = to_value(&mut prop)?;
+            Ok((prop.key, value))
+        })
         .collect::<Result<Vec<_>, LinkError>>()?;
     Ok(SnapshotNode {
         id: node.id,
@@ -513,7 +476,7 @@ fn to_snapshot_node(node: snapshot_node::Properties) -> Result<SnapshotNode, Lin
     })
 }
 
-fn to_change(change: change::Properties) -> Result<MirrorChange, LinkError> {
+fn to_change(mut change: change::Properties) -> Result<MirrorChange, LinkError> {
     let kind = match change.kind.as_str() {
         "created" => MirrorChangeKind::Created,
         "parented" => MirrorChangeKind::Parented,
@@ -526,7 +489,7 @@ fn to_change(change: change::Properties) -> Result<MirrorChange, LinkError> {
         }
     };
     let value = if kind == MirrorChangeKind::Set {
-        Some(to_value(&change)?)
+        Some(to_value(&mut change)?)
     } else {
         None
     };
@@ -542,22 +505,12 @@ fn to_change(change: change::Properties) -> Result<MirrorChange, LinkError> {
     })
 }
 
-/// The value a `set` change carries. A kind a script side has no form for is a refusal, not a
+/// The value a `set` change carries, taken out of it. A kind a script side has no form for is a refusal, not a
 /// silent `nil`: the mirror would otherwise disagree with the compositor about the value.
-fn to_value(change: &change::Properties) -> Result<MirrorValue, LinkError> {
-    match change.value_kind.as_str() {
-        "bool" => Ok(MirrorValue::Bool(change.value_bool)),
-        "int" => Ok(MirrorValue::Int(change.value_int)),
-        "uint" => Ok(MirrorValue::Uint(change.value_uint)),
-        "double" => Ok(MirrorValue::Double(change.value_double)),
-        "text" => Ok(MirrorValue::Text(change.value_text.clone())),
-        "node" => Ok(MirrorValue::Node(change.value_node)),
-        "list_double" => Ok(MirrorValue::List(change.value_list.clone())),
-        "list_text" => Ok(MirrorValue::Texts(change.value_texts.clone())),
-        "list_effect" => Ok(MirrorValue::Effects(change.value_effects.clone())),
-        "bytes" => Ok(MirrorValue::Bytes(change.value_bytes.clone())),
-        other => Err(LinkError(format!("a tree value of kind {other} has no script form"))),
-    }
+fn to_value(change: &mut change::Properties) -> Result<MirrorValue, LinkError> {
+    WireValue::take_from(change)
+        .map(MirrorValue::from)
+        .map_err(|unknown| LinkError(format!("a tree value of kind {} has no script form", unknown.0)))
 }
 
 #[cfg(test)]
