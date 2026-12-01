@@ -31,9 +31,9 @@ thread_local! {
     static LIB: Library = build();
 }
 
-struct Services;
+struct ServicesLibrary;
 
-impl Provider for Services {
+impl Provider for ServicesLibrary {
     fn with<R>(work: impl FnOnce(&Library) -> R) -> Option<R> {
         LIB.try_with(work).ok()
     }
@@ -46,7 +46,7 @@ pub(crate) fn with_lib<R>(work: impl FnOnce(&Library) -> R) -> Option<R> {
 }
 
 /// The object protocol of `gnoblin.services`, behind `GnoblinServicesApi::object_api`.
-static API: GnoblinObjectApi = api_table::<Services>(CATALOG_HASH);
+static API: GnoblinObjectApi = api_table::<ServicesLibrary>(CATALOG_HASH);
 
 fn build() -> Library {
     let mut builder = Builder::new(&CATALOG);

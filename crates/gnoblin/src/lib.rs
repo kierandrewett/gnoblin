@@ -88,7 +88,7 @@ pub mod std {
 /// use gnoblin::services::prelude::*;
 ///
 /// #[gnoblin::main]
-/// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+/// fn shell(g: &Gnoblin) -> gnoblin::Result<()> {
 ///     let power = Power::get(&g.objects()?.services()?)?;
 ///     power.on_changed(|g| g.log("the battery changed"))?.keep();
 ///     Ok(())

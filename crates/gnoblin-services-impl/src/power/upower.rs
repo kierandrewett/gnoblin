@@ -12,7 +12,7 @@ use zbus::names::{BusName, InterfaceName, WellKnownName};
 use zbus::{Connection, Variant};
 
 use super::{Prop, Props, Reading, Reason};
-use crate::backend::Shared;
+use crate::backend::ServiceReading;
 
 /// UPower's bus name.
 const UPOWER: &str = "org.freedesktop.UPower";
@@ -27,7 +27,7 @@ const DISPLAY_DEVICE: (&str, &str) = (
 );
 
 /// Starts the D-Bus thread, which follows UPower for the rest of the process and publishes into `shared`.
-pub(super) fn start(shared: &'static Shared<Reading>) {
+pub(super) fn start(shared: &'static ServiceReading<Reading>) {
     let started = std::thread::Builder::new()
         .name("gnoblin-services-dbus".into())
         .spawn(move || futures_lite::future::block_on(follow(shared)));
@@ -39,7 +39,7 @@ pub(super) fn start(shared: &'static Shared<Reading>) {
 }
 
 /// Connects to the system bus and follows UPower for as long as the connection lives.
-async fn follow(shared: &'static Shared<Reading>) {
+async fn follow(shared: &'static ServiceReading<Reading>) {
     let error = match watch(shared).await {
         Ok(()) => "the system bus closed the connection".to_owned(),
         Err(error) => error.to_string(),
@@ -47,7 +47,7 @@ async fn follow(shared: &'static Shared<Reading>) {
     shared.publish(Reading::without(Reason::NoBus(error)));
 }
 
-async fn watch(shared: &Shared<Reading>) -> zbus::Result<()> {
+async fn watch(shared: &ServiceReading<Reading>) -> zbus::Result<()> {
     let connection = Connection::system().await?;
     let dbus = fdo::DBusProxy::new(&connection).await?;
     let mut owners = dbus.receive_name_owner_changed_with_args(&[(0, UPOWER)]).await?;
@@ -81,7 +81,7 @@ enum Woken {
 async fn read_while_owned(
     connection: &Connection,
     owners: &mut fdo::NameOwnerChangedStream,
-    shared: &Shared<Reading>,
+    shared: &ServiceReading<Reading>,
 ) -> zbus::Result<bool> {
     let manager = properties(connection, MANAGER.0).await?;
     let device = properties(connection, DISPLAY_DEVICE.0).await?;

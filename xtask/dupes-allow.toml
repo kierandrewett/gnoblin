@@ -2598,3 +2598,21 @@ left = "gnoblin-shell-host::Lifecycle"
 right = "gnoblin-xwayland::Lifecycle"
 kind = "same-name"
 reason = "the shell host's Lifecycle owns a shell's generations; Xwayland's is the supervisor's state of the X server process; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-input::Reason"
+right = "gnoblin-services-impl::Reason"
+kind = "same-name"
+reason = "the input crate's Reason is why a chord was refused; the services library's is why the power service does not read UPower (the catalog's `reason`); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-sessionidle::Reading"
+right = "gnoblin-services-impl::Reading"
+kind = "same-name"
+reason = "the session-idle agent's Reading is the compositor's idle state; the services library's is the battery as UPower reports it; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-impl::Prop"
+right = "gnoblin-std-impl::Prop"
+kind = "same-name"
+reason = "std's Props are staged property writes and style values; the services library's Prop is a value UPower sent over D-Bus, as the battery fold reads it; the name is shared, the meaning is not"

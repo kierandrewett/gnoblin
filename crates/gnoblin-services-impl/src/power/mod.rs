@@ -16,7 +16,7 @@ use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{Fail, Obj, Res, Val};
 
-use crate::backend::Shared;
+use crate::backend::ServiceReading;
 
 /// Why the service does not read UPower, in the words of the catalog's `reason`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,17 +156,17 @@ impl Reading {
 }
 
 /// The process's reading of UPower, which every generation's service reads.
-static POWER: Shared<Reading> = Shared::new(Reading::STARTING, tell);
+static POWER: ServiceReading<Reading> = ServiceReading::new(Reading::STARTING, tell);
 
 /// What a generation's service last told: its object, and the reading its listeners know.
-struct Told {
+struct PowerTold {
     service: Obj,
     reading: Reading,
 }
 
 thread_local! {
     /// The generations of this thread that have the service.
-    static TOLD: RefCell<BTreeMap<GnoblinCtx, Told>> = const { RefCell::new(BTreeMap::new()) };
+    static TOLD: RefCell<BTreeMap<GnoblinCtx, PowerTold>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// Starts the client, once for the process.
@@ -185,7 +185,7 @@ fn attach(cx: &Cx<'_>) -> Res<()> {
     let ctx = cx.ctx();
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(Fail::from)?;
     POWER.subscribe(ctx, g.poster());
-    let told = Told {
+    let told = PowerTold {
         service: cx.me(),
         reading: POWER.reading(),
     };

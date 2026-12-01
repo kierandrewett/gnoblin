@@ -1,8 +1,8 @@
 //! What a service's client shares with the generations that read it: one reading at process scope, and the generations to tell when it
 //! changes.
 //!
-//! A client (UPower's, on the library's D-Bus thread) folds what it hears into a reading and [`Shared::publish`]es it. Each generation
-//! that reads the service [`Shared::subscribe`]s with the core's poster for it: a reading that differs from the last one posts the
+//! A client (UPower's, on the library's D-Bus thread) folds what it hears into a reading and [`ServiceReading::publish`]es it. Each
+//! generation that reads the service [`ServiceReading::subscribe`]s with the core's poster for it: a reading that differs from the last one posts the
 //! generation one turn, and a turn already posted and not yet run is not posted again, so a burst of changes is told once, from the
 //! generation's next turn. The turn reads the reading as it is then. A generation's reads never wait for the client: they read what it
 //! last published.
@@ -24,22 +24,22 @@ struct Subscriber {
     pending: Arc<AtomicBool>,
 }
 
-struct Inner<R> {
+struct ReadingState<R> {
     reading: R,
     subscribers: BTreeMap<GnoblinCtx, Subscriber>,
 }
 
 /// A service's reading and the generations to tell when it changes. `tell` is what a posted turn runs on the generation's shell thread.
-pub(crate) struct Shared<R> {
-    inner: Mutex<Inner<R>>,
+pub(crate) struct ServiceReading<R> {
+    inner: Mutex<ReadingState<R>>,
     tell: fn(GnoblinCtx),
 }
 
-impl<R: Clone + PartialEq> Shared<R> {
+impl<R: Clone + PartialEq> ServiceReading<R> {
     /// A service whose reading starts as `initial` and whose generations are told by `tell`.
-    pub(crate) const fn new(initial: R, tell: fn(GnoblinCtx)) -> Shared<R> {
-        Shared {
-            inner: Mutex::new(Inner {
+    pub(crate) const fn new(initial: R, tell: fn(GnoblinCtx)) -> ServiceReading<R> {
+        ServiceReading {
+            inner: Mutex::new(ReadingState {
                 reading: initial,
                 subscribers: BTreeMap::new(),
             }),
@@ -47,7 +47,7 @@ impl<R: Clone + PartialEq> Shared<R> {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, Inner<R>> {
+    fn lock(&self) -> MutexGuard<'_, ReadingState<R>> {
         // A panic while the lock was held left a reading that is whole (it is replaced in one assignment), so it is still read.
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
