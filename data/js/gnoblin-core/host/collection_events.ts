@@ -1,13 +1,13 @@
 // Tracks collection membership and queues events when members join, leave or change.
 
-import type { Client } from "gnoblin-core/host/client";
-import { contains, rootOf } from "gnoblin-core/host/collection_state";
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { queueFor } from "gnoblin-core/host/dispatch";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import { hooks } from "gnoblin-core/host/hooks";
+import type { Client } from "gnoblin/host/client";
+import { contains, rootOf } from "gnoblin/host/collection_state";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { queueFor } from "gnoblin/host/dispatch";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import { hooks } from "gnoblin/host/hooks";
 
 /** The collections that hold `member` now: its root and every tracked view with it as a member. */
 export function holders(top: CollectionState, member: Member): CollectionState[] {

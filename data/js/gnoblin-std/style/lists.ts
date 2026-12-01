@@ -1,14 +1,14 @@
 // The lists and scalars a style holds: what a scope stores, how an entry becomes an element, the copy of an
 // inherited list a script is handed, and the once-per-frame comparison that finds an in-place change.
 
-import { Border, BORDER_FIELDS, Shadow, SHADOW_FIELDS } from "gnoblin-std/style/border_shadow";
-import { assignFields, cloneElement, StyleElement } from "gnoblin-std/style/element";
-import type { ElementClass } from "gnoblin-std/style/element";
-import { FILTER_SHORTHAND, isFilter } from "gnoblin-std/style/filters";
-import { styleState } from "gnoblin-std/style/state";
-import type { Style } from "gnoblin-std/style/style";
-import { background, cornerRadius, fail, MAX_STYLE_LIST, UNIT } from "gnoblin-std/style/values";
-import type { Checker } from "gnoblin-std/style/values";
+import { Border, BORDER_FIELDS, Shadow, SHADOW_FIELDS } from "gnoblin/std/style/border_shadow";
+import { assignFields, cloneElement, StyleElement } from "gnoblin/std/style/element";
+import type { ElementClass } from "gnoblin/std/style/element";
+import { FILTER_SHORTHAND, isFilter } from "gnoblin/std/style/filters";
+import { styleState } from "gnoblin/std/style/state";
+import type { Style } from "gnoblin/std/style/style";
+import { background, cornerRadius, fail, MAX_STYLE_LIST, UNIT } from "gnoblin/std/style/values";
+import type { Checker } from "gnoblin/std/style/values";
 
 /** The element a list entry stands for: an element of that class (copied when another list owns it) or a literal. */
 function entryOf(

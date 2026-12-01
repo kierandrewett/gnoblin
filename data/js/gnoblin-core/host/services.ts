@@ -1,14 +1,14 @@
 // Installs the services the compositor's own surfaces need: the dialog, idle, authentication and launch managers. They
 // start with the runtime.
 
-import { AuthenticationManager } from "gnoblin-core/authentication";
-import { DialogManager } from "gnoblin-core/dialogs";
-import { host } from "gnoblin-core/host/bridge";
-import { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { ClientListener, CollectionListener } from "gnoblin-core/host/listeners";
-import { IdleMonitor } from "gnoblin-core/idle";
-import { LaunchFeedback } from "gnoblin-core/launches";
+import { AuthenticationManager } from "gnoblin/authentication";
+import { DialogManager } from "gnoblin/dialogs";
+import { host } from "gnoblin/host/bridge";
+import { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { ClientListener, CollectionListener } from "gnoblin/host/listeners";
+import { IdleMonitor } from "gnoblin/idle";
+import { LaunchFeedback } from "gnoblin/launches";
 
 /**
  * Tells `launches` of the windows that appear, take focus or name their application. The listeners are attached

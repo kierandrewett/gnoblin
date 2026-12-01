@@ -1,10 +1,10 @@
 // Optional native extensions exposed by the shell.
 
-import type { ControllerTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { XRController } from "gnoblin-std/extensions/xr/controller";
-import { SpatialLayout } from "gnoblin-std/extensions/xr/layout";
-import type { XRRuntime } from "gnoblin-std/extensions/xr/runtime";
-import type { XRExtension, XRListener, XROptions } from "gnoblin-std/extensions/xr/session";
+import type { ControllerTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { XRController } from "gnoblin/std/extensions/xr/controller";
+import { SpatialLayout } from "gnoblin/std/extensions/xr/layout";
+import type { XRRuntime } from "gnoblin/std/extensions/xr/runtime";
+import type { XRExtension, XRListener, XROptions } from "gnoblin/std/extensions/xr/session";
 
 /** Whether `controller` holds exactly the buttons of `trigger`, on its hand. */
 export function matches(trigger: ControllerTriggerParts, controller: XRController): boolean {
@@ -87,7 +87,7 @@ export class Extensions {
         this.#runtime.options = { ...options };
     }
 
-    /** Throws `missingExtension` unless the extension can be used now. `gnoblin-std/extensions/xr` calls it as it loads. */
+    /** Throws `missingExtension` unless the extension can be used now. `gnoblin/std/extensions/xr` calls it as it loads. */
     require(name: "xr"): void {
         if (name !== "xr" || !this.#runtime.available()) {
             throw new Error(missingExtension(String(name)));

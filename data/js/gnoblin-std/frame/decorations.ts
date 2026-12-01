@@ -1,13 +1,13 @@
 // `Decorations`: creates and fills a `WindowFrame` for each window in the client collection.
 // It updates frames when a window's decoration changes and removes them when windows leave.
 
-import type { FrameClient, FrameHooks } from "gnoblin-std/frame/client";
-import { WindowFrame } from "gnoblin-std/frame/frame";
-import type { FrameKind } from "gnoblin-std/frame/frame";
-import { NO_INSET } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import { defaultTitlebarStyle, titlebarFill } from "gnoblin-std/titlebar";
-import type { TitlebarStyle } from "gnoblin-std/titlebar";
+import type { FrameClient, FrameHooks } from "gnoblin/std/frame/client";
+import { WindowFrame } from "gnoblin/std/frame/frame";
+import type { FrameKind } from "gnoblin/std/frame/frame";
+import { NO_INSET } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import { defaultTitlebarStyle, titlebarFill } from "gnoblin/std/titlebar";
+import type { TitlebarStyle } from "gnoblin/std/titlebar";
 
 /** A client the decorations can ask who draws its frame. A `Client` of the host module is one. */
 export interface DecoratedClient extends FrameClient {

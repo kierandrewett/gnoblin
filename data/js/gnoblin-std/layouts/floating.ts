@@ -6,16 +6,16 @@
 // The default `move` and `resize` bindings let users drag windows. `triggers` replaces a binding trigger, and `null`
 // leaves that binding out; bindings become active when an input context attaches the layout (`attachLayout`).
 
-import { resolveTriggers } from "gnoblin-core/bindings/binding";
-import { ClientMoveBinding } from "gnoblin-std/bindings/move";
-import { ClientResizeBinding } from "gnoblin-std/bindings/resize";
-import { growRect, NO_INSET, shrinkRect } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import { Floating } from "gnoblin-std/generated/classes";
-import { PlaceKind, STD_FLOAT_APART } from "gnoblin-std/generated/constants";
-import { Layout } from "gnoblin-std/layout";
-import type { LayoutContext } from "gnoblin-std/layout";
-import type { Rect } from "gnoblin-core/types";
+import { resolveTriggers } from "gnoblin/bindings/binding";
+import { ClientMoveBinding } from "gnoblin/std/bindings/move";
+import { ClientResizeBinding } from "gnoblin/std/bindings/resize";
+import { growRect, NO_INSET, shrinkRect } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import { Floating } from "gnoblin/std/generated/classes";
+import { PlaceKind, STD_FLOAT_APART } from "gnoblin/std/generated/constants";
+import { Layout } from "gnoblin/std/layout";
+import type { LayoutContext } from "gnoblin/std/layout";
+import type { Rect } from "gnoblin/types";
 
 /** `smart` is the first spot in the area that overlaps nothing; `center` and `cascade` are as named. */
 export type FloatingPlacement = "smart" | "center" | "cascade";

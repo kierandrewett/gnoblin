@@ -1,12 +1,12 @@
 // `toast(text)` shows a short message in the screen's top-right corner, fades it in, holds it, then fades it out and
-// removes it. This module owns the toast card; the bar is `Bar` in `gnoblin-std/widgets`. Read `gnoblin-std/ui` for `Box`,
+// removes it. This module owns the toast card; the bar is `Bar` in `gnoblin/std/widgets`. Read `gnoblin/std/ui` for `Box`,
 // `Text` and the frame loop that calls `refresh()`.
 
-import { Box } from "gnoblin-std/ui/box";
-import { uiNow, uiScreen } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
+import { Box } from "gnoblin/std/ui/box";
+import { uiNow, uiScreen } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
 
-import { NEVER, NOW, onWake } from "gnoblin-core/wake";
+import { NEVER, NOW, onWake } from "gnoblin/wake";
 
 /** The toasts that have not ended: a card's fade follows its age, so the frame loop runs while one is up. */
 const toasts = new Set<Toast>();

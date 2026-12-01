@@ -1,9 +1,9 @@
 // `WindowActions`: shared actions for a window frame, including close, minimise, maximise and seat click gestures.
 // Custom frame nodes and stock parts use the same actions.
 
-import type { FrameClient, FrameHooks } from "gnoblin-std/frame/client";
-import { uiNow, uiSeatAction } from "gnoblin-std/ui/session";
-import { NEVER, onWake } from "gnoblin-core/wake";
+import type { FrameClient, FrameHooks } from "gnoblin/std/frame/client";
+import { uiNow, uiSeatAction } from "gnoblin/std/ui/session";
+import { NEVER, onWake } from "gnoblin/wake";
 
 /** The retired Lua shell's fade on close: out over 0.18 s, as a window shrinks to 0.92 of its size. */
 export const CLOSE_FADE_MS = 180;

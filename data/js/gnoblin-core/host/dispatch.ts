@@ -1,8 +1,8 @@
 // Deferred callbacks and their errors. The shell drains queued calls over successive frames so a slow or failing
 // listener cannot stop a frame; failures are collected and returned to the shell.
 
-import { ctx } from "gnoblin-core/host/context";
-import type { ErrorReport } from "gnoblin-core/host/contract";
+import { ctx } from "gnoblin/host/context";
+import type { ErrorReport } from "gnoblin/host/contract";
 
 /** An object that provides listeners for deferred calls. */
 export interface Source {

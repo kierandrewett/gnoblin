@@ -1,15 +1,15 @@
 // Script-facing session, process and event APIs backed by functions supplied by the shell.
 
-import { Operation, Timers } from "gnoblin-core/operation";
-import type { OperationHost } from "gnoblin-core/operation";
-import { ProcessTable } from "gnoblin-core/process";
-import { Calls, Runtime, Session } from "gnoblin-core/session/calls";
-import { SessionEvents } from "gnoblin-core/session/events";
-import { find } from "gnoblin-core/session/find";
-import type { FindSource, Scalar } from "gnoblin-core/session/find";
-import { FocusHistory } from "gnoblin-core/session/focus_history";
-import type { HistoryClient } from "gnoblin-core/session/focus_history";
-import type { Host, HostEvent, TrackEndedEvent, Version } from "gnoblin-core/session/types";
+import { Operation, Timers } from "gnoblin/operation";
+import type { OperationHost } from "gnoblin/operation";
+import { ProcessTable } from "gnoblin/process";
+import { Calls, Runtime, Session } from "gnoblin/session/calls";
+import { SessionEvents } from "gnoblin/session/events";
+import { find } from "gnoblin/session/find";
+import type { FindSource, Scalar } from "gnoblin/session/find";
+import { FocusHistory } from "gnoblin/session/focus_history";
+import type { HistoryClient } from "gnoblin/session/focus_history";
+import type { Host, HostEvent, TrackEndedEvent, Version } from "gnoblin/session/types";
 
 /** Object lists and focus state supplied by the shell. */
 export interface ApiSources extends FindSource {

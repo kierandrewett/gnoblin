@@ -7,21 +7,21 @@
 // list and does for each difference what the host always did for a window joining or leaving (the signal, the listeners, the
 // selections). A window the engine has not seen yet is left for the next time.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import type { Client } from "gnoblin-core/host/client";
-import { holders, recompute } from "gnoblin-core/host/collection_events";
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { queueFor } from "gnoblin-core/host/dispatch";
-import { isClient, stateOf } from "gnoblin-core/host/node_state";
-import { disposeBindingsOf, raiseSignal } from "gnoblin-core/properties";
-import { isKnown, whenKnown } from "gnoblin-std/host/client_state";
-import { nativeClient } from "gnoblin-std/host/library";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { isWorkspace, workspaceOf, wsState } from "gnoblin-std/host/workspace_state";
-import { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import { CollectionKind } from "gnoblin-std/generated/constants";
+import { GnoblinError } from "gnoblin/errors";
+import type { Client } from "gnoblin/host/client";
+import { holders, recompute } from "gnoblin/host/collection_events";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { queueFor } from "gnoblin/host/dispatch";
+import { isClient, stateOf } from "gnoblin/host/node_state";
+import { disposeBindingsOf, raiseSignal } from "gnoblin/properties";
+import { isKnown, whenKnown } from "gnoblin/std/host/client_state";
+import { nativeClient } from "gnoblin/std/host/library";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { isWorkspace, workspaceOf, wsState } from "gnoblin/std/host/workspace_state";
+import { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import { CollectionKind } from "gnoblin/std/generated/constants";
 
 /** Whether two lists hold the same objects in the same order. */
 function sameList(a: readonly unknown[], b: readonly unknown[]): boolean {

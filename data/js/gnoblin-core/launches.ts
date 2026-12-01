@@ -3,7 +3,7 @@
 // A window starts only the oldest matching pending launch. This registry uses a small host interface and runs without
 // a compositor.
 
-import { NEVER, onWake } from "gnoblin-core/wake";
+import { NEVER, onWake } from "gnoblin/wake";
 
 /**
  * The most launches the registry keeps. The oldest finished one is dropped for a new one. With all pending, `begin`

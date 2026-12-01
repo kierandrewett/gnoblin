@@ -1,14 +1,14 @@
 // A View draws a client or a workspace in the scene tree without moving the content it shows.
 
-import { noteSignal, raiseSignal } from "gnoblin-core/properties";
-import { host } from "gnoblin-std/scene/backend";
-import { Camera3D } from "gnoblin-std/scene/camera";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
-import { label, live, nodeIdOf } from "gnoblin-std/scene/registry";
-import { finite } from "gnoblin-core/math/vector";
-import { WorkspaceMirror } from "gnoblin-std/scene_mirror";
-import type { ContentFit } from "gnoblin-std/scene_mirror";
+import { noteSignal, raiseSignal } from "gnoblin/properties";
+import { host } from "gnoblin/std/scene/backend";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
+import { label, live, nodeIdOf } from "gnoblin/std/scene/registry";
+import { finite } from "gnoblin/math/vector";
+import { WorkspaceMirror } from "gnoblin/std/scene_mirror";
+import type { ContentFit } from "gnoblin/std/scene_mirror";
 
 /** The width and height of a rectangle in a View's units. */
 export interface Size2D {

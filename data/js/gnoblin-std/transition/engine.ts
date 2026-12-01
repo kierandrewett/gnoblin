@@ -4,12 +4,12 @@
 //
 // A failed callback leaves the tree unchanged: the library drops what it staged, and `snapshot` puts back what is not a tree write.
 
-import { easingKind, DEFAULT_EASING, EASING_NAMES } from "gnoblin-std/transition/easing";
-import type { TransitionOptions as NativeOptions } from "gnoblin-std/generated/records";
-import type { Init } from "gnoblin-std/generated/native";
-import { Transition } from "gnoblin-std/transition/transition";
-import { DEFAULT_DURATION_MS } from "gnoblin-std/transition/types";
-import type { TransitionHost, TransitionOptions } from "gnoblin-std/transition/types";
+import { easingKind, DEFAULT_EASING, EASING_NAMES } from "gnoblin/std/transition/easing";
+import type { TransitionOptions as NativeOptions } from "gnoblin/std/generated/records";
+import type { Init } from "gnoblin/std/generated/native";
+import { Transition } from "gnoblin/std/transition/transition";
+import { DEFAULT_DURATION_MS } from "gnoblin/std/transition/types";
+import type { TransitionHost, TransitionOptions } from "gnoblin/std/transition/types";
 
 /**
  * The options a script gave, as the library takes them. What the library checks (a finite duration and delay of at least 0) it

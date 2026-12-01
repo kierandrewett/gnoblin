@@ -1,23 +1,23 @@
 // Live wrappers for compositor-managed toplevel windows.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { CREATE, host } from "gnoblin-core/host/bridge";
-import { ctx } from "gnoblin-core/host/context";
-import { attach, detach } from "gnoblin-core/host/dispatch";
-import { hooks } from "gnoblin-core/host/hooks";
-import { assertListener, CLIENT_EVENTS } from "gnoblin-core/host/listeners";
-import type { ClientListener } from "gnoblin-core/host/listeners";
-import { defineSubscriptions } from "gnoblin-core/subscriptions";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
-import { callMethod, publishedValues, read, refuse, stateOf, writeProperty } from "gnoblin-core/host/node_state";
-import { NativeObject } from "gnoblin-core/native_object";
-import { noteHostRead, propertiesOf } from "gnoblin-core/properties";
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 as Position } from "gnoblin-core/math/vector";
-import { transformFrom, vectorFrom, withAxes } from "gnoblin-core/math/spatial";
-import type { AxisTriple, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin-core/math/spatial";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import { GnoblinError } from "gnoblin/errors";
+import { CREATE, host } from "gnoblin/host/bridge";
+import { ctx } from "gnoblin/host/context";
+import { attach, detach } from "gnoblin/host/dispatch";
+import { hooks } from "gnoblin/host/hooks";
+import { assertListener, CLIENT_EVENTS } from "gnoblin/host/listeners";
+import type { ClientListener } from "gnoblin/host/listeners";
+import { defineSubscriptions } from "gnoblin/subscriptions";
+import type { Subscriptions } from "gnoblin/subscriptions";
+import { callMethod, publishedValues, read, refuse, stateOf, writeProperty } from "gnoblin/host/node_state";
+import { NativeObject } from "gnoblin/native_object";
+import { noteHostRead, propertiesOf } from "gnoblin/properties";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 as Position } from "gnoblin/math/vector";
+import { transformFrom, vectorFrom, withAxes } from "gnoblin/math/spatial";
+import type { AxisTriple, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin/math/spatial";
+import type { NodeId, Rect } from "gnoblin/types";
 
 /** How the compositor answers a window's frame callbacks: see `Client.framePolicy`. */
 export type FramePolicy = "auto" | "hold" | "throttle";
@@ -427,7 +427,7 @@ export class Client extends NativeObject {
 
     /**
      * The reactive properties of the window: `client.properties.bind("opacity", () => ...)` sets `opacity` now and
-     * again whenever a property the function read changes. See `gnoblin-core/properties`.
+     * again whenever a property the function read changes. See `gnoblin/properties`.
      */
     get properties(): PropertyBindings {
         return propertiesOf(this, () => `${this}`);

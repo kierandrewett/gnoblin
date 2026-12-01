@@ -4,13 +4,13 @@
 // Default `swap` and `resize` bindings trade tile positions and drag the divider between the master and stack.
 // `triggers` replaces a binding trigger, and `null` leaves that binding out.
 
-import { resolveTriggers } from "gnoblin-core/bindings/binding";
-import { addTilingBindings } from "gnoblin-std/bindings/tiling";
-import { BuiltinKind } from "gnoblin-std/generated/constants";
-import { MasterStackOrientation } from "gnoblin-std/generated/layouts";
-import { checkGap } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { resolveTriggers } from "gnoblin/bindings/binding";
+import { addTilingBindings } from "gnoblin/std/bindings/tiling";
+import { BuiltinKind } from "gnoblin/std/generated/constants";
+import { MasterStackOrientation } from "gnoblin/std/generated/layouts";
+import { checkGap } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 
 /** The edge the master column sits on. */
 export type Orientation = "left" | "right" | "top" | "bottom";

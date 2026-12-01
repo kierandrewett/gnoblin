@@ -1,10 +1,10 @@
 // Builds binding events and runs hooks for the key, pointer and gesture matchers of one context.
 
-import type { Point, DragEvent, BindingClient } from "gnoblin-core/bindings/types";
-import type { InputDevice } from "gnoblin-core/devices";
-import type { ClaimTable } from "gnoblin-core/input/claims";
-import type { InputHit, InputHost, InputWorld, SeatSettings } from "gnoblin-core/input/host";
-import type { Registration } from "gnoblin-core/input/registration";
+import type { Point, DragEvent, BindingClient } from "gnoblin/bindings/types";
+import type { InputDevice } from "gnoblin/devices";
+import type { ClaimTable } from "gnoblin/input/claims";
+import type { InputHit, InputHost, InputWorld, SeatSettings } from "gnoblin/input/host";
+import type { Registration } from "gnoblin/input/registration";
 
 /** `deltaTime` never exceeds this, so a simulation that integrates it is not thrown by a stall. */
 const MAX_DELTA_TIME = 0.1;

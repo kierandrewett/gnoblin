@@ -3,10 +3,10 @@
 // The compositor draws these dialogs itself; a script never does. A shell that observes them is shown each request
 // for a short window before the dialog opens and may decline it. This module owns the listener classes, the request
 // types and `DialogManager`, plain TypeScript over two host functions (`DialogHost`) so it runs without a
-// compositor. It does not own the polkit view: read `gnoblin-core/authentication`, which the manager also serves.
+// compositor. It does not own the polkit view: read `gnoblin/authentication`, which the manager also serves.
 
-import type { AuthenticationListener, AuthenticationRequest } from "gnoblin-core/authentication";
-import { attach, describeListener, detach } from "gnoblin-core/host/dispatch";
+import type { AuthenticationListener, AuthenticationRequest } from "gnoblin/authentication";
+import { attach, describeListener, detach } from "gnoblin/host/dispatch";
 
 /**
  * What a request is: a consent dialog for a portal request, the compositor's passphrase prompt, or a polkit

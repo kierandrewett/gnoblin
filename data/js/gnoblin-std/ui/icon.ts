@@ -1,9 +1,9 @@
 // A box that paints one icon from the installed icon theme.
 
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import { DEFAULT_ICON_SIZE, DEFAULT_TEXT_COLOUR } from "gnoblin-std/ui/paint";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import { DEFAULT_ICON_SIZE, DEFAULT_TEXT_COLOUR } from "gnoblin/std/ui/paint";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
 
 /** Options for an `Icon`. `size` is in logical pixels. */
 export interface IconOptions extends BoxOptions {

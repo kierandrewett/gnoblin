@@ -1,31 +1,31 @@
-// Installs `gnoblin-std` on the object model `gnoblin-core` built: the staging in front of the host's functions, the
+// Installs `gnoblin/std` on the object model `gnoblin` built: the staging in front of the host's functions, the
 // roots and services of the desktop, the hooks of the object model and the members std adds to its classes. It runs when
-// `gnoblin-std/host` is imported, which is when a config imports `gnoblin-std`; a shell that only imports `gnoblin-core`
+// `gnoblin/std/host` is imported, which is when a config imports `gnoblin/std`; a shell that only imports `gnoblin`
 // never runs it.
 //
-// The core host has always booted by then (the shell loads `gnoblin-core/host` before any config), and has adopted the
+// The core host has always booted by then (the shell loads `gnoblin/host` before any config), and has adopted the
 // compositor's outputs and windows. The library has taken stock of the same ones, and reconciles displays and profiles with them.
 
-import { host } from "gnoblin-core/host/bridge";
-import { ctx } from "gnoblin-core/host/context";
-import { hooks, installFeature } from "gnoblin-core/host/hooks";
-import { installDisplays } from "gnoblin-std/host/displays";
-import { registerInspectors } from "gnoblin-std/host/console";
-import { lifecycle } from "gnoblin-std/host/lifecycle";
-import { extendObjectModel, registerQueryKeys } from "gnoblin-std/host/members";
-import { openLibrary } from "gnoblin-std/host/library";
-import { syncMembership } from "gnoblin-std/host/membership";
-import { installFocus, installPolicy } from "gnoblin-std/host/policy";
-import { installTransitions } from "gnoblin-std/host/rollback";
-import { installRoots } from "gnoblin-std/host/roots";
-import { installSnap } from "gnoblin-std/host/snap_host";
-import { installServices } from "gnoblin-std/host/services";
-import { installStaging } from "gnoblin-std/host/staging";
-import { installStyles } from "gnoblin-std/host/styles";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { installScene } from "gnoblin-std/host/xr_bridge";
-import { attachUi } from "gnoblin-std/ui/state";
+import { host } from "gnoblin/host/bridge";
+import { ctx } from "gnoblin/host/context";
+import { hooks, installFeature } from "gnoblin/host/hooks";
+import { installDisplays } from "gnoblin/std/host/displays";
+import { registerInspectors } from "gnoblin/std/host/console";
+import { lifecycle } from "gnoblin/std/host/lifecycle";
+import { extendObjectModel, registerQueryKeys } from "gnoblin/std/host/members";
+import { openLibrary } from "gnoblin/std/host/library";
+import { syncMembership } from "gnoblin/std/host/membership";
+import { installFocus, installPolicy } from "gnoblin/std/host/policy";
+import { installTransitions } from "gnoblin/std/host/rollback";
+import { installRoots } from "gnoblin/std/host/roots";
+import { installSnap } from "gnoblin/std/host/snap_host";
+import { installServices } from "gnoblin/std/host/services";
+import { installStaging } from "gnoblin/std/host/staging";
+import { installStyles } from "gnoblin/std/host/styles";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { installScene } from "gnoblin/std/host/xr_bridge";
+import { attachUi } from "gnoblin/std/ui/state";
 
 /** Attaches the UI toolkit to the shell's UI services and its clock. */
 function installUi(): void {
@@ -49,7 +49,7 @@ function installStd(): void {
     installScene();
     installTransitions();
     installStyles();
-    installFeature("gnoblin-std", lifecycle);
+    installFeature("gnoblin/std", lifecycle);
     extendObjectModel();
     installFocus();
     registerInspectors();

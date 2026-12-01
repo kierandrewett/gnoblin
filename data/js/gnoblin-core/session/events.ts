@@ -3,10 +3,10 @@
 // queued call under the listener budget, a throw is reported once and the next listener still runs, and a listener
 // that is added twice is called once. A reload detaches every listener the old file attached.
 
-import { attach, detach } from "gnoblin-core/host/dispatch";
-import type { Runtime, Session } from "gnoblin-core/session/calls";
-import { camel } from "gnoblin-core/session/names";
-import type { Host, LockState, SignalMessage } from "gnoblin-core/session/types";
+import { attach, detach } from "gnoblin/host/dispatch";
+import type { Runtime, Session } from "gnoblin/session/calls";
+import { camel } from "gnoblin/session/names";
+import type { Host, LockState, SignalMessage } from "gnoblin/session/types";
 
 /** Observes the session: it came up, a terminal rang the bell, a reload was asked for, the lock changed. */
 export class SessionListener {

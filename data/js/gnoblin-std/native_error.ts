@@ -5,9 +5,9 @@
 // is only the spelling: a wrong argument is a `TypeError`, anything else a `GnoblinError` of the matching code, whose target is the
 // path the text starts with.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import { ErrorKind } from "gnoblin-core/generated/abi";
+import { GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import { ErrorKind } from "gnoblin/generated/abi";
 
 /** A failure of a table function: an `Error` with the ABI code. */
 type Failure = Error & { code: number };

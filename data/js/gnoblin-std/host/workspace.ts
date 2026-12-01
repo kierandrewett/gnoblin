@@ -5,32 +5,32 @@
 // library asks to place the windows (`host/layout_bridge`), the live `gaps` object, `clients` as a `MutableCollection` of the
 // engine's `Client` objects (`host/membership` keeps its list equal to the library's), and the reactive `properties`.
 
-import { CREATE } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { collectionState, rootState } from "gnoblin-core/host/collection_state";
-import { MutableCollection } from "gnoblin-core/host/collections";
-import { ctx } from "gnoblin-core/host/context";
-import type { Output } from "gnoblin-core/host/output";
-import { NativeObject } from "gnoblin-core/native_object";
-import { propertiesOf } from "gnoblin-core/properties";
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import { EventKind } from "gnoblin-std/generated/constants";
-import { Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import { bridgeLayout } from "gnoblin-std/host/layout_bridge";
-import { throughLibrary } from "gnoblin-std/host/library";
-import { clearClients, detachClient, swapClients, syncMembership, transferClient } from "gnoblin-std/host/membership";
-import { showWorkspace } from "gnoblin-std/host/show";
-import type { ShowOptions } from "gnoblin-std/host/show";
-import { std } from "gnoblin-std/host/state";
-import { attachWorkspaceWrap, wsState } from "gnoblin-std/host/workspace_state";
-import type { WorkspaceState } from "gnoblin-std/host/workspace_state";
-import type { Gaps, Layout } from "gnoblin-std/layout";
-import { FloatingLayout } from "gnoblin-std/layouts/floating";
-import { setProperties } from "gnoblin-std/transition/engine";
-import type { Transition } from "gnoblin-std/transition/transition";
-import type { TransitionOptions } from "gnoblin-std/transition/types";
-import { checkGaps, checkWorkspaceOptions, resolveLayout } from "gnoblin-std/workspace";
-import type { StockLayoutName, WorkspaceOptions } from "gnoblin-std/workspace";
+import { CREATE } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { collectionState, rootState } from "gnoblin/host/collection_state";
+import { MutableCollection } from "gnoblin/host/collections";
+import { ctx } from "gnoblin/host/context";
+import type { Output } from "gnoblin/host/output";
+import { NativeObject } from "gnoblin/native_object";
+import { propertiesOf } from "gnoblin/properties";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import { EventKind } from "gnoblin/std/generated/constants";
+import { Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import { bridgeLayout } from "gnoblin/std/host/layout_bridge";
+import { throughLibrary } from "gnoblin/std/host/library";
+import { clearClients, detachClient, swapClients, syncMembership, transferClient } from "gnoblin/std/host/membership";
+import { showWorkspace } from "gnoblin/std/host/show";
+import type { ShowOptions } from "gnoblin/std/host/show";
+import { std } from "gnoblin/std/host/state";
+import { attachWorkspaceWrap, wsState } from "gnoblin/std/host/workspace_state";
+import type { WorkspaceState } from "gnoblin/std/host/workspace_state";
+import type { Gaps, Layout } from "gnoblin/std/layout";
+import { FloatingLayout } from "gnoblin/std/layouts/floating";
+import { setProperties } from "gnoblin/std/transition/engine";
+import type { Transition } from "gnoblin/std/transition/transition";
+import type { TransitionOptions } from "gnoblin/std/transition/types";
+import { checkGaps, checkWorkspaceOptions, resolveLayout } from "gnoblin/std/workspace";
+import type { StockLayoutName, WorkspaceOptions } from "gnoblin/std/workspace";
 
 /** The workspace the library made that `new Workspace` is to wrap, set only for the moment `wrapWorkspace` constructs it. */
 let adopting: NativeWorkspace | null = null;

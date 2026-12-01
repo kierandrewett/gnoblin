@@ -1,4 +1,4 @@
-// The scene backend over the library (`gnoblin-std/generated`'s `Scene`). A node a script makes is the library's: it makes it, checks what is
+// The scene backend over the library (`gnoblin/std/generated`'s `Scene`). A node a script makes is the library's: it makes it, checks what is
 // written to it (finite numbers, the projection names, a zoom above zero), keeps what the tree has no property for (a camera's `size`) and
 // follows a transition's staging. A node the compositor made (a window, the XR program's head and controllers) is not the library's, so
 // reads and writes of those go through the engine's own mirror, as they always did.
@@ -6,13 +6,13 @@
 // The library reads the tree as the shell's own writes leave it, so a node made a moment ago is there when it is written, inserted or
 // asked for its children; the engine's mirror learns it when the compositor echoes it, which is why a script's node is never read there.
 
-import { noteHostRead, noteHostWrite } from "gnoblin-core/properties";
-import { PropKind, SceneKind } from "gnoblin-std/generated/constants";
-import { Scene } from "gnoblin-std/generated/classes";
-import { Prop } from "gnoblin-std/generated/records";
-import type { Init } from "gnoblin-std/generated/native";
-import { refusalOf, stdFailure, wrongKind } from "gnoblin-std/native_error";
-import type { HostValue, NodeId, SceneBackend } from "gnoblin-std/scene/backend";
+import { noteHostRead, noteHostWrite } from "gnoblin/properties";
+import { PropKind, SceneKind } from "gnoblin/std/generated/constants";
+import { Scene } from "gnoblin/std/generated/classes";
+import { Prop } from "gnoblin/std/generated/records";
+import type { Init } from "gnoblin/std/generated/native";
+import { refusalOf, stdFailure, wrongKind } from "gnoblin/std/native_error";
+import type { HostValue, NodeId, SceneBackend } from "gnoblin/std/scene/backend";
 
 /** The library's kind of each class a script may make. */
 const KINDS: Readonly<Record<string, number>> = {

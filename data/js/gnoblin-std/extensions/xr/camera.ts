@@ -1,10 +1,10 @@
 // The head camera and pose exposed by the XR session.
 
-import { Camera3D } from "gnoblin-std/scene/camera";
-import type { Camera3DOptions } from "gnoblin-std/scene/camera";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 } from "gnoblin-core/math/vector";
-import type { NodeNumber, XRWorld } from "gnoblin-std/extensions/xr/types";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import type { Camera3DOptions } from "gnoblin/std/scene/camera";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 } from "gnoblin/math/vector";
+import type { NodeNumber, XRWorld } from "gnoblin/std/extensions/xr/types";
 
 /** Initial head-camera tracking and clipping values; near and far are metres. */
 export interface XRCamera3DOptions extends Omit<Camera3DOptions, "near" | "far"> {

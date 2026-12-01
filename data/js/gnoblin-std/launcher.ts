@@ -1,11 +1,11 @@
 // The stock launcher opens a command entry with `openLauncher`. Return runs the command and closes the entry;
 // Escape closes it without running anything.
 
-// `gnoblin/bindings` provides the default Super+Space binding. Read `gnoblin-std/widgets` for the `Entry` used here.
-import { uiScreen } from "gnoblin-std/ui/session";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import { Entry } from "gnoblin-std/widgets";
-import type { EntryOptions } from "gnoblin-std/widgets";
+// `gnoblin/bindings` provides the default Super+Space binding. Read `gnoblin/std/widgets` for the `Entry` used here.
+import { uiScreen } from "gnoblin/std/ui/session";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import { Entry } from "gnoblin/std/widgets";
+import type { EntryOptions } from "gnoblin/std/widgets";
 
 /** The host module's global, which is there before any stock module runs. */
 declare const gnoblin: { spawn(command: string): void };

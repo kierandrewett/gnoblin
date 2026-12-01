@@ -1,9 +1,9 @@
 // What the display manager needs of the shell: the host implements `DisplayBackend`, and hands each display an `OutputSet`.
 
-import type { Display } from "gnoblin-std/display/display";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import type { DisplayOutputCollection, OutputView } from "gnoblin-std/display/types";
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { Display } from "gnoblin/std/display/display";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import type { DisplayOutputCollection, OutputView } from "gnoblin/std/display/types";
+import type { ErrorCode } from "gnoblin/errors";
 
 /** A `Collection<Output>` the manager keeps equal to the outputs a display presents. */
 export interface OutputSet {

@@ -1,11 +1,11 @@
 // Reads the focus and the reduced-motion preference from the desktop's first seat.
 // A shell gives the keyboard focus by writing the seat's `focus` property.
 
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import type { Member } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { isClient } from "gnoblin-core/host/node_state";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import type { Member } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { isClient } from "gnoblin/host/node_state";
 
 /**
  * The duration in milliseconds the shell gives an animation: `duration`, or 0 while the seat asks for reduced motion

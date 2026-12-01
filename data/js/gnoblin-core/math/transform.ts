@@ -1,7 +1,7 @@
 // A pose combines position, rotation and uniform scale. Rotations use Euler angles in radians about X, then Y, then Z.
 // The rotation matrix is `Rz * Ry * Rx` (`xr_scene::math::euler_degrees`).
 
-import { Plane, Vector3 } from "gnoblin-core/math/vector";
+import { Plane, Vector3 } from "gnoblin/math/vector";
 
 /** Multiplies two row-major 3x3 matrices. */
 function product(a: readonly number[], b: readonly number[]): number[] {

@@ -2,10 +2,10 @@
 // changes once a frame; listeners run as queued calls under the usual budget. This module checks spawn options and
 // keeps the handles and listeners. Its `ProcessHost` interface lets it run without a shell.
 
-import { Operation } from "gnoblin-core/operation";
-import type { OperationHost } from "gnoblin-core/operation";
-import type { ErrorCode } from "gnoblin-core/errors";
-import { attach, describeListener, detach } from "gnoblin-core/host/dispatch";
+import { Operation } from "gnoblin/operation";
+import type { OperationHost } from "gnoblin/operation";
+import type { ErrorCode } from "gnoblin/errors";
+import { attach, describeListener, detach } from "gnoblin/host/dispatch";
 
 /** Where one standard stream goes: the session log, nowhere, or into the end event (up to `outputLimit` bytes). */
 export type StreamMode = "inherit" | "discard" | "capture";

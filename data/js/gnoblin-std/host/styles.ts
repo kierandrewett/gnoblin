@@ -1,16 +1,16 @@
 // Hands the library the styles a script holds. What a style becomes on a window node (effects, opacity, corner radius) and what nothing
-// draws is the library's: it applies them in its turn and in a transition's commit (`gnoblin-std/style/native`). The library keeps what
+// draws is the library's: it applies them in its turn and in a transition's commit (`gnoblin/std/style/native`). The library keeps what
 // it did not draw as notes of the client; the shell says each once, as a notice of the frame, when the styles moved.
 
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { say } from "gnoblin-core/host/dispatch";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { everyStyle, pushStyles } from "gnoblin-std/host/style_scopes";
-import { Style as NativeStyle } from "gnoblin-std/generated/classes";
-import { notesOf } from "gnoblin-std/style/native";
-import { syncStyleLists } from "gnoblin-std/style/lists";
-import { styleEpoch } from "gnoblin-std/style/state";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { say } from "gnoblin/host/dispatch";
+import { stateOf } from "gnoblin/host/node_state";
+import { everyStyle, pushStyles } from "gnoblin/std/host/style_scopes";
+import { Style as NativeStyle } from "gnoblin/std/generated/classes";
+import { notesOf } from "gnoblin/std/style/native";
+import { syncStyleLists } from "gnoblin/std/style/lists";
+import { styleEpoch } from "gnoblin/std/style/state";
 
 /** What the notes were last asked at, and how many frames more to ask: the library applies a style in the turn after the frame that gave it. */
 const noticed = { epoch: -1, clients: -1, frames: 0 };

@@ -1,7 +1,7 @@
 // The names of the easing curves of `gnoblin.requestTransition`. The curves are the library's (`easing_sample`); a name is
 // its number here and nothing else.
 
-import { EasingKind } from "gnoblin-std/generated/constants";
+import { EasingKind } from "gnoblin/std/generated/constants";
 
 /**
  * How an animation moves from its start to its end. Each name uses the CSS timing function with the same name; for

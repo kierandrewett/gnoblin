@@ -1,8 +1,8 @@
 // What every list element shares: it can be copied and written out as plain data, and each field write goes through
 // `write`, which checks it and runs the copy-on-write and liveness hooks of the list the element sits in.
 
-import { styleState } from "gnoblin-std/style/state";
-import type { Checker } from "gnoblin-std/style/values";
+import { styleState } from "gnoblin/std/style/state";
+import type { Checker } from "gnoblin/std/style/values";
 
 /** Where a list element sits, for its error paths, and what runs before one of its fields is written. */
 export interface Home {

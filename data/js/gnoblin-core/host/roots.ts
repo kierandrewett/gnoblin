@@ -2,14 +2,14 @@
 // `installRoots` and kept on the context. A package that has collections of its own (`gnoblin.workspaces`) makes them
 // itself.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { CREATE } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { collectionState, rootState } from "gnoblin-core/host/collection_state";
-import { Collection, MutableCollection } from "gnoblin-core/host/collections";
-import { ctx } from "gnoblin-core/host/context";
-import type { Output } from "gnoblin-core/host/output";
-import { VirtualOutput } from "gnoblin-core/virtual_output";
+import { GnoblinError } from "gnoblin/errors";
+import { CREATE } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { collectionState, rootState } from "gnoblin/host/collection_state";
+import { Collection, MutableCollection } from "gnoblin/host/collections";
+import { ctx } from "gnoblin/host/context";
+import type { Output } from "gnoblin/host/output";
+import { VirtualOutput } from "gnoblin/virtual_output";
 
 /** Refuses virtual outputs because this backend cannot create them. */
 function addVirtualOutput(member: unknown): void {

@@ -1,13 +1,13 @@
 // The calls to the compositor that answer later: `gnoblin.session` (the verbs that log out, suspend, power off or
 // lock it) and `gnoblin.runtime` (`reloadConfig`). Each returns an `Operation` the shell settles with the answer.
 
-import type { ErrorCode } from "gnoblin-core/errors";
-import { Operation } from "gnoblin-core/operation";
-import type { OperationHost } from "gnoblin-core/operation";
-import { RUNTIME_EVENTS, SESSION_EVENTS } from "gnoblin-core/session/events";
-import type { RuntimeListener, SessionEvents, SessionListener } from "gnoblin-core/session/events";
-import { defineSubscriptions } from "gnoblin-core/subscriptions";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
+import type { ErrorCode } from "gnoblin/errors";
+import { Operation } from "gnoblin/operation";
+import type { OperationHost } from "gnoblin/operation";
+import { RUNTIME_EVENTS, SESSION_EVENTS } from "gnoblin/session/events";
+import type { RuntimeListener, SessionEvents, SessionListener } from "gnoblin/session/events";
+import { defineSubscriptions } from "gnoblin/subscriptions";
+import type { Subscriptions } from "gnoblin/subscriptions";
 import type {
     Accepted,
     Failure,
@@ -16,7 +16,7 @@ import type {
     OperationEvent,
     ReloadResult,
     SessionStatus,
-} from "gnoblin-core/session/types";
+} from "gnoblin/session/types";
 
 /** What `Calls` holds of an operation: the ways to settle it, whatever it will carry. */
 interface Settler {

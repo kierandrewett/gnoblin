@@ -2,14 +2,14 @@
 // values it froze when it died, and the last values its listeners were told. Reads go through the mirror, or the
 // frozen copy once the node is gone; writes are checked here so the error names the member.
 
-import { errorCodeOfRefusal, GnoblinError } from "gnoblin-core/errors";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import type { Output } from "gnoblin-core/host/output";
-import { rotationFrom, scaleFrom } from "gnoblin-core/math/spatial";
-import type { Triple } from "gnoblin-core/math/spatial";
-import type { HostValue, NodeId, Scalar } from "gnoblin-core/types";
+import { errorCodeOfRefusal, GnoblinError } from "gnoblin/errors";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import type { Output } from "gnoblin/host/output";
+import { rotationFrom, scaleFrom } from "gnoblin/math/spatial";
+import type { Triple } from "gnoblin/math/spatial";
+import type { HostValue, NodeId, Scalar } from "gnoblin/types";
 
 /** A native failure code, as an error naming `target`. */
 export function refuse(code: string, target: string, what: string): never {

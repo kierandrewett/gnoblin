@@ -1,11 +1,11 @@
 // Intercepts host reads, writes and calls while a transition callback is running.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { host, native, nodeName } from "gnoblin-core/host/bridge";
-import { std } from "gnoblin-std/host/state";
-import { noteHostRead, noteHostWrite } from "gnoblin-core/properties";
-import { Staging } from "gnoblin-std/transition/staging";
-import type { HostValue } from "gnoblin-core/types";
+import { GnoblinError } from "gnoblin/errors";
+import { host, native, nodeName } from "gnoblin/host/bridge";
+import { std } from "gnoblin/std/host/state";
+import { noteHostRead, noteHostWrite } from "gnoblin/properties";
+import { Staging } from "gnoblin/std/transition/staging";
+import type { HostValue } from "gnoblin/types";
 
 /**
  * Installs transition staging around host reads, writes and calls. Called once, before anything uses `host`. It wraps

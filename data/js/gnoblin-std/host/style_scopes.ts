@@ -1,18 +1,18 @@
 // The scopes of the styles a script holds: which collection or client each is the style of, and the library's scope that follows it.
-// The cascade, the resolve, what a resolved style becomes on the node and what nothing draws are the library's (`gnoblin-std/style/native`);
+// The cascade, the resolve, what a resolved style becomes on the node and what nothing draws are the library's (`gnoblin/std/style/native`);
 // this module keeps the script's style objects and hands the library what they hold.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { QUERY_KEYS } from "gnoblin-core/host/collection_state";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { std } from "gnoblin-std/host/state";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import type { Collection as NativeCollection } from "gnoblin-std/generated/classes";
+import { GnoblinError } from "gnoblin/errors";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { QUERY_KEYS } from "gnoblin/host/collection_state";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { std } from "gnoblin/std/host/state";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import type { Collection as NativeCollection } from "gnoblin/std/generated/classes";
 import {
     clientsRoot,
     computedOf,
@@ -22,15 +22,15 @@ import {
     notesOf,
     scopeOf,
     termsOf,
-} from "gnoblin-std/style/native";
-import type { Scope } from "gnoblin-std/style/native";
-import { LIST_ENTRY } from "gnoblin-std/style/lists";
-import type { ListName } from "gnoblin-std/style/lists";
-import type { StyleElement } from "gnoblin-std/style/element";
-import { bindStyle, ClientStyle } from "gnoblin-std/style/style";
-import type { ComputedStyle } from "gnoblin-std/style/computed";
-import type { Style } from "gnoblin-std/style/style";
-import { styleEpoch } from "gnoblin-std/style/state";
+} from "gnoblin/std/style/native";
+import type { Scope } from "gnoblin/std/style/native";
+import { LIST_ENTRY } from "gnoblin/std/style/lists";
+import type { ListName } from "gnoblin/std/style/lists";
+import type { StyleElement } from "gnoblin/std/style/element";
+import { bindStyle, ClientStyle } from "gnoblin/std/style/style";
+import type { ComputedStyle } from "gnoblin/std/style/computed";
+import type { Style } from "gnoblin/std/style/style";
+import { styleEpoch } from "gnoblin/std/style/state";
 
 /** The style a collection of clients carries, and where it ranks among the selections. */
 export interface ScopeStyle {

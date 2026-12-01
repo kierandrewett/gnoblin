@@ -1,17 +1,17 @@
 // XR controller bindings parse triggers and implement panel dragging, resizing, rotating and scaling.
 // `XRRuntime` in `runtime.ts` runs the drag loop; this module imports its shared types only.
 
-import { Binding } from "gnoblin-core/bindings/binding";
-import type { ControllerButton, ControllerTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { DragEvent } from "gnoblin-core/bindings/types";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 } from "gnoblin-core/math/vector";
-import type { Node } from "gnoblin-std/scene/node";
-import type { Plane, Ray } from "gnoblin-core/math/vector";
-import type { View } from "gnoblin-std/scene/view";
-import type { XRController } from "gnoblin-std/extensions/xr/controller";
-import type { XRRoom } from "gnoblin-std/extensions/xr/room";
-import type { XRClient } from "gnoblin-std/extensions/xr/types";
+import { Binding } from "gnoblin/bindings/binding";
+import type { ControllerButton, ControllerTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { DragEvent } from "gnoblin/bindings/types";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 } from "gnoblin/math/vector";
+import type { Node } from "gnoblin/std/scene/node";
+import type { Plane, Ray } from "gnoblin/math/vector";
+import type { View } from "gnoblin/std/scene/view";
+import type { XRController } from "gnoblin/std/extensions/xr/controller";
+import type { XRRoom } from "gnoblin/std/extensions/xr/room";
+import type { XRClient } from "gnoblin/std/extensions/xr/types";
 
 // ---- Triggers -----------------------------------------------------------------------------------------------------
 

@@ -1,5 +1,5 @@
 // The stock overview dims windows on inactive workspaces when switched off and restores full opacity when switched on.
-// It changes opacity only; it does not draw thumbnails or move windows. Read `gnoblin-std/workspace` for workspace details.
+// It changes opacity only; it does not draw thumbnails or move windows. Read `gnoblin/std/workspace` for workspace details.
 
 /** What the overview needs of a workspace. A `Workspace` of the host module is one. */
 export interface OverviewWorkspace {

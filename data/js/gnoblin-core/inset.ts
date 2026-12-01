@@ -1,7 +1,7 @@
 // `FrameInset`: the room a window frame takes on each side of its content, and the arithmetic on it.
 // Layouts and window operations use these pure functions to place frames and content consistently.
 
-import type { Rect } from "gnoblin-core/types";
+import type { Rect } from "gnoblin/types";
 
 /** The room a window's frame takes outside its content, in pixels. Every side is 0 or more. */
 export interface FrameInset {

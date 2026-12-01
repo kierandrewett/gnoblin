@@ -1,26 +1,26 @@
 // Connects logical displays and output profiles to the compositor's connected outputs.
 
-import { Display } from "gnoblin-std/display/display";
-import { attachDisplays } from "gnoblin-std/display/state";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import { DisplayManager } from "gnoblin-std/display_manager/manager";
-import type { DisplayBackend, OutputSet } from "gnoblin-std/display_manager/backend";
-import { GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import { CREATE } from "gnoblin-core/host/bridge";
-import { emitMember, holders, recompute } from "gnoblin-core/host/collection_events";
-import { collectionState, rootState } from "gnoblin-core/host/collection_state";
-import { Collection } from "gnoblin-core/host/collections";
-import { ctx } from "gnoblin-core/host/context";
-import { std } from "gnoblin-std/host/state";
-import { failureCode, FAILED, nativeOutput, throughLibrary } from "gnoblin-std/host/library";
-import { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import { CollectionKind, EventKind } from "gnoblin-std/generated/constants";
-import { queueFor, say } from "gnoblin-core/host/dispatch";
-import { Output } from "gnoblin-core/host/output";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { Workspace } from "gnoblin-std/host/workspace";
-import { workspaceOf, wsState } from "gnoblin-std/host/workspace_state";
+import { Display } from "gnoblin/std/display/display";
+import { attachDisplays } from "gnoblin/std/display/state";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import { DisplayManager } from "gnoblin/std/display_manager/manager";
+import type { DisplayBackend, OutputSet } from "gnoblin/std/display_manager/backend";
+import { GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import { CREATE } from "gnoblin/host/bridge";
+import { emitMember, holders, recompute } from "gnoblin/host/collection_events";
+import { collectionState, rootState } from "gnoblin/host/collection_state";
+import { Collection } from "gnoblin/host/collections";
+import { ctx } from "gnoblin/host/context";
+import { std } from "gnoblin/std/host/state";
+import { failureCode, FAILED, nativeOutput, throughLibrary } from "gnoblin/std/host/library";
+import { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import { CollectionKind, EventKind } from "gnoblin/std/generated/constants";
+import { queueFor, say } from "gnoblin/host/dispatch";
+import { Output } from "gnoblin/host/output";
+import { stateOf } from "gnoblin/host/node_state";
+import { Workspace } from "gnoblin/std/host/workspace";
+import { workspaceOf, wsState } from "gnoblin/std/host/workspace_state";
 
 /** Whether two lists hold the same outputs in the same order. */
 function sameOutputs(a: readonly Output[], b: readonly Output[]): boolean {

@@ -1,10 +1,10 @@
 // `Viewport`, a workspace seen through a camera, with the checked state the manager reads through `viewportState`.
 
-import type { ViewportInit } from "gnoblin-std/display/types";
-import { shell } from "gnoblin-std/display/state";
-import { Camera2D } from "gnoblin-std/display/camera2d";
-import type { Display } from "gnoblin-std/display/display";
-import { Camera3D } from "gnoblin-std/scene/camera";
+import type { ViewportInit } from "gnoblin/std/display/types";
+import { shell } from "gnoblin/std/display/state";
+import { Camera2D } from "gnoblin/std/display/camera2d";
+import type { Display } from "gnoblin/std/display/display";
+import { Camera3D } from "gnoblin/std/scene/camera";
 
 // ---- Viewport -----------------------------------------------------------------------------------------------------
 

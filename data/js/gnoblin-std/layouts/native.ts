@@ -1,6 +1,6 @@
 // The base of the stock layouts that the library computes: `libgnoblin-std` holds the algorithm, this class holds what a script sees.
 //
-// A stock layout of this package is the library's built-in layout of its kind (`gnoblin-std/generated`'s `Builtin`, made by
+// A stock layout of this package is the library's built-in layout of its kind (`gnoblin/std/generated`'s `Builtin`, made by
 // `builtin_new`) behind the `Layout` class a script extends and a workspace drives. The script's options are plain own fields, as
 // they always were, and the workspace compares them between frames; the first compute makes the library's layout with their values,
 // and a later one tells it what changed. The clients are the script's own objects: the library knows them by numbers this class
@@ -11,14 +11,14 @@
 // adds is the spelling: an option is `masterCount` here and `master_count` there, and a member of an enumeration is the word a script
 // has always written (`"left"`) for the library's number.
 
-import { Builtin } from "gnoblin-std/generated/classes";
-import { PlacementFlags, QueryFlags, ValueKind } from "gnoblin-std/generated/constants";
-import type { Option, Placement as LibraryPlacement, Split } from "gnoblin-std/generated/records";
-import type { Init } from "gnoblin-std/generated/native";
-import type { Point } from "gnoblin-core/bindings/types";
-import type { LayoutSplit } from "gnoblin-std/bindings/tiling";
-import { Layout } from "gnoblin-std/layout";
-import type { LayoutContext, LayoutNode, Placement } from "gnoblin-std/layout";
+import { Builtin } from "gnoblin/std/generated/classes";
+import { PlacementFlags, QueryFlags, ValueKind } from "gnoblin/std/generated/constants";
+import type { Option, Placement as LibraryPlacement, Split } from "gnoblin/std/generated/records";
+import type { Init } from "gnoblin/std/generated/native";
+import type { Point } from "gnoblin/bindings/types";
+import type { LayoutSplit } from "gnoblin/std/bindings/tiling";
+import { Layout } from "gnoblin/std/layout";
+import type { LayoutContext, LayoutNode, Placement } from "gnoblin/std/layout";
 
 /** What the library's actions take of a workspace: the nodes it holds, and which of them has the keyboard. */
 export interface ActionSource {

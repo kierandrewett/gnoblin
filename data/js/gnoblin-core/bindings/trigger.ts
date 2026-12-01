@@ -1,7 +1,7 @@
 // The trigger grammar: a trigger is the string a user writes for an input (`Super+Return`, `Super+MouseLeft+Drag`,
 // `Swipe3Left`), and `parseTrigger` is the one place its grammar lives. It turns the spelling into a canonical one,
 // so two spellings of one trigger are one trigger (`Ctrl+Alt+Delete` and `control+alt+delete`), and it reports a bad
-// spelling with the token that is wrong. The matcher, the hit test and the compositor claims are in `gnoblin-core/input`.
+// spelling with the token that is wrong. The matcher, the hit test and the compositor claims are in `gnoblin/input`.
 //
 // Grammar (case-insensitive except key names, which are keysym names):
 //   trigger  := key | pointer | wheel | gesture
@@ -20,8 +20,8 @@ import type {
     TriggerDirection,
     TriggerModifier,
     WheelTriggerParts,
-} from "gnoblin-core/bindings/trigger_types";
-import type { ErrorCode } from "gnoblin-core/errors";
+} from "gnoblin/bindings/trigger_types";
+import type { ErrorCode } from "gnoblin/errors";
 
 /** A trigger spelling the grammar refuses. `token` is the part that is wrong. */
 export class TriggerError extends TypeError {

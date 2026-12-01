@@ -1,19 +1,19 @@
-// The root collections of `gnoblin-std`: `gnoblin.workspaces`, `gnoblin.displays` and `gnoblin.outputs.profiles`. Each is
-// made once per generation by `installRoots` and kept on the std context; `gnoblin-core` makes `gnoblin.clients` and
+// The root collections of `gnoblin/std`: `gnoblin.workspaces`, `gnoblin.displays` and `gnoblin.outputs.profiles`. Each is
+// made once per generation by `installRoots` and kept on the std context; `gnoblin` makes `gnoblin.clients` and
 // `gnoblin.outputs`. The list of `gnoblin.workspaces` is the library's (`host/membership` keeps it equal).
 
-import type { Display } from "gnoblin-std/display/display";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import { CREATE } from "gnoblin-core/host/bridge";
-import { rootState, collectionState } from "gnoblin-core/host/collection_state";
-import { MutableCollection } from "gnoblin-core/host/collections";
-import { std } from "gnoblin-std/host/state";
-import { showWorkspace } from "gnoblin-std/host/show";
-import type { ShowOptions } from "gnoblin-std/host/show";
-import { screenArea } from "gnoblin-std/host/work_area";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { addWorkspace, clearWorkspaces, removeWorkspace } from "gnoblin-std/host/workspaces";
-import type { Rect } from "gnoblin-core/types";
+import type { Display } from "gnoblin/std/display/display";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import { CREATE } from "gnoblin/host/bridge";
+import { rootState, collectionState } from "gnoblin/host/collection_state";
+import { MutableCollection } from "gnoblin/host/collections";
+import { std } from "gnoblin/std/host/state";
+import { showWorkspace } from "gnoblin/std/host/show";
+import type { ShowOptions } from "gnoblin/std/host/show";
+import { screenArea } from "gnoblin/std/host/work_area";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { addWorkspace, clearWorkspaces, removeWorkspace } from "gnoblin/std/host/workspaces";
+import type { Rect } from "gnoblin/types";
 
 /** The workspaces of the script, which also say which of them each output shows. */
 export class WorkspaceCollection extends MutableCollection<Workspace> {

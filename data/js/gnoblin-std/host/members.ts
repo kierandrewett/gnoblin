@@ -1,53 +1,53 @@
-// What `gnoblin-std` adds to the objects of `gnoblin-core`: the members that only make sense with a workspace, a style or
+// What `gnoblin/std` adds to the objects of `gnoblin`: the members that only make sense with a workspace, a style or
 // a transition behind them. `Client`, `Output`, `Collection`, `Gnoblin` and `InputContext` are core classes, so the
 // members are put on their prototypes (or, for the data members of `gnoblin`, on the instance) when this package is
-// imported, and merged into their types by the declarations below. A shell that imports only `gnoblin-core` has none of
+// imported, and merged into their types by the declarations below. A shell that imports only `gnoblin` has none of
 // them, in the types or at run time.
 
-import { NO_INSET } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import { host } from "gnoblin-core/host/bridge";
-import { Client } from "gnoblin-core/host/client";
-import { collectionState, QUERY_KEYS } from "gnoblin-core/host/collection_state";
-import type { Member as HostMember } from "gnoblin-core/host/collection_state";
-import { Collection } from "gnoblin-core/host/collections";
-import type { MutableCollection } from "gnoblin-core/host/collections";
-import { gnoblin } from "gnoblin-core/host/facade";
-import { Gnoblin } from "gnoblin-core/host/gnoblin";
-import type { FindFilter } from "gnoblin-core/host/gnoblin";
-import { isOutput, stateOf } from "gnoblin-core/host/node_state";
-import { Output } from "gnoblin-core/host/output";
-import { InputContext } from "gnoblin-core/input/context";
-import type { Rect } from "gnoblin-core/types";
-import { defineSubscriptions, withPrefix } from "gnoblin-core/subscriptions";
-import type { ClientListener } from "gnoblin-core/host/listeners";
-import type { Display } from "gnoblin-std/display/display";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import { Extensions } from "gnoblin-std/extensions/xr/availability";
-import { floatingBoundsOf, isFloating, setFloating, setFloatingBounds } from "gnoblin-std/host/client_state";
-import { moveClientTo } from "gnoblin-std/host/membership";
-import type { DisplayCollection, WorkspaceCollection } from "gnoblin-std/host/roots";
-import { showWorkspace } from "gnoblin-std/host/show";
-import type { ShowOptions } from "gnoblin-std/host/show";
-import { std } from "gnoblin-std/host/state";
-import { clientStyle, computedStyleOf, scopeStyle, styleWarningsOf } from "gnoblin-std/host/style_scopes";
-import { areaOf } from "gnoblin-std/host/work_area";
-import { shownOn } from "gnoblin-std/host/desks";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { repositioning } from "gnoblin-std/reposition";
-import type { RepositionClient } from "gnoblin-std/reposition";
-import { sceneOf } from "gnoblin-std/scene/scene";
-import type { Scene } from "gnoblin-std/scene/scene";
-import type { ComputedStyle } from "gnoblin-std/style/computed";
-import { replaceStyle } from "gnoblin-std/style/style";
-import type { ClientStyle, ClientStyleInit } from "gnoblin-std/style/style";
-import { setProperties } from "gnoblin-std/transition/engine";
-import type { Transition } from "gnoblin-std/transition/transition";
-import type { TransitionOptions } from "gnoblin-std/transition/types";
-import type { GestureTools } from "gnoblin-std/gesture_actions";
-import type { ClientRequest } from "gnoblin-std/window_state";
+import { NO_INSET } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import { host } from "gnoblin/host/bridge";
+import { Client } from "gnoblin/host/client";
+import { collectionState, QUERY_KEYS } from "gnoblin/host/collection_state";
+import type { Member as HostMember } from "gnoblin/host/collection_state";
+import { Collection } from "gnoblin/host/collections";
+import type { MutableCollection } from "gnoblin/host/collections";
+import { gnoblin } from "gnoblin/host/facade";
+import { Gnoblin } from "gnoblin/host/gnoblin";
+import type { FindFilter } from "gnoblin/host/gnoblin";
+import { isOutput, stateOf } from "gnoblin/host/node_state";
+import { Output } from "gnoblin/host/output";
+import { InputContext } from "gnoblin/input/context";
+import type { Rect } from "gnoblin/types";
+import { defineSubscriptions, withPrefix } from "gnoblin/subscriptions";
+import type { ClientListener } from "gnoblin/host/listeners";
+import type { Display } from "gnoblin/std/display/display";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import { Extensions } from "gnoblin/std/extensions/xr/availability";
+import { floatingBoundsOf, isFloating, setFloating, setFloatingBounds } from "gnoblin/std/host/client_state";
+import { moveClientTo } from "gnoblin/std/host/membership";
+import type { DisplayCollection, WorkspaceCollection } from "gnoblin/std/host/roots";
+import { showWorkspace } from "gnoblin/std/host/show";
+import type { ShowOptions } from "gnoblin/std/host/show";
+import { std } from "gnoblin/std/host/state";
+import { clientStyle, computedStyleOf, scopeStyle, styleWarningsOf } from "gnoblin/std/host/style_scopes";
+import { areaOf } from "gnoblin/std/host/work_area";
+import { shownOn } from "gnoblin/std/host/desks";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { repositioning } from "gnoblin/std/reposition";
+import type { RepositionClient } from "gnoblin/std/reposition";
+import { sceneOf } from "gnoblin/std/scene/scene";
+import type { Scene } from "gnoblin/std/scene/scene";
+import type { ComputedStyle } from "gnoblin/std/style/computed";
+import { replaceStyle } from "gnoblin/std/style/style";
+import type { ClientStyle, ClientStyleInit } from "gnoblin/std/style/style";
+import { setProperties } from "gnoblin/std/transition/engine";
+import type { Transition } from "gnoblin/std/transition/transition";
+import type { TransitionOptions } from "gnoblin/std/transition/types";
+import type { GestureTools } from "gnoblin/std/gesture_actions";
+import type { ClientRequest } from "gnoblin/std/window_state";
 
-declare module "gnoblin-core/host/collection_state" {
+declare module "gnoblin/host/collection_state" {
     interface MemberKinds {
         Workspace: Workspace;
         Display: Display;
@@ -55,7 +55,7 @@ declare module "gnoblin-core/host/collection_state" {
     }
 }
 
-declare module "gnoblin-core/host/client" {
+declare module "gnoblin/host/client" {
     interface Client {
         /**
          * The overrides this client has, and only those: a property that was never set here is `undefined` and comes from
@@ -101,7 +101,7 @@ declare module "gnoblin-core/host/client" {
         /**
          * Starts moving the window with the arrow keys, 16 pixels a press, inside the work area: Return keeps the place,
          * Escape puts the window back. Refused (false) for a window that is fullscreen, maximised, tiled or not showing;
-         * a snapped window is unsnapped first. See `gnoblin-std/reposition`.
+         * a snapped window is unsnapped first. See `gnoblin/std/reposition`.
          */
         moveWithKeys(): boolean;
         /** Starts resizing the window with the arrow keys: Right and Down grow it, Left and Up shrink it. */
@@ -115,7 +115,7 @@ declare module "gnoblin-core/host/client" {
     }
 }
 
-declare module "gnoblin-core/host/output" {
+declare module "gnoblin/host/output" {
     interface Output {
         /**
          * What a layout tiles in on this output: the output less the bars on it. Null for a gone output or one with no
@@ -133,7 +133,7 @@ declare module "gnoblin-core/host/output" {
     }
 }
 
-declare module "gnoblin-core/host/collections" {
+declare module "gnoblin/host/collections" {
     // The declaration merges with `Collection<T>`, whose type parameter it has to repeat.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     interface Collection<T extends HostMember> {
@@ -147,7 +147,7 @@ declare module "gnoblin-core/host/collections" {
     }
 }
 
-declare module "gnoblin-core/host/roots" {
+declare module "gnoblin/host/roots" {
     interface OutputCollection {
         /**
          * The persistent hardware settings: an `OutputProfile` applies when its monitor is connected, also after a
@@ -157,7 +157,7 @@ declare module "gnoblin-core/host/roots" {
     }
 }
 
-declare module "gnoblin-core/host/listeners" {
+declare module "gnoblin/host/listeners" {
     interface ClientListener {
         /**
          * The client asked for a change of its window (`request.kind`): maximize, fullscreen, minimize, activate, move
@@ -169,7 +169,7 @@ declare module "gnoblin-core/host/listeners" {
     }
 }
 
-declare module "gnoblin-core/host/gnoblin" {
+declare module "gnoblin/host/gnoblin" {
     interface Gnoblin {
         /** The optional extensions: `gnoblin.extensions.xr` is null until the XR program has a session (docs/guides/xr.md). */
         readonly extensions: Extensions;
@@ -196,7 +196,7 @@ declare module "gnoblin-core/host/gnoblin" {
     }
 }
 
-declare module "gnoblin-core/input/context" {
+declare module "gnoblin/input/context" {
     interface InputContext {
         /**
          * The display under the pointer, or the primary display when the pointer is outside every output. Returns null

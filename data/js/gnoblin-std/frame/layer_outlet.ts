@@ -2,11 +2,11 @@
 // frame and `bleed` pixels more on every side, takes no room and takes no pointer. The frame's shape does not grow to
 // meet it: rounded corners, borders and shadows follow the frame itself.
 
-import type { OutletOwner } from "gnoblin-std/frame/outlet";
-import { Outlet } from "gnoblin-std/frame/outlet";
-import type { Node } from "gnoblin-std/scene/node";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { Rect } from "gnoblin-core/types";
+import type { OutletOwner } from "gnoblin/std/frame/outlet";
+import { Outlet } from "gnoblin/std/frame/outlet";
+import type { Node } from "gnoblin/std/scene/node";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { Rect } from "gnoblin/types";
 
 /** Which side of the window's content a layer sits. */
 export type LayerKind = "under" | "over";

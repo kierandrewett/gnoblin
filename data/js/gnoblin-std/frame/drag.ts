@@ -3,9 +3,9 @@
 // a right click do what the seat's `double_click`, `middle_click` and `right_click` say. `DragArea` is a node that
 // has it; any other canvas can take it with `attach`.
 
-import type { FrameContext } from "gnoblin-std/frame/client";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { UiPointerEvent } from "gnoblin-std/ui/events";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { UiPointerEvent } from "gnoblin/std/ui/events";
 
 /** The buttons of the pointer, as the compositor numbers them (Linux `BTN_LEFT`, `BTN_RIGHT`, `BTN_MIDDLE`). */
 const LEFT = 272;

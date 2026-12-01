@@ -1,10 +1,10 @@
 // Putting styles back: a failed `requestTransition` restores what its callback changed.
 
-import type { StyleElement } from "gnoblin-std/style/element";
-import { own, storeOf } from "gnoblin-std/style/lists";
-import type { ListName, ScalarName } from "gnoblin-std/style/lists";
-import { styleState } from "gnoblin-std/style/state";
-import type { Style } from "gnoblin-std/style/style";
+import type { StyleElement } from "gnoblin/std/style/element";
+import { own, storeOf } from "gnoblin/std/style/lists";
+import type { ListName, ScalarName } from "gnoblin/std/style/lists";
+import { styleState } from "gnoblin/std/style/state";
+import type { Style } from "gnoblin/std/style/style";
 
 /**
  * Takes the state of the styles `current()` yields (the scalars, the lists and each list element's fields) and returns

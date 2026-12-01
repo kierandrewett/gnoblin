@@ -46,7 +46,7 @@ const key = Symbol.for("gnoblin.GnoblinError");
  * What a failed operation on a native object throws. `code` says why and `target` names the object and member, as in
  * `Client#7.x`; the message begins with the target.
  *
- * The generated object classes (`gnoblin-core/generated/object_base`) throw the same class: the module that loads first
+ * The generated object classes (`gnoblin/generated/object_base`) throw the same class: the module that loads first
  * makes it under a key of the symbol registry and the other takes that one, so `instanceof` holds for either import.
  */
 export const GnoblinError: typeof ownClass = (shared[key] ??= ownClass);

@@ -2,13 +2,13 @@
 // `EntryModel` keeps text editing separate from drawing, so the editing behaviour can be tested and reused.
 // `Entry` reads key events from the canvas that has keyboard focus.
 
-import { Box } from "gnoblin-std/ui/box";
-import { uiNow, uiScreen } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
-import { NEVER, onWake } from "gnoblin-core/wake";
+import { Box } from "gnoblin/std/ui/box";
+import { uiNow, uiScreen } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
+import { NEVER, onWake } from "gnoblin/wake";
 
 // ---- EntryModel --------------------------------------------------------------------------------------------------
 

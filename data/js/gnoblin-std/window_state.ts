@@ -2,15 +2,15 @@
 // Client listeners run first, followed by collection listeners in attachment order. The first `request.handle()`
 // answers; if none does, the built-in policy runs. A throwing listener is reported and skipped.
 
-import { ClientMoveBinding } from "gnoblin-std/bindings/move";
-import { ClientResizeBinding } from "gnoblin-std/bindings/resize";
-import type { ResizeCorner } from "gnoblin-std/bindings/resize";
-import type { DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
-import type { FrameInset } from "gnoblin-core/inset";
-import { onUiFrame, onUiRequest } from "gnoblin-std/ui/frame";
-import { uiPointer } from "gnoblin-std/ui/session";
-import type { UiRequest } from "gnoblin-std/ui/frame";
-import { NEVER, onWake } from "gnoblin-core/wake";
+import { ClientMoveBinding } from "gnoblin/std/bindings/move";
+import { ClientResizeBinding } from "gnoblin/std/bindings/resize";
+import type { ResizeCorner } from "gnoblin/std/bindings/resize";
+import type { DragEvent, Point, Rect } from "gnoblin/bindings/types";
+import type { FrameInset } from "gnoblin/inset";
+import { onUiFrame, onUiRequest } from "gnoblin/std/ui/frame";
+import { uiPointer } from "gnoblin/std/ui/session";
+import type { UiRequest } from "gnoblin/std/ui/frame";
+import { NEVER, onWake } from "gnoblin/wake";
 
 /** Every request the compositor makes of a window. `menu` is answered by the window menu (`gnoblin/menus`). */
 export type ClientRequestKind =
@@ -181,7 +181,7 @@ export interface KeptRects {
  *
  * - `maximize` fills the work area (the area left by bars) and keeps the floating rectangle. A snapped window is
  *   unsnapped first. Refused if already maximised or fullscreen.
- * - `fullscreen` covers the whole output (bars hide through `barsGiveWayTo` in gnoblin-std/widgets), keeps the windowed
+ * - `fullscreen` covers the whole output (bars hide through `barsGiveWayTo` in gnoblin/std/widgets), keeps the windowed
  *   rectangle and puts the window last among its siblings. Refused if already fullscreen.
  * - `minimize` hides the window and, if it held focus, focuses the topmost visible sibling or nobody. `unminimize`
  *   shows it and focuses it only when nothing else has focus.

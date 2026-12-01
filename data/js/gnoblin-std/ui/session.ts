@@ -1,6 +1,6 @@
 // Session values exposed by the canvas toolkit: time, focus, lock state, screen size and pointer position.
 
-import { host, refuse } from "gnoblin-std/ui/state";
+import { host, refuse } from "gnoblin/std/ui/state";
 
 /** Returns the current time in milliseconds from a clock that only moves forward. */
 export function uiNow(): number {

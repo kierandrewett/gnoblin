@@ -1,17 +1,17 @@
 // Wraps compositor nodes as script objects and releases them when they disappear.
 
-import { CREATE, host } from "gnoblin-core/host/bridge";
-import { Client } from "gnoblin-core/host/client";
-import { emitMember, holders, recompute } from "gnoblin-core/host/collection_events";
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { queueFor } from "gnoblin-core/host/dispatch";
-import { hooks } from "gnoblin-core/host/hooks";
-import { freeze, stateOf } from "gnoblin-core/host/node_state";
-import { Output, OUTPUT_KEYS, publishedOutput } from "gnoblin-core/host/output";
-import type { OutputSeen } from "gnoblin-core/host/output";
-import { disposeBindingsOf, raiseSignal } from "gnoblin-core/properties";
-import type { NodeId } from "gnoblin-core/types";
+import { CREATE, host } from "gnoblin/host/bridge";
+import { Client } from "gnoblin/host/client";
+import { emitMember, holders, recompute } from "gnoblin/host/collection_events";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { queueFor } from "gnoblin/host/dispatch";
+import { hooks } from "gnoblin/host/hooks";
+import { freeze, stateOf } from "gnoblin/host/node_state";
+import { Output, OUTPUT_KEYS, publishedOutput } from "gnoblin/host/output";
+import type { OutputSeen } from "gnoblin/host/output";
+import { disposeBindingsOf, raiseSignal } from "gnoblin/properties";
+import type { NodeId } from "gnoblin/types";
 
 /**
  * Wraps a node the first time it appears. Nodes added after startup are announced to collections and listeners.

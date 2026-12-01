@@ -4,14 +4,14 @@
 // on submit and draws one mask character for each. Without a shell lock screen, the Rust fallback card is used
 // (`docs/guides/lock-screen.md`).
 
-import { Box } from "gnoblin-std/ui/box";
-import { runUiFrame } from "gnoblin-std/ui/frame";
-import { uiFocus, uiFocused } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
-import { NEVER, NOW, onWake } from "gnoblin-core/wake";
-import type { LockAnswer, LockBackend } from "gnoblin-core/lock";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import { runUiFrame } from "gnoblin/std/ui/frame";
+import { uiFocus, uiFocused } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
+import { NEVER, NOW, onWake } from "gnoblin/wake";
+import type { LockAnswer, LockBackend } from "gnoblin/lock";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 
 /** Everything that sets how the screen looks and what it says. */
 export interface LockStyle {

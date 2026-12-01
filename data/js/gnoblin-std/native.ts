@@ -1,18 +1,18 @@
 // The generated TypeScript binding of `libgnoblin-std`, and the few spellings that are not in the table.
 //
-// `gnoblin-std/generated` is written by `cargo xtask gen-sdks` from the library's function table: a class per object of the table
+// `gnoblin/std/generated` is written by `cargo xtask gen-sdks` from the library's function table: a class per object of the table
 // (`Collection`, `Workspace`, `Client`, `Transition`, `Style`, `Scene`), every record with its conversions, every constant group, the
 // typed class of every built-in layout and binding. They call `__gnoblinStd`, which `libgnoblin-runtime-js` installs. This file is the
 // ergonomic layer over them: the roots of the model, the tile rounding of the tiling layouts, and a workspace made in one call.
 // Nothing in it is behaviour of the desktop; that is in the library.
-import { Collection, Workspace } from "gnoblin-std/generated/classes";
-import type { Layout } from "gnoblin-std/generated/records";
-import { LayoutSpec, WorkspaceSpec } from "gnoblin-std/generated/records";
-import type { LayoutContext, Placement, Rect } from "gnoblin-std/generated/records";
-import { CollectionKind, PlacementFlags } from "gnoblin-std/generated/constants";
-import type { Init } from "gnoblin-std/generated/native";
+import { Collection, Workspace } from "gnoblin/std/generated/classes";
+import type { Layout } from "gnoblin/std/generated/records";
+import { LayoutSpec, WorkspaceSpec } from "gnoblin/std/generated/records";
+import type { LayoutContext, Placement, Rect } from "gnoblin/std/generated/records";
+import { CollectionKind, PlacementFlags } from "gnoblin/std/generated/constants";
+import type { Init } from "gnoblin/std/generated/native";
 
-export * from "gnoblin-std/generated";
+export * from "gnoblin/std/generated";
 
 /** Every client of the compositor, in the order they appeared. */
 export function clients(): Collection {

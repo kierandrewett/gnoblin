@@ -13,10 +13,10 @@
 // name. The stock default binds one gesture, the three-finger workspace slide: a gesture bound at its trigger replaces
 // it, so use four fingers to keep both.
 
-import { GestureBinding } from "gnoblin-core/bindings/binding";
-import type { DragEvent } from "gnoblin-core/bindings/types";
-import { Gesture } from "gnoblin-std/generated/classes";
-import { GestureKind, WayKind } from "gnoblin-std/generated/constants";
+import { GestureBinding } from "gnoblin/bindings/binding";
+import type { DragEvent } from "gnoblin/bindings/types";
+import { Gesture } from "gnoblin/std/generated/classes";
+import { GestureKind, WayKind } from "gnoblin/std/generated/constants";
 
 /** The shortest swipe `onSwipe` acts on, in touchpad units. */
 export const SWIPE_THRESHOLD = 48;

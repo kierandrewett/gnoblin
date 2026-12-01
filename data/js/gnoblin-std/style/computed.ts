@@ -1,7 +1,7 @@
-// What `computedStyle` hands out: a client's resolved style as frozen plain data. The resolving is the library's (`gnoblin-std/style/native`).
+// What `computedStyle` hands out: a client's resolved style as frozen plain data. The resolving is the library's (`gnoblin/std/style/native`).
 
-import type { StyleProperty } from "gnoblin-std/style/lists";
-import type { Color, CornerRadii } from "gnoblin-std/style/values";
+import type { StyleProperty } from "gnoblin/std/style/lists";
+import type { Color, CornerRadii } from "gnoblin/std/style/values";
 
 /** A resolved border, as plain frozen data. */
 export interface BorderValue {

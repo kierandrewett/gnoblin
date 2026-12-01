@@ -1,16 +1,16 @@
-// The styles of the library. A script's style objects (`ClientStyle` and the lists of elements in `gnoblin-std/style/style`) are the
+// The styles of the library. A script's style objects (`ClientStyle` and the lists of elements in `gnoblin/std/style/style`) are the
 // spelling of the API: checked fields, elements that edit in place, lists a script changes with `push`. What a style means is the
-// library's (`gnoblin-std/generated`'s `Style`): which scope a client sits under, the cascade, what a resolved style becomes on the window
+// library's (`gnoblin/std/generated`'s `Style`): which scope a client sits under, the cascade, what a resolved style becomes on the window
 // node, what nothing draws. This module hands the library what a style object holds, and builds what a script reads back from it.
 
-import { CollectionKind, EntryKind, PropKind, StyleKind, TermKind } from "gnoblin-std/generated/constants";
-import { Collection, Style as NativeStyle } from "gnoblin-std/generated/classes";
-import { Prop } from "gnoblin-std/generated/records";
-import type { QueryTerm, StyleEntry } from "gnoblin-std/generated/records";
-import type { Init } from "gnoblin-std/generated/native";
-import { stdFailure } from "gnoblin-std/native_error";
-import type { ComputedStyle } from "gnoblin-std/style/computed";
-import type { Color, CornerRadii } from "gnoblin-std/style/values";
+import { CollectionKind, EntryKind, PropKind, StyleKind, TermKind } from "gnoblin/std/generated/constants";
+import { Collection, Style as NativeStyle } from "gnoblin/std/generated/classes";
+import { Prop } from "gnoblin/std/generated/records";
+import type { QueryTerm, StyleEntry } from "gnoblin/std/generated/records";
+import type { Init } from "gnoblin/std/generated/native";
+import { stdFailure } from "gnoblin/std/native_error";
+import type { ComputedStyle } from "gnoblin/std/style/computed";
+import type { Color, CornerRadii } from "gnoblin/std/style/values";
 
 /** The library's number of each scalar and list property, by the script's name. */
 const PROPS = {

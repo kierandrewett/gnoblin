@@ -1,8 +1,8 @@
 // Canvas containers that paint a background and arrange children in rows or columns.
 
-import { Canvas } from "gnoblin-std/ui/canvas";
-import type { CanvasOptions } from "gnoblin-std/ui/canvas";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
+import { Canvas } from "gnoblin/std/ui/canvas";
+import type { CanvasOptions } from "gnoblin/std/ui/canvas";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
 
 /** How a box places its children: in a `row`, in a `column`, or `none` (they stay where they are). */
 export type Direction = "row" | "column" | "none";

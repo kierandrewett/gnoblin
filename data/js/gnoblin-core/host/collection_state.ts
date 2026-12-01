@@ -1,12 +1,12 @@
 // Private collection state and the functions that query its current members.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { Collection } from "gnoblin-core/host/collections";
-import { ctx } from "gnoblin-core/host/context";
-import type { Source } from "gnoblin-core/host/dispatch";
-import type { Output } from "gnoblin-core/host/output";
-import { noteSignal } from "gnoblin-core/properties";
-import type { Query } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Collection } from "gnoblin/host/collections";
+import { ctx } from "gnoblin/host/context";
+import type { Source } from "gnoblin/host/dispatch";
+import type { Output } from "gnoblin/host/output";
+import { noteSignal } from "gnoblin/properties";
+import type { Query } from "gnoblin/types";
 
 /**
  * The kinds of object a collection holds, by the name `where` and the console know them. A package that adds a kind

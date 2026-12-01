@@ -2,10 +2,10 @@
 // fading rounded rectangles drawn into the underlay's `bleed`.
 // of rounded rectangles that grow outwards and fade, drawn into the underlay's `bleed`.
 
-import { LayerOutlet } from "gnoblin-std/frame/layer_outlet";
-import { Canvas } from "gnoblin-std/ui/canvas";
-import type { CanvasOptions } from "gnoblin-std/ui/canvas";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import { LayerOutlet } from "gnoblin/std/frame/layer_outlet";
+import { Canvas } from "gnoblin/std/ui/canvas";
+import type { CanvasOptions } from "gnoblin/std/ui/canvas";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 
 /** Options of `FrameGlow`. */
 export interface FrameGlowOptions extends CanvasOptions {

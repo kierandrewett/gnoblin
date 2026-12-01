@@ -1,25 +1,25 @@
-// What `gnoblin-std` does at the points where the object model of `gnoblin-core` changes. A new window's workspace, an output's
+// What `gnoblin/std` does at the points where the object model of `gnoblin` changes. A new window's workspace, an output's
 // desk, the keyboard when a window closes and a dialog that follows its parent are the library's: it watches the tree itself
 // (`libgnoblin-std`'s events) and decides. What is left here is what only the engine knows: the collections a window is in
 // for its listeners, the frame's own work, and what a reload keeps. These are the hooks core defines
-// (`gnoblin-core/host/hooks`); `gnoblin-std/host/install` hands them over.
+// (`gnoblin/host/hooks`); `gnoblin/std/host/install` hands them over.
 
-import { ctx } from "gnoblin-core/host/context";
-import type { HostHooks } from "gnoblin-core/host/hooks";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { clearInheritedFrames, layout } from "gnoblin-std/host/frame";
-import { forgetClient } from "gnoblin-std/host/membership";
-import { declareDecorations } from "gnoblin-std/host/services";
-import { reconcileWorkspaces, snapshotWorkspaces } from "gnoblin-std/host/snapshot";
-import { std } from "gnoblin-std/host/state";
-import { workAreaOf } from "gnoblin-std/host/work_area";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsOf, wsState } from "gnoblin-std/host/workspace_state";
-import { ensureDefaultWorkspace } from "gnoblin-std/host/workspaces";
-import { lockRelease, runLockFrame } from "gnoblin-std/lock";
-import { sceneForget, sceneNodePointer, sceneReleaseAll } from "gnoblin-std/scene/registry";
-import { uiNodeGone, uiReleaseAll } from "gnoblin-std/ui/frame";
-import { windowState } from "gnoblin-std/window_state";
+import { ctx } from "gnoblin/host/context";
+import type { HostHooks } from "gnoblin/host/hooks";
+import { stateOf } from "gnoblin/host/node_state";
+import { clearInheritedFrames, layout } from "gnoblin/std/host/frame";
+import { forgetClient } from "gnoblin/std/host/membership";
+import { declareDecorations } from "gnoblin/std/host/services";
+import { reconcileWorkspaces, snapshotWorkspaces } from "gnoblin/std/host/snapshot";
+import { std } from "gnoblin/std/host/state";
+import { workAreaOf } from "gnoblin/std/host/work_area";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsOf, wsState } from "gnoblin/std/host/workspace_state";
+import { ensureDefaultWorkspace } from "gnoblin/std/host/workspaces";
+import { lockRelease, runLockFrame } from "gnoblin/std/lock";
+import { sceneForget, sceneNodePointer, sceneReleaseAll } from "gnoblin/std/scene/registry";
+import { uiNodeGone, uiReleaseAll } from "gnoblin/std/ui/frame";
+import { windowState } from "gnoblin/std/window_state";
 
 /** The hooks of the desktop policy. */
 export const lifecycle: Partial<HostHooks> = {

@@ -1,9 +1,9 @@
 // What every pointer drag shares: how a move or resize is held inside the area a `drag_constraint` allows. The arithmetic is the
 // library's (`libgnoblin-std`, `drag_clamp`); this module is the spelling a script knows it by.
 
-import type { Rect } from "gnoblin-core/bindings/types";
-import { Drag } from "gnoblin-std/generated/classes";
-import { ConstraintKind, DragKind } from "gnoblin-std/generated/constants";
+import type { Rect } from "gnoblin/bindings/types";
+import { Drag } from "gnoblin/std/generated/classes";
+import { ConstraintKind, DragKind } from "gnoblin/std/generated/constants";
 
 /** How a dragged window is kept in the work area: inside it, or with a strip of it inside. */
 export type DragConstraint = "work_area" | "minimum_strip";

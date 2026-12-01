@@ -1,12 +1,12 @@
 // ArcLayout places nodes around the viewer, with the focused node at the front. It uses transform placements: positions
 // on a circle in the x-z plane and turns about the vertical axis that face each node towards the centre. See
-// `gnoblin-std/layout` for how a flat workspace uses `Placement.transform`. The geometry is the library's
+// `gnoblin/std/layout` for how a flat workspace uses `Placement.transform`. The geometry is the library's
 // (`libgnoblin-std`, kind `arc`); this class holds the options.
 
-import { BuiltinKind } from "gnoblin-std/generated/constants";
-import type { LayoutContext, LayoutNode } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { BuiltinKind } from "gnoblin/std/generated/constants";
+import type { LayoutContext, LayoutNode } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 
 /** Options of `ArcLayout`. */
 export interface ArcOptions {

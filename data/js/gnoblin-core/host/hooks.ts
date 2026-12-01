@@ -1,19 +1,19 @@
-// What `gnoblin-core` leaves to a package built on it. The object model knows clients, outputs and collections; a
-// package that gives them more (`gnoblin-std`: workspaces, layouts, frames, styles) fills the hooks below when it is
-// imported, and a shell that imports only `gnoblin-core` runs on the defaults, which do nothing.
+// What `gnoblin` leaves to a package built on it. The object model knows clients, outputs and collections; a
+// package that gives them more (`gnoblin/std`: workspaces, layouts, frames, styles) fills the hooks below when it is
+// imported, and a shell that imports only `gnoblin` runs on the defaults, which do nothing.
 //
 // Core owns this interface and calls it at the points where the object model changes; the package implements it
 // (dependency inversion), so core never imports a module of a package that sits on it. A hook does what the inline code
 // it replaced did, at the same point. The table is one object and a hook is read when it is called, so a package that
-// is imported after the host booted (the host always boots first: the shell loads `gnoblin-core/host` before the
+// is imported after the host booted (the host always boots first: the shell loads `gnoblin/host` before the
 // entry) takes effect from its import on.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { WorkspaceSnapshot } from "gnoblin-core/host/contract";
-import type { Output } from "gnoblin-core/host/output";
-import type { InputLayout } from "gnoblin-core/input/host";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { WorkspaceSnapshot } from "gnoblin/host/contract";
+import type { Output } from "gnoblin/host/output";
+import type { InputLayout } from "gnoblin/input/host";
+import type { NodeId, Rect } from "gnoblin/types";
 
 /** What changed on a window that a package may need to follow, besides the events the object model raises itself. */
 export interface ClientChange {

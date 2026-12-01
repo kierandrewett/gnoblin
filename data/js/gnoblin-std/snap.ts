@@ -5,11 +5,11 @@
 // The geometry helpers use plain rectangles. `snapClient` and `unsnapClient` work with objects that have `bounds`;
 // they keep restore data in a WeakMap rather than adding fields to the client, and a window the host holds has the library keep it.
 
-import { NO_INSET, shrinkRect } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Rect } from "gnoblin-core/types";
-import { Drag } from "gnoblin-std/generated/classes";
-import { SnapKind } from "gnoblin-std/generated/constants";
+import { NO_INSET, shrinkRect } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import type { Rect } from "gnoblin/types";
+import { Drag } from "gnoblin/std/generated/classes";
+import { SnapKind } from "gnoblin/std/generated/constants";
 
 /** The part of the work area a window tiles to: the left or right half, or all of it. */
 export type SnapZone = "left" | "right" | "top";

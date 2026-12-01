@@ -2,25 +2,25 @@
 // frame host the stock library installs. `startDecorations`, `startWindowMenu` and `startNotRespondingAlert` are library
 // code for an `init.ts` that wants them; a config that does not call them has none.
 
-import { notRespondingAlerts } from "gnoblin-std/alerts";
-import { errorCodeOfRefusal, GnoblinError } from "gnoblin-core/errors";
-import type { FrameHooks } from "gnoblin-std/frame/client";
-import { attachFrameHost, Decorations } from "gnoblin-std/frame/decorations";
-import type { DecorationsOptions } from "gnoblin-std/frame/decorations";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { clientHolders, emitMember } from "gnoblin-core/host/collection_events";
-import { ctx } from "gnoblin-core/host/context";
-import { transferClient } from "gnoblin-std/host/membership";
-import { std } from "gnoblin-std/host/state";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { motion } from "gnoblin-core/host/seat";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { attachLock } from "gnoblin-std/lock";
-import { windowMenu } from "gnoblin-std/menus/windows";
-import { snappedZone, unsnapClient } from "gnoblin-std/snap";
-import type { SnapClient } from "gnoblin-std/snap";
-import { windowState } from "gnoblin-std/window_state";
+import { notRespondingAlerts } from "gnoblin/std/alerts";
+import { errorCodeOfRefusal, GnoblinError } from "gnoblin/errors";
+import type { FrameHooks } from "gnoblin/std/frame/client";
+import { attachFrameHost, Decorations } from "gnoblin/std/frame/decorations";
+import type { DecorationsOptions } from "gnoblin/std/frame/decorations";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { clientHolders, emitMember } from "gnoblin/host/collection_events";
+import { ctx } from "gnoblin/host/context";
+import { transferClient } from "gnoblin/std/host/membership";
+import { std } from "gnoblin/std/host/state";
+import { stateOf } from "gnoblin/host/node_state";
+import { motion } from "gnoblin/host/seat";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { attachLock } from "gnoblin/std/lock";
+import { windowMenu } from "gnoblin/std/menus/windows";
+import { snappedZone, unsnapClient } from "gnoblin/std/snap";
+import type { SnapClient } from "gnoblin/std/snap";
+import { windowState } from "gnoblin/std/window_state";
 
 /** Provides the menu, stacking, maximise, minimise and focus actions used by window frames. */
 function frameHooks(): FrameHooks {

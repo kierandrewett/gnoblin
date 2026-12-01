@@ -4,8 +4,8 @@
 // shell's side of it: it keeps `gnoblin.displays` and `gnoblin.outputs.profiles` equal to the library's lists, tells the library
 // what the script adds and removes, and reports what the cameras ask of a renderer that has none.
 
-import { Camera3D } from "gnoblin-std/scene/camera";
-import { Camera2D, isIdentity } from "gnoblin-std/display/camera2d";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import { Camera2D, isIdentity } from "gnoblin/std/display/camera2d";
 import {
     Display,
     displayOfHandle,
@@ -13,14 +13,14 @@ import {
     forgetHandle,
     modeNameOf,
     wrapDisplay,
-} from "gnoblin-std/display/display";
-import { profileState } from "gnoblin-std/display/output_profile";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import type { DisplayOutputCollection, OutputView } from "gnoblin-std/display/types";
-import { viewportState } from "gnoblin-std/display/viewport";
-import type { DisplayBackend } from "gnoblin-std/display_manager/backend";
-import { Display as NativeDisplay, Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import { DisplayFlags } from "gnoblin-std/generated/constants";
+} from "gnoblin/std/display/display";
+import { profileState } from "gnoblin/std/display/output_profile";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import type { DisplayOutputCollection, OutputView } from "gnoblin/std/display/types";
+import { viewportState } from "gnoblin/std/display/viewport";
+import type { DisplayBackend } from "gnoblin/std/display_manager/backend";
+import { Display as NativeDisplay, Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import { DisplayFlags } from "gnoblin/std/generated/constants";
 
 const CAMERA3D_NOTICE = "not applied: camera3d (needs a projected workspace)";
 const CAMERA2D_NOTICE =

@@ -1,12 +1,12 @@
 // Snapshots state outside the compositor tree and installs staged transition handling.
 
-import { ctx } from "gnoblin-core/host/context";
-import { std } from "gnoblin-std/host/state";
-import { layout } from "gnoblin-std/host/frame";
-import { snapshotWorkspaceState } from "gnoblin-std/host/restore";
-import { everyStyle } from "gnoblin-std/host/style_scopes";
-import { snapshotStyles } from "gnoblin-std/style/snapshot";
-import { TransitionEngine } from "gnoblin-std/transition/engine";
+import { ctx } from "gnoblin/host/context";
+import { std } from "gnoblin/std/host/state";
+import { layout } from "gnoblin/std/host/frame";
+import { snapshotWorkspaceState } from "gnoblin/std/host/restore";
+import { everyStyle } from "gnoblin/std/host/style_scopes";
+import { snapshotStyles } from "gnoblin/std/style/snapshot";
+import { TransitionEngine } from "gnoblin/std/transition/engine";
 
 /**
  * What a transition callback can change that is not a tree write, put back when the transition fails: the workspaces (their

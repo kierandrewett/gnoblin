@@ -6,10 +6,10 @@
 // know yet. A write to such a window is held here and given to the library in the next frame, when it knows the window; a read of
 // it answers what was written, or what a window that was never written to has.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { Rect } from "gnoblin-core/types";
-import { ClientFlags } from "gnoblin-std/generated/constants";
-import { failureCode, FAILED, nativeClient } from "gnoblin-std/host/library";
+import type { Client } from "gnoblin/host/client";
+import type { Rect } from "gnoblin/types";
+import { ClientFlags } from "gnoblin/std/generated/constants";
+import { failureCode, FAILED, nativeClient } from "gnoblin/std/host/library";
 
 /** What a script wrote to a window the library does not know yet. */
 interface Held {

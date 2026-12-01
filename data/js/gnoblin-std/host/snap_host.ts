@@ -1,12 +1,12 @@
 // What snapping asks of the library for a window: the snap lives with the window's frame inset and the rectangle it floats at, where
 // the library's refit reads it. A window the library does not know yet has no snap, and a snap asked of it is refused.
 
-import { isClient } from "gnoblin-core/host/node_state";
-import type { Client } from "gnoblin-core/host/client";
-import { SnapKind } from "gnoblin-std/generated/constants";
-import { whenKnown } from "gnoblin-std/host/client_state";
-import { nativeClient } from "gnoblin-std/host/library";
-import { attachSnap } from "gnoblin-std/snap";
+import { isClient } from "gnoblin/host/node_state";
+import type { Client } from "gnoblin/host/client";
+import { SnapKind } from "gnoblin/std/generated/constants";
+import { whenKnown } from "gnoblin/std/host/client_state";
+import { nativeClient } from "gnoblin/std/host/library";
+import { attachSnap } from "gnoblin/std/snap";
 
 /** Attaches snapping to the library. */
 export function installSnap(): void {

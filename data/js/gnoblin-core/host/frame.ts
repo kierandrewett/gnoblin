@@ -1,19 +1,19 @@
 // Processes host tree changes, pointer events and readiness into object updates and queued listener calls.
 
-import { adopt, leave, outputChanged, releaseScreen } from "gnoblin-core/host/adoption";
-import { CLIENT_KEYS } from "gnoblin-core/host/client";
-import type { Client } from "gnoblin-core/host/client";
-import { clientHolders, emitMember, holders, recompute } from "gnoblin-core/host/collection_events";
-import { ctx } from "gnoblin-core/host/context";
-import type { WindowPointerEvent } from "gnoblin-core/host/contract";
-import { queueFor } from "gnoblin-core/host/dispatch";
-import { hooks } from "gnoblin-core/host/hooks";
-import type { ClientChange } from "gnoblin-core/host/hooks";
-import { publishedValues, stateOf } from "gnoblin-core/host/node_state";
-import type { Seen } from "gnoblin-core/host/node_state";
-import { settleApplications } from "gnoblin-core/host/output_apply";
-import { noteHostTouched } from "gnoblin-core/properties";
-import type { NodeId } from "gnoblin-core/types";
+import { adopt, leave, outputChanged, releaseScreen } from "gnoblin/host/adoption";
+import { CLIENT_KEYS } from "gnoblin/host/client";
+import type { Client } from "gnoblin/host/client";
+import { clientHolders, emitMember, holders, recompute } from "gnoblin/host/collection_events";
+import { ctx } from "gnoblin/host/context";
+import type { WindowPointerEvent } from "gnoblin/host/contract";
+import { queueFor } from "gnoblin/host/dispatch";
+import { hooks } from "gnoblin/host/hooks";
+import type { ClientChange } from "gnoblin/host/hooks";
+import { publishedValues, stateOf } from "gnoblin/host/node_state";
+import type { Seen } from "gnoblin/host/node_state";
+import { settleApplications } from "gnoblin/host/output_apply";
+import { noteHostTouched } from "gnoblin/properties";
+import type { NodeId } from "gnoblin/types";
 
 /** Releases a destroyed host node and notifies the listeners that held its wrapper. */
 function release(node: NodeId): void {

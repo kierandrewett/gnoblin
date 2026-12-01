@@ -1,11 +1,11 @@
 // The option and view types of the display classes: what a script passes to `new OutputProfile`, `new Display`,
 // `new Viewport` and `new Camera2D`, and what they read of a connected output.
 
-import type { OutputTransform } from "gnoblin-core/output_config";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import type { Camera2D } from "gnoblin-std/display/camera2d";
-import type { Viewport } from "gnoblin-std/display/viewport";
-import type { Camera3D } from "gnoblin-std/scene/camera";
+import type { OutputTransform } from "gnoblin/output_config";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import type { Camera2D } from "gnoblin/std/display/camera2d";
+import type { Viewport } from "gnoblin/std/display/viewport";
+import type { Camera3D } from "gnoblin/std/scene/camera";
 
 /** The live output collection a display presents. */
 export type DisplayOutputCollection = Iterable<object> & { readonly length: number };

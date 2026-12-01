@@ -1,12 +1,12 @@
 // `Display`, the logical display that presents one or more outputs, with the checked state the manager reads through
 // `displayState`.
 
-import type { DisplayInit, DisplayModeName, DisplayOutputCollection, OutputView } from "gnoblin-std/display/types";
-import { nextDisplayNumber, shell } from "gnoblin-std/display/state";
-import { OutputProfile, profileState } from "gnoblin-std/display/output_profile";
-import { Viewport, viewportState } from "gnoblin-std/display/viewport";
-import { Display as NativeDisplay } from "gnoblin-std/generated/classes";
-import { PresentKind, SelectKind } from "gnoblin-std/generated/constants";
+import type { DisplayInit, DisplayModeName, DisplayOutputCollection, OutputView } from "gnoblin/std/display/types";
+import { nextDisplayNumber, shell } from "gnoblin/std/display/state";
+import { OutputProfile, profileState } from "gnoblin/std/display/output_profile";
+import { Viewport, viewportState } from "gnoblin/std/display/viewport";
+import { Display as NativeDisplay } from "gnoblin/std/generated/classes";
+import { PresentKind, SelectKind } from "gnoblin/std/generated/constants";
 
 // ---- Display ------------------------------------------------------------------------------------------------------
 

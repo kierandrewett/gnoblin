@@ -2,8 +2,8 @@
 // (`libgnoblin-std`, `displays.rs`): this class checks what a script wrote, keeps it in the form it was written, and tells the
 // library's profile what it says.
 
-import { outputRequest } from "gnoblin-core/output_config";
-import type { OutputSetting, OutputTransform } from "gnoblin-core/output_config";
+import { outputRequest } from "gnoblin/output_config";
+import type { OutputSetting, OutputTransform } from "gnoblin/output_config";
 import type {
     OutputAlign,
     OutputMatch,
@@ -11,11 +11,11 @@ import type {
     OutputProfileMode,
     OutputProfilePosition,
     PlacementTarget,
-} from "gnoblin-std/display/types";
-import { shell } from "gnoblin-std/display/state";
-import { Profile as NativeProfile } from "gnoblin-std/generated/classes";
-import type { ProfileSpec } from "gnoblin-std/generated/records";
-import { AlignKind, PositionKind, ProfileFlags, SelectKind } from "gnoblin-std/generated/constants";
+} from "gnoblin/std/display/types";
+import { shell } from "gnoblin/std/display/state";
+import { Profile as NativeProfile } from "gnoblin/std/generated/classes";
+import type { ProfileSpec } from "gnoblin/std/generated/records";
+import { AlignKind, PositionKind, ProfileFlags, SelectKind } from "gnoblin/std/generated/constants";
 
 // ---- OutputProfile ------------------------------------------------------------------------------------------------
 

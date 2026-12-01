@@ -13,9 +13,9 @@
 // `click`, hover is `sloppy` (focus follows the pointer and stays where it was when the pointer goes to the desktop)
 // and hover-strict is `follow-mouse` (focus acts on entry only, and goes when the pointer leaves the focused window).
 
-import type { SeatSettings } from "gnoblin-core/input/host";
-import { NEVER, onWake } from "gnoblin-core/wake";
-import { rejectUnknown } from "gnoblin-std/workspace";
+import type { SeatSettings } from "gnoblin/input/host";
+import { NEVER, onWake } from "gnoblin/wake";
+import { rejectUnknown } from "gnoblin/std/workspace";
 
 /** The focus modes: `click` focuses on a click, `sloppy` follows the pointer, `follow-mouse` acts on entry only. */
 export type FocusMode = "click" | "sloppy" | "follow-mouse";

@@ -1,8 +1,8 @@
 // The single scene object exposed as `gnoblin.scene` and the root of its scene tree.
 
-import { host, SceneError, sceneState } from "gnoblin-std/scene/backend";
-import { Node } from "gnoblin-std/scene/node";
-import { label } from "gnoblin-std/scene/registry";
+import { host, SceneError, sceneState } from "gnoblin/std/scene/backend";
+import { Node } from "gnoblin/std/scene/node";
+import { label } from "gnoblin/std/scene/registry";
 
 /** The scene root cannot be destroyed by scripts. */
 class SceneRoot extends Node {

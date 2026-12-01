@@ -1,12 +1,12 @@
-// How `gnoblin-std/host` reaches `libgnoblin-std`: the library is opened once for the generation, a node is named by its number,
+// How `gnoblin/std/host` reaches `libgnoblin-std`: the library is opened once for the generation, a node is named by its number,
 // and a failure the library reports is thrown as the error a script has always been given for that call.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import type { Client } from "gnoblin-core/host/client";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import { Client as NativeClient, Output as NativeOutput, open } from "gnoblin-std/generated/classes";
+import { GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import type { Client } from "gnoblin/host/client";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import { Client as NativeClient, Output as NativeOutput, open } from "gnoblin/std/generated/classes";
 
 /** The library's failure codes (`gnoblin-core-abi`'s `E_*`) a call here tells apart. */
 export const FAILED = { type: -10, refused: -11, busy: -13, noSuchNode: -8, noSuchMember: -9, stale: -6 } as const;

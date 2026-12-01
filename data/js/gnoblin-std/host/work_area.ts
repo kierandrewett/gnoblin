@@ -1,15 +1,15 @@
 // Output rectangles and layout work areas, as the library holds them: an output's rectangle less the room the shell's bars take,
 // and the output a client is on (the one that holds the middle of it when its workspace spans several).
 
-import { shrinkRect } from "gnoblin-core/inset";
-import type { Client } from "gnoblin-core/host/client";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import type { Rect } from "gnoblin-core/types";
-import { Client as NativeClient } from "gnoblin-std/generated/classes";
-import { AreasFlags, OutputFlags } from "gnoblin-std/generated/constants";
-import { nativeClient } from "gnoblin-std/host/library";
-import { outputInfo } from "gnoblin-std/host/desks";
+import { shrinkRect } from "gnoblin/inset";
+import type { Client } from "gnoblin/host/client";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import type { Rect } from "gnoblin/types";
+import { Client as NativeClient } from "gnoblin/std/generated/classes";
+import { AreasFlags, OutputFlags } from "gnoblin/std/generated/constants";
+import { nativeClient } from "gnoblin/std/host/library";
+import { outputInfo } from "gnoblin/std/host/desks";
 
 /** What a layout tiles in on `output`: its rectangle less the bars on it. Null for a gone output or one with no size. */
 export function areaOf(output: Output): Rect | null {

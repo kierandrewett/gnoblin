@@ -6,12 +6,12 @@
 // it.
 // `AlertTracker` is the state machine on its own. A script starts the alert with `startNotRespondingAlert()`.
 
-import { Box } from "gnoblin-std/ui/box";
-import { onUiFrame } from "gnoblin-std/ui/frame";
-import { uiFocus, uiFocused, uiLocked, uiNow, uiScreen } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
-import { NEVER, onWake } from "gnoblin-core/wake";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
+import { Box } from "gnoblin/std/ui/box";
+import { onUiFrame } from "gnoblin/std/ui/frame";
+import { uiFocus, uiFocused, uiLocked, uiNow, uiScreen } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
+import { NEVER, onWake } from "gnoblin/wake";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
 
 const LEFT = 272;
 const WIDTH = 480;

@@ -1,13 +1,13 @@
 // `ClientResizeBinding`: drag the edge or corner of a window nearest the pointer to resize it. The drag is the library's resize
 // (`libgnoblin-std`, binding kind `resize`); this class gives it the window and writes what it answers.
 
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
-import { Drag } from "gnoblin-std/generated/classes";
-import { ClientFlags, DragKind, OutcomeFlags, SideFlags } from "gnoblin-std/generated/constants";
-import { ResizeBinding, ResizeGrip } from "gnoblin-std/generated/layouts";
-import { has, rectOf, takeStep } from "gnoblin-std/bindings/step";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point, Rect } from "gnoblin/bindings/types";
+import { Drag } from "gnoblin/std/generated/classes";
+import { ClientFlags, DragKind, OutcomeFlags, SideFlags } from "gnoblin/std/generated/constants";
+import { ResizeBinding, ResizeGrip } from "gnoblin/std/generated/layouts";
+import { has, rectOf, takeStep } from "gnoblin/std/bindings/step";
 
 /** Where a resize drag holds the client: the corner that moves with the pointer. */
 export type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
