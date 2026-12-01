@@ -509,7 +509,7 @@ type = "string"
 since = "0.2.0"
 optional = true
 example.typescript = '''
-import { ClientStyle } from "gnoblin-std";
+import { ClientStyle } from "gnoblin/std";
 
 const clients = ClientStyle.ofClients();
 clients.shadows = [{ y: 8, blur: 24, color: "#00000033" }];

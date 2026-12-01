@@ -52,7 +52,7 @@ name = "appearance"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.appearance.on("colorSchemeChanged", (colorScheme) => {
     gnoblin.spawn(["notify-send", `Colour scheme: ${colorScheme}`]);
@@ -93,7 +93,7 @@ type = "enum:color_scheme"
 since = "0.2.0"
 raises = ["invalid_argument"]
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 // A dark mode switch: applications that follow the portal change with it.
 gnoblin.input.primary.bind("Super+d", () => {
@@ -139,7 +139,7 @@ type = "string"
 since = "0.2.0"
 raises = ["invalid_argument"]
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.appearance.accent = "#3584e4";
 '''

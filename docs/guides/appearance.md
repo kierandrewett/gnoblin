@@ -46,7 +46,7 @@ Set it from your shell file with `gnoblin.appearance`:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.appearance.colorScheme = "prefer-dark";
 gnoblin.appearance.accent = "#3584e4";
@@ -105,7 +105,7 @@ told once for each change, and so is every write your own shell makes:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.appearance.on("colorSchemeChanged", (colorScheme) => {
     gnoblin.spawn(["notify-send", `Colour scheme: ${colorScheme}`]);
@@ -148,7 +148,7 @@ takes `scheme`, `dark` or `light`. This gives windows a light shadow, and a deep
 ::: tabs
 
 ```typescript
-import { ClientStyle } from "gnoblin-std";
+import { ClientStyle } from "gnoblin/std";
 
 const clients = ClientStyle.ofClients();
 clients.shadows = [{ y: 8, blur: 24, color: "#00000033" }];
