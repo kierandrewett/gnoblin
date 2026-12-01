@@ -1,7 +1,8 @@
 # Desktop services
 
 Gnoblin runs a keyring, a portal backend and a location agent for your session. This page says what each does and how to
-change what answers an app's request. None of them has a setting in your shell file.
+change what answers an app's request. None of them has a setting in your shell file, except the appearance values the
+Settings portal publishes: [Appearance](/guides/appearance) sets those.
 
 ## Keyring
 
@@ -145,6 +146,10 @@ and announces each change with `SettingChanged`. It publishes:
 An accent colour that is not set is published as the sentinel the Settings portal defines, with all three components out of
 range. A key Gnoblin does not publish is absent. Qt and KDE settings are not published, so a Qt or KDE toolkit needs its own
 bridge to read these values.
+
+The `org.freedesktop.appearance` values are the `appearance` section of the configuration. Your shell sets them with
+`gnoblin.appearance`, and a running app is told when one changes; see
+[Where the preference comes from](/guides/appearance#where-the-preference-comes-from).
 
 ## Location
 
