@@ -30,8 +30,10 @@
 //!   becomes on a node: effects (shadows, borders, the backdrop blur), opacity and corner radius.
 //! - `scene` and `camera`: nodes, views, `Camera3D` and the flat `Camera2D`, with the checks of the TypeScript scene.
 //! - `xr`: the headset's session (the seat named `xr`), its room of panels on a ring, and the controller drags that move them.
-//! - `retirement`: how each part that keeps state for a generation hears that the generation ended: through its shutdown hook when the
-//!   generation is replaced or stopped, and through the guard the hook owns when the generation is abandoned and its hooks never run.
+//! - `generation`: everything the library keeps for one generation, in one record per `GnoblinCtx` (the object model, the one object of
+//!   each library id, the held clients, the toolkit, the scene, XR, the built-in layouts), its one shutdown hook and the one order in
+//!   which a generation retires: through the hook when it is replaced or stopped (handing on to its successors), and through the guard
+//!   the hook owns when it is abandoned and its hooks never run.
 //!
 //! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the
 //! generation that the shell does, made by `gnoblin_core::private::gnoblin_for`. It names the core SDK and the two ABI crates and
@@ -57,6 +59,7 @@ mod fit;
 mod floating;
 mod floating_api;
 mod frame;
+mod generation;
 mod layout;
 mod lock;
 mod math;
@@ -66,7 +69,6 @@ mod object;
 mod objects;
 mod policy;
 mod providers;
-mod retirement;
 mod scene;
 mod shell;
 mod shell_state;
@@ -104,17 +106,5 @@ pub fn native_accesses() -> u64 {
 #[doc(hidden)]
 #[must_use]
 pub fn kept_for(ctx: gnoblin_core_abi::GnoblinCtx) -> Vec<(&'static str, usize)> {
-    let (style_objects, collection_styles) = style::objects::kept_for(ctx);
-    vec![
-        ("state", usize::from(state::find(ctx).is_some())),
-        ("objects", object::with_lib(|lib| lib.live_objects(ctx))),
-        ("style objects", style_objects),
-        ("collection styles", collection_styles),
-        ("transition handles", animation::objects::kept_for(ctx)),
-        ("scene", usize::from(scene::registry::find(ctx).is_some())),
-        ("toolkit", usize::from(ui::find(ctx).is_some())),
-        ("xr", usize::from(xr::find(ctx).is_some())),
-        ("xr seats watched", usize::from(xr::watching(ctx))),
-        ("standalone layouts", standalone::kept_for(ctx)),
-    ]
+    generation::kept_for(ctx)
 }

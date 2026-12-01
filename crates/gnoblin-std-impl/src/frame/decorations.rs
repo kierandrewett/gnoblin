@@ -84,8 +84,10 @@ fn declare(g: &Host, available: bool) {
 
 /// Takes back the declaration of the generation `ctx`, unless another generation's decorations are started: a reload commits the new
 /// generation before the old one retires, so a new generation that started its decorations has declared already and the old one's end
-/// must not undo that, and a generation that was staged and failed must not undo the running one's.
-fn withdraw(g: &Host, ctx: GnoblinCtx) {
+/// must not undo that, and a generation that was staged and failed must not undo the running one's. A generation whose decorations are
+/// started when it retires takes it back after its toolkit ends (`generation/`); an abandoned one does not: the core rolls the stage's
+/// declaration back with the stage, and the frames end with the toolkit.
+pub(crate) fn withdraw(g: &Host, ctx: GnoblinCtx) {
     if !decorations_started_besides(ctx) {
         declare(g, false);
     }
@@ -121,12 +123,6 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
                 .map_err(refuse)?,
         );
     }
-    // The window the compositor takes a frame for stops being framed when this shell goes: the declaration is taken back. The toolkit
-    // of the generation is gone by the time this runs (its own hook is registered first), so the hook holds the handle itself.
-    // An abandoned generation's hook never runs, and needs no guard (`retirement.rs`): the core rolls the stage's declaration back with
-    // the stage, and the frames end with the toolkit. `stop` unsubscribes this hook, which a guard would take for an abandonment.
-    let farewell = g.clone();
-    listening.push(g.on_shutdown(move || withdraw(&farewell, ctx)).map_err(refuse)?);
     {
         let mut world = ui.frames.borrow_mut();
         world.deco.listening = listening;

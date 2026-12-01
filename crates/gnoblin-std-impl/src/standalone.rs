@@ -8,14 +8,12 @@
 //!
 //! These functions need no `open`: the library's desktop (its default workspace, its adoption of windows, its layout pass) starts
 //! with `open`, and a shell that only asks for layouts must not get a second window manager beside its own. The layouts are held
-//! per generation, apart from the library's state, and a generation's go with it (`retirement::on_retire`), an abandoned one's too.
+//! per generation in its record, apart from the library's state, and a generation's go with it (`generation/`), an abandoned one's too.
 //!
 //! The clients of a query are ids the caller chooses. The library reads nothing of them from the tree: a layout is pure over ids and
 //! rectangles. A call never touches a workspace, and posts no turn.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin_core::host::Rect;
@@ -33,57 +31,26 @@ use crate::layout::{LayoutContext, LayoutObj, Placement};
 use crate::state::next_id;
 use crate::table::{call, fill_out, put, read_ext};
 
-type Layouts = HashMap<GnoblinStdBuiltin, Rc<LayoutObj>>;
-
 thread_local! {
-    /// The built-in layouts of each generation that made one.
-    static LAYOUTS: RefCell<HashMap<GnoblinCtx, Layouts>> = RefCell::new(HashMap::new());
     /// The placements the last `builtin_compute` lent, valid until the next call on this thread.
     static LENT_PLACEMENTS: std::cell::RefCell<Vec<GnoblinStdPlacement>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The layout behind `handle`, or why there is none.
 fn layout_of(ctx: GnoblinCtx, handle: GnoblinStdBuiltin) -> Res<Rc<LayoutObj>> {
-    LAYOUTS.with(|all| {
-        all.borrow()
-            .get(&ctx)
-            .and_then(|layouts| layouts.get(&handle))
-            .map(Rc::clone)
-            .ok_or_else(|| {
-                Fail::no_such(format!(
-                    "there is no built-in layout {handle}: it was freed, or never made"
-                ))
-            })
-    })
+    crate::generation::find(ctx)
+        .and_then(|generation| generation.builtins.borrow().get(&handle).map(Rc::clone))
+        .ok_or_else(|| {
+            Fail::no_such(format!(
+                "there is no built-in layout {handle}: it was freed, or never made"
+            ))
+        })
 }
 
-/// Holds `layout` for `ctx`, and arranges for the generation's layouts to go when it retires.
+/// Holds `layout` for `ctx` in the generation's record (`generation/`), whose end lets the generation's layouts go.
 fn keep(ctx: GnoblinCtx, id: GnoblinStdBuiltin, layout: Rc<LayoutObj>) -> Res<()> {
-    let first = LAYOUTS.with(|all| {
-        let mut all = all.borrow_mut();
-        let first = !all.contains_key(&ctx);
-        all.entry(ctx).or_default().insert(id, layout);
-        first
-    });
-    if first {
-        let registered = gnoblin_core::private::gnoblin_for(ctx).and_then(|g| {
-            let forget = move || {
-                LAYOUTS.with(|all| all.borrow_mut().remove(&ctx));
-            };
-            crate::retirement::on_retire(&g, forget, forget).map(drop)
-        });
-        if let Err(error) = registered {
-            LAYOUTS.with(|all| all.borrow_mut().remove(&ctx));
-            return Err(Fail::from(error));
-        }
-    }
+    crate::generation::of(ctx)?.builtins.borrow_mut().insert(id, layout);
     Ok(())
-}
-
-/// How many built-in layouts the generation `ctx` holds.
-#[cfg(feature = "testing")]
-pub(crate) fn kept_for(ctx: GnoblinCtx) -> usize {
-    LAYOUTS.with(|all| all.borrow().get(&ctx).map_or(0, HashMap::len))
 }
 
 fn builtin(layout: &LayoutObj) -> &Builtin {
@@ -167,11 +134,7 @@ pub(crate) unsafe extern "C" fn builtin_new(
 
 pub(crate) unsafe extern "C" fn builtin_free(ctx: GnoblinCtx, handle: GnoblinStdBuiltin) -> i32 {
     call("builtin_free", || {
-        let gone = LAYOUTS.with(|all| {
-            all.borrow_mut()
-                .get_mut(&ctx)
-                .and_then(|layouts| layouts.remove(&handle))
-        });
+        let gone = crate::generation::find(ctx).and_then(|generation| generation.builtins.borrow_mut().remove(&handle));
         gone.map(drop)
             .ok_or_else(|| Fail::no_such(format!("there is no built-in layout {handle}")))?;
         Ok(abi::E_OK)

@@ -2,9 +2,9 @@
 //!
 //! The workspaces are the library's and a reload makes new ones, so the library hands over what the old generation knew that the compositor
 //! does not: which window is on which workspace, which workspace each output shows, the rectangles a window goes back to, where the user
-//! left it, where it is snapped and the room its frame had when it was last fitted. It is the pattern of the styles (`state::retire`): a
-//! reload commits the new generation before the old one retires, so the retiring generation finds its successors among the generations
-//! that are open and gives each what it kept.
+//! left it, where it is snapped and the room its frame had when it was last fitted. The retiring generation's record collects it
+//! ([`collect`]) before its toolkit ends, and gives it ([`give`]) to the generations that are open: a reload stages the new generation and
+//! runs its `init` before the old one's shutdown hooks run, so the new one is open in the library by then (`generation/`).
 //!
 //! - what belongs to a window (its floating bounds, its snap, its fitted frame, the rectangles `window_state` keeps) is given at once;
 //! - where the windows are and what the outputs show are given by workspace id once the successor's desktop has begun (`begin_desktop`),
@@ -15,23 +15,13 @@
 //! A generation hands over only when it began its desktop (or holds what an earlier one handed it): a generation that was staged for a
 //! reload and failed never did, so it hands the running generation nothing.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
-
-use gnoblin_core_abi::GnoblinCtx;
 
 use crate::nodes;
 use crate::policy::RestRect;
 use crate::shell_state::ClientProps;
 use crate::state::{Id, NodeId, State, Std};
 use crate::ui::Ui;
-
-thread_local! {
-    /// The rectangles the toolkit of an ending generation held, by generation, read when its hook ran before the library's own
-    /// retirement (the hooks run in the order they were registered, and either may be first).
-    static STASH: RefCell<HashMap<GnoblinCtx, Vec<RestRect>>> = RefCell::new(HashMap::new());
-}
 
 /// Where the windows were and what each output showed, by workspace id.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,42 +41,31 @@ struct Carry {
     windows: Vec<(NodeId, ClientProps)>,
 }
 
-/// The toolkit of generation `ui.ctx` is ending: when the library is still open for it, what the policy keeps is put aside for
-/// [`hand_over`], which may run after this.
-pub(crate) fn toolkit_ends(ui: &Ui) {
-    if crate::state::find(ui.ctx).is_none() {
-        return;
-    }
-    let rests = ui.policy.borrow().rests();
-    if !rests.is_empty() {
-        STASH.with(|stash| stash.borrow_mut().insert(ui.ctx, rests));
-    }
+/// What a retiring generation hands on: what it kept, and the rectangles its toolkit's policy holds.
+pub(crate) struct HandOver {
+    carry: Carry,
+    rests: Vec<RestRect>,
 }
 
-/// The generation `retiring` ends while `successors` (the generations still open) go on: they are given what it kept.
-pub(crate) fn hand_over(retiring: &Rc<Std>, successors: &[Rc<Std>]) {
-    let ctx = retiring.st.borrow().ctx;
-    let stashed = STASH.with(|stash| stash.borrow_mut().remove(&ctx));
-    let carry = retiring.st.borrow_mut().carry_out();
-    let Some(carry) = carry else {
-        return;
-    };
-    if successors.is_empty() {
-        return;
-    }
-    let rests = stashed.unwrap_or_else(|| {
-        crate::ui::find(ctx)
-            .map(|ui| ui.policy.borrow().rests())
-            .unwrap_or_default()
-    });
+/// What the generation `retiring` hands on, read while its toolkit `ui` still holds the policy: `None` when it never began its desktop
+/// and holds nothing an earlier one handed it.
+pub(crate) fn collect(retiring: &Std, ui: Option<&Ui>) -> Option<HandOver> {
+    let carry = retiring.st.borrow_mut().carry_out()?;
+    let rests = ui.map(|ui| ui.policy.borrow().rests()).unwrap_or_default();
+    Some(HandOver { carry, rests })
+}
+
+/// Gives `handed` to `successors` (the generations still open).
+pub(crate) fn give(handed: &HandOver, successors: &[Rc<Std>]) {
     for next in successors {
         let (ctx, g) = {
             let mut st = next.st.borrow_mut();
-            st.take_carry(&carry);
+            st.take_carry(&handed.carry);
             (st.ctx, st.g.clone())
         };
         if let Some(ui) = crate::ui::find(ctx) {
-            let live: Vec<RestRect> = rests
+            let live: Vec<RestRect> = handed
+                .rests
                 .iter()
                 .filter(|(client, ..)| nodes::alive(&g, *client))
                 .copied()

@@ -527,6 +527,22 @@ phase did what it says; the full binaries of every touched crate run as well.
   std-impl suite; the gnoblin-js workspace and style binaries; `cargo xtask stage` and `--test modular`,
   `--test reload_session`.
 - **Depends on**: lane ArchWorkspace, which owns `workspace/**`, `workspace_objects/**` and `Workspace` in `state.rs`.
+- **Done** (lane LifecycleP3) in `refactor(std): one generation record in std`, with owner questions 6 and 7 left at
+  today's behaviour (a stage aborted at retire is silent; `Identities` stays in std):
+    - `crates/gnoblin-std-impl/src/generation/` holds one `GenerationRecord` per ctx (section 2's `Generation`, renamed
+      so it does not clash with `gnoblin-shell-host::Generation`): the model, `Identities` (one map keyed by class and
+      library id for transitions, styles, workspaces, collections, displays, profiles, viewports, the manager and the
+      root lists), the collection styles, layout objects, told outputs, held clients, the toolkit, scene, XR and its
+      seat watch, and the built-in layouts. `generation::of` makes it and registers the one hook; `retirement.rs`
+      became its guard (`generation/guard.rs`).
+    - `GenerationRecord::end` is the retire order, its steps named by `RetireStep`; the decorations' own shutdown hook
+      went into its step 4. `STASH` and `carry::toolkit_ends` went: `carry::collect` reads the toolkit's rests before
+      the toolkit ends.
+    - From the start of a retire the table path refuses the generation with the same `E_RETIRED` text; step 7 drops
+      the record. `HANDOVER` stays until phase 4.
+    - Tests: `generation/tests.rs` (a record holding one entry of every kind holds nothing after a replaced or an
+      abandoned retire; the seven steps in order; an abandoned retire skips steps 2 and 3) and
+      `tests/generations.rs`, which now checks every part is held before the retire.
 
 ### Phase 4: a named successor
 

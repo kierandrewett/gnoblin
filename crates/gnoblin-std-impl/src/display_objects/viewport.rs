@@ -8,8 +8,9 @@ use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{Fail, Obj, Res, Val};
 
 use super::display::display_val;
-use super::{VIEWPORTS, edit, look};
+use super::{edit, look};
 use crate::displays::{Hid, Vid, ViewportRec};
+use crate::generation::{Kind, held, hold};
 use crate::state::{self, State};
 use crate::workspace_objects::{workspace_handle, workspace_value};
 
@@ -38,14 +39,14 @@ pub(super) fn new_rec(st: &mut State, display: Option<Hid>) -> Vid {
 /// asks).
 pub(super) fn viewport_obj(cx: &mut Cx<'_>, vid: Vid) -> Res<Obj> {
     let ctx = cx.ctx();
-    let found = VIEWPORTS.with(|held| held.borrow().get(&(ctx, vid)).copied());
+    let found = held(ctx, Kind::Viewport, vid);
     if let Some(obj) = found
         && cx.class_of(obj).is_ok()
     {
         return Ok(obj);
     }
     let obj = cx.spawn("viewport", ViewportRef { ctx, vid })?;
-    VIEWPORTS.with(|held| held.borrow_mut().insert((ctx, vid), obj));
+    hold(ctx, Kind::Viewport, vid, obj);
     Ok(obj)
 }
 
@@ -85,7 +86,7 @@ pub(super) fn register(builder: &mut Builder) {
         .ctor(|cx, _inits| {
             let ctx = cx.ctx();
             let vid = edit(ctx, |st| Ok(new_rec(st, None)))?;
-            VIEWPORTS.with(|held| held.borrow_mut().insert((ctx, vid), cx.me()));
+            hold(ctx, Kind::Viewport, vid, cx.me());
             Ok(ViewportRef { ctx, vid })
         })
         .get("content", |held, cx| {

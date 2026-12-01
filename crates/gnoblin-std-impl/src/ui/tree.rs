@@ -2,7 +2,6 @@
 //! generation keeps of the toolkit.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin_core::host::{LogLevel, Node, NodeId, Value};
@@ -13,36 +12,32 @@ use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 use super::widget::{CanvasHandle, Canvases, Cid, Ids, ModelIds, Ui, Widget, WidgetIds, WidgetKind};
 use crate::object::with_lib;
 
-thread_local! {
-    /// The toolkit of each generation of this thread: a shell has one thread, and a test may run several generations in turn.
-    static UIS: RefCell<HashMap<GnoblinCtx, Rc<Ui>>> = RefCell::new(HashMap::new());
-}
-
-/// The toolkit of the generation `ctx`, if it has one.
+/// The toolkit of the generation `ctx`, if it has one: it is kept in the generation's record (`generation/`).
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Ui>> {
-    UIS.with(|uis| uis.borrow().get(&ctx).cloned())
+    crate::generation::find(ctx)?.ui()
 }
 
 /// Every toolkit of this thread, for a test that changes what they measure with.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn all() -> Vec<Rc<Ui>> {
-    UIS.with(|uis| uis.borrow().values().cloned().collect())
+    crate::generation::uis().into_iter().map(|(_, ui)| ui).collect()
 }
 
 /// Whether the decorations of a generation other than `ctx` are started. The toolkit of a generation that ended is gone, so this
 /// asks only the generations that are still there: the one a reload commits before the old one ends, and the one a failed reload
 /// left staged beside the running one.
 pub(crate) fn decorations_started_besides(ctx: GnoblinCtx) -> bool {
-    UIS.with(|uis| {
-        uis.borrow()
-            .iter()
-            .any(|(other, ui)| *other != ctx && ui.frames.borrow().deco.started)
-    })
+    crate::generation::uis()
+        .iter()
+        .any(|(other, ui)| *other != ctx && ui.frames.borrow().deco.started)
 }
 
-/// Takes a generation's toolkit away, once it has ended.
-pub(crate) fn forget(ctx: GnoblinCtx) {
-    UIS.with(|uis| uis.borrow_mut().remove(&ctx));
+/// The generation ended (`generation/`): the root canvases go, and the toolkit with them.
+pub(crate) fn end(ui: &Rc<Ui>) {
+    let roots = ui.w.borrow().roots();
+    for root in roots {
+        ui.destroy(root);
+    }
 }
 
 /// The toolkit of the generation `ctx`, made on the first use: it attaches the generation to the tree and subscribes to what it needs
@@ -57,6 +52,7 @@ pub(crate) fn ui_for(ctx: GnoblinCtx) -> Res<Rc<Ui>> {
     }
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(core_fail)?;
     g.attach().map_err(core_fail)?;
+    let generation = crate::generation::of(ctx).map_err(Fail::from)?;
     let ui = Rc::new(Ui {
         ctx,
         g,
@@ -75,9 +71,9 @@ pub(crate) fn ui_for(ctx: GnoblinCtx) -> Res<Rc<Ui>> {
         lock: RefCell::new(crate::lock::LockWorld::default()),
         policy: RefCell::new(crate::policy::PolicyWorld::default()),
     });
-    UIS.with(|uis| uis.borrow_mut().insert(ctx, Rc::clone(&ui)));
+    generation.ui.replace(Some(Rc::clone(&ui)));
     if let Err(fail) = super::input::subscribe(&ui) {
-        forget(ctx);
+        generation.ui.replace(None);
         return Err(fail);
     }
     Ok(ui)

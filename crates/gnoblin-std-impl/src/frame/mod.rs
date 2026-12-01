@@ -39,6 +39,7 @@ use crate::floating::Inset;
 use crate::ui::widget::{Cid, Ui};
 
 pub(crate) use classes::register;
+pub(crate) use decorations::withdraw;
 pub(crate) use titlebar::TitlebarStyle;
 
 /// The toolkit's own name for a frame: never reused.

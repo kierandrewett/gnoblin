@@ -12,9 +12,10 @@ use gnoblin_object::{ErrorCode, Fail, Res, Val};
 
 use super::values::{checked_rect, client_val, clients_val, member_val, rect_of, rect_val, wire_of};
 use super::workspaces::{WorkspaceRef, workspace_val};
-use super::{COLLECTION_OBJECTS, edit, look};
+use super::{edit, look};
 use crate::collection::{Source, Want};
 use crate::floating::Inset;
+use crate::generation::{Kind, held, hold};
 use crate::object::client::client_node;
 use crate::object::record::{field, number_field, record};
 use crate::shell_state::{ClientProps, Snap};
@@ -29,14 +30,14 @@ struct CollectionRef {
 /// The object of the collection `id`: the one a shell has, or a new one.
 pub(super) fn collection_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
     let ctx = cx.ctx();
-    let found = COLLECTION_OBJECTS.with(|held| held.borrow().get(&(ctx, id)).copied());
+    let found = held(ctx, Kind::Collection, id);
     if let Some(obj) = found
         && cx.class_of(obj).is_ok()
     {
         return cx.handout(obj);
     }
     let obj = cx.spawn("client_collection", CollectionRef { ctx, id })?;
-    COLLECTION_OBJECTS.with(|held| held.borrow_mut().insert((ctx, id), obj));
+    hold(ctx, Kind::Collection, id, obj);
     cx.handout(obj)
 }
 

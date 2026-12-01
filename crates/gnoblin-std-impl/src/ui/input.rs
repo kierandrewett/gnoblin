@@ -5,11 +5,10 @@
 use std::rc::Rc;
 
 use gnoblin_core::host::{ShellValue, SignalEvent};
-use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::entry;
-use super::tree::{core_fail, find, forget};
+use super::tree::{core_fail, find};
 use super::widget::{Cid, Ui, en};
 use crate::menus;
 
@@ -61,32 +60,6 @@ impl CanvasEvent {
     }
 }
 
-/// The generation ended: the root canvases go, and the toolkit with them.
-fn shutdown(ctx: GnoblinCtx) {
-    end(ctx, true);
-}
-
-/// The generation was thrown away without its shutdown hooks running: the toolkit ends as at [`shutdown`], and keeps nothing for a
-/// successor.
-fn abandoned(ctx: GnoblinCtx) {
-    end(ctx, false);
-}
-
-fn end(ctx: GnoblinCtx, hand_over: bool) {
-    let Some(ui) = find(ctx) else {
-        return;
-    };
-    if hand_over {
-        // The library's own retirement may come after this hook: what a reload hands on is read now, while the policy still holds it.
-        crate::workspace::carry::toolkit_ends(&ui);
-    }
-    let roots = ui.w.borrow().roots();
-    for root in roots {
-        ui.destroy(root);
-    }
-    forget(ctx);
-}
-
 /// Subscribes the toolkit to what it needs of the compositor.
 ///
 /// # Errors
@@ -95,7 +68,6 @@ fn end(ctx: GnoblinCtx, hand_over: bool) {
 pub(crate) fn subscribe(ui: &Rc<Ui>) -> Res<()> {
     let ctx = ui.ctx;
     let g = &ui.g;
-    crate::retirement::on_retire(g, move || shutdown(ctx), move || abandoned(ctx)).map_err(core_fail)?;
     g.on_signal_named("tree", "event", move |event| {
         if let (Some(ui), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
             ui.on_event(&raw);

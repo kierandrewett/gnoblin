@@ -27,11 +27,6 @@ use crate::math::vector::Point3;
 use crate::object::with_lib;
 use crate::ui::CanvasEvent;
 
-thread_local! {
-    /// The scene of each generation of this thread: a shell has one thread, and a test may run several generations in turn.
-    static WORLDS: RefCell<HashMap<GnoblinCtx, Rc<SceneWorld>>> = RefCell::new(HashMap::new());
-}
-
 /// The properties of a window that a mirror or a binding may follow.
 const WINDOW_PROPERTIES: [&str; 18] = [
     "x",
@@ -92,11 +87,7 @@ pub(crate) struct SceneWorld {
 
 /// The scene of the generation `ctx`, if it has one.
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<SceneWorld>> {
-    WORLDS.with(|worlds| worlds.borrow().get(&ctx).cloned())
-}
-
-fn forget(ctx: GnoblinCtx) {
-    WORLDS.with(|worlds| worlds.borrow_mut().remove(&ctx));
+    crate::generation::find(ctx)?.scene.borrow().clone()
 }
 
 /// The scene of the generation `ctx`, made on the first use: it attaches the generation to the tree and listens for what it needs.
@@ -110,6 +101,7 @@ pub(crate) fn world_for(ctx: GnoblinCtx) -> Res<Rc<SceneWorld>> {
     }
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(core_fail)?;
     g.attach().map_err(core_fail)?;
+    let generation = crate::generation::of(ctx).map_err(Fail::from)?;
     let world = Rc::new(SceneWorld {
         ctx,
         g,
@@ -121,9 +113,9 @@ pub(crate) fn world_for(ctx: GnoblinCtx) -> Res<Rc<SceneWorld>> {
         engine: RefCell::new(SceneBindings::default()),
         pending: Cell::new(false),
     });
-    WORLDS.with(|worlds| worlds.borrow_mut().insert(ctx, Rc::clone(&world)));
+    generation.scene.replace(Some(Rc::clone(&world)));
     if let Err(fail) = subscribe(&world) {
-        forget(ctx);
+        generation.scene.replace(None);
         return Err(fail);
     }
     Ok(world)
@@ -142,7 +134,6 @@ fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
 fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
-    crate::retirement::on_retire(g, move || shutdown(ctx), move || abandoned(ctx)).map_err(core_fail)?;
     g.on_signal_named("tree", "event", move |event| {
         if let (Some(world), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
             world.on_event(&raw);
@@ -173,44 +164,35 @@ fn ask(ctx: GnoblinCtx) {
     }
 }
 
-/// The generation ended: the nodes the shell made that have no parent of the library's go, with everything under them.
-fn shutdown(ctx: GnoblinCtx) {
-    let Some(world) = find(ctx) else {
-        return;
-    };
-    let tops: Vec<Obj> = {
-        let entries = world.entries.borrow();
-        // The tree's root is the compositor's, and what hangs from it hangs from nothing the shell made.
-        let made = |node: u64| entries.get(&node).is_some_and(|entry| !entry.root);
-        entries
-            .iter()
-            .filter(|(node, entry)| {
-                !entry.root
-                    && world
-                        .g
-                        .node(NodeId(**node))
-                        .parent()
-                        .ok()
-                        .flatten()
-                        .is_none_or(|parent| !made(parent.id().0))
-            })
-            .map(|(_, entry)| entry.obj)
-            .collect()
-    };
-    for obj in tops {
-        let _ = with_lib(|lib| lib.destroy(ctx, obj));
+/// The generation ended (`generation/`). When it served (`served`), the nodes the shell made that have no parent of the library's go, with
+/// everything under them. A generation thrown away unserved has its calls refused, so nothing is destroyed through it: its objects end with
+/// its other objects, and destroy nothing as they do (`ending`).
+pub(crate) fn end(world: &SceneWorld, served: bool) {
+    if served {
+        let tops: Vec<Obj> = {
+            let entries = world.entries.borrow();
+            // The tree's root is the compositor's, and what hangs from it hangs from nothing the shell made.
+            let made = |node: u64| entries.get(&node).is_some_and(|entry| !entry.root);
+            entries
+                .iter()
+                .filter(|(node, entry)| {
+                    !entry.root
+                        && world
+                            .g
+                            .node(NodeId(**node))
+                            .parent()
+                            .ok()
+                            .flatten()
+                            .is_none_or(|parent| !made(parent.id().0))
+                })
+                .map(|(_, entry)| entry.obj)
+                .collect()
+        };
+        for obj in tops {
+            let _ = with_lib(|lib| lib.destroy(world.ctx, obj));
+        }
     }
     world.ending.set(true);
-    forget(ctx);
-}
-
-/// The generation was thrown away without its shutdown hooks running: its scene is forgotten. Its calls are refused now, so nothing is
-/// destroyed through it; its objects end with its other objects, and destroy nothing as they do (`ending`).
-fn abandoned(ctx: GnoblinCtx) {
-    if let Some(world) = find(ctx) {
-        world.ending.set(true);
-    }
-    forget(ctx);
 }
 
 /// The handle an object of the scene holds: the generation's scene and the node. When the object ends, the node goes with it, unless

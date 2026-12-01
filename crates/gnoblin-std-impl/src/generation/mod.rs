@@ -1,0 +1,442 @@
+//! What the library keeps for one generation of a shell, and the one order in which it ends.
+//!
+//! A generation is one load of a shell: one `GnoblinCtx`. Everything the library keeps for it lives in its [`GenerationRecord`], in
+//! one thread-local map keyed by the ctx: the object model ([`Std`]), the one object of each library id a shell was given
+//! ([`Identities`] and the typed maps beside it), the core's clients and outputs the library holds, and the parts that keep state of
+//! their own (the toolkit, the scene, XR and its seat watch, the built-in layouts).
+//!
+//! The record is made on the first touch ([`of`]), which registers the generation's one shutdown hook with the core. The hook owns a
+//! guard (`guard.rs`): when the hook runs (the generation was replaced or stopped) the generation retires and hands what it kept to its
+//! successors; when the core drops the hook unrun (the generation was staged and thrown away) the guard retires it without hand-over.
+//! Exactly one of the two runs, once, so nothing of a dead generation stays in the library for the life of the thread.
+//!
+//! [`GenerationRecord::end`] is the retire order, written once:
+//!
+//! 1. the transition the generation left staging is closed (`RetireStep::Stage`);
+//! 2. what it hands on is collected: where the windows are, what each output shows, what the library kept about each window, and the
+//!    rectangles the toolkit's policy keeps (`RetireStep::Collect`);
+//! 3. the styles it left go to the successors, or come off the windows when none is open, and the rest is handed on
+//!    (`RetireStep::HandOver`);
+//! 4. the parts end: the toolkit (and the decorations' declaration), the scene, XR, its seat watch, the built-in layouts
+//!    (`RetireStep::Parts`);
+//! 5. each binding's `drop_user` runs while the shell's code is mapped, the identity maps empty, and the object `Library` retires the ctx
+//!    (`RetireStep::Objects`);
+//! 6. the model lets go of the compositor and runs the `drop_user` of each listener, workspace and replaced layout
+//!    (`RetireStep::Model`);
+//! 7. the record goes and the ctx is marked retired (`RetireStep::Mark`).
+//!
+//! An abandoned generation runs steps 1 and 4 to 7: it never served, so it hands nothing on. From the start of step 1 the table path
+//! refuses the generation with `E_RETIRED`.
+
+mod guard;
+#[cfg(test)]
+mod tests;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::{Rc, Weak};
+
+use gnoblin_core::host::Host;
+use gnoblin_core_abi::{self as abi, GnoblinCtx};
+use gnoblin_object::Obj;
+use gnoblin_std_abi::GnoblinStdBuiltin;
+
+use crate::displays::Hid;
+use crate::error::{Fail, Res};
+use crate::layout::LayoutObj;
+use crate::object::client::HeldClients;
+use crate::scene::registry::SceneWorld;
+use crate::state::{Id, NodeId, RegData, Std};
+use crate::style::objects::SelectionChain;
+use crate::ui::Ui;
+use crate::workspace::Workspace;
+use crate::xr::XrWorld;
+
+thread_local! {
+    /// The record of each generation of this thread that touched the library and has not retired: a shell has one thread, and a test
+    /// may run several generations in turn.
+    static GENERATIONS: RefCell<HashMap<GnoblinCtx, Rc<GenerationRecord>>> = RefCell::new(HashMap::new());
+    /// The generations that retired. Ctx values are never reused, so a retired one is refused for the life of the thread.
+    static RETIRED: RefCell<HashSet<GnoblinCtx>> = RefCell::new(HashSet::new());
+}
+
+/// The classes a shell is given one object of per library id: asking for the same id again gives the one object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    /// A transition, until it settles.
+    Transition,
+    /// A scope of style.
+    Style,
+    /// A workspace.
+    Workspace,
+    /// A collection of clients.
+    Collection,
+    /// The list of workspaces (key 0).
+    WorkspaceList,
+    /// An output profile.
+    Profile,
+    /// A display.
+    Display,
+    /// A viewport.
+    Viewport,
+    /// The display manager (key 0).
+    DisplayManager,
+    /// The root list `displays` (key 0).
+    DisplayList,
+    /// The root list `output_profiles` (key 0).
+    ProfileList,
+}
+
+/// The one object of each library id, by class: the one "one object per id" map of a generation.
+#[derive(Default)]
+pub(crate) struct Identities {
+    held: RefCell<HashMap<(Kind, u64), Obj>>,
+}
+
+impl Identities {
+    /// The object of `key`, if the shell was given one.
+    pub(crate) fn get(&self, kind: Kind, key: u64) -> Option<Obj> {
+        self.held.borrow().get(&(kind, key)).copied()
+    }
+
+    /// Records that `obj` is the object of `key`.
+    pub(crate) fn insert(&self, kind: Kind, key: u64, obj: Obj) {
+        self.held.borrow_mut().insert((kind, key), obj);
+    }
+
+    /// Forgets the object of `key`, and gives it.
+    pub(crate) fn remove(&self, kind: Kind, key: u64) -> Option<Obj> {
+        self.held.borrow_mut().remove(&(kind, key))
+    }
+
+    /// How many objects of `kind` are kept.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn count(&self, kind: Kind) -> usize {
+        self.held.borrow().keys().filter(|(one, _)| *one == kind).count()
+    }
+
+    fn clear(&self) {
+        let held = std::mem::take(&mut *self.held.borrow_mut());
+        drop(held);
+    }
+}
+
+/// Everything the library keeps for one generation.
+pub(crate) struct GenerationRecord {
+    ctx: GnoblinCtx,
+    /// The object model, once the generation opened it (`events::open_model`).
+    model: RefCell<Option<Rc<Std>>>,
+    /// The generation is retiring: its record is still there for the parts that end, and the table path refuses it.
+    retiring: Cell<bool>,
+    /// The one object of each library id.
+    pub(crate) objects: Identities,
+    /// The style of each core collection a shell asked for one of: the chain of selections it was made by and the style, so the same
+    /// collection gives the same scope.
+    pub(crate) collection_styles: RefCell<HashMap<Obj, (SelectionChain, Id)>>,
+    /// The object of each layout a shell was given or made, by the layout's address, with a weak reference to check that the address
+    /// still names that layout.
+    pub(crate) layouts: RefCell<HashMap<usize, (Weak<LayoutObj>, Obj)>>,
+    /// The outputs each display presented when its object was last told, to tell when they change.
+    pub(crate) told: RefCell<HashMap<Hid, Vec<NodeId>>>,
+    /// The core's clients and outputs the library holds.
+    pub(crate) clients: RefCell<HeldClients>,
+    /// The built-in layouts made through the table.
+    pub(crate) builtins: RefCell<HashMap<GnoblinStdBuiltin, Rc<LayoutObj>>>,
+    /// The toolkit, once made.
+    pub(crate) ui: RefCell<Option<Rc<Ui>>>,
+    /// The scene, once made.
+    pub(crate) scene: RefCell<Option<Rc<SceneWorld>>>,
+    /// XR, while the library follows it.
+    pub(crate) xr: RefCell<Option<Rc<XrWorld>>>,
+    /// The handle the seat watch of XR holds, once the library watches the seats.
+    pub(crate) xr_seats: RefCell<Option<Host>>,
+}
+
+/// The steps of [`GenerationRecord::end`], in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RetireStep {
+    Stage,
+    Collect,
+    HandOver,
+    Parts,
+    Objects,
+    Model,
+    Mark,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The steps each retirement reached, for the test of their order.
+    static STEPS: RefCell<Vec<(GnoblinCtx, RetireStep)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The retirement of `ctx` reached `step`.
+fn reached(ctx: GnoblinCtx, step: RetireStep) {
+    #[cfg(test)]
+    STEPS.with(|steps| steps.borrow_mut().push((ctx, step)));
+    #[cfg(not(test))]
+    let _ = (ctx, step);
+}
+
+/// The failure of a call on a generation that retired.
+fn retired_fail() -> Fail {
+    Fail::new(abi::E_RETIRED, "the generation has retired; its std objects are gone")
+}
+
+/// The record of `ctx`, made on the first touch: making it registers the generation's one shutdown hook with the core.
+///
+/// # Errors
+///
+/// The generation is retiring (`E_RETIRED`), or the core refuses the hook (the generation retired, or this is not its shell thread).
+pub(crate) fn of(ctx: GnoblinCtx) -> Res<Rc<GenerationRecord>> {
+    if let Some(generation) = find(ctx) {
+        if generation.retiring.get() {
+            return Err(retired_fail());
+        }
+        return Ok(generation);
+    }
+    let g = gnoblin_core::private::gnoblin_for(ctx)?;
+    guard::on_retire(&g, move || retire(ctx, true), move || retire(ctx, false)).map(drop)?;
+    let generation = Rc::new(GenerationRecord::new(ctx));
+    GENERATIONS.with(|all| all.borrow_mut().insert(ctx, Rc::clone(&generation)));
+    Ok(generation)
+}
+
+/// The record of `ctx`, if it has one: a retiring generation's too, for the parts that end with it.
+pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<GenerationRecord>> {
+    GENERATIONS.with(|all| all.borrow().get(&ctx).cloned())
+}
+
+/// The object model of `ctx`: `None` when the generation never opened it.
+///
+/// # Errors
+///
+/// The generation retired or is retiring (`E_RETIRED`).
+pub(crate) fn model_of(ctx: GnoblinCtx) -> Res<Option<Rc<Std>>> {
+    match find(ctx) {
+        Some(generation) if !generation.retiring.get() => Ok(generation.model()),
+        Some(_) => Err(retired_fail()),
+        None if RETIRED.with(|retired| retired.borrow().contains(&ctx)) => Err(retired_fail()),
+        None => Ok(None),
+    }
+}
+
+/// The object model of every generation that opened it and has not begun to retire.
+pub(crate) fn models() -> Vec<Rc<Std>> {
+    let all: Vec<Rc<GenerationRecord>> = GENERATIONS.with(|all| all.borrow().values().cloned().collect());
+    all.into_iter().filter_map(|generation| generation.model()).collect()
+}
+
+/// The toolkit of every generation of this thread.
+pub(crate) fn uis() -> Vec<(GnoblinCtx, Rc<Ui>)> {
+    let all: Vec<Rc<GenerationRecord>> = GENERATIONS.with(|all| all.borrow().values().cloned().collect());
+    all.into_iter()
+        .filter_map(|generation| generation.ui().map(|ui| (generation.ctx, ui)))
+        .collect()
+}
+
+/// The object of `key` that `ctx` was given.
+pub(crate) fn held(ctx: GnoblinCtx, kind: Kind, key: u64) -> Option<Obj> {
+    find(ctx)?.objects.get(kind, key)
+}
+
+/// Records that `obj` is the object of `key` for `ctx`. A generation that is retiring keeps nothing.
+pub(crate) fn hold(ctx: GnoblinCtx, kind: Kind, key: u64, obj: Obj) {
+    if let Ok(generation) = of(ctx) {
+        generation.objects.insert(kind, key, obj);
+    }
+}
+
+/// Forgets the object of `key` for `ctx`, and gives it.
+pub(crate) fn release(ctx: GnoblinCtx, kind: Kind, key: u64) -> Option<Obj> {
+    find(ctx)?.objects.remove(kind, key)
+}
+
+/// The generation `ctx` retires: `served` when its shutdown hooks ran (it was replaced or stopped), not when it was thrown away unserved.
+fn retire(ctx: GnoblinCtx, served: bool) {
+    let Some(generation) = find(ctx) else {
+        return;
+    };
+    if generation.retiring.replace(true) {
+        return;
+    }
+    generation.end(served);
+    reached(ctx, RetireStep::Mark);
+    let gone = GENERATIONS.with(|all| all.borrow_mut().remove(&ctx));
+    RETIRED.with(|retired| retired.borrow_mut().insert(ctx));
+    drop(gone);
+}
+
+impl GenerationRecord {
+    fn new(ctx: GnoblinCtx) -> GenerationRecord {
+        GenerationRecord {
+            ctx,
+            model: RefCell::new(None),
+            retiring: Cell::new(false),
+            objects: Identities::default(),
+            collection_styles: RefCell::new(HashMap::new()),
+            layouts: RefCell::new(HashMap::new()),
+            told: RefCell::new(HashMap::new()),
+            clients: RefCell::new(HeldClients::default()),
+            builtins: RefCell::new(HashMap::new()),
+            ui: RefCell::new(None),
+            scene: RefCell::new(None),
+            xr: RefCell::new(None),
+            xr_seats: RefCell::new(None),
+        }
+    }
+
+    /// The object model, if the generation opened it.
+    pub(crate) fn model(&self) -> Option<Rc<Std>> {
+        self.model.borrow().clone()
+    }
+
+    /// Sets the object model: the one `open_model` made, or `None` when its `open` failed (the generation is still live).
+    pub(crate) fn set_model(&self, model: Option<Rc<Std>>) {
+        let old = self.model.replace(model);
+        drop(old);
+    }
+
+    /// The toolkit, if the generation has one.
+    pub(crate) fn ui(&self) -> Option<Rc<Ui>> {
+        self.ui.borrow().clone()
+    }
+
+    /// Ends what the library keeps for the generation, in the retire order of this module's documentation. `served`: its shutdown hooks
+    /// ran, so it hands on what it kept.
+    fn end(&self, served: bool) {
+        let ctx = self.ctx;
+        let model = self.model.borrow_mut().take();
+
+        // 1. A transition the generation left staging is closed first, and what the library held before it is what is handed on.
+        reached(ctx, RetireStep::Stage);
+        if let Some(std) = &model {
+            crate::animation::transaction::retired(std);
+        }
+
+        if served {
+            // 2. What goes to the generations still open. A reload runs the new generation's `init` before the old one's hooks run, so
+            //    the successors are the generations open now.
+            reached(ctx, RetireStep::Collect);
+            let successors = models();
+            let handed = model
+                .as_ref()
+                .and_then(|std| crate::workspace::carry::collect(std, self.ui().as_deref()));
+
+            // 3. The windows this generation styled are the next one's to restyle, or come clean now when none is open; then the
+            //    windows' workspaces, what each output shows and what the library kept about each window go to the next generation by
+            //    workspace id.
+            reached(ctx, RetireStep::HandOver);
+            if let Some(std) = &model
+                && std.st.borrow_mut().retire_styles(!successors.is_empty())
+            {
+                for next in &successors {
+                    crate::turn::schedule(next);
+                }
+            }
+            if let Some(handed) = handed {
+                crate::workspace::carry::give(&handed, &successors);
+            }
+        }
+
+        // 4. The parts. The decorations' declaration is taken back after the toolkit ends, when this generation had started them.
+        reached(ctx, RetireStep::Parts);
+        if let Some(ui) = self.ui() {
+            let decorated = ui.frames.borrow().deco.started;
+            crate::ui::tree::end(&ui);
+            self.ui.replace(None);
+            if served && decorated {
+                crate::frame::withdraw(&ui.g, ctx);
+            }
+        }
+        if let Some(scene) = self.scene.borrow().clone() {
+            crate::scene::registry::end(&scene, served);
+        }
+        self.scene.replace(None);
+        if let Some(xr) = self.xr.borrow().clone() {
+            crate::xr::end(&xr, served);
+        }
+        self.xr.replace(None);
+        self.xr_seats.replace(None);
+        let builtins = std::mem::take(&mut *self.builtins.borrow_mut());
+        drop(builtins);
+
+        // 5. Each binding's `drop_user` runs while the shell's code is still mapped; then the identities, and the objects.
+        reached(ctx, RetireStep::Objects);
+        if let Some(std) = &model {
+            crate::bindings::retire(std);
+        }
+        self.objects.clear();
+        let styles = std::mem::take(&mut *self.collection_styles.borrow_mut());
+        let layouts = std::mem::take(&mut *self.layouts.borrow_mut());
+        let told = std::mem::take(&mut *self.told.borrow_mut());
+        let clients = std::mem::take(&mut *self.clients.borrow_mut());
+        drop((styles, layouts, told, clients));
+        crate::object::with_lib(|lib| lib.retire(ctx));
+
+        // 6. The model: the generation ends its hold on the compositor (the `tween` nodes of the transitions still running go), and each
+        //    drop runs the shell's `drop_user` for a listener, a workspace or a layout while the shell's code is still mapped.
+        reached(ctx, RetireStep::Model);
+        if let Some(std) = model {
+            let (regs, workspaces, graveyard) = {
+                let mut st = std.st.borrow_mut();
+                st.anim_release();
+                st.notices.clear();
+                let regs: Vec<Rc<RegData>> = st.regs.drain().map(|(_, reg)| reg).collect();
+                let workspaces: Vec<Workspace> = st.ws.drain().map(|(_, workspace)| workspace).collect();
+                let graveyard: Vec<Rc<LayoutObj>> = std::mem::take(&mut st.graveyard);
+                (regs, workspaces, graveyard)
+            };
+            drop(regs);
+            drop(workspaces);
+            drop(graveyard);
+        }
+    }
+}
+
+/// What the library keeps for `ctx`, by the name of each part: every count is zero once the generation retired.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn kept_for(ctx: GnoblinCtx) -> Vec<(&'static str, usize)> {
+    let generation = find(ctx);
+    let count = |kind: Kind| generation.as_ref().map_or(0, |one| one.objects.count(kind));
+    let some = |part: fn(&GenerationRecord) -> bool| usize::from(generation.as_deref().is_some_and(part));
+    vec![
+        ("generation", usize::from(generation.is_some())),
+        ("state", some(|one| one.model.borrow().is_some())),
+        ("objects", crate::object::with_lib(|lib| lib.live_objects(ctx))),
+        ("style objects", count(Kind::Style)),
+        (
+            "collection styles",
+            generation
+                .as_ref()
+                .map_or(0, |one| one.collection_styles.borrow().len()),
+        ),
+        ("transition handles", count(Kind::Transition)),
+        (
+            "workspace objects",
+            count(Kind::Workspace) + count(Kind::Collection) + count(Kind::WorkspaceList),
+        ),
+        (
+            "display objects",
+            count(Kind::Profile)
+                + count(Kind::Display)
+                + count(Kind::Viewport)
+                + count(Kind::DisplayManager)
+                + count(Kind::DisplayList)
+                + count(Kind::ProfileList),
+        ),
+        (
+            "layout objects",
+            generation.as_ref().map_or(0, |one| one.layouts.borrow().len()),
+        ),
+        ("clients held", some(|one| !one.clients.borrow().is_empty())),
+        ("scene", some(|one| one.scene.borrow().is_some())),
+        ("toolkit", some(|one| one.ui.borrow().is_some())),
+        ("xr", some(|one| one.xr.borrow().is_some())),
+        ("xr seats watched", some(|one| one.xr_seats.borrow().is_some())),
+        (
+            "standalone layouts",
+            generation.as_ref().map_or(0, |one| one.builtins.borrow().len()),
+        ),
+    ]
+}

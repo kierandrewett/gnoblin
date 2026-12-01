@@ -1,11 +1,9 @@
-//! How a part of the library hears that a generation ended, whether or not the generation's shutdown hooks ran.
+//! The guard of a generation's one shutdown hook: how the library hears that a generation ended, whether or not its shutdown hooks ran.
 //!
 //! A generation that is replaced or stopped runs its shutdown hooks and then retires. A generation that is thrown away unserved (staged
 //! for a reload whose `init` or `start` failed, or abandoned) retires without running them: the core drops each hook's closure instead.
-//! A part that keeps state for a generation registers its end with [`on_retire`], whose closure owns a guard: `hook` runs when the
-//! shutdown hooks run, and `abandoned` runs from the guard's `Drop` when the closure is dropped without having run. Exactly one of the
-//! two runs for a registration, once, so no part of a dead generation stays open in the library (and is handed a reload's windows) for the
-//! life of the thread.
+//! [`on_retire`] registers a hook whose closure owns a guard: `hook` runs when the shutdown hooks run, and `abandoned` runs from the
+//! guard's `Drop` when the closure is dropped without having run. Exactly one of the two runs, once.
 //!
 //! The shell's own hooks still do not run for an abandoned generation; only the library's state goes.
 
@@ -15,13 +13,13 @@ use std::rc::Rc;
 
 use gnoblin_core::host::{Host, Result, Subscription};
 
-/// Registers the end of a part of the library for the generation `g` is: `hook` when its shutdown hooks run, `abandoned` when it retires
+/// Registers the end of the library's record of the generation `g` is: `hook` when its shutdown hooks run, `abandoned` when it retires
 /// without them. A registration the core refuses runs neither: the closure it drops was never armed.
 ///
 /// # Errors
 ///
 /// The core refuses the registration (the generation retired, or this is not its shell thread).
-pub(crate) fn on_retire(
+pub(super) fn on_retire(
     g: &Host,
     hook: impl FnOnce() + 'static,
     abandoned: impl FnOnce() + 'static,

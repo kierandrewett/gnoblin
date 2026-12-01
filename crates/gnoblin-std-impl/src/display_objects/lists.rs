@@ -11,13 +11,13 @@ use gnoblin_object::{Res, Val};
 use super::display::display_of;
 use super::manager::{clear_profiles, display_by_id, display_list, profile_by_id, profile_list};
 use super::profile::profile_of;
-use super::{LISTS, ListKind, edit, look};
+use super::{ListKind, edit, look};
 
 /// Makes the object of a list findable by the turn that tells `changed`, and starts the desktop as the manager does.
 fn open(cx: &gnoblin_object::server::Cx<'_>, kind: ListKind) -> Res<()> {
     let ctx = cx.ctx();
     crate::events::open(ctx).map_err(Fail::from)?;
-    LISTS.with(|held| held.borrow_mut().insert((ctx, kind), cx.me()));
+    crate::generation::hold(ctx, kind.kind(), 0, cx.me());
     Ok(())
 }
 

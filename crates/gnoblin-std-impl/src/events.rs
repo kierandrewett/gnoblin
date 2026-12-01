@@ -368,6 +368,9 @@ pub(crate) fn open_model(ctx: GnoblinCtx) -> Res<Rc<Std>> {
     }
     let g = gnoblin_core::private::gnoblin_for(ctx)?;
     g.attach()?;
+    // The record next: its one shutdown hook ends the model with everything else the library keeps for the generation, an abandoned
+    // generation's too (`generation/`).
+    let generation = crate::generation::of(ctx)?;
     let mut st = State::new(g.clone(), ctx);
     for window in g.windows()? {
         st.add_client(window.id().0, true);
@@ -383,9 +386,10 @@ pub(crate) fn open_model(ctx: GnoblinCtx) -> Res<Rc<Std>> {
         let _ = st.output_added(output);
     }
     let std = Rc::new(Std::new(st));
-    state::insert(ctx, Rc::clone(&std));
+    generation.set_model(Some(Rc::clone(&std)));
     if let Err(fail) = subscribe(&std, &g) {
-        state::remove(ctx);
+        // The generation is still live: its model goes, and it is not marked retired.
+        generation.set_model(None);
         return Err(fail);
     }
     // The windows already open have their `Client`s looked up now: the library runs no turn until something changes, and a window
@@ -414,10 +418,6 @@ fn register_providers(g: &Host, ctx: GnoblinCtx) {
 /// The core subscriptions that keep the object model current. Each closure holds the library state, which the generation's
 /// retirement frees with the subscription.
 fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
-    let ctx = std.st.borrow().ctx;
-    // The library's state of an abandoned generation goes too, though its shutdown hooks never run (`retirement.rs`).
-    crate::retirement::on_retire(g, move || state::retire(ctx), move || state::abandoned(ctx))?;
-
     // The compositor's word that a timed write ended: the transition engine settles the transitions whose tracks all have.
     let ended = Rc::clone(std);
     g.on_signal_named("tree", "track_ended", move |event| {

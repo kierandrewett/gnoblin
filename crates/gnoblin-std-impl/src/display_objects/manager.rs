@@ -10,7 +10,7 @@ use gnoblin_object::{Res, Val};
 
 use super::display::{display_of, display_val};
 use super::profile::{profile_of, profile_val};
-use super::{MANAGERS, edit, look};
+use super::{edit, look};
 use crate::displays::Hid;
 
 fn displays_val(cx: &mut Cx<'_>, list: Vec<Hid>) -> Res<Vec<Val>> {
@@ -84,7 +84,7 @@ pub(super) fn register(builder: &mut Builder) {
         .ctor(|cx, _| {
             let ctx = cx.ctx();
             crate::events::open(ctx).map_err(gnoblin_object::Fail::from)?;
-            MANAGERS.with(|held| held.borrow_mut().insert(ctx, cx.me()));
+            crate::generation::hold(ctx, crate::generation::Kind::DisplayManager, 0, cx.me());
             Ok(())
         })
         .get("displays", |_, cx| display_list(cx))

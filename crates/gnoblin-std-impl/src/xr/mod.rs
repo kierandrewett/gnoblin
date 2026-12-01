@@ -90,13 +90,6 @@ const WINDOW_KEYS: [&str; 10] = [
     "visible",
 ];
 
-thread_local! {
-    /// The XR of each generation of this thread.
-    static WORLDS: RefCell<HashMap<GnoblinCtx, Rc<XrWorld>>> = RefCell::new(HashMap::new());
-    /// The generations whose seats the library watches for the program's, by their handle on the core.
-    static WATCHED: RefCell<HashMap<GnoblinCtx, Host>> = RefCell::new(HashMap::new());
-}
-
 /// A listener of the sessions.
 #[derive(Clone)]
 pub(crate) struct HeldListener {
@@ -169,15 +162,14 @@ pub(crate) struct XrWorld {
     ended: Cell<bool>,
 }
 
-/// The XR of the generation `ctx`, if the library follows one.
+/// The XR of the generation `ctx`, if the library follows one: it is kept in the generation's record (`generation/`).
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<XrWorld>> {
-    WORLDS.with(|worlds| worlds.borrow().get(&ctx).cloned())
+    crate::generation::find(ctx)?.xr.borrow().clone()
 }
 
-/// Whether the library watches the seats of the generation `ctx`.
-#[cfg(feature = "testing")]
-pub(crate) fn watching(ctx: GnoblinCtx) -> bool {
-    WATCHED.with(|watched| watched.borrow().contains_key(&ctx))
+/// The handle the seat watch of the generation `ctx` holds, once the library watches its seats for the program's.
+fn watched(ctx: GnoblinCtx) -> Option<Host> {
+    crate::generation::find(ctx)?.xr_seats.borrow().clone()
 }
 
 fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
@@ -200,21 +192,18 @@ pub(crate) fn watch(ctx: GnoblinCtx) -> Res<()> {
 
 /// Subscribes to the seats of the generation `ctx`, once: a seat that comes, goes or is renamed may start or end a session.
 fn watch_seats(ctx: GnoblinCtx) -> Res<Host> {
-    if let Some(g) = WATCHED.with(|watched| watched.borrow().get(&ctx).cloned()) {
+    if let Some(g) = watched(ctx) {
         return Ok(g);
     }
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(core_fail)?;
     g.attach().map_err(core_fail)?;
-    let unwatch = move || {
-        WATCHED.with(|watched| watched.borrow_mut().remove(&ctx));
-    };
-    crate::retirement::on_retire(&g, unwatch, unwatch).map_err(core_fail)?;
+    let generation = crate::generation::of(ctx).map_err(Fail::from)?;
     g.on_node_created("seat", move |_| seat_changed(ctx))
         .map_err(core_fail)?;
     g.on_node_destroyed("seat", move |_| seat_changed(ctx))
         .map_err(core_fail)?;
     let _ = g.on_class_property_changed("seat", "name", move |_, _| seat_changed(ctx));
-    WATCHED.with(|watched| watched.borrow_mut().insert(ctx, g.clone()));
+    generation.xr_seats.replace(Some(g.clone()));
     Ok(g)
 }
 
@@ -225,7 +214,7 @@ fn seat_changed(ctx: GnoblinCtx) {
         world.schedule();
         return;
     }
-    let Some(g) = WATCHED.with(|watched| watched.borrow().get(&ctx).cloned()) else {
+    let Some(g) = watched(ctx) else {
         return;
     };
     if xr_seat(&g).is_some() {
@@ -264,9 +253,10 @@ pub(crate) fn start(ctx: GnoblinCtx) -> Res<Rc<XrWorld>> {
         clock: RefCell::new(None),
         ended: Cell::new(false),
     });
-    WORLDS.with(|worlds| worlds.borrow_mut().insert(ctx, Rc::clone(&world)));
+    let generation = crate::generation::of(ctx).map_err(Fail::from)?;
+    generation.xr.replace(Some(Rc::clone(&world)));
     if let Err(fail) = subscribe(&world) {
-        WORLDS.with(|worlds| worlds.borrow_mut().remove(&ctx));
+        generation.xr.replace(None);
         return Err(fail);
     }
     if xr_seat(&world.g).is_some() {
@@ -319,7 +309,6 @@ fn xr_seat(g: &Host) -> Option<u64> {
 fn subscribe(world: &Rc<XrWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
-    crate::retirement::on_retire(g, move || shutdown(ctx), move || abandoned(ctx)).map_err(core_fail)?;
     // The keyboard moved: the ring turns with the focus.
     let _ = g.on_class_property_changed("seat", "focus", move |_, _| ask(ctx));
     // A compositor older than the controller class has none to follow.
@@ -355,36 +344,26 @@ fn ask(ctx: GnoblinCtx) {
     }
 }
 
-/// The generation ends: every claim it made (its drags' and its scripts') is given back, and the writes leave at once, since a
-/// generation that ends has no turn of its own to send them in. Nothing more is done.
-fn shutdown(ctx: GnoblinCtx) {
-    let Some(world) = find(ctx) else {
-        return;
-    };
+/// The generation ended (`generation/`). When it served (`served`), every claim it made (its drags' and its scripts') is given back, and
+/// the writes leave at once, since a generation that ends has no turn of its own to send them in. A generation thrown away unserved has
+/// its calls refused, so the controllers' claims are not given back through it: a staged generation's claims were never sent.
+pub(crate) fn end(world: &XrWorld, served: bool) {
     world.ended.set(true);
     world.rt.borrow_mut().runs.clear();
-    let session = world.rt.borrow().session.clone();
-    if let Some(session) = session {
-        for controller in session.controllers.borrow().iter() {
-            let _ = controller.release_all(&world.g);
+    if served {
+        let session = world.rt.borrow().session.clone();
+        if let Some(session) = session {
+            for controller in session.controllers.borrow().iter() {
+                let _ = controller.release_all(&world.g);
+            }
+            let _ = world.g.flush(|_| {});
         }
-        let _ = world.g.flush(|_| {});
     }
-    if let Some(timer) = world.timer.borrow_mut().take() {
+    if let Some(timer) = world.timer.borrow_mut().take()
+        && served
+    {
         let _ = timer.unsubscribe();
     }
-    WORLDS.with(|worlds| worlds.borrow_mut().remove(&ctx));
-}
-
-/// The generation was thrown away without its shutdown hooks running: the XR it followed is forgotten. Its calls are refused now, so the
-/// controllers' claims are not given back through it: a staged generation's claims were never sent.
-fn abandoned(ctx: GnoblinCtx) {
-    let Some(world) = WORLDS.with(|worlds| worlds.borrow_mut().remove(&ctx)) else {
-        return;
-    };
-    world.ended.set(true);
-    world.rt.borrow_mut().runs.clear();
-    world.timer.borrow_mut().take();
 }
 
 impl XrWorld {

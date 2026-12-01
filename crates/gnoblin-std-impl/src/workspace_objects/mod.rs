@@ -22,14 +22,12 @@ mod stock;
 mod values;
 mod workspaces;
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-
 use gnoblin_core_abi::GnoblinCtx;
+use gnoblin_object::Res;
 use gnoblin_object::server::{Builder, Cx};
-use gnoblin_object::{Obj, Res};
 
 use crate::error::Res as StdRes;
+use crate::generation::{Kind, held};
 use crate::object::with_lib;
 use crate::state::{Id, Notice, State, Std};
 
@@ -40,14 +38,8 @@ pub(crate) use workspaces::{
     output_area, output_workspace, show_on_output, show_workspace,
 };
 
-thread_local! {
-    /// The object of each workspace a shell was given: one for each, so asking for a workspace again gives the one object.
-    static WORKSPACE_OBJECTS: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
-    /// The object of each collection of clients a shell was given, to tell it who joined and left.
-    static COLLECTION_OBJECTS: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
-    /// The object of the list of workspaces, once a shell has one.
-    static LIST_OBJECTS: RefCell<HashMap<GnoblinCtx, Obj>> = RefCell::new(HashMap::new());
-}
+// The object of each workspace, of each collection of clients and of the list of workspaces a shell was given is kept in the
+// generation's record (`generation/`): one for each, so asking again gives the one object, and the signals reach it.
 
 /// Runs `work` over the library's state as its desktop, for a change.
 pub(super) fn edit<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut State) -> StdRes<R>) -> Res<R> {
@@ -71,11 +63,9 @@ pub(crate) fn announce(std: &Std, notice: &Notice) {
     };
     for (home, signal, fields) in told {
         let obj = match home {
-            values::SignalHome::Workspace(id) => WORKSPACE_OBJECTS.with(|held| held.borrow().get(&(ctx, id)).copied()),
-            values::SignalHome::Collection(id) => {
-                COLLECTION_OBJECTS.with(|held| held.borrow().get(&(ctx, id)).copied())
-            }
-            values::SignalHome::List => LIST_OBJECTS.with(|held| held.borrow().get(&ctx).copied()),
+            values::SignalHome::Workspace(id) => held(ctx, Kind::Workspace, id),
+            values::SignalHome::Collection(id) => held(ctx, Kind::Collection, id),
+            values::SignalHome::List => held(ctx, Kind::WorkspaceList, 0),
         };
         let Some(obj) = obj else { continue };
         let _ = with_lib(|lib| {
@@ -126,14 +116,6 @@ pub(crate) fn workspace_handle(cx: &Cx<'_>, value: &gnoblin_object::Val) -> Res<
 /// The library has no such workspace.
 pub(crate) fn workspace_value(cx: &mut Cx<'_>, handle: Id) -> Res<gnoblin_object::Val> {
     workspaces::workspace_val(cx, handle)
-}
-
-/// The generation ended: the objects it held are gone.
-pub(crate) fn retired(ctx: GnoblinCtx) {
-    WORKSPACE_OBJECTS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    COLLECTION_OBJECTS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    LIST_OBJECTS.with(|held| held.borrow_mut().remove(&ctx));
-    layouts::retired(ctx);
 }
 
 /// Implements the classes of the workspace module.
