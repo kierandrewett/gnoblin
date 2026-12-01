@@ -784,8 +784,8 @@ name = "output_collection_listener"
 since = "0.2.0"
 kind = "interface"
 example.typescript = '''
-import { Gnoblin, OutputCollectionListener } from "gnoblin-core";
-import type { Output } from "gnoblin-core";
+import { Gnoblin, OutputCollectionListener } from "gnoblin";
+import type { Output } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 
@@ -964,8 +964,8 @@ name = "client_collection"
 since = "0.2.0"
 kind = "handle"
 example.typescript = '''
-import { Gnoblin, ClientCollectionListener } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
+import { Gnoblin, ClientCollectionListener } from "gnoblin";
+import type { Client } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 
@@ -1114,7 +1114,7 @@ name = "to_list"
 since = "0.2.0"
 returns = "list<object:client>"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const all = Gnoblin.get().clients?.toList() ?? [];
 const terminals = all.filter((client) => client.appId === "org.gnome.Console");
@@ -1238,9 +1238,9 @@ type = "object:client"
 name = "added"
 since = "0.2.0"
 example.typescript = '''
-import { Gnoblin, ClientCollectionListener } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
-import { Toast } from "gnoblin-std";
+import { Gnoblin, ClientCollectionListener } from "gnoblin";
+import type { Client } from "gnoblin";
+import { Toast } from "gnoblin/std";
 
 const gnoblin = Gnoblin.get();
 
@@ -1432,7 +1432,7 @@ type = "object:pointer_event"
 name = "focus_changed"
 since = "0.2.0"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 
@@ -1722,7 +1722,7 @@ type = "string"
 name = "connected"
 since = "0.2.0"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 

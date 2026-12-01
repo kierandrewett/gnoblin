@@ -88,7 +88,7 @@ fn role_config(table: CoreTable, script: &Path, commits: &JsCommitLog) -> JsRole
     if env(START_FAILURE).as_deref() == Some("json") {
         config.shell.starter = None;
     }
-    // Every generation gets `__gnoblinStd`, the table of `libgnoblin-std` for the scripts that import `gnoblin-std/native`.
+    // Every generation gets `__gnoblinStd`, the table of `libgnoblin-std` for the scripts that import `gnoblin/std/native`.
     config.shell.js.natives.push(crate::std_native::native());
     // And `__gnoblinCore`, the core's verbs and signals of the compositor's `gnoblin` namespace (`verbs` of `gnoblin-core`).
     config.shell.js.natives.push(crate::core_native::native());

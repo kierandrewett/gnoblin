@@ -1,4 +1,4 @@
-//! The scene (`gnoblin-std/scene/*`, `display/camera2d.ts`, `gnoblin-core/math/*`): vector, pose, ray and plane arithmetic, parsing of
+//! The scene (`gnoblin/std/scene/*`, `display/camera2d.ts`, `gnoblin/math/*`): vector, pose, ray and plane arithmetic, parsing of
 //! positions, rotations and scales, script nodes and their writes, the scene root, cameras and views.
 //!
 //! Numbers a scenario computes itself (the math table) are rounded to ten decimals so that a native implementation compares them within a
@@ -20,9 +20,9 @@ fn world(count: u64) -> World {
 /// What the scenarios share: `fail` returns the message of what a function throws.
 const HELPERS: &str = "globalThis.fail = (f: () => void) => { try { f(); return 'accepted'; } catch (e) { return (e as Error).message; } };\n";
 
-const MATH: &str = "import { Vector3, Ray, Plane } from 'gnoblin-core/math/vector';\n\
-    import { Transform3D } from 'gnoblin-core/math/transform';\n\
-    import { vectorFrom, rotationFrom, scaleFrom, transformFrom, eulerOfQuaternion } from 'gnoblin-core/math/spatial';\n\
+const MATH: &str = "import { Vector3, Ray, Plane } from 'gnoblin/math/vector';\n\
+    import { Transform3D } from 'gnoblin/math/transform';\n\
+    import { vectorFrom, rotationFrom, scaleFrom, transformFrom, eulerOfQuaternion } from 'gnoblin/math/spatial';\n\
     const r = (n: number) => Math.round(n * 1e10) / 1e10;\n\
     const v = (x: Vector3) => x.toArray().map(r);\n\
     const t = (p: Transform3D) => ({ position: v(p.position), rotation: v(p.rotation), scale: r(p.scale) });\n\

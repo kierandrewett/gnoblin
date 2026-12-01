@@ -12,7 +12,7 @@ mod common;
 use common::{FakeCompositor, ROOT, rig_native, text};
 
 const IMPORTS: &str = r#"
-import { Binding, ConstraintKind, Drag, DragKind, Gesture, GestureKind, MoveBinding, OutcomeFlags, SideFlags, SnapKind, WayKind } from "gnoblin-std/native";
+import { Binding, ConstraintKind, Drag, DragKind, Gesture, GestureKind, MoveBinding, OutcomeFlags, SideFlags, SnapKind, WayKind } from "gnoblin/std/native";
 const log: string[] = [];
 (globalThis as any).log = log;
 "#;
@@ -171,7 +171,7 @@ log.push(
 fn placed_with(calls: &str) -> (String, usize) {
     let mut rig = rig_native(
         &format!(
-            "{IMPORTS}import {{ gnoblin }} from \"gnoblin-core\";\nimport {{ MasterStackLayout, Workspace }} from \"gnoblin-std\";\n"
+            "{IMPORTS}import {{ gnoblin }} from \"gnoblin\";\nimport {{ MasterStackLayout, Workspace }} from \"gnoblin/std\";\n"
         ),
         &format!(
             "gnoblin.workspaces.add(new Workspace({{ id: \"main\", layout: new MasterStackLayout() }}));\n{calls}\n"

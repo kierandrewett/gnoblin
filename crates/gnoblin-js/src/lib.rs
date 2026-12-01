@@ -16,7 +16,7 @@
 //!   under `share/gnoblin/js/`) as the `gnoblin-core` and `gnoblin-std` modules, found by [`stock_search_path`]; nothing is compiled
 //!   in, and [`editor_library_in`] reads the same sources as the files an editor reads.
 //! - [`JsShell`] runs the shell over the compositor's tree: `gnoblin.clients` and the rest of the object
-//!   model in `data/js/gnoblin-core/host.ts` (the `gnoblin-core/host` module), over the host functions in `bindings`, with the
+//!   model in `data/js/gnoblin-core/host.ts` (the `gnoblin/host` module), over the host functions in `bindings`, with the
 //!   frame loop of `ShellVm`. A workspace is a script object: [`JsWorkspaceSnapshot`] carries which window was on
 //!   which one from a shell to the next that reloads.
 //! - [`JsConsole`] is the live console: a Unix socket that evaluates what `gnoblinctl console` sends in the running

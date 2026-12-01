@@ -1,12 +1,12 @@
 //! Which stock library a shell runs on, decided before any module of it evaluates.
 //!
-//! A shell runs entirely on the native library (`gnoblin-core/generated/objects` and `gnoblin-std/generated/objects`: the classes
+//! A shell runs entirely on the native library (`gnoblin/generated/objects` and `gnoblin/std/generated/objects`: the classes
 //! generated from the catalog, over the object protocol of the libraries) or entirely on the TypeScript library (`data/js`), never
 //! on both: two object models in one generation would hand a script handles of one that the other does not know.
 //!
-//! The package entries `gnoblin-core` and `gnoblin-std` are the native library's: they re-export the generated object classes. The
-//! deep modules of the TypeScript library (`gnoblin-std/layout`, `gnoblin-core/bindings/...`) and the XR extension
-//! (`gnoblin-std/extensions/xr`) are only there. So the choice reads the shell's static import graph: it starts at the entry module
+//! The package entries `gnoblin` and `gnoblin/std` are the native library's: they re-export the generated object classes. The
+//! deep modules of the TypeScript library (`gnoblin/std/layout`, `gnoblin/bindings/...`) and the XR extension
+//! (`gnoblin/std/extensions/xr`) are only there. So the choice reads the shell's static import graph: it starts at the entry module
 //! and follows every import and re-export that names a file, through the resolution the loader uses, and parses each file with the
 //! parser the loader strips with. The shell runs on the native library unless
 //!
@@ -27,19 +27,17 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 use crate::loader::resolve_file;
+use crate::stock::package_of;
 
 /// The modules of the stock packages the native library serves: the package entries, the generated object modules and the verbs.
 const NATIVE_MODULES: [&str; 6] = [
-    "gnoblin-core",
-    "gnoblin-std",
-    "gnoblin-core/generated/objects",
-    "gnoblin-core/generated/object_base",
-    "gnoblin-core/generated/verbs",
-    "gnoblin-std/generated/objects",
+    "gnoblin",
+    "gnoblin/std",
+    "gnoblin/generated/objects",
+    "gnoblin/generated/object_base",
+    "gnoblin/generated/verbs",
+    "gnoblin/std/generated/objects",
 ];
-
-/// The stock packages: an import of one or of a module under it is an import of the stock library.
-const PACKAGES: [&str; 2] = ["gnoblin-core", "gnoblin-std"];
 
 /// The stock library a generation runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,14 +67,6 @@ pub(crate) enum Choice {
     Typescript(String),
     /// The graph could not be read to its end and nothing read so far needs the TypeScript library.
     Unknown,
-}
-
-/// Whether `specifier` names `package` or a module under it.
-fn in_package(specifier: &str, package: &str) -> bool {
-    specifier == package
-        || specifier
-            .strip_prefix(package)
-            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// What one module's own text says: why it needs the TypeScript library, and the specifiers of the files it imports.
@@ -109,7 +99,7 @@ fn read_module(path: &Path, source: &str) -> Option<Reads> {
         if NATIVE_MODULES.contains(&specifier) {
             continue;
         }
-        if PACKAGES.iter().any(|package| in_package(specifier, package)) {
+        if package_of(specifier).is_some() {
             reads.typescript.get_or_insert_with(|| {
                 format!(
                     "{} imports {specifier}, which only the TypeScript library has",
@@ -223,14 +213,14 @@ mod tests {
         }
     }
 
-    const OBJECTS: &str = "import { Gnoblin } from \"gnoblin-core/generated/objects\";\n";
+    const OBJECTS: &str = "import { Gnoblin } from \"gnoblin/generated/objects\";\n";
 
     #[test]
     fn a_shell_that_imports_only_generated_modules_through_static_imports_is_generated() {
         let (_dir, root) = root_with(&[
             (
                 "shell.ts",
-                "import { Gnoblin } from \"gnoblin-core/generated/objects\";\nimport { Workspaces } from \"gnoblin-std/generated/objects\";\nimport { helper } from \"./helper\";\nimport type { Other } from \"gnoblin-std/extensions/xr\";\nimport type {} from \"gnoblin-std\";\nhelper(Gnoblin, Workspaces);\n",
+                "import { Gnoblin } from \"gnoblin/generated/objects\";\nimport { Workspaces } from \"gnoblin/std/generated/objects\";\nimport { helper } from \"./helper\";\nimport type { Other } from \"gnoblin/std/extensions/xr\";\nimport type {} from \"gnoblin/std\";\nhelper(Gnoblin, Workspaces);\n",
             ),
             (
                 "helper.ts",
@@ -252,8 +242,8 @@ mod tests {
     #[test]
     fn a_shell_whose_only_stock_import_is_the_std_object_module_is_generated() {
         for text in [
-            "import \"gnoblin-std/generated/objects\";\n",
-            "import { Workspaces } from \"gnoblin-std/generated/objects\";\nvoid Workspaces;\n",
+            "import \"gnoblin/std/generated/objects\";\n",
+            "import { Workspaces } from \"gnoblin/std/generated/objects\";\nvoid Workspaces;\n",
         ] {
             let (_dir, root) = root_with(&[("shell.ts", text)]);
             assert_eq!(choose(&root, Path::new("shell.ts")), Choice::Generated, "{text}");
@@ -272,25 +262,25 @@ mod tests {
         let (_dir, root) = root_with(&[
             (
                 "entry.ts",
-                "import { Gnoblin } from \"gnoblin-core\";\nimport { Workspaces } from \"gnoblin-std\";\nvoid [Gnoblin, Workspaces];\n",
+                "import { Gnoblin } from \"gnoblin\";\nimport { Workspaces } from \"gnoblin/std\";\nvoid [Gnoblin, Workspaces];\n",
             ),
             (
                 "deep.ts",
-                "import { x } from \"gnoblin-std/layout\";\nimport { Gnoblin } from \"gnoblin-core\";\n",
+                "import { x } from \"gnoblin/std/layout\";\nimport { Gnoblin } from \"gnoblin\";\n",
             ),
         ]);
         assert_eq!(choose(&root, Path::new("entry.ts")), Choice::Generated);
-        assert!(typescript(&choose(&root, Path::new("deep.ts"))).contains("gnoblin-std/layout"));
+        assert!(typescript(&choose(&root, Path::new("deep.ts"))).contains("gnoblin/std/layout"));
     }
 
     #[test]
     fn an_entry_that_imports_the_xr_extension_is_typescript() {
         let (_dir, root) = root_with(&[(
             "shell.ts",
-            "import \"gnoblin-std/extensions/xr\";\nimport { Gnoblin } from \"gnoblin-core/generated/objects\";\n",
+            "import \"gnoblin/std/extensions/xr\";\nimport { Gnoblin } from \"gnoblin/generated/objects\";\n",
         )]);
         let choice = choose(&root, Path::new("shell.ts"));
-        assert!(typescript(&choice).contains("gnoblin-std/extensions/xr"), "{choice:?}");
+        assert!(typescript(&choice).contains("gnoblin/std/extensions/xr"), "{choice:?}");
     }
 
     #[test]
@@ -298,9 +288,9 @@ mod tests {
         let (_dir, root) = root_with(&[
             (
                 "shell.ts",
-                "import { Gnoblin } from \"gnoblin-core/generated/objects\";\nimport { helper } from \"./deep/helper\";\nhelper();\n",
+                "import { Gnoblin } from \"gnoblin/generated/objects\";\nimport { helper } from \"./deep/helper\";\nhelper();\n",
             ),
-            ("more.ts", "export * from \"gnoblin-std/extensions/xr/exports\";\n"),
+            ("more.ts", "export * from \"gnoblin/std/extensions/xr/exports\";\n"),
         ]);
         fs::create_dir_all(root.join("deep")).expect("a directory");
         fs::write(
@@ -329,7 +319,7 @@ mod tests {
             ("broken.ts", "const x = ;\n"),
             (
                 "both.ts",
-                "import \"./nowhere\";\nimport \"gnoblin-std/extensions/xr\";\n",
+                "import \"./nowhere\";\nimport \"gnoblin/std/extensions/xr\";\n",
             ),
         ]);
         assert_eq!(choose(&root, Path::new("missing.ts")), Choice::Unknown);
@@ -372,11 +362,11 @@ mod tests {
         let (_dir, root) = root_with(&[("helper.ts", "export const h = 1;\n")]);
         let path = Path::new("/stock/shell.ts");
         assert_eq!(
-            choose_source(&root, path, "import { gnoblin } from \"gnoblin-core\";\n"),
+            choose_source(&root, path, "import { gnoblin } from \"gnoblin\";\n"),
             Choice::Generated
         );
         assert!(matches!(
-            choose_source(&root, path, "import { focusSettings } from \"gnoblin-std/focus\";\n"),
+            choose_source(&root, path, "import { focusSettings } from \"gnoblin/std/focus\";\n"),
             Choice::Typescript(_)
         ));
         assert_eq!(choose_source(&root, path, OBJECTS), Choice::Generated);
@@ -389,8 +379,8 @@ mod tests {
         let (_dir, root) = root_with(&[]);
         let path = Path::new("/stock/shell.ts");
         for source in [
-            "import { verbs } from \"gnoblin-core\";\n",
-            "import { verbs } from \"gnoblin-core/generated/verbs\";\n",
+            "import { verbs } from \"gnoblin\";\n",
+            "import { verbs } from \"gnoblin/generated/verbs\";\n",
         ] {
             assert_eq!(choose_source(&root, path, source), Choice::Generated, "{source}");
         }

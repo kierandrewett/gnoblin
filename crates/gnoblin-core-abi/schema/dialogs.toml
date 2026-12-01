@@ -158,8 +158,8 @@ name = "dialogs"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { DialogListener } from "gnoblin-core";
-import type { DialogRequest } from "gnoblin-core";
+import { DialogListener } from "gnoblin";
+import type { DialogRequest } from "gnoblin";
 
 class NoScreenCasts extends DialogListener {
     onConsentRequest(request: DialogRequest) {
@@ -232,7 +232,7 @@ type = "object:dialog_listener"
 name = "consent_request"
 since = "0.2.0"
 example.typescript = '''
-import { DialogListener, DialogRequest, gnoblin } from "gnoblin-core";
+import { DialogListener, DialogRequest, gnoblin } from "gnoblin";
 
 gnoblin.dialogs.addListener(
     new (class extends DialogListener {
@@ -304,8 +304,8 @@ name = "authentication"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { AuthenticationListener } from "gnoblin-core";
-import type { AuthenticationRequest } from "gnoblin-core";
+import { AuthenticationListener } from "gnoblin";
+import type { AuthenticationRequest } from "gnoblin";
 
 class NoRoot extends AuthenticationListener {
     onAuthenticationRequest(request: AuthenticationRequest) {

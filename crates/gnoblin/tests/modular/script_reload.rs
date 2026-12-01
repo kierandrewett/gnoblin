@@ -26,8 +26,8 @@ const TYPESCRIPT: Language = Language {
     module: "place.ts",
     shell_text: |tag, marker| {
         format!(
-            r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin-core";
-import type {{ Client }} from "gnoblin-core";
+            r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin";
+import type {{ Client }} from "gnoblin";
 
 import {{ place }} from "./place.ts";
 
@@ -49,7 +49,7 @@ gnoblin.clients.addListener(new Tiler());
     },
     module_text: |edited| {
         if edited {
-            r#"import { gnoblin } from "gnoblin-core";
+            r#"import { gnoblin } from "gnoblin";
 
 export function place(): void {
     const output = gnoblin.outputs.at(0);
@@ -66,7 +66,7 @@ export function place(): void {
 "#
             .to_owned()
         } else {
-            r#"import { gnoblin } from "gnoblin-core";
+            r#"import { gnoblin } from "gnoblin";
 
 export function place(): void {
     const output = gnoblin.outputs.at(0);

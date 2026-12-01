@@ -38,7 +38,7 @@ use gnoblin_shell_host::supervisor::{Clock, SystemClock};
 pub struct JsConfig {
     /// The config root. Every file module must resolve under it.
     pub root: PathBuf,
-    /// Modules the host embeds, by import name (`gnoblin-core`, `gnoblin-std/layouts`), with their JavaScript.
+    /// Modules the host embeds, by import name (`gnoblin-core`, `gnoblin/std/layouts`), with their JavaScript.
     pub embedded: Arc<HashMap<String, String>>,
     /// Modules the host embeds as TypeScript (the stock library), stripped when imported. A name in `embedded` wins.
     pub typescript: Arc<HashMap<String, JsTypeScriptModule>>,
@@ -430,7 +430,7 @@ impl JsGeneration {
     }
 
     /// The name of every embedded module this generation loaded, sorted: the stock library's import log
-    /// (`gnoblin-core/host/client`, `gnoblin-std/layout`, ...) and any module the host registered by name. A test reads
+    /// (`gnoblin/host/client`, `gnoblin/std/layout`, ...) and any module the host registered by name. A test reads
     /// it to say which packages a shell pulled in.
     pub fn embedded_modules(&self) -> Vec<String> {
         self.load.embedded()

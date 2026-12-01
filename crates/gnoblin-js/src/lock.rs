@@ -231,7 +231,7 @@ pub(crate) fn heartbeat(state: &mut HostState) {
     }
 }
 
-/// Installs `__gnoblinHost.lock`, the functions `gnoblin-std/lock` runs on.
+/// Installs `__gnoblinHost.lock`, the functions `gnoblin/std/lock` runs on.
 pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>, state: &SharedState) -> rquickjs::Result<()> {
     let lock = Object::new(ctx.clone())?;
 

@@ -66,7 +66,7 @@ const classes = new Map();
  * member, as in `Client#7.x`. The message begins with the target. A bad argument is not one of these: it is a `TypeError` or a
  * `RangeError`, because it is the script's own mistake and no state is involved.
  *
- * It is one class with the `GnoblinError` of the TypeScript library (`gnoblin-core/errors`), which a shell that imports both has: the
+ * It is one class with the `GnoblinError` of the TypeScript library (`gnoblin/errors`), which a shell that imports both has: the
  * module that loads first makes it under a key of the symbol registry and the other takes that one, so `instanceof` holds whichever
  * module the shell imported it from.
  */

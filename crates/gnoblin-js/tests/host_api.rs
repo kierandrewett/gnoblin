@@ -130,7 +130,7 @@ impl VerbLinkProvider for Owner {
     }
 }
 
-const PRELUDE: &str = "import { ProcessListener, SessionListener, RuntimeListener } from \"gnoblin-core\";\nconst g = globalThis as any;\ng.g = g;\ng.log = [] as string[];\n";
+const PRELUDE: &str = "import { ProcessListener, SessionListener, RuntimeListener } from \"gnoblin\";\nconst g = globalThis as any;\ng.g = g;\ng.log = [] as string[];\n";
 
 /// `Rig::eval` runs plain JavaScript; the cases are written in TypeScript like a user's config.
 trait TsEval {
@@ -849,7 +849,7 @@ fn a_listener_member_that_is_not_a_function_is_refused() {
 #[test]
 fn find_filters_windows_by_fields_and_by_predicate_in_list_order() {
     // Before: `find_returns_only_live_windows_and_alive_turns_false_on_close`; the filter is a `ClientQuery`, whose field is `appId`.
-    let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
+    let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     assert_eq!(rig.ts("gnoblin.find('Window').map((w: any) => w.id).join()"), "3,5");
     assert_eq!(
         rig.ts("gnoblin.find('Window', { appId: 'foot' }).map((w: any) => w.title).join()"),
@@ -879,7 +879,7 @@ fn find_filters_windows_by_fields_and_by_predicate_in_list_order() {
 
 #[test]
 fn find_finds_workspaces() {
-    let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
+    let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     assert_eq!(rig.ts("gnoblin.find('Workspace').length > 0"), "true");
 }
 
@@ -887,7 +887,7 @@ fn find_finds_workspaces() {
 fn find_refuses_an_unknown_field_kind_or_value_and_names_what_works() {
     // Before: `find_refuses_a_table_field_the_kind_does_not_declare_by_name`,
     // `find_refuses_an_unknown_kind_and_names_the_kinds_that_work`, `a_predicate_error_is_an_error_of_the_find_call`.
-    let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
+    let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     let field = thrown(&mut rig, "gnoblin.find('Window', { colour: 'red' })");
     assert!(field.starts_with("TypeError: ") && field.contains("colour"), "{field}");
     // The kinds named are Window and Output: `Workspace` is not a kind of `find` (see `find_finds_workspaces`).
@@ -921,7 +921,7 @@ fn focus_history_refuses_an_unknown_filter_field() {
 #[test]
 #[ignore = "vrnw: owner decision: `FocusHistory` is the core's and the core has no workspace (`model/gnoblin.rs` `history` keeps no window for a `workspace_id` or `monitor_id` filter, as `focus.toml` says); a window's workspace is the std library's `Client.workspace`, an augment the generators install on the SDK class and the core cannot read, so listing a workspace's windows needs a way for a package to answer the filter (a core-to-package hook, or an augment of `focus_history` in std) that the catalog does not have"]
 fn focus_history_filters_by_the_workspace_of_the_windows() {
-    let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
+    let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     assert_eq!(
         rig.ts("gnoblin.focus!.history({ workspaceId: gnoblin.workspaces.list[0].id }).length"),
         "2",
@@ -931,7 +931,7 @@ fn focus_history_filters_by_the_workspace_of_the_windows() {
 
 #[test]
 fn focus_history_lists_windows_by_recent_focus_and_filters_by_workspace_and_limit() {
-    let (mut rig, _owner) = rig("import \"gnoblin-std\";\nexport {};");
+    let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     let ids = "gnoblin.focus!.history().map((w: any) => w.id).join()";
     assert_eq!(rig.ts(ids), "3,5", "never focused: list order");
     rig.comp.external_set(5, "focused", MirrorValue::Bool(true));

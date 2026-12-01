@@ -1,6 +1,6 @@
 //! The docs-parity gate: a name that a reference page documents must be implemented.
 //!
-//! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin-core"` /
+//! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin"` /
 //! `"gnoblin-std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
 //! files `crates/gnoblin-js/build.rs` embeds and `gnoblinctl types init` hands an editor), rendered here because no generated
 //! file is committed. The members `gnoblin-std` adds to the core's classes are `declare module` augmentations in them. The
@@ -684,7 +684,7 @@ fn load_docs(root: &Path) -> Result<Vec<Mention>, String> {
 
 /// The declarations of the native library: what `gnoblin-sdkgen` renders for the `object-types` target, rendered here the way
 /// `crates/gnoblin-js/build.rs` renders them (`gnoblin_sdkgen::emit_for_build`) and `gnoblinctl types init` hands them to an
-/// editor. A bare `import ... from "gnoblin-core"` or `"gnoblin-std"` runs on the classes these declare
+/// editor. A bare `import ... from "gnoblin"` or `"gnoblin-std"` runs on the classes these declare
 /// (`js/gnoblin-core/generated/{object_base,objects}.d.ts`, `js/gnoblin-std/generated/objects.d.ts`), whose JavaScript is the
 /// `object-js` target of the same catalog. The members `gnoblin-std` adds to the core's classes (`gnoblin.workspaces`) are
 /// declared in `declare module` blocks of the std file.
@@ -769,14 +769,14 @@ mod tests {
     use super::*;
 
     const DECLARATIONS: &str = r#"
-declare module "gnoblin-core" {
+declare module "gnoblin" {
     export interface Gnoblin {
         /** Docs. */
         readonly process: ProcessTable;
         readonly clients: Collection<Client>;
         readonly main: Client;
         readonly list: Client[];
-        readonly extensions: import("gnoblin-std/extensions/xr").Holder | null;
+        readonly extensions: import("gnoblin/std/extensions/xr").Holder | null;
         motion(seconds: number): number;
         on<K extends keyof GnoblinSignals>(name: K, handler: (event: GnoblinSignals[K]) => void): Subscription;
     }
@@ -1117,7 +1117,7 @@ export declare class Workspaces {
   static formatMode(width: number, height: number): string;
 }
 
-declare module "gnoblin-core/generated/objects" {
+declare module "gnoblin/generated/objects" {
   /** What `gnoblin.std` adds to the core's `Gnoblin`. */
   interface Gnoblin {
     readonly workspaces: Workspaces;

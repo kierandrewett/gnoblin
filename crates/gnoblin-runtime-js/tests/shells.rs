@@ -57,7 +57,7 @@ fn build_stage() -> Result<Stage, String> {
         &debug.join("libgnoblin_runtime_js.so"),
         &runtimes.join("libgnoblin-runtime-js.so"),
     );
-    // The same files with the std library beside the core, where `gnoblin-std/generated/objects` finds it.
+    // The same files with the std library beside the core, where `gnoblin/std/generated/objects` finds it.
     let with_std = base.join("core10-std");
     copy_to(&debug.join("libgnoblin_core_impl.so"), &with_std.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &with_std.join(LAUNCHER));
@@ -370,8 +370,8 @@ fn example_7_a_binding_class_written_in_ts_moves_a_window_when_its_chord_is_pres
 /// The shell of the reload project. `tag` says which edit it is, and the marker file counts how often a listener ran.
 fn reload_shell(tag: &str, marker: &Path) -> String {
     format!(
-        r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin-core";
-import type {{ Client }} from "gnoblin-core";
+        r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin";
+import type {{ Client }} from "gnoblin";
 
 import {{ place }} from "./place.ts";
 
@@ -394,7 +394,7 @@ gnoblin.input.primary.bind("Super+Return", () => {{}});
 /// The module the shell imports: columns with no gap, or (the edit) rows 24 apart.
 fn place_module(edited: bool) -> &'static str {
     if edited {
-        r#"import { gnoblin } from "gnoblin-core";
+        r#"import { gnoblin } from "gnoblin";
 
 export function place(): void {
     const output = gnoblin.outputs.at(0);
@@ -410,7 +410,7 @@ export function place(): void {
 }
 "#
     } else {
-        r#"import { gnoblin } from "gnoblin-core";
+        r#"import { gnoblin } from "gnoblin";
 
 export function place(): void {
     const output = gnoblin.outputs.at(0);
@@ -596,7 +596,7 @@ fn a_broken_edit_is_reported_at_its_ts_line_keeps_the_running_shell_and_a_fix_lo
 /// any other, and `sleep` ends only when something stops it.
 fn spawning_shell(program: Option<&str>, rest: &str) -> String {
     let spawn = program.map_or_else(String::new, |tag| format!("gnoblin.spawn([\"sleep\", \"{tag}\"]);\n"));
-    format!("import {{ gnoblin }} from \"gnoblin-core\";\n{spawn}{rest}\n")
+    format!("import {{ gnoblin }} from \"gnoblin\";\n{spawn}{rest}\n")
 }
 
 /// The pids of each `programs` step of `run`, in order.
@@ -710,7 +710,7 @@ fn a_stage_that_writes_at_its_top_level_and_then_throws_leaves_no_write_behind_a
     let dir = project("reload-writes");
     let edits = dir.join("edits");
     fs::create_dir_all(&edits).unwrap();
-    let entry = |rest: &str| format!("import {{ gnoblin }} from \"gnoblin-core\";\n{rest}\n");
+    let entry = |rest: &str| format!("import {{ gnoblin }} from \"gnoblin\";\n{rest}\n");
     fs::write(dir.join("shell.ts"), entry("")).unwrap();
     fs::write(
         edits.join("throws.ts"),
@@ -760,7 +760,7 @@ fn example_17_a_js_shell_that_imports_only_gnoblin_core_runs_through_the_runtime
     let dir = project("core-only");
     fs::write(
         dir.join("shell.js"),
-        r#"import { ClientCollectionListener, gnoblin } from "gnoblin-core";
+        r#"import { ClientCollectionListener, gnoblin } from "gnoblin";
 
 class Tiler extends ClientCollectionListener {
     onAdded() {
@@ -804,7 +804,7 @@ gnoblin.clients.addListener(new Tiler());
 
 // ---- example 3 in TypeScript: a shell on the generated std objects ---------------------------------------------------------------
 //
-// Example 3 is written on the generated object API (`gnoblin-std/generated/objects`). `gnoblin-std/native`, the typed-table binding over
+// Example 3 is written on the generated object API (`gnoblin/std/generated/objects`). `gnoblin/std/native`, the typed-table binding over
 // `__gnoblinStd`, still ships with the TypeScript library, so each proof runs a second time on the shells of `tests/fixtures/typed_table`:
 // example 3 as it was before it moved. They stay for as long as that binding does; each test of them says `typed_table` in its name.
 

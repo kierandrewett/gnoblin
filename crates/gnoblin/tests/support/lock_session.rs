@@ -669,7 +669,7 @@ pub fn tree_holds(ipc: &Path, needle: &str) -> bool {
 /// The entry of a shell that draws the stock lock screen and runs the stock focus policy, as importing the std library did before the
 /// native classes: making a `LockScreen` is what puts the screen to work (a shell that makes none, as one that imports only
 /// `gnoblin-core` does, leaves the compositor's card in charge), and the policy gives a window that arrives the keyboard.
-pub const LOCK_SCREEN_SHELL: &str = "import { FocusPolicy, LockScreen } from \"gnoblin-std\";\n\
+pub const LOCK_SCREEN_SHELL: &str = "import { FocusPolicy, LockScreen } from \"gnoblin/std\";\n\
     (globalThis as any).screen = new LockScreen(LockScreen.defaultLockStyle());\n\
     FocusPolicy.get().start();\n";
 
@@ -684,8 +684,8 @@ pub const PLACED_AT: f64 = 120.0;
 
 /// The entry of a shell that imports only `gnoblin-core`: it places every window at [`PLACED_AT`] and does nothing else.
 /// It never touches the lock: no lock screen, no `engaged`, no `authenticate`, no `heartbeat`.
-pub const CORE_ONLY_SHELL: &str = "import { gnoblin } from \"gnoblin-core\";\n\
-    import type { Client } from \"gnoblin-core\";\n\
+pub const CORE_ONLY_SHELL: &str = "import { gnoblin } from \"gnoblin\";\n\
+    import type { Client } from \"gnoblin\";\n\
     gnoblin.clients.addListener({\n\
     \x20   onAdded(client: Client) {\n\
     \x20       client.bounds = { x: 120, y: 80, width: 300, height: 200 };\n\

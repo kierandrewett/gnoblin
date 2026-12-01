@@ -25,7 +25,7 @@ use common::*;
 
 /// What every init file imports.
 const IMPORTS: &str =
-    "import { Box, Canvas, Decorations, Grid, Icon, Text, Titlebar, Widget, Workspace } from \"gnoblin-std\";\n";
+    "import { Box, Canvas, Decorations, Grid, Icon, Text, Titlebar, Widget, Workspace } from \"gnoblin/std\";\n";
 
 fn rig(init_body: &str) -> Rig {
     rig_with(IMPORTS, init_body)

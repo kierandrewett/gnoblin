@@ -17,11 +17,11 @@ use gnoblin_testkit::compositor::FakeCompositor;
 mod common;
 use common::*;
 
-const HOST: &str = "gnoblin-core/host";
-const GENERATED: &str = "gnoblin-core/generated/objects";
+const HOST: &str = "gnoblin/host";
+const GENERATED: &str = "gnoblin/generated/objects";
 /// A module only the TypeScript library has: a shell that imports it runs on the TypeScript library.
-const DEEP: &str = "import \"gnoblin-std/extensions/xr/exports\";\n";
-const OBJECTS: &str = "import { Gnoblin } from \"gnoblin-core/generated/objects\";\n";
+const DEEP: &str = "import \"gnoblin/std/extensions/xr/exports\";\n";
+const OBJECTS: &str = "import { Gnoblin } from \"gnoblin/generated/objects\";\n";
 
 fn loaded(rig: &Rig) -> Vec<String> {
     rig.shell.embedded_modules()
@@ -52,7 +52,7 @@ fn rig_files(files: &[(&str, &str)]) -> Rig {
 #[test]
 fn a_shell_that_imports_gnoblin_core_runs_on_the_generated_library() {
     let mut rig = rig_with(
-        "import { gnoblin } from \"gnoblin-core\";\n",
+        "import { gnoblin } from \"gnoblin\";\n",
         "(globalThis as any).seen = gnoblin.clients.length;",
     );
     let modules = loaded(&rig);
@@ -86,10 +86,10 @@ fn a_shell_that_imports_only_the_generated_modules_loads_no_typescript_module() 
     let modules = loaded(&rig);
     assert!(modules.iter().all(|name| name != HOST), "{modules:?}");
     assert!(
-        modules.iter().all(|name| name == "gnoblin-core"
-            || name == "gnoblin-std"
-            || name.starts_with("gnoblin-core/generated/")
-            || name.starts_with("gnoblin-std/generated/")),
+        modules.iter().all(|name| name == "gnoblin"
+            || name == "gnoblin/std"
+            || name.starts_with("gnoblin/generated/")
+            || name.starts_with("gnoblin/std/generated/")),
         "only the package entries and the generated object modules are loaded: {modules:?}"
     );
     assert_eq!(
@@ -104,9 +104,9 @@ fn a_helper_that_reaches_the_xr_extension_puts_the_whole_shell_on_the_typescript
     let rig = rig_files(&[
         (
             "shell.ts",
-            "import \"./helper\";\nimport { Gnoblin } from \"gnoblin-core/generated/objects\";\nvoid Gnoblin;\n",
+            "import \"./helper\";\nimport { Gnoblin } from \"gnoblin/generated/objects\";\nvoid Gnoblin;\n",
         ),
-        ("helper.ts", "import \"gnoblin-std/extensions/xr/exports\";\n"),
+        ("helper.ts", "import \"gnoblin/std/extensions/xr/exports\";\n"),
     ]);
     assert!(loaded(&rig).iter().any(|name| name == HOST), "{:?}", loaded(&rig));
 }
@@ -168,7 +168,7 @@ fn a_reload_that_changes_the_library_is_refused_and_the_old_shell_keeps_serving(
         .collect::<Vec<_>>()
         .join("; ");
     assert!(text.contains("restart gnoblin to change the stock library"), "{text}");
-    assert!(text.contains("gnoblin-std/extensions/xr"), "the cause is named: {text}");
+    assert!(text.contains("gnoblin/std/extensions/xr"), "the cause is named: {text}");
     assert_eq!(marker(&mut role), "generated one", "the old generation still serves");
     role.tick().expect("the old shell still runs a frame");
 

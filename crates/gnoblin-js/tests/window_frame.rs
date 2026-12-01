@@ -1148,7 +1148,7 @@ fn a_reload_leaves_the_effects_the_new_generation_wrote_in_its_start_and_takes_o
          style.opacity = 0.8;\nstyle.cornerRadius = 12;\nstyle.shadows = [{{ y: 8, blur: 24, color: '#00000066' }}];\n"
     );
     let with_library = format!("{LIBRARY_GLOBALS}WindowState.get().start();\n");
-    let without_library = "import { gnoblin } from \"gnoblin-core\";\nvoid gnoblin;\n";
+    let without_library = "import { gnoblin } from \"gnoblin\";\nvoid gnoblin;\n";
     let mut shell = Reloading::boot(&styled);
     shell.comp.create_window(3, "win1", "foot");
     shell.settle();

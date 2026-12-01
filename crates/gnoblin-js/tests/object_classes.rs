@@ -1,4 +1,4 @@
-//! The classes generated from the catalog of `libgnoblin-std` (`gnoblin-std/generated/objects`), run over the real core and the real std
+//! The classes generated from the catalog of `libgnoblin-std` (`gnoblin/std/generated/objects`), run over the real core and the real std
 //! library in this process: a class is made, read, written, called and listened to through `__gnoblinObjects`, and nothing of the classes is
 //! written by hand.
 //!
@@ -10,8 +10,8 @@ mod common;
 use common::{Rig, rig_with};
 
 const IMPORTS: &str = r#"
-import * as model from "gnoblin-core/generated/objects";
-import { EntryModel, FocusPolicy } from "gnoblin-std/generated/objects";
+import * as model from "gnoblin/generated/objects";
+import { EntryModel, FocusPolicy } from "gnoblin/std/generated/objects";
 (globalThis as any).model = model;
 (globalThis as any).EntryModel = EntryModel;
 (globalThis as any).FocusPolicy = FocusPolicy;
@@ -262,9 +262,9 @@ fn a_failure_of_a_generated_class_is_the_gnoblin_error_of_the_package_too() {
     // failure of a generated member is one `GnoblinError`, whichever module the shell took the class from.
     let mut rig = rig_with(
         r#"
-import { GnoblinError as PackageError } from "gnoblin-core";
-import { GnoblinError as ObjectsError } from "gnoblin-std/generated/objects";
-import { EntryModel } from "gnoblin-std/generated/objects";
+import { GnoblinError as PackageError } from "gnoblin";
+import { GnoblinError as ObjectsError } from "gnoblin/std/generated/objects";
+import { EntryModel } from "gnoblin/std/generated/objects";
 (globalThis as any).PackageError = PackageError;
 (globalThis as any).ObjectsError = ObjectsError;
 (globalThis as any).entry = new EntryModel("abc");

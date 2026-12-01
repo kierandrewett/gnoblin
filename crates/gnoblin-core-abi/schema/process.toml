@@ -280,8 +280,8 @@ name = "process_listener"
 since = "0.2.0"
 kind = "interface"
 example.typescript = '''
-import { gnoblin, ProcessListener } from "gnoblin-core";
-import type { Process } from "gnoblin-core";
+import { gnoblin, ProcessListener } from "gnoblin";
+import type { Process } from "gnoblin";
 
 class Notify extends ProcessListener {
     onExited(process: Process) {

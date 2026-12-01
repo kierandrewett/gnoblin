@@ -664,7 +664,7 @@ since = "0.2.0"
 returns = "object:resize_handles"
 raises = ["not_found"]
 example.typescript = '''
-import { Decorations, Titlebar } from "gnoblin-std";
+import { Decorations, Titlebar } from "gnoblin/std";
 
 const decorations = Decorations.get();
 decorations.frame = (client, frame) => {
@@ -821,7 +821,7 @@ since = "0.2.0"
 base = "outlet"
 retained = true
 example.typescript = '''
-import { Decorations, Titlebar } from "gnoblin-std";
+import { Decorations, Titlebar } from "gnoblin/std";
 
 const decorations = Decorations.get();
 decorations.frame = (client, frame) => {
@@ -1549,7 +1549,7 @@ name = "decorations"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { Decorations, Titlebar } from "gnoblin-std";
+import { Decorations, Titlebar } from "gnoblin/std";
 
 const decorations = Decorations.get();
 decorations.resizeHandles = 6;
@@ -1618,7 +1618,7 @@ name = "style"
 type = "object:titlebar_style"
 since = "0.2.0"
 example.typescript = '''
-import { Decorations } from "gnoblin-std";
+import { Decorations } from "gnoblin/std";
 
 const decorations = Decorations.get();
 decorations.style = { height: 36, buttons: ["close"], focusedFill: "#223344" };
@@ -1717,7 +1717,7 @@ since = "0.2.0"
 name = "rule"
 since = "0.2.0"
 example.typescript = '''
-import { Decorations } from "gnoblin-std";
+import { Decorations } from "gnoblin/std";
 
 const decorations = Decorations.get();
 decorations.rule(
@@ -1823,8 +1823,8 @@ name = "inset_of"
 since = "0.2.0"
 returns = "object:frame_inset"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { Decorations } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { Decorations } from "gnoblin/std";
 
 const client = gnoblin.clients.focused;
 if (client) {

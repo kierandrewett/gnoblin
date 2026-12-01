@@ -253,7 +253,7 @@ fn a_typescript_shell_writes_compositor_user_shaders_and_the_next_login_reads_it
     let shell: &Path = &dir.path().join("shell.ts");
     std::fs::write(
         shell,
-        "import { gnoblin } from \"gnoblin-core/generated/objects\";\n\
+        "import { gnoblin } from \"gnoblin/generated/objects\";\n\
          console.log(`shaders: before = ${gnoblin.compositor.userShaders}`);\n\
          gnoblin.compositor.userShaders = false;\n\
          console.log(`shaders: after = ${gnoblin.compositor.userShaders}`);\n",
@@ -286,7 +286,7 @@ fn a_shell_that_loads_no_std_cannot_find_a_workspace() {
     let shell: &Path = &dir.path().join("shell.ts");
     std::fs::write(
         shell,
-        "import { gnoblin } from \"gnoblin-core/generated/objects\";\n\
+        "import { gnoblin } from \"gnoblin/generated/objects\";\n\
          try { gnoblin.find(\"Workspace\"); console.log(\"found: workspaces\"); }\n\
          catch (error) { console.log(`refused: ${(error as Error).message}`); }\n",
     )

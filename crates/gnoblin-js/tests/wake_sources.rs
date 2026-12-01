@@ -120,7 +120,7 @@ const MODULES: &[&str] = &[
 
 /// The stock library as a user's `shell.ts` starts it, with the widgets that are loaded on demand and the two modules the
 /// test reads.
-const STOCK: &str = "import * as libCore from \"gnoblin-core\"; import * as libStd from \"gnoblin-std\"; const lib = { ...libCore, ...libStd };\n\
+const STOCK: &str = "import * as libCore from \"gnoblin\"; import * as libStd from \"gnoblin/std\"; const lib = { ...libCore, ...libStd };\n\
     const { gnoblin: _runtime, ...exported } = lib;\n\
     Object.assign(globalThis, exported);\n";
 
@@ -154,7 +154,7 @@ fn names(rig: &mut Rig, expression: &str) -> BTreeSet<String> {
 }
 
 #[test]
-#[ignore = "vrnw: TS internal: classifies the fields of the TS library's HostContext and StdContext (`gnoblin-core/host/context`, `gnoblin-std/host/state`), which the generated classes do not have"]
+#[ignore = "vrnw: TS internal: classifies the fields of the TS library's HostContext and StdContext (`gnoblin/host/context`, `gnoblin/std/host/state`), which the generated classes do not have"]
 fn every_subsystem_of_the_host_context_is_classified() {
     let mut rig = stock();
     for (context, table, name) in [("ctx", CONTEXT, "HostContext"), ("std", STD_CONTEXT, "StdContext")] {
@@ -171,7 +171,7 @@ fn every_subsystem_of_the_host_context_is_classified() {
 }
 
 #[test]
-#[ignore = "vrnw: TS internal: lists the wake sources the TS library registers (`wakeOwners()` of `gnoblin-core/wake`); the generated library has no such registry to read"]
+#[ignore = "vrnw: TS internal: lists the wake sources the TS library registers (`wakeOwners()` of `gnoblin/wake`); the generated library has no such registry to read"]
 fn the_stock_shell_registers_a_source_for_every_part_that_keeps_a_clock_and_for_nothing_else() {
     let mut rig = stock();
     let registered = names(&mut rig, "wakeOwners()");
@@ -200,7 +200,7 @@ fn the_stock_shell_registers_a_source_for_every_part_that_keeps_a_clock_and_for_
 #[test]
 fn a_source_that_throws_is_reported_and_does_not_end_the_shell() {
     let mut rig = rig_setup(
-        "import { onWake } from \"gnoblin-core/wake\";\n",
+        "import { onWake } from \"gnoblin/wake\";\n",
         "onWake(\"broken part\", () => { throw new Error(\"no deadline today\"); });\n",
         |_| {},
     );
@@ -317,7 +317,7 @@ fn every_file_of_the_library_that_reads_a_clock_registers_a_source_or_says_why_n
     assert!(
         unaccounted.is_empty(),
         "{unaccounted:?} read a clock and register no wake source: a deadline or a time-driven look that no frame is \
-         woken for is never drawn. Register one (`onWake` of `gnoblin-core/wake`), or add the file to \
+         woken for is never drawn. Register one (`onWake` of `gnoblin/wake`), or add the file to \
          NO_SOURCE_NEEDED with the reason it keeps no deadline"
     );
     assert!(

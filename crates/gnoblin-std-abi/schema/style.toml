@@ -553,8 +553,8 @@ name = "computed_style"
 since = "0.2.0"
 kind = "record"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { ClientAugment } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ClientAugment } from "gnoblin/std";
 
 const client = gnoblin.clients.focused;
 if (client) {
@@ -657,8 +657,8 @@ export = { js = "ClientStyle", py = "ClientStyle", rust = "ClientStyle" }
 since = "0.2.0"
 retained = true
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { ClientAugment, ClientStyle } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ClientAugment, ClientStyle } from "gnoblin/std";
 
 const clients = ClientStyle.ofClients();
 clients.opacity = 0.95;
@@ -746,7 +746,7 @@ name = "corner_radius"
 type = "object:corner_radius"
 since = "0.2.0"
 example.typescript = '''
-import { ClientStyle } from "gnoblin-std";
+import { ClientStyle } from "gnoblin/std";
 
 const style = ClientStyle.ofClients();
 style.cornerRadius = { all: 12 };
@@ -810,7 +810,7 @@ name = "shadows"
 type = "list<object:shadow>"
 since = "0.2.0"
 example.typescript = '''
-import { ClientStyle } from "gnoblin-std";
+import { ClientStyle } from "gnoblin/std";
 
 const style = ClientStyle.ofClients();
 style.shadows = [{ blur: 10 }];
@@ -860,7 +860,7 @@ name = "backdrop_filter"
 type = "list<object:filter>"
 since = "0.2.0"
 example.typescript = '''
-import { BlurFilter, ClientStyle, SaturateFilter } from "gnoblin-std";
+import { BlurFilter, ClientStyle, SaturateFilter } from "gnoblin/std";
 
 const style = ClientStyle.ofClients();
 style.backdropFilter = [{ blur: 18 }, { saturate: 1.25 }]; // the shorthand
@@ -908,8 +908,8 @@ type = "enum:style_property"
 name = "unset"
 since = "0.2.0"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { ClientAugment } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ClientAugment } from "gnoblin/std";
 
 const client = gnoblin.clients.focused;
 if (client) {
@@ -1093,7 +1093,7 @@ type = "uint"
 name = "style_list"
 since = "0.2.0"
 example.typescript = '''
-import { BlurFilter, Border, ClientStyle } from "gnoblin-std";
+import { BlurFilter, Border, ClientStyle } from "gnoblin/std";
 
 const style = ClientStyle.ofClients();
 style.cornerRadius = 12;

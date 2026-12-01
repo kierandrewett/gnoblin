@@ -33,7 +33,7 @@ const TYPESCRIPT: Script = Script {
     module: "origin.ts",
     environment: Vec::new,
     entry_text: || {
-        "import { gnoblin } from \"gnoblin-core\";\nimport { ORIGIN } from \"./origin.ts\";\n\n\
+        "import { gnoblin } from \"gnoblin\";\nimport { ORIGIN } from \"./origin.ts\";\n\n\
          gnoblin.onClientCreated((client) => {\n    client.bounds = { x: ORIGIN, y: ORIGIN, width: 500, height: 300 };\n    \
          console.log(`placed ${client.appId} origin=${ORIGIN}`);\n});\n"
             .to_owned()

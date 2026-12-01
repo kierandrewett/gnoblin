@@ -107,7 +107,7 @@ fn rig(comp: &Comp, init: &str) -> Rig {
 }
 
 /// An entry module that keeps a log in `globalThis.log`, for tests to read back.
-const LOG: &str = "import { ClientListener, ClientCollectionListener } from \"gnoblin-core\";\n\
+const LOG: &str = "import { ClientListener, ClientCollectionListener } from \"gnoblin\";\n\
                    const log: string[] = [];\n\
                    (globalThis as any).log = log;\n";
 
@@ -120,8 +120,8 @@ fn boot_reads_two_windows_through_gnoblin_clients() {
     let comp = two_windows();
     let mut rig = rig(
         &comp,
-        "import { Client, ClientListener } from \"gnoblin-core\"; import { FloatingLayout } from \"gnoblin-std\";\n\
-         import * as objectsCore from \"gnoblin-core/generated/objects\"; import * as objectsStd from \"gnoblin-std/generated/objects\"; const host = { ...objectsCore, ...objectsStd };\n\
+        "import { Client, ClientListener } from \"gnoblin\"; import { FloatingLayout } from \"gnoblin/std\";\n\
+         import * as objectsCore from \"gnoblin/generated/objects\"; import * as objectsStd from \"gnoblin/std/generated/objects\"; const host = { ...objectsCore, ...objectsStd };\n\
          (globalThis as any).Client = Client;\n\
          (globalThis as any).same = host.Client === Client && host.ClientListener === ClientListener;\n\
          (globalThis as any).stock = typeof FloatingLayout;\n",
@@ -164,7 +164,7 @@ fn boot_reads_two_windows_through_gnoblin_clients() {
 #[test]
 fn workspaces_are_the_scripts_and_clients_are_the_compositors() {
     let comp = two_windows();
-    let mut rig = rig(&comp, "import \"gnoblin-std\";\nexport {};\n");
+    let mut rig = rig(&comp, "import \"gnoblin/std\";\nexport {};\n");
     // The tree's own workspace node (2) is not a member: a workspace is a script object, and a config that
     // declares none gets the stock `desktop` as soon as its entry has loaded.
     assert_eq!(rig.eval("gnoblin.workspaces.length"), "1");
@@ -563,7 +563,7 @@ fn where_takes_a_list_of_values_for_a_member() {
 #[test]
 fn a_listener_that_throws_does_not_stop_its_siblings_and_is_reported_once_per_site() {
     let comp = two_windows();
-    let init = "import { ClientListener } from \"gnoblin-core\";\n\
+    let init = "import { ClientListener } from \"gnoblin\";\n\
                 const log: string[] = [];\n\
                 (globalThis as any).log = log;\n\
                 class Bad extends ClientListener {\n\
@@ -921,7 +921,7 @@ fn x_writes(comp: &Comp) -> Vec<(u64, f64)> {
 /// An entry that puts every client at `x`, on add.
 fn places_at(x: u32) -> String {
     format!(
-        "import {{ gnoblin, ClientCollectionListener }} from \"gnoblin-core\";\n\
+        "import {{ gnoblin, ClientCollectionListener }} from \"gnoblin\";\n\
          class Place extends ClientCollectionListener {{ onAdded(client: {{ x: number }}): void {{ client.x = {x}; }} }}\n\
          gnoblin.clients.addListener(new Place());\n"
     )
@@ -964,7 +964,7 @@ fn a_role_swaps_in_a_reloaded_generation_over_the_same_windows_and_a_failed_relo
     // A syntax error keeps the running generation and reports the position in the author's file.
     fs::write(
         root.join("shell.ts"),
-        "import { gnoblin } from \"gnoblin-core\";\n\nlet = = 5;\n",
+        "import { gnoblin } from \"gnoblin\";\n\nlet = = 5;\n",
     )
     .expect("shell.ts");
     let report = core.reload(&mut role);
@@ -992,7 +992,7 @@ fn a_file_that_writes_and_then_throws_leaves_no_write_behind() {
     // A file that writes and then throws leaves no write behind: the failed stage's top-level write is dropped.
     fs::write(
         root.join("shell.ts"),
-        "import { gnoblin } from \"gnoblin-core\";\ngnoblin.clients.at(0).x = 999;\nthrow new Error(\"late\");\n",
+        "import { gnoblin } from \"gnoblin\";\ngnoblin.clients.at(0).x = 999;\nthrow new Error(\"late\");\n",
     )
     .expect("shell.ts");
     let sent_before = x_writes(&comp).len();
@@ -1077,7 +1077,7 @@ fn value_of(reply: &Json) -> &Json {
 #[test]
 fn the_console_evaluates_in_the_running_generation_and_renders_what_it_finds() {
     let comp = two_windows();
-    let rig = rig(&comp, "import \"gnoblin-std\";\nexport {};\n");
+    let rig = rig(&comp, "import \"gnoblin/std\";\nexport {};\n");
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("js.sock");
     let mut console = JsConsole::bind(&path).expect("the console listens");
@@ -1466,7 +1466,7 @@ fn the_inspector_helpers_return_plain_data() {
     let comp = two_windows();
     let mut rig = rig(
         &comp,
-        "import { Workspace, FloatingLayout } from \"gnoblin-std\";\n\
+        "import { Workspace, FloatingLayout } from \"gnoblin/std\";\n\
          for (const id of [\"1\", \"2\", \"3\", \"4\"]) gnoblin.workspaces.add(new Workspace(id, { layout: new FloatingLayout() }));\n",
     );
     // The library gives the windows their workspace in the dispatch after the engine's frame.

@@ -9,16 +9,16 @@
     "moduleResolution": "bundler",
     "noEmit": true,
     "paths": {
-      "gnoblin-core": [
+      "gnoblin": [
         "./lib/gnoblin-core/index.ts"
       ],
-      "gnoblin-core/*": [
+      "gnoblin/*": [
         "./lib/gnoblin-core/*"
       ],
-      "gnoblin-std": [
+      "gnoblin/std": [
         "./lib/gnoblin-std/index.ts"
       ],
-      "gnoblin-std/*": [
+      "gnoblin/std/*": [
         "./lib/gnoblin-std/*"
       ]
     },

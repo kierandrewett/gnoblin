@@ -3,7 +3,7 @@
 //! `changed` signal from the library's turn, and calls a static function of the focus policy, against the libraries the session stages.
 //!
 //! - The Rust shell (`examples/20-native-object`) uses the typed Rust API (`gnoblin_std::objects`).
-//! - The TypeScript shell (`examples/20-native-object/shell.ts`) imports `gnoblin-std/generated/objects`, a module the JavaScript runtime
+//! - The TypeScript shell (`examples/20-native-object/shell.ts`) imports `gnoblin/std/generated/objects`, a module the JavaScript runtime
 //!   library carries, and the Python shell (`examples/20-native-object/shell.py`) imports `gnoblin.objects.std`, which the Python runtime
 //!   library carries.
 //!   Neither reads a file of the repository's `data/` trees for it: the classes are generated from the catalog when the runtime is built.

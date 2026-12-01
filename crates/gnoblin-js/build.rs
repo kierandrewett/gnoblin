@@ -5,7 +5,7 @@
 //! What `gnoblin-sdkgen` generates from the schema and the ABI crates is nobody's source and is committed nowhere: this script
 //! renders it into `OUT_DIR` and writes `stock_embedded.rs`, which holds two tables `src/stock.rs` serves from, so the modules
 //! cannot be older or newer than the libraries the runtime is built with. `GENERATED` is the generated half of the TypeScript
-//! library (`gnoblin-core/generated/*`, `gnoblin-std/generated/*`) and the declarations an editor reads. `NATIVE` is the library a
+//! library (`gnoblin/generated/*`, `gnoblin/std/generated/*`) and the declarations an editor reads. `NATIVE` is the library a
 //! shell runs on when it does not use the TypeScript one: the object classes and the package entries, by import name.
 
 use std::fmt::Write as _;

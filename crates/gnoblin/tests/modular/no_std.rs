@@ -28,7 +28,7 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-const CORE_ONLY: &str = r#"import { gnoblin } from "gnoblin-core";
+const CORE_ONLY: &str = r#"import { gnoblin } from "gnoblin";
 
 function tile() {
     const output = gnoblin.outputs.at(0);
@@ -101,7 +101,7 @@ fn example_17_a_js_shell_that_uses_gnoblin_std_is_refused_with_the_library_text_
     let shell = tempfile::tempdir().expect("a directory for the shell");
     fs::write(
         shell.path().join("shell.ts"),
-        "import { gnoblin } from \"gnoblin-core\";\nimport { Workspace } from \"gnoblin-std\";\nnew Workspace(\"main\");\nvoid gnoblin;\n",
+        "import { gnoblin } from \"gnoblin\";\nimport { Workspace } from \"gnoblin/std\";\nnew Workspace(\"main\");\nvoid gnoblin;\n",
     )
     .expect("the shell");
     let prefix = Prefix::new();

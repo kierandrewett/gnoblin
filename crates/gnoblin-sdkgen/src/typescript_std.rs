@@ -11,7 +11,7 @@
 //!   `Layout` interface and its adapter, the module-level functions;
 //! - `index.ts`: all of them.
 //!
-//! These are the binding a TypeScript shell uses as `gnoblin-std/native`. Nothing here knows what a layout does.
+//! These are the binding a TypeScript shell uses as `gnoblin/std/native`. Nothing here knows what a layout does.
 
 use super::model::{
     Arg, Callback, CallbackRet, Elem, FieldDef, Function, Library, Ret, Scalar, Shape, StdObject, StructDef, Tagged,
@@ -100,7 +100,7 @@ impl Renderer<'_> {
         c.blank();
         c.line("function native(): NativeStd {");
         c.line("  if (typeof __gnoblinStd === \"undefined\") {");
-        c.line("    throw new Error(\"gnoblin-std/native needs the JavaScript runtime library (libgnoblin-runtime-js): this shell host has no `__gnoblinStd`\");");
+        c.line("    throw new Error(\"gnoblin/std/native needs the JavaScript runtime library (libgnoblin-runtime-js): this shell host has no `__gnoblinStd`\");");
         c.line("  }");
         c.line("  return __gnoblinStd;");
         c.line("}");
@@ -184,7 +184,7 @@ impl Renderer<'_> {
 
     fn records(&self) -> Result<String, String> {
         let mut c = CodeWriter::new("  ");
-        c.line("import type { Init } from \"gnoblin-std/generated/native\";");
+        c.line("import type { Init } from \"gnoblin/std/generated/native\";");
         let kinds: Vec<String> = self
             .lib
             .groups
@@ -193,7 +193,7 @@ impl Renderer<'_> {
             .map(|group| group.type_name())
             .collect();
         c.line(format!(
-            "import {{ {} }} from \"gnoblin-std/generated/constants\";",
+            "import {{ {} }} from \"gnoblin/std/generated/constants\";",
             kinds.join(", ")
         ));
         c.blank();
@@ -398,19 +398,19 @@ impl Renderer<'_> {
     fn index(&self) -> String {
         let mut code = CodeWriter::new("  ");
         for module in ["constants", "records", "classes", "layouts"] {
-            code.line(format!("export * from \"gnoblin-std/generated/{module}\";"));
+            code.line(format!("export * from \"gnoblin/std/generated/{module}\";"));
         }
         let classes: Vec<String> = self.class_infos().into_iter().map(|class| class.name).collect();
         for record in self.lib.records.iter().filter(|record| record.vtable) {
             let name = vtable_name(&record.name);
             if classes.contains(&name) {
-                code.line(format!("export {{ {name} }} from \"gnoblin-std/generated/classes\";"));
+                code.line(format!("export {{ {name} }} from \"gnoblin/std/generated/classes\";"));
                 code.line(format!(
-                    "export type {{ {name} as {name}Vtable }} from \"gnoblin-std/generated/records\";"
+                    "export type {{ {name} as {name}Vtable }} from \"gnoblin/std/generated/records\";"
                 ));
             }
         }
-        code.line("export { call, functions, type Init } from \"gnoblin-std/generated/native\";");
+        code.line("export { call, functions, type Init } from \"gnoblin/std/generated/native\";");
         code.finish()
     }
 
@@ -679,8 +679,8 @@ impl Renderer<'_> {
         let lib = self.lib;
         let infos = self.class_infos();
         let mut c = CodeWriter::new("  ");
-        c.line("import { call } from \"gnoblin-std/generated/native\";");
-        c.line("import type { Init } from \"gnoblin-std/generated/native\";");
+        c.line("import { call } from \"gnoblin/std/generated/native\";");
+        c.line("import type { Init } from \"gnoblin/std/generated/native\";");
         let names: Vec<String> = lib
             .records
             .iter()
@@ -695,7 +695,7 @@ impl Renderer<'_> {
             })
             .collect();
         c.line(format!(
-            "import {{ {} }} from \"gnoblin-std/generated/records\";",
+            "import {{ {} }} from \"gnoblin/std/generated/records\";",
             names.join(", ")
         ));
         c.blank();

@@ -123,7 +123,7 @@ fn the_core_catalog_renders_the_same_without_the_std_files() {
 fn javascript_installs_the_members_from_the_std_module_and_the_core_module_names_none() {
     let std = generated("object-js", "js/native/gnoblin-std/generated/objects.js");
     for line in [
-        "import * as Core from \"gnoblin-core/generated/objects\";",
+        "import * as Core from \"gnoblin/generated/objects\";",
         "B.augmentGet(Core.Gnoblin, \"workspaces\", () => GnoblinAugment.get().workspaces);",
         "B.augmentGet(Core.Gnoblin, \"displays\", () => GnoblinAugment.get().displays);",
         "B.augmentGet(Core.Gnoblin, \"scene\", () => GnoblinAugment.get().scene);",
@@ -136,11 +136,11 @@ fn javascript_installs_the_members_from_the_std_module_and_the_core_module_names
         assert!(std.contains(line), "the std module lacks `{line}`");
     }
     let core = generated("object-js", "js/native/gnoblin-core/generated/objects.js");
-    for word in ["Augment", "augment", "workspaces", "requestTransition", "gnoblin-std"] {
+    for word in ["Augment", "augment", "workspaces", "requestTransition", "gnoblin/std"] {
         assert!(!core.contains(word), "the core module names `{word}`");
     }
     let declarations = generated("object-types", "js/gnoblin-std/generated/objects.d.ts");
-    assert!(declarations.contains("declare module \"gnoblin-core/generated/objects\" {"));
+    assert!(declarations.contains("declare module \"gnoblin/generated/objects\" {"));
     assert!(declarations.contains("interface Gnoblin {"));
     assert!(declarations.contains("readonly workspaces: Workspaces;"));
     assert!(declarations.contains("interface OutputCollection {"));

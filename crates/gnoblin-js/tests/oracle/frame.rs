@@ -1,4 +1,4 @@
-//! The window frame and the stock titlebar (`gnoblin-std/frame/*`, `titlebar.ts`): the room each edge takes, where the content sits,
+//! The window frame and the stock titlebar (`gnoblin/std/frame/*`, `titlebar.ts`): the room each edge takes, where the content sits,
 //! the outlets and layers, the parts, the titlebar's look in each state and what its buttons and clicks do.
 
 use crate::scn::{At, Home, LEFT, MIDDLE, RIGHT, Scn, V, World};

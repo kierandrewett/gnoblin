@@ -36,7 +36,7 @@ fn line_of(source: &str, needle: &str) -> u32 {
 #[test]
 fn a_throw_in_a_stock_layout_reports_the_stock_ts_line() {
     let (_dir, generation) = generation(
-        "import { FloatingLayout } from \"gnoblin-std\";\n\
+        "import { FloatingLayout } from \"gnoblin/std\";\n\
          const layout = new FloatingLayout();\n\
          (layout as unknown as { cascadeStep: number }).cascadeStep = 0;\n\
          layout.place(10, 10, { x: 0, y: 0, width: 100, height: 100 }, []);\n",

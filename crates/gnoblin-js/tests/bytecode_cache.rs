@@ -13,7 +13,7 @@ use gnoblin_js::{JsBytecodeCache, JsShell, JsShellError};
 mod common;
 use common::*;
 
-const IMPORTS: &str = "import * as libCore from \"gnoblin-core\"; import * as libStd from \"gnoblin-std\"; const lib = { ...libCore, ...libStd };\nvoid lib;\n";
+const IMPORTS: &str = "import * as libCore from \"gnoblin\"; import * as libStd from \"gnoblin/std\"; const lib = { ...libCore, ...libStd };\nvoid lib;\n";
 
 /// A shell over a fresh fake compositor, whose config root is `root` and whose modules are cached by `cache`.
 fn boot(root: &Path, cache: &JsBytecodeCache) -> Result<common::native::CoreShell, JsShellError> {

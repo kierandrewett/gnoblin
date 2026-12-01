@@ -1,4 +1,4 @@
-//! The UI toolkit (`gnoblin-std/ui/*`, `widgets.ts`): box layout, grid, text metrics, paint encoding, event bubbling, key focus, the entry,
+//! The UI toolkit (`gnoblin/std/ui/*`, `widgets.ts`): box layout, grid, text metrics, paint encoding, event bubbling, key focus, the entry,
 //! the clock, the bar and the toast.
 
 use crate::scn::{At, Home, LEFT, MIDDLE, RIGHT, Scn, World};

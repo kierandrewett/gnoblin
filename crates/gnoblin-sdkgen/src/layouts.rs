@@ -131,11 +131,11 @@ fn ts_enums(code: &mut CodeWriter, kind: &str, options: &[OptionDesc], actions: 
 /// The TypeScript module of the built-in layouts and bindings (`layouts.ts`).
 pub fn typescript() -> String {
     let mut code = CodeWriter::new("  ");
-    code.line("import { call } from \"gnoblin-std/generated/native\";");
-    code.line("import { Registration, Workspace } from \"gnoblin-std/generated/classes\";");
-    code.line("import { dragOutcomeFromNative, dragStepToNative } from \"gnoblin-std/generated/records\";");
-    code.line("import type { DragOutcome, DragStep } from \"gnoblin-std/generated/records\";");
-    code.line("import type { Init } from \"gnoblin-std/generated/native\";");
+    code.line("import { call } from \"gnoblin/std/generated/native\";");
+    code.line("import { Registration, Workspace } from \"gnoblin/std/generated/classes\";");
+    code.line("import { dragOutcomeFromNative, dragStepToNative } from \"gnoblin/std/generated/records\";");
+    code.line("import type { DragOutcome, DragStep } from \"gnoblin/std/generated/records\";");
+    code.line("import type { Init } from \"gnoblin/std/generated/native\";");
     code.blank();
     code.line(BASE_TS.trim_matches('\n'));
     code.blank();

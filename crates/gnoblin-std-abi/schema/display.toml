@@ -250,7 +250,7 @@ since = "0.2.0"
 retained = true
 ctor = ["match"]
 example.typescript = '''
-import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin-std";
+import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin/std";
 
 const manager = DisplayManager.get();
 const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }), {
@@ -473,7 +473,7 @@ import {
     Viewport,
     Workspace,
     Workspaces,
-} from "gnoblin-std";
+} from "gnoblin/std";
 
 const manager = DisplayManager.get();
 const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }));
@@ -904,7 +904,7 @@ name = "output_profiles"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { OutputProfile, OutputProfiles } from "gnoblin-std";
+import { OutputProfile, OutputProfiles } from "gnoblin/std";
 
 const profiles = OutputProfiles.get();
 const main = new OutputProfile(

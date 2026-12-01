@@ -21,9 +21,9 @@ fn shell_text(generation: &str, animate: bool) -> String {
         ""
     };
     format!(
-        r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin-core";
-import type {{ Client }} from "gnoblin-core";
-import "gnoblin-std";
+        r#"import {{ ClientCollectionListener, gnoblin }} from "gnoblin";
+import type {{ Client }} from "gnoblin";
+import "gnoblin/std";
 
 // generation {generation}
 class Animator extends ClientCollectionListener {{

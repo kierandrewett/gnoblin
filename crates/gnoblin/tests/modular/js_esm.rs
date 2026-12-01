@@ -29,7 +29,7 @@ fn example_4_a_js_shell_of_es_modules_tiles_real_windows_binds_a_chord_and_maps_
         "a JavaScript shell maps no Python: {files:#?}"
     );
 
-    // `import { Workspace, MasterStackLayout } from "gnoblin-std"`: the windows are tiled master and stack, by the shell and not by
+    // `import { Workspace, MasterStackLayout } from "gnoblin/std"`: the windows are tiled master and stack, by the shell and not by
     // the compositor's own window management.
     let (width, height) = screen_of(&session);
     let mut mapper = Mapper::connect(&session.wayland());

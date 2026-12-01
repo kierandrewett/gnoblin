@@ -1,6 +1,6 @@
 //! The JavaScript shell: what `ShellVm` is for the retired shell, over the same tree link.
 //!
-//! [`JsShell`] attaches to the compositor's tree, loads the embedded `gnoblin-core/host` module, evaluates the
+//! [`JsShell`] attaches to the compositor's tree, loads the embedded `gnoblin/host` module, evaluates the
 //! user's entry module, and then runs one [`JsShell::frame`] per turn of the runtime loop: it applies the
 //! compositor's batch to the mirror, tells the script's listeners what changed, and sends everything the
 //! script wrote as one transaction.
@@ -105,7 +105,7 @@ pub struct JsShellConfig {
     /// The starter, the file the stock desktop is: a shell with no user entry, or whose entry could not load, runs it in the entry's
     /// place ([`JsShell::load_default_config`]). `None` runs nothing in its place, and a failed entry is the failure of the load.
     pub starter: Option<PathBuf>,
-    /// Whether the session declared XR (`GNOBLIN_XR=1`). A config may then import `gnoblin-std/extensions/xr` before the
+    /// Whether the session declared XR (`GNOBLIN_XR=1`). A config may then import `gnoblin/std/extensions/xr` before the
     /// headset's session has started; without it that import works only once the program's `xr` seat is in the tree.
     pub xr_declared: bool,
     /// The monotonic clock the scripts read (`gnoblin.timers.now`, and so every timer, fade, delay and arming window).
@@ -181,12 +181,12 @@ pub struct JsStaging {
 }
 
 impl JsStaging {
-    /// The config to stage generations from: the shell's, with the stock library and `gnoblin-core/host` embedded.
+    /// The config to stage generations from: the shell's, with the stock library and `gnoblin/host` embedded.
     pub fn config(&self) -> &JsConfig {
         &self.js
     }
 
-    /// Installs the host objects in `generation` and loads `gnoblin-core/host`, so `gnoblin.clients` is there when
+    /// Installs the host objects in `generation` and loads `gnoblin/host`, so `gnoblin.clients` is there when
     /// the entry module runs. Run it on a fresh generation, before the entry. A restage inside the same stage
     /// starts its spawns over: what an interrupted generation spawned does not count for the one that replaces it.
     pub fn prepare(&self, generation: &JsGeneration) -> Result<(), JsError> {
@@ -238,7 +238,7 @@ pub struct JsShell {
 }
 
 impl JsShell {
-    /// Attaches to the tree and loads the `gnoblin-core/host` module, so `gnoblin.clients` is there for the entry
+    /// Attaches to the tree and loads the `gnoblin/host` module, so `gnoblin.clients` is there for the entry
     /// module. The stock library is embedded beside it, and `gnoblin` re-exports both. Fails when the link
     /// does not deliver a complete snapshot within five seconds.
     pub fn new(mut link: Box<dyn TreeLink>, config: JsShellConfig) -> Result<Self, JsShellError> {
@@ -747,7 +747,7 @@ impl SwapHost for ShellSwap<'_> {
     }
 }
 
-/// Installs the host functions in `generation` and loads the module that defines the global `gnoblin`: `gnoblin-core/host` on the
+/// Installs the host functions in `generation` and loads the module that defines the global `gnoblin`: `gnoblin/host` on the
 /// TypeScript library, the package entry `gnoblin-core` on the native one. Both run under `budget` or [`HOST_INSTALL_BUDGET`],
 /// whichever is longer. A generation on the native library has the objects of the libraries (`config.natives`) and nothing of the
 /// engine's own object model: no `__gnoblinHost`, no host module.

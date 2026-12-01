@@ -325,7 +325,7 @@ fn rig_on(init: &str, slots: FakeSlots) -> Rig {
     rig_full(init, None, slots, |_| {})
 }
 
-const PRELUDE: &str = "import { Keyboard, Mouse, DialogListener, ClientCollectionListener } from \"gnoblin-core\"; import { Workspace } from \"gnoblin-std\";\n\
+const PRELUDE: &str = "import { Keyboard, Mouse, DialogListener, ClientCollectionListener } from \"gnoblin\"; import { Workspace } from \"gnoblin/std\";\n\
                        const g = globalThis as any;\n\
                        g.g = g;\n\
                        g.log = [];\n\

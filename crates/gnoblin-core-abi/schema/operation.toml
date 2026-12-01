@@ -64,7 +64,7 @@ name = "operation"
 since = "0.2.0"
 kind = "handle"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 
@@ -194,7 +194,7 @@ since = "0.2.0"
 returns = "object:operation"
 raises = ["invalid_argument"]
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 const sleep = gnoblin.process.spawn(["sleep", "30"]);
 const label = sleep
@@ -336,7 +336,7 @@ since = "0.2.0"
 returns = "object:timer"
 raises = ["invalid_argument", "busy"]
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 const sleep = gnoblin.process.spawn(["sleep", "30"]);

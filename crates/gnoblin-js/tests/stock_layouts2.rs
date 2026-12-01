@@ -81,7 +81,7 @@ export function emit(value) {
 fn entry(body: &str) -> String {
     format!(
         "import {{ area, nodes, tiled, place, lay, named, thrown, rect, emit }} from \"harness\";\n\
-         import {{ DwindleLayout, MonocleLayout, StripLayout, CarouselLayout, WorkspaceSlideBinding, Workspace }} from \"gnoblin-std\";\n\
+         import {{ DwindleLayout, MonocleLayout, StripLayout, CarouselLayout, WorkspaceSlideBinding, Workspace }} from \"gnoblin/std\";\n\
          (globalThis as any).__case = () => {{\n{body}\n}};\n\
          void [DwindleLayout, MonocleLayout, StripLayout, CarouselLayout, WorkspaceSlideBinding, Workspace];\n"
     )

@@ -135,7 +135,7 @@ enum InstallItem {
 /// The language an [`InstallItem::Sdk`] installs the generated files of.
 #[derive(Clone, Copy, Debug)]
 enum SdkSet {
-    /// `gnoblin-core/generated/*` and `gnoblin-std/generated/*`: the modules the runtime also embeds, installed so a `tsconfig.json`
+    /// `gnoblin/generated/*` and `gnoblin/std/generated/*`: the modules the runtime also embeds, installed so a `tsconfig.json`
     /// that maps the packages to the installed library finds every module an editor opens.
     TypeScript,
     /// `gnoblin/_generated/*` and `gnoblin/std.py(i)`: likewise for the Python package, whose stubs import them.
@@ -305,7 +305,7 @@ const ITEMS: &[InstallItem] = &[
         set: SdkSet::TypeScript,
     },
     // The declarations of a TypeScript shell (section 11: `share/gnoblin/types/**`). The two packages are declared by their own sources, which
-    // the generated bindings of `gen-sdks` (`gnoblin-std/generated/*`) are part of, so this directory holds what is not a source of the
+    // the generated bindings of `gen-sdks` (`gnoblin/std/generated/*`) are part of, so this directory holds what is not a source of the
     // library: the globals, the two entry modules as the runtime builds them (the stock index plus its host module's exports), and the
     // configuration that maps the package names to those and their submodules to `../js`. A shell's `tsconfig.json` extends it.
     InstallItem::Generated {
@@ -1847,7 +1847,7 @@ mod tests {
         );
         let index = fs::read_to_string(root.join("share/gnoblin/types/gnoblin-std/index.ts")).unwrap();
         assert!(
-            index.ends_with("export * from \"gnoblin-std/generated/objects\";\n"),
+            index.ends_with("export * from \"gnoblin/std/generated/objects\";\n"),
             "{index}"
         );
         assert_eq!(manifest_problems(&root).unwrap().0, Vec::<String>::new());

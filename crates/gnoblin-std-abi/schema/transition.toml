@@ -145,8 +145,8 @@ optional = true
 name = "transition"
 since = "0.2.0"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import "gnoblin/std";
 
 const client = gnoblin.input.primary.focusedClient;
 
@@ -295,8 +295,8 @@ raises = ["invalid_state", "not_found"]
 name = "finished"
 since = "0.2.0"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
-import "gnoblin-std";
+import { Gnoblin } from "gnoblin";
+import "gnoblin/std";
 
 const gnoblin = Gnoblin.get();
 const client = gnoblin.input?.primary?.focusedClient;
@@ -403,7 +403,7 @@ since = "0.2.0"
 raises = ["not_found", "read_only"]
 function = true
 example.typescript = '''
-import "gnoblin-std";
+import "gnoblin/std";
 
 gnoblin.input.primary.focusedClient?.set({ x: 0, y: 0 }, { duration: 400, easing: "ease-out" });
 '''
@@ -525,8 +525,8 @@ raises = ["invalid_state", "denied", "internal"]
 function = true
 returns = "object:transition"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { MasterStackLayout } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { MasterStackLayout } from "gnoblin/std";
 
 const workspace = gnoblin.workspaces.byId("dev");
 const client = gnoblin.input.primary.focusedClient;

@@ -20,7 +20,7 @@ mod common;
 use common::{FakeCompositor, RUNAWAY_BUDGET, honest_role_config, native};
 
 /// A listener that never returns for a window of the app `spin`.
-const SPIN: &str = r#"import { gnoblin } from "gnoblin-core";
+const SPIN: &str = r#"import { gnoblin } from "gnoblin";
 gnoblin.clients.addListener({
     onAdded(client: { appId: string }): void {
         if (client.appId === "spin") {

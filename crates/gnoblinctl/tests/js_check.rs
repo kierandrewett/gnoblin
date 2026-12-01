@@ -168,7 +168,7 @@ fn a_spec_style_init_loads_in_the_dry_run_host() {
     let dir = Dir::new();
     let init = dir.write(
         "shell.ts",
-        "import { FloatingLayout, MasterStackLayout, Workspace } from 'gnoblin-std';\n\nconst input = gnoblin.input.primary;\ngnoblin.workspaces.add(new Workspace('web', { name: 'Web', layout: new MasterStackLayout() }));\ngnoblin.workspaces.add(new Workspace('main', { layout: new FloatingLayout() }));\ngnoblin.clients.style.cornerRadius = 12;\ninput.bind('Super+Return', () => {\n    gnoblin.spawn(['foot']);\n});\n",
+        "import { FloatingLayout, MasterStackLayout, Workspace } from 'gnoblin/std';\n\nconst input = gnoblin.input.primary;\ngnoblin.workspaces.add(new Workspace('web', { name: 'Web', layout: new MasterStackLayout() }));\ngnoblin.workspaces.add(new Workspace('main', { layout: new FloatingLayout() }));\ngnoblin.clients.style.cornerRadius = 12;\ninput.bind('Super+Return', () => {\n    gnoblin.spawn(['foot']);\n});\n",
     );
     let (code, out, err) = check(&init, &[]);
     assert_eq!(code, 0, "stdout: {out}\nstderr: {err}");
@@ -182,7 +182,7 @@ fn a_refusal_of_the_std_library_is_refused_here_as_a_session_refuses_it() {
     let dir = Dir::new();
     let init = dir.write(
         "shell.ts",
-        "import { Workspace } from 'gnoblin-std';\n\ngnoblin.workspaces.add(new Workspace('web'));\ngnoblin.workspaces.add(new Workspace('web'));\n",
+        "import { Workspace } from 'gnoblin/std';\n\ngnoblin.workspaces.add(new Workspace('web'));\ngnoblin.workspaces.add(new Workspace('web'));\n",
     );
     let (code, out, err) = check(&init, &["--json"]);
     assert_eq!(code, 1, "{err}");
@@ -222,7 +222,7 @@ fn a_name_the_gnoblin_module_does_not_export_is_refused_with_the_name() {
     let dir = Dir::new();
     let init = dir.write(
         "shell.ts",
-        "import { NoSuchLayout } from 'gnoblin-core'; import { Workspace } from 'gnoblin-std';\nexport const w = [Workspace, NoSuchLayout];\n",
+        "import { NoSuchLayout } from 'gnoblin'; import { Workspace } from 'gnoblin/std';\nexport const w = [Workspace, NoSuchLayout];\n",
     );
     let (code, _, err) = check(&init, &[]);
     assert_eq!(code, 1, "{err}");
@@ -378,8 +378,8 @@ fn types_init_writes_the_real_sources_and_a_second_run_keeps_an_edited_tsconfig(
             "{file}"
         );
     }
-    for package in ["gnoblin-core", "gnoblin-std"] {
-        let index = fs::read_to_string(library.join(package).join("index.ts")).expect("the index is written");
+    for (directory, package) in [("gnoblin-core", "gnoblin"), ("gnoblin-std", "gnoblin/std")] {
+        let index = fs::read_to_string(library.join(directory).join("index.ts")).expect("the index is written");
         // A bare import is the native library's at run time, so the editor's entry re-exports its generated classes.
         assert_eq!(
             Some(index.as_str()),
@@ -659,7 +659,7 @@ fn a_wrong_property_or_a_wrong_value_is_a_type_error_when_a_compiler_is_installe
     let wrong_key = dir.write("key/shell.ts", "gnoblin.clients.style.cornerRadus = 12;\n");
     let wrong_value = dir.write(
         "value/shell.ts",
-        "import { Workspace } from \"gnoblin-std\";\ngnoblin.workspaces.add(new Workspace({ id: \"a\", layout: \"spiral\" }));\n",
+        "import { Workspace } from \"gnoblin/std\";\ngnoblin.workspaces.add(new Workspace({ id: \"a\", layout: \"spiral\" }));\n",
     );
     for (file, named) in [(&wrong_key, "cornerRadus"), (&wrong_value, "spiral")] {
         let (code, out, err) = check(file, &["--types"]);

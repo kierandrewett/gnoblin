@@ -813,7 +813,7 @@ mod tests {
             internal_lines(
                 Language::TypeScript,
                 "a.ts",
-                "import { Client } from \"gnoblin-core/generated/objects\";"
+                "import { Client } from \"gnoblin/generated/objects\";"
             )
             .len(),
             1
@@ -837,7 +837,7 @@ mod tests {
             internal_lines(
                 Language::TypeScript,
                 "a.ts",
-                "import { Client, verbs } from \"gnoblin-core\";"
+                "import { Client, verbs } from \"gnoblin\";"
             )
             .is_empty()
         );

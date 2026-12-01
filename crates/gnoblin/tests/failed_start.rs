@@ -28,11 +28,11 @@ struct Script {
 
 const TYPESCRIPT: Script = Script {
     entry: "shell.ts",
-    broken: "import { gnoblin } from \"gnoblin-core\";\n\nconst broken: number = = 5;\n",
+    broken: "import { gnoblin } from \"gnoblin\";\n\nconst broken: number = = 5;\n",
     error_mentions: "shell.ts:3",
     working: |origin| {
         format!(
-            "import {{ gnoblin }} from \"gnoblin-core\";\n\n\
+            "import {{ gnoblin }} from \"gnoblin\";\n\n\
              gnoblin.onClientCreated((client) => {{\n    client.bounds = {{ x: {origin}, y: {origin}, width: 500, height: 300 }};\n}});\n"
         )
     },

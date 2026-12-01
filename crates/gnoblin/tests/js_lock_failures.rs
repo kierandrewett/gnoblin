@@ -44,7 +44,7 @@ use support::lock_session::*;
 /// global and read-only.
 macro_rules! library {
     () => {
-        "import * as libCore from \"gnoblin-core\"; import * as libStd from \"gnoblin-std\"; const lib = { ...libCore, ...libStd };\n\
+        "import * as libCore from \"gnoblin\"; import * as libStd from \"gnoblin/std\"; const lib = { ...libCore, ...libStd };\n\
          const { gnoblin: _runtime, ...exported } = lib;\n\
          Object.assign(globalThis, exported);\n"
     };

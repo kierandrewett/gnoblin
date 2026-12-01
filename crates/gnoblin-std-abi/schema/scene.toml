@@ -467,7 +467,7 @@ name = "place"
 since = "0.2.0"
 raises = ["not_found"]
 example.typescript = '''
-import { SceneNode } from "gnoblin-std";
+import { SceneNode } from "gnoblin/std";
 
 const room = new SceneNode({ id: "xr-room", position: { x: 0, y: 1.2, z: -2 } });
 room.place({ rotation: { x: 0, y: Math.PI / 4, z: 0 }, uniformScale: 1 });
@@ -525,8 +525,8 @@ since = "0.2.0"
 base = "scene_node"
 retained = true
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { View } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { View } from "gnoblin/std";
 
 const panel = new View({ size: { width: 0.9, height: 0.55 }, fit: "contain", input: "forward" });
 const focused = gnoblin.input?.primary?.focusedClient;
@@ -675,8 +675,8 @@ name = "show_client"
 since = "0.2.0"
 raises = ["not_found"]
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { View } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { View } from "gnoblin/std";
 
 const client = gnoblin.input?.primary?.focusedClient;
 if (client) {
@@ -771,8 +771,8 @@ since = "0.2.0"
 base = "scene_node"
 retained = true
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
-import { Camera2D, Camera3D, GnoblinAugment, InputContextAugment } from "gnoblin-std";
+import { Gnoblin } from "gnoblin";
+import { Camera2D, Camera3D, GnoblinAugment, InputContextAugment } from "gnoblin/std";
 
 const gnoblin = Gnoblin.get();
 const seat = gnoblin.input.primary;
@@ -990,8 +990,8 @@ name = "scene"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { ArcLayout, SceneNode, View, Workspace } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ArcLayout, SceneNode, View, Workspace } from "gnoblin/std";
 
 const desktop = new Workspace("desktop", { layout: new ArcLayout({ radius: 1200, spacing: 0.35 }) });
 gnoblin.workspaces.add(desktop);

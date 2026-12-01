@@ -35,7 +35,7 @@ session.log(f\"settings: after = {str(gnoblin.compositor.user_shaders).lower()}\
 ";
 
 /// The same shell in TypeScript, whose runtime commits the document it builds.
-const TYPESCRIPT: &str = "import { gnoblin } from \"gnoblin-core/generated/objects\";
+const TYPESCRIPT: &str = "import { gnoblin } from \"gnoblin/generated/objects\";
 console.log(`settings: before = ${gnoblin.compositor.userShaders}`);
 gnoblin.compositor.userShaders = false;
 console.log(`settings: after = ${gnoblin.compositor.userShaders}`);
