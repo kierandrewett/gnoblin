@@ -18,6 +18,14 @@ gnoblin-model = { path = "../gnoblin-model" }
 gnoblin-schema = { path = "../gnoblin-schema" }
 # The fake compositor behind the tree link (`compositor`), which every shell runtime's tests share.
 gnoblin-tree-client = { path = "../gnoblin-tree-client" }
+# The fake reads a shell's transaction and writes its changes with the compositor's codec, checks it with the
+# compositor's revision rule and validator, and keeps the tree in the compositor's scene (`gnoblin_render`), against the
+# schema catalog as its classes. No compositor crate: the codec and the rules are the scene crate's.
+gnoblin-proto = { path = "../gnoblin-proto" }
+gnoblin-render = { path = "../gnoblin-render" }
+# A `shader` effect's source is compiled by the renderers' validator (`shader::user`), as the compositor compiles it.
+gnoblin-render-frame = { path = "../gnoblin-render-frame" }
+gnoblin-types.workspace = true
 
 [lints]
 workspace = true

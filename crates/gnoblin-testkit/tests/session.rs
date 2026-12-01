@@ -141,8 +141,9 @@ fn a_stale_refusal_is_sent_again_on_the_next_base() {
     session
         .set(WINDOW, "x", MirrorValue::Double(5.0), instant())
         .expect("the node exists");
+    // A second write the shell may make: a window's `title` is the compositor's (`read-only`), so the shell writes `y`.
     session
-        .set(WINDOW, "title", text("mine"), instant())
+        .set(WINDOW, "y", MirrorValue::Double(6.0), instant())
         .expect("the node exists");
     session.flush().expect("a flush");
     assert_eq!(comp.number(WINDOW, "x"), 0.0, "a refused transaction applies nothing");
