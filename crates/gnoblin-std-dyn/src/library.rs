@@ -72,19 +72,45 @@ fn open_path(path: &str) -> Option<*mut c_void> {
     (!handle.is_null()).then_some(handle)
 }
 
-fn symbol(handle: *mut c_void, name: &str) -> Result<*mut c_void, String> {
+/// The export `name` of the library `soname` opened as `handle`.
+pub(crate) fn symbol(handle: *mut c_void, soname: &str, name: &str) -> Result<*mut c_void, String> {
     let c_name = CString::new(name).map_err(|error| error.to_string())?;
     // SAFETY: `handle` is a live library handle and `c_name` a NUL-terminated string.
     let found = unsafe { dlsym(handle, c_name.as_ptr()) };
     if found.is_null() {
-        Err(format!("{SONAME} has no export `{name}`"))
+        Err(format!("{soname} has no export `{name}`"))
     } else {
         Ok(found)
     }
 }
 
+/// Opens the library `soname` of the package `package` (`gnoblin-std`): first by its name through the loader's own search
+/// (`LD_LIBRARY_PATH`, the system directories), then beside the library that holds `anchor` (the core).
+///
+/// # Errors
+///
+/// The text a shell reports when it is in neither: `<package> is not installed (looked for <soname> in ...)`.
+pub(crate) fn open_library(soname: &str, package: &str, anchor: *const c_void) -> Result<*mut c_void, String> {
+    let mut looked = vec!["the loader search path".to_owned()];
+    let mut handle = open_path(soname);
+    let first_failure = dl_error();
+    if handle.is_none()
+        && let Some(directory) = directory_of(anchor)
+    {
+        let beside = directory.join(soname);
+        looked.push(directory.display().to_string());
+        handle = open_path(&beside.to_string_lossy());
+    }
+    handle.ok_or_else(|| {
+        format!(
+            "{package} is not installed (looked for {soname} in {}): {first_failure}",
+            looked.join(", ")
+        )
+    })
+}
+
 /// The text `last_error` has for the last failure on this thread.
-fn text_of(last_error: LastErrorFn) -> Option<String> {
+pub(crate) fn text_of(last_error: LastErrorFn) -> Option<String> {
     // SAFETY: with a null buffer and zero capacity the call only returns the length.
     let len = unsafe { last_error(core::ptr::null_mut(), 0) };
     if len == 0 {
@@ -132,24 +158,9 @@ impl StdLib {
     /// The text a shell reports: the library is not installed (it names the file and where it looked), is of another ABI
     /// major, or is older than this layer needs.
     pub fn load(anchor: *const c_void) -> Result<StdLib, String> {
-        let mut looked = vec!["the loader search path".to_owned()];
-        let mut handle = open_path(SONAME);
-        let first_failure = dl_error();
-        if handle.is_none()
-            && let Some(directory) = directory_of(anchor)
-        {
-            let beside = directory.join(SONAME);
-            looked.push(directory.display().to_string());
-            handle = open_path(&beside.to_string_lossy());
-        }
-        let Some(handle) = handle else {
-            return Err(format!(
-                "gnoblin-std is not installed (looked for {SONAME} in {}): {first_failure}",
-                looked.join(", ")
-            ));
-        };
-        let get_api = symbol(handle, "gnoblin_std_get_api")?;
-        let last_error = symbol(handle, "gnoblin_std_last_error")?;
+        let handle = open_library(SONAME, "gnoblin-std", anchor)?;
+        let get_api = symbol(handle, SONAME, "gnoblin_std_get_api")?;
+        let last_error = symbol(handle, SONAME, "gnoblin_std_last_error")?;
         // SAFETY: the two exports have the types the std ABI crate declares (`StdGetApiFn`, `StdLastErrorFn`).
         let (get_api, last_error): (GetApiFn, LastErrorFn) = unsafe {
             (

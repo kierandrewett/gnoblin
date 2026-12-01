@@ -32,9 +32,10 @@ use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyT
 use crate::callback::report;
 use crate::errors::to_py;
 use crate::generation::{self, WRONG_THREAD, current_ctx, with_state};
-use crate::std_native::library;
+use crate::std_native::{library, services_library};
 
-/// The namespaces the core serves; every other is the std library's.
+/// The namespaces the core serves. `gnoblin.services` is the services library's (`gnoblin_std_dyn::serves`), and every other is the
+/// std library's.
 const CORE_NAMESPACES: &[&str] = &["gnoblin.model"];
 
 /// References the script dropped, to be released on the shell thread.
@@ -529,6 +530,12 @@ fn raw_for(namespace: &str) -> PyResult<Served> {
         let raw = unsafe { table.as_ref() }.ok_or_else(|| to_py(None, "the core gave no object table"))?;
         return Ok((raw, gnoblin_core::private::last_error));
     }
+    if gnoblin_std_dyn::serves(namespace) {
+        let raw = services_library()?
+            .object_api(ctx, namespace)
+            .map_err(|error| to_py(Some(ErrorKind::from_code(error.code)), &error.message))?;
+        return Ok((raw, gnoblin_std_dyn::services_last_error_text));
+    }
     let library = library()?;
     let raw = library
         .object_api(ctx, namespace)
@@ -536,8 +543,8 @@ fn raw_for(namespace: &str) -> PyResult<Served> {
     Ok((raw, gnoblin_std_dyn::last_error_text))
 }
 
-/// Opens the namespace `namespace` (`gnoblin.std`), which asks the library that serves it. Raises `ImportError` when the std library is
-/// not installed.
+/// Opens the namespace `namespace` (`gnoblin.std`, `gnoblin.services`), which asks the library that serves it. Raises `ImportError`
+/// when that library is not installed.
 #[pyfunction]
 fn open(namespace: &str) -> PyResult<ObjectNamespace> {
     let (raw, last_error) = raw_for(namespace)?;

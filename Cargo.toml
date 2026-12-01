@@ -97,6 +97,9 @@ members = [
     "crates/gnoblin-service-screensaver",
     "crates/gnoblin-service-sessionidle",
     "crates/gnoblin-service-testkit",
+    "crates/gnoblin-services",
+    "crates/gnoblin-services-abi",
+    "crates/gnoblin-services-impl",
     "crates/gnoblin-services-role",
     "crates/gnoblin-session",
     "crates/gnoblin-shell-discovery",
@@ -370,16 +373,19 @@ gnoblin-paint = { path = "crates/gnoblin-paint" }
 gnoblin-js = { path = "crates/gnoblin-js" }
 # The Rust shell SDK, published to crates.io so a shell builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
-# depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi,
-# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin (the crate a shell depends on).
+# depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
+# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the crate a shell depends
+# on).
 gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
 gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "0.2.0-alpha.0" }
+gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "0.2.0-alpha.0" }
 gnoblin-object = { path = "crates/gnoblin-object", version = "0.2.0-alpha.0" }
 gnoblin-macros = { path = "crates/gnoblin-macros", version = "0.2.0-alpha.0" }
 gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "0.2.0-alpha.0" }
 gnoblin-core = { path = "crates/gnoblin-core", version = "0.2.0-alpha.0" }
 gnoblin-std = { path = "crates/gnoblin-std", version = "0.2.0-alpha.0" }
+gnoblin-services = { path = "crates/gnoblin-services", version = "0.2.0-alpha.0" }
 gnoblin = { path = "crates/gnoblin", version = "0.2.0-alpha.0" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }

@@ -8,12 +8,14 @@
 //! .gnoblin/                  everything below is rewritten on every call; commit none of it
 //!   .gitignore               "*", so a dotfiles repository ignores the directory
 //!   VERSION                  the version that wrote the directory
-//!   tsconfig.json            strict ES2023, bundler resolution, and the two `paths` that map the library
+//!   tsconfig.json            strict ES2023, bundler resolution, and the `paths` that map the library
 //!   gnoblin.d.ts             the globals (`gnoblin`, `console`)
 //!   lib/gnoblin-core/**.ts   the sources of `gnoblin`: `gnoblin` is lib/gnoblin-core/index.ts,
 //!                            `gnoblin/host/client` is lib/gnoblin-core/host/client.ts, ...
 //!   lib/gnoblin-std/**.ts    the sources of `gnoblin/std`: `gnoblin/std/scene/node` is
 //!                            lib/gnoblin-std/scene/node.ts, ...
+//!   lib/gnoblin-services/**  `gnoblin/services`: its entry and the generated declarations of each service
+//!                            (`gnoblin/services/power` is lib/gnoblin-services/power.d.ts)
 //! ```
 //!
 //! A refresh reaches the editor without a step: the sources, the declarations and the generated `tsconfig.json` are
@@ -81,8 +83,9 @@ const LEGACY_TYPES_HEADER: &str = "// gnoblin.d.ts: the types of the Gnoblin Jav
 ///
 /// The options: strict, ES modules resolved the way a bundler does, `.ts` extensions
 /// importable (the runtime resolves them), and no emit, because nothing here compiles: the runtime strips types itself.
-/// Each package, `gnoblin` and `gnoblin/std`, is mapped with its submodules to the real sources
-/// (`lib/gnoblin-core/index.ts` and `lib/gnoblin-core/*`, the same for `gnoblin-std`; `gnoblin/std/*` is the longer pattern, so it wins over `gnoblin/*`), which is what makes
+/// Each package, `gnoblin`, `gnoblin/std` and `gnoblin/services`, is mapped with its submodules to the real sources
+/// (`lib/gnoblin-core/index.ts` and `lib/gnoblin-core/*`, the same for `gnoblin-std` and `gnoblin-services`; `gnoblin/std/*` is the
+/// longer pattern, so it wins over `gnoblin/*`), which is what makes
 /// go-to-definition open them and `Camera3D` extend the one `Node`. The declaration file is listed in
 /// `files` so the editor loads it whatever the user's `include` matches. Every path is relative to this file.
 #[must_use]
@@ -117,6 +120,8 @@ fn render_tsconfig_over(entries: &str, library: &str) -> String {
                 "gnoblin/*": [format!("{}/gnoblin-core/*", dotted(library))],
                 "gnoblin/std": [format!("{}/gnoblin-std/index.ts", dotted(entries))],
                 "gnoblin/std/*": [format!("{}/gnoblin-std/*", dotted(library))],
+                "gnoblin/services": [format!("{}/gnoblin-services/index.ts", dotted(entries))],
+                "gnoblin/services/*": [format!("{}/gnoblin-services/*", dotted(library))],
             },
         },
         "files": [format!("./{TYPES_FILE}")],

@@ -15,6 +15,8 @@ gnoblin-schema.workspace = true
 # The two ABIs, read through their own `reflect` declarations (constants, handles, callbacks, `repr(C)` records and the function tables).
 gnoblin-core-abi.workspace = true
 gnoblin-std-abi.workspace = true
+# The catalog of `gnoblin.services`, which the services library's ABI crate carries beside its table (`SCHEMA_PATH`).
+gnoblin-services-abi.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

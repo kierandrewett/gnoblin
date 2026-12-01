@@ -1,0 +1,16 @@
+# The public surface of the `power` module of the `gnoblin.services` namespace: every object and member, with the version that
+# added it. Written by `cargo xtask gen-sdks --update`; reviewed like source.
+#
+# `cargo xtask gen-sdks --check` compares this file with crates/gnoblin-services-abi/schema. An entry here that is missing or
+# different in the catalog is a removal or change; when `released` covers its `since` it is a breaking change and fails with
+# no way to bless it inside this major. A new entry in the catalog is additive and is recorded with `--update`.
+#
+# `released none` means the surface is still unstable: the release commit sets it
+# to the version that ships, and from then on its entries are frozen.
+released none
+
+member | power.available | property bool ro | 0.2.0
+member | power.changed | signal () | 0.2.0
+member | power.reason | property string ro | 0.2.0
+
+object | power | base none service | 0.2.0

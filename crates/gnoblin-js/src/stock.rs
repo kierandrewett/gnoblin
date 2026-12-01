@@ -1,12 +1,12 @@
-//! The stock library: the TypeScript every generation can import as `gnoblin` and `gnoblin/std`.
+//! The stock library: the TypeScript every generation can import as `gnoblin`, `gnoblin/std` and `gnoblin/services`.
 //!
 //! The hand-written sources live in `data/js/gnoblin-core/` and `data/js/gnoblin-std/` and are installed as data under
-//! `<prefix>/share/gnoblin/js/<directory>/` (`cargo xtask dist`). The two directories are the two packages, and a package is
-//! imported by its specifier, not by the name of its directory: `gnoblin-core/` is `gnoblin` and `gnoblin-std/` is `gnoblin/std`
-//! ([`PACKAGE_DIRS`]). They are read at run time: the loader finds a package by the
-//! directories of [`stock_search_path`], and a package that is in none of them is an import error that says where it looked
-//! (`gnoblin/std is not installed (looked in: ...)`). A shell that imports only `gnoblin` therefore runs on a prefix that has
-//! no std library, which is the point of the split.
+//! `<prefix>/share/gnoblin/js/<directory>/` (`cargo xtask dist`). The directories are the packages, and a package is
+//! imported by its specifier, not by the name of its directory: `gnoblin-core/` is `gnoblin`, `gnoblin-std/` is `gnoblin/std` and
+//! `gnoblin-services/` (which holds only its entry: the rest is generated) is `gnoblin/services` ([`PACKAGE_DIRS`]). They are read at
+//! run time: the loader finds a package by the directories of [`stock_search_path`], and a package that is in none of them is an import
+//! error that says where it looked (`gnoblin/std is not installed (looked in: ...)`). A shell that imports only `gnoblin` therefore runs
+//! on a prefix that has no std library, which is the point of the split.
 //!
 //! The generated modules (`gnoblin/generated/*`, `gnoblin/std/generated/*`: the schema's classes, the ABI constants, the verbs,
 //! the std classes and records) are the exception. `gnoblin-sdkgen` renders them from the schema and the ABI crates in `build.rs`
@@ -57,21 +57,32 @@ pub(crate) const CORE_PACKAGE: &str = "gnoblin";
 /// named `std`: it would be shadowed by this package.
 pub(crate) const STD_PACKAGE: &str = "gnoblin/std";
 
-/// The packages of the library, core first, by the specifier a script imports them by.
+/// The optional package of desktop services (the battery), which imports `gnoblin` and nothing of std. Its entry is `gnoblin/services`
+/// and each service is a module of it (`gnoblin/services/power`); every module of it is generated from the services library's catalog
+/// and runs on the native library and the TypeScript one alike. Its directory, `gnoblin-services`, holds only the entry.
+pub(crate) const SERVICES_PACKAGE: &str = "gnoblin/services";
+
+/// The packages whose entry re-exports a host module, core first, by the specifier a script imports them by.
 pub const PACKAGES: [&str; 2] = [CORE_PACKAGE, STD_PACKAGE];
 
 /// Each package's directory under the library root, and its specifier.
-const PACKAGE_DIRS: [(&str, &str); 2] = [("gnoblin-core", CORE_PACKAGE), ("gnoblin-std", STD_PACKAGE)];
+const PACKAGE_DIRS: [(&str, &str); 3] = [
+    ("gnoblin-core", CORE_PACKAGE),
+    ("gnoblin-std", STD_PACKAGE),
+    ("gnoblin-services", SERVICES_PACKAGE),
+];
 
 /// The package a specifier names or sits under (`gnoblin/std/layout` is in `gnoblin/std`, `gnoblin/host` in `gnoblin`), if it is
-/// one of the stock library's. The std package is tried first: its specifiers also start with `gnoblin/`.
+/// one of the stock library's. The std and services packages are tried first: their specifiers also start with `gnoblin/`.
 pub(crate) fn package_of(specifier: &str) -> Option<&'static str> {
-    [STD_PACKAGE, CORE_PACKAGE].into_iter().find(|package| {
-        specifier == *package
-            || specifier
-                .strip_prefix(package)
-                .is_some_and(|rest| rest.starts_with('/'))
-    })
+    [SERVICES_PACKAGE, STD_PACKAGE, CORE_PACKAGE]
+        .into_iter()
+        .find(|package| {
+            specifier == *package
+                || specifier
+                    .strip_prefix(package)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
 }
 
 /// The import name the engine runs the starter under when a shell has no user entry (or its entry could not load), if it was given one.
@@ -416,6 +427,10 @@ const STD_ENTRY_MODULE: &str = "gnoblin/std";
 
 const STD_ENTRY_SOURCE: &str = "import \"gnoblin\";\nexport * from \"gnoblin/std/generated/objects\";\n";
 
+/// The package entry `gnoblin/services` on the native library: every class of the services library. A service's own module
+/// (`gnoblin/services/power`) is generated with the classes.
+const SERVICES_ENTRY_SOURCE: &str = "import \"gnoblin\";\nexport * from \"gnoblin/services/generated/objects\";\n";
+
 /// The modules of the native library by import name: the object classes the generator rendered when this crate was built, the
 /// package entries over them, and the engine's own module that reads the document, as the embedded TypeScript the loader strips
 /// (they are plain JavaScript, which strips to itself).
@@ -442,6 +457,7 @@ fn native_modules() -> HashMap<String, JsTypeScriptModule> {
             module(VERBS_MODULE, verbs),
             module(CORE_ENTRY_MODULE, CORE_ENTRY_SOURCE),
             module(STD_ENTRY_MODULE, STD_ENTRY_SOURCE),
+            module(SERVICES_PACKAGE, SERVICES_ENTRY_SOURCE),
         ])
         .collect()
 }
@@ -507,8 +523,12 @@ impl StockLibrary {
                     }
                     // The explicit object paths (`gnoblin/std/generated/objects`) are served on this library too, as they were before
                     // the native one existed: a shell that mixes them with the package entries is on this library, and runs as it ran.
+                    // So is every module of the services package, which is generated and has no TypeScript of its own.
                     for (name, module) in native_modules() {
-                        if name.ends_with("generated/objects") || name.ends_with("generated/object_base") {
+                        if name.ends_with("generated/objects")
+                            || name.ends_with("generated/object_base")
+                            || package_of(&name) == Some(SERVICES_PACKAGE)
+                        {
                             stock.entry(name).or_insert(module);
                         }
                     }
@@ -686,7 +706,11 @@ mod tests {
         // (`NATIVE`), which is not part of the TypeScript library.
         let (declarations, library): (Vec<_>, Vec<_>) =
             library.into_iter().partition(|(file, _)| file.ends_with(".d.ts"));
-        assert_eq!(declarations.len(), 3, "object_base and the two objects declarations");
+        assert_eq!(
+            declarations.len(),
+            5,
+            "object_base, the objects declarations of the three packages and the services package's `power`"
+        );
         assert!(
             sources
                 .values()

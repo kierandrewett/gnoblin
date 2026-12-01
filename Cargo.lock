@@ -1010,6 +1010,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core",
  "gnoblin-macros",
+ "gnoblin-services",
  "gnoblin-std",
 ]
 
@@ -2087,6 +2088,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-schema",
+ "gnoblin-services-abi",
  "gnoblin-std-abi",
  "pyo3",
  "rquickjs",
@@ -2205,6 +2207,37 @@ name = "gnoblin-service-testkit"
 version = "0.2.0-alpha.0"
 
 [[package]]
+name = "gnoblin-services"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core",
+ "gnoblin-core-abi",
+ "gnoblin-object",
+ "gnoblin-sdkgen",
+ "gnoblin-services-abi",
+]
+
+[[package]]
+name = "gnoblin-services-abi"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core-abi",
+]
+
+[[package]]
+name = "gnoblin-services-impl"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "futures-lite",
+ "gnoblin-core",
+ "gnoblin-core-abi",
+ "gnoblin-object",
+ "gnoblin-sdkgen",
+ "gnoblin-services-abi",
+ "zbus",
+]
+
+[[package]]
 name = "gnoblin-services-role"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2285,6 +2318,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-sdkgen",
+ "gnoblin-services-abi",
  "gnoblin-std-abi",
 ]
 
@@ -6161,6 +6195,7 @@ dependencies = [
  "gnoblin-js-types",
  "gnoblin-schema",
  "gnoblin-sdkgen",
+ "gnoblin-services-abi",
  "gnoblin-shell-host",
  "gnoblin-std-abi",
  "proc-macro2",

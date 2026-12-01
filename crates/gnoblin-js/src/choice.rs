@@ -27,7 +27,7 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 use crate::loader::resolve_file;
-use crate::stock::package_of;
+use crate::stock::{SERVICES_PACKAGE, package_of};
 
 /// The modules of the stock packages the native library serves: the package entries, the generated object modules and the verbs.
 const NATIVE_MODULES: [&str; 6] = [
@@ -96,7 +96,8 @@ fn read_module(path: &Path, source: &str) -> Option<Reads> {
             continue;
         }
         let specifier: &str = specifier.as_str();
-        if NATIVE_MODULES.contains(&specifier) {
+        // Every module of the services package is generated and served on both libraries, so it needs neither.
+        if NATIVE_MODULES.contains(&specifier) || package_of(specifier) == Some(SERVICES_PACKAGE) {
             continue;
         }
         if package_of(specifier).is_some() {

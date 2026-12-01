@@ -38,6 +38,9 @@ use crate::elf::{self, Elf};
 /// The SONAME of the std library, which a std shell and nothing else of the core's tier links.
 pub const STD_SONAME: &str = "libgnoblin-std.so.1";
 
+/// The SONAME of the services library, beside std on the core.
+pub const SERVICES_SONAME: &str = gnoblin_services_abi::SONAME;
+
 const USAGE: &str = "\
 usage: cargo xtask dist-check [--prefix P [--destdir D] [--libdir NAME]] [--staged [--profile NAME]] [--core FILE]
                               [--launcher FILE] [--std FILE] [--shell FILE]... [--std-shell FILE]... [--run]
@@ -187,9 +190,38 @@ pub fn check_std_shell(elf: &Elf) -> Vec<String> {
 /// The std library: its own SONAME, `NODELETE`, exactly the exports of its `exports.txt`, and the core it builds on (and nothing else
 /// of ours), never the reverse.
 pub fn check_std_library(elf: &Elf) -> Vec<String> {
+    check_library_on_core(
+        elf,
+        STD_SONAME,
+        "the std library",
+        "gnoblin_std_",
+        gnoblin_std_abi::export_names(),
+    )
+}
+
+/// The services library: the same rules as std's, with its own SONAME and exports. It builds on the core only, never on std.
+pub fn check_services_library(elf: &Elf) -> Vec<String> {
+    check_library_on_core(
+        elf,
+        SERVICES_SONAME,
+        "the services library",
+        "gnoblin_services_",
+        gnoblin_services_abi::export_names(),
+    )
+}
+
+/// A library above the core (std, services): SONAME `soname`, `NODELETE`, exactly `exports` (each starting with `prefix`) and the core
+/// it builds on and nothing else of ours.
+fn check_library_on_core<'a>(
+    elf: &Elf,
+    soname: &str,
+    what: &str,
+    prefix: &str,
+    exports: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
     let mut problems = Vec::new();
-    if elf.soname.as_deref() != Some(STD_SONAME) {
-        problems.push(format!("SONAME is {:?}, expected `{STD_SONAME}`", elf.soname));
+    if elf.soname.as_deref() != Some(soname) {
+        problems.push(format!("SONAME is {:?}, expected `{soname}`", elf.soname));
     }
     if !elf.is_nodelete() {
         problems.push("is not linked with `-z nodelete` (FLAGS_1 lacks NODELETE): a retired shell generation's registrations point into it".to_owned());
@@ -203,10 +235,10 @@ pub fn check_std_library(elf: &Elf) -> Vec<String> {
         .find(|needed| needed.starts_with("libgnoblin") && !is_core(needed))
     {
         problems.push(format!(
-            "needs `{other}`: the std library builds on the core and on nothing else of ours"
+            "needs `{other}`: {what} builds on the core and on nothing else of ours"
         ));
     }
-    let expected: BTreeSet<String> = gnoblin_std_abi::export_names().map(str::to_owned).collect();
+    let expected: BTreeSet<String> = exports.map(str::to_owned).collect();
     let defined: BTreeSet<String> = elf.defined.iter().cloned().collect();
     for missing in expected.difference(&defined) {
         problems.push(format!("does not define `{missing}`, which its exports.txt lists"));
@@ -214,7 +246,7 @@ pub fn check_std_library(elf: &Elf) -> Vec<String> {
     for extra in defined.difference(&expected) {
         let why = if extra.starts_with("__rust") || extra.starts_with("rust_") {
             "a Rust runtime symbol leaked into the dynamic symbol table"
-        } else if extra.starts_with("gnoblin_") && !extra.starts_with("gnoblin_std_") {
+        } else if extra.starts_with("gnoblin_") && !extra.starts_with(prefix) {
             "a copy of a core symbol: the library must call the installed core, not carry one"
         } else {
             "it is not in exports.txt"
@@ -1245,6 +1277,37 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
                 gnoblin_std_abi::ABI_PATCH,
             );
             outcome.report(&format!("std SONAME links in {}", libdir.display()), &problems);
+        }
+    }
+    // The services library, when the prefix or the tree has it: checked as std is.
+    let services_path = libdir
+        .as_ref()
+        .map(|libdir| libdir.join(SERVICES_SONAME))
+        .filter(|path| path.exists())
+        .or_else(|| {
+            staged_dir
+                .as_ref()
+                .map(|dir| dir.join(SERVICES_SONAME))
+                .filter(|path| path.exists())
+        });
+    if let Some(path) = &services_path
+        && let Some(services) = read_elf(path, &mut outcome, &mut files)
+    {
+        outcome.report(
+            &format!("services {}", path.display()),
+            &check_services_library(&services),
+        );
+        let (_, problems) = check_resolution(path, &services, &system_dirs);
+        outcome.report(&format!("loader resolution of {}", path.display()), &problems);
+        if let Some(libdir) = libdir.as_ref().filter(|libdir| path.starts_with(libdir)) {
+            let problems = check_links(
+                libdir,
+                "libgnoblin-services",
+                gnoblin_services_abi::ABI_MAJOR,
+                gnoblin_services_abi::ABI_MINOR,
+                gnoblin_services_abi::ABI_PATCH,
+            );
+            outcome.report(&format!("services SONAME links in {}", libdir.display()), &problems);
         }
     }
     for path in &options.shells {

@@ -51,6 +51,9 @@ const RUNTIMES: [(&str, &str, bool); 2] = [
 /// What cargo names the std library's `cdylib`, and its linker name (`GNOBLIN_STD_LIB_DIR`).
 const STD_BUILT_NAME: &str = "libgnoblin_std_impl.so";
 const STD_LINKER_NAME: &str = "libgnoblin-std.so";
+/// What cargo names the services library's `cdylib`, and its linker name (`GNOBLIN_SERVICES_LIB_DIR`).
+const SERVICES_BUILT_NAME: &str = "libgnoblin_services_impl.so";
+const SERVICES_LINKER_NAME: &str = "libgnoblin-services.so";
 
 #[derive(Debug, PartialEq, Eq)]
 struct StageOptions {
@@ -112,7 +115,12 @@ fn build(options: &StageOptions) -> Result<(), String> {
             Err(format!("`cargo build {}` failed ({status})", named.join(" ")))
         }
     };
-    run(&["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-runtime-js"])?;
+    run(&[
+        "gnoblin-core-impl",
+        "gnoblin-std-impl",
+        "gnoblin-services-impl",
+        "gnoblin-runtime-js",
+    ])?;
     // The Python runtime links the system libpython: a machine without its development files has a tree without that runtime.
     if let Err(message) = run(&["gnoblin-runtime-python"]) {
         println!("[stage] the Python runtime was not built, so `.py` shells have no runtime in this tree: {message}");
@@ -165,6 +173,28 @@ fn stage_std_dir(dir: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(soname))
 }
 
+/// Checks the services library Cargo wrote in `dir`, if it wrote one, and links it under the SONAME and the linker name, as std is.
+fn stage_services_dir(dir: &Path) -> Result<Option<PathBuf>, String> {
+    let built = dir.join(SERVICES_BUILT_NAME);
+    if !built.exists() {
+        return Ok(None);
+    }
+    let services = elf::read(&built).map_err(|error| format!("{}: {error}", built.display()))?;
+    let problems = dist_check::check_services_library(&services);
+    if !problems.is_empty() {
+        return Err(format!(
+            "{} is not a shippable services library, so it is not staged:\n  {}",
+            built.display(),
+            problems.join("\n  ")
+        ));
+    }
+    let soname = dir.join(dist_check::SERVICES_SONAME);
+    crate::dist::write_link(&soname, SERVICES_BUILT_NAME).map_err(|error| error.to_string())?;
+    crate::dist::write_link(&dir.join(SERVICES_LINKER_NAME), dist_check::SERVICES_SONAME)
+        .map_err(|error| error.to_string())?;
+    Ok(Some(soname))
+}
+
 /// Checks each language runtime Cargo wrote in `dir` and links it into `dir/gnoblin/` under the name the loader looks for. Returns the
 /// links made. A runtime that was not built is skipped, which is how a tree without Python reads.
 fn stage_runtimes_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
@@ -207,6 +237,12 @@ pub fn run(args: &[String]) -> ExitCode {
         let dir = options.target_dir.join(&options.profile);
         let core = stage_dir(&dir)?;
         let std = stage_std_dir(&dir)?;
+        if let Some(services) = stage_services_dir(&dir)? {
+            println!(
+                "[stage] {} -> {SERVICES_BUILT_NAME}: a shell that uses services finds the library beside the core",
+                services.display()
+            );
+        }
         if options.build && std.is_none() {
             return Err(format!("{} was not built", dir.join(STD_BUILT_NAME).display()));
         }

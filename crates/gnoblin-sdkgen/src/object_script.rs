@@ -22,17 +22,24 @@
 //!
 //! Paths: `js/native/<package>/generated/objects.js` for each namespace, with `js/native/gnoblin-core/generated/object_base.js` once (the
 //! modules the native library is, named by their import names: the JavaScript runtime embeds them apart from the TypeScript library),
-//! and `js/<package>/generated/objects.d.ts` with `js/gnoblin-core/generated/object_base.d.ts` for the editor; `python/gnoblin/objects/{model,std}.py`
+//! and `js/<package>/generated/objects.d.ts` with `js/gnoblin-core/generated/object_base.d.ts` for the editor; `python/gnoblin/objects/{model,std,services}.py`
 //! (and `.pyi`) with `python/gnoblin/objects/__init__.py` and `_base.py` once.
+//!
+//! A namespace whose modules are imported one at a time (`gnoblin.services`, see `objects::has_module_paths`) also gets an entry for each
+//! module of its catalog, which re-exports what that module declares: `js/native/gnoblin-services/<module>.js` and
+//! `js/gnoblin-services/<module>.d.ts` (`import { Power } from "gnoblin/services/power"`), and the package `python/gnoblin/services/`
+//! with `<module>.py` (`from gnoblin.services.power import Power`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gnoblin_schema::{CallbackDecl, Catalog, EnumDecl, Namespace, ObjectType};
 
 use super::declarations::{Declarations, note};
 use super::describe::member_text;
 use super::docs::{DocLanguage, NO_DOCS, NamespaceDocs, base_of};
-use super::objects::{foreign_handle, foreign_handles, stem_of};
+use super::objects::{
+    CatalogModule, declared_after, foreign_handle, foreign_handles, has_module_paths, module_names, modules_of, stem_of,
+};
 use super::text::pascal;
 use super::{Comment, File, SdkSpec, Target, object_js, object_py, values};
 
@@ -241,6 +248,7 @@ pub(super) fn quote(text: &str) -> String {
 pub(super) fn package_of(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin",
+        "services" => "gnoblin/services",
         _ => "gnoblin/std",
     })
 }
@@ -250,6 +258,7 @@ pub(super) fn package_of(namespace: &Namespace) -> Result<&'static str, String> 
 pub(super) fn package_dir_of(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin-core",
+        "services" => "gnoblin-services",
         _ => "gnoblin-std",
     })
 }
@@ -257,6 +266,125 @@ pub(super) fn package_dir_of(namespace: &Namespace) -> Result<&'static str, Stri
 /// The Python module (under `gnoblin.objects`) a namespace's generated classes are in.
 pub(super) fn module_of(namespace: &Namespace) -> Result<&'static str, String> {
     stem_of(namespace)
+}
+
+/// What a TypeScript module that re-exports `names` of `from` says: the values in an `export { }` and the types in an `export type { }`.
+fn reexport_ts(values: &[String], types: &[String], from: &str) -> String {
+    let mut text = String::new();
+    if !values.is_empty() {
+        text.push_str(&format!("export {{ {} }} from \"{from}\";\n", values.join(", ")));
+    }
+    if !types.is_empty() {
+        text.push_str(&format!("export type {{ {} }} from \"{from}\";\n", types.join(", ")));
+    }
+    if text.is_empty() {
+        text.push_str("export {};\n");
+    }
+    text
+}
+
+/// The JavaScript entry of each module of `namespace`: `js/native/<package>/<module>.js`, which re-exports the classes the module
+/// declares from the namespace's generated module, whose text is `js`.
+fn module_entries_js(catalog: &Catalog, namespace: &Namespace, js: &str) -> Result<Vec<File>, String> {
+    let declared = declared_after(js, &["export class ", "export const "]);
+    let from = format!("{}/generated/objects", package_of(namespace)?);
+    let dir = package_dir_of(namespace)?;
+    Ok(modules_of(catalog, namespace)
+        .iter()
+        .map(|module| File {
+            path: format!("js/native/{dir}/{}.js", module.name),
+            comment: Some(Comment::Slashes),
+            text: reexport_ts(&js_names(module, &declared), &[], &from),
+        })
+        .collect())
+}
+
+fn js_names(module: &CatalogModule<'_>, declared: &BTreeSet<String>) -> Vec<String> {
+    module_names(
+        module,
+        |object| values::js_class(&object.name, &object.export),
+        declared,
+    )
+}
+
+/// The declarations of each module of `namespace` for an editor: `js/<package>/<module>.d.ts`, over the namespace's declarations `dts`.
+fn module_entries_dts(catalog: &Catalog, namespace: &Namespace, dts: &str) -> Result<Vec<File>, String> {
+    let values = declared_after(
+        dts,
+        &[
+            "export declare class ",
+            "export declare abstract class ",
+            "export declare const ",
+        ],
+    );
+    let types = declared_after(dts, &["export type ", "export interface "]);
+    let from = format!("{}/generated/objects", package_of(namespace)?);
+    let dir = package_dir_of(namespace)?;
+    Ok(modules_of(catalog, namespace)
+        .iter()
+        .map(|module| File {
+            path: format!("js/{dir}/{}.d.ts", module.name),
+            comment: Some(Comment::Slashes),
+            text: reexport_ts(&js_names(module, &values), &js_names(module, &types), &from),
+        })
+        .collect())
+}
+
+/// The Python package of `namespace` at the path a shell imports (`gnoblin.services`): `__init__.py` with every class of
+/// `gnoblin.objects.<stem>`, and one module for each module of the catalog with the classes it declares. `py` is the text of
+/// `gnoblin.objects.<stem>` (its stub, for `stub`).
+fn python_package(catalog: &Catalog, namespace: &Namespace, py: &str, stub: bool) -> Result<Vec<File>, String> {
+    let stem = module_of(namespace)?;
+    let extension = if stub { "pyi" } else { "py" };
+    let declared = declared_after(py, &["class "]);
+    let entry = if stub {
+        format!("from gnoblin.objects.{stem} import *\n")
+    } else {
+        format!(
+            "\"\"\"The classes of the {stem} library: `import gnoblin.{stem}`, or one module of it (`from gnoblin.{stem}.<module> import ...`).\"\"\"\n\nfrom gnoblin.objects import {stem} as _library\n\n__all__ = []\nfor _name in dir(_library):\n    _item = getattr(_library, _name)\n    if not _name.startswith(\"_\") and getattr(_item, \"__module__\", None) == _library.__name__:\n        globals()[_name] = _item\n        __all__.append(_name)\ndel _name, _item\n"
+        )
+    };
+    let mut files = vec![File {
+        path: format!("python/gnoblin/{stem}/__init__.{extension}"),
+        comment: Some(Comment::Hash),
+        text: entry,
+    }];
+    for module in modules_of(catalog, namespace) {
+        let names = module_names(
+            &module,
+            |object| values::py_class(&object.name, &object.export),
+            &declared,
+        );
+        let text = if stub {
+            names
+                .iter()
+                .map(|name| format!("from gnoblin.objects.{stem} import {name} as {name}\n"))
+                .collect()
+        } else if names.is_empty() {
+            format!(
+                "\"\"\"The `{}` module of the {stem} library.\"\"\"\n\n__all__ = []\n",
+                module.name
+            )
+        } else {
+            format!(
+                "\"\"\"The `{module}` module of the {stem} library: `from gnoblin.{stem}.{module} import {first}`.\"\"\"\n\nfrom gnoblin.objects.{stem} import {list}\n\n__all__ = [{quoted}]\n",
+                module = module.name,
+                first = names[0],
+                list = names.join(", "),
+                quoted = names
+                    .iter()
+                    .map(|name| format!("\"{name}\""))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+        };
+        files.push(File {
+            path: format!("python/gnoblin/{stem}/{}.{extension}", module.name),
+            comment: Some(Comment::Hash),
+            text,
+        });
+    }
+    Ok(files)
 }
 
 /// Writes the JavaScript modules.
@@ -274,10 +402,14 @@ impl Target for ObjectJsTarget {
             text: object_js::BASE_JS.to_owned(),
         }];
         for namespace in spec.objects.namespaces() {
+            let js = object_js::render_js(&ScriptView::new(&spec.objects, &namespace))?;
+            if has_module_paths(&namespace) {
+                files.extend(module_entries_js(&spec.objects, &namespace, &js)?);
+            }
             files.push(File {
                 path: format!("js/native/{}/generated/objects.js", package_dir_of(&namespace)?),
                 comment: Some(Comment::Slashes),
-                text: object_js::render_js(&ScriptView::new(&spec.objects, &namespace))?,
+                text: js,
             });
         }
         Ok(files)
@@ -306,10 +438,14 @@ impl Target for ObjectPyTarget {
             },
         ];
         for namespace in spec.objects.namespaces() {
+            let py = object_py::render(&ScriptView::new(&spec.objects, &namespace), false)?;
+            if has_module_paths(&namespace) {
+                files.extend(python_package(&spec.objects, &namespace, &py, false)?);
+            }
             files.push(File {
                 path: format!("python/gnoblin/objects/{}.py", module_of(&namespace)?),
                 comment: Some(Comment::Hash),
-                text: object_py::render(&ScriptView::new(&spec.objects, &namespace), false)?,
+                text: py,
             });
         }
         Ok(files)
@@ -339,18 +475,24 @@ impl Target for ObjectTypesTarget {
         ];
         for namespace in spec.objects.namespaces() {
             let view = ScriptView::new(&spec.objects, &namespace).with_docs(spec.docs.namespace(&namespace));
-            files.push(File {
-                path: format!("js/{}/generated/objects.d.ts", package_dir_of(&namespace)?),
-                comment: Some(Comment::Slashes),
-                text: object_js::render_dts(&view)?,
-            });
+            let dts = object_js::render_dts(&view)?;
             let python = ScriptView::new(&spec.objects, &namespace)
                 .with_docs(spec.docs.namespace(&namespace))
                 .with_flavor(DocLanguage::Python);
+            let pyi = object_py::render(&python, true)?;
+            if has_module_paths(&namespace) {
+                files.extend(module_entries_dts(&spec.objects, &namespace, &dts)?);
+                files.extend(python_package(&spec.objects, &namespace, &pyi, true)?);
+            }
+            files.push(File {
+                path: format!("js/{}/generated/objects.d.ts", package_dir_of(&namespace)?),
+                comment: Some(Comment::Slashes),
+                text: dts,
+            });
             files.push(File {
                 path: format!("python/gnoblin/objects/{}.pyi", module_of(&namespace)?),
                 comment: Some(Comment::Hash),
-                text: object_py::render(&python, true)?,
+                text: pyi,
             });
         }
         Ok(files)

@@ -20,7 +20,7 @@ use std::rc::Rc;
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_js::rquickjs::{self, Array, Ctx, Exception, Function, Object, Value};
 use gnoblin_js::{JsNative, ScriptIds};
-use gnoblin_std_dyn::{Callable, Dyn, StdError, StdLib};
+use gnoblin_std_dyn::{Callable, Dyn, ServicesLib, StdError, StdLib};
 
 /// The script half: the table of references and the helpers that need the script's own reflection.
 const SUPPORT: &str = r#"
@@ -60,6 +60,8 @@ const SUPPORT: &str = r#"
 thread_local! {
     /// The library, once opened.
     static LIBRARY: RefCell<Option<Rc<StdLib>>> = const { RefCell::new(None) };
+    /// The services library, once a script imported its package.
+    static SERVICES: RefCell<Option<Rc<ServicesLib>>> = const { RefCell::new(None) };
     /// The generation of the core the script that is evaluating (or serving) belongs to.
     static CONTEXT: Cell<GnoblinCtx> = const { Cell::new(0) };
     /// An address inside the core, which says where the core is.
@@ -177,6 +179,17 @@ pub(crate) fn entered<R>(f: impl FnOnce(&dyn Enter) -> Result<R, String>) -> Res
         return f(unsafe { &*pointer });
     }
     crate::instance::with_enter(f).unwrap_or_else(|| Err(NO_SHELL.to_owned()))
+}
+
+/// The services library, opened the first time a script imports its package: by its name, then beside the core, as std is.
+pub(crate) fn services_library() -> Result<Rc<ServicesLib>, String> {
+    if let Some(library) = SERVICES.with(|slot| slot.borrow().clone()) {
+        return Ok(library);
+    }
+    let anchor = ANCHOR.with(Cell::get) as *const std::ffi::c_void;
+    let library = Rc::new(ServicesLib::load(anchor)?);
+    SERVICES.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&library)));
+    Ok(library)
 }
 
 pub(crate) fn library() -> Result<Rc<StdLib>, String> {

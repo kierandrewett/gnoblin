@@ -214,6 +214,7 @@ fn area_of(schema: &Schema) -> String {
 fn rust_crate(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin",
+        "services" => "gnoblin::services",
         _ => "gnoblin::std",
     })
 }
@@ -1061,6 +1062,15 @@ mod tests {
     use crate::model::MODEL_DIRS;
     use crate::{render, workspace_root};
 
+    /// The directory the declarations of the namespace whose stem is `stem` are written under (`js/<directory>/generated/`).
+    fn package_dir_of_stem(stem: &str) -> &'static str {
+        match stem {
+            "model" => "gnoblin-core",
+            "services" => "gnoblin-services",
+            _ => "gnoblin-std",
+        }
+    }
+
     fn get<'a>(json: &'a Json, key: &str) -> &'a Json {
         let Json::Obj(fields) = json else {
             panic!("not an object looking for `{key}`");
@@ -1159,7 +1169,7 @@ mod tests {
             );
             seen += 1;
         }
-        assert_eq!(seen, 2, "the core and the std library");
+        assert_eq!(seen, 3, "the core, the std library and the services library");
     }
 
     /// The lines of a generated file, trimmed.
@@ -1187,7 +1197,7 @@ mod tests {
                 .next()
                 .expect("a stem")
                 .to_owned();
-            let package = if stem == "model" { "gnoblin-core" } else { "gnoblin-std" };
+            let package = package_dir_of_stem(&stem);
             let ts = lines_of(&files, &format!("js/{package}/generated/objects.d.ts"));
             let py = lines_of(&files, &format!("python/gnoblin/objects/{stem}.pyi"));
             let rust: Vec<String> = lines_of(&files, &format!("rust-objects/{stem}_api.rs"))
@@ -1276,7 +1286,7 @@ mod tests {
                 .next()
                 .expect("a stem")
                 .to_owned();
-            let package = if stem == "model" { "gnoblin-core" } else { "gnoblin-std" };
+            let package = package_dir_of_stem(&stem);
             let ts = lines_of(&files, &format!("js/{package}/generated/objects.d.ts"));
             let py = lines_of(&files, &format!("python/gnoblin/objects/{stem}.pyi"));
             let rust: Vec<String> = lines_of(&files, &format!("rust-objects/{stem}_api.rs"))

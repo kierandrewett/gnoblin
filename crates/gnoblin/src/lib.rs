@@ -37,9 +37,13 @@
 //! - [`std`] (the default feature `std`): the desktop above the core: workspaces, layouts, styles, the scene and the policies.
 //!   `use gnoblin::std::prelude::*;` brings the root's classes, the std library's classes and the members the std library adds
 //!   to the core's classes into scope. Never write `use gnoblin::std;`: it shadows Rust's own `std`.
+//! - [`services`] (the feature `services`): the desktop services, one module per service: the battery as
+//!   [`services::power::Power`]. `use gnoblin::services::prelude::*;` brings the root's classes and
+//!   `g.objects()?.services()?`, the handle a service is got from, into scope.
 //!
 //! A shell that wants none of the desktop builds with `gnoblin = { version = "0.2", default-features = false }`: it links the
-//! core library alone and never loads the std library.
+//! core library alone and never loads the std library. The services library is loaded only by a shell built with the feature
+//! `services`, and needs the core alone.
 
 pub use gnoblin_core::*;
 pub use gnoblin_macros::main;
@@ -72,5 +76,39 @@ pub mod std {
 
         pub use crate::Result;
         pub use gnoblin_std::ErrorKind;
+    }
+}
+
+/// The desktop services: what a bar reads from the rest of the system, one module per service (`gnoblin::services::power`). The
+/// library depends on the core only, so a shell that uses no std can use it. Its clients of system services run at process scope
+/// and survive a reload.
+///
+/// ```no_run
+/// use gnoblin::services::power::Power;
+/// use gnoblin::services::prelude::*;
+///
+/// #[gnoblin::main]
+/// fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+///     let power = Power::get(&g.objects()?.services()?)?;
+///     power.on_changed(|g| g.log("the battery changed"))?.keep();
+///     Ok(())
+/// }
+/// ```
+#[cfg(feature = "services")]
+pub mod services {
+    pub use gnoblin_services::*;
+
+    /// The names a shell that uses services wants in scope: `use gnoblin::services::prelude::*;`.
+    ///
+    /// It brings this crate under the name `gnoblin`, so `#[gnoblin::main]` and `gnoblin::Result` work with nothing else imported,
+    /// the classes of the core (`Gnoblin`, `Client`, ...), [`Result`](crate::Result) and [`ObjectsServicesExt`], whose `services()`
+    /// gives the handle a service is got from: `Power::get(&g.objects()?.services()?)?`. A service's classes are imported from its
+    /// module (`use gnoblin::services::power::Power;`).
+    pub mod prelude {
+        pub use crate as gnoblin;
+        pub use gnoblin_core::*;
+        pub use gnoblin_services::ObjectsServicesExt;
+
+        pub use crate::Result;
     }
 }

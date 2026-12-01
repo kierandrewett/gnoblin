@@ -247,11 +247,7 @@ fn copy_catalogs(to: &Path) {
         }
     }
     let root = workspace_root();
-    for dir in [
-        crate::model::SCHEMA_DIR,
-        crate::model::MODEL_DIRS[0],
-        crate::model::MODEL_DIRS[1],
-    ] {
+    for dir in std::iter::once(crate::model::SCHEMA_DIR).chain(crate::model::MODEL_DIRS) {
         copy(&root.join(dir), &to.join(dir));
     }
 }
