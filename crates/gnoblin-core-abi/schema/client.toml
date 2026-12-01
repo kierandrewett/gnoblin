@@ -1388,6 +1388,15 @@ since = "0.2.0"
 readonly = true
 always = true
 
+# The colour scheme, accent, contrast and reduced-motion preferences the session tells its applications, and the shell's override of them
+# (`appearance` module): `gnoblin.appearance`.
+[[object.property]]
+name = "appearance"
+type = "object:appearance"
+since = "0.2.0"
+readonly = true
+always = true
+
 # The build identity: Gnoblin, GNOME, Mutter, the script engine and the control API, and the commit and build that made this one.
 [[object.method]]
 name = "version"

@@ -180,4 +180,28 @@ mod tests {
             );
         }
     }
+
+    /// The document a shell commits when it writes `gnoblin.appearance` (`gnoblin.model` `appearance`) is published as the values the
+    /// portal serves: the scheme as the portal's number, the accent as its sRGB components, `high` contrast and reduced motion as 1.
+    #[test]
+    fn a_shells_appearance_override_is_published_as_the_portal_values() {
+        let fields = published(
+            r##"{"appearance":{"color-scheme":"prefer-dark","accent":"#3584e4","high-contrast":true,"reduced-motion":true}}"##,
+        );
+        assert_eq!(fields.get(member::COLOR_SCHEME), Some(&Value::Uint(1)));
+        assert_eq!(
+            fields.get(member::ACCENT_RED),
+            Some(&Value::Double(f64::from(0x35_u8) / 255.0))
+        );
+        assert_eq!(
+            fields.get(member::ACCENT_GREEN),
+            Some(&Value::Double(f64::from(0x84_u8) / 255.0))
+        );
+        assert_eq!(
+            fields.get(member::ACCENT_BLUE),
+            Some(&Value::Double(f64::from(0xe4_u8) / 255.0))
+        );
+        assert_eq!(fields.get(member::CONTRAST), Some(&Value::Uint(1)));
+        assert_eq!(fields.get(member::REDUCED_MOTION), Some(&Value::Uint(1)));
+    }
 }

@@ -42,7 +42,7 @@ mod keys;
 mod manager;
 mod pointer;
 mod seat;
-mod settings;
+pub(in crate::model) mod settings;
 mod trigger;
 
 use trigger::{ParsedTrigger, SeatClaim};
@@ -373,7 +373,19 @@ pub(in crate::model) fn user_shaders(cx: &Cx<'_>) -> bool {
 
 /// Writes `compositor.user-shaders`, or with none takes it back to the default: the document the input manager holds has it from now on.
 pub(in crate::model) fn write_user_shaders(cx: &Cx<'_>, value: &Val) -> Res<()> {
-    settings::write_compositor(cx, settings::DeviceSetting::UserShaders, value)
+    let setting = settings::DeviceSetting::UserShaders;
+    if settings::write_service(cx, setting, value)? {
+        cx.changed_on(cx.me(), setting.property());
+    }
+    Ok(())
+}
+
+/// What a shell wrote to `setting` in this generation, none while it wrote nothing: a setting of no device, read by the service it is of.
+pub(in crate::model) fn written_setting(
+    cx: &Cx<'_>,
+    setting: settings::DeviceSetting,
+) -> Option<settings::DeviceSettingValue> {
+    with(cx.ctx(), |table| table.settings.get(setting))
 }
 
 /// Implements the classes of the catalog.

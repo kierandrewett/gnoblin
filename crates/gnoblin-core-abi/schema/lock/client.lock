@@ -63,6 +63,7 @@ member | client.width | property double rw,animated | 0.2.0
 member | client.x | property double rw,animated | 0.2.0
 member | client.y | property double rw,animated | 0.2.0
 member | client.z | property double rw,animated | 0.2.0
+member | gnoblin.appearance | property object:appearance ro,always | 0.2.0
 member | gnoblin.authentication | property object:authentication ro,always | 0.2.0
 member | gnoblin.client_app_id_changed | signal (client:object:client, app_id:string) | 0.2.0
 member | gnoblin.client_closed | signal (client:object:client) | 0.2.0

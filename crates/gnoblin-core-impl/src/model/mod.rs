@@ -12,7 +12,8 @@
 //! - [`input`]: the input matcher, its contexts, devices, bindings and claims;
 //! - the services of the session, each one object a generation makes on first use and a module of its own: [`session`] (the session, the
 //!   configuration reload and the build identity), [`process`], [`idle`], [`launches`], [`dialogs`] (and the polkit view of them),
-//!   [`lock`] (what a lock screen reads of the session lock), [`virtual_output`] and [`inset`]; [`glue`] is what they share.
+//!   [`lock`] (what a lock screen reads of the session lock), [`virtual_output`], [`inset`] and [`appearance`] (the colour scheme and the
+//!   other preferences the session tells its applications); [`glue`] is what they share.
 //!
 //! The model of a generation is made on first use and told what the compositor sent by [`pumped`], which the dispatch loop calls once
 //! for each pump of the link. Nothing a listener does happens inside the call or the pump that caused it: the library queues every
@@ -27,6 +28,7 @@ use gnoblin_object::{Obj, Res};
 
 use crate::events::ShellEvent;
 
+mod appearance;
 mod client;
 mod collection;
 mod dialogs;
@@ -65,6 +67,7 @@ pub(crate) fn register(builder: &mut Builder) {
     session::register(builder);
     process::register(builder);
     idle::register(builder);
+    appearance::register(builder);
     launches::register(builder);
     input::register(builder);
     dialogs::register(builder);
@@ -177,6 +180,7 @@ pub(crate) fn forget(ctx: GnoblinCtx) {
     session::forget(ctx);
     process::forget(ctx);
     idle::forget(ctx);
+    appearance::forget(ctx);
     launches::forget(ctx);
     input::forget(ctx);
     dialogs::forget(ctx);
