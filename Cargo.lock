@@ -1090,7 +1090,7 @@ dependencies = [
  "gnoblin-paint",
  "gnoblin-proto",
  "gnoblin-runtime-js",
- "gnoblin-services",
+ "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-shell-discovery",
  "gnoblin-shell-host",
@@ -1225,7 +1225,7 @@ dependencies = [
  "gnoblin-compat-x11-xsettings",
  "gnoblin-compositor",
  "gnoblin-log",
- "gnoblin-services",
+ "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-xwayland",
  "tempfile",
@@ -1381,7 +1381,7 @@ dependencies = [
  "gnoblin-provider-wire",
  "gnoblin-schema",
  "gnoblin-sdkgen",
- "gnoblin-services",
+ "gnoblin-services-role",
  "gnoblin-shell-host",
  "gnoblin-testkit",
  "gnoblin-tree-client",
@@ -2205,7 +2205,7 @@ name = "gnoblin-service-testkit"
 version = "0.2.0-alpha.0"
 
 [[package]]
-name = "gnoblin-services"
+name = "gnoblin-services-role"
 version = "0.2.0-alpha.0"
 dependencies = [
  "futures-lite",

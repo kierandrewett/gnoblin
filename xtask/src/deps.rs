@@ -131,7 +131,7 @@ const HUB_FRAME: &str = "gnoblin-render-frame";
 /// compositor and not the reverse.
 const CLIENT_SIDE: &[&str] = &[
     "gnoblin-js",
-    "gnoblin-services",
+    "gnoblin-services-role",
     "gnoblin-shell-host",
     "gnoblin-tree-client",
     "xdg-desktop-portal-gnoblin",
@@ -272,14 +272,14 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 ///
 /// What remains are role entry points, named because the binary is what runs a role:
 /// `gnoblin-session` for the guardian, `gnoblin-js` (until the script runtime moves into the core's
-/// shell host) and `gnoblin-services` for the two roles the guardian starts, and
+/// shell host) and `gnoblin-services-role` for the two roles the guardian starts, and
 /// `gnoblin-shell-discovery`, the pure rule that names the shell a start runs. Each is the top of its
 /// own process, so an edge to it decides nothing the composition root decides — the compositor, the
 /// engine and the policy crates stay out of reach either way.
 const BINARY_ROOTS: &[&str] = &[
     "gnoblin-session",
     "gnoblin-js",
-    "gnoblin-services",
+    "gnoblin-services-role",
     "gnoblin-shell-discovery",
 ];
 
@@ -923,7 +923,7 @@ fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
 /// policy crate directly would be a second composition root — two places deciding which
 /// backend runs, which IPC server serves and how a snapshot becomes an object.
 ///
-/// A role entry crate is a *client*, and this rule does not reach through it: `gnoblin-services`
+/// A role entry crate is a *client*, and this rule does not reach through it: `gnoblin-services-role`
 /// depends on `gnoblin-client`, the object model and the primitives because that is what a
 /// services role is, and `gnoblin-js` on the client and the configuration layer for the same
 /// reason. Constraining those edges here would be a second copy of `client-side-isolation`,
@@ -1561,7 +1561,7 @@ mod tests {
                     "gnoblin-compositor",
                     "gnoblin-compat-host",
                     "gnoblin-shell-host",
-                    "gnoblin-services",
+                    "gnoblin-services-role",
                     "gnoblin-core-abi",
                     "gnoblin-log",
                 ],
@@ -1811,7 +1811,7 @@ mod tests {
                 &[
                     "gnoblin-session",
                     "gnoblin-js",
-                    "gnoblin-services",
+                    "gnoblin-services-role",
                     "gnoblin-shell-discovery",
                 ],
             )]),
@@ -1823,11 +1823,11 @@ mod tests {
     fn a_role_entry_crate_may_depend_on_the_client_and_the_model() {
         // The failure this prevents: `binary-roots` reaching through the binary into the
         // crates it links, so a services role could not name the client it is built on.
-        // `gnoblin-services` is a client crate; its edges are `client-side-isolation`'s to
+        // `gnoblin-services-role` is a client crate; its edges are `client-side-isolation`'s to
         // judge and that rule allows every foundation crate.
         assert_eq!(
             violations(&[(
-                "gnoblin-services",
+                "gnoblin-services-role",
                 &["gnoblin-client", "gnoblin-model", "gnoblin-proto", "gnoblin-types"],
             )]),
             Vec::<String>::new()
@@ -1845,10 +1845,10 @@ mod tests {
     fn a_role_entry_crate_may_not_depend_on_the_engine() {
         // The edge the plan forbids for a role, and the rule that forbids it is the client
         // one: a role that linked the compositor would run inside the session it talks to.
-        let reported = violations(&[("gnoblin-services", &["gnoblin-wayland"])]);
+        let reported = violations(&[("gnoblin-services-role", &["gnoblin-wayland"])]);
         assert_eq!(reported.len(), 1, "expected one violation, got {reported:#?}");
         assert!(
-            reported[0].starts_with("gnoblin-services -> gnoblin-wayland [client-side-isolation]"),
+            reported[0].starts_with("gnoblin-services-role -> gnoblin-wayland [client-side-isolation]"),
             "unexpected violation: {}",
             reported[0]
         );
@@ -1868,7 +1868,7 @@ mod tests {
     #[test]
     fn a_service_crate_may_not_depend_on_the_engine() {
         // Each `gnoblin-service-*` crate is a role's agent, served in the services process, so it is a
-        // client like `gnoblin-services` and may not link the engine.
+        // client like `gnoblin-services-role` and may not link the engine.
         let reported = violations(&[("gnoblin-service-polkit", &["gnoblin-wayland"])]);
         assert_eq!(reported.len(), 1, "expected one violation, got {reported:#?}");
         assert!(
@@ -2052,14 +2052,14 @@ mod tests {
         assert_eq!(
             violations(&[
                 ("gnoblin-cursor", &["gnoblin-model", "gnoblin-types"]),
-                ("gnoblin-services", &["gnoblin-cursor"]),
+                ("gnoblin-services-role", &["gnoblin-cursor"]),
             ]),
             vec![
                 "gnoblin-cursor -> gnoblin-model [cursor-isolation]: `gnoblin-cursor` may depend only on \
                  gnoblin-log and gnoblin-types among workspace crates, not `gnoblin-model`"
                     .to_owned(),
-                "gnoblin-services -> gnoblin-cursor [cursor-isolation]: only the pointer's users may depend on \
-                 `gnoblin-cursor`; `gnoblin-services` is not one of them"
+                "gnoblin-services-role -> gnoblin-cursor [cursor-isolation]: only the pointer's users may depend on \
+                 `gnoblin-cursor`; `gnoblin-services-role` is not one of them"
                     .to_owned(),
             ]
         );
@@ -2076,7 +2076,7 @@ mod tests {
                     "gnoblin-service-privacy",
                     &["futures-lite", "gnoblin-log", "pipewire", "zbus"]
                 ),
-                ("gnoblin-services", &["gnoblin-service-privacy"]),
+                ("gnoblin-services-role", &["gnoblin-service-privacy"]),
             ]),
             Vec::<String>::new()
         );
@@ -2092,9 +2092,9 @@ mod tests {
     /// the graph through the agent, not directly.
     #[test]
     fn pipewire_is_linked_only_by_the_export_and_the_privacy_agent() {
-        let found = violations(&[("gnoblin-services", &["pipewire"])]);
+        let found = violations(&[("gnoblin-services-role", &["pipewire"])]);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].starts_with("gnoblin-services -> pipewire ["), "{found:?}");
+        assert!(found[0].starts_with("gnoblin-services-role -> pipewire ["), "{found:?}");
     }
 
     /// A test target may link a sibling engine to run it; a shipped dependency may not.

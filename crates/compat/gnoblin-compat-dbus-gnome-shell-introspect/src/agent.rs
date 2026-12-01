@@ -1,6 +1,6 @@
 //! The org.gnome.Shell.Introspect adapter, linked into the services role.
 //!
-//! `gnoblin-services` owns the privileged connection and names no compat adapter. This
+//! `gnoblin-services-role` owns the privileged connection and names no compat adapter. This
 //! module is the composition the `gnoblin` binary makes: it asks the adapter to connect to
 //! the compositor's graph, and serves `org.gnome.Shell.Introspect` on the session bus with the
 //! gate the configuration chose. The adapter owns the socket and configuration reads.

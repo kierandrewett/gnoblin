@@ -97,7 +97,7 @@ members = [
     "crates/gnoblin-service-screensaver",
     "crates/gnoblin-service-sessionidle",
     "crates/gnoblin-service-testkit",
-    "crates/gnoblin-services",
+    "crates/gnoblin-services-role",
     "crates/gnoblin-session",
     "crates/gnoblin-shell-discovery",
     "crates/gnoblin-std-portal",

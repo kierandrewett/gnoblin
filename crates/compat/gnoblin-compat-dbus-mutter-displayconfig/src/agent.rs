@@ -1,6 +1,6 @@
 //! The `org.gnome.Mutter.DisplayConfig` adapter, linked into the services role.
 //!
-//! `gnoblin-services` owns the privileged connection and names no compat adapter. This module
+//! `gnoblin-services-role` owns the privileged connection and names no compat adapter. This module
 //! is the composition the `gnoblin` binary makes: it opens its own compositor subscription,
 //! serves `org.gnome.Mutter.DisplayConfig` on the session bus, and republishes the monitors
 //! each time the compositor's object graph changes.

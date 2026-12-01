@@ -1,5 +1,5 @@
 [package]
-name = "gnoblin-services"
+name = "gnoblin-services-role"
 description = "The services role: polkit, the keyring, ScreenSaver, inhibit and idle agents."
 version.workspace = true
 edition.workspace = true

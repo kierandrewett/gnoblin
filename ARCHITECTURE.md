@@ -83,7 +83,7 @@ A shell that uses only the core never maps the std library.
 ### Around the compositor
 
 - `crates/gnoblin-session`: the guardian: supervision, systemd and logind, environment and recovery.
-- `crates/gnoblin-services`, `crates/gnoblin-service-*`: the services role: polkit, keyring, location, privacy,
+- `crates/gnoblin-services-role`, `crates/gnoblin-service-*`: the services role: polkit, keyring, location, privacy,
   ScreenSaver and idle agents on D-Bus.
 - `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal*`, `crates/gnoblin-std-portal`: the portal backend and
   its dialogs.

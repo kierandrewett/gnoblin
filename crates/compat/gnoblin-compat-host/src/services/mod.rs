@@ -11,7 +11,7 @@ use gnoblin_compat_dbus_mutter_idlemonitor::agent as idlemonitor;
 use gnoblin_compat_gtk_dconf_settings::agent as dconf;
 
 use gnoblin_compat_core::Mode;
-use gnoblin_services::link::LinkedAgent;
+use gnoblin_services_role::link::LinkedAgent;
 
 /// The agents the services role links in for `mode`: the built-in Secret Service agent when
 /// `keyring` is given, the GeoClue agent, which takes the `location` table of the configuration as
@@ -20,7 +20,7 @@ use gnoblin_services::link::LinkedAgent;
 /// adapter and always links.
 #[must_use]
 pub fn linked_agents(mode: Mode, keyring: Option<Box<dyn LinkedAgent>>) -> Vec<Box<dyn LinkedAgent>> {
-    let location = gnoblin_services::location_agent();
+    let location = gnoblin_services_role::location_agent();
     let mut agents: Vec<Box<dyn LinkedAgent>> = Vec::new();
     agents.extend(keyring);
     agents.push(location);
@@ -39,7 +39,7 @@ pub fn linked_agents(mode: Mode, keyring: Option<Box<dyn LinkedAgent>>) -> Vec<B
 pub fn linked_agents_from_environment() -> Vec<Box<dyn LinkedAgent>> {
     linked_agents(
         gnoblin_compat_dbus_gnome_shell_introspect::mode_from_environment(),
-        gnoblin_services::keyring_agent(),
+        gnoblin_services_role::keyring_agent(),
     )
 }
 
@@ -47,8 +47,8 @@ pub fn linked_agents_from_environment() -> Vec<Box<dyn LinkedAgent>> {
 mod tests {
     use super::linked_agents;
     use gnoblin_compat_core::Mode;
-    use gnoblin_services::keyring::KeyringAgent;
-    use gnoblin_services::link::LinkedAgent;
+    use gnoblin_services_role::keyring::KeyringAgent;
+    use gnoblin_services_role::link::LinkedAgent;
     use std::path::PathBuf;
 
     fn keyring() -> Option<Box<dyn LinkedAgent>> {

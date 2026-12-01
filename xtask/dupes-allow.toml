@@ -666,7 +666,7 @@ reason = "every adapter's admission wrapper is one parsed SupportMatrix; the typ
 
 [[allow]]
 left = "gnoblin-bin::Role"
-right = "gnoblin-services::Role"
+right = "gnoblin-services-role::Role"
 kind = "same-name"
 reason = "the session binary's role versus the services role's own settings"
 
@@ -1084,19 +1084,19 @@ reason = "the object-graph live-subscription marker versus the follower that tai
 left = "gnoblin-model::DeclineReason"
 right = "gnoblin-service-keyring::PromptRefusal"
 kind = "same-shape"
-reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the refusal vocabulary its trait carries; gnoblin-services maps it one-to-one onto DeclineReason in prompt_outcome"
+reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the refusal vocabulary its trait carries; gnoblin-services-role maps it one-to-one onto DeclineReason in prompt_outcome"
 
 [[allow]]
 left = "gnoblin-model::RequestCompletion"
 right = "gnoblin-service-keyring::PromptOutcome"
 kind = "same-shape"
-reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the prompt outcome its trait carries; gnoblin-services maps it onto RequestCompletion in prompt_outcome"
+reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the prompt outcome its trait carries; gnoblin-services-role maps it onto RequestCompletion in prompt_outcome"
 
 [[allow]]
 left = "gnoblin-model::RequestOutcome"
 right = "gnoblin-service-keyring::PromptOutcome"
 kind = "same-shape"
-reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the prompt outcome its trait carries; gnoblin-services maps it onto RequestOutcome in prompt_outcome"
+reason = "service-keyring-isolation forbids the keyring naming gnoblin-model or gnoblin-types, so the keyring owns the prompt outcome its trait carries; gnoblin-services-role maps it onto RequestOutcome in prompt_outcome"
 
 [[allow]]
 left = "gnoblin-input::Activity"

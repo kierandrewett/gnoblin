@@ -17,9 +17,9 @@
 //!   interfaces (dconf layer, DisplayConfig, IdleMonitor, introspection), and the
 //!   list of linked agents the role starts.
 //!
-//! # Why the services glue is here and not in `gnoblin-services`
+//! # Why the services glue is here and not in `gnoblin-services-role`
 //!
-//! `gnoblin-services` is the services role's library, but it must name no adapter: a service crate
+//! `gnoblin-services-role` is the services role's library, but it must name no adapter: a service crate
 //! that did would leak an adapter into every process that links it. The services role is still a
 //! client of the compositor, and the glue that serves an adapter on its connection is wiring, which
 //! is this crate's job. So the role's library stays adapter-free and the adapter wiring has one home.
