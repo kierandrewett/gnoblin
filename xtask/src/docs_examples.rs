@@ -670,8 +670,9 @@ fn check_rust(repo: &Path, dir: &Path, units: &[Unit<'_>]) -> Result<Findings, S
     }
     fs::write(dir.join("src/lib.rs"), lib).map_err(|error| format!("cannot write the crate: {error}"))?;
     let crates = repo.join("crates");
+    // The SDK with every library a page may teach: std (its default feature) and the services library (`services`).
     let manifest = format!(
-        "[package]\nname = \"gnoblin-docs-examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\ngnoblin = {{ path = {sdk:?} }}\nserde_json = \"1\"\n\n# A workspace of its own: the crate is built beside the repository, not in it.\n[workspace]\n",
+        "[package]\nname = \"gnoblin-docs-examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\ngnoblin = {{ path = {sdk:?}, features = [\"services\"] }}\nserde_json = \"1\"\n\n# A workspace of its own: the crate is built beside the repository, not in it.\n[workspace]\n",
         sdk = crates.join("gnoblin").display().to_string(),
     );
     fs::write(dir.join("Cargo.toml"), manifest).map_err(|error| format!("cannot write the manifest: {error}"))?;
