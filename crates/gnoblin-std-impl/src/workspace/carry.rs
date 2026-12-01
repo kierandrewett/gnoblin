@@ -19,13 +19,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin_core::host::Rect;
 use gnoblin_core_abi::GnoblinCtx;
 
-use crate::client_state::Snap;
-use crate::floating::Inset;
 use crate::nodes;
 use crate::policy::RestRect;
+use crate::shell_state::ClientProps;
 use crate::state::{Id, NodeId, State, Std};
 use crate::ui::Ui;
 
@@ -46,20 +44,11 @@ pub(crate) struct Places {
     pub(crate) outputs: Vec<(String, String)>,
 }
 
-/// What the library kept about one window beyond where it is.
-#[derive(Clone, Copy, Debug, Default)]
-struct Kept {
-    /// The rectangle the shell said the window floats at: where the user left it.
-    left_at: Option<Rect>,
-    snap: Option<Snap>,
-    /// The room the window's frame took when the library last fitted it.
-    fitted: Option<Inset>,
-}
-
-/// Everything a generation hands to the next.
+/// Everything a generation hands to the next: where the windows are, and what the library kept about each window beyond that (the
+/// part of its [`ClientProps`] that [`ClientProps::carried`] says goes on).
 struct Carry {
     places: Places,
-    windows: Vec<(NodeId, Kept)>,
+    windows: Vec<(NodeId, ClientProps)>,
 }
 
 /// The toolkit of generation `ui.ctx` is ending: when the library is still open for it, what the policy keeps is put aside for
@@ -124,15 +113,7 @@ impl State {
             .clients
             .iter()
             .filter(|client| nodes::alive(&self.g, **client))
-            .filter_map(|client| {
-                let rec = self.rec.get(client)?;
-                let kept = Kept {
-                    left_at: rec.float_rect,
-                    snap: rec.snap,
-                    fitted: rec.fitted,
-                };
-                (kept.left_at.is_some() || kept.snap.is_some() || kept.fitted.is_some()).then_some((*client, kept))
-            })
+            .filter_map(|client| Some((*client, self.rec.get(client)?.state.carried()?)))
             .collect();
         Some(Carry { places, windows })
     }
@@ -172,16 +153,7 @@ impl State {
             let Some(rec) = self.rec.get_mut(client) else {
                 continue;
             };
-            if kept.left_at.is_some() {
-                rec.float_rect = kept.left_at;
-            }
-            if kept.snap.is_some() {
-                rec.snap = kept.snap;
-            }
-            // The frame the window was fitted with is the baseline this generation's frame moves the content from.
-            if kept.fitted.is_some() {
-                rec.fitted = kept.fitted;
-            }
+            rec.state.adopt(kept);
         }
         if self.opened {
             self.apply_places(&carry.places);

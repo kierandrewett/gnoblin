@@ -3,21 +3,21 @@
 //! A collection is a name for one of the library's own (`collection.rs`): a workspace's clients, which the shell changes, the list of every
 //! client, or a selection of one (`where`), which follows its parent as clients come, go and change. A client is the core's `Client`. What the
 //! TypeScript library kept as properties of its `Client` (`frameInset`, `minSize`, `maxSize`, `floatingBounds`, the snap record of
-//! `gnoblin-std/snap`, `moveToWorkspace`) is the library's record here (`client_state.rs`), so a shell of any language reads and writes the
-//! one, and the library's refit of a window to a new work area honours it.
+//! `gnoblin-std/snap`, `moveToWorkspace`) is the library's record here (`shell_state.rs`), which this module calls property by
+//! property, so a shell of any language reads and writes the one, and the library's refit of a window to a new work area honours it.
 
-use gnoblin_core::host::Rect;
-use gnoblin_core_abi::{self as abi, GnoblinCtx};
+use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Res, Val};
-use gnoblin_std_abi as sabi;
 
 use super::values::{checked_rect, client_val, clients_val, member_val, rect_of, rect_val, wire_of};
 use super::workspaces::{WorkspaceRef, workspace_val};
 use super::{COLLECTION_OBJECTS, edit, look};
 use crate::collection::{Source, Want};
+use crate::floating::Inset;
 use crate::object::client::client_node;
 use crate::object::record::{field, number_field, record};
+use crate::shell_state::{ClientProps, Snap};
 use crate::state::{Id, NodeId};
 
 /// What a `client_collection` holds: where its members are.
@@ -200,26 +200,24 @@ struct ClientRef {
     node: NodeId,
 }
 
-fn no_client(node: NodeId) -> crate::error::Fail {
-    crate::error::Fail::new(abi::E_NO_SUCH_NODE, format!("node {node} is not a client"))
+/// What the shell says about the client: a copy of its [`ClientProps`], so nothing is borrowed while the value is built.
+fn state_of(held: &ClientRef) -> Res<ClientProps> {
+    look(held.ctx, |st| st.client_state(held.node).copied())
 }
 
-/// The record the library keeps of the client.
-fn state_of(held: &ClientRef) -> Res<sabi::GnoblinStdClientState> {
-    look(held.ctx, |st| {
-        st.client_state_of(held.node).ok_or_else(|| no_client(held.node))
-    })
-}
-
-/// Changes what the library remembers of the client: reads the record, lets `change` edit it, and keeps it.
-fn update(held: &ClientRef, change: impl FnOnce(&mut sabi::GnoblinStdClientState) -> Res<()>) -> Res<()> {
-    let mut state = state_of(held)?;
-    change(&mut state)?;
-    edit(held.ctx, |st| st.set_client_state(held.node, &state))
+/// Changes what the shell says about the client: `change` is one setter of its [`ClientProps`], which validates the value and tells the
+/// workspace what the write asks of it.
+fn write(held: &ClientRef, change: impl FnOnce(&mut ClientProps) -> crate::error::Res<()>) -> Res<()> {
+    edit(held.ctx, |st| st.write_client_state(held.node, change))
 }
 
 fn size_val(width: f64, height: f64) -> Val {
     record(vec![Val::Double(width), Val::Double(height)])
+}
+
+/// A size limit as a value: none when there is none.
+fn limit_val(limit: Option<(f64, f64)>) -> Val {
+    limit.map_or(Val::None, |(width, height)| size_val(width, height))
 }
 
 /// The width and height of a `size_limit` value: finite numbers.
@@ -233,13 +231,9 @@ fn size_of(value: &Val) -> Res<(f64, f64)> {
     Ok((width, height))
 }
 
-fn rect_out(rect: &Rect) -> sabi::GnoblinStdRect {
-    sabi::GnoblinStdRect {
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-    }
+/// The size limit a value says: none for none.
+fn limit_of(value: &Val) -> Res<Option<(f64, f64)>> {
+    (!value.is_none()).then(|| size_of(value)).transpose()
 }
 
 fn register_state(builder: &mut Builder) {
@@ -257,12 +251,7 @@ fn register_state(builder: &mut Builder) {
             Ok(client)
         })
         .get("workspace", |held, cx| {
-            let workspace = look(held.ctx, |st| {
-                st.rec
-                    .get(&held.node)
-                    .map(|rec| rec.workspace)
-                    .ok_or_else(|| no_client(held.node))
-            })?;
+            let workspace = look(held.ctx, |st| st.known_client(held.node).map(|rec| rec.workspace))?;
             match workspace {
                 Some(workspace) => workspace_val(cx, workspace),
                 None => Ok(Val::None),
@@ -271,85 +260,40 @@ fn register_state(builder: &mut Builder) {
         .get("floating", |held, _| floating_of(held))
         .set("floating", |held, _, value| set_floating(held, &value))
         .get("inset", |held, _| {
-            let state = state_of(held)?;
+            let inset = state_of(held)?.inset();
             Ok(record(vec![
-                Val::Double(state.inset_top),
-                Val::Double(state.inset_right),
-                Val::Double(state.inset_bottom),
-                Val::Double(state.inset_left),
+                Val::Double(inset.top),
+                Val::Double(inset.right),
+                Val::Double(inset.bottom),
+                Val::Double(inset.left),
             ]))
         })
         .set("inset", |held, _, value| {
             let fields = value.record()?;
-            let sides = [
-                number_field(fields, 0, 0.0)?,
-                number_field(fields, 1, 0.0)?,
-                number_field(fields, 2, 0.0)?,
-                number_field(fields, 3, 0.0)?,
-            ];
-            update(held, |state| {
-                [state.inset_top, state.inset_right, state.inset_bottom, state.inset_left] = sides;
-                Ok(())
-            })
+            let inset = Inset {
+                top: number_field(fields, 0, 0.0)?,
+                right: number_field(fields, 1, 0.0)?,
+                bottom: number_field(fields, 2, 0.0)?,
+                left: number_field(fields, 3, 0.0)?,
+            };
+            write(held, |state| state.set_inset(inset))
         })
-        .get("min_size", |held, _| {
-            let state = state_of(held)?;
-            Ok(if state.flags & sabi::STD_CLIENT_HAS_MIN != 0 {
-                size_val(state.min_width, state.min_height)
-            } else {
-                Val::None
-            })
-        })
+        .get("min_size", |held, _| Ok(limit_val(state_of(held)?.min())))
         .set("min_size", |held, _, value| {
-            let size = (!value.is_none()).then(|| size_of(&value)).transpose()?;
-            update(held, |state| {
-                match size {
-                    Some((width, height)) => {
-                        state.flags |= sabi::STD_CLIENT_HAS_MIN;
-                        state.min_width = width;
-                        state.min_height = height;
-                    }
-                    None => state.flags &= !sabi::STD_CLIENT_HAS_MIN,
-                }
-                Ok(())
-            })
+            let size = limit_of(&value)?;
+            write(held, |state| state.set_min(size))
         })
-        .get("max_size", |held, _| {
-            let state = state_of(held)?;
-            Ok(if state.flags & sabi::STD_CLIENT_HAS_MAX != 0 {
-                size_val(state.max_width, state.max_height)
-            } else {
-                Val::None
-            })
-        })
+        .get("max_size", |held, _| Ok(limit_val(state_of(held)?.max())))
         .set("max_size", |held, _, value| {
-            let size = (!value.is_none()).then(|| size_of(&value)).transpose()?;
-            update(held, |state| {
-                match size {
-                    Some((width, height)) => {
-                        state.flags |= sabi::STD_CLIENT_HAS_MAX;
-                        state.max_width = width;
-                        state.max_height = height;
-                    }
-                    None => state.flags &= !sabi::STD_CLIENT_HAS_MAX,
-                }
-                Ok(())
-            })
+            let size = limit_of(&value)?;
+            write(held, |state| state.set_max(size))
         })
         .get("floating_bounds", |held, _| floating_bounds_of(held))
         .set("floating_bounds", |held, _, value| set_floating_bounds(held, &value))
         .get("snap", |held, _| {
-            look(held.ctx, |st| {
-                st.rec
-                    .get(&held.node)
-                    .map(|rec| rec.snap)
-                    .ok_or_else(|| no_client(held.node))
-            })
-            .map(|snap| {
-                snap.map_or(Val::None, |snap| {
-                    record(vec![member_val(snap.zone.saturating_sub(1)), rect_val(&snap.floating)])
-                })
-            })
+            Ok(state_of(held)?.snap().map_or(Val::None, |snap| {
+                record(vec![member_val(snap.zone.saturating_sub(1)), rect_val(&snap.floating)])
+            }))
         })
         .method("move_to_workspace", |held, cx, args| {
             let workspace = cx.with_state(args[0].object()?, |target: &mut WorkspaceRef| target.id())?;
@@ -359,13 +303,7 @@ fn register_state(builder: &mut Builder) {
             let zone = wire_of(&args[0])? + 1;
             let area = checked_rect(&args[1], "the area")?;
             let edge_tiling = if args[2].is_none() { true } else { args[2].bool()? };
-            edit(held.ctx, |st| {
-                if !st.rec.contains_key(&held.node) || !crate::nodes::alive(&st.g, held.node) {
-                    return Err(no_client(held.node));
-                }
-                Ok(st.snap_client(held.node, zone, &area, edge_tiling))
-            })
-            .map(Val::Bool)
+            edit(held.ctx, |st| st.snap_known(held.node, zone, &area, edge_tiling)).map(Val::Bool)
         })
         .method("unsnap", |held, _, _| {
             edit(held.ctx, |st| st.unsnap_known(held.node, false)).map(Val::Bool)
@@ -376,9 +314,7 @@ fn register_state(builder: &mut Builder) {
         .function("of", |cx, args| {
             let ctx = cx.ctx();
             let node = client_node(ctx, "of", &args[0])?;
-            look(ctx, |st| {
-                st.rec.contains_key(&node).then_some(()).ok_or_else(|| no_client(node))
-            })?;
+            look(ctx, |st| st.known_client(node).map(|_| ()))?;
             let obj = cx.spawn("client_state", ClientRef { ctx, node })?;
             cx.handout(obj)
         });
@@ -386,13 +322,7 @@ fn register_state(builder: &mut Builder) {
 
 /// Whether the shell floated the client.
 fn floating_of(held: &ClientRef) -> Res<Val> {
-    look(held.ctx, |st| {
-        st.rec
-            .get(&held.node)
-            .map(|rec| rec.floating)
-            .ok_or_else(|| no_client(held.node))
-    })
-    .map(Val::Bool)
+    state_of(held).map(|state| Val::Bool(state.floating()))
 }
 
 fn set_floating(held: &ClientRef, value: &Val) -> Res<()> {
@@ -402,33 +332,14 @@ fn set_floating(held: &ClientRef, value: &Val) -> Res<()> {
 
 /// The rectangle the client floats at, or none while the library keeps none.
 fn floating_bounds_of(held: &ClientRef) -> Res<Val> {
-    let state = state_of(held)?;
-    Ok(if state.flags & sabi::STD_CLIENT_HAS_FLOATING != 0 {
-        rect_val(&Rect::new(
-            state.floating.x,
-            state.floating.y,
-            state.floating.width,
-            state.floating.height,
-        ))
-    } else {
-        Val::None
-    })
+    Ok(state_of(held)?.float_rect().map_or(Val::None, |rect| rect_val(&rect)))
 }
 
 fn set_floating_bounds(held: &ClientRef, value: &Val) -> Res<()> {
     let bounds = (!value.is_none())
         .then(|| checked_rect(value, "floating_bounds"))
         .transpose()?;
-    update(held, |state| {
-        match bounds {
-            Some(bounds) => {
-                state.flags |= sabi::STD_CLIENT_HAS_FLOATING;
-                state.floating = rect_out(&bounds);
-            }
-            None => state.flags &= !sabi::STD_CLIENT_HAS_FLOATING,
-        }
-        Ok(())
-    })
+    write(held, |state| state.set_float_rect(bounds))
 }
 
 /// The client of the core's `Client` `client`, for the member `member` of the core's class that the library adds.
@@ -469,9 +380,5 @@ pub(super) fn register(builder: &mut Builder) {
 /// What `restore_snap` of the desks says to the library: where a client was snapped and floated before.
 pub(super) fn restore_snap(ctx: GnoblinCtx, client: NodeId, zone: u32, floating: &Val) -> Res<()> {
     let floating = rect_of(floating)?;
-    edit(ctx, |st| {
-        let rec = st.rec.get_mut(&client).ok_or_else(|| no_client(client))?;
-        rec.snap = Some(crate::client_state::Snap { zone, floating });
-        Ok(())
-    })
+    edit(ctx, |st| st.restore_snap(client, Snap { zone, floating }))
 }

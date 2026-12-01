@@ -3,7 +3,7 @@
 //!
 //! `data/js/gnoblin-std/host/{workspace,workspaces,membership,desks,client_state,show}.ts` and `workspace.ts` are the reference. The
 //! object model behind them was ported before the object protocol existed (`workspace.rs`, `desks.rs`, `collection.rs`,
-//! `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
+//! `shell_state.rs`, `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
 //! (which the TypeScript library still calls) and these classes see one set of workspaces, one list of clients and one layout pass.
 //! What this module adds is the objects: a name for each of them that a shell holds, and the signals the library tells them.
 //!

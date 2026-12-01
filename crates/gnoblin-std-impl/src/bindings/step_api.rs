@@ -28,9 +28,9 @@ use super::steps::{
     ClientView, DragAnswer, DragInput, DragRule, MIN_SIZE, Sides, SplitView, Tile, clamp_axis, edge_zone, resized_rect,
 };
 use crate::builtin::{Pt, read_set};
-use crate::client_state::tile_rect;
 use crate::error::{Fail, Res};
 use crate::floating::Inset;
+use crate::shell_state::tile_rect;
 use crate::table::{call, fill_out, put, read_ext};
 
 fn rect_in(raw: &GnoblinStdRect) -> Rect {

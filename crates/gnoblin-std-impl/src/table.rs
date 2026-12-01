@@ -652,10 +652,7 @@ unsafe extern "C" fn client_set_floating(ctx: GnoblinCtx, client: GnoblinNode, f
 unsafe extern "C" fn client_is_floating(ctx: GnoblinCtx, client: GnoblinNode) -> i32 {
     call("client_is_floating", || {
         read(ctx, |st| {
-            st.rec
-                .get(&client)
-                .map(|rec| i32::from(rec.floating))
-                .ok_or_else(|| Fail::new(abi::E_NO_SUCH_NODE, format!("node {client} is not a client")))
+            st.client_state(client).map(|state| i32::from(state.floating()))
         })
     })
 }

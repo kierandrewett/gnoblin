@@ -461,15 +461,12 @@ pub(crate) fn move_client_to_output(cx: &mut Cx<'_>, client: &Val, output: &Val)
 /// window without a frame.
 pub(crate) fn client_frame_inset(cx: &mut Cx<'_>, client: &Val) -> Res<Val> {
     let client = client_node(cx.ctx(), "frameInset", client)?;
-    let state = look(cx.ctx(), |st| {
-        st.client_state_of(client)
-            .ok_or_else(|| crate::error::Fail::new(abi::E_NO_SUCH_NODE, format!("node {client} is not a client")))
-    })?;
+    let inset = look(cx.ctx(), |st| Ok(st.client_state(client)?.inset()))?;
     Ok(record(vec![
-        Val::Double(state.inset_top),
-        Val::Double(state.inset_right),
-        Val::Double(state.inset_bottom),
-        Val::Double(state.inset_left),
+        Val::Double(inset.top),
+        Val::Double(inset.right),
+        Val::Double(inset.bottom),
+        Val::Double(inset.left),
     ]))
 }
 

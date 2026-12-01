@@ -16,11 +16,11 @@ use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
 use super::drags::work_area;
 use super::stack::{self, alive, rect_val};
 use crate::bindings::steps::clamp_axis;
-use crate::client_state::Snap;
 use crate::floating::{grow, shrink};
 use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
+use crate::shell_state::Snap;
 use crate::ui::{CanvasEvent, CanvasHandle, Cid, Special, Ui, WidgetKind, box_members, canvas_members, en, ui_of};
 
 /// How far an arrow key moves or resizes the window, in pixels.
@@ -107,7 +107,7 @@ pub(crate) fn begin(ui: &Rc<Ui>, cx: &mut Cx<'_>, client: u64, mode: u32) -> Res
         return Ok(false);
     }
     let from = nodes::rect_of(&ui.g, client);
-    let snapped = look(ui.ctx, |st| Ok(st.rec.get(&client).and_then(|rec| rec.snap)))?;
+    let snapped = look(ui.ctx, |st| Ok(st.snap_of(client)))?;
     if snapped.is_some() {
         edit(ui.ctx, |st| Ok(st.unsnap_client(client, false)))?;
     }
@@ -208,7 +208,7 @@ pub(crate) fn finish(ui: &Rc<Ui>, keep: bool) -> bool {
             let bounds = nodes::rect_of(&ui.g, grab.client);
             let _ = edit(ui.ctx, |st| {
                 if let Some(rec) = st.rec.get_mut(&grab.client) {
-                    rec.float_rect = Some(bounds);
+                    rec.state.left_at(bounds);
                 }
                 Ok(())
             });
@@ -217,7 +217,7 @@ pub(crate) fn finish(ui: &Rc<Ui>, keep: bool) -> bool {
             if let Some(snap) = grab.snapped {
                 let _ = edit(ui.ctx, |st| {
                     if let Some(rec) = st.rec.get_mut(&grab.client) {
-                        rec.snap = Some(snap);
+                        rec.state.put_snap(snap);
                     }
                     Ok(())
                 });

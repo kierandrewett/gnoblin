@@ -8,8 +8,8 @@ use gnoblin_std_abi::STD_SNAP_MARGIN;
 
 use super::stack::{rect_in, rect_val};
 use crate::bindings::steps::edge_zone;
-use crate::client_state::tile_rect;
 use crate::object::record::{enumeration, record};
+use crate::shell_state::tile_rect;
 
 pub(super) fn register(builder: &mut Builder) {
     let _ = builder

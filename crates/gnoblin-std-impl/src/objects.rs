@@ -15,6 +15,7 @@ use gnoblin_std_abi::{
 
 use crate::desks::output_rect;
 use crate::error::{Fail, Res};
+use crate::shell_state::Snap;
 use crate::state::{NodeId, State};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
@@ -208,10 +209,7 @@ pub(crate) unsafe extern "C" fn client_restore_snap(
         };
         let floating = Rect::new(floating.x, floating.y, floating.width, floating.height);
         mutate(ctx, |st| {
-            let Some(rec) = st.rec.get_mut(&client) else {
-                return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("node {client} is not a client")));
-            };
-            rec.snap = Some(crate::client_state::Snap { zone, floating });
+            st.restore_snap(client, Snap { zone, floating })?;
             Ok(abi::E_OK)
         })
     })

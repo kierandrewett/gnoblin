@@ -189,10 +189,10 @@ impl State {
             }
             "x" | "y" | "width" | "height" => {
                 if let Some(rec) = self.rec.get_mut(&id) {
-                    rec.geometry_pending = true;
+                    rec.writes.geometry_changed();
                     self.geometry_waiting = true;
                     // A rectangle the pass wrote and that was seen held may have moved: it is read again for a lost write.
-                    if rec.expected.is_some() {
+                    if rec.writes.expects() {
                         self.unverified.insert(id);
                     }
                 }
