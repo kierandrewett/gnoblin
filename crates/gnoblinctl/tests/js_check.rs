@@ -659,9 +659,9 @@ fn a_wrong_property_or_a_wrong_value_is_a_type_error_when_a_compiler_is_installe
     let wrong_key = dir.write("key/shell.ts", "gnoblin.clients.style.cornerRadus = 12;\n");
     let wrong_value = dir.write(
         "value/shell.ts",
-        "import { Workspace } from \"gnoblin/std\";\ngnoblin.workspaces.add(new Workspace({ id: \"a\", layout: \"spiral\" }));\n",
+        "import { View } from \"gnoblin/std\";\nnew View({ fit: \"squash\" });\n",
     );
-    for (file, named) in [(&wrong_key, "cornerRadus"), (&wrong_value, "spiral")] {
+    for (file, named) in [(&wrong_key, "cornerRadus"), (&wrong_value, "squash")] {
         let (code, out, err) = check(file, &["--types"]);
         let text = format!("{out}{err}");
         if text.contains("type check skipped") {
