@@ -139,11 +139,11 @@ pub enum Fault {
 /// renderers' validator for the source. No source is refused for the session: that is the frame-cost watchdog's, and the
 /// fake draws no frames.
 #[derive(Clone, Copy, Debug)]
-struct Shaders {
+struct ShaderGate {
     accepted: bool,
 }
 
-impl ShaderCheck for Shaders {
+impl ShaderCheck for ShaderGate {
     fn accepts_shaders(&self) -> bool {
         self.accepted
     }
@@ -341,8 +341,8 @@ impl Compositor {
     }
 
     /// The compositor's check of a `shader` effect, as the session's setting stands.
-    fn shaders(&self) -> Shaders {
-        Shaders {
+    fn shaders(&self) -> ShaderGate {
+        ShaderGate {
             accepted: self.user_shaders,
         }
     }
@@ -639,7 +639,7 @@ fn mirror_changes(serial: u64, changes: &[TreeChange]) -> Vec<MirrorChange> {
 /// # Panics
 ///
 /// A `set` of a value the compositor cannot hold.
-fn tree_change(change: &MirrorChange, shaders: &Shaders) -> TreeChange {
+fn tree_change(change: &MirrorChange, shaders: &ShaderGate) -> TreeChange {
     let node = NodeId::new(change.node);
     let index = usize::try_from(change.index).unwrap_or(0);
     match change.kind {
