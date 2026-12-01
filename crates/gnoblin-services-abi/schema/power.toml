@@ -9,6 +9,27 @@ version = "0.2.0"
 local = true
 title = "Power"
 
+# What the battery is doing, as UPower's `State` of the display device says.
+[[enum]]
+name = "battery_state"
+since = "0.2.0"
+values = [
+    # UPower does not know, there is no battery, or UPower is not read.
+    "unknown",
+    # The battery is charging.
+    "charging",
+    # The battery is discharging: the machine runs on it.
+    "discharging",
+    # The battery is empty.
+    "empty",
+    # The battery is full and the machine is on external power.
+    "fully-charged",
+    # On external power, waiting to charge (a charge limit, or the battery is too warm).
+    "pending-charge",
+    # Waiting to discharge.
+    "pending-discharge",
+]
+
 # `Power`: the battery, read from UPower's display device, the one device UPower keeps for "the battery" of the whole machine (the sum of
 # the batteries it has).
 #
@@ -20,6 +41,40 @@ title = "Power"
 name = "power"
 since = "0.2.0"
 kind = "service"
+example.typescript = '''
+import { Power } from "gnoblin/services/power";
+
+const power = Power.get();
+power.on("changed", () => {
+    console.log(`battery: ${power.percentage}% ${power.state}`);
+});
+'''
+example.python = '''
+from gnoblin import gnoblin
+from gnoblin.services.power import Power
+
+power = Power.get()
+
+
+def show():
+    gnoblin.log(f"battery: {power.percentage}% {power.state}")
+
+
+power.on("changed", show)
+'''
+example.rust = '''
+use gnoblin::services::power::Power;
+use gnoblin::services::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let power = Power::get(&g.objects()?.services()?)?;
+    power
+        .on_percentage_changed(|g, percentage| g.log(&format!("battery: {percentage}%")))?
+        .keep();
+    Ok(())
+}
+'''
 
 # Whether the readings are UPower's: true while UPower is on the system bus and answered, false before it has answered, while it is not
 # on the bus, and in a library built without D-Bus. `reason` says which.
@@ -37,6 +92,49 @@ name = "reason"
 type = "string"
 since = "0.2.0"
 readonly = true
+
+# True while the machine runs on its battery: UPower's `OnBattery`. False on external power, on a machine with no battery, and while
+# `available` is false.
+[[object.property]]
+name = "on_battery"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether the machine has a battery at all: the display device's `IsPresent`. A desktop reads false, and so does the service while
+# `available` is false.
+[[object.property]]
+name = "has_battery"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# The charge of the batteries together, 0 to 100: the display device's `Percentage`. A value UPower sends outside that range is held to
+# it. 0 while `available` is false or there is no battery.
+[[object.property]]
+name = "percentage"
+type = "double"
+since = "0.2.0"
+readonly = true
+range = [0, 100]
+unit = "percent"
+
+# What the battery is doing: the display device's `State`. `unknown` while `available` is false, with no battery, or for a state UPower
+# does not define.
+[[object.property]]
+name = "state"
+type = "enum:battery_state"
+since = "0.2.0"
+readonly = true
+
+# Seconds until the battery is empty while it is `discharging` (`TimeToEmpty`), or until it is full while it is `charging`
+# (`TimeToFull`). 0 in every other state, and while UPower does not know (it sends 0 then too).
+[[object.property]]
+name = "time_left"
+type = "double"
+since = "0.2.0"
+readonly = true
+unit = "s"
 
 # Something the service reads changed: told once for a turn in which any property changed, after the property's own change events, from
 # the turn after the change arrived. It carries nothing: read the properties.

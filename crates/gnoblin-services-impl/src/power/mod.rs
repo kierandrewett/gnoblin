@@ -47,25 +47,91 @@ impl Reason {
     }
 }
 
+/// A property value UPower sent, as the fold reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Prop {
+    Bool(bool),
+    Double(f64),
+    Int(i64),
+}
+
+/// The properties of one UPower object, by their D-Bus names.
+pub(crate) type Props = BTreeMap<String, Prop>;
+
+/// The values of the catalog's `battery_state`, in UPower's numbering of `State` (0 to 6).
+const STATES: [&str; 7] = [
+    "unknown",
+    "charging",
+    "discharging",
+    "empty",
+    "fully-charged",
+    "pending-charge",
+    "pending-discharge",
+];
+
 /// What the service reads.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Reading {
     /// Why the readings are not UPower's; [`Reason::None`] while they are.
     reason: Reason,
+    on_battery: bool,
+    has_battery: bool,
+    /// 0 to 100.
+    percentage: f64,
+    /// An index into [`STATES`].
+    state: usize,
+    /// Seconds, when UPower knows.
+    time_left: Option<f64>,
 }
 
 impl Reading {
     /// What the service reads before the client answered.
     const STARTING: Reading = Reading::without(Reason::Starting);
 
-    /// A reading of no UPower, for `reason`.
+    /// A reading of no UPower, for `reason`: every value at its stock.
     pub(crate) const fn without(reason: Reason) -> Reading {
-        Reading { reason }
+        Reading {
+            reason,
+            on_battery: false,
+            has_battery: false,
+            percentage: 0.0,
+            state: 0,
+            time_left: None,
+        }
     }
 
-    /// UPower answered.
-    pub(crate) const fn answered() -> Reading {
-        Reading { reason: Reason::None }
+    /// The reading the manager's properties (`OnBattery`) and the display device's (`IsPresent`, `Percentage`, `State`,
+    /// `TimeToEmpty`, `TimeToFull`) say. A property UPower did not send reads as its stock value; a percentage is held to 0..=100, a
+    /// state UPower does not define is `unknown`, and a time of zero or less is no time.
+    pub(crate) fn from_upower(manager: &Props, device: &Props) -> Reading {
+        let flag = |props: &Props, name: &str| matches!(props.get(name), Some(Prop::Bool(true)));
+        let number = |props: &Props, name: &str| match props.get(name) {
+            Some(Prop::Double(value)) => Some(*value),
+            Some(Prop::Int(value)) => Some(*value as f64),
+            _ => None,
+        };
+        let state = match device.get("State") {
+            Some(Prop::Int(state)) => usize::try_from(*state)
+                .ok()
+                .filter(|state| *state < STATES.len())
+                .unwrap_or(0),
+            _ => 0,
+        };
+        let time = match STATES[state] {
+            "charging" => number(device, "TimeToFull"),
+            "discharging" => number(device, "TimeToEmpty"),
+            _ => None,
+        };
+        Reading {
+            reason: Reason::None,
+            on_battery: flag(manager, "OnBattery"),
+            has_battery: flag(device, "IsPresent"),
+            percentage: number(device, "Percentage")
+                .filter(|value| value.is_finite())
+                .map_or(0.0, |value| value.clamp(0.0, 100.0)),
+            state,
+            time_left: time.filter(|seconds| *seconds > 0.0),
+        }
     }
 
     fn available(&self) -> bool {
@@ -74,14 +140,18 @@ impl Reading {
 
     /// The names of the properties that read differently in `self` and `other`, in catalog order.
     fn differences(&self, other: &Reading) -> Vec<&'static str> {
-        let mut names = Vec::new();
-        if self.available() != other.available() {
-            names.push("available");
-        }
-        if self.reason != other.reason {
-            names.push("reason");
-        }
-        names
+        [
+            ("available", self.available() != other.available()),
+            ("reason", self.reason != other.reason),
+            ("on_battery", self.on_battery != other.on_battery),
+            ("has_battery", self.has_battery != other.has_battery),
+            ("percentage", self.percentage != other.percentage),
+            ("state", self.state != other.state),
+            ("time_left", self.time_left != other.time_left),
+        ]
+        .into_iter()
+        .filter_map(|(name, differs)| differs.then_some(name))
+        .collect()
     }
 }
 
@@ -161,12 +231,25 @@ pub(crate) fn register(builder: &mut Builder) {
         .class::<()>("power")
         .ctor(|cx, _| attach(cx))
         .get("available", |_, _| Ok(Val::Bool(POWER.reading().available())))
-        .get("reason", |_, _| Ok(Val::Text(POWER.reading().reason.text())));
+        .get("reason", |_, _| Ok(Val::Text(POWER.reading().reason.text())))
+        .get("on_battery", |_, _| Ok(Val::Bool(POWER.reading().on_battery)))
+        .get("has_battery", |_, _| Ok(Val::Bool(POWER.reading().has_battery)))
+        .get("percentage", |_, _| Ok(Val::Double(POWER.reading().percentage)))
+        .get("state", |_, cx| {
+            cx.enum_val("battery_state", STATES[POWER.reading().state])
+        })
+        .get("time_left", |_, _| {
+            Ok(Val::Double(POWER.reading().time_left.unwrap_or(0.0)))
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn props(pairs: &[(&str, Prop)]) -> Props {
+        pairs.iter().map(|(name, prop)| ((*name).to_owned(), *prop)).collect()
+    }
 
     #[test]
     fn each_reason_reads_as_the_catalog_spells_it() {
@@ -178,17 +261,68 @@ mod tests {
     }
 
     #[test]
+    fn a_discharging_battery_reads_its_charge_and_the_time_to_empty() {
+        let reading = Reading::from_upower(
+            &props(&[("OnBattery", Prop::Bool(true))]),
+            &props(&[
+                ("IsPresent", Prop::Bool(true)),
+                ("Percentage", Prop::Double(42.5)),
+                ("State", Prop::Int(2)),
+                ("TimeToEmpty", Prop::Int(3600)),
+                ("TimeToFull", Prop::Int(99)),
+            ]),
+        );
+        assert!(reading.available() && reading.on_battery && reading.has_battery);
+        assert_eq!(reading.percentage, 42.5);
+        assert_eq!(STATES[reading.state], "discharging");
+        assert_eq!(reading.time_left, Some(3600.0));
+    }
+
+    #[test]
+    fn a_charging_battery_reads_the_time_to_full_and_unknown_values_fall_back() {
+        let charging = Reading::from_upower(
+            &Props::new(),
+            &props(&[
+                ("State", Prop::Int(1)),
+                ("TimeToFull", Prop::Int(600)),
+                ("Percentage", Prop::Double(140.0)),
+            ]),
+        );
+        assert_eq!(STATES[charging.state], "charging");
+        assert_eq!(charging.time_left, Some(600.0));
+        assert_eq!(charging.percentage, 100.0, "held to 100");
+        assert!(
+            !charging.on_battery && !charging.has_battery,
+            "a property UPower did not send reads false"
+        );
+
+        let full = Reading::from_upower(
+            &Props::new(),
+            &props(&[("State", Prop::Int(4)), ("TimeToEmpty", Prop::Int(5))]),
+        );
+        assert_eq!(STATES[full.state], "fully-charged");
+        assert_eq!(full.time_left, None, "no time when neither charging nor discharging");
+
+        let strange = Reading::from_upower(
+            &Props::new(),
+            &props(&[("State", Prop::Int(9)), ("TimeToEmpty", Prop::Int(0))]),
+        );
+        assert_eq!(STATES[strange.state], "unknown");
+        let unknown_time = Reading::from_upower(
+            &Props::new(),
+            &props(&[("State", Prop::Int(2)), ("TimeToEmpty", Prop::Int(0))]),
+        );
+        assert_eq!(unknown_time.time_left, None, "zero is UPower's unknown");
+    }
+
+    #[test]
     fn a_reading_is_available_only_without_a_reason_and_differs_by_property() {
-        assert!(Reading::answered().available());
+        let answered = Reading::from_upower(&Props::new(), &Props::new());
+        assert!(answered.available());
         assert!(!Reading::STARTING.available());
-        assert_eq!(
-            Reading::STARTING.differences(&Reading::answered()),
-            ["available", "reason"]
-        );
-        assert_eq!(
-            Reading::STARTING.differences(&Reading::without(Reason::NotRunning)),
-            ["reason"]
-        );
-        assert!(Reading::answered().differences(&Reading::answered()).is_empty());
+        assert_eq!(Reading::STARTING.differences(&answered), ["available", "reason"]);
+        let charged = Reading::from_upower(&Props::new(), &props(&[("Percentage", Prop::Double(50.0))]));
+        assert_eq!(answered.differences(&charged), ["percentage"]);
+        assert!(answered.differences(&answered.clone()).is_empty());
     }
 }
