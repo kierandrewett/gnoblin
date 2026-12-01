@@ -12,8 +12,7 @@
 //! Every line it logs starts with `services:`. A signal is told from the library's turn, after the call or the change that caused it. Build it
 //! with `cargo build -p gnoblin-example-native-services` and run it with `gnoblin ./target/debug/libnative_services.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Gnoblin, LaunchOptions, SpawnOptions, StreamMode};
+use gnoblin::{Gnoblin, LaunchOptions, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

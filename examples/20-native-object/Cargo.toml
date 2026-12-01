@@ -11,11 +11,10 @@ publish.workspace = true
 name = "native_object"
 crate-type = ["cdylib"]
 
-# The shell depends on the std SDK and the core SDK and nothing else. The typed classes it uses (at the root of `gnoblin_std`) are written at
+# The shell depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
 # build time from the library's catalog and call the library through its object table.
 [dependencies]
-gnoblin-core = { path = "../../crates/gnoblin-core" }
-gnoblin-std = { path = "../../crates/gnoblin-std" }
+gnoblin = { path = "../../crates/gnoblin" }
 
 [lints]
 workspace = true

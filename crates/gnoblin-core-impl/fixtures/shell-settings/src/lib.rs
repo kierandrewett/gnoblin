@@ -4,8 +4,7 @@
 //! (`crates/gnoblin-bin/tests/modular/native_settings.rs`) shows that the write reaches the compositor's accepted document and that the next
 //! login of the same shell reads it. Every line it logs starts with `settings:`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {

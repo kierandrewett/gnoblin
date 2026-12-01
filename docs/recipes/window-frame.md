@@ -66,11 +66,11 @@ decorations.start()
 ```
 
 ```rust
-use gnoblin_std::{Decorations, Direction, DragArea, TitleText, WindowButtonName, WindowButtons};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{Decorations, Direction, DragArea, TitleText, WindowButtonName, WindowButtons};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     decorations.set_frame(move |_client, frame| {
@@ -160,11 +160,11 @@ decorations.start()
 ```
 
 ```rust
-use gnoblin_std::{Decorations, FrameBorder, FrameClient, FrameGlow};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{Decorations, FrameBorder, FrameClient, FrameGlow};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     decorations.set_frame(move |_client, frame| {
@@ -276,12 +276,12 @@ decorations.start()
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Decorations, FrameClient, ResizeHandle, ResizeSide, Text, Titlebar};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Decorations, FrameClient, ResizeHandle, ResizeSide, Text, Titlebar};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = Rc::new(model.clients()?);

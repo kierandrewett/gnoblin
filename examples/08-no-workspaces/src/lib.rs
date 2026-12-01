@@ -13,8 +13,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Client, Gnoblin, Rect};
+use gnoblin::{Client, Gnoblin, Rect};
 
 /// The space between windows and around them.
 const GAP: f64 = 10.0;

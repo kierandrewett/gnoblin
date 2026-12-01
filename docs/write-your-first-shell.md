@@ -7,7 +7,7 @@ TypeScript, Python or Rust. All three reach the same objects, so pick the langua
 | ---------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | TypeScript | `shell.ts`, run as it is, no build step   | Nothing.                                                                                          |
 | Python     | `shell.py`, run as it is, no build step   | A system Python 3.10 or newer with its shared library (`libpython3.N`, `python3-libs` on Fedora). |
-| Rust       | A library crate that you build with Cargo | A Rust toolchain at the `rust-version` of `gnoblin-core` and a C compiler.                        |
+| Rust       | A library crate that you build with Cargo | A Rust toolchain at the `rust-version` of the `gnoblin` crate and a C compiler.                   |
 
 Your shell is the whole configuration. What it does not say, the session does not do: a file with one key binding has no
 workspaces, no volume keys and no launcher.
@@ -41,13 +41,13 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-gnoblin-core = { path = "/path/to/gnoblin/crates/gnoblin-core" }
+gnoblin = { path = "/path/to/gnoblin/crates/gnoblin" }
 ```
 
-Add `gnoblin-std = { path = "/path/to/gnoblin/crates/gnoblin-std" }` as well when the shell uses workspaces, layouts or
-window styles. The finished library asks for the installed `libgnoblin-core.so.1` at run time, so it carries no copy of
-Gnoblin. Keep the default `panic = "unwind"`: a panic in a callback is then logged and the next event is still delivered, and
-a build with `panic = "abort"` is refused. The shell needs no `unsafe` code.
+The `gnoblin` crate brings the std library (workspaces, layouts and window styles) as `gnoblin::std`. A shell that uses only the
+core says `default-features = false` and never loads it. The finished library asks for the installed `libgnoblin-core.so.1` at
+run time, so it carries no copy of Gnoblin. Keep the default `panic = "unwind"`: a panic in a callback is then logged and the
+next event is still delivered, and a build with `panic = "abort"` is refused. The shell needs no `unsafe` code.
 
 ## Bind a key
 
@@ -76,8 +76,7 @@ gnoblin.log("myshell is running")
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -106,7 +105,7 @@ With only the core, windows open at the top-left corner and nothing arranges the
 alone for a window manager with its own rules, such as a tiler. Add std for workspaces and ready-made layouts.
 
 - TypeScript imports `gnoblin-core` and `gnoblin-std`; Python imports `gnoblin` and `gnoblin.std`; Rust depends on the
-  `gnoblin-core` and `gnoblin-std` crates.
+  `gnoblin` crate and names the std library as `gnoblin::std`.
 - An install without `libgnoblin-std` runs core-only shells. A shell that uses std there fails to load and names the library.
 
 [Complete starter config](/recipes/complete-starter-config) is a shell that uses both.
@@ -309,8 +308,7 @@ Gnoblin.get().clients.add_listener(WindowLog())
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

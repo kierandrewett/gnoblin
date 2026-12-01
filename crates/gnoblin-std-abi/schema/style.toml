@@ -580,12 +580,12 @@ if client is not None:
     print(computed.origin.corner_radius)  # "global"
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::StyleProperty;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::StyleProperty;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let Some(client) = model.clients()?.focused()? else {
         return Ok(());
@@ -684,12 +684,12 @@ if client is not None:
     ClientAugment.get().style(client).opacity = 0.8
 '''
 example.rust = '''
-use gnoblin_core::{ClientQuery, Gnoblin};
-use gnoblin_std::Shadow;
-use gnoblin_std::prelude::*;
+use gnoblin::{ClientQuery, Gnoblin};
+use gnoblin::std::Shadow;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     clients.style()?.set_opacity(0.95)?;
@@ -762,12 +762,12 @@ style.borders = [Border(width=1, color="#ffffff33", inset=True)]
 style.shadows = [Shadow(y=8, blur=24, color="#00000066")]
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Border, CornerRadius, Shadow};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Border, CornerRadius, Shadow};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     let style = clients.style()?;
@@ -828,12 +828,12 @@ shadows[0].blur = 20
 style.shadows = shadows  # every client that inherits the list follows
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::Shadow;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::Shadow;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     let style = clients.style()?;
@@ -876,12 +876,12 @@ style.backdrop_filter = [BlurFilter(radius=18), SaturateFilter(amount=1.25)]  # 
 print(isinstance(style.backdrop_filter[0], BlurFilter))  # True
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{BlurFilter, Filter, SaturateFilter};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{BlurFilter, Filter, SaturateFilter};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     let style = clients.style()?;
@@ -937,12 +937,12 @@ if client is not None:
     style.shadows = []  # a value: no shadows
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::StyleProperty;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::StyleProperty;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let Some(client) = model.clients()?.focused()? else {
         return Ok(());
@@ -1111,12 +1111,12 @@ style.shadow_list().add(Shadow(y=8, blur=24, color="#0006"))
 style.backdrop_filter_list().add(BlurFilter(radius=18))
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{BlurFilter, Border, CornerRadius, Shadow};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{BlurFilter, Border, CornerRadius, Shadow};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     let style = clients.style()?;

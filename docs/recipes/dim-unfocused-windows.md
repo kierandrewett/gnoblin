@@ -28,8 +28,7 @@ Gnoblin.get().clients.add_listener(DimUnfocused())
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ClientCollectionListenerHandlers, Gnoblin};
+use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -93,13 +92,12 @@ Gnoblin.get().clients.add_listener(FadeUnfocused())
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ClientCollectionListenerHandlers, Gnoblin};
-use gnoblin_std::{Easing, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
+use gnoblin::std::{Easing, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let model = Rc::new(Gnoblin::get(&objects)?);
     let clients = model.clients()?;

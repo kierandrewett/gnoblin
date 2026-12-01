@@ -82,17 +82,17 @@ for trigger, action in keys.items():
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{BindingEvent, InputContext, Gnoblin};
-use gnoblin_std::{
+use gnoblin::{BindingEvent, InputContext, Gnoblin};
+use gnoblin::std::{
     DwindleDirection, DwindleLayout, DwindleLayoutOptions, DwindlePointer, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 fn bind_action<E>(
     input: &InputContext,
     trigger: &str,
     mut action: impl FnMut() -> Result<bool, E> + 'static,
-) -> gnoblin_std::Result<()> {
+) -> gnoblin::Result<()> {
     input.bind(
         trigger,
         // An action that fails declines the press, so it goes on to the next binding.
@@ -103,7 +103,7 @@ fn bind_action<E>(
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     // `pointer: Seat` is what `force_split: ByPointer` and `smart_split` read.

@@ -1,7 +1,7 @@
 //! Example 20: the typed object API of `libgnoblin-std`.
 //!
 //! The classes of `gnoblin.std` (an entry model, the focus policy, the records and enums they take) are not functions of the library's
-//! table: they are served through one object table, and `gnoblin_std` has them as typed Rust classes written from the library's
+//! table: they are served through one object table, and `gnoblin::std` has them as typed Rust classes written from the library's
 //! catalog. This shell uses them the way a toolkit would:
 //!
 //! - makes an [`EntryModel`] and reads its properties (`text`, `length`, `caret`, `selection`);
@@ -17,11 +17,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{EntryModel, FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{EntryModel, FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     // Made with its text; the caret starts at the end, and positions count characters, not bytes.

@@ -1,0 +1,30 @@
+[package]
+name = "gnoblin"
+description = "The Rust SDK for Gnoblin shells: the core API at the root and the desktop library as `gnoblin::std`. A shell depends on this crate alone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+publish = true
+
+[features]
+default = ["std"]
+# The desktop library as `gnoblin::std`: workspaces, layouts, styles, the scene and the policies. A shell built with
+# `default-features = false` links `libgnoblin-core` alone and never loads `libgnoblin-std`.
+std = ["dep:gnoblin-std"]
+# Test only: the SDK of a hypothetical ABI 1.1 or 2.0 (see `gnoblin-core-abi`), for the shell fixtures of the upgrade tests.
+next-minor = ["gnoblin-core/next-minor"]
+next-major = ["gnoblin-core/next-major"]
+
+[dependencies]
+# The core SDK: the root of the object model and its classes, re-exported at this crate's root.
+gnoblin-core.workspace = true
+# `#[gnoblin::main]`. Its expansion names `::gnoblin::__private`, so a shell needs this crate and no other.
+gnoblin-macros.workspace = true
+# The std SDK, re-exported as `gnoblin::std`.
+gnoblin-std = { workspace = true, optional = true }
+
+[lints]
+workspace = true

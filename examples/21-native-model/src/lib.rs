@@ -12,8 +12,7 @@
 //! a window's own listeners are told before the collections that hold it. Build it with `cargo build -p gnoblin-example-native-model`
 //! and run it with `gnoblin ./target/debug/libnative_model.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ClientQuery, Gnoblin};
+use gnoblin::{ClientQuery, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

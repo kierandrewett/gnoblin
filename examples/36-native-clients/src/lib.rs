@@ -18,12 +18,12 @@
 
 use std::cell::Cell;
 
-use gnoblin_core::{Client, ClientQuery, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
+use gnoblin::{Client, ClientQuery, Gnoblin};
 
 /// What the shell does with a window that appeared: each member takes the `Client` as it is.
-fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin_std::Result<()> {
+fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
     let inset = decorations.inset_of(client)?;
     g.log(&format!(
@@ -43,7 +43,7 @@ fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: 
 }
 
 /// The members the library adds to the core's `Client` and `Output`, read once, for the first window.
-fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnoblin_std::Result<()> {
+fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
     let say = |text: String| g.log(&format!("clients: {title}: {text}"));
     let (Some(main), Some(side)) = (workspaces.by_id("main")?, workspaces.by_id("side")?) else {
@@ -171,7 +171,7 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     let menus = WindowMenus::get(&objects)?;

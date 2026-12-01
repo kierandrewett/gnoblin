@@ -245,19 +245,18 @@ input.bind("Super+space", open_launcher)
 
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::{
     Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, ResizeBinding,
     ResizeBindingOptions, ShowOptions, WindowMenus, WindowState, Workspace, WorkspaceOptions, WorkspaceSlideBinding,
     WorkspaceSlideBindingOptions, Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 // To use the examples below, add what they name to the import above.
-// use gnoblin_std::MasterStackLayout;
+// use gnoblin::std::MasterStackLayout;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let model = Rc::new(Gnoblin::get(&g.objects()?)?);
 
@@ -430,12 +429,11 @@ Gnoblin.get().input.primary.bind("Super+Return", open_terminal)
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let input = model.input()?;
     let seat = input.primary()?;

@@ -16,14 +16,14 @@
 //! Every line it logs starts with `policy:`. Build it with `cargo build -p gnoblin-example-native-policy` and run it with
 //! `gnoblin ./target/debug/libnative_policy.so`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     ClientRequestKind, FocusPolicy, Gestures, MoveBinding, PinchActionBinding, PinchWay, Repositioning,
     RequestListenerHandlers, ResizeBinding, SwipeActionBinding, SwipeWay, WindowState, WorkspaceSlideBinding,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     FocusPolicy::get(&objects)?.start()?;

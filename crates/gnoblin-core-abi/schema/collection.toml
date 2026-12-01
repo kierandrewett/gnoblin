@@ -819,8 +819,7 @@ gnoblin.outputs.add_listener(Hotplug())
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{Gnoblin, Output, OutputCollectionListenerHandlers};
-use gnoblin_core::{self as gnoblin};
+use gnoblin::{Gnoblin, Output, OutputCollectionListenerHandlers};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -996,9 +995,9 @@ class Titles(ClientCollectionListener):
 Gnoblin.get().clients.add_listener(Titles())
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin_core::Res<()> {
+fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     clients
         .on_title_changed(|client, title| {
@@ -1129,8 +1128,7 @@ terminals = [client for client in gnoblin.clients.to_list() if client.app_id == 
 titles = [client.title for client in gnoblin.clients.to_list()]
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -1269,9 +1267,9 @@ class Count(ClientCollectionListener):
 Gnoblin.get().clients.add_listener(Count())
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn count(g: &Gnoblin) -> gnoblin_core::Res<()> {
+fn count(g: &Gnoblin) -> gnoblin::Res<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     clients
         .on_added(|client, _collection| {
@@ -1459,9 +1457,9 @@ focus = gnoblin.clients.on("focus_changed", log_focus)
 focus.stop()  # focus is not logged any more
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch_focus(g: &Gnoblin) -> gnoblin_core::Res<()> {
+fn watch_focus(g: &Gnoblin) -> gnoblin::Res<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     let focus = clients.on_focus_changed(|client, focused| {
         if focused {
@@ -1741,9 +1739,9 @@ gnoblin.outputs.on(
 )
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch_outputs(g: &Gnoblin) -> gnoblin_core::Res<()> {
+fn watch_outputs(g: &Gnoblin) -> gnoblin::Res<()> {
     let outputs = Gnoblin::get(&g.objects()?)?.outputs()?;
     outputs
         .on_connected(|output| {

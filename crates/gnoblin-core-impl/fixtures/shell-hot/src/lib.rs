@@ -8,8 +8,7 @@
 
 use std::io::Write as _;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 const LABEL: &str = env!("FIXTURE_LABEL");
 
@@ -59,7 +58,7 @@ fn main(root: &Gnoblin) -> Result<(), String> {
 /// An entry descriptor built for ABI major 2, minor 3: what a shell written for a future core exports.
 #[cfg(feature = "wrong-abi")]
 mod foreign {
-    use gnoblin_core::__private::{GnoblinShellEntry, GnoblinStr, entry};
+    use gnoblin::__private::{GnoblinShellEntry, GnoblinStr, entry};
 
     static ENTRY: GnoblinShellEntry = {
         let mut descriptor = entry(GnoblinStr::borrowed("shell-hot-wrong-abi"));

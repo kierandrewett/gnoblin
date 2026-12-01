@@ -12,8 +12,7 @@
 //! Every line it logs starts with `pointer:`. Build it with `cargo build -p gnoblin-example-native-pointer` and run it with
 //! `gnoblin ./target/debug/libnative_pointer.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingEvent, BindingPhase, Gnoblin};
+use gnoblin::{BindingEvent, BindingPhase, Gnoblin};
 
 /// Which generation of the shell this is. A reload test builds the example again with another number.
 const GENERATION: u32 = 1;

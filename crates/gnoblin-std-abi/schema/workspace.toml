@@ -783,15 +783,15 @@ class Columns(Layout):
 Workspaces.get().add(Workspace("columns", layout=Columns()))
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let columns = LayoutHandlers::new(|context| {
         let LayoutRect { x, y, width, height } = context.area;
@@ -1020,11 +1020,10 @@ example.rust = '''
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::{Client, Gnoblin};
-use gnoblin_core::{self as gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::{Client, Gnoblin};
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
     SplitResizeBinding, SplitResizeBindingOptions, Workspace,
 };
@@ -1037,7 +1036,7 @@ struct Halves {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let halves = Rc::new(RefCell::new(Halves { ratio: 0.5, width: 0.0, start: 0.5, changes: 0 }));
     let compute = {
@@ -1323,11 +1322,11 @@ if dev is not None and dev.clients is not None:
         dev.clients.swap(members[0], members[1])
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     if let Some(dev) = Gnoblin::get(&g.objects()?)?.workspaces()?.by_id("dev")? {
         if let Some(clients) = dev.clients()? {
             let members = clients.members()?;
@@ -1509,13 +1508,13 @@ seat.bind("Super+Shift+Down", unsnap)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{ClientState, SnapZone};
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{ClientState, SnapZone};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let input = model.input()?;
@@ -1836,15 +1835,15 @@ def cycle(*_args):
 gnoblin.input.primary.bind("Super+Tab", cycle)
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     GridLayout, InputContextStdExt, MasterStackLayout, Workspace, WorkspaceOptions,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let workspaces = model.workspaces()?;
@@ -1921,12 +1920,12 @@ except GnoblinError as error:
         gnoblin.spawn(["notify-send", "There is a workspace with that id already"])
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Workspace, WorkspaceOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Workspace, WorkspaceOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
@@ -1968,11 +1967,11 @@ if dev is not None and not workspaces.remove(dev):
     print("the last workspace stays")
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let workspaces = model.workspaces()?;
     if let Some(dev) = workspaces.by_id("dev")? {
@@ -2063,13 +2062,13 @@ Workspaces.get().add(web)
 web.show(ShowOptions(duration=250.0))
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{ShowOptions, Workspace};
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{ShowOptions, Workspace};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let web = Workspace::new(&std, "web")?;
     Gnoblin::get(&g.objects()?)?.workspaces()?.add(&web)?;

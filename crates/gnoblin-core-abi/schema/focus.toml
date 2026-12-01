@@ -58,8 +58,7 @@ if len(history) > 1:
     history[1].focus()
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{FocusFilter, Gnoblin};
+use gnoblin::{FocusFilter, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

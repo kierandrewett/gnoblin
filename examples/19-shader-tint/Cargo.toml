@@ -11,10 +11,9 @@ publish.workspace = true
 name = "shader_tint"
 crate-type = ["cdylib"]
 
-# The std SDK and the core SDK, and nothing else: the shell links the installed libraries and carries no copy of either.
+# The SDK (`gnoblin`), and nothing else: the shell links the installed libraries and carries no copy of either.
 [dependencies]
-gnoblin-core = { path = "../../crates/gnoblin-core" }
-gnoblin-std = { path = "../../crates/gnoblin-std" }
+gnoblin = { path = "../../crates/gnoblin" }
 
 [lints]
 workspace = true

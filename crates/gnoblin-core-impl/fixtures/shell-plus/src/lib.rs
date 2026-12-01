@@ -4,8 +4,7 @@
 //! parser reads the plus form: if it did not, the claim would be refused and the terminal would never start. The test
 //! (`crates/gnoblin-bin/tests/native_shell_spelling.rs`) types the chord on a virtual keyboard.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {

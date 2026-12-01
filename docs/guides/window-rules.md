@@ -30,11 +30,11 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     clients
         .on_added(|client: Client, _clients: ClientCollection| {
@@ -105,12 +105,11 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     clients.style()?.set_opacity(1.0)?;
     clients
@@ -169,12 +168,12 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::{Workspace, Workspaces};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::{Workspace, Workspaces};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let code = Workspace::new(&objects, "code")?;
     Workspaces::get(&objects)?.add(&code)?;
@@ -224,11 +223,11 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let clients = Gnoblin::get(&g.objects()?)?.clients()?;
     clients
         .on_added(|client: Client, _clients: ClientCollection| {

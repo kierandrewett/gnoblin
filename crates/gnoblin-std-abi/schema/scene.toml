@@ -479,11 +479,11 @@ room = SceneNode(id="xr-room", position=Vec3(x=0.0, y=1.2, z=-2.0))
 room.place(TransformParts(rotation=Vec3(x=0.0, y=3.14159 / 4, z=0.0), uniform_scale=1.0))
 '''
 example.rust = '''
-use gnoblin_std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let room = SceneNode::new_with(
         &objects,
@@ -547,12 +547,12 @@ if focused is not None:
 GnoblinAugment.get().scene.add(panel)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
@@ -718,12 +718,12 @@ if client is not None:
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
@@ -826,15 +826,15 @@ seat.bind("Super+Tab", toggle)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     Camera2D, Camera3D, Camera3DOptions, InputContextStdExt, Projection, TransitionOptions, Vec3,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let flat = Rc::new(Camera2D::new(&std)?.as_scene_node()?);
@@ -1027,15 +1027,15 @@ if client is not None and client.properties is not None:
     client.properties.bind_double("opacity", lambda: 1.0 if window.focused else 0.7)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::{
     ArcLayout, ArcLayoutOptions, Scene, SceneNode, SceneNodeOptions, SceneSize, View, ViewOptions, Workspace,
     WorkspaceOptions, Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;

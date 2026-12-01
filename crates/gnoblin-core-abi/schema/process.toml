@@ -326,8 +326,7 @@ gnoblin.input.primary.bind("Super+d", show_time)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingEvent, Gnoblin, Process, ProcessListenerHandlers, SpawnOptions, StreamMode};
+use gnoblin::{BindingEvent, Gnoblin, Process, ProcessListenerHandlers, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

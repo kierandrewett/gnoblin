@@ -80,11 +80,11 @@ Repositioning.get().start()
 ```
 
 ```rust
-use gnoblin_std::Repositioning;
-use gnoblin_std::prelude::*;
+use gnoblin::std::Repositioning;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Repositioning::get(&g.objects()?.std()?)?.start()?;
     Ok(())
 }
@@ -163,12 +163,12 @@ menus.start()
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{ClientQuery, Gnoblin};
-use gnoblin_std::{MenuEntry, MenuProviderHandlers, WindowMenus};
-use gnoblin_std::prelude::*;
+use gnoblin::{ClientQuery, Gnoblin};
+use gnoblin::std::{MenuEntry, MenuProviderHandlers, WindowMenus};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let menus = WindowMenus::get(&objects)?;
     let core = Rc::new(g.objects()?);
@@ -285,12 +285,12 @@ menus.start()
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{ClientQuery, Gnoblin};
-use gnoblin_std::{MenuProviderHandlers, PointerKind, Text, UiBox, UiBoxOptions, WindowMenus};
-use gnoblin_std::prelude::*;
+use gnoblin::{ClientQuery, Gnoblin};
+use gnoblin::std::{MenuProviderHandlers, PointerKind, Text, UiBox, UiBoxOptions, WindowMenus};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let core = Rc::new(g.objects()?);
     let made = objects.clone();

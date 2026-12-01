@@ -95,12 +95,12 @@ gnoblin.input.primary.bind("Super+Shift+w", send_to_write)
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{Client, Gnoblin};
-use gnoblin_std::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, Gnoblin};
+use gnoblin::std::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspaces = Workspaces::get(&objects)?;
     let model = Gnoblin::get(&g.objects()?)?;

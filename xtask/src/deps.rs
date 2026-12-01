@@ -136,9 +136,9 @@ const CLIENT_SIDE: &[&str] = &[
     "xdg-desktop-portal-gnoblin",
 ];
 
-/// The SDK tier: the crates a shell author depends on
-/// (`gnoblin-core = "1"`, `gnoblin-std = "1"`). They hold `extern` declarations and safe wrappers and
-/// are compiled into the shell, so they may never carry a workspace crate along (see [`sdk_isolation`]).
+/// The SDK tier: the crates compiled into a shell. A shell author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
+/// `gnoblin-core` at its root and `gnoblin-std` as `gnoblin::std`. They hold `extern` declarations and safe wrappers and are compiled
+/// into the shell, so they may never carry a workspace crate along (see [`sdk_isolation`]).
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",
@@ -147,6 +147,7 @@ const SDK: &[&str] = &[
     "gnoblin-std-abi",
     "gnoblin-std-dyn",
     "gnoblin-std",
+    "gnoblin",
 ];
 
 /// The part of [`SDK`] that belongs to core. `gnoblin-std` sits above it, so it may name them; nothing

@@ -10,13 +10,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::{Client, ClientQuery, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     BlurFilter, Border, BrightnessFilter, Camera2D, Camera3D, ClientStyle, CornerRadius, Easing, Filter, GridLayout,
     MasterStackLayout, MasterStackLayoutOptions, Objects, Projection, SaturateFilter, Scene, ShaderFilter, Shadow,
     StyleProperty, Transition, TransitionOptions, TransitionValue, View, Workspaces,
 };
+use gnoblin::{Client, ClientQuery, Gnoblin};
 
 /// Prints what a step saw.
 fn log(text: &str) {
@@ -26,14 +26,14 @@ fn log(text: &str) {
 /// What a step works with: both libraries' typed classes.
 #[derive(Clone)]
 struct World {
-    core: gnoblin_core::Objects,
+    core: gnoblin::Objects,
     objects: Objects,
 }
 
 impl World {
     /// The window `id` as a client. The scenario opens every window before it presses a chord that names it, so a missing one is the
     /// scenario's fault and the chord's panic is caught and reported.
-    fn client(&self, id: u64) -> gnoblin_std::Result<Client> {
+    fn client(&self, id: u64) -> gnoblin::std::Result<Client> {
         Ok(Gnoblin::get(&self.core)?
             .clients()?
             .get_by_id(&id.to_string())?
@@ -66,9 +66,9 @@ struct Kept {
     flat: Option<Camera2D>,
 }
 
-type Step = Box<dyn Fn(&World, &mut Kept) -> gnoblin_std::Result<()>>;
+type Step = Box<dyn Fn(&World, &mut Kept) -> gnoblin::std::Result<()>>;
 
-fn node_of(client: &Client) -> gnoblin_std::Result<u64> {
+fn node_of(client: &Client) -> gnoblin::std::Result<u64> {
     Ok(client.id()?.parse().expect("a client id is a node number"))
 }
 
@@ -128,7 +128,7 @@ fn steps() -> Vec<(&'static str, Step)> {
             Ok(())
         })
     };
-    let held = |act: fn(&Transition) -> gnoblin_std::Result<()>| -> Step {
+    let held = |act: fn(&Transition) -> gnoblin::std::Result<()>| -> Step {
         Box::new(move |_, kept| match &kept.held {
             Some(t) => act(t),
             None => Ok(()),
@@ -264,7 +264,7 @@ fn steps() -> Vec<(&'static str, Step)> {
     let scene: Step = Box::new(|world, kept| {
         let scene = Scene::get(&world.objects)?;
         let camera = Camera3D::new(&world.objects)?;
-        camera.set_position(&gnoblin_std::Vec3 { x: 1.0, y: 2.0, z: 3.0 })?;
+        camera.set_position(&gnoblin::std::Vec3 { x: 1.0, y: 2.0, z: 3.0 })?;
         camera.set_projection(Projection::Perspective)?;
         camera.set_fov(70.0)?;
         camera.set_near(0.2)?;
@@ -272,7 +272,7 @@ fn steps() -> Vec<(&'static str, Step)> {
         let c40 = world.client(40)?;
         let view = View::new(&world.objects)?;
         view.set_camera(&camera)?;
-        view.set_size(&gnoblin_std::SceneSize {
+        view.set_size(&gnoblin::std::SceneSize {
             width: 400.0,
             height: 300.0,
         })?;
@@ -350,7 +350,7 @@ fn steps() -> Vec<(&'static str, Step)> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let world = World {
         core: g.objects()?,
         objects: g.objects()?.std()?,

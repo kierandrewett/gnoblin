@@ -16,12 +16,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
+use gnoblin::std::{
     Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, MasterStackLayout, SplitAxis, Workspace, Workspaces,
 };
+use gnoblin::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
 
 /// Equal columns: the layout this shell implements.
 fn columns() -> LayoutHandlers {
@@ -62,11 +62,11 @@ const NAMES: [&str; 8] = [
 
 /// Gives `workspace` the layout the number `which` names. The layout objects the workspace takes stay alive in `keep`.
 fn give_layout(
-    objects: &gnoblin_std::Objects,
+    objects: &gnoblin::std::Objects,
     workspace: &Workspace,
     which: usize,
-    keep: &RefCell<Vec<gnoblin_std::Layout>>,
-) -> gnoblin_std::Result<()> {
+    keep: &RefCell<Vec<gnoblin::std::Layout>>,
+) -> gnoblin::Result<()> {
     let layout = match which {
         0 => MasterStackLayout::new(objects)?.as_layout()?,
         1 => GridLayout::new(objects)?.as_layout()?,
@@ -107,9 +107,9 @@ struct Held {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let make = |id: &str, name: &str, gaps: Option<Gaps>| -> gnoblin_std::Result<Workspace> {
+    let make = |id: &str, name: &str, gaps: Option<Gaps>| -> gnoblin::Result<Workspace> {
         let workspace = Workspace::new(&objects, id)?;
         workspace.set_name(name)?;
         if let Some(gaps) = gaps {

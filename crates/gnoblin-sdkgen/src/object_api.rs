@@ -1505,7 +1505,7 @@ pub struct @Options@ {
             );
         }
         Ok(format!(
-            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin_std::prelude::*` brings them in, and a shell that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
+            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a shell that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
             ns = self.namespace,
             name = class_name(target),
         ))

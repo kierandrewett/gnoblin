@@ -31,9 +31,9 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
 
 /// The `libgnoblin*` files and the shell's own file this process maps, by path, read from `/proc/self/maps`.
 fn mapped_libraries() -> BTreeSet<String> {
@@ -49,15 +49,15 @@ fn mapped_libraries() -> BTreeSet<String> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let (core_major, core_minor, core_patch) = gnoblin::installed_abi();
-    let (std_major, std_minor, std_patch) = gnoblin_std::installed_abi();
+    let (std_major, std_minor, std_patch) = gnoblin::std::installed_abi();
     g.log(&format!(
         "linked: built for core ABI {}.{} and std ABI {}.{}; installed core ABI {core_major}.{core_minor}.{core_patch}, installed std ABI {std_major}.{std_minor}.{std_patch}",
         gnoblin::ABI_MAJOR,
         gnoblin::ABI_MINOR,
-        gnoblin_std::ABI_MAJOR,
-        gnoblin_std::ABI_MINOR
+        gnoblin::std::ABI_MAJOR,
+        gnoblin::std::ABI_MINOR
     ));
     for path in mapped_libraries() {
         g.log(&format!("linked: maps {path}"));

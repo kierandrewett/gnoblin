@@ -50,9 +50,8 @@ for device in gnoblin.input.devices:
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::{
+use gnoblin::Gnoblin;
+use gnoblin::{
     AccelerationProfile, Keyboard, KeyboardOptions, Mouse, MouseOptions, Touchpad, TouchpadOptions,
 };
 
@@ -170,13 +169,13 @@ pinch.install()
 ```
 
 ```rust
-use gnoblin_std::{
+use gnoblin::std::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let swipe = SwipeActionBinding::new_with(

@@ -238,8 +238,8 @@ fn build_generations(directory: &str, lib: &str) -> Result<InputGenerations, Str
         format!(
             "[package]\nname = \"{lib}-project\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n\
              [lib]\nname = \"{lib}\"\ncrate-type = [\"cdylib\"]\n\n\
-             [dependencies]\ngnoblin-core = {{ path = \"{}\" }}\n\n[workspace]\n",
-            root.join("crates/gnoblin-core").display()
+             [dependencies]\ngnoblin = {{ path = \"{}\", default-features = false }}\n\n[workspace]\n",
+            root.join("crates/gnoblin").display()
         ),
     )
     .map_err(|error| error.to_string())?;
@@ -458,8 +458,8 @@ fn build_hot() -> Result<Hot, String> {
         format!(
             "[package]\nname = \"hot-reload-project\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n\
              [lib]\nname = \"hot_reload\"\ncrate-type = [\"cdylib\"]\n\n\
-             [dependencies]\ngnoblin-core = {{ path = \"{}\" }}\n\n[workspace]\n",
-            root.join("crates/gnoblin-core").display()
+             [dependencies]\ngnoblin = {{ path = \"{}\", default-features = false }}\n\n[workspace]\n",
+            root.join("crates/gnoblin").display()
         ),
     )
     .map_err(|error| error.to_string())?;

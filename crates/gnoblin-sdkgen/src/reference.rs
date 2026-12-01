@@ -193,7 +193,7 @@ pub(crate) fn reference(spec: &SdkSpec) -> Result<Json, String> {
                         "result",
                         Json::obj(vec![
                             ("type", Json::str("Result<T, Fail>")),
-                            ("import", Json::str("use gnoblin_core::Fail;")),
+                            ("import", Json::str("use gnoblin::Fail;")),
                         ]),
                     ),
                 ]),
@@ -210,11 +210,11 @@ fn area_of(schema: &Schema) -> String {
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
-/// The Rust crate and module that hold the typed classes of a namespace.
+/// The Rust path, under the `gnoblin` crate a shell names, that holds the typed classes of a namespace.
 fn rust_crate(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
-        "model" => "gnoblin_core",
-        _ => "gnoblin_std",
+        "model" => "gnoblin",
+        _ => "gnoblin::std",
     })
 }
 

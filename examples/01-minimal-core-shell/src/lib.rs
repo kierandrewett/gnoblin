@@ -17,8 +17,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Client, Gnoblin, Rect};
+use gnoblin::{Client, Gnoblin, Rect};
 
 /// Where the `n`th window goes: a cascade that wraps after eight, so no window is ever placed off the screen.
 fn cascade(n: usize) -> Rect {

@@ -242,8 +242,7 @@ gnoblin.idle.watch(300_000, LockWhenIdle())
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{IdleListenerHandlers, Gnoblin};
+use gnoblin::{IdleListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -303,7 +302,7 @@ hold = Gnoblin.get().idle.inhibit("presentation")
 hold.release()
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

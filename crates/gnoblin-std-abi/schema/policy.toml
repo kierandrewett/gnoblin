@@ -786,11 +786,11 @@ if client is not None:
     ClientAugment.get().resize_with_keys(client)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let Some(client) = model.clients()?.at(0)? else {
         return Ok(());
@@ -1115,16 +1115,16 @@ SwapBinding(trigger="Alt+MouseLeft+Drag").install()
 SplitResizeBinding(trigger="Alt+MouseRight+Drag").install()
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     MasterStackLayout, MasterStackLayoutOptions, SplitResizeBinding, SplitResizeBindingOptions,
     SwapBinding, SwapBindingOptions, Workspace, WorkspaceOptions,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let layout = MasterStackLayout::new_with(
         &std,
@@ -1394,13 +1394,13 @@ pinch.set_function(PinchWay.OUT, zoomed)
 pinch.install()
 '''
 example.rust = '''
-use gnoblin_std::{
+use gnoblin::std::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let swipe = SwipeActionBinding::new_with(

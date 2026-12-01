@@ -1,38 +1,29 @@
-//! The Rust SDK for Gnoblin shells.
+//! The core half of the Rust SDK for Gnoblin shells: safe wrappers over the installed `libgnoblin-core`.
 //!
-//! A shell is an ordinary Rust crate built as a `cdylib`. It depends on this crate, which holds `extern` declarations of
-//! the installed `libgnoblin-core` and the typed classes of its object model, and never a copy of the compositor: the link is to
-//! the library the user has installed, so a compatible update of that library changes what a shell runs on without
-//! recompiling it. `gnoblin-core-abi` is the contract behind the classes.
+//! A shell does not name this crate. It depends on `gnoblin`, which re-exports everything here at its root and adds the entry
+//! attribute `#[gnoblin::main]` and the desktop library (`gnoblin::std`); its documentation has the first shell. This crate holds
+//! `extern` declarations of the installed `libgnoblin-core` and the typed classes of its object model, and never a copy of the
+//! compositor: the link is to the library the user has installed, so a compatible update of that library changes what a shell runs
+//! on without recompiling it. `gnoblin-core-abi` is the contract behind the classes.
 //!
-//! ```ignore
-//! // Cargo.toml: [lib] crate-type = ["cdylib"]   [dependencies] gnoblin-core = "1"
-//! use gnoblin_core as gnoblin;
-//! use gnoblin_core::Gnoblin;
-//!
-//! #[gnoblin::main]
-//! fn main(gnoblin: &Gnoblin) {
-//!     gnoblin.log("hello from a shell");
-//! }
-//! ```
-//!
-//! Build it with `cargo build` and run it with `gnoblin ./target/debug/libmyshell.so`. The build needs a C compiler (the
-//! link stub, see `gnoblin_core_abi::build_support`) and `panic = "unwind"`, which is Cargo's default.
+//! The build needs a C compiler (the link stub, see `gnoblin_core_abi::build_support`) and `panic = "unwind"`, which is Cargo's
+//! default.
 //!
 //! ## What is where
 //!
 //! - [`Gnoblin`]: the root of the object model, which the entry function receives: `clients`, `outputs`, `input`, `session`,
 //!   `process` and the other services of the core, as classes with typed properties, methods and signals. It also logs
 //!   ([`Gnoblin::log`]), binds key chords ([`Gnoblin::bind`]), keeps state across a reload ([`Gnoblin::keep_state`]) and gives the handle
-//!   the classes are made from ([`Gnoblin::objects`]).
+//!   the classes are made from ([`Gnoblin::objects`]). Every callback given to the root or to a class of the model receives the root
+//!   as its first argument.
 //! - [`Client`], [`Output`] and the rest of the classes of the model, at the root of this crate. They live in [`objects`] too.
 //! - [`Fail`] and [`Res`]: the error a call of a class returns, and its `Result`. [`Listener`]: the handle of a listener a class
 //!   made.
-//! - [`main`]: the attribute that marks the entry function.
 //!
-//! The desktop above the core (workspaces, layouts, styles and the scene) is the optional `gnoblin-std` crate. The guide to
-//! [shells in Rust](https://gnoblin.org/docs/rust-shell) walks through a first shell, and the same API is also documented for
-//! [TypeScript](https://gnoblin.org/reference/typescript/) and [Python](https://gnoblin.org/reference/python/).
+//! The desktop above the core (workspaces, layouts, styles and the scene) is the optional `gnoblin-std` crate, which `gnoblin`
+//! re-exports as `gnoblin::std`. The guide to [shells in Rust](https://gnoblin.org/docs/rust-shell) walks through a first shell, and
+//! the same API is also documented for [TypeScript](https://gnoblin.org/reference/typescript/) and
+//! [Python](https://gnoblin.org/reference/python/).
 //!
 //! [`host`] is the layer the language runtimes stand on (the node tree, signals, verbs and processes by name). It is plumbing for
 //! them, not API for a shell.
@@ -81,7 +72,6 @@ pub mod private;
 #[doc(hidden)]
 pub use private as __private;
 
-pub use gnoblin_macros::main;
 pub use gnoblin_object::typed::{Listener, Octets};
 pub use gnoblin_object::{Fail, Res, Timing, Val};
 pub use objects::*;

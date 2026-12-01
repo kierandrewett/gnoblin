@@ -79,7 +79,7 @@ const PYRIGHT_FILE: &str = "pyrightconfig.json";
 /// Where the stubs are installed, below the prefix's `share`.
 const PYTHON_STUBS: &str = "types/python";
 
-/// The Rust starter's manifest, with `@SDK_CORE@` and `@SDK_STD@` for the two dependencies, and its source.
+/// The Rust starter's manifest, with `@SDK@` for its one dependency (the `gnoblin` crate), and its source.
 const RUST_MANIFEST_TEMPLATE: &str = include_str!("../../../shells/starters/rust/Cargo.toml.in");
 const RUST_SOURCE_TEXT: &str = include_str!("../../../shells/starters/rust/src/lib.rs");
 /// The project directory, in the config directory.
@@ -420,10 +420,8 @@ fn init_rust(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: &mut d
             ),
         );
     }
-    let dependencies = sdk_dependency(options.sdk.as_deref(), "gnoblin-core")
-        .and_then(|core| sdk_dependency(options.sdk.as_deref(), "gnoblin-std").map(|std| (core, std)));
-    let (core, std) = match dependencies {
-        Ok(pair) => pair,
+    let sdk = match sdk_dependency(options.sdk.as_deref(), "gnoblin") {
+        Ok(sdk) => sdk,
         Err(message) => {
             return fail(
                 err,
@@ -433,9 +431,7 @@ fn init_rust(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: &mut d
             );
         }
     };
-    let manifest_text = RUST_MANIFEST_TEMPLATE
-        .replace("@SDK_CORE@", &core)
-        .replace("@SDK_STD@", &std);
+    let manifest_text = RUST_MANIFEST_TEMPLATE.replace("@SDK@", &sdk);
     let written = write_new(&manifest, &manifest_text, options.force)
         .and_then(|()| write_new(&source, RUST_SOURCE_TEXT, options.force))
         .and_then(

@@ -7,10 +7,9 @@
 
 use std::io::Write as _;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::host::schema::gnoblin::{idle, session};
-use gnoblin_core::host::{Answer, ShellValue, Value};
+use gnoblin::Gnoblin;
+use gnoblin::host::schema::gnoblin::{idle, session};
+use gnoblin::host::{Answer, ShellValue, Value};
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout().lock(), "[shell-verbs] {line}");

@@ -110,9 +110,9 @@ def bind_keys():
 
 ```rust
 // keys.rs
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-pub fn bind_keys(g: &Gnoblin) -> gnoblin_core::Res<()> {
+pub fn bind_keys(g: &Gnoblin) -> gnoblin::Res<()> {
     let term = g.clone();
     g.bind("Super+Return", move || term.spawn(&["foot".to_owned()], None))?;
     let launcher = g.clone();
@@ -150,10 +150,10 @@ def style_windows():
 
 ```rust
 // appearance.rs
-use gnoblin_std::{ClientStyle, CornerRadius};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{ClientStyle, CornerRadius};
+use gnoblin::std::prelude::*;
 
-pub fn style_windows(g: &Gnoblin) -> gnoblin_std::Result<()> {
+pub fn style_windows(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let style = ClientStyle::of_clients(&objects)?;
     style.set_corner_radius(&CornerRadius {
@@ -191,8 +191,7 @@ bind_keys()
 
 ```rust skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
 // lib.rs
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 mod appearance;
 mod keys;

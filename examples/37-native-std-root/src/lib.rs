@@ -1,6 +1,6 @@
 //! Example 37: the members the std library adds to the `gnoblin` root of the core.
 //!
-//! `use gnoblin_std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
+//! `use gnoblin::std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
 //! `ClientCollectionStdExt` into scope, which give the core's typed root `workspaces`, `displays`, `scene`, `gestures` and
 //! `request_transition`, its output collections `profiles`, its input contexts `active_display` and its collections of windows `style`. A
 //! shell that does not use the std prelude (example 35) has none of them, and links no std library. This shell:
@@ -20,9 +20,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_core::{ClientCollection, ClientQuery, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Display, DisplaySelector, OutputMatch, OutputProfile, TransitionOptions, Workspace, WorkspaceQuery};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
+    Display, DisplaySelector, OutputMatch, OutputProfile, TransitionOptions, Workspace, WorkspaceQuery,
+};
+use gnoblin::{ClientCollection, ClientQuery, Gnoblin};
 
 /// The options of a transition of `duration` milliseconds.
 fn lasting(duration: f64) -> TransitionOptions {
@@ -33,7 +35,7 @@ fn lasting(duration: f64) -> TransitionOptions {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspaces = Rc::new(model.workspaces()?);
@@ -212,7 +214,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             say(format!("profiles hold {}", profiles.length().unwrap_or(0)));
             let profile_id = profile.id().unwrap_or_default();
 
-            let over = |name: &str| -> gnoblin_std::Result<Display> {
+            let over = |name: &str| -> gnoblin::Result<Display> {
                 let selector = DisplaySelector {
                     profile: profiles.by_id(&profile_id)?,
                     ..DisplaySelector::default()

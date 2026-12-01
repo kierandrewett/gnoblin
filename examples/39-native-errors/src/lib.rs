@@ -11,8 +11,7 @@
 //! Every line it logs starts with `errors:`, and the TypeScript and Python shells of the same example log the same lines. Build it with
 //! `cargo build -p gnoblin-example-native-errors` and run it with `gnoblin ./target/debug/libnative_errors.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Gnoblin, InputContext};
+use gnoblin::{Gnoblin, InputContext};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

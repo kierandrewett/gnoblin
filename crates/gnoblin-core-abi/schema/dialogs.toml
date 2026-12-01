@@ -184,8 +184,7 @@ class NoScreenCasts(DialogListener):
 Gnoblin.get().dialogs.add_listener(NoScreenCasts())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{DialogListenerHandlers, DialogRequest, Gnoblin};
+use gnoblin::{DialogListenerHandlers, DialogRequest, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -259,8 +258,7 @@ class NoScreenshots(DialogListener):
 gnoblin.dialogs.add_listener(NoScreenshots())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{DialogListenerHandlers, Gnoblin};
+use gnoblin::{DialogListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -330,8 +328,7 @@ class NoRoot(AuthenticationListener):
 Gnoblin.get().authentication.add_listener(NoRoot())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
+use gnoblin::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

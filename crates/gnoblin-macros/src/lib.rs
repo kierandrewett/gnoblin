@@ -2,14 +2,12 @@
 //!
 //! `#[gnoblin::main]` turns an ordinary function into a shell. The function stays as the author wrote it; the macro adds
 //! the one symbol a native shell exports, `gnoshell_entry_v1`, and the descriptor behind it. Everything the descriptor
-//! points at lives in `gnoblin-core` (its `__private` module), so the macro emits no `unsafe` and no logic of its own.
+//! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a shell
+//! depends on (`::gnoblin::__private`), so the macro emits no `unsafe` and no logic of its own.
 //!
 //! ```ignore
-//! use gnoblin_core as gnoblin;
-//! use gnoblin_core::Gnoblin;
-//!
 //! #[gnoblin::main]
-//! fn main(g: &Gnoblin) {
+//! fn main(g: &gnoblin::Gnoblin) {
 //!     g.log("hello from a shell");
 //! }
 //! ```
@@ -18,8 +16,8 @@
 //! text is shown to the user.
 //!
 //! The handle the function receives lives for the whole shell, so the macro reads `g: &Gnoblin` as `g: &'static Gnoblin`: a
-//! closure the author hands to `g.bind(...)` or `g.on_client_created(...)` may use `g` without cloning it. That is the one edit
-//! the macro makes to the function; everything else is left as written.
+//! closure may keep `g` without cloning it. (A callback the shell gives the root receives the root as its first argument, so it
+//! seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
 //!
 //! The macro is written against `proc_macro` alone, with no `syn`, so the SDK's build graph stays small: it reads the
 //! function's name and nothing else, and leaves type checking to the compiler.
@@ -90,7 +88,7 @@ fn static_handle(item: TokenStream) -> TokenStream {
         .collect()
 }
 
-/// `&Gnoblin` becomes `&'static Gnoblin` (also `&gnoblin_core::Gnoblin`) in the first parameter of `params`.
+/// `&Gnoblin` becomes `&'static Gnoblin` (also `&gnoblin::Gnoblin`) in the first parameter of `params`.
 fn static_in_params(params: TokenStream) -> TokenStream {
     let tokens: Vec<TokenTree> = params.into_iter().collect();
     let mut out: Vec<TokenTree> = Vec::with_capacity(tokens.len() + 2);
@@ -133,18 +131,18 @@ fn entry_source(name: &str) -> String {
 #[doc(hidden)]
 const _: () = {{
     fn __gnoblin_user(
-        host: &'static ::gnoblin_core::host::Host,
+        host: &'static ::gnoblin::host::Host,
     ) -> ::core::result::Result<(), ::std::string::String> {{
-        let gnoblin = ::gnoblin_core::__private::root(host)?;
-        ::gnoblin_core::__private::IntoInit::into_init({name}(gnoblin))
+        let gnoblin = ::gnoblin::__private::root(host)?;
+        ::gnoblin::__private::IntoInit::into_init({name}(gnoblin))
     }}
 
-    static __GNOBLIN_ENTRY: ::gnoblin_core::__private::GnoblinShellEntry =
-        ::gnoblin_core::__private::entry(::gnoblin_core::__private::GnoblinStr::borrowed(env!("CARGO_PKG_NAME")));
+    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinShellEntry =
+        ::gnoblin::__private::entry(::gnoblin::__private::GnoblinStr::borrowed(env!("CARGO_PKG_NAME")));
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn gnoshell_entry_v1() -> *const ::gnoblin_core::__private::GnoblinShellEntry {{
-        ::gnoblin_core::__private::set_user(__gnoblin_user);
+    pub extern "C" fn gnoshell_entry_v1() -> *const ::gnoblin::__private::GnoblinShellEntry {{
+        ::gnoblin::__private::set_user(__gnoblin_user);
         &__GNOBLIN_ENTRY
     }}
 }};

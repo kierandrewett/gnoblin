@@ -7,16 +7,16 @@
 //!
 //! 1. **State goes through `keep_state`.** The count of windows placed so far lives in the kept state, under a name and a
 //!    version, and the next generation reads it back. The shell's own variables die with its generation.
-//! 2. **Nodes are found by name.** The badge is made with [`Host::adopt_node`](gnoblin_core::host::Host::adopt_node), so the next generation gets the same node
+//! 2. **Nodes are found by name.** The badge is made with [`Host::adopt_node`](gnoblin::host::Host::adopt_node), so the next generation gets the same node
 //!    (same id, same children, same values) instead of making a second one. The toast is made with
-//!    [`Host::adopt_ephemeral_node`](gnoblin_core::host::Host::adopt_ephemeral_node): it belongs to this generation and the compositor removes it at the next reload unless
+//!    [`Host::adopt_ephemeral_node`](gnoblin::host::Host::adopt_ephemeral_node): it belongs to this generation and the compositor removes it at the next reload unless
 //!    the new code adopts it again.
 //! 3. **Registrations are made in the entry function, and only there.** Listeners, the chords and the timer are removed with the
 //!    generation that made them, so a reload never leaves two of anything running. A program started with the same arguments
 //!    by two generations is one program.
 //! 4. **Start-up work is done once.** The windows open when the shell first starts are placed by the first generation; a
 //!    generation that finds kept state leaves them alone.
-//! 5. **A thread reaches the shell through a [`Poster`](gnoblin_core::host::Poster), and stops when it is refused.** A poster belongs to
+//! 5. **A thread reaches the shell through a [`Poster`](gnoblin::host::Poster), and stops when it is refused.** A poster belongs to
 //!    the generation that made it. Once that generation has been replaced the core refuses its posts with `Retired` and drops the
 //!    closure without running it, so a thread of the old build can never reach the new one by accident.
 //!
@@ -32,9 +32,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::host::{Host, Rect, Window};
+use gnoblin::Gnoblin;
+use gnoblin::host::{Host, Rect, Window};
 
 /// What this build says it is. The badge's `x` shows it (ten times the number), so a reload is visible in the tree.
 const VERSION: u32 = 1;

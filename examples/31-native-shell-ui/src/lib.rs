@@ -13,11 +13,11 @@
 //! Every line it logs starts with `shell-ui:`. Build it with `cargo build -p gnoblin-example-native-shell-ui` and run it with
 //! `gnoblin ./target/debug/libnative_shell_ui.so`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Launcher, LockScreen, NotRespondingAlerts, Overview, PaintKind, PaintOp, Toast, Ui};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Launcher, LockScreen, NotRespondingAlerts, Overview, PaintKind, PaintOp, Toast, Ui};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     // A long delay, so that a Return pressed at once finds Force quit still off.

@@ -10,7 +10,7 @@
 //! | ---------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 //! | TypeScript | `tsc --strict` over the examples, with the `tsconfig.json` and the declarations `dist install` writes           | each import resolves, each member exists, each argument and result has the declared type                         |
 //! | Python     | `pyright` (standard mode) over the examples, with the stub package `dist install` writes                       | the same, against the `.pyi` stubs: modules, names, members, argument and result types                          |
-//! | Rust       | `cargo check` of one module per example in a crate that depends on `gnoblin-core` and `gnoblin-std`            | the example parses, resolves and type- and borrow-checks against the SDK crates. It is not linked or run         |
+//! | Rust       | `cargo check` of one module per example in a crate that depends on `gnoblin`, the one crate a shell names     | the example parses, resolves and type- and borrow-checks against the SDK crates. It is not linked or run         |
 //!
 //! None of the three starts a shell. Whether an example does the right thing in a session is what the example shells of `examples/` and
 //! their tests prove. A failure names the page and the line in it: `docs/guides/shortcuts.md:14:9: typescript: error TS2339: ...`.
@@ -37,17 +37,19 @@ const SITE_BIN: &str = "infra/site/node_modules/.bin";
 
 /// The paths a shell author must not be taught, by language. The closer a name is to the root of a package, the more public it is: the
 /// classes of the object model are written in `objects` modules and re-exported at the root, and the pages, the examples and the starters
-/// name the root. The rest is plumbing: the host layer the language runtimes stand on (`gnoblin_core::host`, `gnoblin.host`), the entry
-/// macro's support module, the library handle `gnoblin_std` attaches with, and the generated modules of the TypeScript library.
+/// name the root. The rest is plumbing: the host layer the language runtimes stand on (`gnoblin::host`, `gnoblin.host`), the entry
+/// macro's support module, the library handle the std library attaches with, and the generated modules of the TypeScript library. A Rust
+/// shell names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate re-exports.
 fn internal_paths(language: Language) -> &'static [&'static str] {
     match language {
         Language::Rust => &[
-            "gnoblin_core::host",
-            "gnoblin_core::__private",
-            "gnoblin_core::objects",
-            "gnoblin_std::objects",
-            "gnoblin_std::api",
-            "gnoblin_std::Std",
+            "gnoblin_core",
+            "gnoblin_std",
+            "gnoblin::host",
+            "gnoblin::__private",
+            "gnoblin::objects",
+            "gnoblin::std::objects",
+            "gnoblin::std::Std",
         ],
         Language::Python => &["gnoblin.objects", "gnoblin.host"],
         Language::TypeScript => &["/generated/"],
@@ -669,9 +671,8 @@ fn check_rust(repo: &Path, dir: &Path, units: &[Unit<'_>]) -> Result<Findings, S
     fs::write(dir.join("src/lib.rs"), lib).map_err(|error| format!("cannot write the crate: {error}"))?;
     let crates = repo.join("crates");
     let manifest = format!(
-        "[package]\nname = \"gnoblin-docs-examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\ngnoblin-core = {{ path = {core:?} }}\ngnoblin-std = {{ path = {std:?} }}\nserde_json = \"1\"\n\n# A workspace of its own: the crate is built beside the repository, not in it.\n[workspace]\n",
-        core = crates.join("gnoblin-core").display().to_string(),
-        std = crates.join("gnoblin-std").display().to_string(),
+        "[package]\nname = \"gnoblin-docs-examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\ngnoblin = {{ path = {sdk:?} }}\nserde_json = \"1\"\n\n# A workspace of its own: the crate is built beside the repository, not in it.\n[workspace]\n",
+        sdk = crates.join("gnoblin").display().to_string(),
     );
     fs::write(dir.join("Cargo.toml"), manifest).map_err(|error| format!("cannot write the manifest: {error}"))?;
     // The same versions of every dependency as the workspace builds with.
@@ -790,15 +791,19 @@ mod tests {
 
     #[test]
     fn a_page_or_example_that_names_an_internal_path_is_refused() {
-        let taught = "use gnoblin_core::host::Host;\nfn main() {}\n";
+        let taught = "use gnoblin::host::Host;\nfn main() {}\n";
         let found = internal_lines(Language::Rust, "docs/x.md", taught);
         assert_eq!(found.len(), 1);
         assert!(found[0].starts_with("docs/x.md:1:"), "{found:?}");
         for line in [
-            "use gnoblin_core::__private::entry;",
-            "use gnoblin_core::objects::Client;",
-            "use gnoblin_std::objects::Workspace;",
-            "let std = gnoblin_std::Std::open(host)?;",
+            "use gnoblin::__private::entry;",
+            "use gnoblin::objects::Client;",
+            "use gnoblin::std::objects::Workspace;",
+            "let std = gnoblin::std::Std::open(host)?;",
+            "use gnoblin_core::Gnoblin;",
+            "use gnoblin_core as gnoblin;",
+            "use gnoblin_std::prelude::*;",
+            "fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {",
         ] {
             assert_eq!(internal_lines(Language::Rust, "a.rs", line).len(), 1, "{line}");
         }
@@ -823,7 +828,7 @@ mod tests {
     #[test]
     fn the_root_paths_are_not_refused() {
         // The root paths, prose that merely says `host`, and a longer name that starts like an internal one, are fine.
-        let rust = "use gnoblin_core::{Client, Gnoblin};\n// the host of the session\nuse gnoblin_std::StdError;\nuse gnoblin_std::prelude::*;";
+        let rust = "use gnoblin::{Client, Gnoblin};\n// the host of the session\nuse gnoblin::std::StdError;\nuse gnoblin::std::prelude::*;\nuse gnoblin_core_abi::ABI_MAJOR;";
         assert!(internal_lines(Language::Rust, "a.rs", rust).is_empty());
         assert!(
             internal_lines(

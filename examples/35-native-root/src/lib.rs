@@ -12,8 +12,7 @@
 //! kind as a type here, so a kind the core does not list is refused when the shell is built: `find::<Workspace>` needs the std package.
 //! Build it with `cargo build -p gnoblin-example-native-root` and run it with `gnoblin ./target/debug/libnative_root.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Client, ClientQuery, Finds, Gnoblin, Output};
+use gnoblin::{Client, ClientQuery, Finds, Gnoblin, Output};
 
 /// What the shell logs about a window that appeared: what each member of the root answers now.
 fn report(g: &Gnoblin, root: &Gnoblin, client: &Client) -> gnoblin::Res<()> {

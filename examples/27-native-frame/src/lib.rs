@@ -8,11 +8,11 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-native-frame` and run it with `gnoblin ./target/debug/libnative_frame.so`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Decorations, Titlebar};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Decorations, Titlebar};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     let (shell, library) = (g.clone(), objects.clone());

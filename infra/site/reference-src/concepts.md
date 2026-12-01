@@ -85,12 +85,12 @@ except GnoblinError as error:
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Workspace, WorkspaceOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Workspace, WorkspaceOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;

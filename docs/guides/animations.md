@@ -39,8 +39,7 @@ gnoblin.input.primary.builtin_motion = False
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -106,12 +105,12 @@ def fade_in(client: Client) -> None:
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Easing, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Easing, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
     let clients = Gnoblin::get(&objects)?.clients()?;
     clients
@@ -186,12 +185,12 @@ if workspace is not None and client is not None:
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspace = model.workspaces()?.by_id("dev")?;

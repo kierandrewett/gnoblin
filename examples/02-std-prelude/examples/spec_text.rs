@@ -8,9 +8,9 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-std-prelude --example spec_text`.
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::Workspace;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::Workspace;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) {

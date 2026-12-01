@@ -11,11 +11,11 @@
 //! Every line it logs starts with `ui:`. Build it with `cargo build -p gnoblin-example-native-ui` and run it with
 //! `gnoblin ./target/debug/libnative_ui.so`, then type and press Return.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Entry, Text};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Entry, Text};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let label = Text::new(&objects)?;

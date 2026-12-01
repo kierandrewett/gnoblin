@@ -56,8 +56,7 @@ gnoblin.dialogs.add_listener(NoScreenshots())
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{DialogListenerHandlers, Gnoblin};
+use gnoblin::{DialogListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

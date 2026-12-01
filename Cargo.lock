@@ -1005,6 +1005,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core",
+ "gnoblin-macros",
+ "gnoblin-std",
+]
+
+[[package]]
 name = "gnoblin-a11y"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1348,7 +1357,6 @@ name = "gnoblin-core"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
- "gnoblin-macros",
  "gnoblin-object",
  "gnoblin-sdkgen",
 ]
@@ -1398,207 +1406,189 @@ dependencies = [
 name = "gnoblin-example-hot-reload"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-minimal-core-shell"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-clients"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-displays"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-errors"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-frame"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-input"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-linked"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-menus"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-model"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-object"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-objects"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-options"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-pointer"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-root"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-scene"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-services"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-shell-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-std-root"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-style"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-native-workspaces"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-no-workspaces"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-rust-layout"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-shader-tint"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-example-std-prelude"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
@@ -1628,89 +1618,84 @@ dependencies = [
 name = "gnoblin-fixture-shell-anim"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-bindings"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-fault"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-hot"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-layouts"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-min"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-objects"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-plus"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
- "gnoblin-std",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-settings"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-verbs"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
 ]
 
 [[package]]
 name = "gnoblin-fixture-shell-wake"
 version = "0.2.0-alpha.0"
 dependencies = [
- "gnoblin-core",
+ "gnoblin",
  "rustix 1.1.6",
 ]
 

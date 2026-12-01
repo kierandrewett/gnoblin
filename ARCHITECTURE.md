@@ -43,8 +43,9 @@ A shell that uses only the core never maps the std library.
 
 ### The SDKs and language runtimes
 
-- `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-macros`: the Rust SDK. Safe wrappers and
-  `#[gnoblin::main]`; they link the installed libraries through a stub and never contain a copy of them.
+- `crates/gnoblin`: the Rust SDK a shell depends on: `gnoblin-core` re-exported at its root, `gnoblin-std` as `gnoblin::std`
+  (feature `std`) and `#[gnoblin::main]`. `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-macros` are its halves:
+  safe wrappers that link the installed libraries through a stub and never contain a copy of them.
 - `crates/gnoblin-runtime-js`, `crates/gnoblin-runtime-python`: `libgnoblin-runtime-js.so` and
   `libgnoblin-runtime-python.so`. Each is a native module on the same ABI that runs script shells.
 - `crates/gnoblin-js`: the QuickJS engine behind the JavaScript runtime: TypeScript stripping (oxc), the module loader,

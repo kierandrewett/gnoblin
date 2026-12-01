@@ -21,9 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::host::Rect;
+use gnoblin::Gnoblin;
+use gnoblin::host::Rect;
 
 /// The time as the test reads it: milliseconds since the epoch.
 fn now_ms() -> u128 {

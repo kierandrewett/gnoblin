@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 
 # Like every shell: the SDK and nothing else.
 [dependencies]
-gnoblin-core = { path = "../../../gnoblin-core" }
+gnoblin = { path = "../../../gnoblin", default-features = false }
 
 [lints]
 workspace = true

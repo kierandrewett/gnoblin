@@ -357,8 +357,7 @@ input.bind("Super+Shift+r", reload_config)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -439,8 +438,7 @@ gnoblin.session.suspend().catch(notify_failure)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -523,9 +521,9 @@ def on_bell(_session, count):
 gnoblin.session.on("bell", on_bell)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin_core::Res<()> {
+fn watch(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
     let session = Gnoblin::get(&objects)?.session()?;
     session.on_bell(|_session, count| println!("Bell number {count}"))?.keep();
@@ -678,8 +676,7 @@ gnoblin = Gnoblin.get()
 gnoblin.compositor.user_shaders = False
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

@@ -97,7 +97,7 @@ gnoblin.input.primary.bind("Super+Shift+q", log_out)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -234,7 +234,7 @@ gnoblin.input.primary.bind("Super+Escape", stop)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -371,7 +371,7 @@ gnoblin.timers.after(5000.0, too_slow)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 fn notify(model: &Gnoblin, text: &str) -> gnoblin::Res<()> {
     model.spawn(&["notify-send".to_owned(), text.to_owned()], None)?;

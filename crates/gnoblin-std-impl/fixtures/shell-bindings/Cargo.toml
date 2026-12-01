@@ -12,8 +12,7 @@ name = "shell_bindings"
 crate-type = ["cdylib"]
 
 [dependencies]
-gnoblin-core = { path = "../../../gnoblin-core" }
-gnoblin-std = { path = "../../../gnoblin-std" }
+gnoblin = { path = "../../../gnoblin" }
 
 [lints]
 workspace = true

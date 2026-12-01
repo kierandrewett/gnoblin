@@ -279,8 +279,7 @@ gnoblin.input.primary.bind("Super+e", open_terminal)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
-use gnoblin_core::{self as gnoblin};
+use gnoblin::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
 
 fn notify_argv(text: &str) -> [String; 2] {
     ["notify-send".to_owned(), text.to_owned()]

@@ -16,12 +16,12 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-std-prelude` and run it with `gnoblin ./target/debug/libstd_prelude.so`.
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Desks, WorkspacePolicy, WorkspacePolicyMode};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     Desks::get(&objects)?.set_workspaces(&WorkspacePolicy {
         mode: WorkspacePolicyMode::PerOutput,
@@ -54,7 +54,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
     for (chord, step) in [("<Super>Right", 1), ("<Super>Left", -1)] {
         g.bind(chord, move || {
-            let walked = (|| -> gnoblin_std::Result<()> {
+            let walked = (|| -> gnoblin::Result<()> {
                 let focused = Gnoblin::get(&g.objects()?)?.clients()?.focused()?;
                 if let Some(workspace) = focused.and_then(|client| client.workspace().ok().flatten()) {
                     workspace.walk(step)?;

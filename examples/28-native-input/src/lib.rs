@@ -11,8 +11,7 @@
 //! Every line it logs starts with `input:`. Build it with `cargo build -p gnoblin-example-native-input` and run it with
 //! `gnoblin ./target/debug/libnative_input.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingOptions, Gnoblin};
+use gnoblin::{BindingOptions, Gnoblin};
 
 /// Which generation of the shell this is. A reload test builds the example again with another number.
 const GENERATION: u32 = 1;

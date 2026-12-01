@@ -1,12 +1,12 @@
 //! A std shell for the binding tests: `Super+Button1` moves the window under the pointer, `Alt+Button3` resizes it by the nearest side,
 //! and `Super+Button2` is a drag binding of the shell's own that raises the window it landed on and counts what it was told.
 
-use gnoblin_core::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{MoveBinding, ResizeBinding, ResizeGrip};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{MoveBinding, ResizeBinding, ResizeGrip};
+use gnoblin::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let moving = MoveBinding::new(&objects)?;
     moving.install(None)?;

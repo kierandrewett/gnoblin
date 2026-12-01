@@ -6,11 +6,11 @@
 //! `secret` secure (their card is secure too), and logs what the menu does: when a card opens, where the keyboard is, and when it closes.
 //! Every line it logs starts with `menus:`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{MenuEntry, MenuProviderHandlers, WindowMenus};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{MenuEntry, MenuProviderHandlers, WindowMenus};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let menus = WindowMenus::get(&objects)?;
 

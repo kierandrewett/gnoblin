@@ -14,8 +14,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     Display, DisplayManager, DisplaySelector, OutputMatch, OutputProfile, ProfileSettings, Viewport, Workspace,
     Workspaces,
 };
@@ -47,7 +47,7 @@ fn listed(manager: &DisplayManager) -> String {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspaces = Workspaces::get(&objects)?;
     let one = Rc::new(Workspace::new(&objects, "one")?);
@@ -151,7 +151,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     settings.mode.unwrap_or_default()
                 ));
             }
-            let over = |name: &str| -> gnoblin_std::Result<Display> {
+            let over = |name: &str| -> gnoblin::Result<Display> {
                 let selector = DisplaySelector {
                     profile: manager.profile_named(&id)?,
                     ..DisplaySelector::default()
