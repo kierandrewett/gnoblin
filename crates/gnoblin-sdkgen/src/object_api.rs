@@ -228,6 +228,11 @@ pub(super) fn member_ident(name: &str, export: &Option<String>) -> String {
     rust_ident(&export.clone().unwrap_or_else(|| snake(name)))
 }
 
+/// The method that takes the optional parameters of `base`: `where_` and `move_` (identifiers kept off a keyword) give `where_with`, not `where__with`.
+fn with_ident(base: &str) -> String {
+    format!("{}_with", base.trim_start_matches("r#").trim_end_matches('_'))
+}
+
 /// The name a property has before it is made an identifier: the helpers `set_<name>` and `on_<name>_changed` are built from it.
 fn property_stem(property: &Property) -> String {
     property
@@ -1139,7 +1144,7 @@ impl @Ids@ {
                     "impl Finds<{name}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{name}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        service.{ident}(filter)\n    }}\n}}\n\n",
                     found = self.owned(inner)?,
                     filter = self.owned(&method.params[0].ty)?,
-                    ident = member_ident(&method.name, &method.extras.export.rust),
+                    ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
                 );
             }
         }
@@ -1418,21 +1423,64 @@ pub struct @Options@ {
         Ok(())
     }
 
-    fn params_source(&self, fields: &[Field]) -> Result<(String, Vec<String>), String> {
+    /// A parameter as a method takes it: a `list<string>` is any iterable of string-likes (`["foot"]`, a `Vec<String>`, an iterator),
+    /// anything else is [`Self::param`].
+    fn method_param(&self, ty: &Type) -> Result<String, String> {
+        if is_string_list(ty) {
+            Ok("impl IntoIterator<Item = impl AsRef<str>>".to_owned())
+        } else {
+            self.param(ty)
+        }
+    }
+
+    /// The parameters of a method and the values they become. With `all`, every parameter, each optional one as `impl Into<Option<T>>`
+    /// (an `Option` of the closure or the iterable for a callback or a `list<string>`); without it, the required ones only, and each
+    /// optional one is sent as left out. Every optional parameter of the catalog is trailing, which is what makes `name(required...)`
+    /// and `name_with(required..., optional...)` the two forms of one method.
+    fn params_source(&self, fields: &[Field], all: bool) -> Result<(String, Vec<String>), String> {
+        if let Some(at) = fields.iter().position(|field| field.optional)
+            && let Some(field) = fields[at..].iter().find(|field| !field.optional)
+        {
+            return Err(format!(
+                "the required parameter `{}` follows an optional one: optional parameters are trailing",
+                field.name
+            ));
+        }
         let mut params = Vec::new();
         let mut args = Vec::new();
         for field in fields {
             let ident = rust_ident(&snake(&field.name));
-            let param = self.param(&field.ty)?;
-            params.push(format!(
-                ", {ident}: {}",
+            if field.optional && !all {
+                args.push("go::Val::None".to_owned());
+                continue;
+            }
+            let param = self.method_param(&field.ty)?;
+            let ty = if !field.optional {
+                param.clone()
+            } else if matches!(field.ty, Type::Callback(_)) || is_string_list(&field.ty) {
+                format!("Option<{param}>")
+            } else if let Some(referent) = param.strip_prefix('&') {
+                // A reference names the lifetime the method declares (`<'o>`): an anonymous one is not allowed in `impl Trait`.
+                format!("impl Into<Option<&'o {referent}>>")
+            } else {
+                format!("impl Into<Option<{param}>>")
+            };
+            params.push(format!(", {ident}: {ty}"));
+            args.push(if is_string_list(&field.ty) {
+                let collected = "go::typed::ToVal::to_val(&ITEMS.into_iter().map(|item| item.as_ref().to_owned()).collect::<Vec<String>>())";
                 if field.optional {
-                    format!("Option<{param}>")
+                    format!(
+                        "match {ident} {{ Some(items) => {}, None => go::Val::None }}",
+                        collected.replace("ITEMS", "items")
+                    )
                 } else {
-                    param
+                    collected.replace("ITEMS", &ident)
                 }
-            ));
-            args.push(self.arg_expr(&ident, &field.ty, field.optional)?);
+            } else if field.optional && !matches!(field.ty, Type::Callback(_)) {
+                format!("go::typed::ToVal::to_val(&Into::<Option<{param}>>::into({ident}))")
+            } else {
+                self.arg_expr(&ident, &field.ty, field.optional)?
+            });
         }
         Ok((params.concat(), args))
     }
@@ -1446,36 +1494,58 @@ pub struct @Options@ {
         method: &Method,
         claim: &mut impl FnMut(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let ident = member_ident(&method.name, &method.extras.export.rust);
-        claim(&ident)?;
-        let (params, args) = self.params_source(&method.params)?;
-        let returns = match &method.returns {
-            Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
-            Some(ty) => self.owned(ty)?,
-            None => "()".to_owned(),
-        };
-        let schema = &method.name;
-        let described = self.member_doc(schema_class, schema);
-        let described = described.as_str();
-        let doc_function = doc_or("    ", described, &format!("The function `{schema}`."));
-        let doc_method = doc_or("    ", described, &format!("The method `{schema}`."));
-        let args = args.join(", ");
-        if method.function {
-            let sig = format!("pub fn {ident}(objects: &Objects{params}) -> crate::Res<{returns}>");
-            self.declared(schema_class, schema, &sig);
-            let _ = write!(
-                out,
-                "{doc_function}    ///\n    /// # Errors\n    ///\n    /// The library refuses the arguments.\n    {sig} {{\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call_static(ids.class, ids.m_{name}, &[{args}]).map_err(|fail| go::typed::at_class(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
-                name = snake(schema),
-            );
+        let base = member_ident(&method.name, &method.extras.export.rust);
+        // A method with optional parameters is two: `name` leaves them out, `name_with` takes each.
+        let forms: &[bool] = if method.params.iter().any(|field| field.optional) {
+            &[false, true]
         } else {
-            let sig = format!("pub fn {ident}(&self{params}) -> crate::Res<{returns}>");
-            self.declared(schema_class, schema, &sig);
-            let _ = write!(
-                out,
-                "{doc_method}    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the arguments.\n    {sig} {{\n        let objects = &self.objects;\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call(self.object.handle(), ids.m_{name}, &[{args}]).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
-                name = snake(schema),
-            );
+            &[true]
+        };
+        for &all in forms {
+            let ident = if all && forms.len() == 2 {
+                with_ident(&base)
+            } else {
+                base.clone()
+            };
+            claim(&ident)?;
+            let (params, args) = self.params_source(&method.params, all)?;
+            let lifetime = if params.contains("&'o ") { "<'o>" } else { "" };
+            let returns = match &method.returns {
+                Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
+                Some(ty) => self.owned(ty)?,
+                None => "()".to_owned(),
+            };
+            let schema = &method.name;
+            let described = self.member_doc(schema_class, schema);
+            let described = described.as_str();
+            let lead = if forms.len() == 2 && !all {
+                format!(
+                    "\n    ///\n    /// The optional arguments are left out: `{}` takes them.",
+                    with_ident(&base)
+                )
+            } else {
+                String::new()
+            };
+            let doc_function = doc_or("    ", described, &format!("The function `{schema}`.{lead}"));
+            let doc_method = doc_or("    ", described, &format!("The method `{schema}`.{lead}"));
+            let args = args.join(", ");
+            if method.function {
+                let sig = format!("pub fn {ident}{lifetime}(objects: &Objects{params}) -> crate::Res<{returns}>");
+                self.declared(schema_class, schema, &sig);
+                let _ = write!(
+                    out,
+                    "{doc_function}    ///\n    /// # Errors\n    ///\n    /// The library refuses the arguments.\n    {sig} {{\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call_static(ids.class, ids.m_{name}, &[{args}]).map_err(|fail| go::typed::at_class(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
+                    name = snake(schema),
+                );
+            } else {
+                let sig = format!("pub fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>");
+                self.declared(schema_class, schema, &sig);
+                let _ = write!(
+                    out,
+                    "{doc_method}    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the arguments.\n    {sig} {{\n        let objects = &self.objects;\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call(self.object.handle(), ids.m_{name}, &[{args}]).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
+                    name = snake(schema),
+                );
+            }
         }
         Ok(())
     }
@@ -1520,23 +1590,17 @@ pub struct @Options@ {
         // A receiver augment's methods take the object they act on first, which the trait's `self` is.
         let receiver = class.augment_getters.is_some();
         for method in &class.methods {
-            let ident = member_ident(&method.name, &method.extras.export.rust);
+            let base = member_ident(&method.name, &method.extras.export.rust);
             let own_params = if receiver {
                 &method.params[1..]
             } else {
                 &method.params[..]
             };
-            let (params, _) = self.params_source(own_params)?;
             let returns = match &method.returns {
                 Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
                 Some(ty) => self.owned(ty)?,
                 None => "()".to_owned(),
             };
-            let given: Vec<String> = receiver
-                .then(|| "self".to_owned())
-                .into_iter()
-                .chain(own_params.iter().map(|field| rust_ident(&snake(&field.name))))
-                .collect();
             let kind = if class
                 .augment_getters
                 .as_ref()
@@ -1551,17 +1615,42 @@ pub struct @Options@ {
                 &self.member_doc(&class.name, &method.name),
                 &format!("The {kind} `{}`.", method.name),
             );
-            let sig = format!("fn {ident}(&self{params}) -> crate::Res<{returns}>;");
-            self.declared(&class.name, &method.name, &sig);
-            let _ = write!(
-                declared,
-                "{doc}    ///\n    /// # Errors\n    ///\n    /// The generation has retired, or the library refuses the arguments.\n    {sig}\n\n",
-            );
-            let _ = write!(
-                defined,
-                "    fn {ident}(&self{params}) -> crate::Res<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
-                given.join(", ")
-            );
+            // As on a class: a method with optional parameters is `name`, which leaves them out, and `name_with`, which takes each.
+            let forms: &[bool] = if own_params.iter().any(|field| field.optional) {
+                &[false, true]
+            } else {
+                &[true]
+            };
+            for &all in forms {
+                let ident = if all && forms.len() == 2 {
+                    with_ident(&base)
+                } else {
+                    base.clone()
+                };
+                let (params, _) = self.params_source(own_params, all)?;
+                let lifetime = if params.contains("&'o ") { "<'o>" } else { "" };
+                let given: Vec<String> = receiver
+                    .then(|| "self".to_owned())
+                    .into_iter()
+                    .chain(
+                        own_params
+                            .iter()
+                            .filter(|field| all || !field.optional)
+                            .map(|field| rust_ident(&snake(&field.name))),
+                    )
+                    .collect();
+                let sig = format!("fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>;");
+                self.declared(&class.name, &method.name, &sig);
+                let _ = write!(
+                    declared,
+                    "{doc}    ///\n    /// # Errors\n    ///\n    /// The generation has retired, or the library refuses the arguments.\n    {sig}\n\n",
+                );
+                let _ = write!(
+                    defined,
+                    "    fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
+                    given.join(", ")
+                );
+            }
         }
         // A finder the augment declares (`find = "Kind"`) is a kind of the core class's `find::<T>`: the kind is this library's class, so
         // the impl of the core's `Finds` lives here.
@@ -1578,7 +1667,7 @@ pub struct @Options@ {
                 "impl ::gnoblin_core::objects::Finds<{core}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{core}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        {trait_name}::{ident}(service, filter)\n    }}\n}}\n\n",
                 found = self.owned(inner)?,
                 filter = self.owned(&method.params[0].ty)?,
-                ident = member_ident(&method.name, &method.extras.export.rust),
+                ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
             );
         }
         Ok(format!(
@@ -2051,7 +2140,7 @@ impl<'a> Spelling<'a> {
 
     /// A parameter as the function takes it.
     pub(super) fn input(&self, field: &Field) -> Result<String, String> {
-        let param = self.0.param(&field.ty)?;
+        let param = self.0.method_param(&field.ty)?;
         Ok(public_result(&if field.optional {
             format!("Option<{param}>")
         } else {
@@ -2072,4 +2161,9 @@ impl<'a> Spelling<'a> {
             None => "()".to_owned(),
         }))
     }
+}
+
+/// Whether `ty` is `list<string>`, which a method takes as any iterable of string-likes.
+fn is_string_list(ty: &Type) -> bool {
+    matches!(ty, Type::List(inner) if matches!(**inner, Type::Text))
 }

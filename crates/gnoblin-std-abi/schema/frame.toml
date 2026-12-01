@@ -705,8 +705,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         if !frame.server()? {
             return Ok(false);
         }
-        Titlebar::install(&library, &frame, None)?;
-        frame.resize_handles(Some(8.0))?;
+        Titlebar::install(&library, &frame)?;
+        frame.resize_handles_with(8.0)?;
         Ok(true)
     })?;
     decorations.start()?;
@@ -871,7 +871,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         if !frame.server()? {
             return Ok(false);
         }
-        Titlebar::install(&library, &frame, None)?;
+        Titlebar::install(&library, &frame)?;
         if let Some(bottom) = frame.bottom()? {
             bottom.set_size(4.0)?;
             bottom.set_fill("#7c3aed")?;
@@ -1591,7 +1591,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         if !frame.server()? {
             return Ok(false); // a window that draws its own frame gets none
         }
-        Titlebar::install(&library, &frame, None)?;
+        Titlebar::install(&library, &frame)?;
         Ok(true)
     })?;
     decorations.start()?;
@@ -1764,7 +1764,7 @@ use gnoblin::std::prelude::*;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
-    decorations.rule(
+    decorations.rule_with(
         Some("org.example.Clock"),
         None,
         Some(|_: &Gnoblin, client: FrameClient| Ok(!client.fullscreen)),

@@ -26,7 +26,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     ));
 
     // A program: the end is told from the library's turn, with how it ended and what it printed.
-    let process = model.shell(
+    let process = model.shell_with(
         "printf hello; exit 3",
         Some(&SpawnOptions {
             stdout: Some(StreamMode::Capture),
@@ -46,7 +46,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
     // A launch that no window answers.
     let launches = model.launches()?;
-    let launch = launches.begin(
+    let launch = launches.begin_with(
         "never",
         "org.example.Never",
         Some(&LaunchOptions {
@@ -65,7 +65,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
     // An idle watch: idle after 300 ms without input, and resumed by the next key.
     let idle = model.idle()?;
-    let watch = idle.watch(300.0, None)?;
+    let watch = idle.watch(300.0)?;
     watch.on_idle(|g, _| g.log("services: the session is idle"))?.keep();
     watch
         .on_resume(|g, _| g.log("services: the session is active again"))?

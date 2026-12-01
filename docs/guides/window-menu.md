@@ -171,7 +171,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let menus = WindowMenus::get(&objects)?;
     let find = |g: &Gnoblin, id: &str| {
         let query = ClientQuery { id: Some(id.to_string()), ..Default::default() };
-        g.find_clients(Some(&query)).map(|found| found.into_iter().next())
+        g.find_clients_with(&query).map(|found| found.into_iter().next())
     };
     let made = objects.clone();
     let stock = WindowMenus::get(&objects)?;
@@ -184,7 +184,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             let copy = MenuEntry::new(&made, "Copy title")?;
             copy.set_run(move |g, target: String| {
                 if let Some(window) = find(g, &target)? {
-                    g.spawn(&["wl-copy".to_string(), window.title()?], None)?;
+                    g.spawn(["wl-copy".to_string(), window.title()?])?;
                 }
                 Ok(())
             })?;
@@ -287,7 +287,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let provider = MenuProviderHandlers {
         show: Some(Box::new(move |g: &Gnoblin, id: String, x: f64, y: f64| {
             let query = ClientQuery { id: Some(id), ..Default::default() };
-            let Some(window) = g.find_clients(Some(&query))?.into_iter().next() else {
+            let Some(window) = g.find_clients_with(&query)?.into_iter().next() else {
                 return Ok(());
             };
             let card = Rc::new(UiBox::new_with(

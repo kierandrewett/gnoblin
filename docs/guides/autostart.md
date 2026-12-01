@@ -36,7 +36,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+b", |g| g.spawn(&["waybar".to_owned()], None))?;
+    g.bind("Super+b", |g| g.spawn(["waybar"]))?;
     Ok(())
 }
 ```

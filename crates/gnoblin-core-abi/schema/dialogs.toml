@@ -193,7 +193,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let listener = DialogListenerHandlers {
         on_consent_request: Some(Box::new(|_, request: DialogRequest| {
             if request.subject()? == "ScreenCast" {
-                request.decline(Some("screen casts are off"))?;
+                request.decline_with("screen casts are off")?;
             }
             Ok(())
         })),
@@ -266,7 +266,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let listener = DialogListenerHandlers {
         on_consent_request: Some(Box::new(|_, request| {
             if request.subject()? == "Screenshot" {
-                request.decline(Some("screenshots are off"))?;
+                request.decline_with("screenshots are off")?;
             }
             Ok(())
         })),
@@ -336,7 +336,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         on_authentication_request: Some(Box::new(|_, request: AuthenticationRequest| {
             let wants_root = request.identities()?.iter().any(|identity| identity == "unix-user:root");
             if wants_root && request.subject()? != "pkexec" {
-                request.decline(Some("only pkexec may ask for root"))?;
+                request.decline_with("only pkexec may ask for root")?;
             }
             Ok(())
         })),

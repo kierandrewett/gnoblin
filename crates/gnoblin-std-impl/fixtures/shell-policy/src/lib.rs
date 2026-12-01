@@ -170,17 +170,17 @@ impl ObjectsShell {
         match drags {
             DragSet::Tiling => {
                 let swap = SwapBinding::new(objects)?;
-                swap.install(None)?;
+                swap.install()?;
                 let split = SplitResizeBinding::new(objects)?;
-                split.install(None)?;
+                split.install()?;
                 held.swap = Some(swap);
                 held.split = Some(split);
             }
             DragSet::Floating => {
                 let moving = MoveBinding::new(objects)?;
-                moving.install(None)?;
+                moving.install()?;
                 let resizing = ResizeBinding::new(objects)?;
-                resizing.install(None)?;
+                resizing.install()?;
                 held.moving = Some(moving);
                 held.resizing = Some(resizing);
             }
@@ -330,10 +330,10 @@ impl ObjectsShell {
             "Super+F9" => dwindle.map_or(Ok(()), |d| done(d.move_to_root(false))),
             "Super+F10" => dwindle.map_or(Ok(()), |d| done(d.split_ratio(0.1))),
             "Super+F11" => dwindle.map_or(Ok(()), |d| done(d.set_split_ratio(0.3))),
-            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile(None, None))),
+            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile())),
             "Super+Left" => strip.map_or(Ok(()), |s| done(s.focus_left())),
             "Super+Right" => strip.map_or(Ok(()), |s| done(s.focus_right())),
-            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to(Some(300.0)))),
+            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to_with(300.0))),
             "Super+Down" => current.carousel.as_ref().map_or(Ok(()), |c| done(c.rotate(1))),
             other => {
                 eprintln!("unknown chord {other}");
@@ -471,7 +471,7 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
             })),
         };
         let handler = handlers.implement(&core)?;
-        context.bind_gesture(probe.trigger, &handler, None)?;
+        context.bind_gesture(probe.trigger, &handler)?;
     }
     for label in ['B', 'A'] {
         let handlers = PointerDragBindingHandlers {
@@ -510,7 +510,7 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
             priority: Some(if label == 'A' { 5.0 } else { 0.0 }),
             ..BindingOptions::default()
         };
-        context.bind_drag("Super+MouseMiddle+Drag", &handler, Some(&options))?;
+        context.bind_drag_with("Super+MouseMiddle+Drag", &handler, Some(&options))?;
     }
     Ok(())
 }

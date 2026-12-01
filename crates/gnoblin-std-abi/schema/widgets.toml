@@ -542,7 +542,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let bar = Bar::new(&objects)?;
     bar.set_edge(BarEdge::Top)?;
     bar.set_height(32.0)?;
-    let room = Bar::insets(&objects, None)?;
+    let room = Bar::insets(&objects)?;
     println!("{} {}", room.top, bar.shown()?);
     bar.destroy()?;
     Ok(())

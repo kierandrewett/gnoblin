@@ -703,7 +703,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         app_id: Some("firefox".to_owned()),
         ..ClientQuery::default()
     };
-    clients.where_(&firefox, None)?.style()?.set_shadows(&[])?;
+    clients.where_(&firefox)?.style()?.set_shadows(&[])?;
     if let Some(client) = clients.get_by_id("42")? {
         client.style()?.set_opacity(0.8)?;
     }

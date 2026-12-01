@@ -360,7 +360,7 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = g.input()?.primary()?;
-    context.bind(
+    context.bind_with(
         "Super+l",
         Some(|g: &Gnoblin, _event| {
             g.session()?.lock()?;
@@ -368,7 +368,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Super+Shift+r",
         Some(|g: &Gnoblin, _event| {
             g.runtime()?.reload_config()?;
@@ -435,7 +435,7 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     g.session()?.suspend()?.catch(|g, error, code| {
-        g.spawn(&["notify-send".to_owned(), format!("Suspend failed: {code}: {error}")], None)?;
+        g.spawn(["notify-send", &format!("Suspend failed: {code}: {error}")])?;
         Ok(())
     })?;
     Ok(())

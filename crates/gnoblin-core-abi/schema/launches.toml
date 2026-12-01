@@ -290,11 +290,11 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = g.input()?.primary()?;
     let listener = LaunchListenerHandlers {
         on_started: Some(Box::new(|g, _launch| {
-            g.spawn(&notify_argv("The terminal is open"), None)?;
+            g.spawn(notify_argv("The terminal is open"))?;
             Ok(())
         })),
         on_timed_out: Some(Box::new(|g, _launch| {
-            g.spawn(&notify_argv("The terminal did not open"), None)?;
+            g.spawn(notify_argv("The terminal did not open"))?;
             Ok(())
         })),
         ..Default::default()
@@ -304,11 +304,11 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         timeout_ms: Some(5000),
         listener: Some(listener),
     };
-    context.bind(
+    context.bind_with(
         "Super+e",
         Some(move |g: &Gnoblin, _event| {
-            launches.begin("terminal-1", "foot", Some(&options))?;
-            g.spawn(&["foot".to_owned()], None)?;
+            launches.begin_with("terminal-1", "foot", &options)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,

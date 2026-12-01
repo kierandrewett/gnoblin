@@ -826,12 +826,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let listener = OutputCollectionListenerHandlers {
         on_connected: Some(Box::new(|g, output: Output| {
             let text = format!("{} plugged in", output.name()?);
-            g.spawn(&["notify-send".to_owned(), text], None)?;
+            g.spawn(["notify-send", text.as_str()])?;
             Ok(())
         })),
         on_disconnected: Some(Box::new(|g, output: Output| {
             let text = format!("{} unplugged", output.name()?);
-            g.spawn(&["notify-send".to_owned(), text], None)?;
+            g.spawn(["notify-send", text.as_str()])?;
             Ok(())
         })),
         ..Default::default()

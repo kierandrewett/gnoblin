@@ -51,10 +51,10 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    g.spawn(&["waybar".to_owned()], None)?;
-    g.spawn(&["mako".to_owned()], None)?;
+    g.spawn(["waybar"])?;
+    g.spawn(["mako"])?;
 
-    g.bind("<Super>d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("<Super>d", |g| g.spawn(["fuzzel"]))?;
     Ok(())
 }
 ```

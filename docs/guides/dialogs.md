@@ -65,7 +65,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let listener = DialogListenerHandlers {
         on_consent_request: Some(Box::new(|_, request| {
             if request.subject()? == "Screenshot" && request.app_id()? != "org.gnome.Shell" {
-                request.decline(Some("screenshots are off"))?;
+                request.decline_with("screenshots are off")?;
             }
             Ok(())
         })),

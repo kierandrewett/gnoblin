@@ -90,19 +90,19 @@ impl PolicyBinding {
         let binding = match &self.flavour {
             Flavour::Stock(stock) => {
                 let handlers = stock.handlers(ui);
-                context.bind_drag(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
+                context.bind_drag_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Swipe(swipe) => {
                 let handlers = swipe.handlers(ui);
-                context.bind_gesture(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
+                context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Pinch(pinch) => {
                 let handlers = pinch.handlers(ui);
-                context.bind_gesture(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
+                context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Slide(slide) => {
                 let handlers = slide.handlers(ui);
-                context.bind_gesture(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
+                context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
         };
         self.installed = Some(PolicyBound {

@@ -192,7 +192,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let client = model.input()?.primary()?.focused_client()?;
 
     if let Some(client) = client {
-        let transition = model.request_transition(
+        let transition = model.request_transition_with(
             move |_| client.set_opacity(0.5),
             Some(&TransitionOptions {
                 duration: 400.0,
@@ -352,7 +352,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         duration: 200.0,
         ..TransitionOptions::default()
     };
-    let fade = model.request_transition(
+    let fade = model.request_transition_with(
         move |_| {
             writer.set_opacity(0.0)?;
             Ok(())
@@ -437,7 +437,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         easing: Easing::EaseOut,
         ..TransitionOptions::default()
     };
-    model.request_transition(
+    model.request_transition_with(
         move |_| {
             client.set_x(0.0)?;
             client.set_y(0.0)?;
@@ -583,7 +583,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             },
         )?
         .as_layout()?;
-        model.request_transition(
+        model.request_transition_with(
             move |_| {
                 client.set_opacity(0.85)?;
                 client.set_x(120.0)?;

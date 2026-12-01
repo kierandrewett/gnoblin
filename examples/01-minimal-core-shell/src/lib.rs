@@ -60,7 +60,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     .keep();
 
     // A callback that fails has its error written to the log, so the terminal's start needs no handling here.
-    g.bind("<Super>Return", |g| g.spawn(&["foot".to_owned()], None))?;
+    g.bind("<Super>Return", |g| g.spawn(["foot"]))?;
 
     g.bind("<Super>q", |g| {
         if let Some(window) = g.clients()?.focused()? {

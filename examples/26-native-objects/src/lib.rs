@@ -96,7 +96,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 // The library has laid the four windows out by now, so the divider is there to be found.
                 phase.set(3);
                 // The divider is asked of a window: the first member, the core's `Client` of it.
-                let area = desks.areas(None).ok().and_then(|areas| areas.area);
+                let area = desks.areas().ok().and_then(|areas| areas.area);
                 let first = counted.members().ok().and_then(|members| members.into_iter().next());
                 let (Some(area), Some(first)) = (area.clone(), first.as_ref()) else {
                     g.log(&format!("objects: cannot find the divider: area {area:?}"));
@@ -107,7 +107,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 while x < area.x + area.width {
                     if let Ok(Some(split)) = workspace.find_split(first, x, area.y + area.height / 2.0) {
                         let to = 0.7_f64.clamp(split.min, split.max);
-                        let moved = workspace.set_split(split.token, to, None).is_ok();
+                        let moved = workspace.set_split(split.token, to).is_ok();
                         g.log(&format!(
                             "objects: the divider is at {} and moves to {to}: {moved}",
                             split.ratio

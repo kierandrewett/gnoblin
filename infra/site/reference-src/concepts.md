@@ -95,10 +95,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
     if let Err(fail) = model.workspaces()?.add(&workspace) {
-        model.spawn(
-            &["notify-send".to_owned(), format!("Cannot add the workspace: {fail}")],
-            None,
-        )?;
+        model.spawn(["notify-send", &format!("Cannot add the workspace: {fail}")])?;
     }
     Ok(())
 }

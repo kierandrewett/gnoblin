@@ -146,8 +146,9 @@ fn calls_take_optional_arguments_and_static_functions_need_no_object() {
     let objects = objects();
     let probe = Probe::new(&objects, 0).unwrap();
     assert_eq!(probe.add(2, 5).unwrap(), 7);
-    assert_eq!(probe.greet("ada", None).unwrap(), "hello, ada");
-    assert_eq!(probe.greet("ada", Some(true)).unwrap(), "HELLO, ADA!");
+    assert_eq!(probe.greet("ada").unwrap(), "hello, ada");
+    assert_eq!(probe.greet_with("ada", None).unwrap(), "hello, ada");
+    assert_eq!(probe.greet_with("ada", true).unwrap(), "HELLO, ADA!");
     assert_eq!(Probe::clamp(&objects, 15, 0, 10).unwrap(), 10);
     let refused: Fail = Probe::clamp(&objects, 1, 5, 2).unwrap_err();
     assert_eq!(refused.code, gnoblin_core_abi::E_TYPE);

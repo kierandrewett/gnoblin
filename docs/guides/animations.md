@@ -115,7 +115,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         .on_added(|g, client, _collection| {
             if client.app_id().unwrap_or_default() == "org.gnome.TextEditor" {
                 let _ = client.set_opacity(0.0);
-                let _ = g.request_transition(
+                let _ = g.request_transition_with(
                     move |_| client.set_opacity(1.0),
                     Some(&TransitionOptions {
                         duration: g.motion(300.0).unwrap_or(0.0),
@@ -199,7 +199,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             },
         )?
         .as_layout()?;
-        g.request_transition(
+        g.request_transition_with(
             move |_| {
                 client.set_opacity(0.85)?;
                 client.set_x(120.0)?;

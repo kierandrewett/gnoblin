@@ -105,7 +105,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 delay: 0.0,
                 autoplay: true,
             };
-            g.request_transition(
+            g.request_transition_with(
                 move |_| {
                     client.set_opacity(if focused { 1.0 } else { 0.95 })?;
                     Ok(())

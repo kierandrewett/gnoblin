@@ -188,7 +188,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     swipe.set_action(SwipeWay::Up, "window.toggle-maximise")?;
     swipe.set_action(SwipeWay::Left, "workspace.next")?;
     swipe.set_action(SwipeWay::Right, "workspace.previous")?;
-    swipe.install(None)?;
+    swipe.install()?;
 
     let pinch = PinchActionBinding::new_with(
         &objects,
@@ -202,7 +202,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         println!("{}", event.scale);
         Ok(())
     })?;
-    pinch.install(None)?;
+    pinch.install()?;
     Ok(())
 }
 ```

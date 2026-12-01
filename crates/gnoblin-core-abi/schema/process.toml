@@ -333,7 +333,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         on_exited: Some(Box::new(|g, process: Process| {
             if process.argv()?.first().map(String::as_str) == Some("date") {
                 let code = process.exit()?.and_then(|exit| exit.exit_code);
-                g.spawn(&["notify-send".to_owned(), format!("date ended with {code:?}")], None)?;
+                g.spawn(["notify-send", &format!("date ended with {code:?}")])?;
             }
             Ok(())
         })),
@@ -342,11 +342,11 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     g.process()?.add_listener(&listener)?;
 
     let primary = g.input()?.primary()?;
-    primary.bind(
+    primary.bind_with(
         "Super+d",
         Some(|g: &Gnoblin, _event: BindingEvent| {
-            let date = g.spawn(
-                &["date".to_owned(), "+%H:%M".to_owned()],
+            let date = g.spawn_with(
+                ["date", "+%H:%M"],
                 Some(&SpawnOptions {
                     cwd: None,
                     env: None,
@@ -359,7 +359,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             )?;
             date.wait()?.then(move |g| {
                 let output = date.exit()?.and_then(|exit| exit.stdout).unwrap_or_default();
-                g.spawn(&["notify-send".to_owned(), output], None)?;
+                g.spawn(["notify-send", output.as_str()])?;
                 Ok(())
             })?;
             Ok(true)

@@ -492,6 +492,35 @@ mod tests {
     }
 
     #[test]
+    fn a_string_list_is_any_iterable_and_trailing_optionals_make_a_second_method() {
+        let rust = generated("object-api", "rust-objects/model_api.rs");
+        // `spawn(argv: list<string>, options?)`: the short form leaves `options` out, and `spawn_with` takes it.
+        assert!(
+            rust.contains(
+                "pub fn spawn(&self, argv: impl IntoIterator<Item = impl AsRef<str>>) -> crate::Res<Process>"
+            ),
+            "spawn takes any iterable of strings"
+        );
+        assert!(
+            rust.contains(
+                "pub fn spawn_with<'o>(&self, argv: impl IntoIterator<Item = impl AsRef<str>>, options: impl Into<Option<&'o SpawnOptions>>) -> crate::Res<Process>"
+            ),
+            "spawn_with takes the optional options"
+        );
+        // A trailing optional callback is an `Option` of the closure in the `_with` form.
+        assert!(
+            rust.contains("pub fn bind(&self, trigger: &str) -> crate::Res<Binding>"),
+            "bind leaves its optional action and options out"
+        );
+        assert!(
+            rust.contains(
+                "pub fn bind_with<'o>(&self, trigger: &str, action: Option<impl FnMut(&Gnoblin, BindingEvent) -> crate::Res<bool> + 'static>, options: impl Into<Option<&'o BindingOptions>>) -> crate::Res<Binding>"
+            ),
+            "bind_with takes both"
+        );
+    }
+
+    #[test]
     fn a_description_that_would_end_a_comment_does_not() {
         let mut code = crate::text::CodeWriter::new("  ");
         code.jsdoc("A star-slash */ in the text.");

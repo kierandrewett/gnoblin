@@ -585,7 +585,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         only: None,
         threshold: None,
     };
-    primary.bind_drag("Alt+MouseMiddle+Drag", &handler, Some(&options))?;
+    primary.bind_drag_with("Alt+MouseMiddle+Drag", &handler, Some(&options))?;
     Ok(())
 }
 '''
@@ -631,7 +631,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
     let primary = InputManager::get(&objects)?.primary()?;
     let handler = PointerDragBindingHandlers::new(|_, _event: BindingEvent| Ok(false)).implement(&objects)?;
-    let nudge = primary.bind_drag("Alt+MouseMiddle+Drag", &handler, None)?;
+    let nudge = primary.bind_drag("Alt+MouseMiddle+Drag", &handler)?;
     nudge.unbind()?;
     Ok(())
 }
@@ -820,10 +820,10 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = g.input()?.primary()?;
-    let binding = context.bind(
+    let binding = context.bind_with(
         "Super+x",
         Some(|g: &Gnoblin, _event| {
-            g.spawn(&["foot".to_owned()], None)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
@@ -1365,10 +1365,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     };
     for device in input.devices()? {
         if device.name()? == "Elgato Stream Deck" {
-            device.bind(
+            device.bind_with(
                 "F13",
                 Some(|g: &Gnoblin, _event| {
-                    g.spawn(&["foot".to_owned()], None)?;
+                    g.spawn(["foot"])?;
                     Ok(true)
                 }),
                 Some(&options),
@@ -1509,10 +1509,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         if !device.name()?.contains("Macro") {
             continue;
         }
-        device.bind(
+        device.bind_with(
             "F13",
             Some(|g: &Gnoblin, _| {
-                g.spawn(&["foot".to_owned()], None)?;
+                g.spawn(["foot"])?;
                 Ok(true)
             }),
             Some(&BindingOptions {
@@ -1726,15 +1726,15 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = g.input()?.primary()?;
-    context.bind(
+    context.bind_with(
         "Super+Return",
         Some(|g: &Gnoblin, _| {
-            g.spawn(&["foot".to_owned()], None)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Swipe4Up",
         Some(|g: &Gnoblin, _| {
             if let Some(client) = g.input()?.focused_client()? {
@@ -1875,15 +1875,15 @@ use gnoblin::Gnoblin;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = g.input()?.primary()?;
-    context.bind(
+    context.bind_with(
         "Super+Return",
         Some(|g: &Gnoblin, _event| {
-            g.spawn(&["foot".to_owned()], None)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Super+Shift+q",
         Some(|g: &Gnoblin, _event| {
             if let Some(client) = g.input()?.focused_client()? {
@@ -1893,10 +1893,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Super+x",
         Some(|g: &Gnoblin, _event| {
-            g.spawn(&["notify-send".to_owned(), "x".to_owned()], None)?;
+            g.spawn(["notify-send", "x"])?;
             Ok(true)
         }),
         None,
@@ -2158,10 +2158,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let input = g.input()?;
     let other = InputContext::new(&g.objects()?, "secondary")?;
     input.add_context(&other)?;
-    other.bind(
+    other.bind_with(
         "Super+Return",
         Some(|g: &Gnoblin, _event| {
-            g.spawn(&["foot".to_owned()], None)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,

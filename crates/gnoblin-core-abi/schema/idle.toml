@@ -251,13 +251,13 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             Ok(())
         })),
         on_resume: Some(Box::new(|g, _watch| {
-            g.spawn(&["notify-send".to_owned(), "Welcome back".to_owned()], None)?;
+            g.spawn(["notify-send", "Welcome back"])?;
             Ok(())
         })),
         ..Default::default()
     }
     .implement(&objects)?;
-    g.idle()?.watch(300_000.0, Some(&listener))?;
+    g.idle()?.watch_with(300_000.0, &listener)?;
     Ok(())
 }
 '''

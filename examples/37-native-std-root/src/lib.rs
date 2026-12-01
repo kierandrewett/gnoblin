@@ -66,7 +66,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     let ran = Rc::new(Cell::new(false));
     let marker = Rc::clone(&ran);
-    model.request_transition(
+    model.request_transition_with(
         move |_| {
             marker.set(true);
             Ok(())
@@ -75,7 +75,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         Some(|_: &Gnoblin| Ok(())),
     )?;
     g.log(&format!("stdroot: requestTransition ran its work: {}", ran.get()));
-    match model.request_transition(|_| Ok(()), Some(&lasting(-1.0)), Some(|_: &Gnoblin| Ok(()))) {
+    match model.request_transition_with(|_| Ok(()), Some(&lasting(-1.0)), Some(|_: &Gnoblin| Ok(()))) {
         Ok(_) => g.log("stdroot: requestTransition refused: no"),
         Err(error) => g.log(&format!("stdroot: requestTransition refused: {error}")),
     }
@@ -96,10 +96,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             title: title.map(str::to_owned),
             ..ClientQuery::default()
         };
-        let foot = clients.where_(&query(Some("foot"), None), None)?;
+        let foot = clients.where_(&query(Some("foot"), None))?;
         let own = foot.style()?.path()? != style.path()?;
         g.log(&format!("stdroot: a selection has its own style: {own}"));
-        let titled = foot.where_(&query(None, Some("x")), None)?;
+        let titled = foot.where_(&query(None, Some("x")))?;
         let own = titled.style()?.path()? != foot.style()?.path()?;
         g.log(&format!("stdroot: a selection of a selection has its own style: {own}"));
         match ClientCollection::new(&g.objects()?).and_then(|list| list.style()) {
@@ -132,10 +132,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 area.is_some_and(|area| area.width > 0.0 && area.height > 0.0)
             ));
 
-            let _ = workspaces.show(&side, None);
+            let _ = workspaces.show(&side);
             say("show side: true".to_owned());
             say(format!("side is active: {}", side.active().unwrap_or(false)));
-            let _ = workspaces.show_by_id("main", None);
+            let _ = workspaces.show_by_id("main");
             say("show main by id: true".to_owned());
             say(format!("main is active: {}", main.active().unwrap_or(false)));
             // `find::<Workspace>` is a kind of the root's `find` once std is loaded.
@@ -177,11 +177,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 "the active display shows main: {}",
                 shown.as_deref() == Some("main")
             ));
-            match workspaces.show(&ghost, None) {
+            match workspaces.show(&ghost) {
                 Ok(()) => say("refused ghost: no".to_owned()),
                 Err(error) => say(format!("refused ghost: {error}")),
             }
-            match workspaces.show_by_id("nope", None) {
+            match workspaces.show_by_id("nope") {
                 Ok(()) => say("refused nope: no".to_owned()),
                 Err(error) => say(format!("refused nope: {error}")),
             }

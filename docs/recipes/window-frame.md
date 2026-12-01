@@ -284,7 +284,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let decorations = Decorations::get(&objects)?;
     decorations.set_frame(move |_, _client, frame| {
         // The stock titlebar fills the top edge, then this callback adds its own outlets.
-        if !Titlebar::install(&objects, &frame, None)? {
+        if !Titlebar::install(&objects, &frame)? {
             return Ok(false);
         }
         let status = Text::new(&objects)?;

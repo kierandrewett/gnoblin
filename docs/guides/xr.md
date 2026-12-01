@@ -103,7 +103,7 @@ use gnoblin::std::prelude::*;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let options = XrOptions { room: true, layout: None };
-    Extensions::get(&objects)?.configure(
+    Extensions::get(&objects)?.configure_with(
         "xr",
         &options,
         Some(|_: &Gnoblin, client: XrClient| Ok(!client.app_id.starts_with("org.keepassxc"))),

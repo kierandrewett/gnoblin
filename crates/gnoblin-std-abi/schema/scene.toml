@@ -854,13 +854,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let seat = Rc::new(seat);
     let context = Rc::clone(&seat);
     let mut three_d = false;
-    seat.bind(
+    seat.bind_with(
         "Super+Tab",
         Some(move |g: &Gnoblin, _| {
             three_d = !three_d;
             let camera = Rc::clone(if three_d { &deep } else { &flat });
             let context = Rc::clone(&context);
-            g.request_transition(
+            g.request_transition_with(
                 move |_| {
                     if let Some(display) = context.active_display()? {
                         if let Some(viewport) = display.viewport()? {
@@ -1071,9 +1071,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         },
     )?;
     picture.show_workspace(&desktop)?;
-    overview.add(&picture.as_scene_node()?, None)?;
+    overview.add(&picture.as_scene_node()?)?;
     if let Some(root) = Scene::get(&objects)?.root()? {
-        root.add(&overview, None)?;
+        root.add(&overview)?;
     }
 
     let input = model.input()?;

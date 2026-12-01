@@ -45,8 +45,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
-    g.bind("Super+d", |g| g.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
+    g.bind("Super+d", |g| g.spawn(["fuzzel"]))?;
     Ok(())
 }
 ```
@@ -104,7 +104,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }
         Ok(())
     })?;
-    g.bind("Super+m", |g| g.spawn(&["notify-send".to_owned(), "Gnoblin".to_owned(), "hello".to_owned()], None))?;
+    g.bind("Super+m", |g| g.spawn(["notify-send", "Gnoblin", "hello"]))?;
     Ok(())
 }
 ```
@@ -244,8 +244,8 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("XF86MonBrightnessUp", |g| g.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%+".to_owned()], None))?;
-    g.bind("XF86MonBrightnessDown", |g| g.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%-".to_owned()], None))?;
+    g.bind("XF86MonBrightnessUp", |g| g.spawn(["brightnessctl", "set", "5%+"]))?;
+    g.bind("XF86MonBrightnessDown", |g| g.spawn(["brightnessctl", "set", "5%-"]))?;
     Ok(())
 }
 ```
@@ -287,7 +287,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Shift+t", |g| g.spawn(&["sh".to_owned(), "-c".to_owned(), "date >> \"$HOME/shortcut.log\"".to_owned()], None))?;
+    g.bind("Super+Shift+t", |g| g.spawn(["sh", "-c", "date >> \"$HOME/shortcut.log\""]))?;
     Ok(())
 }
 ```
@@ -337,12 +337,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         &objects,
         MoveBindingOptions { priority: None, trigger: Some("Alt+MouseLeft+Drag".into()), snap: None, snap_margin: None },
     )?
-    .install(None)?;
+    .install()?;
     ResizeBinding::new_with(
         &objects,
         ResizeBindingOptions { priority: None, trigger: Some("Alt+MouseRight+Drag".into()), grip: None },
     )?
-    .install(None)?;
+    .install()?;
     Ok(())
 }
 ```

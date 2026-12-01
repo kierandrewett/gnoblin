@@ -195,7 +195,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         name: Some("output-1".to_owned()),
         ..OutputQuery::default()
     };
-    let Some(output) = outputs.where_(&query, None)?.at(0)? else {
+    let Some(output) = outputs.where_(&query)?.at(0)? else {
         return Ok(());
     };
     let with = |supersample: f64| OutputConfig {
@@ -1086,7 +1086,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         name: Some("output-1".to_owned()),
         ..OutputQuery::default()
     };
-    let Some(output) = outputs.where_(&query, None)?.at(0)? else {
+    let Some(output) = outputs.where_(&query)?.at(0)? else {
         return Ok(());
     };
     let config = OutputConfig {
@@ -1096,7 +1096,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     };
     output.apply(&config)?.catch(|g, error, code| {
         let text = format!("Display change refused ({code}): {error}");
-        g.spawn(&["notify-send".to_owned(), text], None)?;
+        g.spawn(["notify-send", text.as_str()])?;
         Ok(())
     })?;
     Ok(())
@@ -1138,8 +1138,8 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
     if let (Some(first), Some(second)) = (outputs.at(0)?, outputs.at(1)?) {
-        second.mirror(Some(&first))?;
-        second.mirror(None)?; // stop
+        second.mirror_with(&first)?;
+        second.mirror()?; // stop
     }
     Ok(())
 }
@@ -1443,14 +1443,14 @@ use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let input = g.input()?.primary()?;
-    input.bind(
+    input.bind_with(
         "Super+f",
         Some(|g: &Gnoblin, _event| {
             let query = ClientQuery {
                 app_id: Some("org.gnome.Notes".to_owned()),
                 ..Default::default()
             };
-            if let Some(notes) = g.find_clients(Some(&query))?.first() {
+            if let Some(notes) = g.find_clients_with(&query)?.first() {
                 notes.focus()?;
             }
             Ok(true)
@@ -1491,15 +1491,15 @@ use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
     let model = Gnoblin::get(&objects)?;
-    let focused_notes = model.find_clients(Some(&ClientQuery {
+    let focused_notes = model.find_clients_with(&ClientQuery {
         app_id: Some("org.gnome.Notes".to_owned()),
         focused: Some(true),
         ..Default::default()
-    }))?;
-    let primary = model.find_outputs(Some(&OutputQuery {
+    })?;
+    let primary = model.find_outputs_with(&OutputQuery {
         primary: Some(true),
         ..Default::default()
-    }))?;
+    })?;
     Ok(())
 }
 '''
@@ -1538,7 +1538,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let clients = model.clients()?;
     for client in clients.to_list()? {
-        model.spawn(&["notify-send".to_owned(), format!("{} is open", client.app_id()?)], None)?;
+        model.spawn(["notify-send", &format!("{} is open", client.app_id()?)])?;
     }
     Ok(())
 }
@@ -1592,10 +1592,10 @@ use gnoblin::{BindingEvent, Gnoblin, SpawnOptions, StreamMode};
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let primary = g.input()?.primary()?;
-    primary.bind(
+    primary.bind_with(
         "Super+c",
         Some(|g: &Gnoblin, _event: BindingEvent| {
-            let count = g.shell(
+            let count = g.shell_with(
                 "ls ~/Downloads | wc -l",
                 Some(&SpawnOptions {
                     cwd: None,
@@ -1609,7 +1609,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             )?;
             count.wait()?.then(move |g| {
                 let text = count.exit()?.and_then(|exit| exit.stdout).unwrap_or_default();
-                g.spawn(&["notify-send".to_owned(), format!("{} files", text.trim())], None)?;
+                g.spawn(["notify-send", &format!("{} files", text.trim())])?;
                 Ok(())
             })?;
             Ok(true)

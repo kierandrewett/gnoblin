@@ -101,12 +101,12 @@ use gnoblin::Gnoblin;
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let session = g.session()?;
     let context = g.input()?.primary()?;
-    context.bind(
+    context.bind_with(
         "Super+Shift+q",
         Some(move |_: &Gnoblin, _event| {
             session.logout()?.catch(|g, error, code| {
                 let text = format!("Logout refused: {code}: {error}");
-                g.spawn(&["notify-send".to_owned(), text], None)?;
+                g.spawn(["notify-send", text.as_str()])?;
                 Ok(())
             })?;
             Ok(true)
@@ -233,20 +233,20 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let sleep = g.process()?.spawn(&["sleep".to_owned(), "30".to_owned()], None)?;
+    let sleep = g.process()?.spawn(["sleep", "30"])?;
     let label = Rc::new(sleep.wait()?.timeout(5000.0)?.map(|_, _value| Ok("sleep ended".into()))?);
     let answer = Rc::clone(&label);
     label.then(move |g| {
         let text = format!("{:?}", answer.value()?);
-        g.spawn(&["notify-send".to_owned(), text], None)?;
+        g.spawn(["notify-send", text.as_str()])?;
         Ok(())
     })?;
     label.catch(|g, error, code| {
-        g.spawn(&["notify-send".to_owned(), format!("Gave up: {code}: {error}")], None)?;
+        g.spawn(["notify-send", &format!("Gave up: {code}: {error}")])?;
         Ok(())
     })?;
     let stop = Rc::clone(&label);
-    g.input()?.primary()?.bind(
+    g.input()?.primary()?.bind_with(
         "Super+Escape",
         Some(move |_: &Gnoblin, _event| {
             stop.cancel()?;
@@ -367,14 +367,14 @@ use std::rc::Rc;
 use gnoblin::Gnoblin;
 
 fn notify(model: &Gnoblin, text: &str) -> gnoblin::Res<()> {
-    model.spawn(&["notify-send".to_owned(), text.to_owned()], None)?;
+    model.spawn(["notify-send", text])?;
     Ok(())
 }
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let timers = g.timers()?;
-    let sleep = Rc::new(g.process()?.spawn(&["sleep".to_owned(), "30".to_owned()], None)?);
+    let sleep = Rc::new(g.process()?.spawn(["sleep", "30"])?);
     sleep.wait()?.then(|g| {
         if let Err(error) = notify(g, "sleep ended") {
             g.log(&format!("errors: cannot notify: {error}"));
@@ -387,7 +387,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             if let Err(error) = notify(g, "sleep took too long") {
                 g.log(&format!("errors: cannot notify: {error}"));
             }
-            watched.kill(None)?;
+            watched.kill()?;
         }
         Ok(())
     })?;

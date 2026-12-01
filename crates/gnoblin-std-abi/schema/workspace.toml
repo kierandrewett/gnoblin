@@ -1122,7 +1122,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let workspace = Workspace::new(&std, "halves")?;
     workspace.set_layout(&layout)?;
     g.workspaces()?.add(&workspace)?;
-    SplitResizeBinding::new_with(&std, SplitResizeBindingOptions { priority: None, trigger: None })?.install(None)?;
+    SplitResizeBinding::new_with(&std, SplitResizeBindingOptions { priority: None, trigger: None })?.install()?;
     Ok(())
 }
 '''
@@ -1517,18 +1517,18 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let seat = g.input()?.primary()?;
 
     let objects = std.clone();
-    seat.bind(
+    seat.bind_with(
         "Super+Shift+Left",
         Some(move |g: &Gnoblin, _| {
             if let (Some(client), Some(area)) = (g.input()?.focused_client()?, g.workspaces()?.area()?) {
-                ClientState::of(&objects, &client)?.snap_to(SnapZone::Left, &area, Some(true))?;
+                ClientState::of(&objects, &client)?.snap_to_with(SnapZone::Left, &area, true)?;
             }
             Ok(true)
         }),
         None,
     )?;
 
-    seat.bind(
+    seat.bind_with(
         "Super+Shift+Down",
         Some(move |g: &Gnoblin, _| {
             if let Some(client) = g.input()?.focused_client()? {
@@ -1851,13 +1851,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     )?)?;
 
     let seat = g.input()?.primary()?;
-    seat.bind(
+    seat.bind_with(
         "Super+Tab",
         Some(move |_: &Gnoblin, _| {
             let items = workspaces.list()?;
             let current = items.iter().position(|workspace| workspace.active().unwrap_or(false));
             let next = current.map_or(0, |i| i + 1) % items.len();
-            items[next].show(None)?;
+            items[next].show()?;
             Ok(true)
         }),
         None,
@@ -1921,10 +1921,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
     if let Err(fail) = model.workspaces()?.add(&workspace) {
-        model.spawn(
-            &["notify-send".to_owned(), format!("Cannot add the workspace: {fail}")],
-            None,
-        )?;
+        model.spawn(["notify-send", &format!("Cannot add the workspace: {fail}")])?;
     }
     Ok(())
 }
@@ -2063,7 +2060,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let web = Workspace::new(&std, "web")?;
     Gnoblin::get(&g.objects()?)?.workspaces()?.add(&web)?;
-    web.show(Some(&ShowOptions { duration: 250.0, progress: 0.0, output: None }))?;
+    web.show_with(&ShowOptions { duration: 250.0, progress: 0.0, output: None })?;
     Ok(())
 }
 '''

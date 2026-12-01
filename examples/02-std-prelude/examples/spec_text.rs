@@ -32,6 +32,6 @@ fn main(g: &Gnoblin) {
         })
         .expect("the shell can listen for windows")
         .keep();
-    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))
+    g.bind("Super+Return", |g| g.spawn(["foot"]))
         .expect("the chord can be claimed");
 }

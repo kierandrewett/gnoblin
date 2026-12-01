@@ -122,7 +122,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     probe.set_id("probe")?;
     let rolled = Rc::new(Cell::new(0_u32));
     let counted = Rc::clone(&rolled);
-    Transition::begin(
+    Transition::begin_with(
         &objects,
         &TransitionOptions {
             duration: 200.0,

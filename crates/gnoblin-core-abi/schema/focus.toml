@@ -68,7 +68,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         limit: Some(2),
         ..FocusFilter::default()
     };
-    if let Some(previous) = focus.history(Some(&filter))?.get(1) {
+    if let Some(previous) = focus.history_with(&filter)?.get(1) {
         previous.focus()?;
     }
     Ok(())

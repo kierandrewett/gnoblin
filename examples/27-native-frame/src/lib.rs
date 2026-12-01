@@ -21,7 +21,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             g.log(&format!("frame: {} draws its own frame", client.app_id));
             return Ok(true);
         }
-        Titlebar::install(&library, &frame, None)?;
+        Titlebar::install(&library, &frame)?;
         let taken = match frame.top()? {
             Some(top) => top.thickness()?,
             None => 0.0,

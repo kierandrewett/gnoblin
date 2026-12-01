@@ -84,7 +84,7 @@ use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Return", |g| g.spawn(&["foot".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
     g.log("myshell is running");
     Ok(())
 }
@@ -321,7 +321,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             return;
         };
         let line = format!("{app_id}: {title}");
-        let _ = process.spawn(&["logger".into(), "-t".into(), "windows".into(), line], None);
+        let _ = process.spawn(["logger", "-t", "windows", line.as_str()]);
     })?;
     let _listener = listener;
     Ok(())

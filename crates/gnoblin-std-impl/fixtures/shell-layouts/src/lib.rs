@@ -80,7 +80,7 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let context = g.input()?.primary()?;
     for (chord, make) in chords {
         let (main, objects) = (main.clone(), objects.clone());
-        context.bind(
+        context.bind_with(
             chord,
             Some(move |g: &Gnoblin, _| {
                 if let Err(error) = make(&objects).and_then(|layout| Ok(main.set_layout(&layout)?)) {
@@ -93,7 +93,7 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     }
     // `Super+Button1` swaps a tiled window with the tile it is dropped on; the service holds the binding from here on.
     let swap = SwapBinding::new(&objects)?;
-    swap.install(None)?;
+    swap.install()?;
     std::mem::forget(swap);
     g.log("layouts shell is running");
     Ok(())

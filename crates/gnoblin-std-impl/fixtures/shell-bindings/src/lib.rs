@@ -9,17 +9,17 @@ use gnoblin::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
 fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let moving = MoveBinding::new(&objects)?;
-    moving.install(None)?;
+    moving.install()?;
     std::mem::forget(moving);
     let resizing = ResizeBinding::new(&objects)?;
     resizing.set_trigger("Alt+MouseRight+Drag")?;
     resizing.set_grip(ResizeGrip::Nearest)?;
-    resizing.install(None)?;
+    resizing.install()?;
     std::mem::forget(resizing);
 
     // The shell's own drag: asked to start only past ten pixels, told where the press was, and it raises the window it started on.
     let context = g.input()?.primary()?;
-    context.bind(
+    context.bind_with(
         "Super+MouseMiddle+Drag",
         Some(|g: &Gnoblin, event: BindingEvent| {
             let position = (event.position.x, event.position.y);

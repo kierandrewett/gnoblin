@@ -52,7 +52,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     ));
 
     // Typing over a selection replaces it, so put the caret at the end first: `extend` is an optional argument and is left out.
-    entry.end(None)?;
+    entry.end()?;
 
     // A function of the focus policy: records go in, a record comes out, and a field the caller leaves out has its default.
     let settings = FocusSettings {

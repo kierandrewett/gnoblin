@@ -44,7 +44,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         .keep();
 
     // A callback that fails has its error written to the log, so the terminal's start needs no handling here.
-    g.bind("<Super>Return", |g| g.spawn(&["foot".to_owned()], None))?;
+    g.bind("<Super>Return", |g| g.spawn(["foot"]))?;
 
     for (chord, step) in [("<Super>Right", 1), ("<Super>Left", -1)] {
         g.bind(chord, move |g| -> gnoblin::Result<()> {

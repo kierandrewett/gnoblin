@@ -118,10 +118,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             WorkspaceOptions { name: Some(name.to_owned()), layout: Some(layout), ..Default::default() },
         )?;
         workspaces.add(&workspace)?;
-        seat.bind(
+        seat.bind_with(
             &format!("Super+{}", index + 1),
             Some(move |_: &Gnoblin, _event| {
-                workspace.show(None)?;
+                workspace.show()?;
                 Ok(true)
             }),
             None,
@@ -140,7 +140,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?
         .keep();
 
-    seat.bind(
+    seat.bind_with(
         "Super+Shift+w",
         Some(|g: &Gnoblin, _event| {
             if let (Some(focused), Some(write)) = (g.input()?.focused_client()?, Workspaces::get(&g.objects()?.std()?)?.by_id("write")?) {

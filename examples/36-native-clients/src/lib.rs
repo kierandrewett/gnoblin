@@ -30,7 +30,7 @@ fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: 
         "clients: {title}: the frame takes {} {} {} {}",
         inset.top, inset.right, inset.bottom, inset.left
     ));
-    let menu = menus.show(client, Some(10.0), Some(10.0))?;
+    let menu = menus.show_with(client, 10.0, 10.0)?;
     let for_the_window = match menu {
         Some(menu) => menu.client()? == client.id()?,
         None => false,
@@ -84,7 +84,7 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         };
         let refused = |query: ClientQuery| {
             clients
-                .where_(&query, None)
+                .where_(&query)
                 .and_then(|selection| selection.style())
                 .err()
                 .is_some_and(|error| error.to_string().contains("holds no window"))
@@ -98,16 +98,16 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
             refused(query(Some("foot"), Some(&["x"]), None))
         ));
         let matching = clients
-            .where_(&query(Some("foot"), Some(&["foot", "x"]), None), None)?
+            .where_(&query(Some("foot"), Some(&["foot", "x"]), None))?
             .style()?;
         matching.set_background("#112233")?;
         clients
-            .where_(&query(Some("nope"), None, None), Some(10.0))?
+            .where_with(&query(Some("nope"), None, None), 10.0)?
             .style()?
             .set_background("#ffffff")?;
         clients
-            .where_(&query(Some("foot"), None, None), None)?
-            .where_(&query(None, None, Some("nope")), Some(20.0))?
+            .where_(&query(Some("foot"), None, None))?
+            .where_with(&query(None, None, Some("nope")), 20.0)?
             .style()?
             .set_background("#ffffff")?;
         let only = client.computed_style()?.background == matching.background()?;
@@ -123,9 +123,9 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         return Ok(());
     };
     say(format!("the output shows main: {}", is(output.workspace()?, "main")));
-    output.show(&side, None)?;
+    output.show(&side)?;
     let showed = is(output.workspace()?, "side");
-    output.show(&main, None)?;
+    output.show(&main)?;
     say(format!("the output showed side: {showed}"));
     let first = client.output()?.and_then(|on| on.id().ok()) == Some(output.id()?);
     say(format!("its output is the first: {first}"));
@@ -146,9 +146,9 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
             .area()?
             .is_some_and(|area| area.width > 0.0 && area.width <= width)
     ));
-    model.show(&side, None)?;
+    model.show(&side)?;
     let shown = is(output.workspace()?, "side");
-    model.show(&main, None)?;
+    model.show(&main)?;
     say(format!("gnoblin.show showed side: {shown}"));
     client.set_floating(true)?;
     say(format!("it floats once set: {}", client.floating()?));
@@ -158,12 +158,12 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         width: 300.0,
         height: 200.0,
     };
-    client.set_floating_bounds(Some(&bounds))?;
+    client.set_floating_bounds_with(&bounds)?;
     let kept = client
         .floating_bounds()?
         .is_some_and(|kept| (kept.width - 300.0).abs() < 1e-9);
     say(format!("it keeps its floating bounds: {kept}"));
-    client.set_floating_bounds(None)?;
+    client.set_floating_bounds()?;
     client.set_floating(false)?;
     let forgot = client.floating_bounds()?.is_none() && !client.floating()?;
     say(format!("it forgets them: {forgot}"));

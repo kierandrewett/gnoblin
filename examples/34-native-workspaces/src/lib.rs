@@ -160,7 +160,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     for (at, name) in NAMES.iter().enumerate() {
         let (workspace, objects, keep) = (main.clone(), objects.clone(), held_layouts.clone());
-        context.bind(
+        context.bind_with(
             &format!("Super+{}", at + 1),
             Some(move |g: &Gnoblin, _| {
                 let done = give_layout(&objects, &workspace, at, &keep).is_ok();
@@ -174,10 +174,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         )?;
     }
     for (trigger, workspace) in [("Super+9", side.clone()), ("Super+0", main.clone())] {
-        context.bind(
+        context.bind_with(
             trigger,
             Some(move |g: &Gnoblin, _| {
-                let shown = workspace.show(None).is_ok();
+                let shown = workspace.show().is_ok();
                 g.log(&format!(
                     "workspaces: show {}: {shown}, active {:?}",
                     workspace.id().unwrap_or_default(),
@@ -195,7 +195,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         return Ok(());
     };
     let workspace = main.clone();
-    context.bind(
+    context.bind_with(
         "Super+MouseLeft+Drag",
         Some(move |g: &Gnoblin, event: BindingEvent| {
             let at = (event.position.x, event.position.y);
@@ -248,7 +248,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                                 now,
                             )
                         });
-                        let _ = workspace.set_split(split.token, ratio, cross);
+                        let _ = workspace.set_split_with(split.token, ratio, cross);
                     }
                 }
                 Some(BindingPhase::End) => {

@@ -46,7 +46,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }),
     }
     .implement(&objects)?;
-    state.add_listener(&listener, None)?;
+    state.add_listener(&listener)?;
     // The service holds the listener from here on.
     std::mem::forget(listener);
     state.start()?;
@@ -54,13 +54,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Repositioning::get(&objects)?.start()?;
 
     let moving = MoveBinding::new(&objects)?;
-    moving.install(None)?;
+    moving.install()?;
     std::mem::forget(moving);
     let resizing = ResizeBinding::new(&objects)?;
-    resizing.install(None)?;
+    resizing.install()?;
     std::mem::forget(resizing);
     let slide = WorkspaceSlideBinding::new(&objects)?;
-    slide.install(None)?;
+    slide.install()?;
     std::mem::forget(slide);
 
     // The gestures that run actions. The ways and the actions are checked when they are set.
@@ -71,19 +71,19 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         g.log(&format!("policy: swipe left went {}", event.dx));
         Ok(())
     })?;
-    swipe.install(None)?;
+    swipe.install()?;
     let pinch = PinchActionBinding::new(&objects)?;
     pinch.set_action(PinchWay::In, "window.minimise")?;
     pinch.set_function(PinchWay::Out, |g, event| {
         g.log(&format!("policy: pinch out to {}", event.scale));
         Ok(())
     })?;
-    pinch.install(None)?;
+    pinch.install()?;
     g.log("policy: the gesture bindings are installed");
 
     // The way a gesture has gone, by its longer axis, and none while it has gone less than the threshold.
     for (dx, dy, threshold) in [(-100.0, 5.0, None), (1.0, 1.0, None), (1.0, 1.0, Some(0.5))] {
-        let way = Gestures::direction(&objects, dx, dy, threshold)?;
+        let way = Gestures::direction_with(&objects, dx, dy, threshold)?;
         g.log(&format!(
             "policy: gesture direction {}",
             way.map_or("none", |direction| direction.way.as_str())

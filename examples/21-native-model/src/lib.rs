@@ -31,13 +31,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     ));
 
     // A selection follows its members: a window joins it when its application id matches, and leaves when it stops matching.
-    let terminals = clients.where_(
-        &ClientQuery {
-            app_id: Some("foot".to_owned()),
-            ..ClientQuery::default()
-        },
-        None,
-    )?;
+    let terminals = clients.where_(&ClientQuery {
+        app_id: Some("foot".to_owned()),
+        ..ClientQuery::default()
+    })?;
     let root = model.clients()?;
     terminals
         .on_added(move |g, client, _| {

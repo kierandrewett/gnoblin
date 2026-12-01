@@ -41,7 +41,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     let library = objects.clone();
     g.bind("<Super>space", move |g| {
-        let opened = Launcher::open(
+        let opened = Launcher::open_with(
             &library,
             Some(|g: &Gnoblin, command: String| {
                 g.log(&format!("shell-ui: the launcher ran {command}"));
@@ -60,7 +60,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         // The toast reads this clock in milliseconds, in place of the toolkit's, so the fade follows the shell's own time.
         let started = std::time::Instant::now();
         let clock = move |_: &Gnoblin| Ok(started.elapsed().as_secs_f64() * 1000.0);
-        match Toast::show(
+        match Toast::show_with(
             &library,
             "Toast of the shell",
             Some(20.0),

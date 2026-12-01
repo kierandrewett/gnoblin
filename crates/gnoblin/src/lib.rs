@@ -10,15 +10,13 @@
 //!
 //! #[gnoblin::main]
 //! fn shell(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
-//!     g.bind("Super+q", move || -> gnoblin::Result<()> {
+//!     g.bind("Super+q", |g| -> gnoblin::Result<()> {
 //!         if let Some(client) = g.clients()?.focused()? {
 //!             client.close()?;
 //!         }
 //!         Ok(())
 //!     })?;
-//!     g.bind("Super+m", move || {
-//!         g.spawn(&["notify-send".to_owned(), "Gnoblin".to_owned(), "hello".to_owned()], None)
-//!     })?;
+//!     g.bind("Super+m", |g| g.spawn(["notify-send", "Gnoblin", "hello"]))?;
 //!     Ok(())
 //! }
 //! ```

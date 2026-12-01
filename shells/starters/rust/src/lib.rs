@@ -51,15 +51,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // workspace does nothing.
     for position in 1..=9_usize {
         let library = objects.clone();
-        seat.bind(
+        seat.bind_with(
             &format!("Super+{position}"),
             Some(move |_: &Gnoblin, _event| {
                 if let Some(target) = Workspaces::get(&library)?.list()?.get(position - 1) {
-                    target.show(Some(&ShowOptions {
+                    target.show_with(&ShowOptions {
                         duration: 250.0,
                         progress: 0.0,
                         output: None,
-                    }))?;
+                    })?;
                 }
                 Ok(true)
             }),
@@ -71,7 +71,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // on other layouts.
     for (key, right) in [("Super+Left", false), ("Super+Right", true)] {
         let library = objects.clone();
-        seat.bind(
+        seat.bind_with(
             key,
             Some(move |g: &Gnoblin, _event| {
                 let Some(display) = g.input()?.primary()?.active_display()? else {
@@ -108,7 +108,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         duration: None,
     };
     let slide = WorkspaceSlideBinding::new_with(&objects, slide)?;
-    slide.install(None)?;
+    slide.install()?;
     std::mem::forget(slide);
 
     // Super with the left button drags a window, and Super with the right button resizes it from the nearest corner.
@@ -121,7 +121,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             snap_margin: None,
         },
     )?;
-    moving.install(None)?;
+    moving.install()?;
     std::mem::forget(moving);
     let resizing = ResizeBinding::new_with(
         &objects,
@@ -131,7 +131,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             grip: None,
         },
     )?;
-    resizing.install(None)?;
+    resizing.install()?;
     std::mem::forget(resizing);
 
     // Volume, microphone and media player keys: each key runs one command.
@@ -158,10 +158,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     ];
     for (key, command) in media_keys {
         let command: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
-        seat.bind(
+        seat.bind_with(
             key,
             Some(move |g: &Gnoblin, _event| {
-                g.spawn(&command, None)?;
+                g.spawn(&command)?;
                 Ok(true)
             }),
             None,
@@ -170,14 +170,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     // Super+space opens the launcher, with a command entry in the middle of the screen.
     let library = objects.clone();
-    seat.bind(
+    seat.bind_with(
         "Super+space",
         Some(move |_: &Gnoblin, _event| {
             // Return starts what you typed.
-            Launcher::open(
+            Launcher::open_with(
                 &library,
                 Some(|g: &Gnoblin, command: String| {
-                    let _ = g.spawn(&[command], None);
+                    let _ = g.spawn([command]);
                     Ok(())
                 }),
             )?;
@@ -187,7 +187,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     )?;
 
     // Add custom key bindings here. A key already bound above is refused; remove that binding first.
-    // seat.bind("Super+Return", Some(|g: &Gnoblin, _event| { g.spawn(&["foot".to_owned()], None)?; Ok(true) }), None)?;
+    // seat.bind_with("Super+Return", Some(|g: &Gnoblin, _event| { g.spawn(["foot"])?; Ok(true) }), None)?;
 
     Ok(())
 }

@@ -251,10 +251,10 @@ impl ObjectsShell {
             "Super+F9" => dwindle.map_or(Ok(()), |d| done(d.move_to_root(false))),
             "Super+F10" => dwindle.map_or(Ok(()), |d| done(d.split_ratio(0.1))),
             "Super+F11" => dwindle.map_or(Ok(()), |d| done(d.set_split_ratio(0.3))),
-            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile(None, None))),
+            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile())),
             "Super+Left" => strip.map_or(Ok(()), |s| done(s.focus_left())),
             "Super+Right" => strip.map_or(Ok(()), |s| done(s.focus_right())),
-            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to(Some(300.0)))),
+            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to_with(300.0))),
             "Super+Down" => current.carousel.as_ref().map_or(Ok(()), |c| done(c.rotate(1))),
             other => {
                 eprintln!("unknown chord {other}");

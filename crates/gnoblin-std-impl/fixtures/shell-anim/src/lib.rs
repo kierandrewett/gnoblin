@@ -77,7 +77,7 @@ fn steps() -> Vec<(&'static str, Step)> {
         let (c40, c41) = (world.client(40)?, world.client(41)?);
         let model = Gnoblin::get(&world.core)?;
         let objects = world.objects.clone();
-        let t = model.request_transition(
+        let t = model.request_transition_with(
             move |_| {
                 Transition::set(&objects, node_of(&c40)?, "opacity", &number(0.5))?;
                 Transition::set(&objects, node_of(&c40)?, "x", &number(300.0))?;
@@ -100,7 +100,7 @@ fn steps() -> Vec<(&'static str, Step)> {
             let c41 = world.client(41)?;
             let model = Gnoblin::get(&world.core)?;
             let objects = world.objects.clone();
-            let t = model.request_transition(
+            let t = model.request_transition_with(
                 move |_| {
                     Transition::set(&objects, node_of(&c41)?, "x", &number(100.0))?;
                     Transition::set(
@@ -137,7 +137,7 @@ fn steps() -> Vec<(&'static str, Step)> {
     let instant: Step = Box::new(|world, kept| {
         let c42 = world.client(42)?;
         let objects = world.objects.clone();
-        let t = Gnoblin::get(&world.core)?.request_transition(
+        let t = Gnoblin::get(&world.core)?.request_transition_with(
             move |_| {
                 Transition::set(&objects, node_of(&c42)?, "opacity", &number(0.75))?;
                 Transition::set(&objects, node_of(&c42)?, "x", &number(20.0))?;
@@ -158,7 +158,7 @@ fn steps() -> Vec<(&'static str, Step)> {
             .next()
             .expect("a default workspace");
         let objects = world.objects.clone();
-        Gnoblin::get(&world.core)?.request_transition(
+        Gnoblin::get(&world.core)?.request_transition_with(
             move |_| {
                 let layout = MasterStackLayout::new_with(
                     &objects,
@@ -215,13 +215,10 @@ fn steps() -> Vec<(&'static str, Step)> {
     });
     let style_selection: Step = Box::new(|world, _| {
         let clients = Gnoblin::get(&world.core)?.clients()?;
-        let selected = clients.where_(
-            &ClientQuery {
-                app_id: Some("nautilus".to_owned()),
-                ..ClientQuery::default()
-            },
-            None,
-        )?;
+        let selected = clients.where_(&ClientQuery {
+            app_id: Some("nautilus".to_owned()),
+            ..ClientQuery::default()
+        })?;
         selected.style()?.set_borders(&[Border {
             width: 3.0,
             color: "#00ff00".to_owned(),
@@ -297,7 +294,7 @@ fn steps() -> Vec<(&'static str, Step)> {
             return Ok(());
         };
         let (camera, flat) = (camera.clone(), flat.clone());
-        Gnoblin::get(&world.core)?.request_transition(
+        Gnoblin::get(&world.core)?.request_transition_with(
             {
                 let (camera, flat) = (camera.clone(), flat.clone());
                 move |_| {

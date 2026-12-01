@@ -93,7 +93,7 @@ fn bind_action<E>(
     trigger: &str,
     mut action: impl FnMut() -> Result<bool, E> + 'static,
 ) -> gnoblin::Result<()> {
-    input.bind(
+    input.bind_with(
         trigger,
         // An action that fails declines the press, so it goes on to the next binding.
         Some(move |_: &Gnoblin, _event: BindingEvent| Ok(action().unwrap_or(false))),
@@ -134,7 +134,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+Shift+r", move || d.rotate_split(-90.0))?;
     let d = Rc::clone(&dwindle);
-    bind_action(&input, "Super+p", move || d.pseudotile(None, None))?;
+    bind_action(&input, "Super+p", move || d.pseudotile())?;
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+Shift+Return", move || d.move_to_root(true))?;
     let d = Rc::clone(&dwindle);
