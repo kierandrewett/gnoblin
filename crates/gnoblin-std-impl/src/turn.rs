@@ -33,7 +33,7 @@ use gnoblin_std_abi as abi;
 use crate::animation::easing::Easing;
 use crate::animation::staging::{Curve, Prop, Staged};
 use crate::animation::transaction::Options;
-use crate::floating::{grow, shrink};
+use crate::floating::{grow, shrink, whole_pixels};
 use crate::layout::{LayoutContext, Placement};
 use crate::nodes;
 use crate::state::{self, Id, NodeId, Notice, State, Std};
@@ -516,11 +516,13 @@ impl State {
     /// The rectangle a placement gives `client`: the content inside the frame the placement's bounds describe, moved by the offset of
     /// its transform's position, to whole pixels. A placement places the FRAME (the content with the room its frame takes on each
     /// side), so the content is what is left of the bounds. With no bounds the frame is the window's own size, frame included,
-    /// centred in `area`.
+    /// centred in `area`. A layout may answer fractions (the carousel's ring does, and so may a shell's own layout); the compositor
+    /// takes a window's size in whole pixels and refuses the whole transaction over a fraction, so every edge is rounded here
+    /// ([`whole_pixels`]).
     fn placement_bounds(&self, client: NodeId, placement: &Placement, area: &Rect) -> Option<Rect> {
         let inset = self.inset_of(client);
         let Some((dx, dy)) = placement.offset else {
-            return placement.bounds.map(|bounds| shrink(&bounds, &inset));
+            return placement.bounds.map(|bounds| whole_pixels(&shrink(&bounds, &inset)));
         };
         let own = nodes::rect_of(&self.g, client);
         let room = grow(&Rect::new(0.0, 0.0, own.width, own.height), &inset);
@@ -532,12 +534,10 @@ impl State {
                 room.height,
             )
         });
-        // JavaScript's `Math.round`: halves go up.
-        let round = |value: f64| (value + 0.5).floor();
-        Some(shrink(
-            &Rect::new(round(base.x + dx), round(base.y + dy), base.width, base.height),
+        Some(whole_pixels(&shrink(
+            &Rect::new(base.x + dx, base.y + dy, base.width, base.height),
             &inset,
-        ))
+        )))
     }
 
     /// Writes what a layout's placements say: the rectangle, whether the window is tiled, hidden, and where it is in depth. A
