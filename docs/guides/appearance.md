@@ -61,12 +61,11 @@ appearance.accent = "#3584e4"
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ColorScheme, Gnoblin};
+use gnoblin::{ColorScheme, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let appearance = Gnoblin::get(&g.objects()?)?.appearance()?;
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let appearance = g.appearance()?;
     appearance.set_color_scheme(ColorScheme::PreferDark)?;
     appearance.set_accent("#3584e4")?;
     Ok(())
@@ -126,13 +125,11 @@ gnoblin.appearance.on("color_scheme_changed", on_scheme)
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin_core::Res<()> {
-    let objects = g.objects()?;
-    let appearance = Gnoblin::get(&objects)?.appearance()?;
-    appearance
-        .on_color_scheme_changed(|scheme| println!("Colour scheme: {scheme:?}"))?
+fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.appearance()?
+        .on_color_scheme_changed(|g, scheme| g.log(&format!("Colour scheme: {scheme:?}")))?
         .keep();
     Ok(())
 }
@@ -164,11 +161,11 @@ clients.where(StyleQuery(scheme="dark")).shadows = [Shadow(y=8, blur=24, color="
 ```
 
 ```rust
-use gnoblin_std::prelude::*;
-use gnoblin_std::{ClientStyle, Shadow, StyleQuery};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let clients = ClientStyle::of_clients(&objects)?;
     clients.set_shadows(&[Shadow {
@@ -181,7 +178,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         scheme: Some("dark".to_owned()),
         ..StyleQuery::default()
     };
-    clients.where_(&dark, None)?.set_shadows(&[Shadow {
+    clients.where_(&dark)?.set_shadows(&[Shadow {
         y: 8.0,
         blur: 24.0,
         color: "#000000aa".to_owned(),

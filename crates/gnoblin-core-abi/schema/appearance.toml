@@ -71,13 +71,11 @@ def on_scheme(color_scheme):
 gnoblin.appearance.on("color_scheme_changed", on_scheme)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
-fn watch(g: &Gnoblin) -> gnoblin_core::Res<()> {
-    let objects = g.objects()?;
-    let appearance = Gnoblin::get(&objects)?.appearance()?;
-    appearance
-        .on_color_scheme_changed(|scheme| println!("Colour scheme: {scheme:?}"))?
+fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.appearance()?
+        .on_color_scheme_changed(|g, scheme| g.log(&format!("Colour scheme: {scheme:?}")))?
         .keep();
     Ok(())
 }
@@ -116,13 +114,11 @@ def toggle_dark(event):
 gnoblin.input.primary.bind("Super+d", toggle_dark)
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ColorScheme, Gnoblin};
+use gnoblin::{ColorScheme, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    let appearance = model.appearance()?;
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let appearance = g.appearance()?;
     appearance.set_color_scheme(ColorScheme::PreferDark)?;
     Ok(())
 }
@@ -149,13 +145,11 @@ from gnoblin import Gnoblin
 Gnoblin.get().appearance.accent = "teal"
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    model.appearance()?.set_accent("teal")?;
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.appearance()?.set_accent("teal")?;
     Ok(())
 }
 '''

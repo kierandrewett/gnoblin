@@ -50,7 +50,7 @@ impl State {
             .map_err(|error| words(&error))?;
         // The registration stays until the generation ends, which is as long as the state it tells.
         appearance
-            .on_color_scheme_changed(move |scheme| {
+            .on_color_scheme_changed(move |_, scheme| {
                 if let Some(std) = state::find(ctx) {
                     crate::events::handle(&std, |st| st.scheme_changed(word(scheme)));
                 }
