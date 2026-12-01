@@ -61,6 +61,7 @@ fn build_stage() -> Result<Stage, String> {
     for (name, label, features) in [
         ("v1", "v1", None),
         ("v2", "v2", None),
+        ("rooted", "rooted", None),
         ("bad", "bad", None),
         ("panic", "panic", None),
         ("wrong-abi", "wrong-abi", Some("gnoblin-fixture-shell-hot/wrong-abi")),
@@ -832,11 +833,12 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
 
 #[test]
 fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
-    // The `v2` build claims `<Super>g` with `Gnoblin::bind` and listens for windows with the generated `on_client_created`; each callback
-    // says whether the root it is handed is the one its own entry function was given. Generation 2 and generation 3 both run `v2`.
+    // The `rooted` build claims `<Super>g` with `Gnoblin::bind` and listens for windows with the generated `on_client_created`; each
+    // callback says whether the root it is handed is the one its own entry function was given. Generation 2 and generation 3 both run
+    // `rooted`. The scenarios that start a core with no compositor link never load it, because the listener needs a tree.
     let stage = stage();
     let module = live(stage, "root-of-generation", &stage.hot["v1"]);
-    let v2 = stage.hot["v2"].to_string_lossy().into_owned();
+    let v2 = stage.hot["rooted"].to_string_lossy().into_owned();
     let run = scenario_run(
         stage,
         &module,
@@ -862,7 +864,7 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
         assert_eq!(
             section
                 .iter()
-                .filter(|line| **line == "[shell-hot v2] the chord's root is its generation's: true")
+                .filter(|line| **line == "[shell-hot rooted] the chord's root is its generation's: true")
                 .count(),
             1,
             "the chord of the running generation ran once and was handed its own root: {}",
@@ -870,7 +872,7 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
         );
         assert!(
             section.contains(
-                &format!("[shell-hot v2] the root of the listener for window {window} is its generation's: true")
+                &format!("[shell-hot rooted] the root of the listener for window {window} is its generation's: true")
                     .as_str()
             ),
             "the listener of the running generation was handed its own root: {}",

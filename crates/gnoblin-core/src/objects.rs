@@ -132,7 +132,7 @@ impl Gnoblin {
     /// `Err` is logged).
     ///
     /// ```no_run
-    /// # fn main(g: &gnoblin_core::Gnoblin) -> gnoblin_core::Res<()> {
+    /// # fn shell(g: &gnoblin_core::Gnoblin) -> gnoblin_core::Res<()> {
     /// g.bind("Super+q", |g| {
     ///     if let Some(client) = g.clients()?.focused()? {
     ///         client.close()?;

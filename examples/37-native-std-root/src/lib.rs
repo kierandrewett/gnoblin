@@ -223,7 +223,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 display.set_id(name)?;
                 Ok(display)
             };
-            match over("other").and_then(|other| Ok(displays.replace(library, &other)?)) {
+            match over("other").and_then(|other| displays.replace(library, &other)) {
                 Ok(()) => say("refused library display: no".to_owned()),
                 Err(error) => say(format!("refused library display: {error}")),
             }

@@ -1157,7 +1157,7 @@ new Probe(3, { count: 4 });
             ),
             "{rust}"
         );
-        assert!(rust.contains("service.find_others(filter)"), "{rust}");
+        assert!(rust.contains("service.find_others_with(filter)"), "{rust}");
 
         // The catalog of the library without finders has no `find`: nothing is added to a service that names no kind.
         let plain = tempfile::tempdir().expect("a directory");
@@ -1402,7 +1402,7 @@ print("ok")
             "{rust}"
         );
         assert!(
-            rust.contains("client: Option<&::gnoblin_core::objects::Client>"),
+            rust.contains("client: impl Into<Option<&'o ::gnoblin_core::objects::Client>>"),
             "{rust}"
         );
         // The catalog table says the parameter is an object of the core's class, so the library that serves the method does not read it as

@@ -63,7 +63,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     g.bind("<Super>Return", |g| g.spawn(["foot"]))?;
 
     g.bind("<Super>q", |g| {
-        if let Some(window) = g.clients()?.focused()? {
+        let focused = g
+            .clients()?
+            .to_list()?
+            .into_iter()
+            .find(|w| w.focused().unwrap_or(false));
+        if let Some(window) = focused {
             window.close()?;
         }
         Ok::<(), gnoblin::Fail>(())

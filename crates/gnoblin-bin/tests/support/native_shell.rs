@@ -503,7 +503,7 @@ fn build_hot() -> Result<Hot, String> {
     // Registers a listener first, as a real replacement would, and then fails: nothing of it may be left behind.
     let bad_source = v2_source.replace(
         entry,
-        &format!("{entry}    g.bind(\"Super+x\", || {{}})?;\n    g.adopt_node(\"no-such-class\", \"x\")?;\n"),
+        &format!("{entry}    g.bind(\"Super+x\", |_| {{}})?;\n    g.adopt_node(\"no-such-class\", \"x\")?;\n"),
     );
     let bad = build("bad", &bad_source)?;
     let panic_source = v2_source.replace(

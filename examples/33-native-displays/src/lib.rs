@@ -172,7 +172,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             }
             g.log(&format!("displays: listed {}", listed(&manager)));
 
-            match over("rival").and_then(|rival| Ok(manager.add_display(&rival)?)) {
+            match over("rival").and_then(|rival| manager.add_display(&rival)) {
                 Ok(()) => g.log("displays: refused overlap: no"),
                 Err(error) => g.log(&format!("displays: refused overlap: {error}")),
             }

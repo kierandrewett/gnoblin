@@ -136,7 +136,7 @@ struct Renderer<'a> {
     /// Where the declarations written are noted, for the reference model.
     declarations: Option<&'a Declarations>,
     /// The root every closure of the namespace is handed first, when the catalog has one.
-    root: Option<Root>,
+    root: Option<ModelRoot>,
 }
 
 /// The namespace and the class of the root of the object model.
@@ -146,7 +146,7 @@ const ROOT_CLASS: &str = "gnoblin";
 /// The root of the object model, the class `gnoblin` of `gnoblin.model`, as the closures of a namespace receive it: a callback, a signal
 /// listener, a property watch and the handler of an interface are each called with `&Gnoblin` of the generation they run in first, so
 /// a shell's closure reaches the whole model without capturing a clone of the root.
-struct Root {
+struct ModelRoot {
     /// The type a closure takes a reference to: `Gnoblin` in the core's own namespace, the core's typed class in a library's.
     ty: String,
     /// The function that gives the root of a generation (`fn(GnoblinCtx) -> Res<&'static Gnoblin>`). In the core's namespace it is the
@@ -154,20 +154,20 @@ struct Root {
     of: String,
 }
 
-impl Root {
+impl ModelRoot {
     /// The root of the catalog's object model for the closures of `namespace`, or `None` for a catalog with no core (a test fixture's
     /// library): its closures take only their arguments.
-    fn of(catalog: &Catalog, namespace: &Namespace) -> Option<Root> {
+    fn of(catalog: &Catalog, namespace: &Namespace) -> Option<ModelRoot> {
         let home = Namespace::parse(ROOT_NAMESPACE).ok()?;
         let class = catalog.objects(&home).find(|object| object.name == ROOT_CLASS)?;
         if *namespace == home {
-            return Some(Root {
+            return Some(ModelRoot {
                 ty: class_name(class),
                 of: "super::root_of".to_owned(),
             });
         }
         let path = crate_path_of(&home).ok()?;
-        Some(Root {
+        Some(ModelRoot {
             ty: format!("{path}::{}", class_name(class)),
             of: format!("{path}::root_of"),
         })
@@ -269,7 +269,7 @@ impl<'a> Renderer<'a> {
             callbacks,
             docs,
             declarations: None,
-            root: Root::of(catalog, namespace),
+            root: ModelRoot::of(catalog, namespace),
         };
         let mut names = BTreeSet::new();
         for name in gen_

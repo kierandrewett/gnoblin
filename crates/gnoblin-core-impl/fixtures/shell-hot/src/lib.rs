@@ -40,10 +40,10 @@ fn main(root: &Gnoblin) -> Result<(), String> {
         say(&format!("[shell-hot {LABEL}] lock.requested"))
     })
     .map_err(|error| error.to_string())?;
-    // The build labelled `v2` says which root its callbacks are handed: the chord's (`Gnoblin::bind`) and a window listener's (a
+    // The build labelled `rooted` says which root its callbacks are handed: the chord's (`Gnoblin::bind`) and a window listener's (a
     // callback of the generated model) must each be the root its own entry function was given, the root of the generation the callback
     // runs in, and never one of the generation it replaced.
-    if LABEL == "v2" {
+    if LABEL == "rooted" {
         // The address of the root the entry function was given, which a callback's root is compared with.
         let entry: *const Gnoblin = root;
         root.bind("<Super>g", move |g| {
