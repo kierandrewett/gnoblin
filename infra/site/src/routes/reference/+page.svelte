@@ -17,8 +17,8 @@
 
 <h1>API reference</h1>
 <p class="ref-lede">
-    Every class, record and enum of <code>gnoblin</code> and <code>gnoblin/std</code>, with its properties, methods
-    and events in TypeScript, Python and Rust. A name is spelled the way the language picked above spells it.
+    Every class, record and enum of <code>gnoblin</code> and <code>gnoblin/std</code>, with its properties, methods and
+    events in TypeScript, Python and Rust. A name is spelled the way the language picked above spells it.
 </p>
 
 {#each data.page.packages as pkg (pkg.id)}

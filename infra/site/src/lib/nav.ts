@@ -50,7 +50,7 @@ export const NAV: NavSection[] = [
             { label: "Window effects", slug: "guides/window-effects" },
             { label: "Animations", slug: "guides/animations" },
             { label: "Appearance", slug: "guides/appearance" },
-            { label: "Battery", slug: "guides/battery" },
+            { label: "Show the battery in your shell", slug: "guides/battery" },
             { label: "Monitors", slug: "guides/monitors" },
             { label: "Input devices", slug: "guides/input-devices" },
             { label: "Workspaces", slug: "guides/workspaces" },
