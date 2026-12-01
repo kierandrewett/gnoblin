@@ -32,7 +32,7 @@ use gnoblin_std_abi::{ABI_MAJOR, ABI_MINOR, GnoblinStdApi};
 use gnoblin_std_impl::ui_testing::{self, Measurer};
 use gnoblin_testkit::compositor::FakeCompositor;
 use gnoblin_testkit::oracle::{Fixtures, Map, Value, Writes, hex, json, number};
-use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink};
+use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink, TxOp};
 
 /// The compositor's buttons.
 pub const LEFT: u64 = 272;
@@ -366,6 +366,10 @@ pub struct Rig {
     /// Nodes the replay made to probe what the fixture's script held in its own objects: they are not compared.
     probes: Vec<u64>,
     forgotten: Vec<(&'static str, Vec<&'static str>)>,
+    /// The `effects` list the shell last wrote to each node, as it wrote it. The compositor keeps passes, not the entries: it echoes
+    /// a list back with every field the kind does not use zeroed and the blur's kernel dropped, while the fixture holds what the
+    /// TypeScript library wrote, so the shell's nodes are compared by what each side wrote.
+    written_effects: BTreeMap<u64, MirrorValue>,
     _lock: MutexGuard<'static, ()>,
 }
 
@@ -535,6 +539,7 @@ impl Rig {
             skipped: Vec::new(),
             probes: Vec::new(),
             forgotten: Vec::new(),
+            written_effects: BTreeMap::new(),
             _lock: lock,
         }
     }
@@ -793,6 +798,13 @@ impl Rig {
         );
         let batches = self.comp.sent_since(self.mark);
         self.mark = self.comp.sent_count();
+        for op in batches.iter().flatten() {
+            if let TxOp::Set { node, key, value, .. } = op
+                && key == "effects"
+            {
+                self.written_effects.insert(*node, value.clone());
+            }
+        }
         let writes: Vec<Value> = batches
             .iter()
             .filter(|batch| !batch.is_empty())
@@ -988,9 +1000,10 @@ impl Rig {
                 })
                 .collect()
         };
-        for (_, name, class, parent, children, props) in nodes {
+        for (id, name, class, parent, children, props) in nodes {
             let mut map = Map::new();
-            for (key, value) in &props {
+            for (key, held) in &props {
+                let value = as_written(&self.written_effects, id, key, held);
                 map.insert(key.clone(), self.writes.value(value));
             }
             let parent = self.writes.node(parent);
@@ -1002,7 +1015,10 @@ impl Rig {
         }
         for (node, key) in shared {
             let id: u64 = node.parse().expect("a compositor node");
-            let value = self.comp.value(id, key).map(|value| self.writes.value(&value));
+            let value = self
+                .comp
+                .value(id, key)
+                .map(|held| self.writes.value(as_written(&self.written_effects, id, key, &held)));
             out.insert(format!("{node}.{key}"), value.unwrap_or(Value::Null));
         }
         out
@@ -1064,6 +1080,32 @@ impl Drop for Rig {
     /// The generation ends while the core is still there to be told: its objects go, and the nodes they hold.
     fn drop(&mut self) {
         host::close_generation(self.ctx);
+    }
+}
+
+/// What a node's property is compared as. The compositor keeps an `effects` list as render passes and echoes it back with every
+/// field its kind does not use zeroed and the blur's kernel dropped, while the fixture holds the entries the TypeScript library
+/// wrote, field for field: so a list the shell wrote is compared as it wrote it, and the compositor's echo only shows the node
+/// took one. Any other property is the compositor's own.
+fn as_written<'a>(
+    written: &'a BTreeMap<u64, MirrorValue>,
+    node: u64,
+    key: &str,
+    held: &'a MirrorValue,
+) -> &'a MirrorValue {
+    match (key, written.get(&node), held) {
+        ("effects", Some(list @ MirrorValue::Effects(sent)), MirrorValue::Effects(echoed)) => {
+            let (sent_kinds, echoed_kinds): (Vec<&str>, Vec<&str>) = (
+                sent.iter().map(|entry| entry.kind.as_str()).collect(),
+                echoed.iter().map(|entry| entry.kind.as_str()).collect(),
+            );
+            assert_eq!(
+                echoed_kinds, sent_kinds,
+                "the compositor holds other effects on node {node} than the shell wrote"
+            );
+            list
+        }
+        _ => held,
     }
 }
 
