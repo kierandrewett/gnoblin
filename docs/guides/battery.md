@@ -14,7 +14,7 @@ the core, so a shell that does not use std can still read the battery.
   is missing.
 - A Rust shell turns on the feature `services` of the `gnoblin` crate:
   `gnoblin = { version = "0.2", features = ["services"] }`.
-- UPower must run on the system bus. If it does not, the service says so and starts reading as soon as UPower appears.
+- UPower must run on the system bus. If it does not, the service says so, and it starts reading when UPower appears.
 
 ## Read the battery
 
@@ -96,7 +96,7 @@ While `available` is `false`, the other properties read `false`, 0 or `unknown`,
 | Reason        | Meaning                                                                                          |
 | ------------- | ------------------------------------------------------------------------------------------------ |
 | `starting`    | The service has not had an answer yet. It is the first value after the first `Power.get()`.      |
-| `not-running` | UPower is not on the system bus. The service reads the battery as soon as UPower starts.          |
+| `not-running` | UPower is not on the system bus. The service starts reading the battery when UPower starts.        |
 | `no-bus: ...` | The system bus cannot be reached. The text after the colon is the error.                         |
 | `unsupported` | The library was built without D-Bus, so it never reads.                                          |
 
