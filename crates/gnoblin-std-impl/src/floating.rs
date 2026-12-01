@@ -191,6 +191,16 @@ pub(crate) fn shrink(rect: &Rect, inset: &Inset) -> Rect {
     )
 }
 
+/// `rect` at whole pixels, as the compositor takes a window's place and size: each edge rounded on its own as JavaScript's
+/// `Math.round` rounds (halves go up), and the size the distance between two rounded edges, never below zero. Rounding
+/// the edges and not the size keeps two rectangles that meet still meeting.
+pub(crate) fn whole_pixels(rect: &Rect) -> Rect {
+    let round = |value: f64| (value + 0.5).floor();
+    let (left, top) = (round(rect.x), round(rect.y));
+    let (right, bottom) = (round(rect.x + rect.width), round(rect.y + rect.height));
+    Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +283,20 @@ mod tests {
         };
         let content = Rect::new(10.0, 10.0, 100.0, 50.0);
         assert_eq!(shrink(&grow(&content, &inset), &inset), content);
+    }
+
+    #[test]
+    fn whole_pixels_rounds_each_edge_and_keeps_a_size_at_zero_or_more() {
+        // A card of the carousel's ring: 216.25 wide from 391.875.
+        assert_eq!(
+            whole_pixels(&Rect::new(391.875, 160.5, 216.25, 479.4)),
+            Rect::new(392.0, 161.0, 216.0, 479.0)
+        );
+        // Two rectangles that meet at 333.5 still meet.
+        let (a, b) = (Rect::new(0.0, 0.0, 333.5, 10.0), Rect::new(333.5, 0.0, 333.5, 10.0));
+        assert_eq!(whole_pixels(&a).x + whole_pixels(&a).width, whole_pixels(&b).x);
+        assert_eq!(whole_pixels(&Rect::new(10.0, 10.0, -8.0, 4.0)).width, 0.0);
+        let already = Rect::new(-20.0, 5.0, 400.0, 300.0);
+        assert_eq!(whole_pixels(&already), already);
     }
 }

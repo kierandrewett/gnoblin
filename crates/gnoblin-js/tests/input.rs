@@ -20,7 +20,7 @@ use gnoblin_tree_client::tree_mirror::{MirrorValue, TreeGesture, TreeIncoming};
 use tempfile::TempDir;
 
 mod common;
-use common::{Claim, FakeCompositor, ROOT, honest_config, honest_role_config, native, set_change, text, timed_config};
+use common::{Claim, FakeCompositor, ROOT, honest_config, honest_role_config, native, text, timed_config};
 
 // -- the trigger grammar -----------------------------------------------------------------------------------
 
@@ -304,9 +304,9 @@ impl Comp {
         }
     }
 
-    /// The fake's own state, for a test that writes a property before the shell attaches.
-    fn borrow_mut(&self) -> std::cell::RefMut<'_, common::Compositor> {
-        self.0.borrow_mut()
+    /// The compositor holds `value` as `key` of `node` before the shell attaches, by its write rule.
+    fn preset(&self, node: u64, key: &str, value: MirrorValue) {
+        self.0.preset(node, key, value);
     }
 
     /// Moves the pointer of `seat`. A pointer chord drag on that seat streams an `update` with the new place.
@@ -1340,12 +1340,7 @@ fn a_minimised_client_is_not_under_the_press() {
 #[test]
 fn a_maximised_client_declines_a_move_and_a_resize_and_the_press_is_consumed() {
     let comp = world(false);
-    comp.borrow_mut()
-        .nodes
-        .get_mut(&3)
-        .expect("window 3")
-        .props
-        .insert("maximised".into(), MirrorValue::Bool(true));
+    comp.preset(3, "maximised", MirrorValue::Bool(true));
     let mut rig = rig(&comp, &entry(FLOATING_ENTRY));
     for chord in ["<Super>Button1", "<Super>Button3"] {
         let id = comp.claim_id(chord);
@@ -1473,12 +1468,7 @@ fn the_stock_move_stays_in_the_work_area_and_a_minimum_strip_lets_the_window_lea
     ] {
         let comp = world(false);
         add_screen(&comp, 1000.0, 800.0);
-        comp.borrow_mut()
-            .nodes
-            .get_mut(&5)
-            .expect("the seat")
-            .props
-            .insert("drag_constraint".into(), text(constraint));
+        comp.preset(5, "drag_constraint", text(constraint));
         let mut rig = rig(&comp, &entry(FLOATING_ENTRY));
         let id = comp.claim_id("<Super>Button1");
         comp.set_pointer(5, 50.0, 60.0);
@@ -1743,13 +1733,7 @@ fn the_context_reads_through_to_the_seat() {
         r#"[["7","Macro Pad","keyboard"]]"#
     );
     comp.set_pointer(5, 5.5, 6.5);
-    comp.borrow_mut()
-        .nodes
-        .get_mut(&5)
-        .expect("seat")
-        .props
-        .insert("focus".into(), MirrorValue::Node(0));
-    comp.0.publish(vec![set_change(5, "focus", MirrorValue::Node(0))]);
+    comp.0.external_set(5, "focus", MirrorValue::Node(0));
     rig.frame();
     assert_eq!(rig.eval("JSON.stringify(input.pointer)"), r#"{"x":5.5,"y":6.5}"#);
     assert_eq!(rig.eval("input.focusedClient == null"), "true");

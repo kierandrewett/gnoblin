@@ -222,14 +222,12 @@ impl World {
         for win in &self.windows {
             comp.add_window_decorated(win.id, &win.title, &win.app_id, &win.decoration);
             for (key, value) in &win.props {
-                if let Some(node) = comp.borrow_mut().nodes.get_mut(&win.id) {
-                    node.props.insert((*key).to_owned(), value.mirror());
-                }
+                comp.preset(win.id, key, value.mirror());
             }
         }
         for (id, key, value) in &self.nodes {
-            if let Some(node) = comp.borrow_mut().nodes.get_mut(id) {
-                node.props.insert((*key).to_owned(), value.mirror());
+            if comp.exists(*id) {
+                comp.preset(*id, key, value.mirror());
             }
         }
     }

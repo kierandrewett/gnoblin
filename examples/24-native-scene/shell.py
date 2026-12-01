@@ -12,7 +12,7 @@ from gnoblin.std import Camera3D, Projection, Scene, SceneSize, Vec3, View
 scene = Scene.get()
 camera = Camera3D(id="cam", projection=Projection.PERSPECTIVE, fov=70.0, position=Vec3(x=1.0, y=2.0, z=3.0))
 scene.add(camera)
-view = View(id="panel", size=SceneSize(width=400.0, height=300.0), position=Vec3(x=0.5, y=0.2, z=-1.4), camera=camera)
+view = View(id="panel", size=SceneSize(width=0.4, height=0.3), position=Vec3(x=0.5, y=0.2, z=-1.4), camera=camera)  # size in metres
 scene.add(view)
 at = view.position
 assert at is not None, "a view that was given a position has one"

@@ -640,12 +640,8 @@ fn a_workspace_that_is_not_shown_is_laid_out_when_it_is() {
 fn floating_places_a_window_on_arrival_only_and_leaves_a_moved_window_alone() {
     let comp = compositor(true);
     let link = Script(comp.clone());
-    {
-        let mut c = comp.borrow_mut();
-        let window = c.nodes.get_mut(&3).expect("the boot window");
-        for (key, value) in [("x", 900.0), ("y", 700.0), ("width", 50.0), ("height", 50.0)] {
-            window.props.insert(key.into(), MirrorValue::Double(value));
-        }
+    for (key, value) in [("x", 900.0), ("y", 700.0), ("width", 50.0), ("height", 50.0)] {
+        comp.preset(3, key, MirrorValue::Double(value));
     }
     let mut rig = rig(&comp, &init("gnoblin.workspaces.add(new Workspace('desktop'));\n"));
     rig.settle();

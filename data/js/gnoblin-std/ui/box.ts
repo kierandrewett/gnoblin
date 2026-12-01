@@ -83,7 +83,8 @@ export class Box extends Canvas {
             }
         }
         const room = column ? this.height : this.width;
-        const across = (column ? this.width : this.height) - 2 * pad;
+        // Padding wider than the box (a strip that hides, at size 0) leaves no room across, never less.
+        const across = Math.max(0, (column ? this.width : this.height) - 2 * pad);
         const free = room - 2 * pad - this.gap * Math.max(kids.length - 1, 0) - used;
         let at = pad;
         for (const kid of kids) {

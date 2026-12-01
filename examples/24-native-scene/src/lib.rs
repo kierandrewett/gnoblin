@@ -21,16 +21,18 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
     let view = View::new(&objects)?;
     view.set_id("panel")?;
+    // The camera first: a size written to a view that has a camera is in metres (here 0.4 x 0.3 m, 400 x 300 units of the
+    // camera's millimetre), and one written before the camera is taken as pixels.
+    view.set_camera(&camera)?;
     view.set_size(&SceneSize {
-        width: 400.0,
-        height: 300.0,
+        width: 0.4,
+        height: 0.3,
     })?;
     view.set_position(&Vec3 {
         x: 0.5,
         y: 0.2,
         z: -1.4,
     })?;
-    view.set_camera(&camera)?;
     scene.add(&view.as_scene_node()?)?;
 
     let at = view.position()?.unwrap_or_default();

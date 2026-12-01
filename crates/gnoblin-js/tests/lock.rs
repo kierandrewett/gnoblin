@@ -170,11 +170,14 @@ impl Rig {
             "",
             |comp| {
                 comp.add_node(LOCK, ROOT, "lock", vec![("state", text(state))]);
-                let seat = focus.map_or_else(Vec::new, |id| vec![("focus", MirrorValue::Node(id))]);
-                comp.add_node(SEAT, ROOT, "seat", seat);
+                comp.add_node(SEAT, ROOT, "seat", Vec::new());
                 comp.add_node(WINDOW, ROOT, "window", vec![("title", text("Editor"))]);
                 if screen {
                     comp.add_screen(SCREEN, "output-0", (0.0, 0.0, 1000.0, 800.0), true);
+                }
+                // The seat's focus names a node that is there: it is given once the node is.
+                if let Some(id) = focus {
+                    comp.preset(SEAT, "focus", MirrorValue::Node(id));
                 }
             },
         );

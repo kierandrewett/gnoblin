@@ -569,7 +569,8 @@ fn what_a_limit_of_the_tree_changes_stays_in_computed_style_with_a_warning_and_a
         "the background and the content filter are effects now"
     );
     assert_eq!(list[1].colour, "#000000ff");
-    assert_eq!((list[2].blur_radius, list[2].contrast), (0.0, 1.1));
+    // The compositor holds a filter's grades at the renderer's precision (`f32`) and echoes them so.
+    assert_eq!((list[2].blur_radius, list[2].contrast), (0.0, f64::from(1.1_f32)));
     let out = js(
         &mut rig,
         "const c = gnoblin.clients.get('3'); return JSON.stringify([c.computedStyle.cornerRadius.all, c.computedStyle.borders.length, c.styleWarnings.length]);",

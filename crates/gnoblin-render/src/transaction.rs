@@ -76,8 +76,9 @@ use crate::effect::{EffectError, Effects, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, 
 use crate::scene::{NodeSpec, Scene, SceneError};
 use crate::scene_ids::Actor;
 
-/// The most ops one transaction may carry. A longer batch is refused `too-large`.
-pub const MAX_OPS: usize = 4096;
+/// The most ops one transaction may carry. A longer batch is refused `too-large`. The bound is the wire's
+/// ([`gnoblin_proto::TREE_MAX_OPS`]), so a shell's gate splits a longer tick by the number this check refuses at.
+pub const MAX_OPS: usize = gnoblin_proto::TREE_MAX_OPS;
 
 /// The longest animation a `set` may ask for, in seconds.
 const MAX_SECONDS: f64 = 3600.0;

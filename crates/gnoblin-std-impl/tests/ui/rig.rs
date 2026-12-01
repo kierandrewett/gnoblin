@@ -472,11 +472,9 @@ impl Rig {
             comp.add_desktop(width, height);
             for n in 0..windows {
                 comp.add_window_decorated(3 + n, &format!("win{}", n + 1), "foot", "server");
-                if shape == Shape::Sized
-                    && let Some(node) = comp.borrow_mut().nodes.get_mut(&(3 + n))
-                {
-                    node.props.insert("width".to_owned(), MirrorValue::Double(800.0));
-                    node.props.insert("height".to_owned(), MirrorValue::Double(600.0));
+                if shape == Shape::Sized {
+                    comp.preset(3 + n, "width", MirrorValue::Double(800.0));
+                    comp.preset(3 + n, "height", MirrorValue::Double(600.0));
                 }
             }
         }

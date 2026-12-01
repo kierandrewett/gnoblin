@@ -14,8 +14,9 @@ export class Grid extends Box {
         const gap = this.gap;
         const cols = Math.max(1, Math.ceil(Math.sqrt(kids.length)));
         const rows = Math.max(1, Math.ceil(kids.length / cols));
-        const w = Math.floor((this.width - 2 * pad - (cols - 1) * gap) / cols);
-        const h = Math.floor((this.height - 2 * pad - (rows - 1) * gap) / rows);
+        // A grid smaller than its padding and gaps has cells of no size, never less.
+        const w = Math.max(0, Math.floor((this.width - 2 * pad - (cols - 1) * gap) / cols));
+        const h = Math.max(0, Math.floor((this.height - 2 * pad - (rows - 1) * gap) / rows));
         kids.forEach((kid, i) => {
             kid.x = pad + (i % cols) * (w + gap);
             kid.y = pad + Math.floor(i / cols) * (h + gap);

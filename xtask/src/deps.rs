@@ -80,7 +80,8 @@ const ENGINE: &[&str] = &[
 /// or drop its damage on the floor, and `gnoblin-backend` is the crate that carries
 /// the frame description, so it is the hub that needed the edge first.
 ///
-/// The edge is safe because `gnoblin-render` depends on `gnoblin-types` alone. It
+/// The edge is safe because `gnoblin-render` depends on foundation crates (the primitives, the schema and the wire
+/// records its tree codec reads and writes) and its own leaves (paint, animation, log, secret) alone. It
 /// cannot pull Smithay, a protocol or a policy crate in behind a caller, it depends
 /// on no engine crate itself (that direction stays a violation), and no cycle is
 /// possible because nothing depends on the mechanism crates except each other and

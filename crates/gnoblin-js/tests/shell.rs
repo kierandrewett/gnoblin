@@ -1,10 +1,10 @@
 //! Tests for `JsShell`: the JavaScript shell over the tree protocol.
 //!
 //! The compositor is the shared fake of `tests/common`, an in-memory `TreeLink` modelled on the one in
-//! `the retired retired host`'s `shell_vm` tests: it applies every transaction to a node map, answers it with a change
-//! batch carrying the serial and then the reply, can refuse as the real compositor's revision check does (`strict`:
-//! `stale-base` for a write to a node a published batch changed since the base, `unknown-node` for a write to a node
-//! that is gone) and can hold a transaction in flight.
+//! `the retired retired host`'s `shell_vm` tests: it answers every transaction by the real compositor's rules (its wire
+//! codec, its revision check and its validator, so `stale-base` for a write to a node a published batch changed since
+//! the base, `unknown-node` for a write to a node that is gone), publishes a change batch carrying the serial and then
+//! the reply, and can hold a transaction in flight.
 
 use std::fs;
 use std::path::Path;
@@ -31,7 +31,6 @@ fn core_role(comp: &Comp, config: JsRoleConfig) -> (JsRole, common::native::Nati
 /// (firefox). The fake refuses as the real compositor's revision check does.
 fn two_windows() -> Comp {
     let c = FakeCompositor::new();
-    c.strict();
     c.add_node(
         2,
         ROOT,
@@ -637,7 +636,6 @@ fn a_listener_that_never_returns_is_stopped_counts_a_strike_and_the_others_still
 #[ignore = "vrnw: owner decision: the replay of `added` for what a collection already holds runs from the next turn, because the object library never calls the shell inside a call; running it before addListener returns (tried: a task run as the call returns) runs a runaway listener inside the entry, so a restaged generation's reload fails (role_strikes.rs, 3 cases); the case also needs windows adopted parents first (id order gives added:3,added:5)"]
 fn ready_is_announced_for_snapshot_nodes_parents_first_after_the_entry_ran_and_for_new_nodes_after_added() {
     let comp = FakeCompositor::new();
-    comp.strict();
     // The child has the smaller id, so only a walk of the tree puts its parent first.
     comp.add_node(5, ROOT, "window", vec![("title", text("parent"))]);
     comp.add_node(3, 5, "window", vec![("title", text("child"))]);

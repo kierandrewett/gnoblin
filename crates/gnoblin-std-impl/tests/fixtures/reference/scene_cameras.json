@@ -307,7 +307,7 @@
       "actions": [
         {
           "action": "eval",
-          "js": "globalThis.view = new View({ id: 'seen', content: gnoblin.clients.at(0), camera: cam, size: { width: 400, height: 300 } });\ngnoblin.scene.root.add(view); rec('view', { camera: view.camera === cam, size: [view.size.width, view.size.height] });\nview.camera = null; rec('camera', view.camera);"
+          "js": "globalThis.view = new View({ id: 'seen', content: gnoblin.clients.at(0), camera: cam, size: { width: 4, height: 3 } });\ngnoblin.scene.root.add(view); rec('view', { camera: view.camera === cam, size: [view.size.width, view.size.height] });\nview.camera = null; rec('camera', view.camera);"
         }
       ],
       "claims_held": [
@@ -321,8 +321,8 @@
           "value": {
             "camera": true,
             "size": [
-              400,
-              300
+              4,
+              3
             ]
           }
         },

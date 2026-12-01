@@ -1,21 +1,52 @@
 //! An in-memory compositor behind the [`TreeLink`] seam: the fake every shell runtime's tests share.
 //!
-//! [`FakeCompositor`] applies `New`, `Insert`, `Set` and `Destroy` as the real compositor does, echoes each as a change batch,
-//! answers a transaction with a reply, and can be made to misbehave in the ways the real one does ([`Fault`]: stale bases,
-//! refusals, a late or dead link). It also keeps what the shell did to it (the ops it sent, the seat claims it holds) so a test
-//! asserts on the compositor's side. It is shared by `gnoblin-js`'s suite and the native shell core's (`gnoblin-core-impl`), so
-//! there is one fake and not one per runtime.
+//! [`FakeCompositor`] answers a shell's transaction the way the real compositor does, with the real compositor's own
+//! pieces: the ops are read with the tree's wire codec (`gnoblin_render::tree_wire`), checked with the revision rule
+//! (`gnoblin_render::tree_revision`) and applied by the validator (`gnoblin_render::transaction::validate_and_apply`) to a
+//! scene, against the schema catalog's `tree` classes (`gnoblin_render::tree_classes`). A write the real compositor
+//! refuses (`read-only`, `wrong-type`, `unknown-member`, a stale base, ...) is refused here with the same code and op, and
+//! the change batch of an applied one is written with the same codec. The compositor's own writes (a window's title, a
+//! seat's pointer) go through the compositor's write rule (`gnoblin_render::transaction::compositor_set`), so a test
+//! cannot give the shell a value the compositor would never hold. A `shader` effect is taken as the compositor takes it:
+//! while user shaders are on (the compositor's default, until a seat's `user_shaders` says `false`), with its source
+//! compiled by the renderers' validator (`gnoblin_render_frame::shader::user`). The frame-cost watchdog, which refuses a
+//! source after frames over budget, has nothing to watch: the fake draws no frames.
+//!
+//! Beside the rules it can be made to misbehave in the ways a link to the real one does ([`Fault`]: a stale base raced by
+//! a batch, a late or dead link), and to give the refusals a shell must handle that no write of a working shell draws. It
+//! also keeps what the shell did to it (the ops it sent, the seat claims it holds) so a test asserts on the compositor's
+//! side. It is shared by `gnoblin-js`'s suite and the native shell core's (`gnoblin-core-impl`), so there is one fake and
+//! not one per runtime.
 //!
 //! The fake is single-threaded (`Rc`): a test drives it from the thread that runs the shell.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
+use gnoblin_proto::tree_value::WireValue;
+use gnoblin_render::transaction::{TreeCall, TreeChange, TreeRefusal, TreeValue, compositor_set, validate_and_apply};
+use gnoblin_render::tree_classes::TreeClasses;
+use gnoblin_render::tree_effects::ShaderCheck;
+use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_wire::{changes_payload, transaction_from_wire, tree_value};
+use gnoblin_render::{Actor, NodeSpec, Rect, Scene};
+use gnoblin_render_frame::shader;
+use gnoblin_schema::Catalog;
+use gnoblin_tree_client::tree_link::{incoming_changes, to_op};
 use gnoblin_tree_client::tree_mirror::{
     Attached, EventFields, LinkError, MirrorChange, MirrorChangeKind, MirrorValue, SnapshotNode, TreeEvent,
     TreeIncoming, TreeLink, TreeTx, TxOp, TxReply,
 };
+use gnoblin_types::NodeId;
+
+/// The `tree` classes of the schema catalog: the files the compositor embeds (its `build.rs` reads the same directory).
+static CLASSES: LazyLock<TreeClasses> = LazyLock::new(|| {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../gnoblin-schema/schema"));
+    TreeClasses::new(Catalog::load_dir(dir).expect("the schema directory loads")).expect("the tree namespace")
+});
 
 pub const ROOT: u64 = 1;
 pub const LEFT: u64 = 272;
@@ -73,10 +104,9 @@ pub struct Drag {
     pub modifiers: String,
 }
 
-/// How the fake answers a transaction instead of applying it, in the words of the real compositor
-/// (`gnoblin_render::tree_revision`, `gnoblin_render::transaction`), or how the link behaves around it. Faults are
+/// How the fake answers a transaction other than by the compositor's rules, or how the link behaves around it. Faults are
 /// queued with [`FakeCompositor::fault`] and each one takes the next transaction the shell sends, in order; once the
-/// queue is empty every transaction applies again.
+/// queue is empty every transaction meets the rules again.
 #[derive(Clone, Debug)]
 pub enum Fault {
     /// `stale-base`: a batch the shell had not read changed a node the transaction names. `racing` is that batch: the
@@ -87,13 +117,14 @@ pub enum Fault {
         failed_op: Option<i64>,
         racing: Vec<MirrorChange>,
     },
-    /// `unknown-node` at `failed_op`: the compositor destroyed a node the transaction writes, and the transaction was
-    /// built before the shell read that. The destroy is published first, as it is in the real order.
+    /// `unknown-node` at `failed_op`, after the compositor destroyed `destroyed` and published it, for a test of how the
+    /// shell takes that code on a call. The compositor's rules answer that race `stale-base` (see [`Fault::StaleBase`]);
+    /// `unknown-node` reaches a shell only for a node it never read, which no working shell names.
     UnknownNode { failed_op: i64, destroyed: u64 },
     /// A refusal for a reason that is the script's and not the base's, spelled as the compositor's table spells it
-    /// (`read-only`, `not-finite`, `too-large`, `bad-value`, ...). `failed_op` is the first op that failed, or `-1` for
-    /// the whole batch. It applies nothing and publishes nothing, so no newer base cures it: the same op sent again is
-    /// refused again.
+    /// (`read-only`, `not-finite`, `too-large`, `bad-value`, ...), for a test of how the shell takes a code that no write
+    /// of a working shell draws from the rules. `failed_op` is the first op that failed, or `-1` for the whole batch. It
+    /// applies nothing and publishes nothing, so no newer base cures it: the same op sent again is refused again.
     Refuse { code: &'static str, failed_op: i64 },
     /// The compositor applies the transaction and answers it, but nothing it says from now on (this answer and
     /// everything behind it, in order) reaches the shell until the shell has polled `polls` times: a compositor that
@@ -104,8 +135,38 @@ pub enum Fault {
     Disconnect,
 }
 
+/// The compositor's check of a `shader` effect: the `compositor.user-shaders` setting, as the seats publish it, and the
+/// renderers' validator for the source. No source is refused for the session: that is the frame-cost watchdog's, and the
+/// fake draws no frames.
+#[derive(Clone, Copy, Debug)]
+struct Shaders {
+    accepted: bool,
+}
+
+impl ShaderCheck for Shaders {
+    fn accepts_shaders(&self) -> bool {
+        self.accepted
+    }
+
+    fn refused(&self, _source: &str) -> Option<String> {
+        None
+    }
+
+    fn validate(&self, source: &str) -> Result<bool, String> {
+        shader::user::validate(source)
+            .map(|checked| checked.backdrop())
+            .map_err(|error| error.to_string())
+    }
+}
+
 pub struct Compositor {
+    /// The tree as the shell is told of it: every node, its parent, children and values. A test reads it; it writes a value
+    /// through [`FakeCompositor::preset`] or [`FakeCompositor::external_set`], which keep [`Compositor::scene`] with it.
     pub nodes: BTreeMap<u64, Node>,
+    /// The same tree as the compositor's scene, which the validator checks a transaction against.
+    pub scene: Scene,
+    /// The nodes each published batch changed, for the revision rule.
+    pub revisions: TreeRevisions,
     /// The claims made and not given up, in the order they were made.
     pub claims: Vec<Claim>,
     pub serial: u64,
@@ -145,12 +206,9 @@ pub struct Compositor {
     pub hold: bool,
     /// The transactions held back.
     pub held: Vec<TreeTx>,
-    /// Whether the fake refuses as the real compositor's revision check does (`gnoblin_render::tree_revision`): a write
-    /// to a node that is gone is `unknown-node`, and a write to a node that a published batch changed after the
-    /// transaction's base is `stale-base`. A fault queued with [`FakeCompositor::fault`] comes first.
-    pub strict: bool,
-    /// The serial at which each node last changed in a batch the compositor published, for [`Compositor::strict`].
-    pub changed: BTreeMap<u64, u64>,
+    /// Whether a `shader` effect is accepted: the `compositor.user-shaders` setting, which is on unless a seat's
+    /// `user_shaders` (the compositor publishes the setting there) says `false`.
+    pub user_shaders: bool,
 }
 
 #[derive(Clone)]
@@ -225,8 +283,17 @@ impl Compositor {
             children: Vec::new(),
             props: BTreeMap::new(),
         };
+        let mut scene = Scene::new();
+        let id = NodeId::new(ROOT);
+        scene
+            .insert(id, NodeSpec::new(Rect::new(0, 0, 0, 0)))
+            .and_then(|()| scene.set_class(id, Some("node".to_owned())))
+            .and_then(|()| scene.set_root(Some(id)))
+            .expect("an empty scene takes the root");
         Self {
             nodes: BTreeMap::from([(ROOT, root)]),
+            scene,
+            revisions: TreeRevisions::new(),
             serial: 1,
             claims: Vec::new(),
             sent: Vec::new(),
@@ -249,8 +316,7 @@ impl Compositor {
             reported: 0,
             hold: false,
             held: Vec::new(),
-            strict: false,
-            changed: BTreeMap::new(),
+            user_shaders: true,
         }
     }
 
@@ -274,113 +340,338 @@ impl Compositor {
         }
     }
 
-    /// Applies one op as the compositor does and returns the change it publishes.
-    pub fn apply(&mut self, op: &TxOp) -> Option<MirrorChange> {
-        match op {
-            TxOp::New { id, class } => {
+    /// The compositor's check of a `shader` effect, as the session's setting stands.
+    fn shaders(&self) -> Shaders {
+        Shaders {
+            accepted: self.user_shaders,
+        }
+    }
+
+    /// Answers `tx` by the compositor's rules: its ops read with the wire codec, its base checked by the revision rule
+    /// and the ops applied to the scene by the validator. An applied transaction's changes are published at its serial,
+    /// written with the same codec; a refused one is answered with the refusal's code and op and changes nothing.
+    fn answer(&mut self, tx: &TreeTx) {
+        let ops = tx.ops.iter().map(to_op).collect();
+        let applied = transaction_from_wire(ops, &self.shaders())
+            .map_err(|refused| refused.refusal)
+            .and_then(|transaction| {
+                self.revisions
+                    .check(tx.base_serial, self.serial, &[], &transaction)
+                    .map(|()| transaction)
+            })
+            .and_then(|transaction| validate_and_apply(&mut self.scene, &*CLASSES, Actor::Shell, transaction));
+        let applied = match applied {
+            Ok(applied) => applied,
+            Err(refusal) => return self.refuse(refusal),
+        };
+        for call in &applied.calls {
+            self.call(call);
+        }
+        // The shell stamps a transaction with the serial after its base; a batch of the compositor's own may have taken
+        // that serial, and then the change goes out at the next one.
+        let serial = tx.serial.max(self.serial + u64::from(!applied.changes.is_empty()));
+        self.stamp(serial, &applied.changes);
+        // The compositor sends no change message for a transaction that changed no node.
+        if !applied.changes.is_empty() {
+            let changes = mirror_changes(serial, &applied.changes);
+            for change in &changes {
+                self.apply_change(change);
+            }
+            self.deliver(serial, changes);
+        }
+        let removed = applied
+            .changes
+            .iter()
+            .flat_map(|change| match change {
+                TreeChange::Destroyed { removed, .. } => removed.iter().map(|node| node.get()).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        self.queue.push(TreeIncoming::Reply(TxReply {
+            serial: self.serial,
+            applied: true,
+            failed_op: -1,
+            code: String::new(),
+            removed,
+        }));
+    }
+
+    /// Answers a transaction refused with `refusal`, at the serial the compositor holds: nothing changed.
+    fn refuse(&mut self, refusal: TreeRefusal) {
+        self.refused += 1;
+        self.queue.push(TreeIncoming::Reply(TxReply {
+            serial: self.serial,
+            applied: false,
+            failed_op: i64::from(refusal.failed_op),
+            code: refusal.code.as_str().to_owned(),
+            removed: Vec::new(),
+        }));
+    }
+
+    /// Moves the serial to `serial` and records what the batch published there changed, for the revision rule. A serial
+    /// passed over is a batch that changed nothing. A serial at or below the one held moves nothing.
+    fn stamp(&mut self, serial: u64, changes: &[TreeChange]) {
+        if serial <= self.serial {
+            return;
+        }
+        for skipped in self.serial + 1..serial {
+            self.revisions.record(skipped, &[]);
+        }
+        self.revisions.record(serial, changes);
+        self.serial = serial;
+    }
+
+    /// Publishes `changes` as the compositor's own batch at the next serial: recorded for the revision rule, then sent.
+    fn publish(&mut self, changes: Vec<MirrorChange>) {
+        let serial = self.serial + 1;
+        let shaders = self.shaders();
+        let recorded: Vec<TreeChange> = changes.iter().map(|change| tree_change(change, &shaders)).collect();
+        self.stamp(serial, &recorded);
+        self.deliver(serial, changes);
+    }
+
+    /// Queues a batch of changes for the shell, unless a drop is pending: then the batch is lost, and the one after it
+    /// skips its serial.
+    fn deliver(&mut self, serial: u64, changes: Vec<MirrorChange>) {
+        if self.drop_batches > 0 {
+            self.drop_batches -= 1;
+            return;
+        }
+        self.queue.push(TreeIncoming::Changes { serial, changes });
+    }
+
+    /// Keeps a change the scene took in the tree the shell is told of.
+    fn apply_change(&mut self, change: &MirrorChange) {
+        match change.kind {
+            MirrorChangeKind::Created => {
                 self.nodes.insert(
-                    *id,
+                    change.node,
                     Node {
-                        class: class.clone(),
+                        class: change.class.clone(),
                         parent: 0,
                         children: Vec::new(),
                         props: BTreeMap::new(),
                     },
                 );
-                Some(MirrorChange {
-                    class: class.clone(),
-                    ..change(MirrorChangeKind::Created, *id)
-                })
             }
-            TxOp::Insert { node, parent, index } => {
-                self.detach(*node);
-                let held = self.nodes.get_mut(parent)?;
-                let at = usize::try_from(*index).map_or(held.children.len(), |i| i.min(held.children.len()));
-                held.children.insert(at, *node);
-                self.nodes.get_mut(node)?.parent = *parent;
-                Some(MirrorChange {
-                    parent: *parent,
-                    index: at as i64,
-                    ..change(MirrorChangeKind::Parented, *node)
-                })
+            MirrorChangeKind::Parented => {
+                self.detach(change.node);
+                if let Some(parent) = self.nodes.get_mut(&change.parent) {
+                    let at =
+                        usize::try_from(change.index).map_or(parent.children.len(), |at| at.min(parent.children.len()));
+                    parent.children.insert(at, change.node);
+                }
+                if let Some(node) = self.nodes.get_mut(&change.node) {
+                    node.parent = change.parent;
+                }
             }
-            TxOp::Set { node, key, value, .. } => {
-                self.nodes.get_mut(node)?.props.insert(key.clone(), value.clone());
-                Some(set_change(*node, key, value.clone()))
+            MirrorChangeKind::Set => {
+                if let (Some(node), Some(value)) = (self.nodes.get_mut(&change.node), &change.value) {
+                    node.props.insert(change.key.clone(), value.clone());
+                }
             }
-            TxOp::Destroy { node } => {
-                let removed = self.subtree(*node);
-                self.detach(*node);
-                for id in &removed {
-                    self.nodes.remove(id);
+            MirrorChangeKind::Destroyed => self.remove(change.node),
+        }
+    }
+
+    /// Removes `node` and its subtree from the tree the shell is told of.
+    fn remove(&mut self, node: u64) {
+        let removed = self.subtree(node);
+        self.detach(node);
+        for id in &removed {
+            self.nodes.remove(id);
+        }
+    }
+
+    /// A node the compositor holds already, as at boot or as it maps one: in both trees, under `parent` (`0` for none),
+    /// with `props` written as the compositor writes them. A window is placed under its parent as a shell places one, so
+    /// the shell may move it; any other node is parented by the compositor, which the shell may not undo.
+    ///
+    /// # Panics
+    ///
+    /// The scene refuses the node or one of its values: a fixture the real compositor could not hold.
+    fn place(&mut self, id: u64, parent: u64, class: &str, props: Vec<(String, MirrorValue)>) {
+        let node = NodeId::new(id);
+        let placed_by_shell = class == "window";
+        let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
+        if parent != 0 && !placed_by_shell {
+            spec.parent = Some(NodeId::new(parent));
+        }
+        self.scene
+            .insert(node, spec)
+            .and_then(|()| self.scene.set_class(node, Some(class.to_owned())))
+            .and_then(|()| {
+                if parent != 0 && placed_by_shell {
+                    self.scene.reparent_as(Actor::Shell, node, Some(NodeId::new(parent)))
+                } else {
+                    Ok(())
                 }
-                Some(MirrorChange {
-                    removed,
-                    ..change(MirrorChangeKind::Destroyed, *node)
-                })
-            }
-            TxOp::Call {
-                node,
-                method,
-                args,
-                token,
-                text,
-            } => {
-                let id_bits = args.get(0..8).and_then(|bits| <[u8; 8]>::try_from(bits).ok());
-                if matches!(
-                    method.as_str(),
-                    "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "grab"
-                ) && let Some(bits) = id_bits
-                {
-                    let id = i64::from_le_bytes(bits);
-                    let text = text.expose().to_owned();
-                    let second = args
-                        .get(8..16)
-                        .and_then(|bits| <[u8; 8]>::try_from(bits).ok())
-                        .map_or(0, i64::from_le_bytes);
-                    self.claim_calls.push((method.clone(), id, second, text.clone()));
-                    // A gesture is held by its kind and its finger count: three and four fingers are two claims.
-                    let held = self.refuse_duplicate_claims
-                        && self.claims.iter().any(|other| {
-                            other.id != id
-                                && other.method == *method
-                                && other.text == text
-                                && other.seat == *node
-                                && (method != "claim_gesture" || other.second == second)
-                        });
-                    if held {
-                        self.refused_claims.push((method.clone(), text));
-                    } else {
-                        self.claims.push(Claim {
-                            id,
-                            method: method.clone(),
-                            text,
-                            second,
-                            seat: *node,
-                        });
-                    }
-                }
-                if method == "unclaim"
-                    && let Some(bits) = id_bits
-                {
-                    let id = i64::from_le_bytes(bits);
-                    self.claims.retain(|claim| claim.id != id);
-                    // A drag whose claim goes ends without a word to the owner.
-                    self.drags.remove(&id);
-                    self.claim_calls.push((method.clone(), id, 0, String::new()));
-                }
-                if method == "measure" {
-                    let bits: [u8; 8] = args.as_slice().try_into().ok()?;
-                    self.measures.push(Measure {
-                        token: *token,
-                        node: *node,
-                        size: f64::from_le_bytes(bits),
-                        text: text.expose().to_owned(),
-                    });
-                }
-                None
+            })
+            .unwrap_or_else(|error| panic!("the scene refuses node {id} ({class}) under {parent}: {error}"));
+        self.nodes.insert(
+            id,
+            Node {
+                class: class.to_owned(),
+                parent,
+                children: Vec::new(),
+                props: BTreeMap::new(),
+            },
+        );
+        if let Some(entry) = self.nodes.get_mut(&parent) {
+            entry.children.push(id);
+        }
+        for (key, value) in props {
+            self.write(id, &key, value);
+        }
+    }
+
+    /// The compositor's own write of `key` of `node`, in both trees, by the compositor's write rule. Nothing is published.
+    ///
+    /// # Panics
+    ///
+    /// The rule refuses the value (a kind or a reference the schema does not allow): a value the real compositor never
+    /// holds, so a test that gives it to the shell tests nothing real.
+    fn write(&mut self, node: u64, key: &str, value: MirrorValue) {
+        let shaders = self.shaders();
+        let Some(entry) = self.nodes.get_mut(&node) else {
+            return;
+        };
+        let class = entry.class.clone();
+        let id = NodeId::new(node);
+        let held = tree_value(WireValue::from(value.clone()), &shaders).unwrap_or_else(|(code, reason)| {
+            panic!("the compositor cannot hold {value:?} as `{key}` of node {node} ({class}): {code:?} {reason:?}")
+        });
+        // A seat's name is also what the scene knows the seat by (its pointer input and its claims name it).
+        if let (true, "name", TreeValue::Text(name)) = (class == "seat", key, &held) {
+            self.scene.set_seat_name(id, name.clone());
+        }
+        // A seat publishes the session's `compositor.user-shaders`: what it says is what the compositor takes.
+        if let (true, "user_shaders", TreeValue::Bool(on)) = (class == "seat", key, &held) {
+            self.user_shaders = *on;
+        }
+        if let Err(code) = compositor_set(&mut self.scene, &*CLASSES, id, key, held) {
+            panic!(
+                "the compositor's write of {value:?} as `{key}` of node {node} ({class}) is refused {}",
+                code.as_str()
+            );
+        }
+        entry.props.insert(key.to_owned(), value);
+    }
+
+    /// The compositor destroys `node` and its subtree, in both trees. Nothing is published.
+    fn destroy(&mut self, node: u64) -> Vec<u64> {
+        if self.scene.contains(NodeId::new(node)) {
+            self.scene
+                .remove(NodeId::new(node))
+                .unwrap_or_else(|error| panic!("the scene refuses to remove node {node}: {error}"));
+        }
+        let removed = self.subtree(node);
+        self.remove(node);
+        removed
+    }
+
+    /// What the compositor does with a call it took: a seat claim is held (or refused, as a duplicate), an unclaim lets
+    /// one go, and a `measure` is kept for the test to answer.
+    fn call(&mut self, call: &TreeCall) {
+        let node = call.node.get();
+        let method = call.method.as_str();
+        let id = call.args.first().copied();
+        if matches!(
+            method,
+            "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "grab"
+        ) && let Some(id) = id
+        {
+            let text = call.text.expose().to_owned();
+            let second = call.args.get(1).copied().unwrap_or(0);
+            self.claim_calls.push((method.to_owned(), id, second, text.clone()));
+            // A gesture is held by its kind and its finger count: three and four fingers are two claims.
+            let held = self.refuse_duplicate_claims
+                && self.claims.iter().any(|other| {
+                    other.id != id
+                        && other.method == method
+                        && other.text == text
+                        && other.seat == node
+                        && (method != "claim_gesture" || other.second == second)
+                });
+            if held {
+                self.refused_claims.push((method.to_owned(), text));
+            } else {
+                self.claims.push(Claim {
+                    id,
+                    method: method.to_owned(),
+                    text,
+                    second,
+                    seat: node,
+                });
             }
         }
+        if method == "unclaim"
+            && let Some(id) = id
+        {
+            self.claims.retain(|claim| claim.id != id);
+            // A drag whose claim goes ends without a word to the owner.
+            self.drags.remove(&id);
+            self.claim_calls.push((method.to_owned(), id, 0, String::new()));
+        }
+        if method == "measure"
+            && let [size] = call.args.as_slice()
+        {
+            self.measures.push(Measure {
+                token: call.token,
+                node,
+                size: f64::from_le_bytes(size.to_le_bytes()),
+                text: call.text.expose().to_owned(),
+            });
+        }
+    }
+}
+
+/// The changes the scene took, as the shell reads them: written with the compositor's codec and read back with the link's.
+fn mirror_changes(serial: u64, changes: &[TreeChange]) -> Vec<MirrorChange> {
+    match incoming_changes(changes_payload(serial, changes)) {
+        Ok(TreeIncoming::Changes { changes, .. }) => changes,
+        other => panic!("the codec's own change batch does not read back: {other:?}"),
+    }
+}
+
+/// A change the compositor publishes of its own, as the revision rule records it.
+///
+/// # Panics
+///
+/// A `set` of a value the compositor cannot hold.
+fn tree_change(change: &MirrorChange, shaders: &Shaders) -> TreeChange {
+    let node = NodeId::new(change.node);
+    let index = usize::try_from(change.index).unwrap_or(0);
+    match change.kind {
+        MirrorChangeKind::Created => TreeChange::Created {
+            node,
+            class: change.class.clone(),
+            index,
+        },
+        MirrorChangeKind::Parented => TreeChange::Parented {
+            node,
+            parent: NodeId::new(change.parent),
+            index,
+        },
+        MirrorChangeKind::Set => {
+            let value = change.value.clone().map_or(Ok(TreeValue::Node(None)), |value| {
+                tree_value(WireValue::from(value), shaders)
+            });
+            TreeChange::Set {
+                node,
+                key: change.key.clone(),
+                value: value.unwrap_or_else(|(code, reason)| {
+                    panic!(
+                        "the compositor publishes a value of `{}` it cannot hold: {code:?} {reason:?}",
+                        change.key
+                    )
+                }),
+            }
+        }
+        MirrorChangeKind::Destroyed => TreeChange::Destroyed {
+            node,
+            removed: change.removed.iter().map(|removed| NodeId::new(*removed)).collect(),
+        },
     }
 }
 
@@ -450,13 +741,6 @@ impl FakeCompositor {
         self.0.borrow_mut().refuse_duplicate_claims = true;
     }
 
-    /// From now on the fake refuses as the real compositor's revision check does: a write to a node that is gone is
-    /// `unknown-node`, and a write to a node that a published batch changed after the transaction's base is
-    /// `stale-base`. A fault queued with [`Self::fault`] still comes first.
-    pub fn strict(&self) {
-        self.0.borrow_mut().strict = true;
-    }
-
     /// From now on a transaction is recorded and held until [`Self::release`], as a real compositor echoes them later.
     pub fn hold(&self) {
         self.0.borrow_mut().hold = true;
@@ -481,17 +765,14 @@ impl FakeCompositor {
     /// Moves the pointer of `seat`: writes its `pointer_x` and `pointer_y` and publishes them. A pointer chord drag live
     /// on the seat streams an `update` with the new place.
     pub fn set_pointer(&self, seat: u64, x: f64, y: f64) {
-        {
-            let mut c = self.0.borrow_mut();
-            let node = c.nodes.get_mut(&seat).expect("the seat exists");
-            node.props.insert("pointer_x".to_owned(), MirrorValue::Double(x));
-            node.props.insert("pointer_y".to_owned(), MirrorValue::Double(y));
-        }
-        self.publish(vec![
+        let mut c = self.0.borrow_mut();
+        assert!(c.nodes.contains_key(&seat), "the seat exists");
+        c.write(seat, "pointer_x", MirrorValue::Double(x));
+        c.write(seat, "pointer_y", MirrorValue::Double(y));
+        c.publish(vec![
             set_change(seat, "pointer_x", MirrorValue::Double(x)),
             set_change(seat, "pointer_y", MirrorValue::Double(y)),
         ]);
-        let mut c = self.0.borrow_mut();
         let updates: Vec<_> = c
             .drags
             .iter()
@@ -560,8 +841,8 @@ impl FakeCompositor {
         self.respond(tx)
     }
 
-    /// Answers a transaction that reached the compositor: applies it, refuses it or fails, by the next fault, or by the
-    /// revision check when [`Compositor::strict`] is set.
+    /// Answers a transaction that reached the compositor: by the next fault when one is queued, and otherwise by the
+    /// compositor's rules ([`Compositor::answer`]).
     fn respond(&self, tx: &TreeTx) -> Result<(), LinkError> {
         let mut c = self.0.borrow_mut();
         // A password check is never refused by the periodic mode: the lock tests want the check to arrive, and its
@@ -599,22 +880,15 @@ impl FakeCompositor {
                 // the real frame answers after it publishes.
                 for change in &racing {
                     if change.kind == MirrorChangeKind::Destroyed {
-                        c.detach(change.node);
-                        for id in &change.removed {
-                            c.nodes.remove(id);
-                        }
-                    } else if let Some(value) = change.value.clone()
-                        && let Some(entry) = c.nodes.get_mut(&change.node)
-                    {
-                        entry.props.insert(change.key.clone(), value);
+                        c.destroy(change.node);
+                    } else if let Some(value) = change.value.clone() {
+                        c.write(change.node, &change.key, value);
                     }
                 }
                 // With no racing batch the compositor's serial does not move: the refusal names the serial the shell's
                 // mirror holds already, as a base that is ahead of the compositor's gets.
                 if !racing.is_empty() {
-                    c.serial += 1;
-                    let serial = c.serial;
-                    Self::deliver(&mut c, serial, racing);
+                    c.publish(racing);
                 }
                 let serial = c.serial;
                 c.refused += 1;
@@ -628,21 +902,12 @@ impl FakeCompositor {
                 return Ok(());
             }
             Some(Fault::UnknownNode { failed_op, destroyed }) => {
-                let removed = c.subtree(destroyed);
-                c.detach(destroyed);
-                for id in &removed {
-                    c.nodes.remove(id);
-                }
-                c.serial += 1;
+                let removed = c.destroy(destroyed);
+                c.publish(vec![MirrorChange {
+                    removed,
+                    ..change(MirrorChangeKind::Destroyed, destroyed)
+                }]);
                 let serial = c.serial;
-                Self::deliver(
-                    &mut c,
-                    serial,
-                    vec![MirrorChange {
-                        removed,
-                        ..change(MirrorChangeKind::Destroyed, destroyed)
-                    }],
-                );
                 c.refused += 1;
                 c.queue.push(TreeIncoming::Reply(TxReply {
                     serial,
@@ -672,83 +937,17 @@ impl FakeCompositor {
             Some(Fault::Late { polls }) => stall = polls,
             None => {}
         }
-        // The revision check of the real compositor, when the test asks for it.
-        if c.strict {
-            let gone = tx.ops.iter().position(|op| match op {
-                TxOp::Set { node, .. } | TxOp::Destroy { node } | TxOp::Call { node, .. } => {
-                    !c.nodes.contains_key(node)
-                }
-                _ => false,
-            });
-            let stale = tx.ops.iter().position(|op| match op {
-                TxOp::Set { node, .. } | TxOp::Destroy { node } if tx.base_serial != c.serial => {
-                    c.changed.get(node).is_some_and(|serial| *serial > tx.base_serial)
-                }
-                _ => false,
-            });
-            let refusal = gone
-                .map(|at| ("unknown-node", at, c.serial))
-                .or_else(|| stale.map(|at| ("stale-base", at, tx.serial)));
-            if let Some((code, failed_op, serial)) = refusal {
-                c.refused += 1;
-                c.queue.push(TreeIncoming::Reply(TxReply {
-                    serial,
-                    applied: false,
-                    failed_op: failed_op as i64,
-                    code: code.to_owned(),
-                    removed: Vec::new(),
-                }));
-                return Ok(());
-            }
-        }
-        Self::apply_whole(&mut c, tx);
-        c.queue.push(TreeIncoming::Reply(TxReply {
-            serial: tx.serial,
-            applied: true,
-            failed_op: -1,
-            code: String::new(),
-            removed: Vec::new(),
-        }));
+        c.answer(tx);
         if stall > 0 {
             c.stall = stall;
         }
         Ok(())
     }
 
-    /// Queues a batch of changes for the shell, unless a drop is pending: then the batch is lost, and the one after it
-    /// skips its serial.
-    fn deliver(c: &mut Compositor, serial: u64, changes: Vec<MirrorChange>) {
-        for change in &changes {
-            c.changed.insert(change.node, serial);
-        }
-        if c.drop_batches > 0 {
-            c.drop_batches -= 1;
-            return;
-        }
-        c.queue.push(TreeIncoming::Changes { serial, changes });
-    }
-
-    /// Applies every op of `tx`, advances the serial to it and queues the change batch, when there is one.
-    fn apply_whole(c: &mut Compositor, tx: &TreeTx) {
-        let mut changes = Vec::new();
-        for op in &tx.ops {
-            if let Some(applied) = c.apply(op) {
-                changes.push(applied);
-            }
-        }
-        c.serial = tx.serial;
-        // The compositor sends no change message for a transaction that changed no node.
-        if !changes.is_empty() {
-            Self::deliver(c, tx.serial, changes);
-        }
-    }
-
-    /// Publishes `changes` as a batch of the compositor's own.
+    /// Publishes `changes` as a batch of the compositor's own. It changes neither tree: a test that wants the compositor
+    /// to hold the values it announces writes them first ([`Self::external_set`] does both).
     pub fn publish(&self, changes: Vec<MirrorChange>) {
-        let mut c = self.0.borrow_mut();
-        c.serial += 1;
-        let serial = c.serial;
-        Self::deliver(&mut c, serial, changes);
+        self.0.borrow_mut().publish(changes);
     }
 
     /// A window that is in the tree already, as at boot. It is server-decorated: the shell's titlebar frames it.
@@ -759,26 +958,18 @@ impl FakeCompositor {
     /// A window that is in the tree already, with the decoration the compositor negotiated (`client`, `server` or
     /// `none`).
     pub fn add_window_decorated(&self, id: u64, title: &str, app_id: &str, decoration: &str) {
-        let mut c = self.0.borrow_mut();
-        let props = BTreeMap::from([
-            ("title".to_owned(), text(title)),
-            ("app_id".to_owned(), text(app_id)),
-            ("decoration".to_owned(), text(decoration)),
-            ("width".to_owned(), MirrorValue::Double(400.0)),
-            ("height".to_owned(), MirrorValue::Double(300.0)),
-        ]);
-        c.nodes.insert(
+        self.add_node(
             id,
-            Node {
-                class: "window".to_owned(),
-                parent: ROOT,
-                children: Vec::new(),
-                props,
-            },
+            ROOT,
+            "window",
+            vec![
+                ("app_id", text(app_id)),
+                ("decoration", text(decoration)),
+                ("height", MirrorValue::Double(300.0)),
+                ("title", text(title)),
+                ("width", MirrorValue::Double(400.0)),
+            ],
         );
-        if let Some(root) = c.nodes.get_mut(&ROOT) {
-            root.children.push(id);
-        }
     }
 
     /// A window the compositor maps: created, parented under the root, given its title and app id. It is
@@ -874,26 +1065,29 @@ impl FakeCompositor {
         ]);
     }
 
-    /// The compositor writes a property of its own.
+    /// The compositor holds `value` as `key` of `node` and says nothing of it: a value a node has when the shell boots, or
+    /// one a test publishes itself afterwards. It is written by the compositor's write rule (see [`Compositor::write`]),
+    /// so a reference names a node that is there and a kind is the schema's.
+    ///
+    /// # Panics
+    ///
+    /// The rule refuses the value, or `node` is not in the tree.
+    pub fn preset(&self, node: u64, key: &str, value: MirrorValue) {
+        let mut c = self.0.borrow_mut();
+        assert!(c.nodes.contains_key(&node), "node {node} is in the tree");
+        c.write(node, key, value);
+    }
+
+    /// The compositor writes a property of its own, by its write rule (see [`Compositor::write`]), and publishes it.
     pub fn external_set(&self, node: u64, key: &str, value: MirrorValue) {
-        if let Some(entry) = self.0.borrow_mut().nodes.get_mut(&node) {
-            entry.props.insert(key.to_owned(), value.clone());
-        }
-        self.publish(vec![set_change(node, key, value)]);
+        self.external_sets(node, vec![(key, value)]);
     }
 
     /// The compositor destroys a window, and its canvases with it.
     pub fn destroy(&self, node: u64) {
-        let removed = {
-            let mut c = self.0.borrow_mut();
-            let removed = c.subtree(node);
-            c.detach(node);
-            for id in &removed {
-                c.nodes.remove(id);
-            }
-            removed
-        };
-        self.publish(vec![MirrorChange {
+        let mut c = self.0.borrow_mut();
+        let removed = c.destroy(node);
+        c.publish(vec![MirrorChange {
             removed,
             ..change(MirrorChangeKind::Destroyed, node)
         }]);
@@ -1163,21 +1357,15 @@ impl FakeCompositor {
         self.add_node(22, ROOT, "lock", Vec::new());
     }
 
-    /// A node of `class` under `parent`, in the tree already, as at boot.
+    /// A node of `class` under `parent`, in the tree already, as at boot. Its values are written by the compositor's write
+    /// rule (see [`Compositor::write`]).
     pub fn add_node(&self, id: u64, parent: u64, class: &str, props: Vec<(&str, MirrorValue)>) {
-        let mut c = self.0.borrow_mut();
-        c.nodes.insert(
+        self.0.borrow_mut().place(
             id,
-            Node {
-                class: class.to_owned(),
-                parent,
-                children: Vec::new(),
-                props: props.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
-            },
+            parent,
+            class,
+            props.into_iter().map(|(key, value)| (key.to_owned(), value)).collect(),
         );
-        if let Some(entry) = c.nodes.get_mut(&parent) {
-            entry.children.push(id);
-        }
     }
 
     /// A key sent to `node`, which holds the seat's focus.
@@ -1463,12 +1651,11 @@ impl FakeCompositor {
 
     /// Several properties of one node written in one batch, as the program writes a controller's frame.
     pub fn external_sets(&self, node: u64, writes: Vec<(&str, MirrorValue)>) {
-        if let Some(entry) = self.0.borrow_mut().nodes.get_mut(&node) {
-            for (key, value) in &writes {
-                entry.props.insert((*key).to_owned(), value.clone());
-            }
+        let mut c = self.0.borrow_mut();
+        for (key, value) in &writes {
+            c.write(node, key, value.clone());
         }
-        self.publish(
+        c.publish(
             writes
                 .into_iter()
                 .map(|(key, value)| set_change(node, key, value))

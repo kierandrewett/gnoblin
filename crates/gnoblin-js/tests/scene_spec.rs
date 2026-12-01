@@ -326,15 +326,19 @@ fn the_old_booleans_still_write_an_input_mode() {
 fn a_view_of_a_client_has_a_size_a_content_fit_and_a_rotation_in_euler_form() {
     let mut rig = world(1, "");
     rig.eval(
-        "globalThis.v = new View({ id: 'panel', size: { width: 0.9, height: 0.55 }, fit: 'contain' }); \
+        "globalThis.v = new View({ id: 'panel', camera: new Camera3D({ metres: 0.001 }), size: { width: 0.9, height: 0.55 }, fit: 'contain' }); \
          v.showClient(gnoblin.clients.at(0)); \
          gnoblin.requestTransition(() => { v.position = { x: 0.5, y: 0.2, z: -1.4 }; \
          v.rotation = { x: 0, y: 0.3, z: 0 }; v.size = { width: 1.2, height: 0.75 }; }, { duration: 550, easing: 'ease-out' }); 1",
     );
     rig.settle();
     let view = rig.comp.named("panel").expect("the view");
-    close(rig.comp.number(view, "width"), 1.2, "size is the view's width");
-    close(rig.comp.number(view, "height"), 0.75, "and height");
+    close(
+        rig.comp.number(view, "width"),
+        1200.0,
+        "metres become the camera's scene units",
+    );
+    close(rig.comp.number(view, "height"), 750.0, "and height");
     close(rig.comp.number(view, "z"), -1.4, "position");
     all_close(&list(&rig, view, "rotation"), &[0.0, 0.3, 0.0], "an Euler object");
     assert_eq!(rig.eval("v.fit"), "contain");
@@ -342,10 +346,16 @@ fn a_view_of_a_client_has_a_size_a_content_fit_and_a_rotation_in_euler_form() {
     all_close(
         &numbers(&mut rig, "[v.size.width, v.size.height]"),
         &[1.2, 0.75],
-        "size reads back",
+        "size reads back in metres",
     );
     let message = thrown(&mut rig, "v.fit = 'fill'");
     assert!(message.contains("(contain, cover, stretch)"), "{message}");
+    // A camera of one metre to the unit still rounds: only a View with no camera keeps pixels.
+    rig.eval("globalThis.w = new View({ id: 'metre', camera: new Camera3D({ metres: 1 }), size: { width: 1.6, height: 2.4 } }); 1");
+    rig.settle();
+    let metre = rig.comp.named("metre").expect("the one-metre view");
+    close(rig.comp.number(metre, "width"), 2.0, "1.6 m is two one-metre units");
+    close(rig.comp.number(metre, "height"), 2.0, "and 2.4 m is two");
 }
 
 #[test]

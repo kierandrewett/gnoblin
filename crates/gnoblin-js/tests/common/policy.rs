@@ -57,7 +57,7 @@ pub fn populate(comp: &FakeCompositor, n: u64, second: bool) {
     comp.add_node(LOCK, ROOT, "lock", Vec::new());
     for i in 1..=n {
         comp.add_node(
-            2 + i,
+            window_id(i),
             ROOT,
             "window",
             vec![
@@ -71,6 +71,12 @@ pub fn populate(comp: &FakeCompositor, n: u64, second: bool) {
             ],
         );
     }
+}
+
+/// The id of the `i`th window `populate` makes: 3 on, passing over the screens, the seat and the lock (20 to 23), so a
+/// node id is one node (from 18 windows on, the window took the id of the screen, the seat or the lock and replaced it).
+pub const fn window_id(i: u64) -> u64 {
+    if 2 + i < 20 { 2 + i } else { 2 + i + 4 }
 }
 
 /// Runs a statement in the script. `Rig::eval` wants a value back; a statement has none.

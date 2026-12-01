@@ -122,7 +122,7 @@ fn steps() -> Vec<(&'static str, &'static str, Then)> {
             "scene",
             "const cam = new g.Camera3D({ projection: \"perspective\", fov: 70, near: 0.2, position: { x: 1, y: 2, z: 3 } });\n\
              gnoblin.scene.root.add(cam);\n\
-             const view = new g.View({ content: g.c(40), camera: cam, size: { width: 400, height: 300 } });\n\
+             const view = new g.View({ content: g.c(40), camera: cam, size: { width: 0.4, height: 0.3 } });\n\
              gnoblin.scene.root.add(view);\n\
              const flat = new g.Camera2D({ position: { x: 10, y: 20 }, zoom: 2, rotation: 0.5 });\n\
              gnoblin.scene.root.add(flat);\n\

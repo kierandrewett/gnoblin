@@ -51,14 +51,10 @@ impl TreeLinkProvider for Provider {
 /// scenarios have it.
 fn world(comp: &FakeCompositor, extra_windows: &[(u64, &str, &str)]) {
     comp.add_desktop(1000.0, 600.0);
-    {
-        let mut borrowed = comp.borrow_mut();
-        let screen = borrowed.nodes.get_mut(&20).expect("the screen");
-        screen.props.insert("name".to_owned(), text("output-0"));
-        screen.props.insert("connector".to_owned(), text("DP-1"));
-        screen.props.insert("x".to_owned(), MirrorValue::Double(0.0));
-        screen.props.insert("y".to_owned(), MirrorValue::Double(0.0));
-    }
+    comp.preset(20, "name", text("output-0"));
+    comp.preset(20, "connector", text("DP-1"));
+    comp.preset(20, "x", MirrorValue::Double(0.0));
+    comp.preset(20, "y", MirrorValue::Double(0.0));
     comp.add_window_decorated(3, "one", "app.one", "server");
     comp.add_window_decorated(4, "two", "app.two", "server");
     for (id, title, app) in extra_windows {

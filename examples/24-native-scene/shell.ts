@@ -12,7 +12,7 @@ const camera = new Camera3D({ id: "cam", projection: "perspective", fov: 70, pos
 scene.add(camera);
 const view = new View({
     id: "panel",
-    size: { width: 400, height: 300 },
+    size: { width: 0.4, height: 0.3 }, // metres: the View has a camera
     position: { x: 0.5, y: 0.2, z: -1.4 },
     camera,
 });
