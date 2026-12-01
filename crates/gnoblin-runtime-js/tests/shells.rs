@@ -403,7 +403,8 @@ export function place(): void {
     }
     const windows = gnoblin.clients.toList();
     const gap = 24;
-    const height = (output.height - gap * (windows.length - 1)) / windows.length;
+    // A size is whole pixels: the compositor refuses a fraction (`bad-value`).
+    const height = Math.floor((output.height - gap * (windows.length - 1)) / windows.length);
     windows.forEach((client, at) => {
         client.bounds = { x: output.x, y: output.y + at * (height + gap), width: output.width, height };
     });
@@ -418,7 +419,7 @@ export function place(): void {
         return;
     }
     const windows = gnoblin.clients.toList();
-    const width = output.width / windows.length;
+    const width = Math.floor(output.width / windows.length);
     windows.forEach((client, at) => {
         client.bounds = { x: output.x + at * width, y: output.y, width, height: output.height };
     });
@@ -499,10 +500,10 @@ fn example_11_editing_the_shell_and_a_module_it_imports_reloads_it_in_place_with
     assert_eq!(run.window(&two, 40), (0.0, 0.0, 1000.0, 388.0), "{}", run.dump());
     assert_eq!(run.window(&two, 50), (0.0, 412.0, 1000.0, 388.0), "{}", run.dump());
     assert!(run.stdout.contains("first_window_destroys=0"), "{}", run.dump());
-    // A window that opens after the reload is placed by the new code (three rows: (800 - 48) / 3).
+    // A window that opens after the reload is placed by the new code (three rows: (800 - 48) / 3, whole pixels: 250).
     let three = run.section("three");
     let third = run.window(&three, 51);
-    assert!((third.3 - 752.0 / 3.0).abs() < 1e-6 && third.0 == 0.0, "{}", run.dump());
+    assert!(third.3 == 250.0 && third.0 == 0.0, "{}", run.dump());
     // No listener twice, and no claim twice: the old generation's listener ran for the two windows it saw (40 as the shell
     // started, 50 as it opened) and never again; the new one ran for the two it was told of on attach and for 51.
     assert_eq!(lines_of(&marker, "first"), 2, "{}", run.dump());
@@ -774,7 +775,7 @@ class Tiler extends ClientCollectionListener {
 function tile() {
     const output = gnoblin.outputs.at(0);
     const windows = gnoblin.clients.toList();
-    const width = output.width / windows.length;
+    const width = Math.floor(output.width / windows.length);
     windows.forEach((client, at) => {
         client.bounds = { x: output.x + at * width, y: output.y, width, height: output.height };
     });
@@ -789,7 +790,8 @@ gnoblin.clients.addListener(new Tiler());
     );
     assert_eq!(run.code, 0, "{}", run.dump());
     let three = run.section("three");
-    let width = 1000.0 / 3.0;
+    // Whole pixels: the compositor refuses a fractional size (`bad-value`), so the shell floors 1000 / 3.
+    let width = 333.0;
     for (at, id) in [40_u64, 50, 51].into_iter().enumerate() {
         let (x, y, w, h) = run.window(&three, id);
         assert!(
