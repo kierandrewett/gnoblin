@@ -30,6 +30,8 @@ thread_local! {
     /// destructor with the loader on first use, and the loader then refuses to unmap the shell's library at `dlclose`, which is what
     /// the host's opt-in unload of a retired generation relies on.
     static OPENED: Cell<Option<(GnoblinCtx, &'static Objects)>> = const { Cell::new(None) };
+    /// The root [`root_of`] made last on this thread, with the generation it is for. Leaked for the same reason as `OPENED`.
+    static ROOT: Cell<Option<(GnoblinCtx, &'static Gnoblin)>> = const { Cell::new(None) };
 }
 
 impl Host {
@@ -72,6 +74,26 @@ pub fn for_generation(ctx: GnoblinCtx) -> gnoblin_object::Res<Objects> {
         .map_err(Fail::from)
 }
 
+/// The root of the object model of the generation `ctx`: what every callback of the typed classes is handed first, so a callback reaches
+/// the whole model without capturing a clone of the root. Asked again for the same generation, it gives the root it made before; the
+/// root is made once per generation and leaked like the host handle, so the reference lives as long as the shell runs. A generation that
+/// has retired gets the error the retired generation gives, never the root of a newer one.
+///
+/// # Errors
+///
+/// The installed core is not usable by this SDK, or the generation has retired.
+#[doc(hidden)]
+pub fn root_of(ctx: GnoblinCtx) -> gnoblin_object::Res<&'static Gnoblin> {
+    if let Some((for_ctx, root)) = ROOT.get()
+        && for_ctx == ctx
+    {
+        return Ok(root);
+    }
+    let root: &'static Gnoblin = Box::leak(Box::new(Gnoblin::get(&for_generation(ctx)?)?));
+    ROOT.set(Some((ctx, root)));
+    Ok(root)
+}
+
 /// What a shell does with the root of the object model besides reading its classes: log, claim key chords, keep state across a reload
 /// and reach the handle the classes are made from. They are the calls of the entry function's generation, which is the one running on
 /// this thread.
@@ -105,18 +127,33 @@ impl Gnoblin {
         Self::running().objects()
     }
 
-    /// Claims the key chord `chord` (`Super+Return` or `<Super>Return`) and calls `f` each time it is pressed. The compositor withholds
-    /// the chord from every client. `f` returns `()` or a `Result` (an `Err` is logged).
+    /// Claims the key chord `chord` (`Super+Return` or `<Super>Return`) and calls `f` each time it is pressed, with the root of the
+    /// generation the press is delivered to. The compositor withholds the chord from every client. `f` returns `()` or a `Result` (an
+    /// `Err` is logged).
+    ///
+    /// ```no_run
+    /// # fn shell(g: &gnoblin_core::Gnoblin) -> gnoblin_core::Res<()> {
+    /// g.bind("Super+q", |g| {
+    ///     if let Some(client) = g.clients()?.focused()? {
+    ///         client.close()?;
+    ///     }
+    ///     Ok::<(), gnoblin_core::Fail>(())
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
-    /// The compositor refuses the chord.
-    pub fn bind<F, R>(&self, chord: &str, f: F) -> Result<crate::host::Subscription>
+    /// The compositor refuses the chord, or the generation has retired.
+    pub fn bind<F, R>(&self, chord: &str, mut f: F) -> Result<crate::host::Subscription>
     where
-        F: FnMut() -> R + 'static,
+        F: FnMut(&Gnoblin) -> R + 'static,
         R: crate::host::CallbackResult,
     {
-        Self::running().bind(chord, f)
+        let host = Self::running();
+        let root = root_of(host.ctx())?;
+        host.bind(chord, move |_| f(root))
     }
 
     /// Keeps `bytes` under `key` for the next generation of this shell (a reload), with a `version` of the caller's choosing: a new

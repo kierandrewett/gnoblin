@@ -12,7 +12,7 @@ name = "shell_wake"
 crate-type = ["cdylib"]
 
 [dependencies]
-gnoblin-core = { path = "../../../gnoblin-core" }
+gnoblin = { path = "../../../gnoblin", default-features = false }
 # A safe `poll(2)`: a shell author writes no unsafe, and neither does this one.
 rustix = { workspace = true, features = ["event", "time"] }
 

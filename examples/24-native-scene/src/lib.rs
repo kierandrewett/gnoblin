@@ -4,11 +4,11 @@
 //! view that draws the first window through it, places both, mounts them under the scene's root, and logs the placement it reads
 //! back. Every line it logs starts with `scene:`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Camera3D, Projection, Scene, SceneSize, Vec3, View};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Camera3D, Projection, Scene, SceneSize, Vec3, View};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let scene = Scene::get(&objects)?;
 

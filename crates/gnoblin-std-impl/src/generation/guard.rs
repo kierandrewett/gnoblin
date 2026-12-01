@@ -29,7 +29,7 @@ pub(super) fn on_retire(
         abandoned: Some(abandoned),
     };
     let armed = Rc::clone(&guard.armed);
-    let subscription = g.on_shutdown(move || {
+    let subscription = g.on_shutdown(move |_| {
         guard.disarm();
         hook();
     })?;

@@ -23,6 +23,7 @@ members = [
     "crates/gnoblin-authority",
     "crates/gnoblin-backend",
     "crates/gnoblin-backend-drm",
+    "crates/gnoblin-bin",
     "crates/gnoblin-capture",
     "crates/gnoblin-cli-style",
     "crates/gnoblin-client",
@@ -177,7 +178,7 @@ publish = false
 # kind of opt-out: `gnoblin-core-abi` (one `unsafe impl Sync`), `gnoblin-core` (the
 # SDK's extern declarations and trampolines), `gnoblin-core-impl` (the exported C
 # ABI and the module loader) and the fixture launcher. Shell crates and
-# `gnoblin-macros` inherit the forbid: the macro's expansion needs no unsafe.
+# `gnoblin-macros` and `gnoblin` (the SDK crate a shell names) inherit the forbid: the macro's expansion needs no unsafe.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
@@ -370,7 +371,7 @@ gnoblin-js = { path = "crates/gnoblin-js" }
 # The Rust shell SDK, published to crates.io so a shell builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi,
-# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std.
+# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin (the crate a shell depends on).
 gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
 gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "0.2.0-alpha.0" }
@@ -379,6 +380,7 @@ gnoblin-macros = { path = "crates/gnoblin-macros", version = "0.2.0-alpha.0" }
 gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "0.2.0-alpha.0" }
 gnoblin-core = { path = "crates/gnoblin-core", version = "0.2.0-alpha.0" }
 gnoblin-std = { path = "crates/gnoblin-std", version = "0.2.0-alpha.0" }
+gnoblin = { path = "crates/gnoblin", version = "0.2.0-alpha.0" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }

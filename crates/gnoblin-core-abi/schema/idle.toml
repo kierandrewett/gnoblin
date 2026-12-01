@@ -240,31 +240,24 @@ class LockWhenIdle(IdleListener):
 gnoblin.idle.watch(300_000, LockWhenIdle())
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::{IdleListenerHandlers, Gnoblin};
+use gnoblin::{IdleListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let idle = model.idle()?;
-    let (locker, notifier) = (Rc::clone(&model), Rc::clone(&model));
     let listener = IdleListenerHandlers {
-        on_idle: Some(Box::new(move |_watch| {
-            let session = locker.session()?;
-            session.lock()?;
+        on_idle: Some(Box::new(|g, _watch| {
+            g.session()?.lock()?;
             Ok(())
         })),
-        on_resume: Some(Box::new(move |_watch| {
-            notifier.spawn(&["notify-send".to_owned(), "Welcome back".to_owned()], None)?;
+        on_resume: Some(Box::new(|g, _watch| {
+            g.spawn(["notify-send", "Welcome back"])?;
             Ok(())
         })),
         ..Default::default()
     }
     .implement(&objects)?;
-    idle.watch(300_000.0, Some(&listener))?;
+    g.idle()?.watch_with(300_000.0, &listener)?;
     Ok(())
 }
 '''
@@ -303,7 +296,7 @@ hold = Gnoblin.get().idle.inhibit("presentation")
 hold.release()
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

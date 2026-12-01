@@ -4,7 +4,7 @@
 //! The tree is the shared fake compositor of `tests/common`. The configuration document and the slot connection are
 //! fakes too: `FakeDoc` keeps the document the compositor would hold and every commit it was sent, and `FakeSlots`
 //! records every call the shell makes on the slot link and delivers the offers a test queues.
-//! The same behaviour against the real compositor is in `crates/gnoblin/tests/js_shell.rs`.
+//! The same behaviour against the real compositor is in `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::cell::RefCell;
 use std::fs;

@@ -1,5 +1,5 @@
 //! A std shell for the replay of the tiling fixtures through the object protocol: one workspace with gaps and a chord for each of the
-//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin_std::objects`
+//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::std`
 //! (`workspace`, the built-in layout classes, `client_state`) and not over the std table.
 //!
 //! `shell-policy` has the same chords with the pointer drags each layout brings; this shell has no drag bindings (a
@@ -22,8 +22,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
     DwindleSplit, DwindleSplitBias, FloatingLayout, GridLayout, Layout, MasterStackLayout, MasterStackOrientation,
     Objects, SizeLimit, StripLayout, Workspace, Workspaces,
@@ -67,7 +67,7 @@ const CHORDS: &[&str] = &[
 const FIRST: &str = "40";
 
 /// The answer of a call of a class, as the shell's own result type holds it.
-fn done<T, E: Into<gnoblin_std::Error>>(result: Result<T, E>) -> gnoblin_std::Result<()> {
+fn done<T, E: Into<gnoblin::std::Error>>(result: Result<T, E>) -> gnoblin::std::Result<()> {
     result.map(drop).map_err(Into::into)
 }
 
@@ -83,14 +83,14 @@ struct Current {
 
 struct ObjectsShell {
     objects: Objects,
-    core: gnoblin_core::Objects,
+    core: gnoblin::Objects,
     main: Workspace,
     current: RefCell<Current>,
 }
 
 impl ObjectsShell {
     /// Gives the workspace `layout`; the actions work on the layout it has.
-    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin_std::Result<()> {
+    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::std::Result<()> {
         self.main.set_layout(&layout)?;
         *self.current.borrow_mut() = Current {
             _held: Some(layout),
@@ -99,7 +99,7 @@ impl ObjectsShell {
         Ok(())
     }
 
-    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin_std::Result<()>) -> gnoblin_std::Result<()> {
+    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::std::Result<()>) -> gnoblin::std::Result<()> {
         let layout = DwindleLayout::new(&self.objects)?;
         set(&layout)?;
         self.use_layout(
@@ -111,7 +111,7 @@ impl ObjectsShell {
         )
     }
 
-    fn strip(&self, column: f64) -> gnoblin_std::Result<()> {
+    fn strip(&self, column: f64) -> gnoblin::std::Result<()> {
         let layout = StripLayout::new(&self.objects)?;
         layout.set_column(column)?;
         self.use_layout(
@@ -123,7 +123,7 @@ impl ObjectsShell {
         )
     }
 
-    fn run(&self, chord: &str) -> gnoblin_std::Result<()> {
+    fn run(&self, chord: &str) -> gnoblin::std::Result<()> {
         // The layout's actions work on the layout the workspace has: a chord of a kind it does not have does nothing.
         let current = self.current.borrow();
         let dwindle = current.dwindle.as_ref();
@@ -222,7 +222,7 @@ impl ObjectsShell {
             "Super+m" => {
                 // The first window may not be resized below 150 by 120 or above 500 by 400.
                 // The window is the core's `Client`, which the core looks up by its id.
-                let first = gnoblin_core::Gnoblin::get(&self.core)?
+                let first = gnoblin::Gnoblin::get(&self.core)?
                     .clients()?
                     .get_by_id(FIRST)
                     .ok()
@@ -251,10 +251,10 @@ impl ObjectsShell {
             "Super+F9" => dwindle.map_or(Ok(()), |d| done(d.move_to_root(false))),
             "Super+F10" => dwindle.map_or(Ok(()), |d| done(d.split_ratio(0.1))),
             "Super+F11" => dwindle.map_or(Ok(()), |d| done(d.set_split_ratio(0.3))),
-            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile(None, None))),
+            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile())),
             "Super+Left" => strip.map_or(Ok(()), |s| done(s.focus_left())),
             "Super+Right" => strip.map_or(Ok(()), |s| done(s.focus_right())),
-            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to(Some(300.0)))),
+            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to_with(300.0))),
             "Super+Down" => current.carousel.as_ref().map_or(Ok(()), |c| done(c.rotate(1))),
             other => {
                 eprintln!("unknown chord {other}");
@@ -265,10 +265,10 @@ impl ObjectsShell {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
-    main.set_gaps(&gnoblin_std::Gaps {
+    main.set_gaps(&gnoblin::std::Gaps {
         inner: 6.0,
         outer: 12.0,
     })?;
@@ -286,7 +286,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     });
     for chord in CHORDS {
         let shell = Rc::clone(&shell);
-        g.bind(chord, move || {
+        g.bind(chord, move |g| {
             if let Err(error) = shell.run(chord) {
                 g.log(&format!("cannot run {chord}: {error}"));
             }

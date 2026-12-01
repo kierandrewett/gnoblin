@@ -12,7 +12,7 @@
 //! one does, answers nothing by itself (a test answers a password check under its token) and keeps what a real
 //! compositor would hold. `Comp` is what these tests add to it: the lock's state, the keyboard routed to whatever holds
 //! it, and the lock screen's canvases found by their place under the `lock` node. What the fake cannot show (the cover,
-//! the keys the compositor routes, PAM) is `crates/gnoblin/tests/js_lock.rs`'s.
+//! the keys the compositor routes, PAM) is `crates/gnoblin-bin/tests/js_lock.rs`'s.
 
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
@@ -344,7 +344,7 @@ fn focus_is_not_taken_back_from_a_window_that_took_it_while_the_screen_went_down
 }
 
 // A generation that ends takes its screen down by its connection dropping, which only the real compositor does (it reaps a holder's nodes and
-// releases its claim on the lock in `ipc::tree_host::detach`): `crates/gnoblin/tests/js_lock.rs`,
+// releases its claim on the lock in `ipc::tree_host::detach`): `crates/gnoblin-bin/tests/js_lock.rs`,
 // `retiring_the_shell_takes_its_lock_screen_down_and_hands_the_locked_session_to_the_card`.
 
 // ---- the clock ----------------------------------------------------------------------------------------------------

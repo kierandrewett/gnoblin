@@ -7,7 +7,7 @@
 //!
 //! What this does not prove, because the fake compositor has no Wayland behind it: that a client's connection survives a reload
 //! (the property that makes it true is proven: the windows are neither destroyed nor made again), and the session suite of
-//! `crates/gnoblin/tests`, which needs `gnoblin ./shell.ts`.
+//! `crates/gnoblin-bin/tests`, which needs `gnoblin ./shell.ts`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

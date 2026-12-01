@@ -8,14 +8,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     BlurFilter, Border, BrightnessFilter, ClientStyle, ContrastFilter, CornerRadius, Filter, SaturateFilter, SceneNode,
     ShaderFilter, Shadow, StyleProperty, Transition, TransitionOptions, TransitionValue,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let style = ClientStyle::of_clients(&objects)?;
     style.set_corner_radius(&CornerRadius {
@@ -122,13 +122,13 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     probe.set_id("probe")?;
     let rolled = Rc::new(Cell::new(0_u32));
     let counted = Rc::clone(&rolled);
-    Transition::begin(
+    Transition::begin_with(
         &objects,
         &TransitionOptions {
             duration: 200.0,
             ..TransitionOptions::default()
         },
-        Some(move || {
+        Some(move |_: &Gnoblin| {
             counted.set(counted.get() + 1);
             Ok(())
         }),

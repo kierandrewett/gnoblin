@@ -16,16 +16,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{ArcLayout, Carousel3dLayout, DwindleLayout, GridLayout, MonocleLayout, StripLayout};
+use gnoblin::std::{
     Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, MasterStackLayout, SplitAxis, Workspace, Workspaces,
 };
+use gnoblin::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
 
 /// Equal columns: the layout this shell implements.
 fn columns() -> LayoutHandlers {
-    LayoutHandlers::new(|context| {
+    LayoutHandlers::new(|_, context| {
         let area = context.area.clone();
         let count = context.children.len().max(1) as f64;
         let width = (area.width / count).floor();
@@ -62,11 +62,11 @@ const NAMES: [&str; 8] = [
 
 /// Gives `workspace` the layout the number `which` names. The layout objects the workspace takes stay alive in `keep`.
 fn give_layout(
-    objects: &gnoblin_std::Objects,
+    objects: &gnoblin::std::Objects,
     workspace: &Workspace,
     which: usize,
-    keep: &RefCell<Vec<gnoblin_std::Layout>>,
-) -> gnoblin_std::Result<()> {
+    keep: &RefCell<Vec<gnoblin::std::Layout>>,
+) -> gnoblin::Result<()> {
     let layout = match which {
         0 => MasterStackLayout::new(objects)?.as_layout()?,
         1 => GridLayout::new(objects)?.as_layout()?,
@@ -107,9 +107,9 @@ struct Held {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let make = |id: &str, name: &str, gaps: Option<Gaps>| -> gnoblin_std::Result<Workspace> {
+    let make = |id: &str, name: &str, gaps: Option<Gaps>| -> gnoblin::Result<Workspace> {
         let workspace = Workspace::new(&objects, id)?;
         workspace.set_name(name)?;
         if let Some(gaps) = gaps {
@@ -139,10 +139,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     ));
     let held_layouts = Rc::new(RefCell::new(Vec::new()));
     if let Some(clients) = main.clients()? {
-        let (main, g) = (main.clone(), g.clone());
+        let main = main.clone();
         let counted = main.clients()?;
         clients
-            .on_added(move |client| {
+            .on_added(move |g, client| {
                 let count = counted.as_ref().and_then(|clients| clients.length().ok()).unwrap_or(0);
                 g.log(&format!(
                     "workspaces: client {} joined {}, {count} windows",
@@ -153,17 +153,16 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             .keep();
     }
 
-    let core = g.objects()?;
-    let Some(context) = Gnoblin::get(&core)?.input()?.primary().ok() else {
+    let Some(context) = g.input()?.primary().ok() else {
         g.log("workspaces: the compositor reports no seat");
         return Ok(());
     };
 
     for (at, name) in NAMES.iter().enumerate() {
-        let (workspace, g, objects, keep) = (main.clone(), g.clone(), objects.clone(), held_layouts.clone());
-        context.bind(
+        let (workspace, objects, keep) = (main.clone(), objects.clone(), held_layouts.clone());
+        context.bind_with(
             &format!("Super+{}", at + 1),
-            Some(move |_| {
+            Some(move |g: &Gnoblin, _| {
                 let done = give_layout(&objects, &workspace, at, &keep).is_ok();
                 g.log(&format!(
                     "workspaces: {} has the {name} layout: {done}",
@@ -175,11 +174,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         )?;
     }
     for (trigger, workspace) in [("Super+9", side.clone()), ("Super+0", main.clone())] {
-        let g = g.clone();
-        context.bind(
+        context.bind_with(
             trigger,
-            Some(move |_| {
-                let shown = workspace.show(None).is_ok();
+            Some(move |g: &Gnoblin, _| {
+                let shown = workspace.show().is_ok();
                 g.log(&format!(
                     "workspaces: show {}: {shown}, active {:?}",
                     workspace.id().unwrap_or_default(),
@@ -193,13 +191,13 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
     // One function follows the drag from the press to the end. The press picks the window under the pointer.
     let held: Rc<RefCell<Option<Held>>> = Rc::new(RefCell::new(None));
-    let Some(seat) = Gnoblin::get(&core)?.input()?.primary().ok() else {
+    let Some(seat) = g.input()?.primary().ok() else {
         return Ok(());
     };
-    let (workspace, shell) = (main.clone(), g.clone());
-    context.bind(
+    let workspace = main.clone();
+    context.bind_with(
         "Super+MouseLeft+Drag",
-        Some(move |event: BindingEvent| {
+        Some(move |g: &Gnoblin, event: BindingEvent| {
             let at = (event.position.x, event.position.y);
             match event.phase {
                 Some(BindingPhase::Start) => {
@@ -216,10 +214,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     let Some(split) =
                         client.and_then(|client| workspace.find_split(&client, at.0, at.1).ok().flatten())
                     else {
-                        shell.log("workspaces: the press is on no divider");
+                        g.log("workspaces: the press is on no divider");
                         return Ok(false);
                     };
-                    shell.log(&format!("workspaces: divider {} at {}", split.token, split.ratio));
+                    g.log(&format!("workspaces: divider {} at {}", split.token, split.ratio));
                     *held.borrow_mut() = Some(Held { split, from: at });
                 }
                 Some(BindingPhase::Update) => {
@@ -250,18 +248,18 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                                 now,
                             )
                         });
-                        let _ = workspace.set_split(split.token, ratio, cross);
+                        let _ = workspace.set_split_with(split.token, ratio, cross);
                     }
                 }
                 Some(BindingPhase::End) => {
                     if let Some(drag) = held.borrow_mut().take() {
-                        shell.log(&format!("workspaces: divider {} dropped", drag.split.token));
+                        g.log(&format!("workspaces: divider {} dropped", drag.split.token));
                     }
                 }
                 Some(BindingPhase::Cancel) => {
                     if let Some(drag) = held.borrow_mut().take() {
                         let _ = workspace.reset_split(drag.split.token);
-                        shell.log(&format!("workspaces: divider {} put back", drag.split.token));
+                        g.log(&format!("workspaces: divider {} put back", drag.split.token));
                     }
                 }
                 None => {}

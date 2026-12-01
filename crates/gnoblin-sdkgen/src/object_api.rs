@@ -21,6 +21,11 @@
 //!   is in the catalog, whatever name `export` gives the method on a handle;
 //! - a `callback` type is a Rust closure, wherever a property, a constructor or a method takes one.
 //!
+//! Every closure the library calls (a callback, a signal listener, a property watch, the handler of an interface) is handed the root of
+//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin_core::objects::root_of`), so a shell never captures a clone
+//! of the root to reach the model from a callback. A catalog with no core (a test fixture's library) has no root, and its closures take
+//! only their arguments.
+//!
 //! `Objects` is the handle on one library for one generation. The ids of a class are looked up by name the first time a call needs
 //! them, so a shell built against an older catalog works against a newer library and fails only on a name that is missing.
 //!
@@ -130,6 +135,43 @@ struct Renderer<'a> {
     docs: &'a NamespaceDocs,
     /// Where the declarations written are noted, for the reference model.
     declarations: Option<&'a Declarations>,
+    /// The root every closure of the namespace is handed first, when the catalog has one.
+    root: Option<ModelRoot>,
+}
+
+/// The namespace and the class of the root of the object model.
+const ROOT_NAMESPACE: &str = "gnoblin.model";
+const ROOT_CLASS: &str = "gnoblin";
+
+/// The root of the object model, the class `gnoblin` of `gnoblin.model`, as the closures of a namespace receive it: a callback, a signal
+/// listener, a property watch and the handler of an interface are each called with `&Gnoblin` of the generation they run in first, so
+/// a shell's closure reaches the whole model without capturing a clone of the root.
+struct ModelRoot {
+    /// The type a closure takes a reference to: `Gnoblin` in the core's own namespace, the core's typed class in a library's.
+    ty: String,
+    /// The function that gives the root of a generation (`fn(GnoblinCtx) -> Res<&'static Gnoblin>`). In the core's namespace it is the
+    /// `root_of` of the module that includes the generated file, which is the core SDK's `objects`.
+    of: String,
+}
+
+impl ModelRoot {
+    /// The root of the catalog's object model for the closures of `namespace`, or `None` for a catalog with no core (a test fixture's
+    /// library): its closures take only their arguments.
+    fn of(catalog: &Catalog, namespace: &Namespace) -> Option<ModelRoot> {
+        let home = Namespace::parse(ROOT_NAMESPACE).ok()?;
+        let class = catalog.objects(&home).find(|object| object.name == ROOT_CLASS)?;
+        if *namespace == home {
+            return Some(ModelRoot {
+                ty: class_name(class),
+                of: "super::root_of".to_owned(),
+            });
+        }
+        let path = crate_path_of(&home).ok()?;
+        Some(ModelRoot {
+            ty: format!("{path}::{}", class_name(class)),
+            of: format!("{path}::root_of"),
+        })
+    }
 }
 
 fn class_name(object: &ObjectType) -> String {
@@ -186,6 +228,11 @@ pub(super) fn member_ident(name: &str, export: &Option<String>) -> String {
     rust_ident(&export.clone().unwrap_or_else(|| snake(name)))
 }
 
+/// The method that takes the optional parameters of `base`: `where_` and `move_` (identifiers kept off a keyword) give `where_with`, not `where__with`.
+fn with_ident(base: &str) -> String {
+    format!("{}_with", base.trim_start_matches("r#").trim_end_matches('_'))
+}
+
 /// The name a property has before it is made an identifier: the helpers `set_<name>` and `on_<name>_changed` are built from it.
 fn property_stem(property: &Property) -> String {
     property
@@ -222,6 +269,7 @@ impl<'a> Renderer<'a> {
             callbacks,
             docs,
             declarations: None,
+            root: ModelRoot::of(catalog, namespace),
         };
         let mut names = BTreeSet::new();
         for name in gen_
@@ -341,8 +389,38 @@ impl<'a> Renderer<'a> {
         };
         Ok(format!(
             "FnMut({}) -> crate::Res<{returns}> + 'static",
-            params.join(", ")
+            self.closure_params(&params)
         ))
+    }
+
+    /// The parameter list of a closure the namespace calls: `&Gnoblin` first when the catalog has a root, then `params`.
+    fn closure_params(&self, params: &[String]) -> String {
+        self.root
+            .iter()
+            .map(|root| format!("&{}", root.ty))
+            .chain(params.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The statement that keeps the generation of `objects` for a closure that finds the root when it runs, or nothing.
+    fn keep_ctx(&self, indent: &str, objects: &str) -> String {
+        if self.root.is_some() {
+            format!("{indent}let ctx = {objects}.api.ctx();\n")
+        } else {
+            String::new()
+        }
+    }
+
+    /// The arguments a closure is called with: the root of the generation (found by the expression [`Self::keep_ctx`] kept) first,
+    /// when the catalog has one, then `reads`.
+    fn closure_args(&self, reads: &[String]) -> String {
+        self.root
+            .iter()
+            .map(|root| format!("{}(ctx)?", root.of))
+            .chain(reads.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// A field or an argument as the value a closure or a signal listener receives.
@@ -1066,7 +1144,7 @@ impl @Ids@ {
                     "impl Finds<{name}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{name}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        service.{ident}(filter)\n    }}\n}}\n\n",
                     found = self.owned(inner)?,
                     filter = self.owned(&method.params[0].ty)?,
-                    ident = member_ident(&method.name, &method.extras.export.rust),
+                    ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
                 );
             }
         }
@@ -1331,31 +1409,78 @@ pub struct @Options@ {
         let watch = format!("on_{}_changed", property_stem(property));
         claim(&watch)?;
         let owned = self.owned(&property.ty)?;
-        let sig =
-            format!("pub fn {watch}(&self, mut run: impl FnMut({owned}) + 'static) -> crate::Res<crate::Listener>");
+        let sig = format!(
+            "pub fn {watch}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
+            self.closure_params(&[owned])
+        );
         self.declared(schema_class, &format!("{schema}#changed"), &sig);
+        let keep = self.keep_ctx("        ", "self.objects");
+        let call = self.closure_args(&["go::typed::arg(&objects, args, 0)?".to_owned()]);
         let _ = write!(
             out,
-            "{doc_watch}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n        let objects = self.objects.clone();\n        let reg = self.objects.api.listen(self.object.handle(), {id}, move |_, args| {{\n            run(go::typed::arg(&objects, args, 0)?);\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n"
+            "{doc_watch}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let objects = self.objects.clone();\n        let reg = self.objects.api.listen(self.object.handle(), {id}, move |_, args| {{\n            run({call});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n"
         );
         Ok(())
     }
 
-    fn params_source(&self, fields: &[Field]) -> Result<(String, Vec<String>), String> {
+    /// A parameter as a method takes it: a `list<string>` is any iterable of string-likes (`["foot"]`, a `Vec<String>`, an iterator),
+    /// anything else is [`Self::param`].
+    fn method_param(&self, ty: &Type) -> Result<String, String> {
+        if is_string_list(ty) {
+            Ok("impl IntoIterator<Item = impl AsRef<str>>".to_owned())
+        } else {
+            self.param(ty)
+        }
+    }
+
+    /// The parameters of a method and the values they become. With `all`, every parameter, each optional one as `impl Into<Option<T>>`
+    /// (an `Option` of the closure or the iterable for a callback or a `list<string>`); without it, the required ones only, and each
+    /// optional one is sent as left out. Every optional parameter of the catalog is trailing, which is what makes `name(required...)`
+    /// and `name_with(required..., optional...)` the two forms of one method.
+    fn params_source(&self, fields: &[Field], all: bool) -> Result<(String, Vec<String>), String> {
+        if let Some(at) = fields.iter().position(|field| field.optional)
+            && let Some(field) = fields[at..].iter().find(|field| !field.optional)
+        {
+            return Err(format!(
+                "the required parameter `{}` follows an optional one: optional parameters are trailing",
+                field.name
+            ));
+        }
         let mut params = Vec::new();
         let mut args = Vec::new();
         for field in fields {
             let ident = rust_ident(&snake(&field.name));
-            let param = self.param(&field.ty)?;
-            params.push(format!(
-                ", {ident}: {}",
+            if field.optional && !all {
+                args.push("go::Val::None".to_owned());
+                continue;
+            }
+            let param = self.method_param(&field.ty)?;
+            let ty = if !field.optional {
+                param.clone()
+            } else if matches!(field.ty, Type::Callback(_)) || is_string_list(&field.ty) {
+                format!("Option<{param}>")
+            } else if let Some(referent) = param.strip_prefix('&') {
+                // A reference names the lifetime the method declares (`<'o>`): an anonymous one is not allowed in `impl Trait`.
+                format!("impl Into<Option<&'o {referent}>>")
+            } else {
+                format!("impl Into<Option<{param}>>")
+            };
+            params.push(format!(", {ident}: {ty}"));
+            args.push(if is_string_list(&field.ty) {
+                let collected = "go::typed::ToVal::to_val(&ITEMS.into_iter().map(|item| item.as_ref().to_owned()).collect::<Vec<String>>())";
                 if field.optional {
-                    format!("Option<{param}>")
+                    format!(
+                        "match {ident} {{ Some(items) => {}, None => go::Val::None }}",
+                        collected.replace("ITEMS", "items")
+                    )
                 } else {
-                    param
+                    collected.replace("ITEMS", &ident)
                 }
-            ));
-            args.push(self.arg_expr(&ident, &field.ty, field.optional)?);
+            } else if field.optional && !matches!(field.ty, Type::Callback(_)) {
+                format!("go::typed::ToVal::to_val(&Into::<Option<{param}>>::into({ident}))")
+            } else {
+                self.arg_expr(&ident, &field.ty, field.optional)?
+            });
         }
         Ok((params.concat(), args))
     }
@@ -1369,36 +1494,58 @@ pub struct @Options@ {
         method: &Method,
         claim: &mut impl FnMut(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let ident = member_ident(&method.name, &method.extras.export.rust);
-        claim(&ident)?;
-        let (params, args) = self.params_source(&method.params)?;
-        let returns = match &method.returns {
-            Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
-            Some(ty) => self.owned(ty)?,
-            None => "()".to_owned(),
-        };
-        let schema = &method.name;
-        let described = self.member_doc(schema_class, schema);
-        let described = described.as_str();
-        let doc_function = doc_or("    ", described, &format!("The function `{schema}`."));
-        let doc_method = doc_or("    ", described, &format!("The method `{schema}`."));
-        let args = args.join(", ");
-        if method.function {
-            let sig = format!("pub fn {ident}(objects: &Objects{params}) -> crate::Res<{returns}>");
-            self.declared(schema_class, schema, &sig);
-            let _ = write!(
-                out,
-                "{doc_function}    ///\n    /// # Errors\n    ///\n    /// The library refuses the arguments.\n    {sig} {{\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call_static(ids.class, ids.m_{name}, &[{args}]).map_err(|fail| go::typed::at_class(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
-                name = snake(schema),
-            );
+        let base = member_ident(&method.name, &method.extras.export.rust);
+        // A method with optional parameters is two: `name` leaves them out, `name_with` takes each.
+        let forms: &[bool] = if method.params.iter().any(|field| field.optional) {
+            &[false, true]
         } else {
-            let sig = format!("pub fn {ident}(&self{params}) -> crate::Res<{returns}>");
-            self.declared(schema_class, schema, &sig);
-            let _ = write!(
-                out,
-                "{doc_method}    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the arguments.\n    {sig} {{\n        let objects = &self.objects;\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call(self.object.handle(), ids.m_{name}, &[{args}]).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
-                name = snake(schema),
-            );
+            &[true]
+        };
+        for &all in forms {
+            let ident = if all && forms.len() == 2 {
+                with_ident(&base)
+            } else {
+                base.clone()
+            };
+            claim(&ident)?;
+            let (params, args) = self.params_source(&method.params, all)?;
+            let lifetime = if params.contains("&'o ") { "<'o>" } else { "" };
+            let returns = match &method.returns {
+                Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
+                Some(ty) => self.owned(ty)?,
+                None => "()".to_owned(),
+            };
+            let schema = &method.name;
+            let described = self.member_doc(schema_class, schema);
+            let described = described.as_str();
+            let lead = if forms.len() == 2 && !all {
+                format!(
+                    "\n    ///\n    /// The optional arguments are left out: `{}` takes them.",
+                    with_ident(&base)
+                )
+            } else {
+                String::new()
+            };
+            let doc_function = doc_or("    ", described, &format!("The function `{schema}`.{lead}"));
+            let doc_method = doc_or("    ", described, &format!("The method `{schema}`.{lead}"));
+            let args = args.join(", ");
+            if method.function {
+                let sig = format!("pub fn {ident}{lifetime}(objects: &Objects{params}) -> crate::Res<{returns}>");
+                self.declared(schema_class, schema, &sig);
+                let _ = write!(
+                    out,
+                    "{doc_function}    ///\n    /// # Errors\n    ///\n    /// The library refuses the arguments.\n    {sig} {{\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call_static(ids.class, ids.m_{name}, &[{args}]).map_err(|fail| go::typed::at_class(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
+                    name = snake(schema),
+                );
+            } else {
+                let sig = format!("pub fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>");
+                self.declared(schema_class, schema, &sig);
+                let _ = write!(
+                    out,
+                    "{doc_method}    ///\n    /// # Errors\n    ///\n    /// The object is gone, or the library refuses the arguments.\n    {sig} {{\n        let objects = &self.objects;\n        let ids = {ids}::of(objects)?;\n        let value = objects.api.call(self.object.handle(), ids.m_{name}, &[{args}]).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        go::typed::FromVal::from_val(objects, &value)\n    }}\n\n",
+                    name = snake(schema),
+                );
+            }
         }
         Ok(())
     }
@@ -1443,23 +1590,17 @@ pub struct @Options@ {
         // A receiver augment's methods take the object they act on first, which the trait's `self` is.
         let receiver = class.augment_getters.is_some();
         for method in &class.methods {
-            let ident = member_ident(&method.name, &method.extras.export.rust);
+            let base = member_ident(&method.name, &method.extras.export.rust);
             let own_params = if receiver {
                 &method.params[1..]
             } else {
                 &method.params[..]
             };
-            let (params, _) = self.params_source(own_params)?;
             let returns = match &method.returns {
                 Some(ty) if method.optional => format!("Option<{}>", self.owned(ty)?),
                 Some(ty) => self.owned(ty)?,
                 None => "()".to_owned(),
             };
-            let given: Vec<String> = receiver
-                .then(|| "self".to_owned())
-                .into_iter()
-                .chain(own_params.iter().map(|field| rust_ident(&snake(&field.name))))
-                .collect();
             let kind = if class
                 .augment_getters
                 .as_ref()
@@ -1474,17 +1615,42 @@ pub struct @Options@ {
                 &self.member_doc(&class.name, &method.name),
                 &format!("The {kind} `{}`.", method.name),
             );
-            let sig = format!("fn {ident}(&self{params}) -> crate::Res<{returns}>;");
-            self.declared(&class.name, &method.name, &sig);
-            let _ = write!(
-                declared,
-                "{doc}    ///\n    /// # Errors\n    ///\n    /// The generation has retired, or the library refuses the arguments.\n    {sig}\n\n",
-            );
-            let _ = write!(
-                defined,
-                "    fn {ident}(&self{params}) -> crate::Res<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
-                given.join(", ")
-            );
+            // As on a class: a method with optional parameters is `name`, which leaves them out, and `name_with`, which takes each.
+            let forms: &[bool] = if own_params.iter().any(|field| field.optional) {
+                &[false, true]
+            } else {
+                &[true]
+            };
+            for &all in forms {
+                let ident = if all && forms.len() == 2 {
+                    with_ident(&base)
+                } else {
+                    base.clone()
+                };
+                let (params, _) = self.params_source(own_params, all)?;
+                let lifetime = if params.contains("&'o ") { "<'o>" } else { "" };
+                let given: Vec<String> = receiver
+                    .then(|| "self".to_owned())
+                    .into_iter()
+                    .chain(
+                        own_params
+                            .iter()
+                            .filter(|field| all || !field.optional)
+                            .map(|field| rust_ident(&snake(&field.name))),
+                    )
+                    .collect();
+                let sig = format!("fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}>;");
+                self.declared(&class.name, &method.name, &sig);
+                let _ = write!(
+                    declared,
+                    "{doc}    ///\n    /// # Errors\n    ///\n    /// The generation has retired, or the library refuses the arguments.\n    {sig}\n\n",
+                );
+                let _ = write!(
+                    defined,
+                    "    fn {ident}{lifetime}(&self{params}) -> crate::Res<{returns}> {{\n        {service}::get(&super::std_objects(self.handle().api())?)?.{ident}({})\n    }}\n\n",
+                    given.join(", ")
+                );
+            }
         }
         // A finder the augment declares (`find = "Kind"`) is a kind of the core class's `find::<T>`: the kind is this library's class, so
         // the impl of the core's `Finds` lives here.
@@ -1501,11 +1667,11 @@ pub struct @Options@ {
                 "impl ::gnoblin_core::objects::Finds<{core}> for {found} {{\n    type Filter = {filter};\n    const KIND: &'static str = {kind:?};\n\n    fn find_in(service: &{core}, filter: Option<&{filter}>) -> crate::Res<Vec<{found}>> {{\n        {trait_name}::{ident}(service, filter)\n    }}\n}}\n\n",
                 found = self.owned(inner)?,
                 filter = self.owned(&method.params[0].ty)?,
-                ident = member_ident(&method.name, &method.extras.export.rust),
+                ident = with_ident(&member_ident(&method.name, &method.extras.export.rust)),
             );
         }
         Ok(format!(
-            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin_std::prelude::*` brings them in, and a shell that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
+            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a shell that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
             ns = self.namespace,
             name = class_name(target),
         ))
@@ -1540,20 +1706,21 @@ pub struct @Options@ {
             .collect();
         let schema = &signal.name;
         // A signal with no fields reads nothing, so it needs neither the namespace handle nor the arguments.
-        let (keep, args) = if signal.fields.is_empty() {
+        let (objects, args) = if signal.fields.is_empty() {
             ("", "_args")
         } else {
             ("        let objects = self.objects.clone();\n", "args")
         };
+        let keep = format!("{}{objects}", self.keep_ctx("        ", "self.objects"));
         let sig = format!(
             "pub fn {ident}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
-            types.join(", ")
+            self.closure_params(&types)
         );
         self.declared(schema_class, schema, &sig);
         let _ = write!(
             out,
-            "{doc_signal}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let reg = self.objects.api.listen(self.object.handle(), ids.s_{name}, move |_, {args}| {{\n            run({reads});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n",
-            reads = reads.join(", "),
+            "{doc_signal}    ///\n    /// # Errors\n    ///\n    /// The object is gone.\n    {sig} {{\n        let ids = {ids}::of(&self.objects)?;\n{keep}        let reg = self.objects.api.listen(self.object.handle(), ids.s_{name}, move |_, {args}| {{\n            run({call});\n            Ok(go::Val::None)\n        }}).map_err(|fail| self.object.at(fail, {class:?}, {schema:?}))?;\n        Ok(crate::Listener::new(self.objects.api, reg))\n    }}\n\n",
+            call = self.closure_args(&reads),
             name = snake(schema),
         );
         Ok(())
@@ -1600,7 +1767,8 @@ pub struct @Options@ {
                 Some(ty) => self.owned(ty)?,
                 None => "()".to_owned(),
             };
-            let closure = format!("Box<dyn FnMut({}) -> crate::Res<{returns}>>", params.join(", "));
+            let closure_params = self.closure_params(&params);
+            let closure = format!("Box<dyn FnMut({closure_params}) -> crate::Res<{returns}>>");
             let optional = !method.required;
             let note = format!(
                 "The method `{schema}`{}.",
@@ -1624,8 +1792,7 @@ pub struct @Options@ {
                 starts.push(format!("{ident}: None"));
             } else {
                 required.push(format!(
-                    "{ident}: impl FnMut({}) -> crate::Res<{returns}> + 'static",
-                    params.join(", ")
+                    "{ident}: impl FnMut({closure_params}) -> crate::Res<{returns}> + 'static"
                 ));
                 required_inits.push(format!("{ident}: Box::new({ident})"));
             }
@@ -1635,7 +1802,7 @@ pub struct @Options@ {
             let reads: Vec<String> = (0..method.params.len())
                 .map(|index| format!("go::typed::arg(objects, args, {index})?"))
                 .collect();
-            let reads = reads.join(", ");
+            let reads = self.closure_args(&reads);
             if optional {
                 marks.push(format!("if {local}.is_some() {{ implemented.push(ids.{field}); }}"));
                 arms.push(format!(
@@ -1719,7 +1886,7 @@ impl @Ids@ {
         let mut implemented = Vec::new();
         @Marks@
         @Copies@
-        let objects_for_args = objects.clone();
+@Keep@        let objects_for_args = objects.clone();
         let obj = objects.api.implement(ids.class, &implemented, move |member, args| {
             let objects = &objects_for_args;
             @Arms@
@@ -1791,6 +1958,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
                 ("Marks", &marks.join("\n        ")),
                 ("Copies", &copies.join("\n        ")),
                 ("Arms", &arms.join("\n            ")),
+                ("Keep", &self.keep_ctx("        ", "objects")),
             ],
         );
         Ok((ids, text))
@@ -1802,27 +1970,31 @@ impl go::typed::FromVal<Objects> for @Name@ {
         let reads: Vec<String> = (0..declared.params.len())
             .map(|index| format!("go::typed::arg(&objects, args, {index})?"))
             .collect();
-        // A callback with no parameters reads nothing: it keeps neither the objects nor the arguments.
-        let template = if declared.params.is_empty() {
-            r#"fn make_@Name@(_objects: &Objects, mut run: @Closure@) -> go::Val {
-    go::typed::callback(move |_args| run().map(|answer| go::typed::ToVal::to_val(&answer)))
-}
-
-"#
-        } else {
-            r#"fn make_@Name@(objects: &Objects, mut run: @Closure@) -> go::Val {
-    let objects = objects.clone();
-    go::typed::callback(move |args| run(@Reads@).map(|answer| go::typed::ToVal::to_val(&answer)))
-}
-
-"#
-        };
+        // A callback with no parameters reads nothing: it keeps neither the objects nor the arguments, and with no root to find it does
+        // not read the handle at all.
+        let reads_args = !declared.params.is_empty();
+        let keep = format!(
+            "{}{}",
+            self.keep_ctx("    ", "objects"),
+            if reads_args {
+                "    let objects = objects.clone();\n"
+            } else {
+                ""
+            }
+        );
         Ok(fill(
-            template,
+            r#"fn make_@Name@(@Param@: &Objects, mut run: @Closure@) -> go::Val {
+@Keep@    go::typed::callback(move |@Args@| run(@Call@).map(|answer| go::typed::ToVal::to_val(&answer)))
+}
+
+"#,
             &[
                 ("Name", &snake(&declared.name)),
+                ("Param", if keep.is_empty() { "_objects" } else { "objects" }),
                 ("Closure", &closure),
-                ("Reads", &reads.join(", ")),
+                ("Keep", &keep),
+                ("Args", if reads_args { "args" } else { "_args" }),
+                ("Call", &self.closure_args(&reads)),
             ],
         ))
     }
@@ -1968,7 +2140,7 @@ impl<'a> Spelling<'a> {
 
     /// A parameter as the function takes it.
     pub(super) fn input(&self, field: &Field) -> Result<String, String> {
-        let param = self.0.param(&field.ty)?;
+        let param = self.0.method_param(&field.ty)?;
         Ok(public_result(&if field.optional {
             format!("Option<{param}>")
         } else {
@@ -1989,4 +2161,9 @@ impl<'a> Spelling<'a> {
             None => "()".to_owned(),
         }))
     }
+}
+
+/// Whether `ty` is `list<string>`, which a method takes as any iterable of string-likes.
+fn is_string_list(ty: &Type) -> bool {
+    matches!(ty, Type::List(inner) if matches!(**inner, Type::Text))
 }

@@ -90,7 +90,7 @@ pub(crate) fn spawn(
     }
     if let Some(hook) = on_exit {
         let hook = callable(hook)?;
-        command = command.on_exit(move |exit| exited(&hook, exit));
+        command = command.on_exit(move |_, exit| exited(&hook, exit));
     }
     let started = command.spawn().map_err(|e| core_error(&e))?;
     Ok(keep_process(current_ctx(), started))

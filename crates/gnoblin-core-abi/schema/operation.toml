@@ -95,23 +95,18 @@ def log_out(event: BindingEvent) -> None:
 gnoblin.input.primary.bind("Super+Shift+q", log_out)
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let input = model.input()?;
-    let session = model.session()?;
-    let context = input.primary()?;
-    context.bind(
+    let session = g.session()?;
+    let context = g.input()?.primary()?;
+    context.bind_with(
         "Super+Shift+q",
-        Some(move |_event| {
-            let reporter = Rc::clone(&model);
-            session.logout()?.catch(move |error, code| {
+        Some(move |_: &Gnoblin, _event| {
+            session.logout()?.catch(|g, error, code| {
                 let text = format!("Logout refused: {code}: {error}");
-                reporter.spawn(&["notify-send".to_owned(), text], None)?;
+                g.spawn(["notify-send", text.as_str()])?;
                 Ok(())
             })?;
             Ok(true)
@@ -234,28 +229,26 @@ gnoblin.input.primary.bind("Super+Escape", stop)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let sleep = model.process()?.spawn(&["sleep".to_owned(), "30".to_owned()], None)?;
-    let label = Rc::new(sleep.wait()?.timeout(5000.0)?.map(|_value| Ok("sleep ended".into()))?);
-    let (ended, answer) = (Rc::clone(&model), Rc::clone(&label));
-    label.then(move || {
+    let sleep = g.process()?.spawn(["sleep", "30"])?;
+    let label = Rc::new(sleep.wait()?.timeout(5000.0)?.map(|_, _value| Ok("sleep ended".into()))?);
+    let answer = Rc::clone(&label);
+    label.then(move |g| {
         let text = format!("{:?}", answer.value()?);
-        ended.spawn(&["notify-send".to_owned(), text], None)?;
+        g.spawn(["notify-send", text.as_str()])?;
         Ok(())
     })?;
-    let gave_up = Rc::clone(&model);
-    label.catch(move |error, code| {
-        gave_up.spawn(&["notify-send".to_owned(), format!("Gave up: {code}: {error}")], None)?;
+    label.catch(|g, error, code| {
+        g.spawn(["notify-send", &format!("Gave up: {code}: {error}")])?;
         Ok(())
     })?;
     let stop = Rc::clone(&label);
-    model.input()?.primary()?.bind(
+    g.input()?.primary()?.bind_with(
         "Super+Escape",
-        Some(move |_event| {
+        Some(move |_: &Gnoblin, _event| {
             stop.cancel()?;
             Ok(true)
         }),
@@ -371,33 +364,30 @@ gnoblin.timers.after(5000.0, too_slow)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
+use gnoblin::Gnoblin;
 
 fn notify(model: &Gnoblin, text: &str) -> gnoblin::Res<()> {
-    model.spawn(&["notify-send".to_owned(), text.to_owned()], None)?;
+    model.spawn(["notify-send", text])?;
     Ok(())
 }
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Rc::new(Gnoblin::get(&g.objects()?)?);
-    let processes = model.process()?;
-    let timers = model.timers()?;
-    let sleep = Rc::new(processes.spawn(&["sleep".to_owned(), "30".to_owned()], None)?);
-    let ended = Rc::clone(&model);
-    sleep.wait()?.then(move || {
-        if let Err(error) = notify(&ended, "sleep ended") {
+    let timers = g.timers()?;
+    let sleep = Rc::new(g.process()?.spawn(["sleep", "30"])?);
+    sleep.wait()?.then(|g| {
+        if let Err(error) = notify(g, "sleep ended") {
             g.log(&format!("errors: cannot notify: {error}"));
         }
         Ok(())
     })?;
-    let (late, watched) = (Rc::clone(&model), Rc::clone(&sleep));
-    timers.after(5000.0, move || {
+    let watched = Rc::clone(&sleep);
+    timers.after(5000.0, move |g| {
         if watched.alive()? {
-            if let Err(error) = notify(&late, "sleep took too long") {
+            if let Err(error) = notify(g, "sleep took too long") {
                 g.log(&format!("errors: cannot notify: {error}"));
             }
-            watched.kill(None)?;
+            watched.kill()?;
         }
         Ok(())
     })?;

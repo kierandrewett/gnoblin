@@ -1,7 +1,7 @@
 //! The compat host: the one crate that knows which compat adapters exist and how each process
 //! wires them.
 //!
-//! The `gnoblin` binary is dispatch and nothing else (`crates/gnoblin/src/main.rs`). The wiring
+//! The `gnoblin` binary is dispatch and nothing else (`crates/gnoblin-bin/src/main.rs`). The wiring
 //! lives here, so the binary names this crate and no adapter. Only this crate
 //! and the tests link the adapter crates; `xtask/src/deps.rs` enforces that.
 //!

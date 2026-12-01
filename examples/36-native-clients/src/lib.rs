@@ -18,19 +18,19 @@
 
 use std::cell::Cell;
 
-use gnoblin_core::{Client, ClientQuery, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
+use gnoblin::{Client, ClientQuery, Gnoblin};
 
 /// What the shell does with a window that appeared: each member takes the `Client` as it is.
-fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin_std::Result<()> {
+fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
     let inset = decorations.inset_of(client)?;
     g.log(&format!(
         "clients: {title}: the frame takes {} {} {} {}",
         inset.top, inset.right, inset.bottom, inset.left
     ));
-    let menu = menus.show(client, Some(10.0), Some(10.0))?;
+    let menu = menus.show_with(client, 10.0, 10.0)?;
     let for_the_window = match menu {
         Some(menu) => menu.client()? == client.id()?,
         None => false,
@@ -43,7 +43,7 @@ fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: 
 }
 
 /// The members the library adds to the core's `Client` and `Output`, read once, for the first window.
-fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnoblin_std::Result<()> {
+fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
     let say = |text: String| g.log(&format!("clients: {title}: {text}"));
     let (Some(main), Some(side)) = (workspaces.by_id("main")?, workspaces.by_id("side")?) else {
@@ -84,7 +84,7 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         };
         let refused = |query: ClientQuery| {
             clients
-                .where_(&query, None)
+                .where_(&query)
                 .and_then(|selection| selection.style())
                 .err()
                 .is_some_and(|error| error.to_string().contains("holds no window"))
@@ -98,16 +98,16 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
             refused(query(Some("foot"), Some(&["x"]), None))
         ));
         let matching = clients
-            .where_(&query(Some("foot"), Some(&["foot", "x"]), None), None)?
+            .where_(&query(Some("foot"), Some(&["foot", "x"]), None))?
             .style()?;
         matching.set_background("#112233")?;
         clients
-            .where_(&query(Some("nope"), None, None), Some(10.0))?
+            .where_with(&query(Some("nope"), None, None), 10.0)?
             .style()?
             .set_background("#ffffff")?;
         clients
-            .where_(&query(Some("foot"), None, None), None)?
-            .where_(&query(None, None, Some("nope")), Some(20.0))?
+            .where_(&query(Some("foot"), None, None))?
+            .where_with(&query(None, None, Some("nope")), 20.0)?
             .style()?
             .set_background("#ffffff")?;
         let only = client.computed_style()?.background == matching.background()?;
@@ -123,9 +123,9 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         return Ok(());
     };
     say(format!("the output shows main: {}", is(output.workspace()?, "main")));
-    output.show(&side, None)?;
+    output.show(&side)?;
     let showed = is(output.workspace()?, "side");
-    output.show(&main, None)?;
+    output.show(&main)?;
     say(format!("the output showed side: {showed}"));
     let first = client.output()?.and_then(|on| on.id().ok()) == Some(output.id()?);
     say(format!("its output is the first: {first}"));
@@ -146,9 +146,9 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
             .area()?
             .is_some_and(|area| area.width > 0.0 && area.width <= width)
     ));
-    model.show(&side, None)?;
+    model.show(&side)?;
     let shown = is(output.workspace()?, "side");
-    model.show(&main, None)?;
+    model.show(&main)?;
     say(format!("gnoblin.show showed side: {shown}"));
     client.set_floating(true)?;
     say(format!("it floats once set: {}", client.floating()?));
@@ -158,12 +158,12 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
         width: 300.0,
         height: 200.0,
     };
-    client.set_floating_bounds(Some(&bounds))?;
+    client.set_floating_bounds_with(&bounds)?;
     let kept = client
         .floating_bounds()?
         .is_some_and(|kept| (kept.width - 300.0).abs() < 1e-9);
     say(format!("it keeps its floating bounds: {kept}"));
-    client.set_floating_bounds(None)?;
+    client.set_floating_bounds()?;
     client.set_floating(false)?;
     let forgot = client.floating_bounds()?.is_none() && !client.floating()?;
     say(format!("it forgets them: {forgot}"));
@@ -171,7 +171,7 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
     let menus = WindowMenus::get(&objects)?;
@@ -189,11 +189,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         g.log("clients: the workspace has no clients");
         return Ok(());
     };
-    let finder = Gnoblin::get(&g.objects()?)?;
     let workspaces = Workspaces::get(&objects)?;
     let checked = Cell::new(false);
     members
-        .on_added(move |client: Client| {
+        .on_added(move |g, client: Client| {
             let title = client.title().unwrap_or_default();
             let in_main = counted.add(&client).and_then(|()| counted.contains(&client));
             g.log(&format!(
@@ -201,7 +200,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 in_main.unwrap_or(false)
             ));
             // Two values of one object are equal: the library's `Client` is the one the core's own collection gives.
-            let same = finder
+            let same = g
                 .clients()
                 .ok()
                 .and_then(|clients| clients.get_by_id(&client.id().ok()?).ok().flatten())
@@ -215,7 +214,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         })?
         .keep();
     model
-        .on_client_created(move |client, _| {
+        .on_client_created(move |g, client, _| {
             if let Err(error) = arrived(g, &decorations, &menus, &client) {
                 g.log(&format!("clients: cannot use a window: {error}"));
             }
@@ -225,7 +224,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     // A window that has closed is still a `Client`, and its last values can be read; the library says it is gone.
     let closing = Decorations::get(&objects)?;
     model
-        .on_client_closed(move |client| {
+        .on_client_closed(move |g, client| {
             let title = client.title().unwrap_or_default();
             match closing.inset_of(&client) {
                 Ok(_) => g.log(&format!("clients: {title}: a closed window was answered")),

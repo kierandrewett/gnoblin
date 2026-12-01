@@ -14,7 +14,7 @@ The compositor lives in `libgnoblin_core_impl.so`, not in the `gnoblin` launcher
 library staged beside it.
 
 - `cargo build --workspace` stages the library.
-- `cargo xtask stage` stages it for a launcher built with `cargo build -p gnoblin`.
+- `cargo xtask stage` stages it for a launcher built with `cargo build -p gnoblin-bin`.
   `CONTRIBUTING.md` has the build order in "The core library in the build tree".
 
 Native compositor changes require a fresh session. A config reload does not load rebuilt libraries. For shell API

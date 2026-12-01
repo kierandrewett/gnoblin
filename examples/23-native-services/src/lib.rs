@@ -12,8 +12,7 @@
 //! Every line it logs starts with `services:`. A signal is told from the library's turn, after the call or the change that caused it. Build it
 //! with `cargo build -p gnoblin-example-native-services` and run it with `gnoblin ./target/debug/libnative_services.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Gnoblin, LaunchOptions, SpawnOptions, StreamMode};
+use gnoblin::{Gnoblin, LaunchOptions, SpawnOptions, StreamMode};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -27,7 +26,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     ));
 
     // A program: the end is told from the library's turn, with how it ended and what it printed.
-    let process = model.shell(
+    let process = model.shell_with(
         "printf hello; exit 3",
         Some(&SpawnOptions {
             stdout: Some(StreamMode::Capture),
@@ -35,7 +34,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }),
     )?;
     process
-        .on_exited(move |process| {
+        .on_exited(|g, process| {
             let exit = process.exit().ok().flatten();
             g.log(&format!(
                 "services: the process ended with code {} and printed {:?}",
@@ -47,7 +46,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
     // A launch that no window answers.
     let launches = model.launches()?;
-    let launch = launches.begin(
+    let launch = launches.begin_with(
         "never",
         "org.example.Never",
         Some(&LaunchOptions {
@@ -56,7 +55,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }),
     )?;
     launch
-        .on_timed_out(move |launch| {
+        .on_timed_out(|g, launch| {
             g.log(&format!(
                 "services: the launch {} timed out",
                 launch.token().unwrap_or_default()
@@ -66,17 +65,17 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
     // An idle watch: idle after 300 ms without input, and resumed by the next key.
     let idle = model.idle()?;
-    let watch = idle.watch(300.0, None)?;
-    watch.on_idle(move |_| g.log("services: the session is idle"))?.keep();
+    let watch = idle.watch(300.0)?;
+    watch.on_idle(|g, _| g.log("services: the session is idle"))?.keep();
     watch
-        .on_resume(move |_| g.log("services: the session is active again"))?
+        .on_resume(|g, _| g.log("services: the session is active again"))?
         .keep();
 
     // The session lock, asked for by a chord: the operation settles when the compositor answers.
     let session = model.session()?;
-    g.bind("<Super>e", move || match session.lock() {
+    g.bind("<Super>e", move |g| match session.lock() {
         Ok(operation) => {
-            let heard = operation.on_settled(move |settled| {
+            let heard = operation.on_settled(|g, settled| {
                 g.log(&format!(
                     "services: the lock request settled, {}",
                     if settled.error().unwrap_or_default().is_empty() {

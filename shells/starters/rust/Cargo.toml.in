@@ -10,9 +10,8 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
-# The SDK crates are not on crates.io: `gnoblinctl config init` writes a git dependency on the repository, or a path
-# dependency on a checkout when it is given `--sdk`. Cargo builds only their safe wrapper code, never the compositor; the
-# shell links the installed libgnoblin-core and libgnoblin-std.
+# The SDK is not on crates.io: `gnoblinctl config init` writes a git dependency on the repository, or a path dependency on
+# a checkout when it is given `--sdk`. Cargo builds only its safe wrapper code, never the compositor; the shell links the
+# installed libgnoblin-core and libgnoblin-std.
 [dependencies]
-gnoblin-core = @SDK_CORE@
-gnoblin-std = @SDK_STD@
+gnoblin = @SDK@

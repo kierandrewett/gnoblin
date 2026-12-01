@@ -50,9 +50,8 @@ for device in gnoblin.input.devices:
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::{
+use gnoblin::Gnoblin;
+use gnoblin::{
     AccelerationProfile, Keyboard, KeyboardOptions, Mouse, MouseOptions, Touchpad, TouchpadOptions,
 };
 
@@ -170,13 +169,13 @@ pinch.install()
 ```
 
 ```rust
-use gnoblin_std::{
+use gnoblin::std::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let swipe = SwipeActionBinding::new_with(
@@ -189,7 +188,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     swipe.set_action(SwipeWay::Up, "window.toggle-maximise")?;
     swipe.set_action(SwipeWay::Left, "workspace.next")?;
     swipe.set_action(SwipeWay::Right, "workspace.previous")?;
-    swipe.install(None)?;
+    swipe.install()?;
 
     let pinch = PinchActionBinding::new_with(
         &objects,
@@ -199,11 +198,11 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         },
     )?;
     pinch.set_action(PinchWay::In, "window.minimise")?;
-    pinch.set_function(PinchWay::Out, |event| {
+    pinch.set_function(PinchWay::Out, |_, event| {
         println!("{}", event.scale);
         Ok(())
     })?;
-    pinch.install(None)?;
+    pinch.install()?;
     Ok(())
 }
 ```

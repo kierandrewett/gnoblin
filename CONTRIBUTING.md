@@ -74,14 +74,14 @@ hosted runner.
 
 ## The core library in the build tree
 
-`gnoblin` links `libgnoblin-core.so.1` (`NEEDED`, once) through a generated stub, so `cargo build -p gnoblin` succeeds on its own and does not build the library: Cargo cannot make a binary wait for a `cdylib`. The library is not optional at run time: the compositor role is `gnoblin_main`, one of its five exports, so the whole compositor (Smithay, the renderers, the compat adapters, the shell host) is compiled into `libgnoblin_core_impl.so` and not into `gnoblin`, and a launcher without the library cannot run a session. The build order is therefore the library first, the launcher next, shells last: `cargo xtask stage`, then `cargo build -p gnoblin`, then `cargo build -p <shell>` (a shell links the same stub and needs no library to build). The tests of a native shell (`crates/gnoblin/tests/native_shell*.rs`) build the examples and the fault fixture themselves into a target directory of their own (`target/tmp/native-shells`), which needs only the SDK, and run the staged binary; they fail with the loader's message when the library was not staged. `crates/gnoblin/build.rs` gives the binary a run path of `$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib64`, so the loader looks for the library beside the binary in `target/<profile>/`, where Cargo writes it as `libgnoblin_core_impl.so`. Something has to name it `libgnoblin-core.so.1` there:
+`gnoblin` links `libgnoblin-core.so.1` (`NEEDED`, once) through a generated stub, so `cargo build -p gnoblin-bin` succeeds on its own and does not build the library: Cargo cannot make a binary wait for a `cdylib`. The library is not optional at run time: the compositor role is `gnoblin_main`, one of its five exports, so the whole compositor (Smithay, the renderers, the compat adapters, the shell host) is compiled into `libgnoblin_core_impl.so` and not into `gnoblin`, and a launcher without the library cannot run a session. The build order is therefore the library first, the launcher next, shells last: `cargo xtask stage`, then `cargo build -p gnoblin-bin`, then `cargo build -p <shell>` (a shell links the same stub and needs no library to build). The tests of a native shell (`crates/gnoblin-bin/tests/native_shell*.rs`) build the examples and the fault fixture themselves into a target directory of their own (`target/tmp/native-shells`), which needs only the SDK, and run the staged binary; they fail with the loader's message when the library was not staged. `crates/gnoblin-bin/build.rs` gives the binary a run path of `$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib64`, so the loader looks for the library beside the binary in `target/<profile>/`, where Cargo writes it as `libgnoblin_core_impl.so`. Something has to name it `libgnoblin-core.so.1` there:
 
 - `cargo build --workspace` and any build that writes the `gnoblin-core-impl` library do it themselves: its `build.rs` links `target/<profile>/libgnoblin-core.so.1` to the library Cargo writes. `cargo test` alone builds that crate in test mode and does not write the library, so in a fresh tree the link points at nothing and the tests that load the core stop with `libgnoblin-core.so.1: cannot open shared object file`; `just test` stages first.
-- `cargo xtask stage` (`just stage`; `--release` for the release tree) builds `gnoblin-core-impl`, refuses a library `dist-check` would refuse (a missing export, the test driver left in) and makes the SONAME link and the linker link `libgnoblin-core.so`. Run it before `cargo build -p gnoblin` and `cargo test -p gnoblin`, whose integration tests run `target/debug/gnoblin`. Without it the binary stops with the loader's own message, `libgnoblin-core.so.1: cannot open shared object file`. `cargo build -p gnoblin` does not warn about this while it builds: a workspace build reaches the launcher's build script before the core's has named the library, so a warning there would appear on builds that never run the binary.
+- `cargo xtask stage` (`just stage`; `--release` for the release tree) builds `gnoblin-core-impl`, refuses a library `dist-check` would refuse (a missing export, the test driver left in) and makes the SONAME link and the linker link `libgnoblin-core.so`. Run it before `cargo build -p gnoblin-bin` and `cargo test -p gnoblin-bin`, whose integration tests run `target/debug/gnoblin`. Without it the binary stops with the loader's own message, `libgnoblin-core.so.1: cannot open shared object file`. `cargo build -p gnoblin-bin` does not warn about this while it builds: a workspace build reaches the launcher's build script before the core's has named the library, so a warning there would appear on builds that never run the binary.
 - The stock session also needs `libgnoblin-std.so.1`, beside the core: the compositor role with no shell opens it and std registers the window manager, the portal dialogs and the visual settings. `cargo xtask stage` stages it with the core. A tree without it still runs: the session says so once and runs core-only, with `NullWm` placing windows at the origin and portal requests refused `no-ui`. `GNOBLIN_STD_DIR` names another directory to look in first.
 
 ```sh
-cargo xtask stage && cargo build -p gnoblin && target/debug/gnoblin --version
+cargo xtask stage && cargo build -p gnoblin-bin && target/debug/gnoblin --version
 ```
 
 `GNOBLIN_CORE_LIB_DIR=target/debug` links the real library (its linker name is staged too) instead of the stub. `GNOBLIN_RPATH` replaces the run path when `gnoblin` is built, and an empty value leaves none: a distribution package installs under `/usr`, which the loader searches. `just dist-check` builds the workspace, stages, installs into three temporary trees and runs `cargo xtask dist-check` on the build tree and on each (SONAME and exports of the core, `NEEDED` once, no `gnoblin_*` in a shell, every gnoblin library resolving inside the tree, links, header, `.pc`, manifest, the glibc floor, and `gnoblin --version` run with `LD_LIBRARY_PATH` unset); CI runs it. `xtask/src/dist.rs` has the install layout.
@@ -106,7 +106,7 @@ just test        # cargo xtask stage, then cargo test --workspace --all-targets
 
 Run it on Agent37 through `lanes/a37-gate.sh run ID TREE test --workspace --no-fail-fast --locked`, with the output
 sent to a log file. Measured on a 4-CPU instance (2026-11-14): a warm run takes 6 minutes (336 s and
-352 s; 426 s after a rebuild, 709 s on a fresh instance's first run); `cargo test -p gnoblin --test js_shell` takes
+352 s; 426 s after a rebuild, 709 s on a fresh instance's first run); `cargo test -p gnoblin-bin --test js_shell` takes
 47 s alone and 85 to 300 s with busy loops of twice `nproc` running beside it. One call of the helper ends at about
 15 minutes whatever `--timeout` it is given (the exec endpoint's own limit), so a loop of `js_shell` runs is split into
 calls of ten plain runs or five loaded ones. `--no-fail-fast` makes one failure list every other failure instead of
@@ -117,7 +117,7 @@ sleeps or on the time a fade or a transition takes. Two things a wait must not r
 compositor holds (a View's `input_mode` that the script wrote is not the one the pointer is routed by until the
 compositor has it) and a rectangle taken before the window has a size. A claim that something does not happen is made
 after an event that the compositor sends later than the thing it denies (a marker View the pointer moves onto), not
-after a pause. Also run `cargo test -p gnoblin --test js_shell` ten times plain and five times with busy loops of twice
+after a pause. Also run `cargo test -p gnoblin-bin --test js_shell` ten times plain and five times with busy loops of twice
 `nproc` beside it; the real-compositor tests share the machine with fifty-four siblings, and most of their races only
 show then.
 
@@ -204,7 +204,7 @@ slots take: `tests/support`'s `stock_providers()` in `gnoblin-compositor` puts `
 `Config::default()`, and `gnoblin-std-wm` is a development dependency, so the library holds no provider.
 
 The whole path through the C ABI, a real `libgnoblin-std.so.1` opened by a real compositor process, is
-`crates/gnoblin/tests/std_providers.rs`. It needs the std library staged beside the core (`cargo xtask stage`).
+`crates/gnoblin-bin/tests/std_providers.rs`. It needs the std library staged beside the core (`cargo xtask stage`).
 
 ## Boundaries
 

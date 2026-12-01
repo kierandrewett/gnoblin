@@ -422,7 +422,7 @@ fn register_providers(g: &Host, ctx: GnoblinCtx) {
 fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
     // The compositor's word that a timed write ended: the transition engine settles the transitions whose tracks all have.
     let ended = Rc::clone(std);
-    g.on_signal_named("tree", "track_ended", move |event| {
+    g.on_signal_named("tree", "track_ended", move |_, event| {
         if let (
             Some(ShellValue::Uint(node)),
             Some(ShellValue::Text(property)),
@@ -437,16 +437,16 @@ fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
     })?;
 
     let created = Rc::clone(std);
-    g.on_client_created(move |window| handle(&created, |st| st.client_created(window.id().0)))?;
+    g.on_client_created(move |_, window| handle(&created, |st| st.client_created(window.id().0)))?;
     let destroyed = Rc::clone(std);
-    g.on_client_destroyed(move |window| {
+    g.on_client_destroyed(move |_, window| {
         handle(&destroyed, |st| st.client_destroyed(window.id().0));
         // A drag or a gesture that pressed the window is cancelled once it is gone.
         crate::bindings::client_closed(&destroyed, window.id().0);
     })?;
     for property in WINDOW_PROPERTIES {
         let changed = Rc::clone(std);
-        g.on_window_property_changed(property, move |window, value| {
+        g.on_window_property_changed(property, move |_, window, value| {
             handle(&changed, |st| st.client_changed(window.id().0, property, value));
         })?;
     }
@@ -454,20 +454,20 @@ fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
     // The keyboard moved: nothing to update now (a window that closes in the same batch as the focus changes is the one that had
     // it), but the next turn notes who has it.
     let focused = Rc::clone(std);
-    g.on_class_property_changed("seat", "focus", move |_node, _value| handle(&focused, |_st| {}))
+    g.on_class_property_changed("seat", "focus", move |_, _node, _value| handle(&focused, |_st| {}))
         .map_err(Fail::from)?;
 
     let appeared = Rc::clone(std);
-    g.on_node_created("screen", move |node| {
+    g.on_node_created("screen", move |_, node| {
         handle(&appeared, |st| st.output_created(node.id().0))
     })?;
     let gone = Rc::clone(std);
-    g.on_node_destroyed("screen", move |node| {
+    g.on_node_destroyed("screen", move |_, node| {
         handle(&gone, |st| st.output_destroyed(node.id().0))
     })?;
     for property in SCREEN_PROPERTIES {
         let changed = Rc::clone(std);
-        g.on_class_property_changed("screen", property, move |node, value| {
+        g.on_class_property_changed("screen", property, move |_, node, value| {
             handle(&changed, |st| st.output_property(node.id().0, property, value));
         })
         .map_err(Fail::from)?;

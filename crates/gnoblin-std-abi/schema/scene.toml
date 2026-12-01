@@ -479,11 +479,11 @@ room = SceneNode(id="xr-room", position=Vec3(x=0.0, y=1.2, z=-2.0))
 room.place(TransformParts(rotation=Vec3(x=0.0, y=3.14159 / 4, z=0.0), uniform_scale=1.0))
 '''
 example.rust = '''
-use gnoblin_std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let room = SceneNode::new_with(
         &objects,
@@ -552,12 +552,12 @@ scene.add(camera)
 scene.add(panel)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
@@ -731,12 +731,12 @@ if client is not None:
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{InputMode, PointerEdge, Scene, SceneSize, View, ViewOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
@@ -755,7 +755,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     )?);
     panel.show_client(&client)?;
     let handle = Rc::clone(&panel);
-    panel.on_pointer(move |event| {
+    panel.on_pointer(move |_, event| {
         if !matches!(event.edge, PointerEdge::Press) {
             return;
         }
@@ -839,15 +839,15 @@ seat.bind("Super+Tab", toggle)
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     Camera2D, Camera3D, Camera3DOptions, InputContextStdExt, Projection, TransitionOptions, Vec3,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let flat = Rc::new(Camera2D::new(&std)?.as_scene_node()?);
@@ -867,14 +867,14 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     let seat = Rc::new(seat);
     let context = Rc::clone(&seat);
     let mut three_d = false;
-    seat.bind(
+    seat.bind_with(
         "Super+Tab",
-        Some(move |_| {
+        Some(move |g: &Gnoblin, _| {
             three_d = !three_d;
             let camera = Rc::clone(if three_d { &deep } else { &flat });
             let context = Rc::clone(&context);
-            model.request_transition(
-                move || {
+            g.request_transition_with(
+                move |_| {
                     if let Some(display) = context.active_display()? {
                         if let Some(viewport) = display.viewport()? {
                             viewport.set_camera(&camera)?;
@@ -886,7 +886,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     duration: 750.0,
                     ..TransitionOptions::default()
                 }),
-                Some(|| Ok(())),
+                Some(|_: &Gnoblin| Ok(())),
             )?;
             Ok(true)
         }),
@@ -1040,15 +1040,15 @@ if client is not None and client.properties is not None:
     client.properties.bind_double("opacity", lambda: 1.0 if window.focused else 0.7)
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::{
     ArcLayout, ArcLayoutOptions, Scene, SceneNode, SceneNodeOptions, SceneSize, View, ViewOptions, Workspace,
     WorkspaceOptions, Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
@@ -1084,16 +1084,16 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         },
     )?;
     picture.show_workspace(&desktop)?;
-    overview.add(&picture.as_scene_node()?, None)?;
+    overview.add(&picture.as_scene_node()?)?;
     if let Some(root) = Scene::get(&objects)?.root()? {
-        root.add(&overview, None)?;
+        root.add(&overview)?;
     }
 
     let input = model.input()?;
     let primary = input.primary()?;
     if let Some(client) = primary.focused_client()? {
         if let Some(properties) = client.properties()? {
-            properties.bind_double("opacity", move || Ok(if client.focused()? { 1.0 } else { 0.7 }))?;
+            properties.bind_double("opacity", move |_| Ok(if client.focused()? { 1.0 } else { 0.7 }))?;
         }
     }
     Ok(())

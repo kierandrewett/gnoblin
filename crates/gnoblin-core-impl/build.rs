@@ -12,7 +12,7 @@
 //! Last, the build tree is staged: `target/<profile>/libgnoblin-core.so.1` is made a link to the library Cargo uplifts as
 //! `libgnoblin_core_impl.so`. The `gnoblin` binary records the SONAME and finds it through its `$ORIGIN` run path, so a
 //! workspace build (and `cargo test --workspace`) leaves a tree whose binary runs. `cargo xtask stage` does the same
-//! after building only this crate, checks the library, and is the supported way to stage for `cargo build -p gnoblin`.
+//! after building only this crate, checks the library, and is the supported way to stage for `cargo build -p gnoblin-bin`.
 
 use std::env;
 use std::fmt::Write as _;

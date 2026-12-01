@@ -8,14 +8,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     Desks, Gaps, Layout, LayoutHandlers, LayoutPlacement, LayoutRect, MasterStackLayout, Workspace, Workspaces,
 };
 
 /// Equal columns: the layout the shell implements.
 fn columns() -> LayoutHandlers {
-    LayoutHandlers::new(|context| {
+    LayoutHandlers::new(|_, context| {
         let area = context.area.clone();
         let gap = context.outer_gap;
         let count = context.children.len().max(1) as f64;
@@ -40,7 +40,7 @@ fn columns() -> LayoutHandlers {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
     main.set_gaps(&Gaps {
@@ -63,23 +63,23 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     };
     let desks = Desks::get(&objects)?;
     let held: Rc<RefCell<Option<Layout>>> = Rc::new(RefCell::new(None));
-    let (workspace, shell) = (main, g.clone());
+    let workspace = main;
     clients
-        .on_added(move |client| {
+        .on_added(move |g, client| {
             let count = counted.length().unwrap_or(0);
             let id = client.id().unwrap_or_default();
-            shell.log(&format!("objects: client {id} joined main, {count} windows"));
+            g.log(&format!("objects: client {id} joined main, {count} windows"));
             if count >= 3 && phase.get() == 0 {
                 phase.set(1);
                 match columns().implement(&objects) {
                     Ok(layout) => {
                         let done = workspace.set_layout(&layout).is_ok();
                         *held.borrow_mut() = Some(layout);
-                        shell.log(&format!(
+                        g.log(&format!(
                             "objects: a layout of the shell's own tiles {count} windows: {done}"
                         ));
                     }
-                    Err(error) => shell.log(&format!("objects: cannot implement the layout: {error}")),
+                    Err(error) => g.log(&format!("objects: cannot implement the layout: {error}")),
                 }
             } else if count >= 4 && phase.get() == 1 {
                 phase.set(2);
@@ -88,7 +88,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     let layout = stock.as_layout()?;
                     workspace.set_layout(&layout)
                 });
-                shell.log(&format!(
+                g.log(&format!(
                     "objects: back to the library's layout with {count} windows: {}",
                     back.is_ok()
                 ));
@@ -96,10 +96,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 // The library has laid the four windows out by now, so the divider is there to be found.
                 phase.set(3);
                 // The divider is asked of a window: the first member, the core's `Client` of it.
-                let area = desks.areas(None).ok().and_then(|areas| areas.area);
+                let area = desks.areas().ok().and_then(|areas| areas.area);
                 let first = counted.members().ok().and_then(|members| members.into_iter().next());
                 let (Some(area), Some(first)) = (area.clone(), first.as_ref()) else {
-                    shell.log(&format!("objects: cannot find the divider: area {area:?}"));
+                    g.log(&format!("objects: cannot find the divider: area {area:?}"));
                     return;
                 };
                 // The divider lies where the master ends: look along the middle of the area for the press that finds it.
@@ -107,8 +107,8 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 while x < area.x + area.width {
                     if let Ok(Some(split)) = workspace.find_split(first, x, area.y + area.height / 2.0) {
                         let to = 0.7_f64.clamp(split.min, split.max);
-                        let moved = workspace.set_split(split.token, to, None).is_ok();
-                        shell.log(&format!(
+                        let moved = workspace.set_split(split.token, to).is_ok();
+                        g.log(&format!(
                             "objects: the divider is at {} and moves to {to}: {moved}",
                             split.ratio
                         ));
@@ -116,7 +116,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     }
                     x += 25.0;
                 }
-                shell.log("objects: no divider found");
+                g.log("objects: no divider found");
             }
         })?
         .keep();

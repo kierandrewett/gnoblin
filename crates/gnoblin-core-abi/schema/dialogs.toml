@@ -184,18 +184,16 @@ class NoScreenCasts(DialogListener):
 Gnoblin.get().dialogs.add_listener(NoScreenCasts())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{DialogListenerHandlers, DialogRequest, Gnoblin};
+use gnoblin::{DialogListenerHandlers, DialogRequest, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Gnoblin::get(&objects)?;
-    let dialogs = model.dialogs()?;
+    let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
-        on_consent_request: Some(Box::new(|request: DialogRequest| {
+        on_consent_request: Some(Box::new(|_, request: DialogRequest| {
             if request.subject()? == "ScreenCast" {
-                request.decline(Some("screen casts are off"))?;
+                request.decline_with("screen casts are off")?;
             }
             Ok(())
         })),
@@ -259,18 +257,16 @@ class NoScreenshots(DialogListener):
 gnoblin.dialogs.add_listener(NoScreenshots())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{DialogListenerHandlers, Gnoblin};
+use gnoblin::{DialogListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Gnoblin::get(&objects)?;
-    let dialogs = model.dialogs()?;
+    let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
-        on_consent_request: Some(Box::new(|request| {
+        on_consent_request: Some(Box::new(|_, request| {
             if request.subject()? == "Screenshot" {
-                request.decline(Some("screenshots are off"))?;
+                request.decline_with("screenshots are off")?;
             }
             Ok(())
         })),
@@ -330,19 +326,17 @@ class NoRoot(AuthenticationListener):
 Gnoblin.get().authentication.add_listener(NoRoot())
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
+use gnoblin::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Gnoblin::get(&objects)?;
-    let authentication = model.authentication()?;
+    let authentication = g.authentication()?;
     let listener = AuthenticationListenerHandlers {
-        on_authentication_request: Some(Box::new(|request: AuthenticationRequest| {
+        on_authentication_request: Some(Box::new(|_, request: AuthenticationRequest| {
             let wants_root = request.identities()?.iter().any(|identity| identity == "unix-user:root");
             if wants_root && request.subject()? != "pkexec" {
-                request.decline(Some("only pkexec may ask for root"))?;
+                request.decline_with("only pkexec may ask for root")?;
             }
             Ok(())
         })),

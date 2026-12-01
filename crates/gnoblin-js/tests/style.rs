@@ -3,7 +3,7 @@
 //! style becomes on a window node, `gnoblin.clients.style` as the global default and a selection's `style`.
 //!
 //! Nothing here proves what the real compositor does with the node's `effects`: that is
-//! `crates/gnoblin/tests/js_shell.rs`.
+//! `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_proto::tree::effect;
 use gnoblin_tree_client::tree_mirror::MirrorValue;

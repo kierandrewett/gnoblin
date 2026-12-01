@@ -27,7 +27,7 @@ pub(crate) fn on_node_created(class: &str, callback: &Bound<'_, PyAny>) -> PyRes
     let callback = callable(callback)?;
     let name = class.to_owned();
     register(|g| {
-        g.on_node_created(class, move |created| {
+        g.on_node_created(class, move |_, created| {
             fire("on_node_created", &callback, |py, f| {
                 f.call1((node(py, created.id(), Some(&name))?,))
             });
@@ -41,7 +41,7 @@ pub(crate) fn on_node_destroyed(class: &str, callback: &Bound<'_, PyAny>) -> PyR
     let callback = callable(callback)?;
     let name = class.to_owned();
     register(|g| {
-        g.on_node_destroyed(class, move |gone| {
+        g.on_node_destroyed(class, move |_, gone| {
             fire("on_node_destroyed", &callback, |py, f| {
                 f.call1((node(py, gone.id(), Some(&name))?,))
             });
@@ -55,7 +55,7 @@ pub(crate) fn on_class_property_changed(class: &str, name: &str, callback: &Boun
     let callback = callable(callback)?;
     let class_name = class.to_owned();
     register(|g| {
-        g.on_class_property_changed(class, name, move |changed, value| {
+        g.on_class_property_changed(class, name, move |_, changed, value| {
             fire("on_class_property_changed", &callback, |py, f| {
                 f.call1((node(py, changed.id(), Some(&class_name))?, to_python(py, value)?))
             });
@@ -68,7 +68,7 @@ pub(crate) fn on_class_property_changed(class: &str, name: &str, callback: &Boun
 pub(crate) fn on_property_changed(id: u64, name: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.on_property_changed(&g.node(NodeId(id)), name, move |changed, value| {
+        g.on_property_changed(&g.node(NodeId(id)), name, move |_, changed, value| {
             fire("on_property_changed", &callback, |py, f| {
                 f.call1((node(py, changed.id(), None)?, to_python(py, value)?))
             });
@@ -81,7 +81,7 @@ pub(crate) fn on_property_changed(id: u64, name: &str, callback: &Bound<'_, PyAn
 pub(crate) fn on_window_request(callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.on_window_request(move |window, request| {
+        g.on_window_request(move |_, window, request| {
             fire("on_window_request", &callback, |py, f| {
                 f.call1((
                     node(py, window.id(), Some("window"))?,
@@ -99,7 +99,7 @@ pub(crate) fn on_window_request(callback: &Bound<'_, PyAny>) -> PyResult<u64> {
 pub(crate) fn on_node_event(id: u64, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.on_node_event(&g.node(NodeId(id)), move |event| {
+        g.on_node_event(&g.node(NodeId(id)), move |_, event| {
             fire("on_node_event", &callback, |_, f| {
                 f.call1((
                     event.kind.as_str(),
@@ -123,7 +123,7 @@ pub(crate) fn on_signal(class: &str, signal: &str, callback: &Bound<'_, PyAny>) 
     let callback = callable(callback)?;
     let name = class.to_owned();
     register(|g| {
-        g.on_signal_named(class, signal, move |event| {
+        g.on_signal_named(class, signal, move |_, event| {
             fire("on_signal", &callback, |py, f| {
                 let values = event
                     .values()
@@ -144,7 +144,7 @@ pub(crate) fn on_signal(class: &str, signal: &str, callback: &Bound<'_, PyAny>) 
 pub(crate) fn on_shutdown(callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.on_shutdown(move || {
+        g.on_shutdown(move |_| {
             fire("on_shutdown", &callback, |_, f| f.call0());
         })
     })
@@ -155,7 +155,7 @@ pub(crate) fn on_shutdown(callback: &Bound<'_, PyAny>) -> PyResult<u64> {
 pub(crate) fn after(ms: u32, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.after(ms, move || {
+        g.after(ms, move |_| {
             fire("after", &callback, |_, f| f.call0());
         })
     })
@@ -166,7 +166,7 @@ pub(crate) fn after(ms: u32, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
 pub(crate) fn every(ms: u32, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.every(ms, move || {
+        g.every(ms, move |_| {
             fire("every", &callback, |_, f| f.call0());
         })
     })

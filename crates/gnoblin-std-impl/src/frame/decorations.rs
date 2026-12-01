@@ -115,11 +115,11 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
     let g = &ui.g;
     let refuse = |error: gnoblin_core::host::CoreError| Fail::new(error.kind().code(), error.to_string());
     let mut listening = Vec::new();
-    listening.push(g.on_node_created("window", move |_| wake(ctx)).map_err(refuse)?);
-    listening.push(g.on_node_destroyed("window", move |_| wake(ctx)).map_err(refuse)?);
+    listening.push(g.on_node_created("window", move |_, _| wake(ctx)).map_err(refuse)?);
+    listening.push(g.on_node_destroyed("window", move |_, _| wake(ctx)).map_err(refuse)?);
     for property in FOLLOWED {
         listening.push(
-            g.on_class_property_changed("window", property, move |_, _| wake(ctx))
+            g.on_class_property_changed("window", property, move |_, _, _| wake(ctx))
                 .map_err(refuse)?,
         );
     }

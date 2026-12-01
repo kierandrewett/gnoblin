@@ -17,6 +17,7 @@ use std::os::fd::{FromRawFd as _, OwnedFd};
 use gnoblin_core_abi::{self as abi, GnoblinPending};
 
 use crate::error::{CoreError, Result, check};
+use crate::events::Slot;
 use crate::gnoblin::{CallbackSlot, Host, Poster, Subscription, drop_slot, event_tramp};
 use crate::owned::Value;
 use crate::tree::{Answer, PendingCall, answer_tramp, with_raws};
@@ -122,18 +123,18 @@ impl Host {
         Ok((pending != 0).then(|| PendingCall::new(self.clone(), pending)))
     }
 
-    /// Calls `f` every time an object of the compositor's `gnoblin` namespace raises `signal` of `class`
+    /// Calls `f`, with this generation's handle, every time an object of the compositor's `gnoblin` namespace raises `signal` of `class`
     /// (`gnoblin.session`, `bell`), on the shell thread, with the payload in the schema's field order. The first call connects to
     /// the compositor's owner socket, so a session that has none fails here and not silently later.
     pub fn subscribe<F>(&self, class: &str, signal: &str, f: F) -> Result<Subscription>
     where
-        F: FnMut(&SignalEvent<'_>) + 'static,
+        F: FnMut(&Host, &SignalEvent<'_>) + 'static,
     {
         let class = self.class(class)?;
         let signal = self.member(class, MemberKind::Signal, signal)?;
-        let slot = Box::into_raw(Box::new(CallbackSlot { f }));
+        let slot = Box::into_raw(Box::new(Slot { f, g: self.clone() }));
         // SAFETY: as for `on_signal`: `slot` is a leaked box the core hands back to `event_tramp::<F>` and
-        // `drop_slot::<CallbackSlot<F>>`.
+        // `drop_slot::<Slot<F>>`.
         let reg = unsafe {
             (self.api().subscribe)(
                 self.ctx(),
@@ -141,7 +142,7 @@ impl Host {
                 signal.id,
                 event_tramp::<F>,
                 slot.cast(),
-                Some(drop_slot::<CallbackSlot<F>>),
+                Some(drop_slot::<Slot<F>>),
             )
         };
         self.adopt(reg, slot)

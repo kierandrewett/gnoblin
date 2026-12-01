@@ -15,7 +15,7 @@ use gnoblin_core_abi::{self as abi, GnoblinProc, GnoblinProcessExit, GnoblinSpaw
 use crate::callback::CallbackResult;
 use crate::error::{CoreError, Result, check};
 use crate::events::Slot;
-use crate::gnoblin::{CALLS, CallbackSlot, Host, Subscription, copy_str, drop_slot};
+use crate::gnoblin::{CALLS, Host, Subscription, copy_str, drop_slot};
 
 /// What a standard stream does with the program's output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,12 +134,15 @@ impl Process {
 }
 
 /// What runs when a program ends.
-type ExitHook = Box<dyn FnMut(&ProcessExit)>;
+type ExitHook = Box<dyn FnMut(&Host, &ProcessExit)>;
 
 /// A program to start: its arguments, environment and what to do with its streams.
 ///
-/// ```ignore
-/// g.command("sh").arg("-c").arg("notify-send hi").on_exit(|exit| { /* ... */ }).spawn()?;
+/// ```no_run
+/// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+/// g.command("sh").arg("-c").arg("notify-send hi").on_exit(|g, exit| g.log(&format!("{exit:?}"))).spawn()?;
+/// # Ok(())
+/// # }
 /// ```
 pub struct Command {
     g: Host,
@@ -213,10 +216,10 @@ impl Command {
         self
     }
 
-    /// Calls `f` once, on the shell thread, when the program ends.
+    /// Calls `f` once, on the shell thread, with the generation's handle when the program ends.
     pub fn on_exit<F>(mut self, f: F) -> Command
     where
-        F: FnMut(&ProcessExit) + 'static,
+        F: FnMut(&Host, &ProcessExit) + 'static,
     {
         self.on_exit = Some(Box::new(f));
         self
@@ -307,7 +310,10 @@ impl Command {
     }
 }
 
-unsafe extern "C" fn exit_tramp<F: FnMut(&ProcessExit)>(user: *mut c_void, exit: *const GnoblinProcessExit) -> i32 {
+unsafe extern "C" fn exit_tramp<F: FnMut(&Host, &ProcessExit)>(
+    user: *mut c_void,
+    exit: *const GnoblinProcessExit,
+) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
     // SAFETY: `user` is the `Box<Slot<F>>` leaked by `spawn`, handed back unchanged on the shell thread and not freed before
     // `drop_slot` runs.
@@ -326,18 +332,18 @@ unsafe extern "C" fn exit_tramp<F: FnMut(&ProcessExit)>(user: *mut c_void, exit:
         stdout_truncated: exit.truncated & 1 != 0,
         stderr_truncated: exit.truncated & 2 != 0,
     };
-    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&report))) {
+    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.g, &report))) {
         Ok(()) => abi::E_OK,
         Err(_) => abi::E_PANIC,
     }
 }
 
-unsafe extern "C" fn timer_tramp<F: FnMut()>(user: *mut c_void) -> i32 {
+unsafe extern "C" fn timer_tramp<F: FnMut(&Host)>(user: *mut c_void) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<CallbackSlot<F>>` leaked by `every` or `after`, handed back unchanged on the shell thread and not
-    // freed before `drop_slot` runs.
-    let slot = unsafe { &mut *user.cast::<CallbackSlot<F>>() };
-    match catch_unwind(AssertUnwindSafe(|| (slot.f)())) {
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `every` or `after`, handed back unchanged on the shell thread and not freed
+    // before `drop_slot` runs.
+    let slot = unsafe { &mut *user.cast::<Slot<F>>() };
+    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.g))) {
         Ok(()) => abi::E_OK,
         Err(_) => abi::E_PANIC,
     }
@@ -363,8 +369,11 @@ impl Host {
     /// Starts `program` with no arguments, in a process group of its own. The name is looked up on the `PATH`; it is not run
     /// through a shell.
     ///
-    /// ```ignore
-    /// g.bind("<Super>Return", || { g.spawn("foot").ok(); })?;
+    /// ```no_run
+    /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// g.bind("<Super>Return", |g| g.spawn("foot"))?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn spawn(&self, program: &str) -> Result<Process> {
         self.command(program).spawn()
@@ -379,40 +388,39 @@ impl Host {
         self.command(program).args(args).spawn()
     }
 
-    /// Calls `f` once, on the shell thread, `ms` milliseconds from now. Remove the timer before it fires with
-    /// [`Subscription::unsubscribe`]. `f` returns `()` or a `Result` (an `Err` is logged).
+    /// Calls `f` once, on the shell thread, with this generation's handle `ms` milliseconds from now. Remove the timer before it fires
+    /// with [`Subscription::unsubscribe`]. `f` returns `()` or a `Result` (an `Err` is logged).
     pub fn after<F, R>(&self, ms: u32, f: F) -> Result<Subscription>
     where
-        F: FnOnce() -> R + 'static,
+        F: FnOnce(&Host) -> R + 'static,
         R: CallbackResult,
     {
-        let g = self.clone();
         let mut f = Some(f);
-        self.timer(ms, false, move || {
+        self.timer(ms, false, move |g| {
             if let Some(f) = f.take() {
-                f().settle(&g, "after");
+                f(g).settle(g, "after");
             }
         })
     }
 
-    /// Calls `f` every `ms` milliseconds, until the subscription is removed or the generation retires. A shell that fell behind
-    /// is called once for the periods it missed, not once for each. `f` returns `()` or a `Result` (an `Err` is logged).
+    /// Calls `f` with this generation's handle every `ms` milliseconds, until the subscription is removed or the generation retires.
+    /// A shell that fell behind is called once for the periods it missed, not once for each. `f` returns `()` or a `Result` (an `Err`
+    /// is logged).
     pub fn every<F, R>(&self, ms: u32, mut f: F) -> Result<Subscription>
     where
-        F: FnMut() -> R + 'static,
+        F: FnMut(&Host) -> R + 'static,
         R: CallbackResult,
     {
-        let g = self.clone();
-        self.timer(ms, true, move || f().settle(&g, "every"))
+        self.timer(ms, true, move |g| f(g).settle(g, "every"))
     }
 
     fn timer<F>(&self, ms: u32, repeat: bool, f: F) -> Result<Subscription>
     where
-        F: FnMut() + 'static,
+        F: FnMut(&Host) + 'static,
     {
-        let slot = Box::into_raw(Box::new(CallbackSlot { f }));
-        // SAFETY: `slot` is a leaked box the core hands back to `timer_tramp::<F>` and `drop_slot::<CallbackSlot<F>>`; on failure
-        // the core has not adopted it and `adopt` reclaims it.
+        let slot = Box::into_raw(Box::new(Slot { f, g: self.clone() }));
+        // SAFETY: `slot` is a leaked box the core hands back to `timer_tramp::<F>` and `drop_slot::<Slot<F>>`; on failure the core has
+        // not adopted it and `adopt` reclaims it.
         let reg = unsafe {
             (self.api().timer_add)(
                 self.ctx(),
@@ -420,7 +428,7 @@ impl Host {
                 u32::from(repeat),
                 timer_tramp::<F>,
                 slot.cast(),
-                Some(drop_slot::<CallbackSlot<F>>),
+                Some(drop_slot::<Slot<F>>),
             )
         };
         self.adopt(reg, slot)

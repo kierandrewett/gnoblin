@@ -13,12 +13,12 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-rust-layout` and run it with `gnoblin ./target/debug/librust_layout.so`.
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
 
 /// Equal-width columns across the workspace, separated by the workspace's inner gap.
 fn columns() -> LayoutHandlers {
-    LayoutHandlers::new(|context| {
+    LayoutHandlers::new(|_, context| {
         let count = context.children.len();
         if count == 0 {
             return Ok(Vec::new());
@@ -52,7 +52,7 @@ fn columns() -> LayoutHandlers {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
     main.set_name("Main")?;
@@ -65,24 +65,19 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     main.set_layout(&layout)?;
     Workspaces::get(&objects)?.add(&main)?;
 
-    g.bind("<Super>Tab", move || {
+    g.bind("<Super>Tab", move |_| -> gnoblin::Result<()> {
         let _keep = &layout;
-        let swapped = (|| -> gnoblin_std::Result<()> {
-            let Some(clients) = main.clients()? else {
-                return Ok(());
-            };
-            let members = clients.members()?;
-            if let (Some(first), Some(focused)) = (
-                members.first(),
-                members.iter().find(|client| client.focused().unwrap_or(false)),
-            ) {
-                clients.swap(focused, first)?;
-            }
-            Ok(())
-        })();
-        if let Err(error) = swapped {
-            g.log(&format!("cannot swap: {error}"));
+        let Some(clients) = main.clients()? else {
+            return Ok(());
+        };
+        let members = clients.members()?;
+        if let (Some(first), Some(focused)) = (
+            members.first(),
+            members.iter().find(|client| client.focused().unwrap_or(false)),
+        ) {
+            clients.swap(focused, first)?;
         }
+        Ok(())
     })?;
 
     g.log("rust layout shell is running");

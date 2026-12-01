@@ -11,8 +11,7 @@
 //! Every line it logs starts with `input:`. Build it with `cargo build -p gnoblin-example-native-input` and run it with
 //! `gnoblin ./target/debug/libnative_input.so`.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingOptions, Gnoblin};
+use gnoblin::{BindingOptions, Gnoblin};
 
 /// Which generation of the shell this is. A reload test builds the example again with another number.
 const GENERATION: u32 = 1;
@@ -25,9 +24,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let context = input.primary()?;
 
     // A press runs the binding of the higher priority first. It declines, so the press goes on to the next.
-    context.bind(
+    context.bind_with(
         "Super+a",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log("input: high declines Super+a");
             Ok(false)
         }),
@@ -37,9 +36,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             ..BindingOptions::default()
         }),
     )?;
-    context.bind(
+    context.bind_with(
         "Super+a",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log("input: low handles Super+a");
             Ok(true)
         }),
@@ -50,9 +49,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     )?;
 
     // The chord the next generation of the shell is handed.
-    context.bind(
+    context.bind_with(
         "Super+b",
-        Some(move |_| {
+        Some(|g: &Gnoblin, _| {
             g.log(&format!("input: generation {GENERATION} handles Super+b"));
             Ok(true)
         }),

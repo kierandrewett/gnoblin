@@ -108,7 +108,7 @@ impl Claims {
 ///
 /// A shell binding claims an input only after its chord has settled (`session.chordSettleMs`, at most 60 ms) and the
 /// claim has travelled shell, compositor and program: the real stock shell on a headless compositor made a claim
-/// visible 106 to 125 ms after the press was written (`crates/gnoblin/tests/js_shell.rs`, with 25 ms of polling in
+/// visible 106 to 125 ms after the press was written (`crates/gnoblin-bin/tests/js_shell.rs`, with 25 ms of polling in
 /// that). The program holds a press for longer than that, so a press the shell is going to claim is gone before the
 /// window sees it. A press that is not claimed in time is forwarded at the deadline, whether the shell is slow, dead or
 /// has no binding for it: the program never waits for the shell, and nothing but the pointer's own events is delayed.

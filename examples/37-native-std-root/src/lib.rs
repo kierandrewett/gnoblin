@@ -1,6 +1,6 @@
 //! Example 37: the members the std library adds to the `gnoblin` root of the core.
 //!
-//! `use gnoblin_std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
+//! `use gnoblin::std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
 //! `ClientCollectionStdExt` into scope, which give the core's typed root `workspaces`, `displays`, `scene`, `gestures` and
 //! `request_transition`, its output collections `profiles`, its input contexts `active_display` and its collections of windows `style`. A
 //! shell that does not use the std prelude (example 35) has none of them, and links no std library. This shell:
@@ -20,9 +20,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_core::{ClientCollection, ClientQuery, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Display, DisplaySelector, OutputMatch, OutputProfile, TransitionOptions, Workspace, WorkspaceQuery};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
+    Display, DisplaySelector, OutputMatch, OutputProfile, TransitionOptions, Workspace, WorkspaceQuery,
+};
+use gnoblin::{ClientCollection, ClientQuery, Gnoblin};
 
 /// The options of a transition of `duration` milliseconds.
 fn lasting(duration: f64) -> TransitionOptions {
@@ -33,7 +35,7 @@ fn lasting(duration: f64) -> TransitionOptions {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspaces = Rc::new(model.workspaces()?);
@@ -64,16 +66,16 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
 
     let ran = Rc::new(Cell::new(false));
     let marker = Rc::clone(&ran);
-    model.request_transition(
-        move || {
+    model.request_transition_with(
+        move |_| {
             marker.set(true);
             Ok(())
         },
         Some(&lasting(0.0)),
-        Some(|| Ok(())),
+        Some(|_: &Gnoblin| Ok(())),
     )?;
     g.log(&format!("stdroot: requestTransition ran its work: {}", ran.get()));
-    match model.request_transition(|| Ok(()), Some(&lasting(-1.0)), Some(|| Ok(()))) {
+    match model.request_transition_with(|_| Ok(()), Some(&lasting(-1.0)), Some(|_: &Gnoblin| Ok(()))) {
         Ok(_) => g.log("stdroot: requestTransition refused: no"),
         Err(error) => g.log(&format!("stdroot: requestTransition refused: {error}")),
     }
@@ -94,10 +96,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             title: title.map(str::to_owned),
             ..ClientQuery::default()
         };
-        let foot = clients.where_(&query(Some("foot"), None), None)?;
+        let foot = clients.where_(&query(Some("foot"), None))?;
         let own = foot.style()?.path()? != style.path()?;
         g.log(&format!("stdroot: a selection has its own style: {own}"));
-        let titled = foot.where_(&query(None, Some("x")), None)?;
+        let titled = foot.where_(&query(None, Some("x")))?;
         let own = titled.style()?.path()? != foot.style()?.path()?;
         g.log(&format!("stdroot: a selection of a selection has its own style: {own}"));
         match ClientCollection::new(&g.objects()?).and_then(|list| list.style()) {
@@ -118,7 +120,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             objects.clone(),
             Rc::clone(&done),
         );
-        move || {
+        move |g: &Gnoblin| {
             if done.get() || displays.length().unwrap_or(0) == 0 {
                 return;
             }
@@ -130,10 +132,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 area.is_some_and(|area| area.width > 0.0 && area.height > 0.0)
             ));
 
-            let _ = workspaces.show(&side, None);
+            let _ = workspaces.show(&side);
             say("show side: true".to_owned());
             say(format!("side is active: {}", side.active().unwrap_or(false)));
-            let _ = workspaces.show_by_id("main", None);
+            let _ = workspaces.show_by_id("main");
             say("show main by id: true".to_owned());
             say(format!("main is active: {}", main.active().unwrap_or(false)));
             // `find::<Workspace>` is a kind of the root's `find` once std is loaded.
@@ -175,11 +177,11 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 "the active display shows main: {}",
                 shown.as_deref() == Some("main")
             ));
-            match workspaces.show(&ghost, None) {
+            match workspaces.show(&ghost) {
                 Ok(()) => say("refused ghost: no".to_owned()),
                 Err(error) => say(format!("refused ghost: {error}")),
             }
-            match workspaces.show_by_id("nope", None) {
+            match workspaces.show_by_id("nope") {
                 Ok(()) => say("refused nope: no".to_owned()),
                 Err(error) => say(format!("refused nope: {error}")),
             }
@@ -212,7 +214,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             say(format!("profiles hold {}", profiles.length().unwrap_or(0)));
             let profile_id = profile.id().unwrap_or_default();
 
-            let over = |name: &str| -> gnoblin_std::Result<Display> {
+            let over = |name: &str| -> gnoblin::Result<Display> {
                 let selector = DisplaySelector {
                     profile: profiles.by_id(&profile_id)?,
                     ..DisplaySelector::default()
@@ -221,7 +223,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 display.set_id(name)?;
                 Ok(display)
             };
-            match over("other").and_then(|other| Ok(displays.replace(library, &other)?)) {
+            match over("other").and_then(|other| displays.replace(library, &other)) {
                 Ok(()) => say("refused library display: no".to_owned()),
                 Err(error) => say(format!("refused library display: {error}")),
             }
@@ -254,6 +256,6 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     displays.on_changed(on_changed.clone())?.keep();
 
     g.log("stdroot: running");
-    on_changed();
+    on_changed(g);
     Ok(())
 }

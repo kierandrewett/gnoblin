@@ -16,7 +16,7 @@
 //!
 //! ```text
 //! GNOBLIN_SOAK_RENDERER=gles GNOBLIN_SOAK_SECONDS=1200 GNOBLIN_SOAK_OUT=soak-gles.jsonl \
-//!     cargo test -p gnoblin --test gpu_memory_soak -- --ignored --nocapture
+//!     cargo test -p gnoblin-bin --test gpu_memory_soak -- --ignored --nocapture
 //! ```
 //!
 //! What it does not prove: a real GPU's memory (this crate counts what it asked the driver for, and a headless

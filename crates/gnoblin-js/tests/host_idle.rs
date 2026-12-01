@@ -7,7 +7,7 @@
 //! wants one, closed when it does not, every hold given back when the generation is retired) and the failures first:
 //! no connection, a connection that is lost, a hold the compositor refuses, a handler that throws.
 //!
-//! The real compositor's `idle` object is read by `crates/gnoblin/tests/js_shell.rs`.
+//! The real compositor's `idle` object is read by `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::collections::BTreeMap;
 use std::fs;

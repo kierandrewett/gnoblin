@@ -7,7 +7,7 @@
 //! "new". The pure functions run in a bare generation (no host); everything that touches a window runs a real
 //! `JsShell` over the shared fake compositor of `tests/common`, an in-memory compositor that records the calls and
 //! writes the shell sends and plays back pointer edges, new windows and drags. Nothing here proves what the real
-//! compositor does with those calls: that is `crates/gnoblin/tests/js_shell.rs`.
+//! compositor does with those calls: that is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::fs;
 use std::path::Path;

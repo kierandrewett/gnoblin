@@ -487,7 +487,7 @@ impl Ui {
         };
         let ctx = self.ctx;
         let delay = u32::try_from(delay.max(1)).unwrap_or(u32::MAX);
-        match self.g.after(delay, move || {
+        match self.g.after(delay, move |_| {
             // The timer's own callback runs the turn: a post would run it in the dispatch after, and a frame that woke for the deadline
             // would not yet have done its work.
             turn(ctx);

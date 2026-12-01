@@ -4,18 +4,18 @@
 //! automatic grid, `Super+4` a grid of three columns filled by column, `Super+5` a monocle and `Super+6` a master and stack with the
 //! master on top.
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     Gaps, GridFill, GridLayout, GridLayoutOptions, Layout, MasterStackLayout, MasterStackLayoutOptions,
     MasterStackOrientation, MonocleLayout, Objects, SwapBinding, Workspace, WorkspaceOptions, Workspaces,
 };
 
 /// What a chord does to the workspace: the layout it gives it.
-type Make = Box<dyn Fn(&Objects) -> gnoblin_std::Result<Layout>>;
+type Make = Box<dyn Fn(&Objects) -> gnoblin::std::Result<Layout>>;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new_with(
         &objects,
@@ -77,14 +77,14 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             }),
         ),
     ];
-    let context = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
+    let context = g.input()?.primary()?;
     for (chord, make) in chords {
-        let (main, objects, shell) = (main.clone(), objects.clone(), g.clone());
-        context.bind(
+        let (main, objects) = (main.clone(), objects.clone());
+        context.bind_with(
             chord,
-            Some(move |_| {
+            Some(move |g: &Gnoblin, _| {
                 if let Err(error) = make(&objects).and_then(|layout| Ok(main.set_layout(&layout)?)) {
-                    shell.log(&format!("cannot switch the layout: {error}"));
+                    g.log(&format!("cannot switch the layout: {error}"));
                 }
                 Ok(true)
             }),
@@ -93,7 +93,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     }
     // `Super+Button1` swaps a tiled window with the tile it is dropped on; the service holds the binding from here on.
     let swap = SwapBinding::new(&objects)?;
-    swap.install(None)?;
+    swap.install()?;
     std::mem::forget(swap);
     g.log("layouts shell is running");
     Ok(())

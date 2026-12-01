@@ -202,23 +202,25 @@ impl Host {
         self.adopt(reg, slot)
     }
 
-    /// Calls `f` with each window that appears: a client opened one. The callback reads the window as it will stay (its title, its
-    /// size), and what it writes leaves with the turn's other writes. `f` returns `()` or a `Result` (an `Err` is logged, see
-    /// [`CallbackResult`]), so `g.on_client_created(|client| workspace.add(client))` is a whole subscription.
+    /// Calls `f` with this generation's handle and each window that appears: a client opened one. The callback reads the window as it
+    /// will stay (its title, its size), and what it writes leaves with the turn's other writes. `f` returns `()` or a `Result` (an `Err`
+    /// is logged, see [`CallbackResult`]), so `g.on_client_created(|_, client| workspace.add(client))` is a whole subscription.
     ///
-    /// ```ignore
-    /// g.on_client_created(|window| {
-    ///     window.set_geometry(Rect::new(0.0, 0.0, 800.0, 600.0)).ok();
-    /// })?;
+    /// ```no_run
+    /// # use gnoblin_core::host::{Host, Rect};
+    /// # fn shell(g: &Host) -> gnoblin_core::host::Result<()> {
+    /// g.on_client_created(|_, window| window.set_geometry(Rect::new(0.0, 0.0, 800.0, 600.0)))?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn on_client_created<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window) -> R + 'static,
+        F: FnMut(&Host, &Window) -> R + 'static,
         R: CallbackResult,
     {
         let window = self.class("window")?;
         self.on_node_created_raw(Some(window), move |g, notice| {
-            f(&Window::new(g.clone(), notice.node)).settle(g, "on_client_created");
+            f(g, &Window::new(g.clone(), notice.node)).settle(g, "on_client_created");
         })
     }
 
@@ -226,19 +228,19 @@ impl Host {
     /// with `NoSuchNode`; its id is what is left.
     pub fn on_client_destroyed<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window) -> R + 'static,
+        F: FnMut(&Host, &Window) -> R + 'static,
         R: CallbackResult,
     {
         let window = self.class("window")?;
         self.on_node_destroyed_raw(Some(window), move |g, notice| {
-            f(&Window::new(g.clone(), notice.node)).settle(g, "on_client_destroyed");
+            f(g, &Window::new(g.clone(), notice.node)).settle(g, "on_client_destroyed");
         })
     }
 
     /// Calls `f` with a window and its new title when a client changes it.
     pub fn on_title_changed<F, R>(&self, f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window, &str) -> R + 'static,
+        F: FnMut(&Host, &Window, &str) -> R + 'static,
         R: CallbackResult,
     {
         self.on_window_text("title", "on_title_changed", f)
@@ -247,7 +249,7 @@ impl Host {
     /// Calls `f` with a window and its new application id when a client changes it.
     pub fn on_app_id_changed<F, R>(&self, f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window, &str) -> R + 'static,
+        F: FnMut(&Host, &Window, &str) -> R + 'static,
         R: CallbackResult,
     {
         self.on_window_text("app_id", "on_app_id_changed", f)
@@ -255,14 +257,14 @@ impl Host {
 
     fn on_window_text<F, R>(&self, property: &str, what: &'static str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window, &str) -> R + 'static,
+        F: FnMut(&Host, &Window, &str) -> R + 'static,
         R: CallbackResult,
     {
         let window = self.class("window")?;
         let property = self.member(window, MemberKind::Property, property)?;
         self.on_change_raw(None, window, property.id, move |g, notice| {
             if let Some(ShellValue::Text(text)) = &notice.value {
-                f(&Window::new(g.clone(), notice.node), text).settle(g, what);
+                f(g, &Window::new(g.clone(), notice.node), text).settle(g, what);
             }
         })
     }
@@ -271,14 +273,14 @@ impl Host {
     /// shell itself). `property` is a schema name such as `focused`, `maximised`, `width`.
     pub fn on_window_property_changed<F, R>(&self, property: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window, &Value) -> R + 'static,
+        F: FnMut(&Host, &Window, &Value) -> R + 'static,
         R: CallbackResult,
     {
         let window = self.class("window")?;
         let property = self.member(window, MemberKind::Property, property)?;
         self.on_change_raw(None, window, property.id, move |g, notice| {
             if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
-                f(&Window::new(g.clone(), notice.node), &value).settle(g, "on_window_property_changed");
+                f(g, &Window::new(g.clone(), notice.node), &value).settle(g, "on_window_property_changed");
             }
         })
     }
@@ -286,14 +288,14 @@ impl Host {
     /// Calls `f` when a property of `node` changes, with the property's new value. `property` is a schema name.
     pub fn on_property_changed<F, R>(&self, node: &Node, property: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Node, &Value) -> R + 'static,
+        F: FnMut(&Host, &Node, &Value) -> R + 'static,
         R: CallbackResult,
     {
         let class = node.class()?;
         let property = self.member(class, MemberKind::Property, property)?;
         self.on_change_raw(Some(node.id()), class, property.id, move |g, notice| {
             if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
-                f(&Node::new(g.clone(), notice.node), &value).settle(g, "on_property_changed");
+                f(g, &Node::new(g.clone(), notice.node), &value).settle(g, "on_property_changed");
             }
         })
     }
@@ -301,7 +303,7 @@ impl Host {
     /// Calls `f` with the window that has the keyboard (`None` when none does) each time it changes.
     pub fn on_focus_changed<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(Option<&Window>) -> R + 'static,
+        F: FnMut(&Host, Option<&Window>) -> R + 'static,
         R: CallbackResult,
     {
         let seat_class = self.class("seat")?;
@@ -309,9 +311,9 @@ impl Host {
         self.on_change_raw(None, seat_class, property.id, move |g, notice| {
             if let Some(ShellValue::Node(node)) = &notice.value {
                 if *node == NodeId::NIL {
-                    f(None).settle(g, "on_focus_changed");
+                    f(g, None).settle(g, "on_focus_changed");
                 } else {
-                    f(Some(&Window::new(g.clone(), *node))).settle(g, "on_focus_changed");
+                    f(g, Some(&Window::new(g.clone(), *node))).settle(g, "on_focus_changed");
                 }
             }
         })
@@ -321,12 +323,12 @@ impl Host {
     /// tree when the shell attached are not "created": list them with [`Host::outputs`] first, then listen.
     pub fn on_output_created<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Screen) -> R + 'static,
+        F: FnMut(&Host, &Screen) -> R + 'static,
         R: CallbackResult,
     {
         let screen = self.class(Screen::CLASS)?;
         self.on_node_created_raw(Some(screen), move |g, notice| {
-            f(&Screen::new(g.clone(), notice.node)).settle(g, "on_output_created");
+            f(g, &Screen::new(g.clone(), notice.node)).settle(g, "on_output_created");
         })
     }
 
@@ -334,12 +336,12 @@ impl Host {
     /// what is left.
     pub fn on_output_destroyed<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Screen) -> R + 'static,
+        F: FnMut(&Host, &Screen) -> R + 'static,
         R: CallbackResult,
     {
         let screen = self.class(Screen::CLASS)?;
         self.on_node_destroyed_raw(Some(screen), move |g, notice| {
-            f(&Screen::new(g.clone(), notice.node)).settle(g, "on_output_destroyed");
+            f(g, &Screen::new(g.clone(), notice.node)).settle(g, "on_output_destroyed");
         })
     }
 
@@ -347,14 +349,14 @@ impl Host {
     /// changed it.
     pub fn on_output_changed<F, R>(&self, property: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Screen, &Value) -> R + 'static,
+        F: FnMut(&Host, &Screen, &Value) -> R + 'static,
         R: CallbackResult,
     {
         let screen = self.class(Screen::CLASS)?;
         let property = self.member(screen, MemberKind::Property, property)?;
         self.on_change_raw(None, screen, property.id, move |g, notice| {
             if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
-                f(&Screen::new(g.clone(), notice.node), &value).settle(g, "on_output_changed");
+                f(g, &Screen::new(g.clone(), notice.node), &value).settle(g, "on_output_changed");
             }
         })
     }
@@ -363,12 +365,12 @@ impl Host {
     /// it has been applied, so the callback reads the node as it will stay.
     pub fn on_node_created<F, R>(&self, class: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Node) -> R + 'static,
+        F: FnMut(&Host, &Node) -> R + 'static,
         R: CallbackResult,
     {
         let class = self.class(class)?;
         self.on_node_created_raw(Some(class), move |g, notice| {
-            f(&Node::new(g.clone(), notice.node)).settle(g, "on_node_created");
+            f(g, &Node::new(g.clone(), notice.node)).settle(g, "on_node_created");
         })
     }
 
@@ -376,12 +378,12 @@ impl Host {
     /// left.
     pub fn on_node_destroyed<F, R>(&self, class: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Node) -> R + 'static,
+        F: FnMut(&Host, &Node) -> R + 'static,
         R: CallbackResult,
     {
         let class = self.class(class)?;
         self.on_node_destroyed_raw(Some(class), move |g, notice| {
-            f(&Node::new(g.clone(), notice.node)).settle(g, "on_node_destroyed");
+            f(g, &Node::new(g.clone(), notice.node)).settle(g, "on_node_destroyed");
         })
     }
 
@@ -389,14 +391,14 @@ impl Host {
     /// are schema names (`screen`, `primary`).
     pub fn on_class_property_changed<F, R>(&self, class: &str, property: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Node, &Value) -> R + 'static,
+        F: FnMut(&Host, &Node, &Value) -> R + 'static,
         R: CallbackResult,
     {
         let class = self.class(class)?;
         let property = self.member(class, MemberKind::Property, property)?;
         self.on_change_raw(None, class, property.id, move |g, notice| {
             if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
-                f(&Node::new(g.clone(), notice.node), &value).settle(g, "on_class_property_changed");
+                f(g, &Node::new(g.clone(), notice.node), &value).settle(g, "on_class_property_changed");
             }
         })
     }
@@ -405,12 +407,11 @@ impl Host {
     /// changes nothing until the shell answers it.
     pub fn on_window_request<F, R>(&self, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&Window, &WindowRequest) -> R + 'static,
+        F: FnMut(&Host, &Window, &WindowRequest) -> R + 'static,
         R: CallbackResult,
     {
-        let g = self.clone();
         let window = self.class("window")?;
-        self.on_tree_event(None, move |event, request| {
+        self.on_tree_event(None, move |g, event, request| {
             if event.kind != "request" {
                 return;
             }
@@ -420,6 +421,7 @@ impl Host {
                 return;
             }
             f(
+                g,
                 &Window::new(g.clone(), event.node),
                 &WindowRequest {
                     name: request.to_owned(),
@@ -427,7 +429,7 @@ impl Host {
                     y: event.y,
                 },
             )
-            .settle(&g, "on_window_request");
+            .settle(g, "on_window_request");
         })
     }
 
@@ -435,25 +437,24 @@ impl Host {
     /// the pointer over a node of the shell's own.
     pub fn on_node_event<F, R>(&self, node: &Node, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&NodeEvent) -> R + 'static,
+        F: FnMut(&Host, &NodeEvent) -> R + 'static,
         R: CallbackResult,
     {
-        let g = self.clone();
-        self.on_tree_event(Some(node.id()), move |event, _request| {
-            f(event).settle(&g, "on_node_event");
+        self.on_tree_event(Some(node.id()), move |g, event, _request| {
+            f(g, event).settle(g, "on_node_event");
         })
     }
 
     fn on_tree_event<F>(&self, node: Option<NodeId>, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&NodeEvent, &str) + 'static,
+        F: FnMut(&Host, &NodeEvent, &str) + 'static,
     {
         self.attach()?;
         let tree = self.class("tree")?;
         let signal = self.member(tree, MemberKind::Signal, "event")?;
-        self.on_signal(node, tree, signal.id, move |event| {
+        self.on_signal(node, tree, signal.id, move |g, event| {
             if let Some((event, request)) = NodeEvent::from_signal(event) {
-                f(&event, &request);
+                f(g, &event, &request);
             }
         })
     }

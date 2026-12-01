@@ -14,8 +14,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     Display, DisplayManager, DisplaySelector, OutputMatch, OutputProfile, ProfileSettings, Viewport, Workspace,
     Workspaces,
 };
@@ -47,7 +47,7 @@ fn listed(manager: &DisplayManager) -> String {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspaces = Workspaces::get(&objects)?;
     let one = Rc::new(Workspace::new(&objects, "one")?);
@@ -67,7 +67,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             Rc::clone(&profile_id),
             objects.clone(),
         );
-        move || {
+        move |g: &Gnoblin| {
             if phase.get() != 0 {
                 return;
             }
@@ -131,7 +131,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             objects.clone(),
             Rc::clone(&one),
         );
-        move |_output: u64, error: String| {
+        move |g: &Gnoblin, _output: u64, error: String| {
             if phase.get() != 1 {
                 return;
             }
@@ -151,7 +151,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                     settings.mode.unwrap_or_default()
                 ));
             }
-            let over = |name: &str| -> gnoblin_std::Result<Display> {
+            let over = |name: &str| -> gnoblin::Result<Display> {
                 let selector = DisplaySelector {
                     profile: manager.profile_named(&id)?,
                     ..DisplaySelector::default()
@@ -172,7 +172,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             }
             g.log(&format!("displays: listed {}", listed(&manager)));
 
-            match over("rival").and_then(|rival| Ok(manager.add_display(&rival)?)) {
+            match over("rival").and_then(|rival| manager.add_display(&rival)) {
                 Ok(()) => g.log("displays: refused overlap: no"),
                 Err(error) => g.log(&format!("displays: refused overlap: {error}")),
             }
@@ -211,6 +211,6 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     manager.on_applied(on_applied)?.keep();
 
     g.log("displays: running");
-    on_changed();
+    on_changed(g);
     Ok(())
 }

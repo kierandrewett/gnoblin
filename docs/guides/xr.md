@@ -96,17 +96,17 @@ Extensions.get().configure("xr", XROptions(room=True), lambda client: not client
 ```
 
 ```rust
-use gnoblin_std::{Extensions, XrClient, XrOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{Extensions, XrClient, XrOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let options = XrOptions { room: true, layout: None };
-    Extensions::get(&objects)?.configure(
+    Extensions::get(&objects)?.configure_with(
         "xr",
         &options,
-        Some(|client: XrClient| Ok(!client.app_id.starts_with("org.keepassxc"))),
+        Some(|_: &Gnoblin, client: XrClient| Ok(!client.app_id.starts_with("org.keepassxc"))),
     )?;
     Ok(())
 }

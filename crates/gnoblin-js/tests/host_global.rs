@@ -4,7 +4,7 @@
 //! frame: the toolkit's frame, the lock screen's among it, is what `entry.ui` runs. A script that could assign or delete
 //! the global would replace what the shell runs, so the global is defined read-only and non-configurable. The members of
 //! the bridge stay assignable, and the tests that fail the shell's own module on purpose rely on that
-//! (`crates/gnoblin/tests/js_lock_failures.rs`).
+//! (`crates/gnoblin-bin/tests/js_lock_failures.rs`).
 
 use std::fs;
 use std::path::Path;

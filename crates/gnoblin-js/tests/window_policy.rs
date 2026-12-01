@@ -3,7 +3,7 @@
 //!
 //! The cases are the retired shell's: the last seven cases and the reduced-motion cases of
 //! `the retired retired corpus`, with the same inputs and the same expected values. A case with no the retired shell
-//! original says "new". What the real compositor does with a gesture or a key is `crates/gnoblin/tests/js_shell.rs`.
+//! original says "new". What the real compositor does with a gesture or a key is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 

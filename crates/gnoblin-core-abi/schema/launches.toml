@@ -277,10 +277,7 @@ def open_terminal(event: BindingEvent) -> None:
 gnoblin.input.primary.bind("Super+e", open_terminal)
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
-use gnoblin_core::{self as gnoblin};
+use gnoblin::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
 
 fn notify_argv(text: &str) -> [String; 2] {
     ["notify-send".to_owned(), text.to_owned()]
@@ -289,18 +286,15 @@ fn notify_argv(text: &str) -> [String; 2] {
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let launches = model.launches()?;
-    let input = model.input()?;
-    let context = input.primary()?;
-    let (started, timed_out, opener) = (Rc::clone(&model), Rc::clone(&model), Rc::clone(&model));
+    let launches = g.launches()?;
+    let context = g.input()?.primary()?;
     let listener = LaunchListenerHandlers {
-        on_started: Some(Box::new(move |_launch| {
-            started.spawn(&notify_argv("The terminal is open"), None)?;
+        on_started: Some(Box::new(|g, _launch| {
+            g.spawn(notify_argv("The terminal is open"))?;
             Ok(())
         })),
-        on_timed_out: Some(Box::new(move |_launch| {
-            timed_out.spawn(&notify_argv("The terminal did not open"), None)?;
+        on_timed_out: Some(Box::new(|g, _launch| {
+            g.spawn(notify_argv("The terminal did not open"))?;
             Ok(())
         })),
         ..Default::default()
@@ -310,11 +304,11 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         timeout_ms: Some(5000),
         listener: Some(listener),
     };
-    context.bind(
+    context.bind_with(
         "Super+e",
-        Some(move |_event| {
-            launches.begin("terminal-1", "foot", Some(&options))?;
-            opener.spawn(&["foot".to_owned()], None)?;
+        Some(move |g: &Gnoblin, _event| {
+            launches.begin_with("terminal-1", "foot", &options)?;
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,

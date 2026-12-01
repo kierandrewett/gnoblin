@@ -59,7 +59,7 @@ const NATIVE: &[&str] = &[
     "crates/gnoblin-render-vulkan",
     "crates/gnoblin-render-frame",
     "crates/gnoblin-capture",
-    "crates/gnoblin",
+    "crates/gnoblin-bin",
     "crates/gnoblin-services",
     "extensions",
 ];

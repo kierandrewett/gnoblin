@@ -16,7 +16,7 @@
 //! A distribution package installs under `/usr`, which the loader searches, and wants no run path at all: set
 //! `GNOBLIN_RPATH` to the empty string, or to the run path it prefers.
 //!
-//! `cargo build -p gnoblin` links a stub and does not build the core library, so a binary built that way stops at the loader's
+//! `cargo build -p gnoblin-bin` links a stub and does not build the core library, so a binary built that way stops at the loader's
 //! `libgnoblin-core.so.1: cannot open shared object file` until the core sits beside it (`cargo xtask stage`, or a workspace build). This
 //! script does not say so while it builds: a workspace build reaches it before the core's own script has named the library, so a warning
 //! here was printed on every build, including the many that never run the binary. The steps are in CONTRIBUTING.md ("The core library

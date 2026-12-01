@@ -30,14 +30,13 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.clients()?
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Editor" {
                 let _ = client.set_maximised(true);
             }
@@ -105,16 +104,15 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let clients = g.clients()?;
     clients.style()?.set_opacity(1.0)?;
     clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             let _ = client.set_maximised(false);
             if client.app_id().unwrap_or_default() == "org.gnome.TextEditor" {
                 let _ = client.set_maximised(true);
@@ -169,18 +167,17 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::{Workspace, Workspaces};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::{Workspace, Workspaces};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let code = Workspace::new(&objects, "code")?;
     Workspaces::get(&objects)?.add(&code)?;
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(move |client: Client, _clients: ClientCollection| {
+    g.clients()?
+        .on_added(move |_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Editor" {
                 let _ = client.move_to_workspace(&code);
             }
@@ -224,14 +221,13 @@ def rule(client):
 ```
 
 ```rust
-use gnoblin_core::{Client, ClientCollection, Gnoblin};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, ClientCollection, Gnoblin};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
-    let clients = Gnoblin::get(&g.objects()?)?.clients()?;
-    clients
-        .on_added(|client: Client, _clients: ClientCollection| {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.clients()?
+        .on_added(|_, client: Client, _clients: ClientCollection| {
             if client.app_id().unwrap_or_default() == "org.example.Player" {
                 let _ = client.set_secure(true);
                 let _ = client.set_floating(true);

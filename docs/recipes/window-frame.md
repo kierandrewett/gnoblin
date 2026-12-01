@@ -66,14 +66,14 @@ decorations.start()
 ```
 
 ```rust
-use gnoblin_std::{Decorations, Direction, DragArea, TitleText, WindowButtonName, WindowButtons};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{Decorations, Direction, DragArea, TitleText, WindowButtonName, WindowButtons};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         if !frame.server()? {
             return Ok(false);
         }
@@ -160,14 +160,14 @@ decorations.start()
 ```
 
 ```rust
-use gnoblin_std::{Decorations, FrameBorder, FrameClient, FrameGlow};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{Decorations, FrameBorder, FrameClient, FrameGlow};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let decorations = Decorations::get(&objects)?;
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         // The underlay is behind the window and reaches 24 pixels past it. It takes no room and no pointer.
         let underlay = frame.underlay()?.expect("the frame has an underlay");
         underlay.set_bleed(24.0)?;
@@ -180,7 +180,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         let border = FrameBorder::new(&objects, &frame)?;
         border.set_thickness(2.0)?;
         border.set_radius(12.0)?;
-        border.set_color_of(|client: FrameClient| Ok(if client.focused { "#89b4fa" } else { "#45475a" }.to_string()))?;
+        border.set_color_of(|_: &Gnoblin, client: FrameClient| Ok(if client.focused { "#89b4fa" } else { "#45475a" }.to_string()))?;
         frame.overlay()?.expect("the frame has an overlay").add(&border.as_canvas()?)?;
         Ok(true)
     })?;
@@ -274,21 +274,17 @@ decorations.start()
 ```
 
 ```rust
-use std::rc::Rc;
-
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Decorations, FrameClient, ResizeHandle, ResizeSide, Text, Titlebar};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Decorations, FrameClient, ResizeHandle, ResizeSide, Text, Titlebar};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let model = Gnoblin::get(&g.objects()?)?;
-    let clients = Rc::new(model.clients()?);
     let decorations = Decorations::get(&objects)?;
-    decorations.set_frame(move |_client, frame| {
+    decorations.set_frame(move |_, _client, frame| {
         // The stock titlebar fills the top edge, then this callback adds its own outlets.
-        if !Titlebar::install(&objects, &frame, None)? {
+        if !Titlebar::install(&objects, &frame)? {
             return Ok(false);
         }
         let status = Text::new(&objects)?;
@@ -299,12 +295,12 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         bottom.set_size(22.0)?;
         bottom.set_fill("#181825")?;
         bottom.set_padding(4.0)?;
-        bottom.set_hide_when(|window: FrameClient| Ok(window.maximised))?;
+        bottom.set_hide_when(|_: &Gnoblin, window: FrameClient| Ok(window.maximised))?;
         bottom.add(&status.as_canvas()?)?;
         // `on_refresh` runs once a frame, so the text follows the window.
-        let (id, clients) = (frame.client()?, Rc::clone(&clients));
-        bottom.set_on_refresh(move || {
-            if let Some(window) = clients.get_by_id(&id)? {
+        let id = frame.client()?;
+        bottom.set_on_refresh(move |g| {
+            if let Some(window) = g.clients()?.get_by_id(&id)? {
                 status.set_text(&format!("{}  {:.0} x {:.0}", window.app_id()?, window.width()?, window.height()?))?;
             }
             Ok(())

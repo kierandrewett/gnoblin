@@ -772,7 +772,7 @@ fn add_drag(
         let claimed = key.to_owned();
         let claim = std
             .g()
-            .bind_pointer(key, move |drag| {
+            .bind_pointer(key, move |_, drag| {
                 if let Some(std) = weak.upgrade() {
                     pointer_event(&std, &claimed, drag);
                 }
@@ -856,7 +856,7 @@ pub(crate) unsafe extern "C" fn binding_gesture(
             let weak = Rc::downgrade(&std);
             let claim = std
                 .g()
-                .bind_gesture(trigger.kind, trigger.fingers, move |raw| {
+                .bind_gesture(trigger.kind, trigger.fingers, move |_, raw| {
                     if let Some(std) = weak.upgrade() {
                         gesture_event(&std, key, raw);
                     }

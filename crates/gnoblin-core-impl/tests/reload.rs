@@ -10,7 +10,7 @@
 //!
 //! What this does not prove, because the fake compositor has no Wayland behind it: that a real client's connection and surface
 //! survive. It proves the property that makes that true, that the compositor-owned nodes (the windows) are neither destroyed nor
-//! made again and keep their ids. The real-compositor half is `crates/gnoblin/tests/reload_session.rs`.
+//! made again and keep their ids. The real-compositor half is `crates/gnoblin-bin/tests/reload_session.rs`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -61,6 +61,7 @@ fn build_stage() -> Result<Stage, String> {
     for (name, label, features) in [
         ("v1", "v1", None),
         ("v2", "v2", None),
+        ("rooted", "rooted", None),
         ("bad", "bad", None),
         ("panic", "panic", None),
         ("wrong-abi", "wrong-abi", Some("gnoblin-fixture-shell-hot/wrong-abi")),
@@ -118,8 +119,8 @@ fn build_example_10(base: &Path, dir: &Path) -> Result<(PathBuf, PathBuf), Strin
         format!(
             "[package]\nname = \"hot-reload-project\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n\
              [lib]\nname = \"hot_reload\"\ncrate-type = [\"cdylib\"]\n\n\
-             [dependencies]\ngnoblin-core = {{ path = \"{}\" }}\n\n[workspace]\n",
-            root.join("crates/gnoblin-core").display()
+             [dependencies]\ngnoblin = {{ path = \"{}\", default-features = false }}\n\n[workspace]\n",
+            root.join("crates/gnoblin").display()
         ),
     )
     .map_err(|error| error.to_string())?;
@@ -828,6 +829,63 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
     // The refusal was made before the library was copied: the map shows three copies (generations 1 to 3), not four.
     let maps = run.lines(Some("full"), "maps ")[0];
     assert_eq!(word(maps, "shell_mappings"), "3", "{maps}");
+}
+
+#[test]
+fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
+    // The `rooted` build claims `<Super>g` with `Gnoblin::bind` and listens for windows with the generated `on_client_created`; each
+    // callback says whether the root it is handed is the one its own entry function was given. Generation 2 and generation 3 both run
+    // `rooted`. The scenarios that start a core with no compositor link never load it, because the listener needs a tree.
+    let stage = stage();
+    let module = live(stage, "root-of-generation", &stage.hot["v1"]);
+    let v2 = stage.hot["rooted"].to_string_lossy().into_owned();
+    let run = scenario_run(
+        stage,
+        &module,
+        &[
+            &format!("copy:{v2}"),
+            "reload",
+            "mark:two",
+            "open:60",
+            "chord:<Super>g",
+            "reload",
+            "mark:three",
+            "open:61",
+            "chord:<Super>g",
+            "status",
+        ],
+        &[],
+    );
+    assert_eq!(run.code, 0, "{}", run.dump());
+    let status = run.lines(Some("three"), "status ");
+    assert!(status.contains(&"status generation 3 is running"), "{status:?}");
+    for (mark, window) in [("two", "60"), ("three", "61")] {
+        let section = run.section(Some(mark));
+        assert_eq!(
+            section
+                .iter()
+                .filter(|line| **line == "[shell-hot rooted] the chord's root is its generation's: true")
+                .count(),
+            1,
+            "the chord of the running generation ran once and was handed its own root: {}",
+            run.dump()
+        );
+        assert!(
+            section.contains(
+                &format!("[shell-hot rooted] the root of the listener for window {window} is its generation's: true")
+                    .as_str()
+            ),
+            "the listener of the running generation was handed its own root: {}",
+            run.dump()
+        );
+    }
+    assert!(
+        !run.lines(None, "[shell-hot ")
+            .iter()
+            .any(|line| line.ends_with(": false")),
+        "no callback was handed the root of another generation: {}",
+        run.dump()
+    );
 }
 
 #[test]

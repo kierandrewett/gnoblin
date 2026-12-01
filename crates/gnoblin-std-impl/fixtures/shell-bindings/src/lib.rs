@@ -1,35 +1,34 @@
 //! A std shell for the binding tests: `Super+Button1` moves the window under the pointer, `Alt+Button3` resizes it by the nearest side,
 //! and `Super+Button2` is a drag binding of the shell's own that raises the window it landed on and counts what it was told.
 
-use gnoblin_core::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{MoveBinding, ResizeBinding, ResizeGrip};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{MoveBinding, ResizeBinding, ResizeGrip};
+use gnoblin::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let moving = MoveBinding::new(&objects)?;
-    moving.install(None)?;
+    moving.install()?;
     std::mem::forget(moving);
     let resizing = ResizeBinding::new(&objects)?;
     resizing.set_trigger("Alt+MouseRight+Drag")?;
     resizing.set_grip(ResizeGrip::Nearest)?;
-    resizing.install(None)?;
+    resizing.install()?;
     std::mem::forget(resizing);
 
     // The shell's own drag: asked to start only past ten pixels, told where the press was, and it raises the window it started on.
-    let context = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
-    let shell = g.clone();
-    context.bind(
+    let context = g.input()?.primary()?;
+    context.bind_with(
         "Super+MouseMiddle+Drag",
-        Some(move |event: BindingEvent| {
+        Some(|g: &Gnoblin, event: BindingEvent| {
             let position = (event.position.x, event.position.y);
             match event.phase {
                 Some(BindingPhase::Start) => {
                     let Some(client) = &event.client else {
                         return Ok(false);
                     };
-                    shell.log(&format!(
+                    g.log(&format!(
                         "raiser start {} at {},{} local {:?}",
                         client.id()?,
                         position.0,
@@ -40,15 +39,15 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 }
                 Some(BindingPhase::Update) => {
                     if event.client.is_some() {
-                        shell.log(&format!("raiser update {},{}", position.0, position.1));
+                        g.log(&format!("raiser update {},{}", position.0, position.1));
                     }
                 }
                 Some(BindingPhase::End) => {
                     if event.client.is_some() {
-                        shell.log("raiser end");
+                        g.log("raiser end");
                     }
                 }
-                Some(BindingPhase::Cancel) if event.client.is_some() => shell.log("raiser cancel"),
+                Some(BindingPhase::Cancel) if event.client.is_some() => g.log("raiser cancel"),
                 Some(BindingPhase::Cancel) | None => {}
             }
             Ok(true)

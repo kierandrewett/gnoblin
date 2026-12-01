@@ -12,7 +12,7 @@ name = "shell_plus"
 crate-type = ["cdylib"]
 
 [dependencies]
-gnoblin-core = { path = "../../../gnoblin-core" }
+gnoblin = { path = "../../../gnoblin", default-features = false }
 
 [lints]
 workspace = true

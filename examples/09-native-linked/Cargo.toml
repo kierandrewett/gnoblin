@@ -11,12 +11,11 @@ publish.workspace = true
 name = "native_linked"
 crate-type = ["cdylib"]
 
-# The shell depends on the std SDK and the core SDK and nothing else. Both are declarations the dynamic linker resolves against the
+# The shell depends on the SDK (`gnoblin`) and nothing else. It is declarations the dynamic linker resolves against the
 # installed `libgnoblin-std.so.1` and `libgnoblin-core.so.1`: `readelf -d` on the built file lists those two as NEEDED and no other
 # library of ours, and no gnoblin symbol is defined in it but the entry point.
 [dependencies]
-gnoblin-core = { path = "../../crates/gnoblin-core" }
-gnoblin-std = { path = "../../crates/gnoblin-std" }
+gnoblin = { path = "../../crates/gnoblin" }
 
 [lints]
 workspace = true

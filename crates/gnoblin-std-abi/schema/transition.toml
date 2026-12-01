@@ -182,26 +182,26 @@ if client is not None:
     transition.play()  # then let it run on
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::TransitionOptions;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::TransitionOptions;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let client = model.input()?.primary()?.focused_client()?;
 
     if let Some(client) = client {
-        let transition = model.request_transition(
-            move || client.set_opacity(0.5),
+        let transition = model.request_transition_with(
+            move |_| client.set_opacity(0.5),
             Some(&TransitionOptions {
                 duration: 400.0,
                 autoplay: false,
                 ..TransitionOptions::default()
             }),
-            Some(|| Ok(())),
+            Some(|_: &Gnoblin| Ok(())),
         )?;
-        let _finished = transition.on_finished(|cancelled| println!("finished, cancelled: {cancelled}"))?;
+        let _finished = transition.on_finished(|_, cancelled| println!("finished, cancelled: {cancelled}"))?;
         transition.set_progress(0.25)?; // scrub to a quarter of the way
         transition.play()?; // then let it run on
     }
@@ -336,12 +336,12 @@ if client is not None:
 example.rust = '''
 use std::rc::Rc;
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::TransitionOptions;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::TransitionOptions;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let Some(client) = model.input()?.focused_client()? else {
         return Ok(());
@@ -352,15 +352,15 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         duration: 200.0,
         ..TransitionOptions::default()
     };
-    let fade = model.request_transition(
-        move || {
+    let fade = model.request_transition_with(
+        move |_| {
             writer.set_opacity(0.0)?;
             Ok(())
         },
         Some(&options),
-        Some(|| Ok(())),
+        Some(|_: &Gnoblin| Ok(())),
     )?;
-    fade.on_finished(move |cancelled| {
+    fade.on_finished(move |_, cancelled| {
         if !cancelled {
             let _ = client.close();
         }
@@ -422,12 +422,12 @@ if client is not None:
     Transition.request(move_to_origin, TransitionOptions(duration=400.0, easing=Easing.EASE_OUT))
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Easing, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Easing, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let Some(client) = model.input()?.focused_client()? else {
         return Ok(());
@@ -437,14 +437,14 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         easing: Easing::EaseOut,
         ..TransitionOptions::default()
     };
-    model.request_transition(
-        move || {
+    model.request_transition_with(
+        move |_| {
             client.set_x(0.0)?;
             client.set_y(0.0)?;
             Ok(())
         },
         Some(&options),
-        Some(|| Ok(())),
+        Some(|_: &Gnoblin| Ok(())),
     )?;
     Ok(())
 }
@@ -563,12 +563,12 @@ if workspace is not None and client is not None:
     GnoblinAugment.get().request_transition(stage, TransitionOptions(duration=250.0, easing=Easing.EASE_OUT))
 '''
 example.rust = '''
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspace = model.workspaces()?.by_id("dev")?;
@@ -583,8 +583,8 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             },
         )?
         .as_layout()?;
-        model.request_transition(
-            move || {
+        model.request_transition_with(
+            move |_| {
                 client.set_opacity(0.85)?;
                 client.set_x(120.0)?;
                 workspace.set_layout(&layout)?;
@@ -595,7 +595,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
                 easing: Easing::EaseOut,
                 ..TransitionOptions::default()
             }),
-            Some(|| Ok(())),
+            Some(|_: &Gnoblin| Ok(())),
         )?;
     }
     Ok(())

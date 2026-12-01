@@ -68,13 +68,13 @@ impl CanvasEvent {
 pub(crate) fn subscribe(ui: &Rc<Ui>) -> Res<()> {
     let ctx = ui.ctx;
     let g = &ui.g;
-    g.on_signal_named("tree", "event", move |event| {
+    g.on_signal_named("tree", "event", move |_, event| {
         if let (Some(ui), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
             ui.on_event(&raw);
         }
     })
     .map_err(core_fail)?;
-    g.on_node_destroyed("canvas", move |node| {
+    g.on_node_destroyed("canvas", move |_, node| {
         if let Some(ui) = find(ctx) {
             let cid = ui.w.borrow().by_node.get(&node.id().0).copied();
             if let Some(cid) = cid {
@@ -83,7 +83,7 @@ pub(crate) fn subscribe(ui: &Rc<Ui>) -> Res<()> {
         }
     })
     .map_err(core_fail)?;
-    g.on_class_property_changed("seat", "focus", move |_node, _value| {
+    g.on_class_property_changed("seat", "focus", move |_, _node, _value| {
         if let Some(ui) = find(ctx) {
             ui.focus_moved();
         }

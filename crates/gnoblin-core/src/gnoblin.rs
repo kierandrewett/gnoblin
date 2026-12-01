@@ -20,6 +20,7 @@ use gnoblin_core_abi::{
 };
 
 use crate::error::{CoreError, Result, check};
+use crate::events::Slot;
 use crate::sys;
 use crate::value::{CatalogMember, Class, MemberKind, NodeId, SignalEvent};
 
@@ -286,22 +287,24 @@ impl Host {
         check(unsafe { (self.api().request_exit)(self.ctx(), code) })
     }
 
-    /// Runs `hook` once when this generation retires or the compositor exits, before the generation's registrations are
-    /// removed.
+    /// Runs `hook` once, with this generation's handle, when this generation retires or the compositor exits, before the generation's
+    /// registrations are removed.
     pub fn on_shutdown<F>(&self, hook: F) -> Result<Subscription>
     where
-        F: FnOnce() + 'static,
+        F: FnOnce(&Host) + 'static,
     {
-        let slot = Box::into_raw(Box::new(CallbackSlot { f: Some(hook) }));
-        // SAFETY: `slot` is a leaked `Box<CallbackSlot<Option<F>>>`; the core hands it back to `shutdown_tramp::<F>` on the shell
-        // thread and to `drop_slot::<Option<F>>` exactly once. On failure the core has not adopted it and it is
-        // reclaimed below.
+        let slot = Box::into_raw(Box::new(Slot {
+            f: Some(hook),
+            g: self.clone(),
+        }));
+        // SAFETY: `slot` is a leaked `Box<Slot<Option<F>>>`; the core hands it back to `shutdown_tramp::<F>` on the shell thread and
+        // to `drop_slot::<Slot<Option<F>>>` exactly once. On failure the core has not adopted it and it is reclaimed below.
         let reg = unsafe {
             (self.api().on_shutdown)(
                 self.ctx(),
                 shutdown_tramp::<F>,
                 slot.cast(),
-                Some(drop_slot::<CallbackSlot<Option<F>>>),
+                Some(drop_slot::<Slot<Option<F>>>),
             )
         };
         self.adopt(reg, slot)
@@ -367,15 +370,15 @@ impl Host {
         Ok(collect.members)
     }
 
-    /// Calls `f` for every `signal` of `class`: of one node when `node` is given, of every node of the class when it is
-    /// `None`. `signal` is a member id from [`Host::member`].
+    /// Calls `f`, with this generation's handle, for every `signal` of `class`: of one node when `node` is given, of every node of the
+    /// class when it is `None`. `signal` is a member id from [`Host::member`].
     pub fn on_signal<F>(&self, node: Option<NodeId>, class: Class, signal: u32, f: F) -> Result<Subscription>
     where
-        F: FnMut(&SignalEvent<'_>) + 'static,
+        F: FnMut(&Host, &SignalEvent<'_>) + 'static,
     {
-        let slot = Box::into_raw(Box::new(CallbackSlot { f }));
+        let slot = Box::into_raw(Box::new(Slot { f, g: self.clone() }));
         // SAFETY: as for `on_shutdown`: `slot` is a leaked box the core hands back to `event_tramp::<F>` and
-        // `drop_slot::<CallbackSlot<F>>`.
+        // `drop_slot::<Slot<F>>`.
         let reg = unsafe {
             (self.api().on_signal)(
                 self.ctx(),
@@ -384,7 +387,7 @@ impl Host {
                 signal,
                 event_tramp::<F>,
                 slot.cast(),
-                Some(drop_slot::<CallbackSlot<F>>),
+                Some(drop_slot::<Slot<F>>),
             )
         };
         self.adopt(reg, slot)
@@ -393,7 +396,7 @@ impl Host {
     /// [`Host::on_signal`] with the class and signal looked up by name.
     pub fn on_signal_named<F>(&self, class: &str, signal: &str, f: F) -> Result<Subscription>
     where
-        F: FnMut(&SignalEvent<'_>) + 'static,
+        F: FnMut(&Host, &SignalEvent<'_>) + 'static,
     {
         let class = self.class(class)?;
         let signal = self.member(class, MemberKind::Signal, signal)?;
@@ -584,32 +587,33 @@ struct PostSlot<F> {
     ctx: GnoblinCtx,
 }
 
-pub(crate) unsafe extern "C" fn event_tramp<F: FnMut(&SignalEvent<'_>) + 'static>(
+pub(crate) unsafe extern "C" fn event_tramp<F: FnMut(&Host, &SignalEvent<'_>) + 'static>(
     user: *mut c_void,
     event: *const GnoblinEvent,
 ) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<CallbackSlot<F>>` leaked by `on_signal`. The core passes it back unchanged, on the shell thread,
-    // and does not free it before `drop_slot` runs, so it is live and not aliased during this call.
-    let slot = unsafe { &mut *user.cast::<CallbackSlot<F>>() };
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `on_signal`. The core passes it back unchanged, on the shell thread, and does not
+    // free it before `drop_slot` runs, so it is live and not aliased during this call.
+    let slot = unsafe { &mut *user.cast::<Slot<F>>() };
     // SAFETY: the core passes a pointer that is valid until this callback returns, or null.
     let Some(event) = (unsafe { event.as_ref() }) else {
         return abi::E_ERR;
     };
     let view = SignalEvent::new(event);
-    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&view))) {
+    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.g, &view))) {
         Ok(()) => abi::E_OK,
         Err(_) => abi::E_PANIC,
     }
 }
 
-unsafe extern "C" fn shutdown_tramp<F: FnOnce() + 'static>(user: *mut c_void) {
+unsafe extern "C" fn shutdown_tramp<F: FnOnce(&Host) + 'static>(user: *mut c_void) {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: as for `event_tramp`: the leaked `Box<CallbackSlot<Option<F>>>` of `on_shutdown`.
-    let slot = unsafe { &mut *user.cast::<CallbackSlot<Option<F>>>() };
+    // SAFETY: as for `event_tramp`: the leaked `Box<Slot<Option<F>>>` of `on_shutdown`.
+    let slot = unsafe { &mut *user.cast::<Slot<Option<F>>>() };
     if let Some(hook) = slot.f.take() {
         // A panic in a shutdown hook has been reported by the panic hook; nothing is left to do with it.
-        let _ = catch_unwind(AssertUnwindSafe(hook));
+        let g = &slot.g;
+        let _ = catch_unwind(AssertUnwindSafe(|| hook(g)));
     }
 }
 

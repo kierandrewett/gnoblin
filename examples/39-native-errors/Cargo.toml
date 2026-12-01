@@ -14,7 +14,7 @@ crate-type = ["cdylib"]
 # The shell depends on the core SDK and nothing else. A failed call gives a `Fail` that says why it failed (`code`) and which call it was
 # (`target`); `?` turns it into the core's own error type, which keeps the words and not the code.
 [dependencies]
-gnoblin-core = { path = "../../crates/gnoblin-core" }
+gnoblin = { path = "../../crates/gnoblin", default-features = false }
 
 [lints]
 workspace = true

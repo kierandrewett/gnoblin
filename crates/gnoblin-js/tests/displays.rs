@@ -2,7 +2,7 @@
 //! viewport, `gnoblin.displays` and `input.activeDisplay`, over the fake compositor of `tests/common`.
 //!
 //! The scripts are written the way the specification writes them. What the real compositor does with
-//! the output requests, the mirror and the span is `crates/gnoblin/tests/js_shell.rs`.
+//! the output requests, the mirror and the span is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 

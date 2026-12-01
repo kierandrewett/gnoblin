@@ -17,7 +17,7 @@
 # On Debian (an Agent37 instance has no GPU; the GLES scenario then runs on Mesa's llvmpipe):
 #   apt-get install -y --no-install-recommends grim foot wtype dbus dbus-daemon fonts-dejavu-core \
 #       libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri
-#   cargo build --release -p gnoblin -p gnoblinctl -p gnoblin-core-impl   (the binary records libgnoblin-core.so.1; the
+#   cargo build --release -p gnoblin-bin -p gnoblinctl -p gnoblin-core-impl   (the binary records libgnoblin-core.so.1; the
 #   core-impl build links it beside the binary, `cargo xtask stage --release` does it too)
 #   scripts/js-shell-screenshots.sh ./shots
 set -euo pipefail
@@ -340,7 +340,7 @@ gnoblin.workspaces.add(new Workspace({ id: \"dev\", layout: new DwindleLayout({ 
 # window-menu: the stock window menu, opened by the window-menu key (Alt+Space) that wtype sends through the virtual
 # keyboard protocol. A titlebar right click needs a pointer, and a shipped session offers no way to inject one: its EIS
 # socket stays closed until a remote desktop session is approved, so the click is proved by the real-compositor tests
-# (crates/gnoblin/tests/js_shell.rs) and not drawn here.
+# (crates/gnoblin-bin/tests/js_shell.rs) and not drawn here.
 scenario_window_menu() {
     start_session
     plain_window org.example.status "gnoblinctl status" "#1e3a5f" "gnoblinctl status"
@@ -354,7 +354,7 @@ scenario_window_menu() {
 
 # lock: the session locked, then asked for a picture. The compositor refuses every capture of a locked session (a still, a
 # stream and screencopy alike), so no PNG is the expected outcome and what is kept is grim's answer. The lock screen and
-# the compositor's lock card are therefore checked by the scene (crates/gnoblin/tests/js_lock.rs) and not drawn here.
+# the compositor's lock card are therefore checked by the scene (crates/gnoblin-bin/tests/js_lock.rs) and not drawn here.
 scenario_lock() {
     start_session
     plain_window org.example.status "gnoblinctl status" "#1e3a5f" "gnoblinctl status"

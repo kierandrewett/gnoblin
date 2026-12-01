@@ -333,11 +333,11 @@ It writes a Cargo project in `rust-shell/` of the config directory, a `cdylib` c
 that build it and make `gnoblin` find the library. The project is its own Cargo workspace, so a workspace around the config
 directory does not adopt it.
 
-The project depends on the `gnoblin-core` and `gnoblin-std` crates of the Gnoblin repository, which are not on crates.io:
+The project depends on the `gnoblin` crate of the Gnoblin repository, which is not on crates.io:
 
 - By default the manifest names the repository on GitHub.
-- With `--sdk PATH` it names the checkout of the Gnoblin source at `PATH`, which must hold `crates/gnoblin-core` and
-  `crates/gnoblin-std`. `--sdk` is for `--language rust` only.
+- With `--sdk PATH` it names the checkout of the Gnoblin source at `PATH`, which must hold `crates/gnoblin`. `--sdk` is for
+  `--language rust` only.
 
 ```sh
 gnoblinctl config init --language rust

@@ -63,15 +63,15 @@ manager.add_profile(side)
 ```
 
 ```rust
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     DisplayManager, OutputMatch, OutputPosition, OutputProfile, OutputProfileOptions, PositionKind, ProfileSettings,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let manager = DisplayManager::get(&std)?;
 
@@ -217,16 +217,16 @@ manager.add_display(spanned)
 ```
 
 ```rust
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
     Camera2D, Display, DisplayManager, DisplayOptions, DisplaySelector, OutputMatch, OutputProfile, PresentMode,
     Viewport, ViewportOptions, Workspace, Workspaces,
 };
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let manager = DisplayManager::get(&std)?;
     let mut selectors = Vec::new();

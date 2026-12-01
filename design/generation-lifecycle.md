@@ -386,7 +386,7 @@ The engine-side protocol then has no caller and is deleted:
 - the engine's own `Processes` and claim staging;
 - `JsRole`'s inline reload mode.
 
-Both test rigs (`crates/gnoblin-js/tests/common/native.rs`, `crates/gnoblin/tests/support/core_rig.rs`) drive
+Both test rigs (`crates/gnoblin-js/tests/common/native.rs`, `crates/gnoblin-bin/tests/support/core_rig.rs`) drive
 `Lifecycle` and stop copying the commit order.
 
 ### How std attaches
@@ -491,7 +491,7 @@ phase did what it says; the full binaries of every touched crate run as well.
 - A Rust host function `host::abandon_generation(ctx)` mirrors `NativeModule::abandon` for rigs. It is not ABI.
 - **Proves it**: a new test in `crates/gnoblin-std-impl/tests/` over the core rig: open A, stage B, B opens std,
   abandon B; std's `stats(B)` answers `E_RETIRED`, and A's later retire hands its places to its successor only.
-  Also `crates/gnoblin/tests/reload_session.rs` (example 18) and `crates/gnoblin-core-impl/tests/reload.rs`.
+  Also `crates/gnoblin-bin/tests/reload_session.rs` (example 18) and `crates/gnoblin-core-impl/tests/reload.rs`.
 - **Depends on**: nothing.
 - **Done** (lane GenRetire): `9c892991f` fix(std,core): an abandoned generation retires in std and in the core's object library.
     - std: every part that keeps state per generation registers its end with `retirement::on_retire`
@@ -558,7 +558,7 @@ phase did what it says; the full binaries of every touched crate run as well.
   add `ending`, the `Staged` token, init timing for `start`, and key `Processes`' stage by owner.
 - **Proves it**: shell-host unit tests with a recording observer and a fake runtime entry: every refusal comes before
   the first shutdown hook; an unconsumed `Staged` abandons on drop; a spawn by the serving generation during a stage
-  starts at once. `crates/gnoblin-core-impl/tests/reload.rs`; `crates/gnoblin/tests/{reload_session, reload_scripts,
+  starts at once. `crates/gnoblin-core-impl/tests/reload.rs`; `crates/gnoblin-bin/tests/{reload_session, reload_scripts,
 native_shell_failures}.rs`; a new `reload_scripts` case in which a Python shell imports a module lazily after a
   reload.
 - **Depends on**: nothing on the std side. It can land beside phases 1 to 3.
@@ -575,7 +575,7 @@ native_shell_failures}.rs`; a new `reload_scripts` case in which a Python shell 
 
 - `gnoblin-runtime-js` fills `activate` and `abandon`; `start` only stages. Contexts are per generation; the engine
   id is the core's. Delete the engine-side protocol listed in section 2 and move both rigs onto `Lifecycle`.
-- **Proves it**: every gnoblin-js and gnoblin-runtime-js binary; `crates/gnoblin/tests/js_shell.rs`; the TypeScript
+- **Proves it**: every gnoblin-js and gnoblin-runtime-js binary; `crates/gnoblin-bin/tests/js_shell.rs`; the TypeScript
   case of `reload_scripts`; a new test in which a JS reload whose `start` overran the init budget is refused and the
   old generation keeps serving with its engine context intact.
 - **Depends on**: review candidate 3 (deleting the TypeScript-library branch of `gnoblin-js`), because `SwapHost`'s

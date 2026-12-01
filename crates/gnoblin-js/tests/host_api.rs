@@ -9,7 +9,7 @@
 //!
 //! The session connection is a fake here: an [`Owner`] verb link that records the verbs and requests the script began
 //! and plays back the answers and signals a compositor would send. Processes are real children of the test. What the
-//! real compositor does with a session call is `crates/gnoblin/tests/js_shell.rs`.
+//! real compositor does with a session call is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 mod common;
 

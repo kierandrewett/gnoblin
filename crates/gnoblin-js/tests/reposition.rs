@@ -3,7 +3,7 @@
 //!
 //! The cases are the retired shell's `the retired retired corpus`, with the same inputs and the same
 //! expected values. A key goes to the node that holds the seat's focus, as the real path delivers it; the real
-//! compositor's own proof is `crates/gnoblin/tests/js_shell.rs`.
+//! compositor's own proof is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 

@@ -178,7 +178,10 @@ fn str_of<'a>(raw: &GnoblinStr) -> &'a str {
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(raw.ptr, raw.len) }).unwrap_or("")
 }
 
-unsafe extern "C" fn claim_tramp<F: FnMut(&RawClaim<'_>)>(user: *mut c_void, event: *const GnoblinClaimEvent) -> i32 {
+unsafe extern "C" fn claim_tramp<F: FnMut(&Host, &RawClaim<'_>)>(
+    user: *mut c_void,
+    event: *const GnoblinClaimEvent,
+) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
     // SAFETY: `user` is the `Box<Slot<F>>` leaked at registration, handed back unchanged on the shell thread and not freed before
     // `drop_slot` runs.
@@ -201,17 +204,17 @@ unsafe extern "C" fn claim_tramp<F: FnMut(&RawClaim<'_>)>(user: *mut c_void, eve
         rotation: event.rotation,
         time: event.time,
     };
-    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&raw))) {
+    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.g, &raw))) {
         Ok(()) => abi::E_OK,
         Err(_) => abi::E_PANIC,
     }
 }
 
 impl Host {
-    /// Claims `spec` on the seat and calls `f` for each event of the claim.
+    /// Claims `spec` on the seat and calls `f` for each event of the claim, with the generation's handle.
     fn claim_raw<F>(&self, spec: &GnoblinClaim, f: Option<F>) -> Result<Subscription>
     where
-        F: FnMut(&RawClaim<'_>) + 'static,
+        F: FnMut(&Host, &RawClaim<'_>) + 'static,
     {
         self.attach()?;
         let seat = self.main_seat()?;
@@ -254,26 +257,28 @@ impl Host {
         }
     }
 
-    /// Claims the key chord `chord` and calls `f` each time it is pressed. The compositor withholds the chord from every client.
-    /// The chord is claimed on the shell's seat, for every keyboard.
+    /// Claims the key chord `chord` and calls `f` each time it is pressed, with this generation's handle. The compositor withholds
+    /// the chord from every client. The chord is claimed on the shell's seat, for every keyboard.
     ///
     /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most shell authors) or the
     /// compositor's own `<Super>Return`, `<Control><Alt>Delete`. It is claimed as it is written: the compositor's parser reads both
     /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::host::CallbackResult)), so
-    /// `|| g.spawn("foot")` is a whole callback.
+    /// `|g| g.spawn("foot")` is a whole callback.
     ///
-    /// ```ignore
-    /// g.bind("Super+Return", || g.spawn("foot"))?;
+    /// ```no_run
+    /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// g.bind("Super+Return", |g| g.spawn("foot"))?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn bind<F, R>(&self, chord: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut() -> R + 'static,
+        F: FnMut(&Host) -> R + 'static,
         R: CallbackResult,
     {
-        let g = self.clone();
-        self.bind_events(chord, move |event| {
+        self.bind_events(chord, move |g, event| {
             if event.state == ChordState::Press {
-                f().settle(&g, "bind");
+                f(g).settle(g, "bind");
             }
         })
     }
@@ -281,14 +286,13 @@ impl Host {
     /// Claims a key chord (either spelling, see [`bind`](Host::bind)) and calls `f` for each press, release and repeat of it.
     pub fn bind_events<F, R>(&self, chord: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&ChordEvent) -> R + 'static,
+        F: FnMut(&Host, &ChordEvent) -> R + 'static,
         R: CallbackResult,
     {
         let spec = Self::claim_spec(abi::CLAIM_CHORD, abi::CLAIM_FLAG_GRAB, 0, chord, "", 0);
-        let g = self.clone();
         self.claim_raw(
             &spec,
-            Some(move |raw: &RawClaim<'_>| {
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_CHORD {
                     return;
                 }
@@ -297,11 +301,14 @@ impl Host {
                     "repeat" => ChordState::Repeat,
                     _ => ChordState::Press,
                 };
-                f(&ChordEvent {
-                    chord: raw.text.to_owned(),
-                    state,
-                })
-                .settle(&g, "bind");
+                f(
+                    g,
+                    &ChordEvent {
+                        chord: raw.text.to_owned(),
+                        state,
+                    },
+                )
+                .settle(g, "bind");
             }),
         )
     }
@@ -310,28 +317,30 @@ impl Host {
     /// each step of the drag. With exactly the chord's modifiers held, the press is withheld from clients.
     pub fn bind_pointer<F, R>(&self, chord: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&PointerDrag) -> R + 'static,
+        F: FnMut(&Host, &PointerDrag) -> R + 'static,
         R: CallbackResult,
     {
         let spec = Self::claim_spec(abi::CLAIM_CHORD, 0, 0, chord, "", 0);
-        let g = self.clone();
         self.claim_raw(
             &spec,
-            Some(move |raw: &RawClaim<'_>| {
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_POINTER_CHORD {
                     return;
                 }
-                f(&PointerDrag {
-                    phase: DragPhase::parse(raw.state),
-                    x: raw.x,
-                    y: raw.y,
-                    dx: raw.dx,
-                    dy: raw.dy,
-                    button: raw.button,
-                    modifiers: raw.text.to_owned(),
-                    time: raw.time,
-                })
-                .settle(&g, "bind_pointer");
+                f(
+                    g,
+                    &PointerDrag {
+                        phase: DragPhase::parse(raw.state),
+                        x: raw.x,
+                        y: raw.y,
+                        dx: raw.dx,
+                        dy: raw.dy,
+                        button: raw.button,
+                        modifiers: raw.text.to_owned(),
+                        time: raw.time,
+                    },
+                )
+                .settle(g, "bind_pointer");
             }),
         )
     }
@@ -339,7 +348,7 @@ impl Host {
     /// Claims every touchpad gesture of `kind` with `fingers` contacts (2 to 5) and calls `f` for each step.
     pub fn bind_gesture<F, R>(&self, kind: GestureKind, fingers: u8, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&GestureEvent) -> R + 'static,
+        F: FnMut(&Host, &GestureEvent) -> R + 'static,
         R: CallbackResult,
     {
         let name = match kind {
@@ -347,23 +356,25 @@ impl Host {
             GestureKind::Pinch => "pinch",
         };
         let spec = Self::claim_spec(abi::CLAIM_GESTURE, 0, i64::from(fingers), name, "", 0);
-        let g = self.clone();
         self.claim_raw(
             &spec,
-            Some(move |raw: &RawClaim<'_>| {
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_GESTURE {
                     return;
                 }
-                f(&GestureEvent {
-                    kind: raw.text.to_owned(),
-                    fingers: raw.fingers,
-                    phase: DragPhase::parse(raw.state),
-                    dx: raw.dx,
-                    dy: raw.dy,
-                    scale: raw.scale,
-                    rotation: raw.rotation,
-                })
-                .settle(&g, "bind_gesture");
+                f(
+                    g,
+                    &GestureEvent {
+                        kind: raw.text.to_owned(),
+                        fingers: raw.fingers,
+                        phase: DragPhase::parse(raw.state),
+                        dx: raw.dx,
+                        dy: raw.dy,
+                        scale: raw.scale,
+                        rotation: raw.rotation,
+                    },
+                )
+                .settle(g, "bind_gesture");
             }),
         )
     }
@@ -372,25 +383,27 @@ impl Host {
     /// press and release: the buttons reach no client or node while the claim stands.
     pub fn claim_pointer_buttons<F, R>(&self, device: &str, mut f: F) -> Result<Subscription>
     where
-        F: FnMut(&PointerButton) -> R + 'static,
+        F: FnMut(&Host, &PointerButton) -> R + 'static,
         R: CallbackResult,
     {
         let spec = Self::claim_spec(abi::CLAIM_POINTER, 0, 0, "", device, 0);
-        let g = self.clone();
         self.claim_raw(
             &spec,
-            Some(move |raw: &RawClaim<'_>| {
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_POINTER_BUTTON {
                     return;
                 }
-                f(&PointerButton {
-                    button: raw.button,
-                    pressed: raw.state == "press",
-                    x: raw.x,
-                    y: raw.y,
-                    time: raw.time,
-                })
-                .settle(&g, "claim_pointer_buttons");
+                f(
+                    g,
+                    &PointerButton {
+                        button: raw.button,
+                        pressed: raw.state == "press",
+                        x: raw.x,
+                        y: raw.y,
+                        time: raw.time,
+                    },
+                )
+                .settle(g, "claim_pointer_buttons");
             }),
         )
     }
@@ -399,13 +412,13 @@ impl Host {
     /// for every device, while the claim stands.
     pub fn claim_device(&self, device: &str) -> Result<Subscription> {
         let spec = Self::claim_spec(abi::CLAIM_DEVICE, 0, 0, "", device, 0);
-        self.claim_raw::<fn(&RawClaim<'_>)>(&spec, None)
+        self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 
     /// Takes the seat's pointer, keyboard or both for `node`, a node of the shell's own: while the grab stands, no client, claim or
     /// other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
     pub fn grab_input(&self, node: &Node, scope: GrabScope) -> Result<Subscription> {
         let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, scope.text(), "", node.id().0);
-        self.claim_raw::<fn(&RawClaim<'_>)>(&spec, None)
+        self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 }

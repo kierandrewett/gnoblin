@@ -134,7 +134,7 @@ fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
 fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
-    g.on_signal_named("tree", "event", move |event| {
+    g.on_signal_named("tree", "event", move |_, event| {
         if let (Some(world), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
             world.on_event(&raw);
         }
@@ -145,11 +145,12 @@ fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
         ("window", WINDOW_PROPERTIES.as_slice()),
         ("screen", SCREEN_PROPERTIES.as_slice()),
     ] {
-        g.on_node_created(class, move |_node| ask(ctx)).map_err(core_fail)?;
-        g.on_node_destroyed(class, move |_node| ask(ctx)).map_err(core_fail)?;
+        g.on_node_created(class, move |_, _node| ask(ctx)).map_err(core_fail)?;
+        g.on_node_destroyed(class, move |_, _node| ask(ctx))
+            .map_err(core_fail)?;
         for property in properties {
             // A property the compositor's schema does not have is not one to follow.
-            let _ = g.on_class_property_changed(class, property, move |_node, _value| ask(ctx));
+            let _ = g.on_class_property_changed(class, property, move |_, _node, _value| ask(ctx));
         }
     }
     Ok(())

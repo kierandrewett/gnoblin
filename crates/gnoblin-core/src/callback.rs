@@ -1,11 +1,15 @@
 //! What a callback may return.
 //!
 //! Every `on_*`, `bind*`, `after` and `every` closure may return `()` or a `Result`, so a callback written with `?` or ending in a
-//! fallible call needs no `.ok()`:
+//! fallible call needs no `.ok()`. A callback is handed the root it runs for first (`&Gnoblin` on the typed root, `&Host` on the host
+//! layer), so it never captures a clone of it:
 //!
-//! ```ignore
-//! g.bind("Super+Return", || g.spawn("foot"))?;
-//! g.on_client_created(|window| workspace.add(window))?;
+//! ```no_run
+//! # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+//! g.bind("Super+Return", |g| g.spawn("foot"))?;
+//! g.on_client_created(|g, window| g.log(&format!("window {} opened", window.id().0)))?;
+//! # Ok(())
+//! # }
 //! ```
 //!
 //! An `Err` is not a panic and does not stop the shell: the SDK writes it to the core's log as a warning that names the

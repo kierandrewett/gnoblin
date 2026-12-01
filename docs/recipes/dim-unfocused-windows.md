@@ -28,16 +28,14 @@ Gnoblin.get().clients.add_listener(DimUnfocused())
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ClientCollectionListenerHandlers, Gnoblin};
+use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
-    let model = Gnoblin::get(&objects)?;
-    let clients = model.clients()?;
+    let clients = g.clients()?;
     let listener = ClientCollectionListenerHandlers {
-        on_focus_changed: Some(Box::new(|client, focused| {
+        on_focus_changed: Some(Box::new(|_, client, focused| {
             client.set_opacity(if focused { 1.0 } else { 0.95 })?;
             Ok(())
         })),
@@ -91,34 +89,29 @@ Gnoblin.get().clients.add_listener(FadeUnfocused())
 ```
 
 ```rust
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::{ClientCollectionListenerHandlers, Gnoblin};
-use gnoblin_std::{Easing, TransitionOptions};
-use gnoblin_std::prelude::*;
+use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};
+use gnoblin::std::{Easing, TransitionOptions};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let clients = model.clients()?;
-    let transitioner = Rc::clone(&model);
+    let clients = g.clients()?;
     let listener = ClientCollectionListenerHandlers {
-        on_focus_changed: Some(Box::new(move |client, focused| {
+        on_focus_changed: Some(Box::new(|g, client, focused| {
             let options = TransitionOptions {
                 duration: 180.0,
                 easing: Easing::Linear,
                 delay: 0.0,
                 autoplay: true,
             };
-            transitioner.request_transition(
-                move || {
+            g.request_transition_with(
+                move |_| {
                     client.set_opacity(if focused { 1.0 } else { 0.95 })?;
                     Ok(())
                 },
                 Some(&options),
-                Some(|| Ok(())),
+                Some(|_: &Gnoblin| Ok(())),
             )?;
             Ok(())
         })),

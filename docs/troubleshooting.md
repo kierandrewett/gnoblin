@@ -121,8 +121,8 @@ A bad argument throws `TypeError` or `RangeError` in TypeScript and raises `Type
 In Python, subclasses such as `RetiredError` and `NodeGoneError` say the kind of failure and `code` says the reason, so catch
 `GnoblinError` and read `code`.
 
-In Rust, `?` into `gnoblin_core::Result` keeps the words and drops the code and target. Match the `Fail` first when you need
-them.
+In Rust, a failed call is a `gnoblin::Fail` with the code and the target, and `?` into `gnoblin::Result` keeps it. Match on its
+`code` when the reason matters.
 
 A write to a read-only property is a `GnoblinError` with `read_only`, and a callback that raises, throws or panics does not stop
 the shell: the error is logged with its trace and the next event is delivered. The [Reference](/reference) lists the codes.

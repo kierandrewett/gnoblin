@@ -137,9 +137,9 @@ const CLIENT_SIDE: &[&str] = &[
     "xdg-desktop-portal-gnoblin",
 ];
 
-/// The SDK tier: the crates a shell author depends on
-/// (`gnoblin-core = "1"`, `gnoblin-std = "1"`). They hold `extern` declarations and safe wrappers and
-/// are compiled into the shell, so they may never carry a workspace crate along (see [`sdk_isolation`]).
+/// The SDK tier: the crates compiled into a shell. A shell author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
+/// `gnoblin-core` at its root and `gnoblin-std` as `gnoblin::std`. They hold `extern` declarations and safe wrappers and are compiled
+/// into the shell, so they may never carry a workspace crate along (see [`sdk_isolation`]).
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-macros",
@@ -148,6 +148,7 @@ const SDK: &[&str] = &[
     "gnoblin-std-abi",
     "gnoblin-std-dyn",
     "gnoblin-std",
+    "gnoblin",
 ];
 
 /// The part of [`SDK`] that belongs to core. `gnoblin-std` sits above it, so it may name them; nothing
@@ -210,7 +211,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-compat-wayland-mutter-x11-interop",
     "gnoblin-core",
     "gnoblin-core-abi",
-    "gnoblin",
+    "gnoblin-bin",
     "gnoblin-fixture-launcher",
     "gnoblin-fixture-runtime-test",
     "gnoblin-fixture-shell-hot",
@@ -234,7 +235,7 @@ const LINT_OPT_OUT: &[&str] = &[
 /// Exactly one crate, and deliberately not the whole [`COMPAT_HOSTS`] set: a role crate that
 /// serves an adapter is still a client, and the rules over a client are
 /// `client-side-isolation`'s, not this one's.
-const SESSION_BINARY: &str = "gnoblin";
+const SESSION_BINARY: &str = "gnoblin-bin";
 
 /// The core library crate: the compositor, the compat wiring and the shell host linked into `libgnoblin-core.so.1`. The
 /// launcher reaches it through the ABI and never names it ([`core_through_abi`]); it is the one crate besides the launcher
@@ -244,7 +245,7 @@ const CORE_LIBRARY: &str = "gnoblin-core-impl";
 /// The composition root. The launcher does not link it: it is a dependency of [`CORE_LIBRARY`].
 const COMPOSITION_ROOT: &str = "gnoblin-compositor";
 
-/// The leaf ABI crate whose link stub `crates/gnoblin/build.rs` uses; the session binary may name it as a build dependency.
+/// The leaf ABI crate whose link stub `crates/gnoblin-bin/build.rs` uses; the session binary may name it as a build dependency.
 const CORE_ABI_CRATE: &str = "gnoblin-core-abi";
 
 /// The crate that wires the compat adapters into a process. It is a compat crate but not an
@@ -1514,7 +1515,7 @@ mod tests {
     #[test]
     fn the_session_binary_may_depend_on_the_guardian_and_the_compat_host() {
         assert_eq!(
-            violations(&[("gnoblin", &["gnoblin-session", "gnoblin-compat-host"])]),
+            violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-compat-host"])]),
             Vec::<String>::new()
         );
     }
@@ -1522,18 +1523,18 @@ mod tests {
     #[test]
     fn the_session_binary_reaches_the_compositor_only_through_the_core_library() {
         for library in ["gnoblin-compositor", "gnoblin-core-impl"] {
-            let found: Vec<String> = violations(&[("gnoblin", &[library])])
+            let found: Vec<String> = violations(&[("gnoblin-bin", &[library])])
                 .into_iter()
                 .filter(|line| line.contains("[core-through-abi]"))
                 .collect();
             assert_eq!(found.len(), 1, "{library}: {found:?}");
             assert!(
-                found[0].starts_with(&format!("gnoblin -> {library} [core-through-abi]")),
+                found[0].starts_with(&format!("gnoblin-bin -> {library} [core-through-abi]")),
                 "{found:?}"
             );
             // A development dependency may: a test builds a session in its own process, and that edge cannot ship.
             assert!(
-                !edge_violations("gnoblin", library, "dev")
+                !edge_violations("gnoblin-bin", library, "dev")
                     .iter()
                     .any(|line| line.contains("[core-through-abi]")),
             );
@@ -1544,7 +1545,7 @@ mod tests {
     fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_shell_discovery_rule() {
         assert_eq!(
             violations(&[(
-                "gnoblin",
+                "gnoblin-bin",
                 &["gnoblin-config", "gnoblin-proto", "gnoblin-shell-discovery"]
             )]),
             Vec::<String>::new()
@@ -1571,12 +1572,12 @@ mod tests {
 
     #[test]
     fn the_session_binary_links_the_compat_host_and_no_adapter() {
-        let host_only = violations(&[("gnoblin", &["gnoblin-session", "gnoblin-compat-host"])]);
+        let host_only = violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-compat-host"])]);
         assert!(
             !host_only.iter().any(|found| found.contains("[compat-host]")),
             "{host_only:?}"
         );
-        let adapter = violations(&[("gnoblin", &["gnoblin-compat-wayland-gtk-shell1"])]);
+        let adapter = violations(&[("gnoblin-bin", &["gnoblin-compat-wayland-gtk-shell1"])]);
         assert_eq!(
             adapter.iter().filter(|found| found.contains("[compat-host]")).count(),
             1,
@@ -1635,7 +1636,7 @@ mod tests {
     #[test]
     fn the_session_binary_may_depend_on_the_logging_facade() {
         assert_eq!(
-            violations(&[("gnoblin", &["gnoblin-session", "gnoblin-log"])]),
+            violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-log"])]),
             Vec::<String>::new()
         );
     }
@@ -1796,7 +1797,7 @@ mod tests {
         // `clap` parses the one flag and `tempfile` is the test's; neither is a
         // subsystem.
         assert_eq!(
-            violations(&[("gnoblin", &["gnoblin-session", "clap"])]),
+            violations(&[("gnoblin-bin", &["gnoblin-session", "clap"])]),
             Vec::<String>::new()
         );
     }
@@ -1806,7 +1807,7 @@ mod tests {
         // The binary is what runs a role, so it names the crates that own one.
         assert_eq!(
             violations(&[(
-                "gnoblin",
+                "gnoblin-bin",
                 &[
                     "gnoblin-session",
                     "gnoblin-js",
@@ -1881,7 +1882,7 @@ mod tests {
     fn the_session_binary_may_build_against_the_core_abi_crate_but_not_call_it() {
         let build_edge = |kind: serde_json::Value| {
             let document = serde_json::json!({ "packages": [
-                { "name": "gnoblin", "dependencies": [{ "name": "gnoblin-core-abi", "kind": kind }] },
+                { "name": "gnoblin-bin", "dependencies": [{ "name": "gnoblin-core-abi", "kind": kind }] },
                 { "name": "gnoblin-core-abi", "dependencies": [] },
             ] });
             let graph = from_json(&document.to_string()).expect("the fixture parses");
@@ -1891,17 +1892,17 @@ mod tests {
         let normal = build_edge(serde_json::Value::Null);
         assert_eq!(normal.len(), 1, "{normal:?}");
         assert!(
-            normal[0].starts_with("gnoblin -> gnoblin-core-abi [binary-roots]"),
+            normal[0].starts_with("gnoblin-bin -> gnoblin-core-abi [binary-roots]"),
             "{normal:?}"
         );
     }
 
     #[test]
     fn the_session_binary_may_not_depend_on_a_subsystem() {
-        let reported = violations(&[("gnoblin", &["gnoblin-session", "gnoblin-wayland"])]);
+        let reported = violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-wayland"])]);
         assert_eq!(reported.len(), 1, "expected one violation, got {reported:#?}");
         assert!(
-            reported[0].starts_with("gnoblin -> gnoblin-wayland [binary-roots]"),
+            reported[0].starts_with("gnoblin-bin -> gnoblin-wayland [binary-roots]"),
             "unexpected violation: {}",
             reported[0]
         );
@@ -2464,18 +2465,18 @@ mod tests {
     #[test]
     fn an_implementation_crate_is_a_development_dependency_only() {
         for imp in IMPL {
-            let normal = edge_violations("gnoblin", imp, "normal");
+            let normal = edge_violations("gnoblin-bin", imp, "normal");
             assert!(
                 normal.iter().any(|line| line.contains("[impl-sealed]")),
                 "{imp}: {normal:?}"
             );
-            let build = edge_violations("gnoblin", imp, "build");
+            let build = edge_violations("gnoblin-bin", imp, "build");
             assert!(
                 build.iter().any(|line| line.contains("[impl-sealed]")),
                 "{imp}: {build:?}"
             );
             assert!(
-                !edge_violations("gnoblin", imp, "dev")
+                !edge_violations("gnoblin-bin", imp, "dev")
                     .iter()
                     .any(|line| line.contains("[impl-sealed]")),
                 "a test target may load {imp}"

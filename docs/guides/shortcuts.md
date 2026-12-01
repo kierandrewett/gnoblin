@@ -41,15 +41,12 @@ def launcher():
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+Return", move || shell.spawn(&["foot".to_owned()], None))?;
-    let shell = g.clone();
-    g.bind("Super+d", move || shell.spawn(&["fuzzel".to_owned()], None))?;
+    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
+    g.bind("Super+d", |g| g.spawn(["fuzzel"]))?;
     Ok(())
 }
 ```
@@ -96,21 +93,18 @@ def greet():
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+q", move || -> gnoblin_std::Result<()> {
-        if let Some(client) = shell.clients()?.focused()? {
+    g.bind("Super+q", |g| -> gnoblin::Result<()> {
+        if let Some(client) = g.clients()?.focused()? {
             client.close()?;
         }
         Ok(())
     })?;
-    let shell = g.clone();
-    g.bind("Super+m", move || shell.spawn(&["notify-send".to_owned(), "Gnoblin".to_owned(), "hello".to_owned()], None))?;
+    g.bind("Super+m", |g| g.spawn(["notify-send", "Gnoblin", "hello"]))?;
     Ok(())
 }
 ```
@@ -162,14 +156,12 @@ seat.bind("Super+Down", toggle_window)
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    g.bind("Super+Down", move || -> gnoblin::Res<()> {
-        let input = model.input()?;
+    g.bind("Super+Down", |g| -> gnoblin::Res<()> {
+        let input = g.input()?;
         let primary = input.primary()?;
         let Some(client) = primary.focused_client()? else { return Ok(()) };
         if client.maximised()? {
@@ -248,15 +240,12 @@ def dimmer():
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("XF86MonBrightnessUp", move || shell.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%+".to_owned()], None))?;
-    let shell = g.clone();
-    g.bind("XF86MonBrightnessDown", move || shell.spawn(&["brightnessctl".to_owned(), "set".to_owned(), "5%-".to_owned()], None))?;
+    g.bind("XF86MonBrightnessUp", |g| g.spawn(["brightnessctl", "set", "5%+"]))?;
+    g.bind("XF86MonBrightnessDown", |g| g.spawn(["brightnessctl", "set", "5%-"]))?;
     Ok(())
 }
 ```
@@ -294,13 +283,11 @@ def log_time():
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let shell = g.clone();
-    g.bind("Super+Shift+t", move || shell.spawn(&["sh".to_owned(), "-c".to_owned(), "date >> \"$HOME/shortcut.log\"".to_owned()], None))?;
+    g.bind("Super+Shift+t", |g| g.spawn(["sh", "-c", "date >> \"$HOME/shortcut.log\""]))?;
     Ok(())
 }
 ```
@@ -333,16 +320,15 @@ ResizeBinding(trigger="Alt+MouseRight+Drag").install()
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_std::{
+use gnoblin::Gnoblin;
+use gnoblin::std::{
     FloatingLayout, MoveBinding, MoveBindingOptions, ResizeBinding, ResizeBindingOptions, Workspace, WorkspaceOptions,
     Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let layout = FloatingLayout::new(&objects)?.as_layout()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions { name: None, gaps: None, layout: Some(layout) })?;
@@ -351,12 +337,12 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         &objects,
         MoveBindingOptions { priority: None, trigger: Some("Alt+MouseLeft+Drag".into()), snap: None, snap_margin: None },
     )?
-    .install(None)?;
+    .install()?;
     ResizeBinding::new_with(
         &objects,
         ResizeBindingOptions { priority: None, trigger: Some("Alt+MouseRight+Drag".into()), grip: None },
     )?
-    .install(None)?;
+    .install()?;
     Ok(())
 }
 ```

@@ -60,7 +60,7 @@ pub(crate) fn verb_call(
 pub(crate) fn verb_subscribe(class: &str, signal: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
     register(|g| {
-        g.subscribe(class, signal, move |event| {
+        g.subscribe(class, signal, move |_, event| {
             fire("verb_subscribe", &callback, |py, f| {
                 let values = event
                     .values()

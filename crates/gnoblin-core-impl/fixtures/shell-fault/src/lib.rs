@@ -1,4 +1,4 @@
-//! A shell that misbehaves when a test tells it to, for the failure tests of an in-process native shell (`crates/gnoblin/tests/native_shell_failures.rs`).
+//! A shell that misbehaves when a test tells it to, for the failure tests of an in-process native shell (`crates/gnoblin-bin/tests/native_shell_failures.rs`).
 //!
 //! The test and the shell talk through a directory (`GNOBLIN_FIXTURE_DIR`) and nothing else, so the shell needs no protocol:
 //!
@@ -21,9 +21,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::host::Rect;
+use gnoblin::Gnoblin;
+use gnoblin::host::Rect;
 
 /// The time as the test reads it: milliseconds since the epoch.
 fn now_ms() -> u128 {
@@ -53,14 +52,14 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let placed = Rc::new(Cell::new(0u32));
     let place = {
         let placed = Rc::clone(&placed);
-        move |window: &gnoblin::host::Window| {
+        move |_: &gnoblin::host::Host, window: &gnoblin::host::Window| {
             let n = placed.get();
             placed.set(n + 1);
             let _ = window.set_geometry(Rect::new(300.0 + 20.0 * f64::from(n), 200.0, 400.0, 300.0));
         }
     };
     for window in g.windows()? {
-        place(&window);
+        place(g, &window);
     }
     g.on_client_created(place)?;
 
@@ -91,13 +90,13 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
             }
         };
         engage(&lock.get_text("state").unwrap_or_default());
-        g.on_property_changed(&lock, "state", move |_, value| {
+        g.on_property_changed(&lock, "state", move |_, _, value| {
             if let Some(state) = value.as_str() {
                 engage(state);
             }
         })?;
         let engaged = Rc::clone(&engaged);
-        g.every(400, move || {
+        g.every(400, move |_| {
             if engaged.get() {
                 let _ = lock.call("heartbeat", &[]);
             }
@@ -108,7 +107,7 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let retired = Arc::new(AtomicBool::new(false));
     {
         let retired = Arc::clone(&retired);
-        g.on_shutdown(move || retired.store(true, Ordering::Release))?;
+        g.on_shutdown(move |_| retired.store(true, Ordering::Release))?;
     }
     let poster = g.poster();
     let late = dir.clone();
@@ -125,7 +124,7 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
 
     // The commands.
     let ticks = Rc::new(Cell::new(0u64));
-    g.every(50, move || {
+    g.every(50, move |_| {
         ticks.set(ticks.get() + 1);
         note(&dir, "ticks", &ticks.get().to_string());
         if dir.join("hang").exists() {

@@ -31,7 +31,7 @@ fn kept(made: gnoblin_core::host::Result<gnoblin_core::host::Subscription>) -> P
 #[pyfunction]
 pub(crate) fn bind(chord: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
-    kept(handle()?.bind(chord, move || {
+    kept(handle()?.bind(chord, move |_| {
         fire("bind", &callback, |_, f| f.call0());
     }))
 }
@@ -40,7 +40,7 @@ pub(crate) fn bind(chord: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
 #[pyfunction]
 pub(crate) fn bind_events(chord: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
-    kept(handle()?.bind_events(chord, move |event| {
+    kept(handle()?.bind_events(chord, move |_, event| {
         let state = match event.state {
             ChordState::Press => "press",
             ChordState::Release => "release",
@@ -54,7 +54,7 @@ pub(crate) fn bind_events(chord: &str, callback: &Bound<'_, PyAny>) -> PyResult<
 #[pyfunction]
 pub(crate) fn bind_pointer(chord: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
-    kept(handle()?.bind_pointer(chord, move |drag| {
+    kept(handle()?.bind_pointer(chord, move |_, drag| {
         fire("bind_pointer", &callback, |_, f| {
             f.call1((
                 phase_name(drag.phase),
@@ -83,7 +83,7 @@ pub(crate) fn bind_gesture(kind: &str, fingers: u8, callback: &Bound<'_, PyAny>)
             )));
         }
     };
-    kept(handle()?.bind_gesture(kind, fingers, move |gesture| {
+    kept(handle()?.bind_gesture(kind, fingers, move |_, gesture| {
         fire("bind_gesture", &callback, |_, f| {
             f.call1((
                 gesture.kind.as_str(),
@@ -102,7 +102,7 @@ pub(crate) fn bind_gesture(kind: &str, fingers: u8, callback: &Bound<'_, PyAny>)
 #[pyfunction]
 pub(crate) fn claim_pointer_buttons(device: &str, callback: &Bound<'_, PyAny>) -> PyResult<u64> {
     let callback = callable(callback)?;
-    kept(handle()?.claim_pointer_buttons(device, move |button| {
+    kept(handle()?.claim_pointer_buttons(device, move |_, button| {
         fire("claim_pointer_buttons", &callback, |_, f| {
             f.call1((button.button, button.pressed, button.x, button.y, button.time))
         });

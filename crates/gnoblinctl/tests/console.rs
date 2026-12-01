@@ -1,7 +1,7 @@
 //! `gnoblinctl console`: the real prompt loop and the real exit codes over a real Unix socket.
 //!
 //! The shell's side is a scripted server: it answers each request line from a closure, the way the shell's console
-//! does (`gnoblin-js`'s `console` module has the protocol, and `crates/gnoblin/tests/js_shell.rs` proves it against a
+//! does (`gnoblin-js`'s `console` module has the protocol, and `crates/gnoblin-bin/tests/js_shell.rs` proves it against a
 //! real compositor). What is checked here is the client: what it sends, what it prints and which code it exits with.
 
 use std::io::{BufRead, BufReader, Cursor, Write};

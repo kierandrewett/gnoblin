@@ -8,9 +8,9 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-std-prelude --example spec_text`.
 
-use gnoblin_core::Gnoblin;
-use gnoblin_std::Workspace;
-use gnoblin_std::prelude::*;
+use gnoblin::Gnoblin;
+use gnoblin::std::Workspace;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) {
@@ -24,15 +24,14 @@ fn main(g: &Gnoblin) {
         .clients()
         .expect("the workspace has windows")
         .expect("the workspace has a window list");
-    Gnoblin::get(&g.objects().expect("the core objects open"))
-        .and_then(|model| model.clients())
+    g.clients()
         .and_then(|all| {
-            all.on_added(move |client, _| {
+            all.on_added(move |_, client, _| {
                 let _ = clients.add(&client);
             })
         })
         .expect("the shell can listen for windows")
         .keep();
-    g.bind("Super+Return", || g.spawn(&["foot".to_owned()], None))
+    g.bind("Super+Return", |g| g.spawn(["foot"]))
         .expect("the chord can be claimed");
 }

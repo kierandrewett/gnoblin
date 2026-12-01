@@ -543,9 +543,8 @@ example.rust = '''
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::{BindingEvent, BindingOptions, Client, InputManager, PointerDragBindingHandlers};
+use gnoblin::Gnoblin;
+use gnoblin::{BindingEvent, BindingOptions, Client, InputManager, PointerDragBindingHandlers};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -554,7 +553,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let grab: Rc<RefCell<Option<(Client, f64, f64)>>> = Rc::new(RefCell::new(None));
     let (start, update, end, cancel) = (Rc::clone(&grab), Rc::clone(&grab), Rc::clone(&grab), Rc::clone(&grab));
     let handler = PointerDragBindingHandlers {
-        on_start: Box::new(move |event: BindingEvent| {
+        on_start: Box::new(move |_, event: BindingEvent| {
             let Some(client) = event.client else {
                 return Ok(false);
             };
@@ -562,18 +561,18 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             *start.borrow_mut() = Some((client, x, y));
             Ok(true)
         }),
-        on_update: Some(Box::new(move |event: BindingEvent| {
+        on_update: Some(Box::new(move |_, event: BindingEvent| {
             if let Some((client, x, y)) = update.borrow().as_ref() {
                 client.set_x(*x + event.dx.unwrap_or(0.0))?;
                 client.set_y(*y + event.dy.unwrap_or(0.0))?;
             }
             Ok(())
         })),
-        on_end: Some(Box::new(move |_event: BindingEvent| {
+        on_end: Some(Box::new(move |_, _event: BindingEvent| {
             *end.borrow_mut() = None;
             Ok(())
         })),
-        on_cancel: Some(Box::new(move |_event: BindingEvent| {
+        on_cancel: Some(Box::new(move |_, _event: BindingEvent| {
             *cancel.borrow_mut() = None;
             Ok(())
         })),
@@ -586,7 +585,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         only: None,
         threshold: None,
     };
-    primary.bind_drag("Alt+MouseMiddle+Drag", &handler, Some(&options))?;
+    primary.bind_drag_with("Alt+MouseMiddle+Drag", &handler, Some(&options))?;
     Ok(())
 }
 '''
@@ -624,16 +623,15 @@ nudge = InputManager.get().primary.bind_drag("Alt+MouseMiddle+Drag", Decline(), 
 nudge.unbind()
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::{BindingEvent, InputManager, PointerDragBindingHandlers};
+use gnoblin::Gnoblin;
+use gnoblin::{BindingEvent, InputManager, PointerDragBindingHandlers};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let objects = g.objects()?;
     let primary = InputManager::get(&objects)?.primary()?;
-    let handler = PointerDragBindingHandlers::new(|_event: BindingEvent| Ok(false)).implement(&objects)?;
-    let nudge = primary.bind_drag("Alt+MouseMiddle+Drag", &handler, None)?;
+    let handler = PointerDragBindingHandlers::new(|_, _event: BindingEvent| Ok(false)).implement(&objects)?;
+    let nudge = primary.bind_drag("Alt+MouseMiddle+Drag", &handler)?;
     nudge.unbind()?;
     Ok(())
 }
@@ -817,22 +815,15 @@ binding = context.bind("Super+x", open_terminal)
 binding.unbind()
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let input = model.input()?;
-    let context = input.primary()?;
-    let launcher = Rc::clone(&model);
-    let binding = context.bind(
+    let context = g.input()?.primary()?;
+    let binding = context.bind_with(
         "Super+x",
-        Some(move |_event| {
-            launcher.spawn(&["foot".to_owned()], None)?;
+        Some(|g: &Gnoblin, _event| {
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
@@ -1250,8 +1241,7 @@ for device in gnoblin.input.devices:
         device.tap_to_click = True
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{AccelerationProfile, Keyboard, Gnoblin, Mouse, Touchpad};
+use gnoblin::{AccelerationProfile, Keyboard, Gnoblin, Mouse, Touchpad};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
@@ -1361,16 +1351,11 @@ for device in gnoblin.input.devices:
         device.bind("F13", start_terminal, BindingOptions(only=True))
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingOptions, Gnoblin};
+use gnoblin::{BindingOptions, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let input = model.input()?;
+    let input = g.input()?;
     let options = BindingOptions {
         id: None,
         priority: None,
@@ -1380,11 +1365,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     };
     for device in input.devices()? {
         if device.name()? == "Elgato Stream Deck" {
-            let launcher = Rc::clone(&model);
-            device.bind(
+            device.bind_with(
                 "F13",
-                Some(move |_event| {
-                    launcher.spawn(&["foot".to_owned()], None)?;
+                Some(|g: &Gnoblin, _event| {
+                    g.spawn(["foot"])?;
                     Ok(true)
                 }),
                 Some(&options),
@@ -1516,22 +1500,19 @@ for device in gnoblin.input.devices:
         device.bind("F13", terminal, BindingOptions(only=True))
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::{BindingOptions, Gnoblin};
+use gnoblin::{BindingOptions, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    let input = model.input()?;
+    let input = g.input()?;
     for device in input.devices()? {
         if !device.name()?.contains("Macro") {
             continue;
         }
-        let shell = model.clone();
-        device.bind(
+        device.bind_with(
             "F13",
-            Some(move |_| {
-                shell.spawn(&["foot".to_owned()], None)?;
+            Some(|g: &Gnoblin, _| {
+                g.spawn(["foot"])?;
                 Ok(true)
             }),
             Some(&BindingOptions {
@@ -1740,27 +1721,23 @@ seat.bind("Super+Return", terminal)
 seat.bind("Swipe4Up", close_focused)
 '''
 example.rust = '''
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
-    let context = model.input()?.primary()?;
-    let launcher = model.clone();
-    context.bind(
+    let context = g.input()?.primary()?;
+    context.bind_with(
         "Super+Return",
-        Some(move |_| {
-            launcher.spawn(&["foot".to_owned()], None)?;
+        Some(|g: &Gnoblin, _| {
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
     )?;
-    let closer = model.clone();
-    context.bind(
+    context.bind_with(
         "Swipe4Up",
-        Some(move |_| {
-            if let Some(client) = closer.input()?.focused_client()? {
+        Some(|g: &Gnoblin, _| {
+            if let Some(client) = g.input()?.focused_client()? {
                 client.close()?;
             }
             Ok(true)
@@ -1893,41 +1870,33 @@ context.bind("Super+Shift+q", close_focused)
 context.bind("Super+x", notify)
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let input = model.input()?;
-    let context = input.primary()?;
-    let input = Rc::new(input);
-    let (launcher, closer, notifier) = (Rc::clone(&model), Rc::clone(&input), Rc::clone(&model));
-    context.bind(
+    let context = g.input()?.primary()?;
+    context.bind_with(
         "Super+Return",
-        Some(move |_event| {
-            launcher.spawn(&["foot".to_owned()], None)?;
+        Some(|g: &Gnoblin, _event| {
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Super+Shift+q",
-        Some(move |_event| {
-            if let Some(client) = closer.focused_client()? {
+        Some(|g: &Gnoblin, _event| {
+            if let Some(client) = g.input()?.focused_client()? {
                 client.close()?;
             }
             Ok(true)
         }),
         None,
     )?;
-    context.bind(
+    context.bind_with(
         "Super+x",
-        Some(move |_event| {
-            notifier.spawn(&["notify-send".to_owned(), "x".to_owned()], None)?;
+        Some(|g: &Gnoblin, _event| {
+            g.spawn(["notify-send", "x"])?;
             Ok(true)
         }),
         None,
@@ -2182,23 +2151,17 @@ for device in gnoblin.input.devices:
         device.context = other
 '''
 example.rust = '''
-use std::rc::Rc;
-
-use gnoblin_core as gnoblin;
-use gnoblin_core::{InputContext, Gnoblin};
+use gnoblin::{InputContext, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let model = Rc::new(Gnoblin::get(&objects)?);
-    let input = model.input()?;
-    let other = InputContext::new(&objects, "secondary")?;
+    let input = g.input()?;
+    let other = InputContext::new(&g.objects()?, "secondary")?;
     input.add_context(&other)?;
-    let launcher = Rc::clone(&model);
-    other.bind(
+    other.bind_with(
         "Super+Return",
-        Some(move |_event| {
-            launcher.spawn(&["foot".to_owned()], None)?;
+        Some(|g: &Gnoblin, _event| {
+            g.spawn(["foot"])?;
             Ok(true)
         }),
         None,

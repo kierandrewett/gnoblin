@@ -95,17 +95,15 @@ gnoblin.input.primary.bind("Super+Shift+w", send_to_write)
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{Client, Gnoblin};
-use gnoblin_std::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
-use gnoblin_std::prelude::*;
+use gnoblin::{Client, Gnoblin};
+use gnoblin::std::{FloatingLayout, MasterStackLayout, MonocleLayout, Workspace, WorkspaceOptions, Workspaces};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let workspaces = Workspaces::get(&objects)?;
-    let model = Gnoblin::get(&g.objects()?)?;
-    let input = model.input()?;
-    let seat = input.primary()?;
+    let seat = g.input()?.primary()?;
 
     let layouts = [
         ("write", "Write", MonocleLayout::new(&objects)?.as_layout()?),
@@ -120,21 +118,19 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
             WorkspaceOptions { name: Some(name.to_owned()), layout: Some(layout), ..Default::default() },
         )?;
         workspaces.add(&workspace)?;
-        seat.bind(
+        seat.bind_with(
             &format!("Super+{}", index + 1),
-            Some(move |_event| {
-                workspace.show(None)?;
+            Some(move |_: &Gnoblin, _event| {
+                workspace.show()?;
                 Ok(true)
             }),
             None,
         )?;
     }
 
-    let clients = model.clients()?;
     let workspaces = Workspaces::get(&objects)?;
-    let workspaces_for_bind = Workspaces::get(&objects)?;
-    clients
-        .on_added(move |client: Client, _collection| {
+    g.clients()?
+        .on_added(move |_, client: Client, _collection| {
             let write = workspaces.by_id("write").ok().flatten();
             if let Some(write) = write
                 && client.app_id().is_ok_and(|app_id| app_id == "org.gnome.TextEditor")
@@ -144,10 +140,10 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
         })?
         .keep();
 
-    seat.bind(
+    seat.bind_with(
         "Super+Shift+w",
-        Some(move |_event| {
-            if let (Some(focused), Some(write)) = (input.focused_client()?, workspaces_for_bind.by_id("write")?) {
+        Some(|g: &Gnoblin, _event| {
+            if let (Some(focused), Some(write)) = (g.input()?.focused_client()?, Workspaces::get(&g.objects()?.std()?)?.by_id("write")?) {
                 focused.move_to_workspace(&write)?;
             }
             Ok(true)

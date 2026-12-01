@@ -26,11 +26,11 @@ ClientStyle.of_clients().where(StyleQuery(app_id="foot")).opacity = 0.92
 ```
 
 ```rust
-use gnoblin_std::{ClientStyle, Shadow};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{ClientStyle, Shadow};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let style = ClientStyle::of_clients(&objects)?;
     style.set_shadows(&[Shadow {
@@ -127,11 +127,11 @@ style.backdrop_filter = [BlurFilter(radius=24.0), SaturateFilter(amount=1.35)]
 ```
 
 ```rust
-use gnoblin_std::{BlurFilter, ClientStyle, SaturateFilter};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{BlurFilter, ClientStyle, SaturateFilter};
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let style = ClientStyle::of_clients(&objects)?;
     style.set_backdrop_filter(&[BlurFilter::default().into(), SaturateFilter::default().into()])?;
@@ -196,8 +196,8 @@ ClientStyle.of_clients().filter = [ShaderFilter(source=TINT, params=[1.0, 0.55, 
 ```
 
 ```rust
-use gnoblin_std::{ClientStyle, Filter, ShaderFilter};
-use gnoblin_std::prelude::*;
+use gnoblin::std::{ClientStyle, Filter, ShaderFilter};
+use gnoblin::std::prelude::*;
 
 const TINT: &str = r#"
 fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
@@ -207,7 +207,7 @@ fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
 "#;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
     let mut tint = ShaderFilter::new(TINT.to_string());
     tint.params = vec![1.0, 0.55, 0.2, 0.25];
@@ -318,8 +318,7 @@ gnoblin.compositor.user_shaders = False
 ```
 
 ```rust
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {

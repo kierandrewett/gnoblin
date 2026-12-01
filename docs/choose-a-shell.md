@@ -47,18 +47,14 @@ def launcher():
 ```
 
 ```rust
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
-    g.spawn(&["waybar".to_owned()], None)?;
-    g.spawn(&["mako".to_owned()], None)?;
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.spawn(["waybar"])?;
+    g.spawn(["mako"])?;
 
-    g.bind("<Super>d", move || {
-        if let Err(error) = g.spawn(&["fuzzel".to_owned()], None) {
-            g.log(&format!("cannot start fuzzel: {error}"));
-        }
-    })?;
+    g.bind("<Super>d", |g| g.spawn(["fuzzel"]))?;
     Ok(())
 }
 ```

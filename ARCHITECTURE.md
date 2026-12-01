@@ -28,8 +28,8 @@ A shell that uses only the core never maps the std library.
 
 ### The launcher and the libraries
 
-- `crates/gnoblin`: the `gnoblin` executable. It runs shell discovery and dispatches the roles (guardian, compositor,
-  shell, services). It links `libgnoblin-core.so.1` and does not contain the compositor.
+- `crates/gnoblin-bin` (package `gnoblin-bin`): the `gnoblin` executable. It runs shell discovery and dispatches the roles
+  (guardian, compositor, shell, services). It links `libgnoblin-core.so.1` and does not contain the compositor.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process shell link and
   `gnoblin_main`, and owns the SONAME and the link flags.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
@@ -44,8 +44,9 @@ A shell that uses only the core never maps the std library.
 
 ### The SDKs and language runtimes
 
-- `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-macros`: the Rust SDK. Safe wrappers and
-  `#[gnoblin::main]`; they link the installed libraries through a stub and never contain a copy of them.
+- `crates/gnoblin`: the Rust SDK a shell depends on: `gnoblin-core` re-exported at its root, `gnoblin-std` as `gnoblin::std`
+  (feature `std`) and `#[gnoblin::main]`. `crates/gnoblin-core`, `crates/gnoblin-std`, `crates/gnoblin-macros` are its halves:
+  safe wrappers that link the installed libraries through a stub and never contain a copy of them.
 - `crates/gnoblin-runtime-js`, `crates/gnoblin-runtime-python`: `libgnoblin-runtime-js.so` and
   `libgnoblin-runtime-python.so`. Each is a native module on the same ABI that runs script shells.
 - `crates/gnoblin-js`: the QuickJS engine behind the JavaScript runtime: TypeScript stripping (oxc), the module loader,
@@ -136,5 +137,5 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   untouched. Std's transition stage belongs to the generation (`animation/transaction.rs`): the two generations open
   during a reload never stage each other's writes, and one that retires while staging has its stage closed.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
-- **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin/tests`,
+- **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin-bin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.

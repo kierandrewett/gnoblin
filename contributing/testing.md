@@ -7,11 +7,11 @@ login each verify a different part of the session. `justfile` lists every recipe
 
 The shells have tests in each language:
 
-- The TypeScript tests are in `crates/gnoblin/tests/js_shell.rs` and `crates/gnoblin-runtime-js/tests/shells.rs`, and run
+- The TypeScript tests are in `crates/gnoblin-bin/tests/js_shell.rs` and `crates/gnoblin-runtime-js/tests/shells.rs`, and run
   with `cargo test -p gnoblin-js -p gnoblin-js-types -p gnoblinctl`.
 - The Python tests in `crates/gnoblin-runtime-python/tests/shells.rs` run `.py` shells through the Python runtime, and the
-  `crates/gnoblin/tests/modular/` sessions also start `shell.py` examples.
-- The Rust tests are in `crates/gnoblin/tests/native_shell.rs` and `crates/gnoblin/tests/modular/native_input.rs`, which
+  `crates/gnoblin-bin/tests/modular/` sessions also start `shell.py` examples.
+- The Rust tests are in `crates/gnoblin-bin/tests/native_shell.rs` and `crates/gnoblin-bin/tests/modular/native_input.rs`, which
   build a Rust shell library and reload it.
 
 Each test runs its shell against a headless compositor in the test's own process, so they need no seat or display. A passing

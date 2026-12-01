@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-core"
-description = "The Rust SDK for Gnoblin shells: safe wrappers over the installed libgnoblin-core. It links the library and never contains a copy of it."
+description = "The core half of the Rust SDK for Gnoblin shells: safe wrappers over the installed libgnoblin-core, which the `gnoblin` crate re-exports. It links the library and never contains a copy of it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,7 +20,6 @@ next-major = ["gnoblin-core-abi/next-major"]
 gnoblin-core-abi.workspace = true
 # The client half of the object protocol, which the typed classes of `gnoblin.model` are written over.
 gnoblin-object.workspace = true
-gnoblin-macros.workspace = true
 
 [build-dependencies]
 # The link stub and the `panic = "abort"` check run in build.rs, so the helper code is a build dependency only.

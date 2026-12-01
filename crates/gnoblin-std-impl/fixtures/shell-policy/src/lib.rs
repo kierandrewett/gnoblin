@@ -1,5 +1,5 @@
 //! A std shell for the replay of the tiling fixtures through the object protocol: one workspace with gaps and a chord for each of the
-//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin_std::objects`
+//! library's layouts and each action of the dwindle, the strip and the carousel, written over the classes of `gnoblin::std`
 //! (`workspace`, the built-in layout classes, `client_state`) and not over the std table.
 //!
 //! It also binds the pointer drags each layout brings, through the classes of the policy catalog (`swap_binding` and `split_resize_binding`
@@ -22,15 +22,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::host::NodeId;
-use gnoblin_core::{BindingEvent, BindingOptions, GestureBindingHandlers, Gnoblin, PointerDragBindingHandlers};
-use gnoblin_std::prelude::*;
-use gnoblin_std::{
+use gnoblin::host::NodeId;
+use gnoblin::std::prelude::*;
+use gnoblin::std::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
     DwindleSplit, DwindleSplitBias, FloatingLayout, GridLayout, Layout, MasterStackLayout, MasterStackOrientation,
     MoveBinding, Objects, ResizeBinding, SizeLimit, SplitResizeBinding, StripLayout, SwapBinding, Workspace,
     Workspaces,
 };
+use gnoblin::{BindingEvent, BindingOptions, GestureBindingHandlers, Gnoblin, PointerDragBindingHandlers};
 
 const CHORDS: &[&str] = &[
     "Super+1",
@@ -70,7 +70,7 @@ const CHORDS: &[&str] = &[
 const FIRST: &str = "40";
 
 /// The answer of a call of a class, as the shell's own result type holds it.
-fn done<T, E: Into<gnoblin_std::Error>>(result: Result<T, E>) -> gnoblin_std::Result<()> {
+fn done<T, E: Into<gnoblin::std::Error>>(result: Result<T, E>) -> gnoblin::std::Result<()> {
     result.map(drop).map_err(Into::into)
 }
 
@@ -102,7 +102,7 @@ struct DragBindings {
 }
 
 impl DragBindings {
-    fn uninstall(self) -> gnoblin_std::Result<()> {
+    fn uninstall(self) -> gnoblin::std::Result<()> {
         if let Some(binding) = self.moving {
             binding.uninstall()?;
         }
@@ -121,7 +121,7 @@ impl DragBindings {
 
 struct ObjectsShell {
     objects: Objects,
-    core: gnoblin_core::Objects,
+    core: gnoblin::Objects,
     main: Workspace,
     current: RefCell<Current>,
     held: RefCell<DragBindings>,
@@ -129,7 +129,7 @@ struct ObjectsShell {
 
 impl ObjectsShell {
     /// Gives the workspace `layout`; the actions work on the layout it has.
-    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin_std::Result<()> {
+    fn use_layout(&self, layout: Layout, current: Current) -> gnoblin::std::Result<()> {
         self.main.set_layout(&layout)?;
         *self.current.borrow_mut() = Current {
             _held: Some(layout),
@@ -138,7 +138,7 @@ impl ObjectsShell {
         Ok(())
     }
 
-    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin_std::Result<()>) -> gnoblin_std::Result<()> {
+    fn dwindle(&self, set: impl FnOnce(&DwindleLayout) -> gnoblin::std::Result<()>) -> gnoblin::std::Result<()> {
         let layout = DwindleLayout::new(&self.objects)?;
         set(&layout)?;
         self.use_layout(
@@ -150,7 +150,7 @@ impl ObjectsShell {
         )
     }
 
-    fn strip(&self, column: f64) -> gnoblin_std::Result<()> {
+    fn strip(&self, column: f64) -> gnoblin::std::Result<()> {
         let layout = StripLayout::new(&self.objects)?;
         layout.set_column(column)?;
         self.use_layout(
@@ -163,24 +163,24 @@ impl ObjectsShell {
     }
 
     /// Binds the pointer drags a layout brings: a tile swap and a split resize, a move and a resize, or none.
-    fn bind(&self, drags: DragSet) -> gnoblin_std::Result<()> {
+    fn bind(&self, drags: DragSet) -> gnoblin::std::Result<()> {
         std::mem::take(&mut *self.held.borrow_mut()).uninstall()?;
         let objects = &self.objects;
         let mut held = DragBindings::default();
         match drags {
             DragSet::Tiling => {
                 let swap = SwapBinding::new(objects)?;
-                swap.install(None)?;
+                swap.install()?;
                 let split = SplitResizeBinding::new(objects)?;
-                split.install(None)?;
+                split.install()?;
                 held.swap = Some(swap);
                 held.split = Some(split);
             }
             DragSet::Floating => {
                 let moving = MoveBinding::new(objects)?;
-                moving.install(None)?;
+                moving.install()?;
                 let resizing = ResizeBinding::new(objects)?;
-                resizing.install(None)?;
+                resizing.install()?;
                 held.moving = Some(moving);
                 held.resizing = Some(resizing);
             }
@@ -191,7 +191,7 @@ impl ObjectsShell {
     }
 
     /// Runs a chord, then binds the drags its layout brings.
-    fn run(&self, chord: &str) -> gnoblin_std::Result<()> {
+    fn run(&self, chord: &str) -> gnoblin::std::Result<()> {
         self.run_chord(chord)?;
         match chord {
             "Super+1" | "Super+2" | "Super+3" | "Super+4" | "Super+5" | "Super+6" | "Super+minus" | "Super+equal"
@@ -202,7 +202,7 @@ impl ObjectsShell {
         }
     }
 
-    fn run_chord(&self, chord: &str) -> gnoblin_std::Result<()> {
+    fn run_chord(&self, chord: &str) -> gnoblin::std::Result<()> {
         // The layout's actions work on the layout the workspace has: a chord of a kind it does not have does nothing.
         let current = self.current.borrow();
         let dwindle = current.dwindle.as_ref();
@@ -301,7 +301,7 @@ impl ObjectsShell {
             "Super+m" => {
                 // The first window may not be resized below 150 by 120 or above 500 by 400.
                 // The window is the core's `Client`, which the core looks up by its id.
-                let first = gnoblin_core::Gnoblin::get(&self.core)?
+                let first = gnoblin::Gnoblin::get(&self.core)?
                     .clients()?
                     .get_by_id(FIRST)
                     .ok()
@@ -330,10 +330,10 @@ impl ObjectsShell {
             "Super+F9" => dwindle.map_or(Ok(()), |d| done(d.move_to_root(false))),
             "Super+F10" => dwindle.map_or(Ok(()), |d| done(d.split_ratio(0.1))),
             "Super+F11" => dwindle.map_or(Ok(()), |d| done(d.set_split_ratio(0.3))),
-            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile(None, None))),
+            "Super+F12" => dwindle.map_or(Ok(()), |d| done(d.pseudotile())),
             "Super+Left" => strip.map_or(Ok(()), |s| done(s.focus_left())),
             "Super+Right" => strip.map_or(Ok(()), |s| done(s.focus_right())),
-            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to(Some(300.0)))),
+            "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to_with(300.0))),
             "Super+Down" => current.carousel.as_ref().map_or(Ok(()), |c| done(c.rotate(1))),
             other => {
                 eprintln!("unknown chord {other}");
@@ -344,10 +344,10 @@ impl ObjectsShell {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
     let main = Workspace::new(&objects, "main")?;
-    main.set_gaps(&gnoblin_std::Gaps {
+    main.set_gaps(&gnoblin::std::Gaps {
         inner: 6.0,
         outer: 12.0,
     })?;
@@ -368,7 +368,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     probes(g, &shell.objects)?;
     for chord in CHORDS {
         let shell = Rc::clone(&shell);
-        g.bind(chord, move || {
+        g.bind(chord, move |g| {
             if let Err(error) = shell.run(chord) {
                 g.log(&format!("cannot run {chord}: {error}"));
             }
@@ -408,7 +408,7 @@ struct Counter {
 /// The probes of the bindings of the shell's own: three gestures, and two drags of `Super+MouseMiddle` that the matcher chooses between
 /// by priority and by decline. `A` has the higher priority and declines a window titled `B`; `B` takes what is left. `A` moves the window it
 /// pressed along x, `B` along y.
-fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin_std::Result<()> {
+fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin::std::Result<()> {
     let core = g.objects()?;
     let _ = objects;
     let model = Gnoblin::get(&core)?;
@@ -451,41 +451,38 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin_std::Result<()> {
                 probe.offset + probe.sign * (event.progress.unwrap_or(0.0) * 1000.0).round(),
             );
         };
-        let gc = g.clone();
-        let (gu, ge, gk) = (g.clone(), g.clone(), g.clone());
         let handlers = GestureBindingHandlers {
-            on_begin: Box::new(move |_| {
-                bump(&gc, FIRST_NODE, probe.starts, 1.0);
+            on_begin: Box::new(move |g, _| {
+                bump(g, FIRST_NODE, probe.starts, 1.0);
                 Ok(true)
             }),
-            on_update: Some(Box::new(move |event| {
-                follow(&gu, &event);
+            on_update: Some(Box::new(move |g, event| {
+                follow(g, &event);
                 Ok(())
             })),
-            on_end: Some(Box::new(move |event| {
-                follow(&ge, &event);
-                bump(&ge, FIRST_NODE, "y", probe.end_by);
+            on_end: Some(Box::new(move |g, event| {
+                follow(g, &event);
+                bump(g, FIRST_NODE, "y", probe.end_by);
                 Ok(())
             })),
-            on_cancel: Some(Box::new(move |_| {
-                bump(&gk, FIRST_NODE, "y", probe.cancel_by);
+            on_cancel: Some(Box::new(move |g, _| {
+                bump(g, FIRST_NODE, "y", probe.cancel_by);
                 Ok(())
             })),
         };
         let handler = handlers.implement(&core)?;
-        context.bind_gesture(probe.trigger, &handler, None)?;
+        context.bind_gesture(probe.trigger, &handler)?;
     }
     for label in ['B', 'A'] {
-        let (gu, ge) = (g.clone(), g.clone());
         let handlers = PointerDragBindingHandlers {
-            on_start: Box::new(move |event| {
+            on_start: Box::new(move |_, event| {
                 let Some(client) = &event.client else {
                     return Ok(false);
                 };
                 let title = client.title().unwrap_or_default();
                 Ok(label == 'B' || title != "B")
             }),
-            on_update: Some(Box::new(move |event| {
+            on_update: Some(Box::new(move |g, event| {
                 if let Some(client) = &event.client
                     && let Ok(id) = client.id().unwrap_or_default().parse::<u64>()
                 {
@@ -494,15 +491,15 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin_std::Result<()> {
                     } else {
                         ("y", event.position.y)
                     };
-                    put(&gu, id, key, value);
+                    put(g, id, key, value);
                 }
                 Ok(())
             })),
-            on_end: Some(Box::new(move |event| {
+            on_end: Some(Box::new(move |g, event| {
                 if let Some(client) = &event.client
                     && let Ok(id) = client.id().unwrap_or_default().parse::<u64>()
                 {
-                    bump(&ge, id, "width", 1.0);
+                    bump(g, id, "width", 1.0);
                 }
                 Ok(())
             })),
@@ -513,7 +510,7 @@ fn probes(g: &Gnoblin, objects: &Objects) -> gnoblin_std::Result<()> {
             priority: Some(if label == 'A' { 5.0 } else { 0.0 }),
             ..BindingOptions::default()
         };
-        context.bind_drag("Super+MouseMiddle+Drag", &handler, Some(&options))?;
+        context.bind_drag_with("Super+MouseMiddle+Drag", &handler, Some(&options))?;
     }
     Ok(())
 }

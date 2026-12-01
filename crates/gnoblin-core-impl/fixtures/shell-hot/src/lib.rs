@@ -8,8 +8,7 @@
 
 use std::io::Write as _;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 
 const LABEL: &str = env!("FIXTURE_LABEL");
 
@@ -37,10 +36,33 @@ unsafe extern "C" {
 fn main(root: &Gnoblin) -> Result<(), String> {
     let g = root.host();
     g.log(&format!("shell-hot {LABEL} init"));
-    g.on_signal_named("lock", "requested", |_event| {
+    g.on_signal_named("lock", "requested", |_, _event| {
         say(&format!("[shell-hot {LABEL}] lock.requested"))
     })
     .map_err(|error| error.to_string())?;
+    // The build labelled `rooted` says which root its callbacks are handed: the chord's (`Gnoblin::bind`) and a window listener's (a
+    // callback of the generated model) must each be the root its own entry function was given, the root of the generation the callback
+    // runs in, and never one of the generation it replaced.
+    if LABEL == "rooted" {
+        // The address of the root the entry function was given, which a callback's root is compared with.
+        let entry: *const Gnoblin = root;
+        root.bind("<Super>g", move |g| {
+            say(&format!(
+                "[shell-hot {LABEL}] the chord's root is its generation's: {}",
+                std::ptr::eq(g, entry)
+            ));
+        })
+        .map_err(|error| error.to_string())?;
+        root.on_client_created(move |g, client, _| {
+            say(&format!(
+                "[shell-hot {LABEL}] the root of the listener for window {} is its generation's: {}",
+                client.id().unwrap_or_default(),
+                std::ptr::eq(g, entry)
+            ));
+        })
+        .map_err(|error| error.to_string())?
+        .keep();
+    }
     if LABEL == "bad" {
         return Err("simulated init failure (bad shell)".to_owned());
     }
@@ -59,7 +81,7 @@ fn main(root: &Gnoblin) -> Result<(), String> {
 /// An entry descriptor built for ABI major 2, minor 3: what a shell written for a future core exports.
 #[cfg(feature = "wrong-abi")]
 mod foreign {
-    use gnoblin_core::__private::{GnoblinShellEntry, GnoblinStr, entry};
+    use gnoblin::__private::{GnoblinShellEntry, GnoblinStr, entry};
 
     static ENTRY: GnoblinShellEntry = {
         let mut descriptor = entry(GnoblinStr::borrowed("shell-hot-wrong-abi"));

@@ -305,7 +305,7 @@ pub(super) fn start(ui: &Rc<Ui>) -> Res<()> {
     let created =
         ui.g.on_client_created({
             let weak = weak.clone();
-            move |window| {
+            move |_, window| {
                 if let Some(ui) = weak.upgrade() {
                     added(&ui, window.id().0);
                 }
@@ -313,7 +313,7 @@ pub(super) fn start(ui: &Rc<Ui>) -> Res<()> {
         })
         .map_err(crate::ui::tree::core_fail)?;
     let gone =
-        ui.g.on_client_destroyed(move |window| {
+        ui.g.on_client_destroyed(move |_, window| {
             if let Some(ui) = weak.upgrade() {
                 closed(&ui, window.id().0);
             }
@@ -358,11 +358,12 @@ fn watch_for_unlock(ui: &Rc<Ui>) {
         return;
     }
     let weak = Rc::downgrade(ui);
-    let watch = ui.g.on_class_property_changed("lock", "state", move |_node, _value| {
-        if let Some(ui) = weak.upgrade() {
-            ui.schedule();
-        }
-    });
+    let watch =
+        ui.g.on_class_property_changed("lock", "state", move |_, _node, _value| {
+            if let Some(ui) = weak.upgrade() {
+                ui.schedule();
+            }
+        });
     match watch {
         Ok(watch) => ui.policy.borrow_mut().focus.unlock_watch = Some(watch),
         Err(error) => ui.warn(&format!(

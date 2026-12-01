@@ -13,12 +13,12 @@ crate-type = ["cdylib"]
 
 [features]
 # Test only: build against the SDK of a hypothetical ABI 1.1 (see `gnoblin-core-abi`).
-next-minor = ["gnoblin-core/next-minor"]
+next-minor = ["gnoblin/next-minor"]
 # Test only: build against the SDK of a hypothetical ABI 2.0, a shell the 1.x core must refuse.
-next-major = ["gnoblin-core/next-major"]
+next-major = ["gnoblin/next-major"]
 
 [dependencies]
-gnoblin-core = { path = "../../../gnoblin-core" }
+gnoblin = { path = "../../../gnoblin", default-features = false }
 
 # The shell uses the workspace lints, `forbid(unsafe_code)` included: a shell author writes no unsafe, so the macro's
 # expansion must not need it either.

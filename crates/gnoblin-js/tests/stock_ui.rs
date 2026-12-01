@@ -1301,7 +1301,7 @@ fn a_tiled_window_is_placed_again_by_its_layout_when_its_bar_comes_or_goes() {
 }
 
 // Taking the declaration back when the shell retires is the compositor's, which clears it when the shell's connection drops (`ipc::tree_host`
-// `detach`): `crates/gnoblin/tests/js_shell.rs`, `a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window`.
+// `detach`): `crates/gnoblin-bin/tests/js_shell.rs`, `a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window`.
 // A reload's withdrawal is `window_frame.rs`, `a_reload_takes_the_decorations_declaration_back_unless_the_new_generation_declares_it`.
 #[test]
 fn the_shell_declares_that_it_draws_decorations_on_the_seat() {

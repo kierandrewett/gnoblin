@@ -7,8 +7,8 @@ User-level shells that ship with Gnoblin. They are hand-written programs, not pa
 - `starters/python/shell.py` and `starters/rust/`: the default desktop in Python and in Rust (the Rust one leaves out the two
   strip-layout focus keys). They are what `gnoblinctl config init --language python` and `--language rust` write. No session
   runs them as a default, so `cargo xtask dist` installs nothing for them: `gnoblinctl` carries their text.
-  `starters/rust/Cargo.toml.in` is the manifest of the project it writes, with `@SDK_CORE@` and `@SDK_STD@` for the two SDK
-  dependencies.
+  `starters/rust/Cargo.toml.in` is the manifest of the project it writes, with `@SDK@` for its one dependency, the `gnoblin`
+  crate.
 
 The Python and Rust starters are written out as the Python and Rust tabs of `docs/recipes/complete-starter-config.md` show them: change
 both together.

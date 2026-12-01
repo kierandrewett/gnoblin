@@ -4,7 +4,7 @@
 //! `Insert`, `Set` and `Destroy` the way the compositor does and echoes each as a change, answers a transaction with
 //! a reply, and destroys a window's canvases with the window. The toolkit measures text itself (see "Text and the
 //! measurer" below), so the fake is not asked to.
-//! What it cannot show (the compositor decoding the paint list and drawing it) is `crates/gnoblin/tests/js_shell.rs`'s.
+//! What it cannot show (the compositor decoding the paint list and drawing it) is `crates/gnoblin-bin/tests/js_shell.rs`'s.
 //!
 //! The Box layout cases are the retired shell's arithmetic (`Box:arrange` in `data/retired shell/gnoblin/shell/ui.retired shell`), worked by
 //! hand: the retired corpus (`the retired retired corpus`) tests the paint and the measure but has no
@@ -770,6 +770,6 @@ fn the_close_button_of_a_decorated_window_closes_that_window() {
 }
 
 // A generation that ends leaves its titlebars to the compositor, which destroys a holder's nodes when its connection detaches
-// (`ipc::tree_host` `detach`): `crates/gnoblin/tests/js_shell.rs`,
+// (`ipc::tree_host` `detach`): `crates/gnoblin-bin/tests/js_shell.rs`,
 // `a_shell_that_retires_takes_its_titlebars_and_its_decoration_declaration_with_it_and_leaves_the_window`.
 // A reload's removal is `window_frame.rs`, `a_reload_swaps_the_generation_and_leaves_no_node_of_the_old_one`.

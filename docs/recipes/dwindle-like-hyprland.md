@@ -82,28 +82,28 @@ for trigger, action in keys.items():
 ```rust
 use std::rc::Rc;
 
-use gnoblin_core::{BindingEvent, InputContext, Gnoblin};
-use gnoblin_std::{
+use gnoblin::{BindingEvent, InputContext, Gnoblin};
+use gnoblin::std::{
     DwindleDirection, DwindleLayout, DwindleLayoutOptions, DwindlePointer, Workspace, WorkspaceOptions, Workspaces,
 };
-use gnoblin_std::prelude::*;
+use gnoblin::std::prelude::*;
 
 fn bind_action<E>(
     input: &InputContext,
     trigger: &str,
     mut action: impl FnMut() -> Result<bool, E> + 'static,
-) -> gnoblin_std::Result<()> {
-    input.bind(
+) -> gnoblin::Result<()> {
+    input.bind_with(
         trigger,
         // An action that fails declines the press, so it goes on to the next binding.
-        Some(move |_event: BindingEvent| Ok(action().unwrap_or(false))),
+        Some(move |_: &Gnoblin, _event: BindingEvent| Ok(action().unwrap_or(false))),
         None,
     )?;
     Ok(())
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     // `pointer: Seat` is what `force_split: ByPointer` and `smart_split` read.
@@ -123,7 +123,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     )?;
     Workspaces::get(&objects)?.add(&main)?;
 
-    let input = Gnoblin::get(&g.objects()?)?.input()?.primary()?;
+    let input = g.input()?.primary()?;
 
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+j", move || d.toggle_split())?;
@@ -134,7 +134,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+Shift+r", move || d.rotate_split(-90.0))?;
     let d = Rc::clone(&dwindle);
-    bind_action(&input, "Super+p", move || d.pseudotile(None, None))?;
+    bind_action(&input, "Super+p", move || d.pseudotile())?;
     let d = Rc::clone(&dwindle);
     bind_action(&input, "Super+Shift+Return", move || d.move_to_root(true))?;
     let d = Rc::clone(&dwindle);

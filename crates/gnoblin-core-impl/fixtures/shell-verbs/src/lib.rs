@@ -1,16 +1,15 @@
 //! A shell that uses the compositor's verbs and signals (`Gnoblin::call_verb_with`, `Gnoblin::subscribe`), and says what came back.
 //!
-//! The session (`crates/gnoblin/tests/native_shell_verbs.rs`) reads its lines from the compositor's output and checks the
+//! The session (`crates/gnoblin-bin/tests/native_shell_verbs.rs`) reads its lines from the compositor's output and checks the
 //! compositor's own state against them. It calls `idle.inhibit` (a hold the compositor counts), a verb on an object that does not
 //! exist, and a verb with a wrong argument list; and it subscribes to the session's bell. It never calls a power verb: a session
 //! on a machine with a power backend would act on it.
 
 use std::io::Write as _;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::Gnoblin;
-use gnoblin_core::host::schema::gnoblin::{idle, session};
-use gnoblin_core::host::{Answer, ShellValue, Value};
+use gnoblin::Gnoblin;
+use gnoblin::host::schema::gnoblin::{idle, session};
+use gnoblin::host::{Answer, ShellValue, Value};
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout().lock(), "[shell-verbs] {line}");
@@ -27,7 +26,7 @@ fn outcome(answer: &Answer) -> String {
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
-    g.subscribe(session::CLASS, session::signal::BELL, |event| {
+    g.subscribe(session::CLASS, session::signal::BELL, |_, event| {
         match event.value(session::fields::bell::COUNT) {
             Some(ShellValue::Uint(count)) => say(&format!("bell count={count} from object {}", event.node().0)),
             other => say(&format!("bell with a payload of the wrong shape: {other:?}")),

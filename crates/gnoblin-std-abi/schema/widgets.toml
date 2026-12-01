@@ -282,11 +282,11 @@ entry.on_submit = lambda text: print(f"submitted {text}")
 entry.focus()
 '''
 example.rust = '''
-use gnoblin_std::Entry;
-use gnoblin_std::prelude::*;
+use gnoblin::std::Entry;
+use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let entry = Entry::new(&objects)?;
@@ -296,7 +296,7 @@ fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
     entry.set_height(36.0)?;
     entry.set_fill("#313244")?;
     entry.mount_top()?;
-    entry.set_on_submit(|text| {
+    entry.set_on_submit(|_, text| {
         println!("submitted {text}");
         Ok(())
     })?;
@@ -455,13 +455,13 @@ if second:
     Bar(edge="bottom", height=24, output=int(second.id))
 '''
 example.rust = '''
-use gnoblin_core::{self as gnoblin, Gnoblin};
-use gnoblin_std::GnoblinStdExt;
-use gnoblin_std::ObjectsStdExt;
-use gnoblin_std::{Bar, BarEdge, BarOptions};
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{Bar, BarEdge, BarOptions};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let std = g.objects()?.std()?;
     let model = Gnoblin::get(&g.objects()?)?;
     let outputs = model.outputs()?;
@@ -532,17 +532,17 @@ print(Bar.insets().top, bar.shown)
 bar.destroy()
 '''
 example.rust = '''
-use gnoblin_std::prelude::*;
-use gnoblin_std::{Bar, BarEdge};
+use gnoblin::std::prelude::*;
+use gnoblin::std::{Bar, BarEdge};
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
 
     let bar = Bar::new(&objects)?;
     bar.set_edge(BarEdge::Top)?;
     bar.set_height(32.0)?;
-    let room = Bar::insets(&objects, None)?;
+    let room = Bar::insets(&objects)?;
     println!("{} {}", room.top, bar.shown()?);
     bar.destroy()?;
     Ok(())

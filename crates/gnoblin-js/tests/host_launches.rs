@@ -7,7 +7,7 @@
 //! the page's table. Failures first: a launch the registry cannot take, a handler that throws, a window that existed
 //! before the launch.
 //!
-//! The real compositor's windows answer a launch in `crates/gnoblin/tests/js_shell.rs`.
+//! The real compositor's windows answer a launch in `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::fs;
 use std::path::Path;
