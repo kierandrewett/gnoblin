@@ -76,15 +76,15 @@ Every property also has its own change event, which carries the new value: `perc
 
 ## What the service reads
 
-| Property      | Value                                                                                           |
-| ------------- | ----------------------------------------------------------------------------------------------- |
-| `available`   | `true` while UPower is on the system bus and has answered.                                      |
-| `reason`      | Why `available` is `false`; empty while it is `true`.                                           |
-| `on_battery`  | `true` while the machine runs on its battery.                                                   |
-| `has_battery` | `true` when the machine has a battery at all. A desktop computer reads `false`.                 |
-| `percentage`  | The charge of all batteries together, from 0 to 100.                                            |
+| Property      | Value                                                                                                    |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `available`   | `true` while UPower is on the system bus and has answered.                                               |
+| `reason`      | Why `available` is `false`; empty while it is `true`.                                                    |
+| `on_battery`  | `true` while the machine runs on its battery.                                                            |
+| `has_battery` | `true` when the machine has a battery at all. A desktop computer reads `false`.                          |
+| `percentage`  | The charge of all batteries together, from 0 to 100.                                                     |
 | `state`       | `unknown`, `charging`, `discharging`, `empty`, `fully-charged`, `pending-charge` or `pending-discharge`. |
-| `time_left`   | Seconds until empty while discharging, or until full while charging. 0 otherwise.               |
+| `time_left`   | Seconds until empty while discharging, or until full while charging. 0 otherwise.                        |
 
 The names are `onBattery`, `hasBattery` and `timeLeft` in TypeScript. The battery is UPower's display device, the one
 battery UPower makes from all the batteries of the machine.
@@ -93,12 +93,12 @@ battery UPower makes from all the batteries of the machine.
 
 While `available` is `false`, the other properties read `false`, 0 or `unknown`, and `reason` says why:
 
-| Reason        | Meaning                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------ |
-| `starting`    | The service has not had an answer yet. It is the first value after the first `Power.get()`.      |
-| `not-running` | UPower is not on the system bus. The service starts reading the battery when UPower starts.        |
-| `no-bus: ...` | The system bus cannot be reached. The text after the colon is the error.                         |
-| `unsupported` | The library was built without D-Bus, so it never reads.                                          |
+| Reason        | Meaning                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `starting`    | The service has not had an answer yet. It is the first value after the first `Power.get()`. |
+| `not-running` | UPower is not on the system bus. The service starts reading the battery when UPower starts. |
+| `no-bus: ...` | The system bus cannot be reached. The text after the colon is the error.                    |
+| `unsupported` | The library was built without D-Bus, so it never reads.                                     |
 
 Each change of `available` and `reason` is told like any other change, so a shell that listens to `changed` redraws when
 UPower appears or leaves.
