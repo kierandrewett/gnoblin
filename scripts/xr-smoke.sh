@@ -22,7 +22,7 @@
 #                holds such a recording, which the replay tests read; see extensions/gnoblin-xr/README.md.
 #
 # Build on the instance first:
-#   cargo xtask stage && cargo build -p gnoblin   (gnoblin records libgnoblin-core.so.1; stage names the library beside it)
+#   cargo xtask stage && cargo build -p gnoblin-bin   (gnoblin records libgnoblin-core.so.1; stage names the library beside it)
 #   cargo build --manifest-path extensions/gnoblin-xr/Cargo.toml --bins
 set -u
 

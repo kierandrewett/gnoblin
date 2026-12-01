@@ -4,7 +4,7 @@
 //!
 //! Cases follow `tests/spec/owner-spec.md` section 11 (snippets 051, 052, 104) and a retired shell that had no such
 //! drag: every case is new. A drag is a claimed pointer chord whose `start`, `update`, `end` and `cancel` the fake plays
-//! back, with a frame between them. What the real compositor does with the writes is `crates/gnoblin/tests/js_shell.rs`.
+//! back, with a frame between them. What the real compositor does with the writes is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 

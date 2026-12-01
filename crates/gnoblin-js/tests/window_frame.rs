@@ -667,7 +667,7 @@ fn the_fill_runs_again_when_the_decoration_changes_and_nothing_is_left_when_the_
 }
 
 // A generation that ends leaves every node it mounted to the compositor, which destroys a holder's nodes when its connection detaches
-// (`ipc::tree_host` `detach`): `crates/gnoblin/tests/js_shell.rs`,
+// (`ipc::tree_host` `detach`): `crates/gnoblin-bin/tests/js_shell.rs`,
 // `a_shell_that_retires_takes_every_node_it_mounted_for_a_frame_with_resize_handles`. A reload's removal is
 // `a_reload_swaps_the_generation_and_leaves_no_node_of_the_old_one` below.
 

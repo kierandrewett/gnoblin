@@ -1,6 +1,6 @@
 # GPU memory soak series
 
-The series of the three 25-minute soaks (issue gnoblin-4z5), recorded by `crates/gnoblin/tests/gpu_memory_soak.rs`. The
+The series of the three 25-minute soaks (issue gnoblin-4z5), recorded by `crates/gnoblin-bin/tests/gpu_memory_soak.rs`. The
 method, what each run held in the churn and what the numbers say are in [DESIGN.md](DESIGN.md), section 3.
 
 | File             | What it is                                                                                       |

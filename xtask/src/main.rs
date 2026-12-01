@@ -68,7 +68,7 @@ subcommands:
                      rebuild a native shell project when its source changes, so a compositor watching the library reloads it;
                      a failed build leaves the library and prints the compiler's output; see xtask/src/watch_shell.rs
   stage [--release | --profile NAME] [--no-build]
-                     build gnoblin-core-impl and name it libgnoblin-core.so.1 beside the binary, so `cargo build -p gnoblin`
+                     build gnoblin-core-impl and name it libgnoblin-core.so.1 beside the binary, so `cargo build -p gnoblin-bin`
                      output runs; see xtask/src/stage.rs
   abi-check [--update]  fail when crates/gnoblin-core-abi/abi.lock or crates/gnoblin-std-abi/abi.lock and its ABI crate
                      disagree, or a released entry changed

@@ -3,7 +3,7 @@
 //!
 //! The descriptor is tested the way it is used: a loop that sleeps in `poll` on it and calls `dispatch(ctx, 0)` when it is readable,
 //! with other threads posting to it. The verbs are tested over a scripted link, which is what the compositor edge's owner-socket
-//! link is to the core: the real one is proved against a real session (`crates/gnoblin/tests/native_shell_verbs.rs`).
+//! link is to the core: the real one is proved against a real session (`crates/gnoblin-bin/tests/native_shell_verbs.rs`).
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;

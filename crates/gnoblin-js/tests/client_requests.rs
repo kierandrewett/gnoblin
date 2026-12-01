@@ -7,7 +7,7 @@
 //! policy's: a JavaScript window is placed in screen coordinates, so the retired rectangle `{ x = 0, y = -32, ... }` (the
 //! workspace's own space, which a bar pushes down) is `{ x = 0, y = 0, ... }` here; and there is no workspace clip, so
 //! the the retired shell `space.clip` check has no counterpart. A case with no retired original says "new". What the real compositor does
-//! with the writes is `crates/gnoblin/tests/js_shell.rs`.
+//! with the writes is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 

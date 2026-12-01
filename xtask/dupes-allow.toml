@@ -665,7 +665,7 @@ kind = "same-shape"
 reason = "every adapter's admission wrapper is one parsed SupportMatrix; the type is per adapter so a refusal cannot name the wrong adapter, and the shape is the frame's own"
 
 [[allow]]
-left = "gnoblin::Role"
+left = "gnoblin-bin::Role"
 right = "gnoblin-services::Role"
 kind = "same-name"
 reason = "the session binary's role versus the services role's own settings"

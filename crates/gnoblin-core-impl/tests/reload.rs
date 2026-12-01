@@ -10,7 +10,7 @@
 //!
 //! What this does not prove, because the fake compositor has no Wayland behind it: that a real client's connection and surface
 //! survive. It proves the property that makes that true, that the compositor-owned nodes (the windows) are neither destroyed nor
-//! made again and keep their ids. The real-compositor half is `crates/gnoblin/tests/reload_session.rs`.
+//! made again and keep their ids. The real-compositor half is `crates/gnoblin-bin/tests/reload_session.rs`.
 
 use std::collections::BTreeMap;
 use std::fs;

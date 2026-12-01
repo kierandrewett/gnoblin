@@ -115,13 +115,13 @@ golden-check:
 # Add a suite here when it joins the 18.
 modular:
     cargo xtask stage
-    cargo test --locked -p gnoblin --test modular --test abi_upgrade --test native_shell --test native_shell_failures --test native_shell_verbs --test native_shell_spelling --test std_providers --test shell_prefix --test reload_session --test reload_scripts --test startup --test failed_start --test roles
+    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_shell --test native_shell_failures --test native_shell_verbs --test native_shell_spelling --test std_providers --test shell_prefix --test reload_session --test reload_scripts --test startup --test failed_start --test roles
     cargo test --locked -p gnoblin-core-impl -p gnoblin-shell-host -p gnoblin-std-impl
     # `gnoblinctl check` is the launcher's `check` role over the staged libraries: the launcher the line above built.
     cargo test --locked -p gnoblinctl
 
 # One renderer, end to end: its crate's tests, then a one-minute soak of a compositor session drawing with it (windows
-# map, frames draw, the session locks and unlocks; see crates/gnoblin/tests/gpu_memory_soak.rs). RENDERER is software,
+# map, frames draw, the session locks and unlocks; see crates/gnoblin-bin/tests/gpu_memory_soak.rs). RENDERER is software,
 # gles or vulkan; with no GPU, gles runs on Mesa's llvmpipe and vulkan on lavapipe, which
 # scripts/ci-install-system-libraries.sh installs. The renderer tests skip themselves on a machine with no device for
 # them, and the Vulkan renderer's validation test skips without the Khronos validation layer; here a skip fails the recipe, so the
@@ -138,7 +138,7 @@ renderer-test renderer:
         exit 1
     fi
     GNOBLIN_SOAK_RENDERER="{{renderer}}" GNOBLIN_SOAK_SECONDS=60 \
-        cargo test --locked -p gnoblin --test gpu_memory_soak -- --ignored --nocapture
+        cargo test --locked -p gnoblin-bin --test gpu_memory_soak -- --ignored --nocapture
 
 # The installed tree the DRM VM checks copy into each guest (scripts/ci/vm/run.sh): a debug build installed under
 # DESTDIR with the run path that finds the core, and the example std shell beside it as DESTDIR/shell/libstd_prelude.so.
@@ -206,7 +206,7 @@ dist prefix="/usr/local" destdir="":
 
 # Make the build tree runnable: build gnoblin-core-impl and name it libgnoblin-core.so.1 beside target/debug/gnoblin, which
 # records that name and finds it through its $ORIGIN run path. `cargo build --workspace` does the same; this is the way to
-# run what `cargo build -p gnoblin` built. `just stage --release` for the release tree. See xtask/src/stage.rs.
+# run what `cargo build -p gnoblin-bin` built. `just stage --release` for the release tree. See xtask/src/stage.rs.
 stage *args:
     cargo xtask stage {{args}}
 

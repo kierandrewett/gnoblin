@@ -8,7 +8,7 @@
 //! 1; a TypeScript `Workspace` is the script's own object and is on one output at a time, so showing a workspace that
 //! another output shows changes the two outputs' places (a swap). A window's coordinates are the compositor's global
 //! ones, so a window on an output at `x = 1000` has `x >= 1000`; the retired windows were relative to their desk. A case
-//! with no retired original says "new". What the real compositor does with the writes is `crates/gnoblin/tests/js_shell.rs`.
+//! with no retired original says "new". What the real compositor does with the writes is `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use gnoblin_tree_client::tree_mirror::{MirrorChange, MirrorChangeKind, MirrorValue};
 

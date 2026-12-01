@@ -377,7 +377,7 @@ fn a_destroyed_window_is_not_alive_keeps_its_values_and_rejects_writes_naming_th
 #[test]
 fn close_is_a_call_on_the_window_and_focus_is_a_write_of_the_seats_focus() {
     // The compositor answers no `focus` call on a window (only `close` and `kill`); a shell gives focus by writing
-    // the seat's `focus`, as the retired shell's `seat.focus = window` does (crates/gnoblin/tests/js_shell.rs proves it).
+    // the seat's `focus`, as the retired shell's `seat.focus = window` does (crates/gnoblin-bin/tests/js_shell.rs proves it).
     let comp = two_windows();
     comp.add_node(
         9,

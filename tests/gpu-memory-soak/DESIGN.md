@@ -13,7 +13,7 @@ Attribution first, then a soak, then bounds only where a measurement showed grow
   `gpu_memory_*_bytes` on the screen node (contributing/gpu-memory.md). Per-process DRM client memory is read by
   `scripts/gnoblin-incident-resources.py` (`drm-memory-*`, read-only); the build instances have no DRM node, so it can
   only say "no DRM clients" there.
-- **Soak.** `crates/gnoblin/tests/gpu_memory_soak.rs` runs the real compositor (renderer `software`, `gles` or
+- **Soak.** `crates/gnoblin-bin/tests/gpu_memory_soak.rs` runs the real compositor (renderer `software`, `gles` or
   `vulkan`), the stock JavaScript shell and a client that opens, resizes and closes windows, takes screenshots,
   cycles supersample 1, 2 and 4 and hotplugs a second output. One JSON line per interval: resident set, threads,
   descriptors and every screen's `gpu_memory_*`.
@@ -33,7 +33,7 @@ Attribution first, then a soak, then bounds only where a measurement showed grow
 
 ## 3. The 25-minute soaks
 
-The soak (`crates/gnoblin/tests/gpu_memory_soak.rs`) was run for 1500 s on each renderer in the gVisor build instance
+The soak (`crates/gnoblin-bin/tests/gpu_memory_soak.rs`) was run for 1500 s on each renderer in the gVisor build instance
 (4 CPUs, Mesa 22.3.6 llvmpipe and lavapipe, debug build), one after the other. Each run opens, resizes and closes windows
 (six at a time, one connection per cycle that opens and closes at once), takes a screenshot every cycle, cycles
 supersample 1, 2 and 4, plugs and unplugs a second output, takes and releases the session lock every 25 cycles with the

@@ -6,7 +6,7 @@
 //! makes and plays back scripted chords, `pointer_chord` drags, gestures, pointer positions and window deaths. Like the
 //! real one, it refuses a claim for a chord that another claim already holds (`Compositor::refused_claims` lists them),
 //! so a shell that claims in the wrong order is seen. Nothing here proves that the real compositor takes these claims.
-//! The real one is driven by `crates/gnoblin/tests/js_shell.rs`.
+//! The real one is driven by `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::collections::BTreeMap;
 use std::fs;

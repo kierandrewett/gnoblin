@@ -1,8 +1,8 @@
 //! `cargo xtask stage`: make the build tree runnable by naming the core library the way the binary records it.
 //!
-//! `gnoblin` is linked against a stub that carries the SONAME `libgnoblin-core.so.1` (`crates/gnoblin/build.rs`), so at run
+//! `gnoblin` is linked against a stub that carries the SONAME `libgnoblin-core.so.1` (`crates/gnoblin-bin/build.rs`), so at run
 //! time the dynamic loader looks that name up. Cargo writes the real library as `target/<profile>/libgnoblin_core_impl.so`,
-//! and nothing builds it when only `cargo build -p gnoblin` runs. This command builds `gnoblin-core-impl`, refuses a library
+//! and nothing builds it when only `cargo build -p gnoblin-bin` runs. This command builds `gnoblin-core-impl`, refuses a library
 //! that `dist-check` would refuse, and links it into the same directory as the binary under the two names a consumer uses:
 //!
 //! ```text

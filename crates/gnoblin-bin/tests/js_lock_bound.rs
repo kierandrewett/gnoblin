@@ -24,7 +24,7 @@
 //!
 //! Each scenario runs `GNOBLIN_LOCK_BOUND_RUNS` times (three by default) on a fresh session, and prints the minimum,
 //! the median and the maximum. Run it in a release build, one test at a time, for numbers worth quoting:
-//! `GNOBLIN_LOCK_BOUND_RUNS=20 cargo test --release -p gnoblin --test js_lock_bound -- --nocapture --test-threads=1`.
+//! `GNOBLIN_LOCK_BOUND_RUNS=20 cargo test --release -p gnoblin-bin --test js_lock_bound -- --nocapture --test-threads=1`.
 
 use std::fs;
 use std::time::{Duration, Instant};

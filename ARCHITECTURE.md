@@ -28,8 +28,8 @@ A shell that uses only the core never maps the std library.
 
 ### The launcher and the libraries
 
-- `crates/gnoblin`: the `gnoblin` executable. It runs shell discovery and dispatches the roles (guardian, compositor,
-  shell, services). It links `libgnoblin-core.so.1` and does not contain the compositor.
+- `crates/gnoblin-bin` (package `gnoblin-bin`): the `gnoblin` executable. It runs shell discovery and dispatches the roles
+  (guardian, compositor, shell, services). It links `libgnoblin-core.so.1` and does not contain the compositor.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process shell link and
   `gnoblin_main`, and owns the SONAME and the link flags.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
@@ -133,5 +133,5 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   untouched. Std's transition stage belongs to the generation (`animation/transaction.rs`): the two generations open
   during a reload never stage each other's writes, and one that retires while staging has its stage closed.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
-- **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin/tests`,
+- **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin-bin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.

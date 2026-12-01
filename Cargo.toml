@@ -17,7 +17,7 @@ members = [
     "crates/compat/gnoblin-compat-wayland-mutter-x11-interop",
     "crates/compat/gnoblin-compat-qt-portal-settings",
     "crates/compat/gnoblin-compat-x11-xsettings",
-    "crates/gnoblin",
+    "crates/gnoblin-bin",
     "crates/gnoblin-a11y",
     "crates/gnoblin-animation",
     "crates/gnoblin-authority",

@@ -247,11 +247,11 @@ Replace the library files, keep the SONAME links, and restart the session. A she
 
 ## How the promise is checked
 
-| Check                                                  | Runs                              | What it catches                                                                                                                |
-| ------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `cargo xtask abi-check` (`just abi-check`)             | every CI run, `just workspace-ci` | an entry of `abi.lock` that changed or went away; a stale lock after an addition; a golden shell that is not the recorded file |
-| `crates/gnoblin/tests/abi_upgrade.rs` (`just modular`) | every CI run, the `modular` job   | example 12 below, and the dependency validation                                                                                |
-| `cargo xtask dist-check` (`just dist-check`)           | every CI run                      | the libraries' SONAME, exports and run paths                                                                                   |
+| Check                                                      | Runs                              | What it catches                                                                                                                |
+| ---------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `cargo xtask abi-check` (`just abi-check`)                 | every CI run, `just workspace-ci` | an entry of `abi.lock` that changed or went away; a stale lock after an addition; a golden shell that is not the recorded file |
+| `crates/gnoblin-bin/tests/abi_upgrade.rs` (`just modular`) | every CI run, the `modular` job   | example 12 below, and the dependency validation                                                                                |
+| `cargo xtask dist-check` (`just dist-check`)               | every CI run                      | the libraries' SONAME, exports and run paths                                                                                   |
 
 `abi.lock` is one file per library (`crates/gnoblin-*-abi/abi.lock`). It records every export, constant, callback type, struct layout and
 field offset, with the ABI version that introduced it.

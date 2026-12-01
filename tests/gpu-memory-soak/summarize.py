@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarises soak series (crates/gnoblin/tests/gpu_memory_soak.rs): python3 summarize.py software.jsonl gles.jsonl ...
+"""Summarises soak series (crates/gnoblin-bin/tests/gpu_memory_soak.rs): python3 summarize.py software.jsonl gles.jsonl ...
 
 Per series: the run's length, the resident set at the start, the peak and the end, its growth in MiB a minute over the
 second half of the run (a least-squares slope: a leak shows as a slope that stays, a warm-up as one that falls away),

@@ -1,4 +1,4 @@
-//! A shell that misbehaves when a test tells it to, for the failure tests of an in-process native shell (`crates/gnoblin/tests/native_shell_failures.rs`).
+//! A shell that misbehaves when a test tells it to, for the failure tests of an in-process native shell (`crates/gnoblin-bin/tests/native_shell_failures.rs`).
 //!
 //! The test and the shell talk through a directory (`GNOBLIN_FIXTURE_DIR`) and nothing else, so the shell needs no protocol:
 //!

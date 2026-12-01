@@ -7,7 +7,7 @@
 //! of a real keyboard (`InputTap`); the lock's state is read back over a tree observer connection. The shell is a raw
 //! tree connection that holds the tree, makes a canvas under the lock node with the seat's keyboard focus on it and
 //! writes the lock node's `engaged`, as the stock lock screen does, because this crate does not link the JavaScript
-//! shell (`crates/gnoblin/tests/js_lock.rs` runs that one).
+//! shell (`crates/gnoblin-bin/tests/js_lock.rs` runs that one).
 //!
 //! The card's pixels are not read here, and nothing in the tree says it is up: what these tests prove is its effect.
 //! Keys typed at a locked session with no shell go nowhere unless the card takes them, so a password that unlocks the

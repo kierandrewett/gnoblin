@@ -1005,46 +1005,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin"
-version = "0.2.0-alpha.0"
-dependencies = [
- "clap",
- "gnoblin-backend",
- "gnoblin-client",
- "gnoblin-compat-host",
- "gnoblin-compositor",
- "gnoblin-config",
- "gnoblin-core-abi",
- "gnoblin-core-impl",
- "gnoblin-js",
- "gnoblin-lock-auth",
- "gnoblin-log",
- "gnoblin-model",
- "gnoblin-paint",
- "gnoblin-proto",
- "gnoblin-runtime-js",
- "gnoblin-services",
- "gnoblin-session",
- "gnoblin-shell-discovery",
- "gnoblin-shell-host",
- "gnoblin-std-dyn",
- "gnoblin-std-impl",
- "gnoblin-std-portal",
- "gnoblin-std-wm",
- "gnoblin-tree-client",
- "gnoblin-types",
- "gnoblin-wayland",
- "gnoblinctl",
- "rustix 1.1.6",
- "serde_json",
- "tempfile",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
-]
-
-[[package]]
 name = "gnoblin-a11y"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1100,6 +1060,46 @@ dependencies = [
  "gnoblin-testkit",
  "gnoblin-types",
  "smithay",
+]
+
+[[package]]
+name = "gnoblin-bin"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "clap",
+ "gnoblin-backend",
+ "gnoblin-client",
+ "gnoblin-compat-host",
+ "gnoblin-compositor",
+ "gnoblin-config",
+ "gnoblin-core-abi",
+ "gnoblin-core-impl",
+ "gnoblin-js",
+ "gnoblin-lock-auth",
+ "gnoblin-log",
+ "gnoblin-model",
+ "gnoblin-paint",
+ "gnoblin-proto",
+ "gnoblin-runtime-js",
+ "gnoblin-services",
+ "gnoblin-session",
+ "gnoblin-shell-discovery",
+ "gnoblin-shell-host",
+ "gnoblin-std-dyn",
+ "gnoblin-std-impl",
+ "gnoblin-std-portal",
+ "gnoblin-std-wm",
+ "gnoblin-tree-client",
+ "gnoblin-types",
+ "gnoblin-wayland",
+ "gnoblinctl",
+ "rustix 1.1.6",
+ "serde_json",
+ "tempfile",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

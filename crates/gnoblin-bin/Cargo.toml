@@ -1,5 +1,5 @@
 [package]
-name = "gnoblin"
+name = "gnoblin-bin"
 description = "Session entry point: shell discovery and role dispatch for guardian, compositor, shell and services."
 version.workspace = true
 edition.workspace = true

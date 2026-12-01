@@ -8,7 +8,7 @@
 //! of the windows is asserted by `turn_scans.rs`, through the trips the library makes to the core.
 //!
 //! The link here is the fake of `tests/common`, which answers a poll at once. What a turn costs when it reads the real
-//! tree, slot, session and idle links is `idle_turn_cost_over_the_real_links` in `crates/gnoblin/tests/js_shell.rs`.
+//! tree, slot, session and idle links is `idle_turn_cost_over_the_real_links` in `crates/gnoblin-bin/tests/js_shell.rs`.
 
 use std::time::Instant;
 
