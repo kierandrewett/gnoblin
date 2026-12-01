@@ -50,10 +50,12 @@ impl Ui {
                 used += size(*kid);
             }
         }
+        // Padding wider than the box (a strip that hides, at size 0) leaves no room across, never less: a canvas is never
+        // given a negative size, which the compositor refuses with the whole transaction.
         let (room, across) = if column {
-            (self.height_of(cid), self.width_of(cid) - 2.0 * pad)
+            (self.height_of(cid), (self.width_of(cid) - 2.0 * pad).max(0.0))
         } else {
-            (self.width_of(cid), self.height_of(cid) - 2.0 * pad)
+            (self.width_of(cid), (self.height_of(cid) - 2.0 * pad).max(0.0))
         };
         let free = room - 2.0 * pad - gap * (kids.len().saturating_sub(1) as f64) - used;
         let mut at = pad;
@@ -93,8 +95,13 @@ impl Ui {
         let count = kids.len() as f64;
         let cols = count.sqrt().ceil().max(1.0);
         let rows = (count / cols).ceil().max(1.0);
-        let w = ((self.width_of(cid) - 2.0 * pad - (cols - 1.0) * gap) / cols).floor();
-        let h = ((self.height_of(cid) - 2.0 * pad - (rows - 1.0) * gap) / rows).floor();
+        // A grid smaller than its padding and gaps has cells of no size, never less.
+        let w = ((self.width_of(cid) - 2.0 * pad - (cols - 1.0) * gap) / cols)
+            .floor()
+            .max(0.0);
+        let h = ((self.height_of(cid) - 2.0 * pad - (rows - 1.0) * gap) / rows)
+            .floor()
+            .max(0.0);
         for (i, kid) in kids.into_iter().enumerate() {
             let i = i as f64;
             self.tweak(kid, |widget| {
