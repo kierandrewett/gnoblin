@@ -2,17 +2,17 @@
 // The `Workspace` class lives in the host module because its clients are a live host collection.
 // Scripts use `Workspace` and `gnoblin.workspaces`; the host imports these helpers directly.
 
-import { Layout } from "gnoblin-std/layout";
-import type { Gaps, Placement } from "gnoblin-std/layout";
-import type { Rect } from "gnoblin-core/types";
-import { FloatingLayout } from "gnoblin-std/layouts/floating";
-import { GridLayout } from "gnoblin-std/layouts/grid";
-import { MasterStackLayout } from "gnoblin-std/layouts/master-stack";
-import { MonocleLayout } from "gnoblin-std/layouts/monocle";
-import { DwindleLayout } from "gnoblin-std/layouts/dwindle";
-import { KioskLayout } from "gnoblin-std/layouts/kiosk";
-import { transformFrom } from "gnoblin-core/math/spatial";
-import { Carousel3dLayout, StripLayout } from "gnoblin-std/layouts/strip";
+import { Layout } from "gnoblin/std/layout";
+import type { Gaps, Placement } from "gnoblin/std/layout";
+import type { Rect } from "gnoblin/types";
+import { FloatingLayout } from "gnoblin/std/layouts/floating";
+import { GridLayout } from "gnoblin/std/layouts/grid";
+import { MasterStackLayout } from "gnoblin/std/layouts/master-stack";
+import { MonocleLayout } from "gnoblin/std/layouts/monocle";
+import { DwindleLayout } from "gnoblin/std/layouts/dwindle";
+import { KioskLayout } from "gnoblin/std/layouts/kiosk";
+import { transformFrom } from "gnoblin/math/spatial";
+import { Carousel3dLayout, StripLayout } from "gnoblin/std/layouts/strip";
 
 /** Stock layout names accepted by `new Workspace({ layout })`. */
 export type StockLayoutName =

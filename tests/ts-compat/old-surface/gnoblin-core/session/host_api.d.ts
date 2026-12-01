@@ -1,11 +1,11 @@
-import { Operation, Timers } from "gnoblin-core/operation";
-import { ProcessTable } from "gnoblin-core/process";
-import { Runtime, Session } from "gnoblin-core/session/calls";
-import { SessionEvents } from "gnoblin-core/session/events";
-import type { FindSource, Scalar } from "gnoblin-core/session/find";
-import { FocusHistory } from "gnoblin-core/session/focus_history";
-import type { HistoryClient } from "gnoblin-core/session/focus_history";
-import type { Host, TrackEndedEvent, Version } from "gnoblin-core/session/types";
+import { Operation, Timers } from "gnoblin/operation";
+import { ProcessTable } from "gnoblin/process";
+import { Runtime, Session } from "gnoblin/session/calls";
+import { SessionEvents } from "gnoblin/session/events";
+import type { FindSource, Scalar } from "gnoblin/session/find";
+import { FocusHistory } from "gnoblin/session/focus_history";
+import type { HistoryClient } from "gnoblin/session/focus_history";
+import type { Host, TrackEndedEvent, Version } from "gnoblin/session/types";
 /** Object lists and focus state supplied by the shell. */
 export interface ApiSources extends FindSource {
     /** The window that holds the keyboard focus, or null. */

@@ -1,20 +1,20 @@
 // Live views of compositor objects and mutable collections owned by scripts.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { CREATE } from "gnoblin-core/host/bridge";
-import { collectionState, itemsOf } from "gnoblin-core/host/collection_state";
-import type { CollectionState, Member, Mutation } from "gnoblin-core/host/collection_state";
-import { ctx } from "gnoblin-core/host/context";
-import { attach, detach, handlerOf, run } from "gnoblin-core/host/dispatch";
-import { assertListener, CLIENT_EVENTS, COLLECTION_EVENTS, OUTPUT_EVENTS } from "gnoblin-core/host/listeners";
-import type { ClientListener, CollectionListener, OutputListener } from "gnoblin-core/host/listeners";
-import type { Client } from "gnoblin-core/host/client";
-import type { Output } from "gnoblin-core/host/output";
-import { defineSubscriptions } from "gnoblin-core/subscriptions";
-import type { Subscriptions, Unsubscribe } from "gnoblin-core/subscriptions";
-import { focusedAmong } from "gnoblin-core/host/seat";
-import { noteSignal } from "gnoblin-core/properties";
-import type { Query } from "gnoblin-core/types";
+import { GnoblinError } from "gnoblin/errors";
+import { CREATE } from "gnoblin/host/bridge";
+import { collectionState, itemsOf } from "gnoblin/host/collection_state";
+import type { CollectionState, Member, Mutation } from "gnoblin/host/collection_state";
+import { ctx } from "gnoblin/host/context";
+import { attach, detach, handlerOf, run } from "gnoblin/host/dispatch";
+import { assertListener, CLIENT_EVENTS, COLLECTION_EVENTS, OUTPUT_EVENTS } from "gnoblin/host/listeners";
+import type { ClientListener, CollectionListener, OutputListener } from "gnoblin/host/listeners";
+import type { Client } from "gnoblin/host/client";
+import type { Output } from "gnoblin/host/output";
+import { defineSubscriptions } from "gnoblin/subscriptions";
+import type { Subscriptions, Unsubscribe } from "gnoblin/subscriptions";
+import { focusedAmong } from "gnoblin/host/seat";
+import { noteSignal } from "gnoblin/properties";
+import type { Query } from "gnoblin/types";
 
 /** A live, array-like view of compositor objects. It is not an Array and its membership cannot be changed. */
 export class Collection<T extends Member> implements Iterable<T> {

@@ -270,7 +270,7 @@ pub fn rig_native(imports: &str, init_body: &str, setup: impl FnOnce(&FakeCompos
 
 /// A module prelude that puts the library's exports where `rig.eval` can reach them as globals (`FloatingLayout`,
 /// `startDecorations`...). The `gnoblin` global is the runtime's own and is left out.
-pub const LIBRARY_GLOBALS: &str = "import * as gCore from \"gnoblin-core\"; import * as gStd from \"gnoblin-std\"; const g = { ...gCore, ...gStd };\nconst { gnoblin: _runtime, ...exported } = g;\nObject.assign(globalThis, exported);\n";
+pub const LIBRARY_GLOBALS: &str = "import * as gCore from \"gnoblin\"; import * as gStd from \"gnoblin/std\"; const g = { ...gCore, ...gStd };\nconst { gnoblin: _runtime, ...exported } = g;\nObject.assign(globalThis, exported);\n";
 
 /// What the toolkit's tests read of a canvas: the text of its paint list. It is a trait, not a method of the fake, because the
 /// fake knows nothing of the painter.

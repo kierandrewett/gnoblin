@@ -1,10 +1,10 @@
 // The stock window menu handles compositor requests, builds entries and opens a menu card.
 
-import { WindowMenu } from "gnoblin-std/menus/card";
-import type { MenuClient, MenuEntry, MenuWorld } from "gnoblin-std/menus/types";
-import { onUiFrame, onUiRequest } from "gnoblin-std/ui/frame";
-import { uiFocus, uiFocused, uiLocked, uiPointer, uiScreen } from "gnoblin-std/ui/session";
-import { isRequestHandled } from "gnoblin-std/window_state";
+import { WindowMenu } from "gnoblin/std/menus/card";
+import type { MenuClient, MenuEntry, MenuWorld } from "gnoblin/std/menus/types";
+import { onUiFrame, onUiRequest } from "gnoblin/std/ui/frame";
+import { uiFocus, uiFocused, uiLocked, uiPointer, uiScreen } from "gnoblin/std/ui/session";
+import { isRequestHandled } from "gnoblin/std/window_state";
 
 /**
  * Returns the stock entries for a window. Move and Resize are disabled for non-floating windows or clients without

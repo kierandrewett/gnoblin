@@ -1,10 +1,10 @@
-import { MenuNavigator } from "gnoblin-std/menus/navigator";
-import type { NavRow } from "gnoblin-std/menus/navigator";
-import type { MenuClient, MenuEntry } from "gnoblin-std/menus/types";
-import type { WindowMenus } from "gnoblin-std/menus/windows";
-import { Box } from "gnoblin-std/ui/box";
-import { Text } from "gnoblin-std/ui/text";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
+import { MenuNavigator } from "gnoblin/std/menus/navigator";
+import type { NavRow } from "gnoblin/std/menus/navigator";
+import type { MenuClient, MenuEntry } from "gnoblin/std/menus/types";
+import type { WindowMenus } from "gnoblin/std/menus/windows";
+import { Box } from "gnoblin/std/ui/box";
+import { Text } from "gnoblin/std/ui/text";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
 /**
  * One entry: a check column, the label, and a mark when it opens a submenu. `selected` is the entry the keyboard is on.
  * A disabled entry is shown dim and the selection skips it.

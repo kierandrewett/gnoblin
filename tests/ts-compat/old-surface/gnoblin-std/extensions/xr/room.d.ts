@@ -1,9 +1,9 @@
-import type { Camera3D } from "gnoblin-std/scene/camera";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
-import { View } from "gnoblin-std/scene/view";
-import { SpatialLayout } from "gnoblin-std/extensions/xr/layout";
-import type { XRClient } from "gnoblin-std/extensions/xr/types";
+import type { Camera3D } from "gnoblin/std/scene/camera";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
+import { View } from "gnoblin/std/scene/view";
+import { SpatialLayout } from "gnoblin/std/extensions/xr/layout";
+import type { XRClient } from "gnoblin/std/extensions/xr/types";
 /** Initial layout and client filter for an XR room. */
 export interface XRRoomOptions extends NodeOptions {
     /** The room layout, or null to leave panels unarranged. */

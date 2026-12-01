@@ -1,13 +1,13 @@
-// Console representations of the objects `gnoblin-std` adds, and the fields it adds to the clients and outputs of
-// `gnoblin-core`.
+// Console representations of the objects `gnoblin/std` adds, and the fields it adds to the clients and outputs of
+// `gnoblin`.
 
-import { Client } from "gnoblin-core/host/client";
-import { Output } from "gnoblin-core/host/output";
-import { focusedAmong } from "gnoblin-core/host/seat";
-import { inspect } from "gnoblin-core/inspect";
-import { Display } from "gnoblin-std/display/display";
-import { OutputProfile } from "gnoblin-std/display/output_profile";
-import { Workspace } from "gnoblin-std/host/workspace";
+import { Client } from "gnoblin/host/client";
+import { Output } from "gnoblin/host/output";
+import { focusedAmong } from "gnoblin/host/seat";
+import { inspect } from "gnoblin/inspect";
+import { Display } from "gnoblin/std/display/display";
+import { OutputProfile } from "gnoblin/std/display/output_profile";
+import { Workspace } from "gnoblin/std/host/workspace";
 
 /** Registers how the console renders workspaces and displays, and renders clients and outputs with their workspace. */
 export function registerInspectors(): void {

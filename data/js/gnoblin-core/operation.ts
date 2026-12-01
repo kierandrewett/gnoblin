@@ -3,8 +3,8 @@
 // a failing callback is reported without stopping the next one. Callbacks added after settlement run after the
 // current call returns. These classes use a small host interface and run without a compositor.
 
-import type { ErrorCode } from "gnoblin-core/errors";
-import { NEVER, onWake } from "gnoblin-core/wake";
+import type { ErrorCode } from "gnoblin/errors";
+import { NEVER, onWake } from "gnoblin/wake";
 
 /** The failure of an operation: a stable `code` to branch on and a `message` for a person. */
 export interface OperationError {

@@ -1,7 +1,7 @@
-import type { Border, BorderLike, Shadow, ShadowLike } from "gnoblin-std/style/border_shadow";
-import type { Filter, FilterInit } from "gnoblin-std/style/filters";
-import type { StyleList, StyleProperty, StyleScope } from "gnoblin-std/style/lists";
-import type { Color, CornerRadii } from "gnoblin-std/style/values";
+import type { Border, BorderLike, Shadow, ShadowLike } from "gnoblin/std/style/border_shadow";
+import type { Filter, FilterInit } from "gnoblin/std/style/filters";
+import type { StyleList, StyleProperty, StyleScope } from "gnoblin/std/style/lists";
+import type { Color, CornerRadii } from "gnoblin/std/style/values";
 /**
  * A style holds only values set on its scope; unset properties inherit from lower scopes. `undefined` unsets a
  * property, while `null` is a value for `background`.

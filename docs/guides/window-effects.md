@@ -11,7 +11,7 @@ This puts a shadow on every window and makes foot slightly translucent:
 ::: tabs
 
 ```typescript
-import "gnoblin-std";
+import "gnoblin/std";
 
 gnoblin.clients.style.shadows = [{ x: 0, y: 8, blur: 24, color: "#00000066" }];
 gnoblin.clients.where({ appId: "foot" }).style.opacity = 0.92;
@@ -114,7 +114,7 @@ A frosted window is a blur and a little saturation behind it:
 ::: tabs
 
 ```typescript
-import "gnoblin-std";
+import "gnoblin/std";
 
 gnoblin.clients.where({ appId: "foot" }).style.backdropFilter = [{ blur: 24 }, { saturate: 1.35 }];
 ```
@@ -169,8 +169,8 @@ or `backdropFilter` list gives a window one. The shaders of `backdropFilter` com
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import { ShaderFilter } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ShaderFilter } from "gnoblin/std";
 
 const tint = `
 fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {

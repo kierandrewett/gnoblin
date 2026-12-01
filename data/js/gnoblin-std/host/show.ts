@@ -1,15 +1,15 @@
 // Shows workspaces on outputs. The desks, the swap of two outputs' workspaces and the slide between them are the library's; this
 // checks what a script gave and puts the words of the script's errors on the library's refusals.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { isOutput } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import { motion } from "gnoblin-core/host/seat";
-import { FAILED, nativeOutput, throughLibrary } from "gnoblin-std/host/library";
-import { syncMembership } from "gnoblin-std/host/membership";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
+import { GnoblinError } from "gnoblin/errors";
+import { isOutput } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import { motion } from "gnoblin/host/seat";
+import { FAILED, nativeOutput, throughLibrary } from "gnoblin/std/host/library";
+import { syncMembership } from "gnoblin/std/host/membership";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
 
 /** Default duration, in milliseconds, of a workspace slide. */
 export const SLIDE_DURATION = 250;

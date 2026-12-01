@@ -6,17 +6,17 @@
 // can move this way; maximised, fullscreen and tiled windows are refused. A snapped window is unsnapped first.
 // Only one window can be repositioned at a time. See `crates/gnoblin-js/tests/reposition.rs`.
 
-import { clampAxis, dragConstraintMode } from "gnoblin-std/bindings/drag";
-import { growRect, NO_INSET, shrinkRect } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Rect } from "gnoblin-core/types";
-import { restoreSnap, snapRecord, unsnapClient } from "gnoblin-std/snap";
-import type { SnapClient, SnapRecord } from "gnoblin-std/snap";
-import { Box } from "gnoblin-std/ui/box";
-import { onUiFrame } from "gnoblin-std/ui/frame";
-import { uiLocked } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
+import { clampAxis, dragConstraintMode } from "gnoblin/std/bindings/drag";
+import { growRect, NO_INSET, shrinkRect } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import type { Rect } from "gnoblin/types";
+import { restoreSnap, snapRecord, unsnapClient } from "gnoblin/std/snap";
+import type { SnapClient, SnapRecord } from "gnoblin/std/snap";
+import { Box } from "gnoblin/std/ui/box";
+import { onUiFrame } from "gnoblin/std/ui/frame";
+import { uiLocked } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
 
 /** How far an arrow key moves or resizes the window, in pixels. */
 export const REPOSITION_STEP = 16;

@@ -1,9 +1,9 @@
 // The subscriptions the generated classes declare: each handler takes what the event carries, and each call returns the
 // `Listener` that detaches it.
-import { gnoblin } from "gnoblin-core";
-import type { Client, Output } from "gnoblin-core";
-import type { Listener } from "gnoblin-core/generated/object_base";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import type { Client, Output } from "gnoblin";
+import type { Listener } from "gnoblin/generated/object_base";
+import "gnoblin/std";
 
 export const listeners: Listener[] = [
     // `gnoblin` forwards the events of the collections.

@@ -1,7 +1,7 @@
-import type { FrameInset } from "gnoblin-core/inset";
-import { Layout } from "gnoblin-std/layout";
-import type { LayoutContext } from "gnoblin-std/layout";
-import type { Rect } from "gnoblin-core/types";
+import type { FrameInset } from "gnoblin/inset";
+import { Layout } from "gnoblin/std/layout";
+import type { LayoutContext } from "gnoblin/std/layout";
+import type { Rect } from "gnoblin/types";
 /** `smart` is the first spot in the area that overlaps nothing; `center` and `cascade` are as named. */
 export type FloatingPlacement = "smart" | "center" | "cascade";
 /** The internal placement mode `placeRect` takes, one per `FloatingPlacement`. */

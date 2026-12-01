@@ -1,8 +1,8 @@
-import { Operation } from "gnoblin-core/operation";
-import type { OperationHost } from "gnoblin-core/operation";
-import type { RuntimeListener, SessionEvents, SessionListener } from "gnoblin-core/session/events";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
-import type { Accepted, Host, LockRequest, OperationEvent, ReloadResult, SessionStatus } from "gnoblin-core/session/types";
+import { Operation } from "gnoblin/operation";
+import type { OperationHost } from "gnoblin/operation";
+import type { RuntimeListener, SessionEvents, SessionListener } from "gnoblin/session/events";
+import type { Subscriptions } from "gnoblin/subscriptions";
+import type { Accepted, Host, LockRequest, OperationEvent, ReloadResult, SessionStatus } from "gnoblin/session/types";
 /** The calls the shell has made and the compositor has not finished, by ticket. */
 export declare class Calls {
     #private;

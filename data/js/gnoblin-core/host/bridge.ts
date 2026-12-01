@@ -1,8 +1,8 @@
 // The shell-installed host bridge and the token used to construct native objects.
 
-import type { Host } from "gnoblin-core/host/contract";
-import { noteHostRead, noteHostWrite } from "gnoblin-core/properties";
-import type { NodeId } from "gnoblin-core/types";
+import type { Host } from "gnoblin/host/contract";
+import { noteHostRead, noteHostWrite } from "gnoblin/properties";
+import type { NodeId } from "gnoblin/types";
 
 /** Returns the shell-installed bridge or fails when it is unavailable. */
 function requireHost(host: Host | undefined): Host {
@@ -17,7 +17,7 @@ export const host = requireHost((globalThis as { __gnoblinHost?: Host }).__gnobl
 
 /**
  * The host's reads, writes and calls as the shell handed them over, before anything wrapped them. A package that puts a
- * layer in front of them (the transition staging of `gnoblin-std`) wraps these, not whatever `host` holds by then.
+ * layer in front of them (the transition staging of `gnoblin/std`) wraps these, not whatever `host` holds by then.
  */
 export const native = {
     get: host.get,

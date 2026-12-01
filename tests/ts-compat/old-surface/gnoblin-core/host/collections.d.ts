@@ -1,9 +1,9 @@
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import type { ClientListener, CollectionListener, OutputListener } from "gnoblin-core/host/listeners";
-import type { Client } from "gnoblin-core/host/client";
-import type { Output } from "gnoblin-core/host/output";
-import type { Subscriptions, Unsubscribe } from "gnoblin-core/subscriptions";
-import type { Query } from "gnoblin-core/types";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import type { ClientListener, CollectionListener, OutputListener } from "gnoblin/host/listeners";
+import type { Client } from "gnoblin/host/client";
+import type { Output } from "gnoblin/host/output";
+import type { Subscriptions, Unsubscribe } from "gnoblin/subscriptions";
+import type { Query } from "gnoblin/types";
 /** A live, array-like view of compositor objects. It is not an Array and its membership cannot be changed. */
 export declare class Collection<T extends Member> implements Iterable<T> {
     constructor(token: symbol, state: Omit<CollectionState, "self">);

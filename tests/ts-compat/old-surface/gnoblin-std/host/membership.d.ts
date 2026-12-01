@@ -1,5 +1,5 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Workspace } from "gnoblin-std/host/workspace";
+import type { Client } from "gnoblin/host/client";
+import type { Workspace } from "gnoblin/std/host/workspace";
 /**
  * Makes every list of windows the library's. A window leaves its old workspace's list before it joins the new one's, as a
  * move always told them. A window the engine has not seen is not in the list yet, and the next call finds it.

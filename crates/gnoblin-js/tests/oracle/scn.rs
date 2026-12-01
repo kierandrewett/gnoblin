@@ -20,7 +20,7 @@ use crate::common::{LIBRARY_GLOBALS, Rig, rig_setup};
 /// pins the scenario's shell to it. The import joins the first line of the prelude, so no line of the scenario's source moves and the
 /// positions in the fixtures stay.
 fn typescript_globals() -> String {
-    LIBRARY_GLOBALS.replacen('\n', " import \"gnoblin-std/layout\";\n", 1)
+    LIBRARY_GLOBALS.replacen('\n', " import \"gnoblin/std/layout\";\n", 1)
 }
 
 /// A property value in a world or an action.

@@ -1,14 +1,14 @@
 // Tracks the compositor claims held for a context's bindings and the registrations that use them. Bindings for the same
 // trigger and device share a claim; the last registration releases it. Candidates are returned in precedence order.
 
-import type { Binding, BindingCollection } from "gnoblin-core/bindings/binding";
-import { claimOf } from "gnoblin-core/bindings/claim";
-import type { TriggerClaim } from "gnoblin-core/bindings/claim";
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import { errorCodeOfRefusal } from "gnoblin-core/errors";
-import type { InputHost, InputLayout, InputWorld } from "gnoblin-core/input/host";
-import { byPrecedence, specKeyOf } from "gnoblin-core/input/registration";
-import type { ClaimEntry, InputBindingInfo, Registration } from "gnoblin-core/input/registration";
+import type { Binding, BindingCollection } from "gnoblin/bindings/binding";
+import { claimOf } from "gnoblin/bindings/claim";
+import type { TriggerClaim } from "gnoblin/bindings/claim";
+import type { BindingClient } from "gnoblin/bindings/types";
+import { errorCodeOfRefusal } from "gnoblin/errors";
+import type { InputHost, InputLayout, InputWorld } from "gnoblin/input/host";
+import { byPrecedence, specKeyOf } from "gnoblin/input/registration";
+import type { ClaimEntry, InputBindingInfo, Registration } from "gnoblin/input/registration";
 
 /** Tracks the claims and registrations held by one input context. */
 export class ClaimTable {

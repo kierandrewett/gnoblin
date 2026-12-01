@@ -1,10 +1,10 @@
 // Records which bindings use each compositor claim and the order in which matching bindings are considered.
 
-import type { Binding } from "gnoblin-core/bindings/binding";
-import type { TriggerClaim } from "gnoblin-core/bindings/claim";
-import type { ParsedTrigger } from "gnoblin-core/bindings/trigger_types";
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import type { InputLayout } from "gnoblin-core/input/host";
+import type { Binding } from "gnoblin/bindings/binding";
+import type { TriggerClaim } from "gnoblin/bindings/claim";
+import type { ParsedTrigger } from "gnoblin/bindings/trigger_types";
+import type { BindingClient } from "gnoblin/bindings/types";
+import type { InputLayout } from "gnoblin/input/host";
 
 /** Precedence tier of a binding added to the context itself. The lowest tier: layout and device bindings run first. */
 export const TIER_CONTEXT = 0;

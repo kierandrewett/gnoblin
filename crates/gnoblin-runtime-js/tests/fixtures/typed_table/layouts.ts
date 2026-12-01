@@ -1,8 +1,8 @@
 // FIXTURE, not an example: the layouts shell as it was before example 3 moved to the generated object API
-// (`examples/03-typescript-std/layouts.ts`). Kept because `gnoblin-std/native` still ships with the TypeScript library; this is the
+// (`examples/03-typescript-std/layouts.ts`). Kept because `gnoblin/std/native` still ships with the TypeScript library; this is the
 // proof, in the runtime, that its built-in layout classes give the rectangles of the native Rust shell. Delete it with that binding.
 //
-// The built-in layouts of `gnoblin-std/native` from TypeScript: one workspace and a chord for each tiling layout the library runs.
+// The built-in layouts of `gnoblin/std/native` from TypeScript: one workspace and a chord for each tiling layout the library runs.
 //
 //     gnoblin ./layouts.ts
 //
@@ -12,7 +12,7 @@
 //
 // Every class here is generated from the library's table of layout kinds (`gnoblin-std-abi`'s `LAYOUT_KINDS`): the options, their
 // defaults and their enumerations are the library's, and so is the algorithm. The shell only names a kind and its options.
-import { KeyBinding, gnoblin } from "gnoblin-core";
+import { KeyBinding, gnoblin } from "gnoblin";
 import {
     GridFill,
     GridLayout,
@@ -21,8 +21,8 @@ import {
     MonocleLayout,
     SwapBinding,
     createWorkspace,
-} from "gnoblin-std/native";
-import type { BuiltinLayout } from "gnoblin-std/native";
+} from "gnoblin/std/native";
+import type { BuiltinLayout } from "gnoblin/std/native";
 
 const main = createWorkspace("main", { gaps: [6, 12] });
 new MasterStackLayout().attach(main);

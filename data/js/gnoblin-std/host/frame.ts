@@ -2,24 +2,24 @@
 // own turn after the engine's frame, so what a layout reads (the gaps a script wrote into, the room the bars take, the frames
 // round the windows) is handed over first, and the lists a script holds are made the library's.
 
-import { growRect, NO_INSET, sameInset, shrinkRect } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Rect } from "gnoblin-core/types";
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { guard } from "gnoblin-core/host/dispatch";
-import { flushBindings } from "gnoblin-core/properties";
-import { bridgeLayout } from "gnoblin-std/host/layout_bridge";
-import { liveOutputs } from "gnoblin-std/host/desks";
-import { failureCode, FAILED, nativeClient, nativeOutput } from "gnoblin-std/host/library";
-import { flushHeld } from "gnoblin-std/host/client_state";
-import { flushMoves, syncMembership } from "gnoblin-std/host/membership";
-import { std } from "gnoblin-std/host/state";
-import { applyStyles } from "gnoblin-std/host/styles";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import { workAreaOf } from "gnoblin-std/host/work_area";
-import { barInsets } from "gnoblin-std/widgets";
-import { windowState } from "gnoblin-std/window_state";
+import { growRect, NO_INSET, sameInset, shrinkRect } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import type { Rect } from "gnoblin/types";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { guard } from "gnoblin/host/dispatch";
+import { flushBindings } from "gnoblin/properties";
+import { bridgeLayout } from "gnoblin/std/host/layout_bridge";
+import { liveOutputs } from "gnoblin/std/host/desks";
+import { failureCode, FAILED, nativeClient, nativeOutput } from "gnoblin/std/host/library";
+import { flushHeld } from "gnoblin/std/host/client_state";
+import { flushMoves, syncMembership } from "gnoblin/std/host/membership";
+import { std } from "gnoblin/std/host/state";
+import { applyStyles } from "gnoblin/std/host/styles";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import { workAreaOf } from "gnoblin/std/host/work_area";
+import { barInsets } from "gnoblin/std/widgets";
+import { windowState } from "gnoblin/std/window_state";
 
 /** How many frames a window that closed stays known to the layouts that are told of it. */
 const CLOSED_FRAMES = 4;

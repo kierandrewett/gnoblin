@@ -1,10 +1,10 @@
 // Matches claimed touchpad swipes and pinches. Gesture hooks receive the same lifecycle events as pointer drags.
 
-import type { GestureTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { BindingClient, DragEvent } from "gnoblin-core/bindings/types";
-import type { Hooks, MatchEnv } from "gnoblin-core/input/hooks";
-import type { InputGestureMessage } from "gnoblin-core/input/messages";
-import type { ClaimEntry, Registration } from "gnoblin-core/input/registration";
+import type { GestureTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { BindingClient, DragEvent } from "gnoblin/bindings/types";
+import type { Hooks, MatchEnv } from "gnoblin/input/hooks";
+import type { InputGestureMessage } from "gnoblin/input/messages";
+import type { ClaimEntry, Registration } from "gnoblin/input/registration";
 
 /** Touchpad units of centroid movement before a swipe has a direction. */
 const SWIPE_DECIDE = 12;

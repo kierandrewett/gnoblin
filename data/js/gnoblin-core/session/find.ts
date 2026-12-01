@@ -1,6 +1,6 @@
 // Finds live windows, workspaces and outputs by field values or a predicate.
 
-import { camel } from "gnoblin-core/session/names";
+import { camel } from "gnoblin/session/names";
 
 /** A scalar value that a `gnoblin.find` table can match. */
 export type Scalar = string | number | boolean;

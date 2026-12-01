@@ -1,8 +1,8 @@
 // The shapes a binding handler receives and the options every binding takes: the event, the client it acts on, a
 // drag in progress. Types only, so a layout or a test can name them without the binding classes.
 
-import type { FrameInset } from "gnoblin-core/inset";
-import type { Client } from "gnoblin-core/host/client";
+import type { FrameInset } from "gnoblin/inset";
+import type { Client } from "gnoblin/host/client";
 
 /** What the host passes to a hook. The fields are the host's; the library only reads the ones a hook names. */
 export interface BindingEvent {

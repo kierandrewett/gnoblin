@@ -1,6 +1,6 @@
 // Shared dimensions, colours and placement helpers for the stock window menu.
 
-import type { MenuEntry } from "gnoblin-std/menus/types";
+import type { MenuEntry } from "gnoblin/std/menus/types";
 
 /** The height of a menu entry, in logical pixels. */
 export const ITEM_H = 28;

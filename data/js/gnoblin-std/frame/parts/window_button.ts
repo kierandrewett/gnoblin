@@ -1,9 +1,9 @@
 // `WindowButton`: one of the window's three buttons as an icon: minimise, maximise or close.
 
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Icon } from "gnoblin-std/ui/icon";
-import type { UiPointerEvent } from "gnoblin-std/ui/events";
-import type { IconOptions } from "gnoblin-std/ui/icon";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Icon } from "gnoblin/std/ui/icon";
+import type { UiPointerEvent } from "gnoblin/std/ui/events";
+import type { IconOptions } from "gnoblin/std/ui/icon";
 
 /** The three window buttons. */
 export type WindowButtonName = "minimise" | "maximise" | "close";

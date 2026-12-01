@@ -1,9 +1,9 @@
 // `CornerOutlet`: a square at a window frame's corner, over the edges that meet there. It takes no room and can hold a
 // resize handle, rounded cap or badge.
 
-import type { FrameGeometry, OutletOwner } from "gnoblin-std/frame/outlet";
-import { Outlet } from "gnoblin-std/frame/outlet";
-import type { Rect } from "gnoblin-core/types";
+import type { FrameGeometry, OutletOwner } from "gnoblin/std/frame/outlet";
+import { Outlet } from "gnoblin/std/frame/outlet";
+import type { Rect } from "gnoblin/types";
 
 /** The four corners of a frame. */
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";

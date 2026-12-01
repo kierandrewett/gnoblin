@@ -53,7 +53,7 @@ way. Confidence comes from accurate, complete, runnable examples, not from decor
   Python and Rust spellings.
 - One path for every language: no page is written for one language. Where setup differs by language, the page shows
   it in tabs.
-- Public entries only: examples import `gnoblin-core` and `gnoblin-std` (and their Python and Rust equivalents), never
+- Public entries only: examples import `gnoblin` and `gnoblin/std` (and their Python and Rust equivalents), never
   generated or internal modules.
 
 ## Accessibility & Inclusion

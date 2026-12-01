@@ -1,9 +1,9 @@
-import type { OutputConfig } from "gnoblin-core/output_config";
-import type { OutputListener } from "gnoblin-core/host/listeners";
-import type { Operation } from "gnoblin-core/operation";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import type { OutputConfig } from "gnoblin/output_config";
+import type { OutputListener } from "gnoblin/host/listeners";
+import type { Operation } from "gnoblin/operation";
+import type { Subscriptions } from "gnoblin/subscriptions";
+import { NativeObject } from "gnoblin/native_object";
+import type { NodeId, Rect } from "gnoblin/types";
 /** The native output properties retained after an output disconnects. */
 export declare const OUTPUT_KEYS: string[];
 /** What listeners were last told about an output, to raise an event only for a real change. */

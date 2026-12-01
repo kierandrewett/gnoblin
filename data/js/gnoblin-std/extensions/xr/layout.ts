@@ -1,14 +1,14 @@
 // Panel arrangement and default bindings for an XR room.
 
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import { arrangeRing, RING_DEFAULTS } from "gnoblin-std/extensions/xr/ring";
-import type { RingResult, RingView, XRRingParams } from "gnoblin-std/extensions/xr/ring";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import { arrangeRing, RING_DEFAULTS } from "gnoblin/std/extensions/xr/ring";
+import type { RingResult, RingView, XRRingParams } from "gnoblin/std/extensions/xr/ring";
 import {
     parseControllerTrigger,
     ViewMoveBinding,
     ViewResizeBinding,
     ViewRotateBinding,
-} from "gnoblin-std/extensions/xr/bindings";
+} from "gnoblin/std/extensions/xr/bindings";
 
 /** What `new SpatialLayout` takes; every distance is in metres. */
 export interface SpatialLayoutOptions {

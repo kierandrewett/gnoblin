@@ -1,6 +1,6 @@
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point, Rect } from "gnoblin/bindings/types";
 /** What `ClientMoveBinding.onStart` keeps for one drag: where the press and the window were. */
 export interface MoveState {
     /** Client whose bounds are being moved. */
@@ -22,7 +22,7 @@ export interface ClientMoveOptions extends Partial<PointerDragBindingOptions> {
 /**
  * Super+MouseLeft drag: the client follows the pointer by the distance it has moved since the press. Written
  * against the client's `bounds` and the event's `position` alone; there is no native grab behind it. A drop within
- * `snap` pixels of a screen edge tiles the window when edge tiling is on (`gnoblin-std/snap`).
+ * `snap` pixels of a screen edge tiles the window when edge tiling is on (`gnoblin/std/snap`).
  */
 export declare class ClientMoveBinding extends PointerDragBinding {
     #private;

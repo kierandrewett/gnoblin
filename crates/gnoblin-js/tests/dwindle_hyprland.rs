@@ -26,7 +26,7 @@ use common::{FakeCompositor, LIBRARY_GLOBALS, ROOT, Rig, rig_setup, text};
 /// The helpers every case shares. A layout is made on a workspace of its own (`mk`) that no window joins, and `compute` is
 /// called on the first windows of the compositor.
 const HARNESS: &str = r##"
-import { DwindleLayout, Workspace } from "gnoblin-std";
+import { DwindleLayout, Workspace } from "gnoblin/std";
 export const area = (width = 1000, height = 800) => ({ x: 0, y: 0, width, height });
 export const nodes = (n) => gnoblin.clients.toList().slice(0, n);
 const num = (v) => String(Math.round(v * 1000) / 1000);
@@ -81,7 +81,7 @@ export function emit(value) {
 fn entry(body: &str) -> String {
     format!(
         "import {{ area, nodes, tiled, lay, arrive, thrown, rect, emit, mk }} from \"harness\";\n\
-         import {{ DwindleLayout, Workspace, FloatingLayout }} from \"gnoblin-std\";\n\
+         import {{ DwindleLayout, Workspace, FloatingLayout }} from \"gnoblin/std\";\n\
          gnoblin.workspaces.add(new Workspace(\"main\", {{ layout: new FloatingLayout() }}));\n\
          (globalThis as any).__case = () => {{\n{body}\n}};\n\
          void DwindleLayout;\n"

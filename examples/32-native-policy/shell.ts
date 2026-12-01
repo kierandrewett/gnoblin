@@ -16,9 +16,9 @@ import {
     SwipeActionBinding,
     WindowState,
     WorkspaceSlideBinding,
-} from "gnoblin-std";
-import type { ClientRequest } from "gnoblin-std";
-import type {} from "gnoblin-std";
+} from "gnoblin/std";
+import type { ClientRequest } from "gnoblin/std";
+import type {} from "gnoblin/std";
 
 FocusPolicy.get().start();
 

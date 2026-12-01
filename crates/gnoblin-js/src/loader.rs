@@ -7,7 +7,7 @@
 //!   `..` that climbs out nor a symlink that points out can reach a file the author did not put there.
 //!   A `./x.js` that does not exist falls back to `./x.ts`, because TypeScript authors write the output
 //!   extension in imports.
-//! - `gnoblin-core`, `gnoblin-std` and their `<package>/<module>` submodules: modules the host registered with their
+//! - `gnoblin`, `gnoblin/std` and their `<package>/<module>` submodules: modules the host registered with their
 //!   JavaScript source.
 //! - An absolute path, only for the entry the host passes (an import with no importing module).
 //!
@@ -29,7 +29,7 @@ use rquickjs::{Ctx, Error, Module, Result};
 
 use crate::bytecode::{Digest, JsBytecodeCache};
 use crate::error::{JsError, JsLoadError, JsLocation};
-use crate::stock::PACKAGES;
+use crate::stock::package_of;
 use crate::ts::{JsStripped, position, strip_shared, strip_types};
 
 mod files;
@@ -221,14 +221,12 @@ impl JsResolver {
         if !relative && !Path::new(name).is_absolute() {
             return if self.embedded.contains_key(name) || self.typescript.contains_key(name) {
                 Ok(name.to_owned())
-            } else if let Some(package) = PACKAGES.iter().find(|package| {
-                name == **package || name.strip_prefix(**package).is_some_and(|rest| rest.starts_with('/'))
-            }) {
-                if self.typescript.contains_key(*package) || self.embedded.contains_key(*package) {
+            } else if let Some(package) = package_of(name) {
+                if self.typescript.contains_key(package) || self.embedded.contains_key(package) {
                     Err(JsLoadError::NoStockModule { name: name.to_owned() })
                 } else {
                     Err(JsLoadError::NotInstalled {
-                        package: (*package).to_owned(),
+                        package: package.to_owned(),
                         looked_in: self
                             .looked_in
                             .iter()

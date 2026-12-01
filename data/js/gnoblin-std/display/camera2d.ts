@@ -1,9 +1,9 @@
 // `Camera2D`, the flat camera of a viewport.
 
-import type { Camera2DInit, DisplayVec2 } from "gnoblin-std/display/types";
-import { finite } from "gnoblin-core/math/vector";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
+import type { Camera2DInit, DisplayVec2 } from "gnoblin/std/display/types";
+import { finite } from "gnoblin/math/vector";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
 
 // ---- Camera2D -----------------------------------------------------------------------------------------------------
 

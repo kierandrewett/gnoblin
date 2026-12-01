@@ -1,8 +1,8 @@
 // What a trigger claims on a seat: the chord or touchpad gesture the compositor must hand to the shell, so that
-// `gnoblin-core/input` can claim it once however many bindings share it.
+// `gnoblin/input` can claim it once however many bindings share it.
 
-import { BUTTON_NUMBER } from "gnoblin-core/bindings/trigger";
-import type { ParsedTrigger, TriggerModifier } from "gnoblin-core/bindings/trigger_types";
+import { BUTTON_NUMBER } from "gnoblin/bindings/trigger";
+import type { ParsedTrigger, TriggerModifier } from "gnoblin/bindings/trigger_types";
 
 /** What a trigger asks the compositor to claim on the seat. */
 export type TriggerClaim =

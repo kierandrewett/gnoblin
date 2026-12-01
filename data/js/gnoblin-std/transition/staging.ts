@@ -7,12 +7,12 @@
 // throws, naming its own path), and the engine reads its own staged values back from here. A write the library cannot hold, an
 // effect list or a node reference, waits here and goes through the engine when the transition has committed.
 
-import { Transition as Native } from "gnoblin-std/generated/classes";
-import { Prop } from "gnoblin-std/generated/records";
-import type { TransitionOptions as NativeOptions } from "gnoblin-std/generated/records";
-import type { Init } from "gnoblin-std/generated/native";
-import { refusalOf, stdFailure, unknownNode, wrongKind } from "gnoblin-std/native_error";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { Transition as Native } from "gnoblin/std/generated/classes";
+import { Prop } from "gnoblin/std/generated/records";
+import type { TransitionOptions as NativeOptions } from "gnoblin/std/generated/records";
+import type { Init } from "gnoblin/std/generated/native";
+import { refusalOf, stdFailure, unknownNode, wrongKind } from "gnoblin/std/native_error";
+import type { ErrorCode } from "gnoblin/errors";
 
 /** A value as it goes to the tree: a number, a flag, a text, a list of numbers or effect objects. */
 export type Value = unknown;

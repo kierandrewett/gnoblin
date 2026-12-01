@@ -166,7 +166,7 @@ impl Rig {
     /// screen.
     fn session(state: &str, screen: bool, focus: Option<u64>) -> Self {
         let inner = rig_setup(
-            "import { LockScreen } from \"gnoblin-std\";\n(globalThis as any).screen = new LockScreen(LockScreen.defaultLockStyle(), { now: () => (globalThis as any).fakeNow ?? Date.now() });\n",
+            "import { LockScreen } from \"gnoblin/std\";\n(globalThis as any).screen = new LockScreen(LockScreen.defaultLockStyle(), { now: () => (globalThis as any).fakeNow ?? Date.now() });\n",
             "",
             |comp| {
                 comp.add_node(LOCK, ROOT, "lock", vec![("state", text(state))]);

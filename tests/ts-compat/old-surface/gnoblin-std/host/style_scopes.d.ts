@@ -1,9 +1,9 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { Scope } from "gnoblin-std/style/native";
-import { ClientStyle } from "gnoblin-std/style/style";
-import type { ComputedStyle } from "gnoblin-std/style/computed";
-import type { Style } from "gnoblin-std/style/style";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { Scope } from "gnoblin/std/style/native";
+import { ClientStyle } from "gnoblin/std/style/style";
+import type { ComputedStyle } from "gnoblin/std/style/computed";
+import type { Style } from "gnoblin/std/style/style";
 /** The style a collection of clients carries, and where it ranks among the selections. */
 export interface ScopeStyle {
     /** The scope's mutable style values. */

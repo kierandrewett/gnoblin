@@ -1,4 +1,4 @@
-import type { WorkspaceSnapshot } from "gnoblin-core/host/contract";
+import type { WorkspaceSnapshot } from "gnoblin/host/contract";
 /** Captures workspace membership and the workspace shown on each output. */
 export declare function snapshotWorkspaces(): WorkspaceSnapshot;
 /**

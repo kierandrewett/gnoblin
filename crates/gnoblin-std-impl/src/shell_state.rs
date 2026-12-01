@@ -3,7 +3,7 @@
 //! It is the room the client's frame takes round its content (`inset`), the sizes the shell allows it (`min`, `max`), whether the shell
 //! floated it (`floating`), the rectangle it floats at (`float_rect`), the zone it is snapped to (`snap`) and the room its frame took when
 //! the library last fitted it (`fitted`). The TypeScript library keeps the same things as properties of a client (`frameInset`,
-//! `minSize` and `maxSize`, `floatingBounds`) and as a record of `gnoblin-std/snap`; here they are the library's, so every language's
+//! `minSize` and `maxSize`, `floatingBounds`) and as a record of `gnoblin/std/snap`; here they are the library's, so every language's
 //! shell reads and writes the one record and the library's refit of a window to a new work area (`fit.rs`) can honour them.
 //!
 //! The record has two kinds of writer:

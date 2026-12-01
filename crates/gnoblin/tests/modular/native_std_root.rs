@@ -164,7 +164,7 @@ const MEMBERS: [&str; 6] = [
 /// A TypeScript shell that says which members `gnoblin` and its outputs have, after importing `imports`.
 fn typescript_shell(imports: &str) -> String {
     format!(
-        "import {{ gnoblin }} from \"gnoblin-core/generated/objects\";\n{imports}\n\
+        "import {{ gnoblin }} from \"gnoblin/generated/objects\";\n{imports}\n\
          const names = {names:?};\n\
          const have = names.map((name) => `${{name}}=${{name in gnoblin}}`).join(\" \");\n\
          const outputs = gnoblin.outputs;\n\
@@ -234,7 +234,7 @@ fn a_python_shell_that_loads_no_std_has_none_of_the_members() {
     assert!(line.contains("profiles=false find-workspace=false"), "{line}");
 }
 
-/// A shell whose only stock import is `gnoblin-std/generated/objects` runs on the generated library: the std class it names works and
+/// A shell whose only stock import is `gnoblin/std/generated/objects` runs on the generated library: the std class it names works and
 /// the global `gnoblin` is the generated core's root (before the flip only the TypeScript library installed that global).
 #[test]
 fn a_typescript_shell_whose_only_stock_import_is_the_std_module_runs_on_the_generated_library() {
@@ -242,7 +242,7 @@ fn a_typescript_shell_whose_only_stock_import_is_the_std_module_runs_on_the_gene
     let shell = dir.path().join("shell.ts");
     fs::write(
         &shell,
-        "import { Workspaces } from \"gnoblin-std/generated/objects\";\n\
+        "import { Workspaces } from \"gnoblin/std/generated/objects\";\n\
          console.log(`stdonly: global gnoblin is ${typeof (globalThis as any).gnoblin}, workspaces ${Workspaces.get().length}`);\n",
     )
     .expect("the shell");
@@ -262,7 +262,7 @@ fn a_typescript_shell_whose_only_stock_import_is_the_std_module_runs_on_the_gene
 /// The same shell that imports std's module has every member: importing it is what puts them on the core's class.
 #[test]
 fn importing_the_std_module_puts_the_members_on_the_core_class_in_typescript() {
-    let line = members(Language::TypeScript, "import \"gnoblin-std/generated/objects\";");
+    let line = members(Language::TypeScript, "import \"gnoblin/std/generated/objects\";");
     for name in MEMBERS {
         assert!(line.contains(&format!("{name}=true")), "{name}: {line}");
     }
@@ -284,8 +284,8 @@ fn importing_the_std_module_puts_the_members_on_the_core_class_in_python() {
 fn reload_shell(language: Language, tag: &str) -> String {
     match language {
         Language::TypeScript => format!(
-            "import {{ gnoblin }} from \"gnoblin-core/generated/objects\";\n\
-             import {{ Workspace }} from \"gnoblin-std/generated/objects\";\n\
+            "import {{ gnoblin }} from \"gnoblin/generated/objects\";\n\
+             import {{ Workspace }} from \"gnoblin/std/generated/objects\";\n\
              gnoblin.workspaces.add(new Workspace(\"{tag}\"));\n\
              console.log(`stdreload: {tag} holds ${{gnoblin.workspaces.list.map((workspace) => workspace.id).join(\",\")}}`);\n"
         ),

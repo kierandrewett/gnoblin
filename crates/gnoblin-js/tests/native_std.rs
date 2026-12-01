@@ -28,9 +28,9 @@ fn world(comp: &FakeCompositor) {
 }
 
 const IMPORTS: &str = r#"
-import { gnoblin } from "gnoblin-core";
-import { EventKind, MasterStackLayout, clients, createWorkspace, insetArea, tile } from "gnoblin-std/native";
-import type { Layout, LayoutContext } from "gnoblin-std/native";
+import { gnoblin } from "gnoblin";
+import { EventKind, MasterStackLayout, clients, createWorkspace, insetArea, tile } from "gnoblin/std/native";
+import type { Layout, LayoutContext } from "gnoblin/std/native";
 (globalThis as any).clients = clients;
 "#;
 

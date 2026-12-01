@@ -1,11 +1,11 @@
 // The handle returned by `gnoblin.requestTransition`: controls its tracks and reports how they ended. The tracks, their owners and the
-// end are the library's (`gnoblin-std/generated`'s `Transition`); this class is the script's spelling of one.
+// end are the library's (`gnoblin/std/generated`'s `Transition`); this class is the script's spelling of one.
 
-import { ControlKind, TransitionKind } from "gnoblin-std/generated/constants";
-import { Transition as Native } from "gnoblin-std/generated/classes";
-import type { TransitionInfo } from "gnoblin-std/generated/records";
-import { stdFailure } from "gnoblin-std/native_error";
-import type { TransitionHost, TransitionResult, TransitionSubscription } from "gnoblin-std/transition/types";
+import { ControlKind, TransitionKind } from "gnoblin/std/generated/constants";
+import { Transition as Native } from "gnoblin/std/generated/classes";
+import type { TransitionInfo } from "gnoblin/std/generated/records";
+import { stdFailure } from "gnoblin/std/native_error";
+import type { TransitionHost, TransitionResult, TransitionSubscription } from "gnoblin/std/transition/types";
 
 /** The people who ask to be told when a transition ends. */
 interface Waiter {

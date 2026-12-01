@@ -2,16 +2,16 @@
 // output that can show a workspace, parked while their output is gone, spanned over several outputs when a display says so) are
 // `libgnoblin-std`'s; this module names the answers a script's side needs.
 
-import { host } from "gnoblin-core/host/bridge";
-import { ctx } from "gnoblin-core/host/context";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import { Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import { OutputFlags } from "gnoblin-std/generated/constants";
-import type { OutputInfo } from "gnoblin-std/generated/records";
-import { failureCode, FAILED, nativeOutput } from "gnoblin-std/host/library";
-import { workspaceOf } from "gnoblin-std/host/workspace_state";
-import type { Workspace } from "gnoblin-std/host/workspace";
+import { host } from "gnoblin/host/bridge";
+import { ctx } from "gnoblin/host/context";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import { Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import { OutputFlags } from "gnoblin/std/generated/constants";
+import type { OutputInfo } from "gnoblin/std/generated/records";
+import { failureCode, FAILED, nativeOutput } from "gnoblin/std/host/library";
+import { workspaceOf } from "gnoblin/std/host/workspace_state";
+import type { Workspace } from "gnoblin/std/host/workspace";
 
 /** What the library knows of an output, or null while it has not heard of it: the engine hears of an output a turn before. */
 export function outputInfo(output: Output): OutputInfo | null {

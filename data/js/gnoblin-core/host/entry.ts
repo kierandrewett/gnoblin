@@ -1,13 +1,13 @@
 // Creates the entry points the shell calls during each frame.
 
-import { deviceDocument, deviceSettingsRevision } from "gnoblin-core/devices";
-import { ctx } from "gnoblin-core/host/context";
-import type { Entry } from "gnoblin-core/host/contract";
-import { next, pending, takeErrors } from "gnoblin-core/host/dispatch";
-import { plan, pointer, ready } from "gnoblin-core/host/frame";
-import { hooks } from "gnoblin-core/host/hooks";
-import { inspect } from "gnoblin-core/inspect";
-import { NEVER, NOW, nextWake, onWake } from "gnoblin-core/wake";
+import { deviceDocument, deviceSettingsRevision } from "gnoblin/devices";
+import { ctx } from "gnoblin/host/context";
+import type { Entry } from "gnoblin/host/contract";
+import { next, pending, takeErrors } from "gnoblin/host/dispatch";
+import { plan, pointer, ready } from "gnoblin/host/frame";
+import { hooks } from "gnoblin/host/hooks";
+import { inspect } from "gnoblin/inspect";
+import { NEVER, NOW, nextWake, onWake } from "gnoblin/wake";
 
 /** What the shell calls each frame, over the object model of `gnoblin`. */
 export function makeEntry(): Entry {

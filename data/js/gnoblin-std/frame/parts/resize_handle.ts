@@ -1,12 +1,12 @@
 // `ResizeHandle`: a node that resizes its window when it is dragged. Put it on any edge or corner, inside the frame or
 // outside the window's geometry: the compositor hits a node outside its parent's rectangle on its own.
 
-import { resizedRect } from "gnoblin-std/bindings/resize";
-import type { ResizeCorner, ResizeEdge } from "gnoblin-std/bindings/resize";
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { UiPointerEvent } from "gnoblin-std/ui/events";
+import { resizedRect } from "gnoblin/std/bindings/resize";
+import type { ResizeCorner, ResizeEdge } from "gnoblin/std/bindings/resize";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { UiPointerEvent } from "gnoblin/std/ui/events";
 
 /** The side or corner of the window a handle holds: it moves with the pointer, the opposite one stays. */
 export type ResizeSide = ResizeCorner | ResizeEdge;

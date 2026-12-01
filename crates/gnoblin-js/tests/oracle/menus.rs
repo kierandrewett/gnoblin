@@ -1,4 +1,4 @@
-//! The stock window menu (`gnoblin-std/menus/*`): the card and its entries, where it opens, the keyboard navigator, the pointer, the
+//! The stock window menu (`gnoblin/std/menus/*`): the card and its entries, where it opens, the keyboard navigator, the pointer, the
 //! workspace submenu, and what each entry does.
 
 use crate::scn::{At, Home, LEFT, RIGHT, Scn, V, World};

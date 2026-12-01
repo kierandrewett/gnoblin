@@ -1,4 +1,4 @@
-import type { ParsedTrigger } from "gnoblin-core/bindings/trigger_types";
+import type { ParsedTrigger } from "gnoblin/bindings/trigger_types";
 /** What a trigger asks the compositor to claim on the seat. */
 export type TriggerClaim = {
     readonly kind: "chord";

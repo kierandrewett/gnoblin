@@ -1,7 +1,7 @@
-import type { ResizeCorner, ResizeEdge } from "gnoblin-std/bindings/resize";
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
+import type { ResizeCorner, ResizeEdge } from "gnoblin/std/bindings/resize";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
 /** The side or corner of the window a handle holds: it moves with the pointer, the opposite one stays. */
 export type ResizeSide = ResizeCorner | ResizeEdge;
 /**

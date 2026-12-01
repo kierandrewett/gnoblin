@@ -1,4 +1,4 @@
-import type { DialogManager, DialogRequest } from "gnoblin-core/dialogs";
+import type { DialogManager, DialogRequest } from "gnoblin/dialogs";
 /**
  * A polkit authentication the compositor is about to open its dialog for. It lives for the observation window and no
  * longer: `decline` after the window has closed does nothing. It carries nothing the password check needs.

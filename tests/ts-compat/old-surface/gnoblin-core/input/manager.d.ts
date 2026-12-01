@@ -1,9 +1,9 @@
-import type { BindingClient } from "gnoblin-core/bindings/types";
-import { InputList, MutableInputList } from "gnoblin-core/input_list";
-import type { InputDevice } from "gnoblin-core/devices";
-import { InputContext } from "gnoblin-core/input/context";
-import type { InputHost, InputWorld } from "gnoblin-core/input/host";
-import type { InputMessage } from "gnoblin-core/input/messages";
+import type { BindingClient } from "gnoblin/bindings/types";
+import { InputList, MutableInputList } from "gnoblin/input_list";
+import type { InputDevice } from "gnoblin/devices";
+import { InputContext } from "gnoblin/input/context";
+import type { InputHost, InputWorld } from "gnoblin/input/host";
+import type { InputMessage } from "gnoblin/input/messages";
 /**
  * Manages the contexts and devices exposed as `gnoblin.input`. There is one context per seat, followed by any
  * contexts added by scripts. `primary` is the first seat's context.

@@ -1,7 +1,7 @@
 // The stock drag bindings' hold on the library's drag rules (`libgnoblin-std`'s `drag_step`).
 //
 // A stock binding of this package (move, resize, swap, split resize) is a `PointerDragBinding`, so the engine's matcher
-// (`gnoblin-core/input`: the chord, the threshold, the tiers, the layout's scope, the competition and the decline) keeps
+// (`gnoblin/input`: the chord, the threshold, the tiers, the layout's scope, the competition and the decline) keeps
 // deciding which binding has a drag and the hooks a script overrides keep their names and their state objects. What the
 // binding DOES, which window may be dragged, where it goes, which side a resize takes hold of, where a drop snaps, which tile a
 // release trades places with, how far a divider moves, is the library's, once, for every language: a hook builds what the step
@@ -11,18 +11,18 @@
 // Nothing here decides anything. The spelling of the objects (a client's `maximised`, its `frameInset`, its `minSize`) is the
 // script's; the library takes numbers and flags.
 
-import { NO_INSET } from "gnoblin-core/inset";
-import type { BindingClient, DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
-import { ClientFlags, ConstraintKind, DragKind } from "gnoblin-std/generated/constants";
-import type { BuiltinBinding } from "gnoblin-std/generated/layouts";
+import { NO_INSET } from "gnoblin/inset";
+import type { BindingClient, DragEvent, Point, Rect } from "gnoblin/bindings/types";
+import { ClientFlags, ConstraintKind, DragKind } from "gnoblin/std/generated/constants";
+import type { BuiltinBinding } from "gnoblin/std/generated/layouts";
 import type {
     DragEvent as NativeDragEvent,
     ClientState,
     DragOutcome,
     DragTile,
     Split,
-} from "gnoblin-std/generated/records";
-import { dragConstraintMode } from "gnoblin-std/bindings/drag";
+} from "gnoblin/std/generated/records";
+import { dragConstraintMode } from "gnoblin/std/bindings/drag";
 
 const NO_RECT: Rect = Object.freeze({ x: 0, y: 0, width: 0, height: 0 });
 

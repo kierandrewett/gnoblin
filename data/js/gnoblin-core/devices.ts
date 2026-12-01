@@ -18,11 +18,11 @@
 //
 // This module reaches no host: the context it belongs to and the shell hooks are injected.
 
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { Binding } from "gnoblin-core/bindings/binding";
-import type { BindingEvent } from "gnoblin-core/bindings/types";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { Binding } from "gnoblin/bindings/binding";
+import type { BindingEvent } from "gnoblin/bindings/types";
+import { NativeObject } from "gnoblin/native_object";
+import type { ErrorCode } from "gnoblin/errors";
 
 // ---- Settings ledger ----
 

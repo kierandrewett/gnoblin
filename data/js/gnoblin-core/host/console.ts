@@ -1,10 +1,10 @@
 // Console representations of host objects, including concise client summaries in nested values.
 
-import { Client } from "gnoblin-core/host/client";
-import { Collection } from "gnoblin-core/host/collections";
-import { Output } from "gnoblin-core/host/output";
-import { focusedAmong } from "gnoblin-core/host/seat";
-import { inspect } from "gnoblin-core/inspect";
+import { Client } from "gnoblin/host/client";
+import { Collection } from "gnoblin/host/collections";
+import { Output } from "gnoblin/host/output";
+import { focusedAmong } from "gnoblin/host/seat";
+import { inspect } from "gnoblin/inspect";
 
 /** Registers how the console renders each kind of host object. A package that adds fields or kinds registers again. */
 export function registerInspectors(): void {

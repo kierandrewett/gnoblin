@@ -1,9 +1,9 @@
 // A camera is a scene node that defines projection settings and the real-world scale for its view.
 
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
-import { label } from "gnoblin-std/scene/registry";
-import { finite } from "gnoblin-core/math/vector";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
+import { label } from "gnoblin/std/scene/registry";
+import { finite } from "gnoblin/math/vector";
 
 /** How a camera maps its scene into an image. */
 export type Projection = "orthographic" | "perspective" | "stereo";

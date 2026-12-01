@@ -40,11 +40,11 @@ enum Then {
 }
 
 /// The common preamble of the TypeScript shell.
-const SOURCE: &str = "import \"gnoblin-std\";\n\
-    import { MasterStackLayout } from \"gnoblin-std\";\n\
-    import { Camera3D, View } from \"gnoblin-std/scene\";\n\
-    import { ShaderFilter } from \"gnoblin-std\";\n\
-    import { Camera2D } from \"gnoblin-std/display\";\n\
+const SOURCE: &str = "import \"gnoblin/std\";\n\
+    import { MasterStackLayout } from \"gnoblin/std\";\n\
+    import { Camera3D, View } from \"gnoblin/std/scene\";\n\
+    import { ShaderFilter } from \"gnoblin/std\";\n\
+    import { Camera2D } from \"gnoblin/std/display\";\n\
     const g = globalThis as any;\n\
     g.g = g;\n\
     g.log = [];\n\

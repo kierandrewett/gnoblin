@@ -9,7 +9,7 @@
 //!
 //! Where the native API differs from the TypeScript one the case says so: a script's drag hooks are a `handler` (`xr_drag_handler`)
 //! rather than a subclass, a claim's owner is a name, a layout's trigger left out is an empty string, the collection's lookup is `find`,
-//! and `gnoblin.extensions.require("xr")` replaces the deep import `gnoblin-std/extensions/xr`. A focus of `arrange_ring` is an index.
+//! and `gnoblin.extensions.require("xr")` replaces the deep import `gnoblin/std/extensions/xr`. A focus of `arrange_ring` is an index.
 //! The TypeScript case of `VirtualOutput` is core API, not XR, and is `a_virtual_output_is_checked_when_it_is_made_and_the_compositor_
 //! refuses_to_create_it` of `crates/gnoblin-core-impl/tests/services.rs`.
 

@@ -767,8 +767,8 @@ name = "repositioning"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import "gnoblin/std";
 
 const client = gnoblin.clients.at(0);
 client?.moveWithKeys();
@@ -1100,8 +1100,8 @@ name = "swap_binding"
 since = "0.2.0"
 base = "policy_binding"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { MasterStackLayout, SplitResizeBinding, SwapBinding, Workspace } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { MasterStackLayout, SplitResizeBinding, SwapBinding, Workspace } from "gnoblin/std";
 
 gnoblin.workspaces.add(new Workspace("dev", { layout: new MasterStackLayout({ ratio: 0.6 }) }));
 new SwapBinding({ trigger: "Alt+MouseLeft+Drag" }).install();
@@ -1361,7 +1361,7 @@ name = "swipe_action_binding"
 since = "0.2.0"
 base = "policy_binding"
 example.typescript = '''
-import { PinchActionBinding, SwipeActionBinding } from "gnoblin-std";
+import { PinchActionBinding, SwipeActionBinding } from "gnoblin/std";
 
 const swipe = new SwipeActionBinding({ trigger: "Swipe4" });
 swipe.setAction("up", "window.toggle-maximise");

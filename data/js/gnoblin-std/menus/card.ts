@@ -11,16 +11,16 @@ import {
     PAD,
     placeCard,
     SEPARATOR_H,
-} from "gnoblin-std/menus/metrics";
-import { menuKeyAction, MenuNavigator } from "gnoblin-std/menus/navigator";
-import type { NavRow } from "gnoblin-std/menus/navigator";
-import type { MenuClient, MenuEntry } from "gnoblin-std/menus/types";
-import type { WindowMenus } from "gnoblin-std/menus/windows";
-import { Box } from "gnoblin-std/ui/box";
-import { uiScreen } from "gnoblin-std/ui/session";
-import { Text } from "gnoblin-std/ui/text";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+} from "gnoblin/std/menus/metrics";
+import { menuKeyAction, MenuNavigator } from "gnoblin/std/menus/navigator";
+import type { NavRow } from "gnoblin/std/menus/navigator";
+import type { MenuClient, MenuEntry } from "gnoblin/std/menus/types";
+import type { WindowMenus } from "gnoblin/std/menus/windows";
+import { Box } from "gnoblin/std/ui/box";
+import { uiScreen } from "gnoblin/std/ui/session";
+import { Text } from "gnoblin/std/ui/text";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 
 /** Draws a check or submenu arrow from lines, without relying on a font glyph. */
 class MenuMark extends Box {

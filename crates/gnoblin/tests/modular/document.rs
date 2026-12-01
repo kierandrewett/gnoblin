@@ -57,7 +57,7 @@ fn wait_shaders(session: &mut Gnoblin, revision: u64, enabled: bool) {
 /// to no device.
 fn shell_with_shaders(enabled: bool) -> String {
     format!(
-        "import {{ gnoblin }} from \"gnoblin-core\";\n\
+        "import {{ gnoblin }} from \"gnoblin\";\n\
          \n\
          gnoblin.compositor.userShaders = {enabled};\n"
     )

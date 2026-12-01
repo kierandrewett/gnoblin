@@ -17,7 +17,7 @@ use super::objects::{
 use super::text::{CodeWriter, camel, pascal, snake, ts_ident};
 use super::values::{self, Absent, CarrySlot, ValueClass, absent, is_family, js_field};
 
-/// The runtime every generated module imports (`gnoblin-core/generated/object_base`): a source file of its own, `runtime/object_base.js`,
+/// The runtime every generated module imports (`gnoblin/generated/object_base`): a source file of its own, `runtime/object_base.js`,
 /// which the tests of `object_script.rs` run in QuickJS, the engine `gnoblin-js` runs it in (`engines.rs`).
 pub(super) const BASE_JS: &str = include_str!("runtime/object_base.js");
 
@@ -1210,8 +1210,8 @@ pub(super) fn render_js(view: &ScriptView<'_>) -> Result<String, String> {
         "// The classes of `{}`, over the object protocol.",
         view.namespace
     ));
-    c.line("import * as B from \"gnoblin-core/generated/object_base\";");
-    c.line("export { GnoblinError } from \"gnoblin-core/generated/object_base\";");
+    c.line("import * as B from \"gnoblin/generated/object_base\";");
+    c.line("export { GnoblinError } from \"gnoblin/generated/object_base\";");
     for foreign in view.foreigns()? {
         c.line(format!(
             "import {{ {} as {} }} from \"{}/generated/objects\";",
@@ -1219,7 +1219,7 @@ pub(super) fn render_js(view: &ScriptView<'_>) -> Result<String, String> {
         ));
     }
     if !augments_of(view.catalog, &view.objects)?.is_empty() {
-        c.line("import * as Core from \"gnoblin-core/generated/objects\";");
+        c.line("import * as Core from \"gnoblin/generated/objects\";");
     }
     c.blank();
     c.line(format!("const NS = B.open({});", quote(view.namespace.as_str())));
@@ -1263,7 +1263,7 @@ impl Js<'_> {
         let name = class_name(class);
         let core = format!("Core.{}", class_name(target));
         c.line(format!(
-            "// The members `{}` adds to `{}` of `gnoblin-core`: they exist on it once this module is loaded, and a shell that never loads it has none.",
+            "// The members `{}` adds to `{}` of `gnoblin`: they exist on it once this module is loaded, and a shell that never loads it has none.",
             self.view.namespace,
             class_name(target)
         ));
@@ -1336,7 +1336,7 @@ impl Js<'_> {
 
     /// The declarations of those members, merged into the core's class of the same name.
     fn augment_dts(&self, c: &mut CodeWriter, class: &ObjectType, target: &ObjectType) -> Result<(), String> {
-        c.line("declare module \"gnoblin-core/generated/objects\" {");
+        c.line("declare module \"gnoblin/generated/objects\" {");
         c.indent();
         c.line(format!(
             "/** What `{}` adds to the core's `{}`: it is on the class once the module of this library is imported. */",
@@ -1971,9 +1971,9 @@ pub(super) fn render_dts(view: &ScriptView<'_>) -> Result<String, String> {
         "// The classes of `{}`, over the object protocol.",
         view.namespace
     ));
-    c.line("import type { Listener, Timing } from \"gnoblin-core/generated/object_base\";");
-    c.line("export { GnoblinError } from \"gnoblin-core/generated/object_base\";");
-    c.line("export type { ErrorCode } from \"gnoblin-core/generated/object_base\";");
+    c.line("import type { Listener, Timing } from \"gnoblin/generated/object_base\";");
+    c.line("export { GnoblinError } from \"gnoblin/generated/object_base\";");
+    c.line("export type { ErrorCode } from \"gnoblin/generated/object_base\";");
     for foreign in view.foreigns()? {
         c.line(format!(
             "import type {{ {} as {} }} from \"{}/generated/objects\";",

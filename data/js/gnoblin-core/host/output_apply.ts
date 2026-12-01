@@ -1,17 +1,17 @@
 // `Output.apply`: one request to the compositor's output engine and the answer that comes back a frame later.
 
-import { outputRequest, supersampleNotice } from "gnoblin-core/output_config";
-import type { OutputConfig } from "gnoblin-core/output_config";
-import { errorCodeOfRefusal, GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import { host } from "gnoblin-core/host/bridge";
-import { emitMember, holders } from "gnoblin-core/host/collection_events";
-import { ctx } from "gnoblin-core/host/context";
-import { say } from "gnoblin-core/host/dispatch";
-import { hooks } from "gnoblin-core/host/hooks";
-import { isOutput, stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import type { Operation } from "gnoblin-core/operation";
+import { outputRequest, supersampleNotice } from "gnoblin/output_config";
+import type { OutputConfig } from "gnoblin/output_config";
+import { errorCodeOfRefusal, GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import { host } from "gnoblin/host/bridge";
+import { emitMember, holders } from "gnoblin/host/collection_events";
+import { ctx } from "gnoblin/host/context";
+import { say } from "gnoblin/host/dispatch";
+import { hooks } from "gnoblin/host/hooks";
+import { isOutput, stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import type { Operation } from "gnoblin/operation";
 
 /** An output request awaiting its compositor reply and optional config notice path. */
 export interface PendingApplication {

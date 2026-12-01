@@ -1,5 +1,5 @@
-import { GestureBinding } from "gnoblin-core/bindings/binding";
-import type { BindingOptions, DragEvent } from "gnoblin-core/bindings/types";
+import { GestureBinding } from "gnoblin/bindings/binding";
+import type { BindingOptions, DragEvent } from "gnoblin/bindings/types";
 /** What the slide needs of a window. */
 export interface SlideClient {
     /** The window's horizontal position, in logical pixels. */

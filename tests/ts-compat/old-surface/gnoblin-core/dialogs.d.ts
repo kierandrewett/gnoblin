@@ -1,4 +1,4 @@
-import type { AuthenticationListener } from "gnoblin-core/authentication";
+import type { AuthenticationListener } from "gnoblin/authentication";
 /**
  * What a request is: a consent dialog for a portal request, the compositor's passphrase prompt, or a polkit
  * authentication.

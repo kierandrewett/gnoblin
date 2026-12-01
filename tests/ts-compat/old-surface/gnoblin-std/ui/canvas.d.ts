@@ -1,6 +1,6 @@
-import type { PropertyBindings } from "gnoblin-core/properties";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import type { PropertyBindings } from "gnoblin/properties";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 /**
  * Where a canvas that is a child of a window sits: `frame` (the default) in front of the window's content and part of
  * the window's frame, so rounded corners, the border and a frame shadow follow it; `over` in front and not part of the

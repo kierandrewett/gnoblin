@@ -1,6 +1,6 @@
-import { Operation } from "gnoblin-core/operation";
-import type { OperationHost } from "gnoblin-core/operation";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { Operation } from "gnoblin/operation";
+import type { OperationHost } from "gnoblin/operation";
+import type { ErrorCode } from "gnoblin/errors";
 /** Where one standard stream goes: the session log, nowhere, or into the end event (up to `outputLimit` bytes). */
 export type StreamMode = "inherit" | "discard" | "capture";
 /** The signals `Process.kill` sends, to the process group. */

@@ -1,4 +1,4 @@
-import type { Style } from "gnoblin-std/style/style";
+import type { Style } from "gnoblin/std/style/style";
 /**
  * Takes the state of the styles `current()` yields (the scalars, the lists and each list element's fields) and returns
  * what puts it back. A style that `current()` yields only later (made after the snapshot) is emptied. A failed

@@ -3,23 +3,23 @@
 // A reload is a new generation with a library of its own, so what the old one held (which windows were on which workspace, which
 // workspace each output showed) is read from it here and handed to the new one by workspace id.
 
-import { insetFromNumbers, insetToNumbers } from "gnoblin-core/inset";
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import type { KeptWindow, WorkspaceSnapshot } from "gnoblin-core/host/contract";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { ClientFlags } from "gnoblin-std/generated/constants";
-import { deskOutputs, primaryOutput, shownOn } from "gnoblin-std/host/desks";
-import { nativeClient, nativeOutput } from "gnoblin-std/host/library";
-import { syncMembership } from "gnoblin-std/host/membership";
-import { showWorkspace } from "gnoblin-std/host/show";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import { restoreSnap, snapRecord } from "gnoblin-std/snap";
-import type { SnapZone } from "gnoblin-std/snap";
-import type { Rect } from "gnoblin-core/types";
-import { windowState } from "gnoblin-std/window_state";
+import { insetFromNumbers, insetToNumbers } from "gnoblin/inset";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import type { KeptWindow, WorkspaceSnapshot } from "gnoblin/host/contract";
+import { stateOf } from "gnoblin/host/node_state";
+import { ClientFlags } from "gnoblin/std/generated/constants";
+import { deskOutputs, primaryOutput, shownOn } from "gnoblin/std/host/desks";
+import { nativeClient, nativeOutput } from "gnoblin/std/host/library";
+import { syncMembership } from "gnoblin/std/host/membership";
+import { showWorkspace } from "gnoblin/std/host/show";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import { restoreSnap, snapRecord } from "gnoblin/std/snap";
+import type { SnapZone } from "gnoblin/std/snap";
+import type { Rect } from "gnoblin/types";
+import { windowState } from "gnoblin/std/window_state";
 
 /** Converts a rectangle to x, y, width and height for a workspace snapshot. */
 const asArray = (rect: Rect | null | undefined): number[] | null =>

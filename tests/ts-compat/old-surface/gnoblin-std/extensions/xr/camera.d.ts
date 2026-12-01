@@ -1,7 +1,7 @@
-import { Camera3D } from "gnoblin-std/scene/camera";
-import type { Camera3DOptions } from "gnoblin-std/scene/camera";
-import { Transform3D } from "gnoblin-core/math/transform";
-import type { NodeNumber, XRWorld } from "gnoblin-std/extensions/xr/types";
+import { Camera3D } from "gnoblin/std/scene/camera";
+import type { Camera3DOptions } from "gnoblin/std/scene/camera";
+import { Transform3D } from "gnoblin/math/transform";
+import type { NodeNumber, XRWorld } from "gnoblin/std/extensions/xr/types";
 /** Initial head-camera tracking and clipping values; near and far are metres. */
 export interface XRCamera3DOptions extends Omit<Camera3DOptions, "near" | "far"> {
     /** The head the camera follows. The program writes the pose onto the camera named `head`. */

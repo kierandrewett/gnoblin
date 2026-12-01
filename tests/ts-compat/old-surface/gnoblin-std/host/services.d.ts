@@ -1,4 +1,4 @@
-import type { DecorationsOptions } from "gnoblin-std/frame/decorations";
+import type { DecorationsOptions } from "gnoblin/std/frame/decorations";
 /**
  * Gives every window a frame, once: the stock titlebar with its buttons, the drag and the double click, or the frame
  * the options fill. Library code for an `init.ts` that wants frames; a config that does not call it has none. Calling

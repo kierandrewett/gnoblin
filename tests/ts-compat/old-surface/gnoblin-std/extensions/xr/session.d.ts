@@ -1,11 +1,11 @@
-import { XRCamera3D, XRTrackedPose } from "gnoblin-std/extensions/xr/camera";
-import { XRController, XRList } from "gnoblin-std/extensions/xr/controller";
-import { SpatialLayout } from "gnoblin-std/extensions/xr/layout";
-import type { SpatialLayoutOptions } from "gnoblin-std/extensions/xr/layout";
-import { XRRoom } from "gnoblin-std/extensions/xr/room";
-import type { NodeNumber, XRClient, XRWorld } from "gnoblin-std/extensions/xr/types";
-import { XRViewport } from "gnoblin-std/extensions/xr/viewport";
-import { ViewMoveBinding, ViewResizeBinding, ViewRotateBinding, ViewScaleBinding, XRControllerDragBinding } from "gnoblin-std/extensions/xr/bindings";
+import { XRCamera3D, XRTrackedPose } from "gnoblin/std/extensions/xr/camera";
+import { XRController, XRList } from "gnoblin/std/extensions/xr/controller";
+import { SpatialLayout } from "gnoblin/std/extensions/xr/layout";
+import type { SpatialLayoutOptions } from "gnoblin/std/extensions/xr/layout";
+import { XRRoom } from "gnoblin/std/extensions/xr/room";
+import type { NodeNumber, XRClient, XRWorld } from "gnoblin/std/extensions/xr/types";
+import { XRViewport } from "gnoblin/std/extensions/xr/viewport";
+import { ViewMoveBinding, ViewResizeBinding, ViewRotateBinding, ViewScaleBinding, XRControllerDragBinding } from "gnoblin/std/extensions/xr/bindings";
 /** The hooks of a listener of the extension. Subclass it and override what you need. */
 export declare class XRListener {
     /** A session began: the program made the `xr` seat. */

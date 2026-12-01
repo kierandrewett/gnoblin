@@ -1,6 +1,6 @@
-import { StyleElement } from "gnoblin-std/style/element";
-import type { Style } from "gnoblin-std/style/style";
-import type { Checker } from "gnoblin-std/style/values";
+import { StyleElement } from "gnoblin/std/style/element";
+import type { Style } from "gnoblin/std/style/style";
+import type { Checker } from "gnoblin/std/style/values";
 /** The properties that are lists. */
 export type ListName = "borders" | "shadows" | "filter" | "backdropFilter";
 /** The properties that are one value. */

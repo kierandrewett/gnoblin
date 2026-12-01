@@ -1,11 +1,11 @@
 // Turns functions and bindings into collection entries and parses device names reported by the compositor.
 
-import { GestureBinding, KeyBinding } from "gnoblin-core/bindings/binding";
-import type { Binding, BindingCollection } from "gnoblin-core/bindings/binding";
-import { parseTrigger } from "gnoblin-core/bindings/trigger";
-import type { GestureTriggerParts } from "gnoblin-core/bindings/trigger_types";
-import type { BindingEvent, DragEvent } from "gnoblin-core/bindings/types";
-import { PINCH_COMMIT, SWIPE_COMMIT } from "gnoblin-core/input/gesture";
+import { GestureBinding, KeyBinding } from "gnoblin/bindings/binding";
+import type { Binding, BindingCollection } from "gnoblin/bindings/binding";
+import { parseTrigger } from "gnoblin/bindings/trigger";
+import type { GestureTriggerParts } from "gnoblin/bindings/trigger_types";
+import type { BindingEvent, DragEvent } from "gnoblin/bindings/types";
+import { PINCH_COMMIT, SWIPE_COMMIT } from "gnoblin/input/gesture";
 
 /** Numbers the bindings that a bare function made, so each has an id of its own. */
 let bindingSerial = 0;

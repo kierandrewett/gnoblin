@@ -3,7 +3,7 @@
 //! A collection is a name for one of the library's own (`collection.rs`): a workspace's clients, which the shell changes, the list of every
 //! client, or a selection of one (`where`), which follows its parent as clients come, go and change. A client is the core's `Client`. What the
 //! TypeScript library kept as properties of its `Client` (`frameInset`, `minSize`, `maxSize`, `floatingBounds`, the snap record of
-//! `gnoblin-std/snap`, `moveToWorkspace`) is the library's record here (`shell_state.rs`), which this module calls property by
+//! `gnoblin/std/snap`, `moveToWorkspace`) is the library's record here (`shell_state.rs`), which this module calls property by
 //! property, so a shell of any language reads and writes the one, and the library's refit of a window to a new work area honours it.
 
 use gnoblin_core_abi::GnoblinCtx;

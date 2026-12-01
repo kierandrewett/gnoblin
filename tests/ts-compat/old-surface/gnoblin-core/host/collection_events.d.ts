@@ -1,6 +1,6 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import type { Output } from "gnoblin-core/host/output";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import type { Output } from "gnoblin/host/output";
 /** The collections that hold `member` now: its root and every tracked view with it as a member. */
 export declare function holders(top: CollectionState, member: Member): CollectionState[];
 /** Tells every tracked view of `top` that `member` joined or left, when its query says so. */

@@ -2,15 +2,15 @@
 // placement it returns, the workspace gaps, and whole-pixel tiling.
 //
 // This module owns the types and the small geometry helpers. It does not hold any layout: the stock ones are in
-// `gnoblin/layouts/*`, and `gnoblin-std/workspace` is what calls `compute` and applies the placements.
-// Read `gnoblin-std/workspace` first to see how a layout is driven; read `gnoblin-std/layouts/master-stack` for the
+// `gnoblin/layouts/*`, and `gnoblin/std/workspace` is what calls `compute` and applies the placements.
+// Read `gnoblin/std/workspace` first to see how a layout is driven; read `gnoblin/std/layouts/master-stack` for the
 // smallest real layout.
 
-import type { TransformInit } from "gnoblin-core/math/spatial";
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { LayoutSplit } from "gnoblin-std/bindings/tiling";
-import type { Point } from "gnoblin-core/bindings/types";
-import type { Rect } from "gnoblin-core/types";
+import type { TransformInit } from "gnoblin/math/spatial";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { LayoutSplit } from "gnoblin/std/bindings/tiling";
+import type { Point } from "gnoblin/bindings/types";
+import type { Rect } from "gnoblin/types";
 
 /** A layout places whatever the host calls a node; the library only needs its identity. */
 export type LayoutNode = object;

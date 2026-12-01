@@ -72,7 +72,7 @@ export function emit(value) {
 fn entry(body: &str) -> String {
     format!(
         "import {{ area, nodes, fmt, place, lay, thrown, rect, emit }} from \"harness\";\n\
-         import {{ ClientState, FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout }} from \"gnoblin-std\";\n\
+         import {{ ClientState, FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout }} from \"gnoblin/std\";\n\
          (globalThis as any).__case = () => {{\n{body}\n}};\n\
          void [ClientState, FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout];\n"
     )
@@ -654,10 +654,10 @@ fn the_layout_base_class_places_nothing_and_hooks_stay_on_the_prototype() {
 }
 
 #[test]
-#[ignore = "vrnw: TS internal: `checkWorkspaceOptions` of `gnoblin-std/workspace` (option checking of the TypeScript Workspace, layout by stock name); the generated Workspace takes an id and a Layout instance and checks them natively"]
+#[ignore = "vrnw: TS internal: `checkWorkspaceOptions` of `gnoblin/std/workspace` (option checking of the TypeScript Workspace, layout by stock name); the generated Workspace takes an id and a Layout instance and checks them natively"]
 fn a_workspaces_options_are_checked_and_its_layout_is_a_stock_name_or_an_instance() {
     let got = run(r#"
-        import { checkWorkspaceOptions } from "gnoblin-std/workspace";
+        import { checkWorkspaceOptions } from "gnoblin/std/workspace";
         const dev = new MasterStackLayout({ ratio: 0.65 });
         const bad = (options: any) => thrown(() => checkWorkspaceOptions(options));
         const checked = checkWorkspaceOptions({ id: "dev", layout: dev, gaps: { inner: 12 } });

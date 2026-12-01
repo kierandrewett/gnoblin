@@ -1,13 +1,13 @@
-import type { Binding } from "gnoblin-core/bindings/binding";
-import type { BindingClient, BindingEvent, Point } from "gnoblin-core/bindings/types";
-import { InputDevice } from "gnoblin-core/devices";
-import type { DeviceHome } from "gnoblin-core/devices";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { Client } from "gnoblin-core/host/client";
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { InputHit, InputHost, InputLayout, InputWorld, SeatSettings } from "gnoblin-core/input/host";
-import type { InputMessage } from "gnoblin-core/input/messages";
-import type { InputBindingInfo } from "gnoblin-core/input/registration";
+import type { Binding } from "gnoblin/bindings/binding";
+import type { BindingClient, BindingEvent, Point } from "gnoblin/bindings/types";
+import { InputDevice } from "gnoblin/devices";
+import type { DeviceHome } from "gnoblin/devices";
+import { NativeObject } from "gnoblin/native_object";
+import type { Client } from "gnoblin/host/client";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { InputHit, InputHost, InputLayout, InputWorld, SeatSettings } from "gnoblin/input/host";
+import type { InputMessage } from "gnoblin/input/messages";
+import type { InputBindingInfo } from "gnoblin/input/registration";
 /** Provides the host and world used by contexts in this generation. */
 export declare function bindInputRuntime(host: InputHost, world: InputWorld): void;
 /** What `new InputContext` takes. */

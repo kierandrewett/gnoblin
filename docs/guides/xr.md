@@ -84,7 +84,7 @@ starts to say yes. This keeps KeePassXC out of the headset:
 ::: tabs
 
 ```typescript
-import { Extensions } from "gnoblin-std";
+import { Extensions } from "gnoblin/std";
 
 Extensions.get().configure("xr", { room: true }, (client) => !client.appId.startsWith("org.keepassxc"));
 ```

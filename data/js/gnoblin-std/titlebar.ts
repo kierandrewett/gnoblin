@@ -3,15 +3,15 @@
 // The bar is a child of the window's node: above it when mounted alone, in the frame's `top` outlet otherwise.
 // See /reference/std/ui, "Titlebar", and /reference/std/window-frame for usage.
 
-import { WindowActions } from "gnoblin-std/frame/actions";
-import type { FrameClient, FrameContext, FrameHooks } from "gnoblin-std/frame/client";
-import type { FrameFill } from "gnoblin-std/frame/decorations";
-import type { WindowFrame } from "gnoblin-std/frame/frame";
-import { DragArea } from "gnoblin-std/frame/parts/drag_area";
-import { TitleText } from "gnoblin-std/frame/parts/title_text";
-import { defaultButtonIcons, WindowButton } from "gnoblin-std/frame/parts/window_button";
-import type { WindowButtonName } from "gnoblin-std/frame/parts/window_button";
-import { Box } from "gnoblin-std/ui/box";
+import { WindowActions } from "gnoblin/std/frame/actions";
+import type { FrameClient, FrameContext, FrameHooks } from "gnoblin/std/frame/client";
+import type { FrameFill } from "gnoblin/std/frame/decorations";
+import type { WindowFrame } from "gnoblin/std/frame/frame";
+import { DragArea } from "gnoblin/std/frame/parts/drag_area";
+import { TitleText } from "gnoblin/std/frame/parts/title_text";
+import { defaultButtonIcons, WindowButton } from "gnoblin/std/frame/parts/window_button";
+import type { WindowButtonName } from "gnoblin/std/frame/parts/window_button";
+import { Box } from "gnoblin/std/ui/box";
 
 /** The three window buttons, which a style can order, leave out or give other icons. */
 export type TitlebarButton = WindowButtonName;

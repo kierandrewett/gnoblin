@@ -67,8 +67,8 @@ and `resizeWithKeys` members:
 ::: tabs
 
 ```typescript
-import { Repositioning } from "gnoblin-std";
-import type {} from "gnoblin-std";
+import { Repositioning } from "gnoblin/std";
+import type {} from "gnoblin/std";
 
 Repositioning.get().start();
 ```
@@ -109,9 +109,9 @@ entries to show. Each entry is a `MenuEntry`: a label and any of these:
 ::: tabs
 
 ```typescript
-import { Gnoblin } from "gnoblin-core";
-import { MenuEntry, MenuProvider, WindowMenus } from "gnoblin-std";
-import type {} from "gnoblin-std";
+import { Gnoblin } from "gnoblin";
+import { MenuEntry, MenuProvider, WindowMenus } from "gnoblin/std";
+import type {} from "gnoblin/std";
 
 const clients = Gnoblin.get().clients;
 const menus = WindowMenus.get();
@@ -225,9 +225,9 @@ on a press elsewhere, and be `secure` when the window is, as the stock menu does
 ::: tabs
 
 ```typescript
-import { Gnoblin } from "gnoblin-core";
-import { Box, MenuProvider, Text, WindowMenus } from "gnoblin-std";
-import type {} from "gnoblin-std";
+import { Gnoblin } from "gnoblin";
+import { Box, MenuProvider, Text, WindowMenus } from "gnoblin/std";
+import type {} from "gnoblin/std";
 
 const clients = Gnoblin.get().clients;
 

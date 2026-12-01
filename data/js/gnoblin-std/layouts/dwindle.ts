@@ -21,23 +21,23 @@
 // Default `swap` and `resize` bindings exchange leaves and drag split dividers. `triggers` replaces a binding trigger,
 // and `null` leaves that binding out.
 
-import { resolveTriggers } from "gnoblin-core/bindings/binding";
-import { addTilingBindings } from "gnoblin-std/bindings/tiling";
-import type { Point } from "gnoblin-core/bindings/types";
-import { growRect, NO_INSET } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
+import { resolveTriggers } from "gnoblin/bindings/binding";
+import { addTilingBindings } from "gnoblin/std/bindings/tiling";
+import type { Point } from "gnoblin/bindings/types";
+import { growRect, NO_INSET } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
 import {
     DwindleDirection as DirectionMembers,
     DwindleForceSplit,
     DwindlePointer,
     DwindleSplit as SplitMembers,
     DwindleSplitBias,
-} from "gnoblin-std/generated/layouts";
-import { BuiltinKind } from "gnoblin-std/generated/constants";
-import { checkGap } from "gnoblin-std/layout";
-import type { LayoutNode } from "gnoblin-std/layout";
-import { argOf, NativeLayout, nodeArgOf } from "gnoblin-std/layouts/native";
-import type { ActionSource, OptionSpecs, OwnSize } from "gnoblin-std/layouts/native";
+} from "gnoblin/std/generated/layouts";
+import { BuiltinKind } from "gnoblin/std/generated/constants";
+import { checkGap } from "gnoblin/std/layout";
+import type { LayoutNode } from "gnoblin/std/layout";
+import { argOf, NativeLayout, nodeArgOf } from "gnoblin/std/layouts/native";
+import type { ActionSource, OptionSpecs, OwnSize } from "gnoblin/std/layouts/native";
 
 /** What an action takes of a workspace: the nodes it holds. */
 type NodeSource = ActionSource;

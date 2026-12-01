@@ -52,9 +52,9 @@ impl Target for TypeScriptTarget {
 
 fn core_index() -> String {
     let mut code = CodeWriter::new("    ");
-    code.line("export * from \"gnoblin-core/generated/abi\";");
-    code.line("export * from \"gnoblin-core/generated/schema\";");
-    code.line("export * from \"gnoblin-core/generated/verbs\";");
+    code.line("export * from \"gnoblin/generated/abi\";");
+    code.line("export * from \"gnoblin/generated/schema\";");
+    code.line("export * from \"gnoblin/generated/verbs\";");
     code.finish()
 }
 

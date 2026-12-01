@@ -1,24 +1,24 @@
 // Shared state used by the host modules for one runtime generation.
 
-import type { AuthenticationManager } from "gnoblin-core/authentication";
-import type { DialogManager } from "gnoblin-core/dialogs";
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { ErrorReport, Verdict } from "gnoblin-core/host/contract";
-import type { Invocation, Task } from "gnoblin-core/host/dispatch";
-import type { NodeState } from "gnoblin-core/host/node_state";
-import type { Output, OutputSeen } from "gnoblin-core/host/output";
-import type { PendingApplication } from "gnoblin-core/host/output_apply";
-import type { IdleMonitor } from "gnoblin-core/idle";
-import type { InputManager } from "gnoblin-core/input/manager";
-import type { LaunchFeedback } from "gnoblin-core/launches";
-import type { HostApi } from "gnoblin-core/session/host_api";
-import type { NodeId } from "gnoblin-core/types";
+import type { AuthenticationManager } from "gnoblin/authentication";
+import type { DialogManager } from "gnoblin/dialogs";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { ErrorReport, Verdict } from "gnoblin/host/contract";
+import type { Invocation, Task } from "gnoblin/host/dispatch";
+import type { NodeState } from "gnoblin/host/node_state";
+import type { Output, OutputSeen } from "gnoblin/host/output";
+import type { PendingApplication } from "gnoblin/host/output_apply";
+import type { IdleMonitor } from "gnoblin/idle";
+import type { InputManager } from "gnoblin/input/manager";
+import type { LaunchFeedback } from "gnoblin/launches";
+import type { HostApi } from "gnoblin/session/host_api";
+import type { NodeId } from "gnoblin/types";
 
 /**
- * Shared state for one generation of the object model `gnoblin-core` builds: clients, outputs, collections and the
+ * Shared state for one generation of the object model `gnoblin` builds: clients, outputs, collections and the
  * services. Host modules read and write this instance rather than keeping module-local state that other modules cannot
- * update. A package built on core keeps its own state in its own context (`gnoblin-std/host/state`), not here.
+ * update. A package built on core keeps its own state in its own context (`gnoblin/std/host/state`), not here.
  *
  * A generation is a fresh runtime that evaluates this module once, creating the single `ctx` instance exported below.
  * It is not passed as a parameter because scripts construct their own objects, such as a `Workspace`, themselves.

@@ -262,8 +262,8 @@ fn a_typescript_config_that_switches_user_shaders_off_has_them_refused_from_the_
 /// A TypeScript shell that gives every window a shadow and a shader (`shader`, WGSL as a JavaScript string).
 fn shadow_and_shader_shell(shader: &str) -> String {
     format!(
-        "import {{ gnoblin }} from \"gnoblin-core\";\n\
-         import {{ ShaderFilter }} from \"gnoblin-std\";\n\
+        "import {{ gnoblin }} from \"gnoblin\";\n\
+         import {{ ShaderFilter }} from \"gnoblin/std\";\n\
          \n\
          gnoblin.clients.style.shadows = [{{ y: 8, blur: 24, color: \"#00000066\" }}];\n\
          gnoblin.clients.style.filter = [new ShaderFilter({{ source: \"{shader}\", params: [0.5] }})];\n"

@@ -1,10 +1,10 @@
 // Tracks scene objects by tree node id and handles pointer events and nodes destroyed by the compositor.
 
-import { errorCodeOfRefusal } from "gnoblin-core/errors";
-import { disposeBindingsOf } from "gnoblin-core/properties";
-import { host, SceneError } from "gnoblin-std/scene/backend";
-import type { NodeId } from "gnoblin-std/scene/backend";
-import type { Node } from "gnoblin-std/scene/node";
+import { errorCodeOfRefusal } from "gnoblin/errors";
+import { disposeBindingsOf } from "gnoblin/properties";
+import { host, SceneError } from "gnoblin/std/scene/backend";
+import type { NodeId } from "gnoblin/std/scene/backend";
+import type { Node } from "gnoblin/std/scene/node";
 
 /** Adds a node to the scene root if it has no parent. */
 export function mountOnRoot(node: Node): void {

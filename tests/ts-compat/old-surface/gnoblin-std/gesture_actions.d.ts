@@ -1,5 +1,5 @@
-import { GestureBinding } from "gnoblin-core/bindings/binding";
-import type { DragEvent } from "gnoblin-core/bindings/types";
+import { GestureBinding } from "gnoblin/bindings/binding";
+import type { DragEvent } from "gnoblin/bindings/types";
 /** The shortest swipe `onSwipe` acts on, in touchpad units. */
 export declare const SWIPE_THRESHOLD = 48;
 /** How far from 1 a pinch's scale must be for `onPinch` to act on it. */

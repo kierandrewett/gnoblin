@@ -14,7 +14,7 @@ scrolling:
 ::: tabs
 
 ```typescript
-import { gnoblin, Keyboard, Mouse, Touchpad } from "gnoblin-core";
+import { gnoblin, Keyboard, Mouse, Touchpad } from "gnoblin";
 
 for (const device of gnoblin.input.devices) {
     if (device instanceof Keyboard) {
@@ -135,7 +135,7 @@ lift, for the direction the gesture went. A cancelled gesture runs nothing.
 ::: tabs
 
 ```typescript
-import { PinchActionBinding, SwipeActionBinding } from "gnoblin-std";
+import { PinchActionBinding, SwipeActionBinding } from "gnoblin/std";
 
 const swipe = new SwipeActionBinding({ trigger: "Swipe4" });
 swipe.setAction("up", "window.toggle-maximise");

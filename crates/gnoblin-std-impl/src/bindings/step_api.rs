@@ -2,7 +2,7 @@
 //! pointer events needs to get the library's drag behaviour without handing the library the chord.
 //!
 //! `binding_builtin` claims a chord and runs a drag from the press; `drag_step` leaves the claim, the press, the threshold and the
-//! choice among bindings to the caller (the TypeScript engine matches them in `gnoblin-core/input`, with its tiers and its layout
+//! choice among bindings to the caller (the TypeScript engine matches them in `gnoblin/input`, with its tiers and its layout
 //! scopes) and gives it the drag's rules: it is told one step of a drag and answers what is to be written to the caller's own window,
 //! tile and divider objects. It is a function of its inputs. What a drag keeps between its steps (where the window was, which sides a
 //! resize moves, the divider as it was found) the caller keeps, and gives back.

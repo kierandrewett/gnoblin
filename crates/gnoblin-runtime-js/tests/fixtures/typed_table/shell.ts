@@ -1,8 +1,8 @@
 // FIXTURE, not an example: example 3 as it was before it moved to the generated object API (`examples/03-typescript-std`). It is kept
-// because `gnoblin-std/native`, the typed-table binding over `__gnoblinStd`, still ships with the TypeScript library, and this shell is
-// what proves it in the runtime: the same rectangles as the native Rust shell. Delete it with `gnoblin-std/native`.
+// because `gnoblin/std/native`, the typed-table binding over `__gnoblinStd`, still ships with the TypeScript library, and this shell is
+// what proves it in the runtime: the same rectangles as the native Rust shell. Delete it with `gnoblin/std/native`.
 //
-// Example 3 in TypeScript: a shell on the generated `gnoblin-std/native` binding of `libgnoblin-std`.
+// Example 3 in TypeScript: a shell on the generated `gnoblin/std/native` binding of `libgnoblin-std`.
 //
 //     gnoblin ./shell.ts
 //
@@ -13,9 +13,9 @@
 // - `createWorkspace` makes the one workspace, with a gap of 10 between tiles and 20 to the screen's edge;
 // - a listener on the collection of clients says where each window opens;
 // - `Super+Tab` swaps the window that has the keyboard with the first, which moves both columns without the layout being told how.
-import { KeyBinding, gnoblin } from "gnoblin-core";
-import { EventKind, clients, createWorkspace, insetArea, tile } from "gnoblin-std/native";
-import type { Layout, LayoutContext } from "gnoblin-std/native";
+import { KeyBinding, gnoblin } from "gnoblin";
+import { EventKind, clients, createWorkspace, insetArea, tile } from "gnoblin/std/native";
+import type { Layout, LayoutContext } from "gnoblin/std/native";
 
 /** Equal-width columns across the workspace, separated by the workspace's inner gap. */
 class Columns implements Layout {

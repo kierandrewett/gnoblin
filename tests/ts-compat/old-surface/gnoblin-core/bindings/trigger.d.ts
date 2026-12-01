@@ -1,5 +1,5 @@
-import type { ParsedTrigger, TriggerButton } from "gnoblin-core/bindings/trigger_types";
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { ParsedTrigger, TriggerButton } from "gnoblin/bindings/trigger_types";
+import type { ErrorCode } from "gnoblin/errors";
 /** A trigger spelling the grammar refuses. `token` is the part that is wrong. */
 export declare class TriggerError extends TypeError {
     /** A spelling the grammar refuses is a bad argument. */

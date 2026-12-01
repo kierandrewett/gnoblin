@@ -1,13 +1,13 @@
 // The binding classes and the collection a layout keeps them in. A binding is the trigger plus the hooks the matcher
-// of `gnoblin-core/input` calls; it reaches no host. A collection owns its bindings by id, refuses two with one
+// of `gnoblin/input` calls; it reaches no host. A collection owns its bindings by id, refuses two with one
 // trigger, and tells a watcher (the input context) when one is added or removed. `owners` is the private link from
 // a binding to the collection that holds it, so `unbind()` works without the binding keeping a strong reference a
 // script could reach.
 
-import { parseTrigger } from "gnoblin-core/bindings/trigger";
-import type { ParsedTrigger } from "gnoblin-core/bindings/trigger_types";
-import type { BindingEvent, BindingOptions, DragEvent } from "gnoblin-core/bindings/types";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { parseTrigger } from "gnoblin/bindings/trigger";
+import type { ParsedTrigger } from "gnoblin/bindings/trigger_types";
+import type { BindingEvent, BindingOptions, DragEvent } from "gnoblin/bindings/types";
+import type { ErrorCode } from "gnoblin/errors";
 
 /** Two bindings of one collection match one input at one priority: the matcher could not choose. */
 export class BindingConflictError extends Error {

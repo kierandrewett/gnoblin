@@ -1,10 +1,10 @@
-import type { FrameClient } from "gnoblin-std/frame/client";
-import type { FrameInset } from "gnoblin-core/inset";
-import { Node } from "gnoblin-std/scene/node";
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { Rect } from "gnoblin-core/types";
+import type { FrameClient } from "gnoblin/std/frame/client";
+import type { FrameInset } from "gnoblin/inset";
+import { Node } from "gnoblin/std/scene/node";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { Rect } from "gnoblin/types";
 /** The window's content size and the room its frame takes around it: what an outlet is placed from. */
 export interface FrameGeometry {
     /** The window content width in logical pixels. */

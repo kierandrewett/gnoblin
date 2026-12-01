@@ -1,8 +1,8 @@
 // `TitleText`: the window's title as one line of text that follows the window. Put it in any outlet.
 
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Text } from "gnoblin-std/ui/text";
-import type { TextOptions } from "gnoblin-std/ui/text";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Text } from "gnoblin/std/ui/text";
+import type { TextOptions } from "gnoblin/std/ui/text";
 
 /**
  * The window's title, ellipsized to the room it has. It reads the title once a frame, so a title that changes is

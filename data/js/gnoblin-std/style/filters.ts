@@ -1,8 +1,8 @@
 // The filter elements (`BlurFilter`, `SaturateFilter`, `BrightnessFilter`, `ContrastFilter`, `ShaderFilter`) and the shorthand a
 // list accepts for them.
 
-import { assignFields, StyleElement, write } from "gnoblin-std/style/element";
-import { GRADE, RADIUS, shaderParams, shaderSource } from "gnoblin-std/style/values";
+import { assignFields, StyleElement, write } from "gnoblin/std/style/element";
+import { GRADE, RADIUS, shaderParams, shaderSource } from "gnoblin/std/style/values";
 
 /** A `BlurFilter` as a literal. `radius` is in pixels. */
 export interface BlurFilterInit {

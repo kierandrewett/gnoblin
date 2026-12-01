@@ -1,13 +1,13 @@
 // Connects seat input, device settings and the property bindings to the compositor host.
 
-import { attachDeviceSettings } from "gnoblin-core/devices";
-import { GnoblinError } from "gnoblin-core/errors";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { hooks } from "gnoblin-core/host/hooks";
-import { InputManager } from "gnoblin-core/input/manager";
-import { attachBindings } from "gnoblin-core/properties";
+import { attachDeviceSettings } from "gnoblin/devices";
+import { GnoblinError } from "gnoblin/errors";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { hooks } from "gnoblin/host/hooks";
+import { InputManager } from "gnoblin/input/manager";
+import { attachBindings } from "gnoblin/properties";
 
 /** Makes the input manager and attaches the device and property-binding backends. */
 export function installInput(): void {

@@ -235,7 +235,7 @@ fn wait_for(what: &str, session: &Session, mapper: &mut Mapper, mut check: impl 
 /// A `shell.ts` that puts every window at (`x`, `y`) when the shell learns of it.
 fn init_at(x: i32, y: i32) -> String {
     format!(
-        "import {{ gnoblin }} from \"gnoblin-core\"; import {{ Layout, Workspace }} from \"gnoblin-std\";\n\
+        "import {{ gnoblin }} from \"gnoblin\"; import {{ Layout, Workspace }} from \"gnoblin/std\";\n\
          \n\
          // A layout that places nothing, so the window stays where the listener put it.\n\
          class Keep extends Layout {{\n\
@@ -292,7 +292,7 @@ fn config_reload_reloads_the_javascript_shell_in_the_runtime_role_and_reports_a_
     // generation keeps placing windows.
     write_init(
         &session.config_dir(),
-        "import { gnoblin } from \"gnoblin-core\";\n\nconst broken: number = = 5;\n",
+        "import { gnoblin } from \"gnoblin\";\n\nconst broken: number = = 5;\n",
     );
     let (code, out, err) = session.ctl(&["config", "reload"]);
     assert_eq!(code, 1, "a refused reload exits 1; stdout {out}, stderr {err}");
@@ -337,7 +337,7 @@ fn wait_for_revision(session: &Session, revision: u64) -> serde_json::Value {
 /// the setting is one that belongs to no device.
 fn init_with(setting: &str) -> String {
     format!(
-        "import {{ gnoblin }} from \"gnoblin-core\";\n\
+        "import {{ gnoblin }} from \"gnoblin\";\n\
          \n\
          {setting}\n"
     )

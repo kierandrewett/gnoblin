@@ -1,6 +1,6 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Output } from "gnoblin-core/host/output";
-import type { HostValue, NodeId, Scalar } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Output } from "gnoblin/host/output";
+import type { HostValue, NodeId, Scalar } from "gnoblin/types";
 /** A native failure code, as an error naming `target`. */
 export declare function refuse(code: string, target: string, what: string): never;
 /** What listeners were last told about a client, to raise an event only for a real change. */

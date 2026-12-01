@@ -1,8 +1,8 @@
 // The interface between scene objects and the shell host, plus the shared backend state and scene error type.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import type { ErrorCode } from "gnoblin-core/errors";
-import type { WorkspaceSource } from "gnoblin-std/scene_mirror";
+import { GnoblinError } from "gnoblin/errors";
+import type { ErrorCode } from "gnoblin/errors";
+import type { WorkspaceSource } from "gnoblin/std/scene_mirror";
 
 /** Provides the backend and constructor state shared by scene objects. */
 export const sceneState: {

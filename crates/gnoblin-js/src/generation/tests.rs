@@ -57,15 +57,12 @@ fn evaluates_a_module_and_imports_a_ts_sibling() {
 #[test]
 fn module_paths_lists_the_entry_and_its_transitive_imports() {
     let root = root_with(&[
-        (
-            "shell.ts",
-            "import './lib/a.ts';\nimport { gnoblin } from 'gnoblin-core';\n",
-        ),
+        ("shell.ts", "import './lib/a.ts';\nimport { gnoblin } from 'gnoblin';\n"),
         ("lib/a.ts", "import '../b.js';\n"),
         ("b.js", "globalThis.b = 1;\n"),
         ("unused.ts", "export {};\n"),
     ]);
-    let config = JsConfig::new(&root.path).embed("gnoblin-core", "export const gnoblin = 1;\n");
+    let config = JsConfig::new(&root.path).embed("gnoblin", "export const gnoblin = 1;\n");
     let generation = JsGeneration::new(&config, 1).expect("a generation");
     assert!(generation.module_paths().is_empty(), "nothing is loaded before eval");
     generation
@@ -102,11 +99,11 @@ fn js_import_falls_back_to_the_ts_file_and_js_files_pass_through() {
 fn embedded_modules_resolve_by_name() {
     let root = root_with(&[(
         "shell.ts",
-        "import { shell } from 'gnoblin-core';\nimport { grid } from 'gnoblin-std/layouts';\n(globalThis as any).out = shell + grid;\n",
+        "import { shell } from 'gnoblin';\nimport { grid } from 'gnoblin/std/layouts';\n(globalThis as any).out = shell + grid;\n",
     )]);
     let config = JsConfig::new(&root.path)
-        .embed("gnoblin-core", "export const shell = 10;")
-        .embed("gnoblin-std/layouts", "export const grid = 5;");
+        .embed("gnoblin", "export const shell = 10;")
+        .embed("gnoblin/std/layouts", "export const grid = 5;");
     let generation = JsGeneration::new(&config, 1).expect("a generation");
     generation
         .eval_module(Path::new("shell.ts"))
@@ -116,16 +113,45 @@ fn embedded_modules_resolve_by_name() {
 
 #[test]
 fn unknown_embedded_and_bare_modules_are_load_errors() {
-    let root = root_with(&[
-        ("a.ts", "import 'gnoblin-core/missing';\n"),
-        ("b.ts", "import 'lodash';\n"),
-    ]);
+    let root = root_with(&[("a.ts", "import 'gnoblin/missing';\n"), ("b.ts", "import 'lodash';\n")]);
     let generation = generation(&root);
     for entry in ["a.ts", "b.ts"] {
         let error = generation
             .eval_module(Path::new(entry))
             .expect_err("the import cannot resolve");
         assert_eq!(error.kind, JsErrorKind::Load, "{entry}: {error}");
+    }
+}
+
+/// The package specifiers are `gnoblin` and `gnoblin/std`: the names of the package directories (`gnoblin-core`, `gnoblin-std`) are
+/// not imports, even when the library they name is there, and the error says which names are.
+#[test]
+fn the_old_package_specifiers_no_longer_resolve() {
+    let root = root_with(&[
+        ("a.ts", "import 'gnoblin-std';\n"),
+        ("b.ts", "import 'gnoblin-core/host';\n"),
+        ("c.ts", "import 'gnoblin-std/layouts';\n"),
+    ]);
+    let config = JsConfig::new(&root.path)
+        .embed("gnoblin", "export const shell = 10;")
+        .embed("gnoblin/std", "export const std = 5;")
+        .embed("gnoblin/host", "export const host = 1;")
+        .embed("gnoblin/std/layouts", "export const grid = 5;");
+    let generation = JsGeneration::new(&config, 1).expect("a generation");
+    for (entry, specifier) in [
+        ("a.ts", "gnoblin-std"),
+        ("b.ts", "gnoblin-core/host"),
+        ("c.ts", "gnoblin-std/layouts"),
+    ] {
+        let error = generation
+            .eval_module(Path::new(entry))
+            .expect_err("the old specifier cannot resolve");
+        assert_eq!(error.kind, JsErrorKind::Load, "{entry}: {error}");
+        assert!(error.message.contains(&format!("`{specifier}`")), "{entry}: {error}");
+        assert!(
+            error.message.contains("`gnoblin` and `gnoblin/std`"),
+            "the message names the specifiers that do resolve: {entry}: {error}"
+        );
     }
 }
 

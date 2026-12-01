@@ -1,13 +1,13 @@
 // Adds and removes workspaces: the calls a script makes on `gnoblin.workspaces`, answered by the library, which keeps the list,
 // gives a new workspace the windows that wait for one, and moves the windows of a removed one to a neighbour.
 
-import { FAILED, throughLibrary } from "gnoblin-std/host/library";
-import { syncMembership } from "gnoblin-std/host/membership";
-import { std } from "gnoblin-std/host/state";
-import { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import { Collection as NativeCollection } from "gnoblin-std/generated/classes";
-import { CollectionKind } from "gnoblin-std/generated/constants";
+import { FAILED, throughLibrary } from "gnoblin/std/host/library";
+import { syncMembership } from "gnoblin/std/host/membership";
+import { std } from "gnoblin/std/host/state";
+import { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import { Collection as NativeCollection } from "gnoblin/std/generated/classes";
+import { CollectionKind } from "gnoblin/std/generated/constants";
 
 /** The library's list of workspaces. */
 function nativeList(): NativeCollection {

@@ -9,23 +9,23 @@
 // The stock floating layout is not asked at all: it is the library's own (`LayoutSpec.floating`), and the bridge only gives the
 // library its two options.
 
-import type { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { LayoutKind, PlaceKind, PlacementFlags } from "gnoblin-std/generated/constants";
-import type { Init } from "gnoblin-std/generated/native";
+import type { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { stateOf } from "gnoblin/host/node_state";
+import { LayoutKind, PlaceKind, PlacementFlags } from "gnoblin/std/generated/constants";
+import type { Init } from "gnoblin/std/generated/native";
 import type {
     LayoutContext as NativeContext,
     LayoutSpec,
     Placement as NativePlacement,
-} from "gnoblin-std/generated/records";
-import type { Layout as LayoutVtable } from "gnoblin-std/generated/records";
-import { std } from "gnoblin-std/host/state";
-import type { Layout, LayoutContext } from "gnoblin-std/layout";
-import { FloatingLayout } from "gnoblin-std/layouts/floating";
-import { checkPlacements, fieldsChanged, layoutFields } from "gnoblin-std/workspace";
-import type { CheckedPlacement } from "gnoblin-std/workspace";
-import type { Workspace } from "gnoblin-std/host/workspace";
+} from "gnoblin/std/generated/records";
+import type { Layout as LayoutVtable } from "gnoblin/std/generated/records";
+import { std } from "gnoblin/std/host/state";
+import type { Layout, LayoutContext } from "gnoblin/std/layout";
+import { FloatingLayout } from "gnoblin/std/layouts/floating";
+import { checkPlacements, fieldsChanged, layoutFields } from "gnoblin/std/workspace";
+import type { CheckedPlacement } from "gnoblin/std/workspace";
+import type { Workspace } from "gnoblin/std/host/workspace";
 
 /** What a workspace holds of the table it gave the library for its layout. */
 export interface LayoutBridge {

@@ -167,7 +167,7 @@ export interface ClassPage {
     since: string;
     ledeHtml: Html;
     bodyHtml: Html;
-    /** `import { Client } from "gnoblin-core";` in each language. */
+    /** `import { Client } from "gnoblin";` in each language. */
     importHtml: Html;
     importText: Record<"typescript" | "python" | "rust", string>;
     extendsHtml: Html | null;
@@ -223,7 +223,7 @@ export interface SearchRecord {
     url: string;
     kind: string;
     title: Record<"typescript" | "python" | "rust", string>;
-    /** Where it lives: `gnoblin-core › Windows and outputs › Client`. */
+    /** Where it lives: `gnoblin › Windows and outputs › Client`. */
     trail: string;
     /** Every spelling and the description: what the query is matched against. */
     content: string;

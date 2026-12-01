@@ -1,6 +1,6 @@
-import type { Rect } from "gnoblin-core/bindings/types";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { UiRequest } from "gnoblin-std/ui/frame";
+import type { Rect } from "gnoblin/bindings/types";
+import type { FrameInset } from "gnoblin/inset";
+import type { UiRequest } from "gnoblin/std/ui/frame";
 /** Every request the compositor makes of a window. `menu` is answered by the window menu (`gnoblin/menus`). */
 export type ClientRequestKind = "maximize" | "unmaximize" | "fullscreen" | "unfullscreen" | "minimize" | "unminimize" | "close" | "raise" | "lower" | "activate" | "move" | "resize" | "menu";
 /** Every `ClientRequestKind`, in the order the type lists them. Frozen, so a caller cannot widen the set. */

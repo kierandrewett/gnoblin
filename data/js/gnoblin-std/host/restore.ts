@@ -2,13 +2,13 @@
 // which workspace each output showed. The windows' own writes are the transition's (it drops what it staged); these are the
 // script's objects and the library's choices a callback can have changed.
 
-import { deskOutputs, shownOn } from "gnoblin-std/host/desks";
-import { bridgeLayout } from "gnoblin-std/host/layout_bridge";
-import { showWorkspace } from "gnoblin-std/host/show";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import { layoutFields } from "gnoblin-std/workspace";
+import { deskOutputs, shownOn } from "gnoblin/std/host/desks";
+import { bridgeLayout } from "gnoblin/std/host/layout_bridge";
+import { showWorkspace } from "gnoblin/std/host/show";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import { layoutFields } from "gnoblin/std/workspace";
 
 /**
  * Notes the workspaces as they are now; the function it returns puts them back. A layout a callback assigned (and so was not the

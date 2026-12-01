@@ -317,7 +317,7 @@ The stock shell installs both. To use other buttons or modifiers, give the bindi
 ::: tabs
 
 ```typescript
-import { FloatingLayout, MoveBinding, ResizeBinding, Workspace, Workspaces } from "gnoblin-std";
+import { FloatingLayout, MoveBinding, ResizeBinding, Workspace, Workspaces } from "gnoblin/std";
 
 Workspaces.get().add(new Workspace("main", { layout: new FloatingLayout() }));
 new MoveBinding({ trigger: "Alt+MouseLeft+Drag" }).install();

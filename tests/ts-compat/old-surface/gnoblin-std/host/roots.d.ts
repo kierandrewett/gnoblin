@@ -1,8 +1,8 @@
-import type { Display } from "gnoblin-std/display/display";
-import { MutableCollection } from "gnoblin-core/host/collections";
-import type { ShowOptions } from "gnoblin-std/host/show";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import type { Rect } from "gnoblin-core/types";
+import type { Display } from "gnoblin/std/display/display";
+import { MutableCollection } from "gnoblin/host/collections";
+import type { ShowOptions } from "gnoblin/std/host/show";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import type { Rect } from "gnoblin/types";
 /** The workspaces of the script, which also say which of them each output shows. */
 export declare class WorkspaceCollection extends MutableCollection<Workspace> {
     /** The area windows are laid out in on the primary output; null while the tree has none. */

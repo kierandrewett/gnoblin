@@ -1,7 +1,7 @@
-import type { ViewportInit } from "gnoblin-std/display/types";
-import { Camera2D } from "gnoblin-std/display/camera2d";
-import type { Display } from "gnoblin-std/display/display";
-import { Camera3D } from "gnoblin-std/scene/camera";
+import type { ViewportInit } from "gnoblin/std/display/types";
+import { Camera2D } from "gnoblin/std/display/camera2d";
+import type { Display } from "gnoblin/std/display/display";
+import { Camera3D } from "gnoblin/std/scene/camera";
 /** The state of one viewport, read by the manager. */
 export interface ViewportState {
     /** The workspace last assigned or last seen shown. */

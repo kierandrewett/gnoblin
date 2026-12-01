@@ -1,18 +1,18 @@
 // Connects the host's scene nodes, clients and input contexts to the scene and XR modules.
 
-import { host } from "gnoblin-core/host/bridge";
-import { Client } from "gnoblin-core/host/client";
-import { ctx } from "gnoblin-core/host/context";
-import { hiddenByLayout } from "gnoblin-std/host/client_state";
-import { std } from "gnoblin-std/host/state";
-import { stateOf } from "gnoblin-core/host/node_state";
-import { mainSeat } from "gnoblin-core/host/seat";
-import { Workspace } from "gnoblin-std/host/workspace";
-import { attachScene } from "gnoblin-std/scene/backend";
-import { nativeScene } from "gnoblin-std/scene/native";
-import type { SceneBackend } from "gnoblin-std/scene/backend";
-import { XRRuntime } from "gnoblin-std/extensions/xr/runtime";
-import type { XRWorld } from "gnoblin-std/extensions/xr/types";
+import { host } from "gnoblin/host/bridge";
+import { Client } from "gnoblin/host/client";
+import { ctx } from "gnoblin/host/context";
+import { hiddenByLayout } from "gnoblin/std/host/client_state";
+import { std } from "gnoblin/std/host/state";
+import { stateOf } from "gnoblin/host/node_state";
+import { mainSeat } from "gnoblin/host/seat";
+import { Workspace } from "gnoblin/std/host/workspace";
+import { attachScene } from "gnoblin/std/scene/backend";
+import { nativeScene } from "gnoblin/std/scene/native";
+import type { SceneBackend } from "gnoblin/std/scene/backend";
+import { XRRuntime } from "gnoblin/std/extensions/xr/runtime";
+import type { XRWorld } from "gnoblin/std/extensions/xr/types";
 
 /** Attaches the scene and makes the XR runtime. */
 export function installScene(): void {

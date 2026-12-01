@@ -137,10 +137,10 @@ fn rig(comp: &Comp, init: &str) -> Rig {
     }
 }
 
-const PRELUDE: &str = "import { ClientCollectionListener } from \"gnoblin-core\";\n\
+const PRELUDE: &str = "import { ClientCollectionListener } from \"gnoblin\";\n\
                        import { Workspace, Layout, FloatingLayout, MasterStackLayout, GridLayout, DwindleLayout, \
-                       MonocleLayout, StripLayout, CarouselLayout } from \"gnoblin-std\";\n\
-                       import \"gnoblin-std\";\n\
+                       MonocleLayout, StripLayout, CarouselLayout } from \"gnoblin/std\";\n\
+                       import \"gnoblin/std\";\n\
                        const g = globalThis as any;\n\
                        g.g = g;\n\
                        g.Workspace = Workspace;\n\
@@ -741,8 +741,8 @@ fn pure(body: &str) -> String {
     let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
     let source = format!(
         "import {{ checkPlacements, checkWorkspaceOptions, fieldsChanged, initialWorkspace, layoutFields }} \
-         from \"gnoblin-std/workspace\";\n\
-         import {{ Layout, MasterStackLayout }} from \"gnoblin-std\";\n\
+         from \"gnoblin/std/workspace\";\n\
+         import {{ Layout, MasterStackLayout }} from \"gnoblin/std\";\n\
          const emit = (value: unknown) => {{ (globalThis as any).out = String(value); }};\n{body}\n"
     );
     fs::write(root.join("shell.ts"), source).expect("shell.ts is written");
@@ -1177,7 +1177,7 @@ fn a_floating_workspace_leaves_a_window_where_the_shell_put_it_when_it_joined() 
     let mut rig = rig(
         &comp,
         &init(
-            "import { ClientState } from 'gnoblin-std';\n\
+            "import { ClientState } from 'gnoblin/std';\n\
              gnoblin.workspaces.add(new Workspace('desk', { layout: new FloatingLayout() }));\n\
              gnoblin.clients.addListener({\n\
                  onAdded(client: any): void {\n\
@@ -1226,8 +1226,8 @@ fn a_shell_that_imports_the_library_and_uses_none_of_it_is_the_desktop_its_pytho
     let link = Script(comp.clone());
     let mut rig = rig(
         &comp,
-        "import { gnoblin } from \"gnoblin-core\";\n\
-         import \"gnoblin-std\";\n\
+        "import { gnoblin } from \"gnoblin\";\n\
+         import \"gnoblin/std\";\n\
          (globalThis as any).root = gnoblin;\n",
     );
     rig.settle();
@@ -1254,8 +1254,8 @@ fn a_shell_that_imports_the_library_only_for_a_shader_is_the_desktop_its_python_
     let link = Script(comp.clone());
     let mut rig = rig(
         &comp,
-        "import { gnoblin } from \"gnoblin-core\";\n\
-         import { ShaderFilter } from \"gnoblin-std\";\n\
+        "import { gnoblin } from \"gnoblin\";\n\
+         import { ShaderFilter } from \"gnoblin/std\";\n\
          const TINT = 'fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c; }';\n\
          gnoblin.clients.style.filter = [new ShaderFilter({ source: TINT, params: [1.0, 0.55, 0.2, 0.25] })];\n",
     );

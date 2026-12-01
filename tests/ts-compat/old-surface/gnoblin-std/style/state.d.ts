@@ -1,6 +1,6 @@
-import type { Home, StyleElement } from "gnoblin-std/style/element";
-import type { Store } from "gnoblin-std/style/lists";
-import type { Style } from "gnoblin-std/style/style";
+import type { Home, StyleElement } from "gnoblin/std/style/element";
+import type { Store } from "gnoblin/std/style/lists";
+import type { Style } from "gnoblin/std/style/style";
 /** The one table of what the style objects share. */
 export declare const styleState: {
     /** Bumped by every accepted change of any style object. The host re-resolves a client when it moved. */

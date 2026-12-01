@@ -1,4 +1,4 @@
-import type { Checker } from "gnoblin-std/style/values";
+import type { Checker } from "gnoblin/std/style/values";
 /** Where a list element sits, for its error paths, and what runs before one of its fields is written. */
 export interface Home {
     /** The list containing this element, or null when it is detached. */

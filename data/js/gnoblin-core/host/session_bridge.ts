@@ -1,12 +1,12 @@
 // Exposes session, process, timer and focus APIs to scripts through the host.
 
-import { GnoblinError } from "gnoblin-core/errors";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import type { Collection } from "gnoblin-core/host/collections";
-import { ctx } from "gnoblin-core/host/context";
-import { hooks } from "gnoblin-core/host/hooks";
-import { HostApi } from "gnoblin-core/session/host_api";
+import { GnoblinError } from "gnoblin/errors";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import type { Collection } from "gnoblin/host/collections";
+import { ctx } from "gnoblin/host/context";
+import { hooks } from "gnoblin/host/hooks";
+import { HostApi } from "gnoblin/session/host_api";
 
 /** Connects the public session APIs to the host. */
 export function installHostApi(): void {

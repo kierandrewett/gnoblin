@@ -1,6 +1,6 @@
-import { Layout } from "gnoblin-std/layout";
-import type { Gaps } from "gnoblin-std/layout";
-import type { Rect } from "gnoblin-core/types";
+import { Layout } from "gnoblin/std/layout";
+import type { Gaps } from "gnoblin/std/layout";
+import type { Rect } from "gnoblin/types";
 /** Stock layout names accepted by `new Workspace({ layout })`. */
 export type StockLayoutName = "floating" | "master-stack" | "grid" | "monocle" | "dwindle" | "kiosk" | "strip" | "carousel-3d";
 /** A stock layout by name, an instance of any Layout as it is, or a floating layout for `undefined`. */

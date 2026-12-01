@@ -1,6 +1,6 @@
-import { Box } from "gnoblin-std/ui/box";
-import { Text } from "gnoblin-std/ui/text";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
+import { Box } from "gnoblin/std/ui/box";
+import { Text } from "gnoblin/std/ui/text";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
 /** What an alert needs of a window. A `Client` of the host module is one. */
 export interface AlertClient {
     /** Whether the client still exists. */

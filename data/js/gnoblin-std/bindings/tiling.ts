@@ -2,13 +2,13 @@
 // pointer, and `SplitResizeBinding` moves the split between two tiles. The drags are the library's (`libgnoblin-std`, binding
 // kinds `swap` and `split_resize`); these classes give them the windows and the dividers and write what they answer.
 
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { BindingCollection, PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point } from "gnoblin-core/bindings/types";
-import { AxisKind, DragKind, OutcomeFlags, STD_SPLIT_CROSS } from "gnoblin-std/generated/constants";
-import { SplitResizeBinding as NativeSplitResize, SwapBinding } from "gnoblin-std/generated/layouts";
-import type { Split } from "gnoblin-std/generated/records";
-import { has, idOf, takeStep, tileOf } from "gnoblin-std/bindings/step";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { BindingCollection, PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point } from "gnoblin/bindings/types";
+import { AxisKind, DragKind, OutcomeFlags, STD_SPLIT_CROSS } from "gnoblin/std/generated/constants";
+import { SplitResizeBinding as NativeSplitResize, SwapBinding } from "gnoblin/std/generated/layouts";
+import type { Split } from "gnoblin/std/generated/records";
+import { has, idOf, takeStep, tileOf } from "gnoblin/std/bindings/step";
 
 /**
  * What the tiling bindings read of a client. `tiled` is the flag a layout sets when it places the client, and it stays

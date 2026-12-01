@@ -1,7 +1,7 @@
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { UiAnswer } from "gnoblin-core/host/ui_backend";
-import type { Color, PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { UiAnswer } from "gnoblin/host/ui_backend";
+import type { Color, PaintOp } from "gnoblin/std/ui/paint";
 /** The measured width and height of text, and the distance from the top to its first baseline, in logical pixels. */
 export interface TextMetrics {
     /** Width in logical pixels. */

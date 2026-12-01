@@ -1,8 +1,8 @@
-import type { OutletOwner } from "gnoblin-std/frame/outlet";
-import { Outlet } from "gnoblin-std/frame/outlet";
-import type { Node } from "gnoblin-std/scene/node";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { Rect } from "gnoblin-core/types";
+import type { OutletOwner } from "gnoblin/std/frame/outlet";
+import { Outlet } from "gnoblin/std/frame/outlet";
+import type { Node } from "gnoblin/std/scene/node";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { Rect } from "gnoblin/types";
 /** The four edges of a frame. */
 export type Side = "top" | "right" | "bottom" | "left";
 /** The three zones of an edge, in order along it. */

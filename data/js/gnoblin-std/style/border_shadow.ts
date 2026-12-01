@@ -1,8 +1,8 @@
 // The two list elements that draw around a window: `Border` and `Shadow`.
 
-import { assignFields, StyleElement, write } from "gnoblin-std/style/element";
-import { colour, FINITE, flag, NON_NEGATIVE, RADIUS, SPREAD } from "gnoblin-std/style/values";
-import type { Color } from "gnoblin-std/style/values";
+import { assignFields, StyleElement, write } from "gnoblin/std/style/element";
+import { colour, FINITE, flag, NON_NEGATIVE, RADIUS, SPREAD } from "gnoblin/std/style/values";
+import type { Color } from "gnoblin/std/style/values";
 
 /** The fields of a `Border`, in the order `toJSON` writes them. */
 export const BORDER_FIELDS = ["width", "color", "offset", "inset"] as const;

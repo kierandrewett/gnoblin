@@ -1,8 +1,8 @@
 // The input module's boundary to the compositor and shell. The Rust host implements these interfaces.
 
-import type { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { BindingClient, Point, Rect } from "gnoblin-core/bindings/types";
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { BindingCollection } from "gnoblin/bindings/binding";
+import type { BindingClient, Point, Rect } from "gnoblin/bindings/types";
+import type { ErrorCode } from "gnoblin/errors";
 
 /**
  * Window-management settings published by a seat. Values reflect the compositor's settings or their defaults.

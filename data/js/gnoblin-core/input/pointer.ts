@@ -1,11 +1,11 @@
 // Matches claimed pointer chords. A press records its position and client; movement past the threshold starts a drag.
 // Bindings are tried in precedence order. The active binding receives updates and then an end or cancel event.
 
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point } from "gnoblin-core/bindings/types";
-import type { Hooks, MatchEnv } from "gnoblin-core/input/hooks";
-import type { InputPointerMessage } from "gnoblin-core/input/messages";
-import type { ClaimEntry, Registration } from "gnoblin-core/input/registration";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point } from "gnoblin/bindings/types";
+import type { Hooks, MatchEnv } from "gnoblin/input/hooks";
+import type { InputPointerMessage } from "gnoblin/input/messages";
+import type { ClaimEntry, Registration } from "gnoblin/input/registration";
 
 /** How far the pointer must go from the press before a drag starts, unless the binding says otherwise. */
 const DRAG_THRESHOLD = 4;

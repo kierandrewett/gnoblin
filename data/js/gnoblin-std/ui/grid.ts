@@ -1,6 +1,6 @@
 // A box layout that places children in a near-square grid of equal cells.
 
-import { Box } from "gnoblin-std/ui/box";
+import { Box } from "gnoblin/std/ui/box";
 
 /**
  * Places children in a near-square grid of equal cells, with `padding` around the grid and `gap` between cells.

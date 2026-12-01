@@ -61,9 +61,9 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 ::: tabs
 
 ```typescript
-import { Gnoblin, ClientCollectionListener } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
-import "gnoblin-std";
+import { Gnoblin, ClientCollectionListener } from "gnoblin";
+import type { Client } from "gnoblin";
+import "gnoblin/std";
 
 const gnoblin = Gnoblin.get();
 
@@ -146,8 +146,8 @@ one call:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import { MasterStackLayout } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { MasterStackLayout } from "gnoblin/std";
 
 const workspace = gnoblin.workspaces.byId("dev");
 const client = gnoblin.input.primary.focusedClient;

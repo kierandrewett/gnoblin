@@ -16,9 +16,9 @@ import {
     ShaderFilter,
     Shadow,
     Transition,
-} from "gnoblin-std";
-import type { Filter } from "gnoblin-std";
-import type {} from "gnoblin-std";
+} from "gnoblin/std";
+import type { Filter } from "gnoblin/std";
+import type {} from "gnoblin/std";
 
 const style = ClientStyle.ofClients();
 style.cornerRadius = { all: 12 };

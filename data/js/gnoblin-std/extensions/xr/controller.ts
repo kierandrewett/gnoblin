@@ -1,12 +1,12 @@
 // Controller state, input claims and the live list of controllers in an XR session.
 
-import type { ControllerButton } from "gnoblin-core/bindings/trigger_types";
-import { errorCodeOfRefusal } from "gnoblin-core/errors";
-import { SceneError } from "gnoblin-std/scene/backend";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Ray, Vector3 } from "gnoblin-core/math/vector";
-import { XRListeners } from "gnoblin-std/extensions/xr/listeners";
-import type { NodeNumber, XRWorld } from "gnoblin-std/extensions/xr/types";
+import type { ControllerButton } from "gnoblin/bindings/trigger_types";
+import { errorCodeOfRefusal } from "gnoblin/errors";
+import { SceneError } from "gnoblin/std/scene/backend";
+import { Transform3D } from "gnoblin/math/transform";
+import { Ray, Vector3 } from "gnoblin/math/vector";
+import { XRListeners } from "gnoblin/std/extensions/xr/listeners";
+import type { NodeNumber, XRWorld } from "gnoblin/std/extensions/xr/types";
 
 /** What a shell may claim on a controller, in the order the node lists it: the names `controller.claimed` accepts. */
 export const CLAIMABLE_INPUTS: readonly string[] = ["trigger", "grip", "thumbstick", "primary", "secondary"];

@@ -1,5 +1,5 @@
-import type { Easing } from "gnoblin-std/transition/easing";
-import type { Staging } from "gnoblin-std/transition/staging";
+import type { Easing } from "gnoblin/std/transition/easing";
+import type { Staging } from "gnoblin/std/transition/staging";
 /** The milliseconds a transition takes when `duration` is not given. */
 export declare const DEFAULT_DURATION_MS = 250;
 /** The options a transition takes. Every field is optional; the default of each is stated on the field. */
@@ -31,7 +31,7 @@ export interface TransitionSubscription {
 }
 /** What the transition layer needs of the shell. */
 export interface TransitionHost {
-    /** Stages the engine's reads and writes during a transition callback, in the library (`gnoblin-std/transition/staging`). */
+    /** Stages the engine's reads and writes during a transition callback, in the library (`gnoblin/std/transition/staging`). */
     staging: Staging;
     /** Queues `task` after the calls already queued, under the listener budget. `site` names it in a report. */
     schedule(site: string, task: () => void): void;

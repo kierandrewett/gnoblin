@@ -43,8 +43,8 @@ const ERROR_WIDTH: usize = 200;
 /// `xr`: 001-002, 061-062, 064-071, 088-091, 093, 114-118, 128.
 /// `spatial`: 059, 065-068, 079-081, 115-117.
 /// The style fixture is injected by `__STYLE__` for fences 010-017. Base module exports are global, not fixtures.
-const PRELUDE: &str = r##"import * as GCore from "gnoblin-core";
-import * as GStd from "gnoblin-std";
+const PRELUDE: &str = r##"import * as GCore from "gnoblin";
+import * as GStd from "gnoblin/std";
 __XR_IMPORT__
 
 // The specification's one `gnoblin` module is the two packages together.
@@ -202,7 +202,7 @@ lazy("spatial", () =>
 "##;
 
 /// A module a snippet imports from the user's own tree (specification section 3).
-const DEVELOPMENT_WORKSPACE: &str = r#"import { Workspace, MasterStackLayout } from "gnoblin-std";
+const DEVELOPMENT_WORKSPACE: &str = r#"import { Workspace, MasterStackLayout } from "gnoblin/std";
 
 export class DevelopmentWorkspace extends Workspace {
     constructor() {
@@ -464,7 +464,7 @@ fn boot(files: &[(&str, String)], probe: Option<&str>, session_first: bool) -> R
 }
 
 /// The names each package of the library exports: `gnoblin-core`, `gnoblin-std`, and those of
-/// `gnoblin-std/extensions/xr/exports` (the XR names without the availability check).
+/// `gnoblin/std/extensions/xr/exports` (the XR names without the availability check).
 struct PackageNames {
     core: BTreeSet<String>,
     std: BTreeSet<String>,
@@ -474,12 +474,12 @@ struct PackageNames {
 fn package_names() -> &'static PackageNames {
     static NAMES: LazyLock<PackageNames> = LazyLock::new(|| {
         // The extension is the TypeScript library's, and a shell that reaches it runs wholly on that library: its own shell.
-        let entry = "import * as core from \"gnoblin-core\";\nimport * as std from \"gnoblin-std\";\n\
+        let entry = "import * as core from \"gnoblin\";\nimport * as std from \"gnoblin/std\";\n\
                      globalThis.__names = Object.keys(core).join(\",\") + \"\\n\" + Object.keys(std).join(\",\");\n";
         let text = boot(&[("init.js", entry.to_owned())], Some("globalThis.__names"), false)
             .expect("the library modules load")
             .expect("the probe has a value");
-        let extension = "import * as xr from \"gnoblin-std/extensions/xr/exports\";\n\
+        let extension = "import * as xr from \"gnoblin/std/extensions/xr/exports\";\n\
                          globalThis.__names = Object.keys(xr).join(\",\");\n";
         let xr_text = boot(&[("init.js", extension.to_owned())], Some("globalThis.__names"), false)
             .expect("the extension loads")
@@ -526,16 +526,16 @@ fn spec_imports(source: &str) -> String {
             .map(String::as_str)
             .partition(|name| names.std.contains(*name));
         if !core.is_empty() {
-            out.push_str(&format!("import {{ {} }} from \"gnoblin-core\"; ", core.join(", ")));
+            out.push_str(&format!("import {{ {} }} from \"gnoblin\"; ", core.join(", ")));
         }
         if !std.is_empty() {
-            out.push_str(&format!("import {{ {} }} from \"gnoblin-std\"; ", std.join(", ")));
+            out.push_str(&format!("import {{ {} }} from \"gnoblin/std\"; ", std.join(", ")));
         }
         out.push_str(&"\n".repeat(source[range.clone()].matches('\n').count()));
         at = range.end;
     }
     out.push_str(&source[at..]);
-    out.replace("\"gnoblin/extensions/xr", "\"gnoblin-std/extensions/xr")
+    out.replace("\"gnoblin/extensions/xr", "\"gnoblin/std/extensions/xr")
 }
 
 /// One line of an error as a table cell keeps it: ASCII, no markup characters, bounded.
@@ -662,7 +662,7 @@ fn run_js(source: &str, entry: bool) -> Result<(), String> {
                 .replace(
                     "__XR_IMPORT__",
                     if source.contains("xr") {
-                        "import \"gnoblin-std/extensions/xr/exports\";"
+                        "import \"gnoblin/std/extensions/xr/exports\";"
                     } else {
                         ""
                     },

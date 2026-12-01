@@ -12,8 +12,8 @@ gap at the screen edge:
 ::: tabs
 
 ```typescript
-import { gnoblin } from "gnoblin-core";
-import { MasterStackLayout, Workspace } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { MasterStackLayout, Workspace } from "gnoblin/std";
 
 gnoblin.workspaces.add(
     new Workspace("dev", {

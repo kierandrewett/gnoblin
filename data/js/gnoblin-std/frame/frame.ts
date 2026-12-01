@@ -2,21 +2,21 @@
 // `Decorations` creates one per window and calls the script's `frame` callback to fill it. The frame places outlets
 // from the window's size and inset, and reports the inset to the layout driver.
 
-import { WindowActions } from "gnoblin-std/frame/actions";
-import type { FrameClient, FrameContext, FrameHooks } from "gnoblin-std/frame/client";
-import { CornerOutlet } from "gnoblin-std/frame/corner_outlet";
-import type { Corner } from "gnoblin-std/frame/corner_outlet";
-import { EdgeOutlet } from "gnoblin-std/frame/edge_outlet";
-import type { Side } from "gnoblin-std/frame/edge_outlet";
-import { NO_INSET } from "gnoblin-core/inset";
-import type { FrameInset } from "gnoblin-core/inset";
-import { LayerOutlet } from "gnoblin-std/frame/layer_outlet";
-import type { LayerKind } from "gnoblin-std/frame/layer_outlet";
-import type { FrameGeometry, Outlet, OutletOwner } from "gnoblin-std/frame/outlet";
-import { ResizeHandles } from "gnoblin-std/frame/parts/resize_handles";
-import type { ResizeHandlesOptions } from "gnoblin-std/frame/parts/resize_handles";
-import type { Rect } from "gnoblin-core/types";
-import { onUiFrame } from "gnoblin-std/ui/frame";
+import { WindowActions } from "gnoblin/std/frame/actions";
+import type { FrameClient, FrameContext, FrameHooks } from "gnoblin/std/frame/client";
+import { CornerOutlet } from "gnoblin/std/frame/corner_outlet";
+import type { Corner } from "gnoblin/std/frame/corner_outlet";
+import { EdgeOutlet } from "gnoblin/std/frame/edge_outlet";
+import type { Side } from "gnoblin/std/frame/edge_outlet";
+import { NO_INSET } from "gnoblin/inset";
+import type { FrameInset } from "gnoblin/inset";
+import { LayerOutlet } from "gnoblin/std/frame/layer_outlet";
+import type { LayerKind } from "gnoblin/std/frame/layer_outlet";
+import type { FrameGeometry, Outlet, OutletOwner } from "gnoblin/std/frame/outlet";
+import { ResizeHandles } from "gnoblin/std/frame/parts/resize_handles";
+import type { ResizeHandlesOptions } from "gnoblin/std/frame/parts/resize_handles";
+import type { Rect } from "gnoblin/types";
+import { onUiFrame } from "gnoblin/std/ui/frame";
 
 /**
  * What a frame is for: `server` for a window the shell frames (it has edges and an inset), `layers` for a window that

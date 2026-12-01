@@ -289,8 +289,8 @@ fn a_flag_change_on_the_workspace_of_another_screen_computes_that_workspace_and_
 /// `maximised` flag and its rectangle itself, and the core's `Client` objects it takes (`CoreGnoblin.get().clients`).
 fn world_with_policy(n: u64) -> Rig {
     let imports = format!(
-        "{}import {{ WindowState }} from \"gnoblin-std/generated/objects\";\n\
-         import {{ Gnoblin as CoreGnoblin }} from \"gnoblin-core/generated/objects\";\n\
+        "{}import {{ WindowState }} from \"gnoblin/std/generated/objects\";\n\
+         import {{ Gnoblin as CoreGnoblin }} from \"gnoblin/generated/objects\";\n\
          (globalThis as any).WindowState = WindowState;\n\
          (globalThis as any).CoreGnoblin = CoreGnoblin;\n",
         imports()

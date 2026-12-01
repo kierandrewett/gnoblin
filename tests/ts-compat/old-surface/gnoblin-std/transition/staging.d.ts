@@ -1,7 +1,7 @@
-import { Transition as Native } from "gnoblin-std/emitted/classes";
-import type { TransitionOptions as NativeOptions } from "gnoblin-std/emitted/records";
-import type { Init } from "gnoblin-std/emitted/native";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { Transition as Native } from "gnoblin/std/emitted/classes";
+import type { TransitionOptions as NativeOptions } from "gnoblin/std/emitted/records";
+import type { Init } from "gnoblin/std/emitted/native";
+import type { ErrorCode } from "gnoblin/errors";
 /** A value as it goes to the tree: a number, a flag, a text, a list of numbers or effect objects. */
 export type Value = unknown;
 /** The host operations the engine's own mirror answers: a read, a write, and what a write would answer. */

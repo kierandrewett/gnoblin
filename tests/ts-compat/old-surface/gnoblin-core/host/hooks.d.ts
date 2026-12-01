@@ -1,9 +1,9 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { WorkspaceSnapshot } from "gnoblin-core/host/contract";
-import type { Output } from "gnoblin-core/host/output";
-import type { InputLayout } from "gnoblin-core/input/host";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { WorkspaceSnapshot } from "gnoblin/host/contract";
+import type { Output } from "gnoblin/host/output";
+import type { InputLayout } from "gnoblin/input/host";
+import type { NodeId, Rect } from "gnoblin/types";
 /** What changed on a window that a package may need to follow, besides the events the object model raises itself. */
 export interface ClientChange {
     /** Who draws the window's frame changed. */

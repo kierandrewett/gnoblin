@@ -237,8 +237,17 @@ pub(super) fn quote(text: &str) -> String {
     out
 }
 
-/// The package a namespace's generated JavaScript belongs to.
+/// The package a namespace's generated JavaScript belongs to, as the specifier a script imports it by.
 pub(super) fn package_of(namespace: &Namespace) -> Result<&'static str, String> {
+    Ok(match stem_of(namespace)? {
+        "model" => "gnoblin",
+        _ => "gnoblin/std",
+    })
+}
+
+/// The directory of the library a namespace's generated JavaScript is written to (`js/<directory>/generated/`): the name of the
+/// package's sources, which is not the specifier a script imports it by ([`package_of`]).
+pub(super) fn package_dir_of(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin-core",
         _ => "gnoblin-std",
@@ -266,7 +275,7 @@ impl Target for ObjectJsTarget {
         }];
         for namespace in spec.objects.namespaces() {
             files.push(File {
-                path: format!("js/native/{}/generated/objects.js", package_of(&namespace)?),
+                path: format!("js/native/{}/generated/objects.js", package_dir_of(&namespace)?),
                 comment: Some(Comment::Slashes),
                 text: object_js::render_js(&ScriptView::new(&spec.objects, &namespace))?,
             });
@@ -331,7 +340,7 @@ impl Target for ObjectTypesTarget {
         for namespace in spec.objects.namespaces() {
             let view = ScriptView::new(&spec.objects, &namespace).with_docs(spec.docs.namespace(&namespace));
             files.push(File {
-                path: format!("js/{}/generated/objects.d.ts", package_of(&namespace)?),
+                path: format!("js/{}/generated/objects.d.ts", package_dir_of(&namespace)?),
                 comment: Some(Comment::Slashes),
                 text: object_js::render_dts(&view)?,
             });
@@ -459,8 +468,8 @@ mod tests {
                 .find(|(file, _)| file == path)
                 .unwrap_or_else(|| panic!("{path} is not rendered"))
                 .1
-                .replace("gnoblin-core/generated/object_base", "./object_base.mjs")
-                .replace("gnoblin-core/generated/objects", "./model.mjs")
+                .replace("gnoblin/generated/object_base", "./object_base.mjs")
+                .replace("gnoblin/generated/objects", "./model.mjs")
         };
         fs::write(
             dir.path().join("object_base.mjs"),
@@ -565,18 +574,18 @@ console.log("ok");
             format!(
                 r#"{{ "compilerOptions": {{ "strict": true, "noEmit": true, "target": "ES2023", "module": "ESNext",
                 "moduleResolution": "bundler", "lib": ["ES2023"], "skipLibCheck": false,
-                "paths": {{ "gnoblin-core/*": ["{root}/js/gnoblin-core/*"], "gnoblin-std/*": ["{root}/js/gnoblin-std/*"],
+                "paths": {{ "gnoblin/*": ["{root}/js/gnoblin-core/*"], "gnoblin/std/*": ["{root}/js/gnoblin-std/*"],
                            "probe": ["{root}/probe/objects.d.ts"] }} }},
                 "files": ["{root}/use.ts"] }}"#
             ),
         )
         .expect("a tsconfig");
         let uses = r#"
-import { EntryModel, FocusPolicy } from "gnoblin-std/generated/objects";
-import type { FocusAction, FocusSettingsInit, TextRange } from "gnoblin-std/generated/objects";
+import { EntryModel, FocusPolicy } from "gnoblin/std/generated/objects";
+import type { FocusAction, FocusSettingsInit, TextRange } from "gnoblin/std/generated/objects";
 import { Paint, Point, Probe, Span } from "probe";
-import type { Listener } from "gnoblin-core/generated/object_base";
-import type { Client } from "gnoblin-core/generated/objects";
+import type { Listener } from "gnoblin/generated/object_base";
+import type { Client } from "gnoblin/generated/objects";
 const client: Client | undefined = undefined;
 
 const entry = new EntryModel("hello");
@@ -615,7 +624,7 @@ void [text, range, listener, raised, total, span, greeting, clamped, client, con
         );
         // A wrong script fails with the names it got wrong: an enum that is not one, a record missing a field, an unknown event.
         let wrong = r#"
-import { EntryModel, FocusPolicy } from "gnoblin-std/generated/objects";
+import { EntryModel, FocusPolicy } from "gnoblin/std/generated/objects";
 const entry = new EntryModel("hello");
 entry.on("nothing", () => {});
 FocusPolicy.focusDecision({ mode: "sideways" }, { kind: "enter" });
@@ -1360,7 +1369,7 @@ print("ok")
 
         let js = object_js::render_js(&view).expect("the JavaScript renders");
         assert!(
-            js.contains(r#"import { Client as ModelClient } from "gnoblin-core/generated/objects";"#),
+            js.contains(r#"import { Client as ModelClient } from "gnoblin/generated/objects";"#),
             "{js}"
         );
         assert!(
@@ -1373,7 +1382,7 @@ print("ok")
         );
         let dts = object_js::render_dts(&view).expect("declarations render");
         assert!(
-            dts.contains(r#"import type { Client as ModelClient } from "gnoblin-core/generated/objects";"#),
+            dts.contains(r#"import type { Client as ModelClient } from "gnoblin/generated/objects";"#),
             "{dts}"
         );
         assert!(dts.contains("insetOf(client: ModelClient): number;"), "{dts}");

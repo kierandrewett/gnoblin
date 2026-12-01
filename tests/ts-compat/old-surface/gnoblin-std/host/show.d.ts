@@ -1,5 +1,5 @@
-import type { Output } from "gnoblin-core/host/output";
-import type { Workspace } from "gnoblin-std/host/workspace";
+import type { Output } from "gnoblin/host/output";
+import type { Workspace } from "gnoblin/std/host/workspace";
 /** Default duration, in milliseconds, of a workspace slide. */
 export declare const SLIDE_DURATION = 250;
 /** Options for showing a workspace. */

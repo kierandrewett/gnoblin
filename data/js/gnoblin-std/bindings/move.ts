@@ -1,15 +1,15 @@
-// `ClientMoveBinding`: drag a window by the pointer, with the edge snapping of `gnoblin-std/snap`. The drag is the library's move
+// `ClientMoveBinding`: drag a window by the pointer, with the edge snapping of `gnoblin/std/snap`. The drag is the library's move
 // (`libgnoblin-std`, binding kind `move`); this class gives it the window and writes what it answers.
 
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point, Rect } from "gnoblin-core/bindings/types";
-import { NO_INSET } from "gnoblin-core/inset";
-import { DragKind, OutcomeFlags, SnapKind } from "gnoblin-std/generated/constants";
-import { MoveBinding } from "gnoblin-std/generated/layouts";
-import { has, rectOf, takeStep } from "gnoblin-std/bindings/step";
-import { forgetSnap, SNAP_MARGIN, snapClient, zoneNamed } from "gnoblin-std/snap";
-import type { SnapClient } from "gnoblin-std/snap";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point, Rect } from "gnoblin/bindings/types";
+import { NO_INSET } from "gnoblin/inset";
+import { DragKind, OutcomeFlags, SnapKind } from "gnoblin/std/generated/constants";
+import { MoveBinding } from "gnoblin/std/generated/layouts";
+import { has, rectOf, takeStep } from "gnoblin/std/bindings/step";
+import { forgetSnap, SNAP_MARGIN, snapClient, zoneNamed } from "gnoblin/std/snap";
+import type { SnapClient } from "gnoblin/std/snap";
 
 /** What `ClientMoveBinding.onStart` keeps for one drag: where the press and the window were. */
 export interface MoveState {
@@ -34,7 +34,7 @@ export interface ClientMoveOptions extends Partial<PointerDragBindingOptions> {
 /**
  * Super+MouseLeft drag: the client follows the pointer by the distance it has moved since the press. Written
  * against the client's `bounds` and the event's `position` alone; there is no native grab behind it. A drop within
- * `snap` pixels of a screen edge tiles the window when edge tiling is on (`gnoblin-std/snap`).
+ * `snap` pixels of a screen edge tiles the window when edge tiling is on (`gnoblin/std/snap`).
  */
 export class ClientMoveBinding extends PointerDragBinding {
     /** Edge distance in logical pixels for tiling on release, or false to disable tiling. */

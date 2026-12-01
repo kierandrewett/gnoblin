@@ -1,5 +1,5 @@
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { RingResult, RingView, XRRingParams } from "gnoblin-std/extensions/xr/ring";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { RingResult, RingView, XRRingParams } from "gnoblin/std/extensions/xr/ring";
 /** What `new SpatialLayout` takes; every distance is in metres. */
 export interface SpatialLayoutOptions {
     /** The distance from the viewer to the centre of a panel, in metres. Default 1.6. */

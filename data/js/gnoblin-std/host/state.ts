@@ -1,7 +1,7 @@
-// What `gnoblin-std` keeps for one runtime generation: the TypeScript half of the workspaces (the object a script holds, its
+// What `gnoblin/std` keeps for one runtime generation: the TypeScript half of the workspaces (the object a script holds, its
 // layout and the collections that follow the library's), the styles, the transition engine, the frame decorations and the rest
-// of the desktop policy. `gnoblin-core` keeps the object model in its own context (`gnoblin-core/host/context`) and knows
-// nothing of this one; `gnoblin-std/host/install` fills it.
+// of the desktop policy. `gnoblin` keeps the object model in its own context (`gnoblin/host/context`) and knows
+// nothing of this one; `gnoblin/std/host/install` fills it.
 //
 // The workspaces themselves, the desks that say which output shows which of them, the placement of the windows and the
 // policies belong to `libgnoblin-std`: this context holds only the identity of what the library made (a `Workspace` object for
@@ -10,20 +10,20 @@
 // Like the core context it is one instance per generation, because a generation is a fresh runtime that evaluates this
 // module once.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { Output } from "gnoblin-core/host/output";
-import type { FrameInset } from "gnoblin-core/inset";
-import type { DisplayManager } from "gnoblin-std/display_manager/manager";
-import type { XRRuntime } from "gnoblin-std/extensions/xr/runtime";
-import type { FocusPolicy } from "gnoblin-std/focus";
-import type { Decorations } from "gnoblin-std/frame/decorations";
-import type { GestureTools } from "gnoblin-std/gesture_actions";
-import type { ClientStyleState, ScopeStyle } from "gnoblin-std/host/style_scopes";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import type { WorkspaceState } from "gnoblin-std/host/workspace_state";
-import type { TransitionEngine } from "gnoblin-std/transition/engine";
-import type { Staging } from "gnoblin-std/transition/staging";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { Output } from "gnoblin/host/output";
+import type { FrameInset } from "gnoblin/inset";
+import type { DisplayManager } from "gnoblin/std/display_manager/manager";
+import type { XRRuntime } from "gnoblin/std/extensions/xr/runtime";
+import type { FocusPolicy } from "gnoblin/std/focus";
+import type { Decorations } from "gnoblin/std/frame/decorations";
+import type { GestureTools } from "gnoblin/std/gesture_actions";
+import type { ClientStyleState, ScopeStyle } from "gnoblin/std/host/style_scopes";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import type { WorkspaceState } from "gnoblin/std/host/workspace_state";
+import type { TransitionEngine } from "gnoblin/std/transition/engine";
+import type { Staging } from "gnoblin/std/transition/staging";
 
 /** The state of the desktop policy for one generation. */
 export class StdContext {

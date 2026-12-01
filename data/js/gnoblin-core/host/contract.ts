@@ -1,13 +1,13 @@
 // Types for the bridge between the Rust shell and this library: host functions in, frame callbacks out.
 
-import type { DialogEvent } from "gnoblin-core/dialogs";
-import type { ClientPointerEvent } from "gnoblin-core/host/listeners";
-import type { IdleCommand, IdleReading } from "gnoblin-core/idle";
-import type { InputHost } from "gnoblin-core/input/host";
-import type { InputMessage } from "gnoblin-core/input/messages";
-import type { LockBackend } from "gnoblin-core/lock";
-import type { HostValue, NodeId } from "gnoblin-core/types";
-import type { UiBackend } from "gnoblin-core/host/ui_backend";
+import type { DialogEvent } from "gnoblin/dialogs";
+import type { ClientPointerEvent } from "gnoblin/host/listeners";
+import type { IdleCommand, IdleReading } from "gnoblin/idle";
+import type { InputHost } from "gnoblin/input/host";
+import type { InputMessage } from "gnoblin/input/messages";
+import type { LockBackend } from "gnoblin/lock";
+import type { HostValue, NodeId } from "gnoblin/types";
+import type { UiBackend } from "gnoblin/host/ui_backend";
 
 /** A listener or task failure saved until the shell retrieves frame errors. */
 export interface ErrorReport {
@@ -88,7 +88,7 @@ export interface Entry {
     apiFrame(batch: string): number;
     /**
      * When the script next needs a frame although nothing arrives: a reading of the shell's clock in milliseconds,
-     * `Infinity` for never, and a reading in the past for now (`gnoblin-core/wake`).
+     * `Infinity` for never, and a reading in the past for now (`gnoblin/wake`).
      */
     wake(): number;
 }
@@ -154,7 +154,7 @@ export interface Host {
     input: InputHost;
     /** UI services provided by the shell, without its clock callback. */
     ui: Omit<UiBackend, "now">;
-    /** The scene nodes the XR module makes and finds (`gnoblin-std/scene`, `gnoblin-std/extensions/xr`). */
+    /** The scene nodes the XR module makes and finds (`gnoblin/std/scene`, `gnoblin/std/extensions/xr`). */
     xr: {
         create(cls: string): NodeId | string;
         insert(node: NodeId, parent: NodeId, index: number): string | undefined;

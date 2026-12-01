@@ -1,5 +1,5 @@
-import { Transition } from "gnoblin-std/transition/transition";
-import type { TransitionHost, TransitionOptions } from "gnoblin-std/transition/types";
+import { Transition } from "gnoblin/std/transition/transition";
+import type { TransitionHost, TransitionOptions } from "gnoblin/std/transition/types";
 /** Runs callbacks as transitions over a host. */
 export declare class TransitionEngine {
     #private;

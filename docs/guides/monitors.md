@@ -12,7 +12,7 @@ the top:
 ::: tabs
 
 ```typescript
-import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin-std";
+import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin/std";
 
 const manager = DisplayManager.get();
 const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }), {
@@ -167,7 +167,7 @@ import {
     Viewport,
     Workspace,
     Workspaces,
-} from "gnoblin-std";
+} from "gnoblin/std";
 
 const manager = DisplayManager.get();
 const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }));

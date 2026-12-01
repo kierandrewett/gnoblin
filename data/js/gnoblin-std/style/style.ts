@@ -15,13 +15,13 @@
 // copies. The first write to one of them (or the first in-place change of the array, seen by the frame comparison)
 // makes that copy the scope's own list, so the write never reaches the scope the list came from.
 
-import type { Border, BorderLike, Shadow, ShadowLike } from "gnoblin-std/style/border_shadow";
-import { assignFields } from "gnoblin-std/style/element";
-import type { Filter, FilterInit } from "gnoblin-std/style/filters";
-import { getList, pathOf, setList, setScalar, storeOf, unsetOne } from "gnoblin-std/style/lists";
-import type { StyleList, StyleProperty, StyleScope } from "gnoblin-std/style/lists";
-import { styleState } from "gnoblin-std/style/state";
-import type { Color, CornerRadii } from "gnoblin-std/style/values";
+import type { Border, BorderLike, Shadow, ShadowLike } from "gnoblin/std/style/border_shadow";
+import { assignFields } from "gnoblin/std/style/element";
+import type { Filter, FilterInit } from "gnoblin/std/style/filters";
+import { getList, pathOf, setList, setScalar, storeOf, unsetOne } from "gnoblin/std/style/lists";
+import type { StyleList, StyleProperty, StyleScope } from "gnoblin/std/style/lists";
+import { styleState } from "gnoblin/std/style/state";
+import type { Color, CornerRadii } from "gnoblin/std/style/values";
 
 /** The properties every `Style` has, and the ones a `ClientStyle` adds. */
 const STYLE_FIELDS: readonly string[] = ["opacity", "filter", "backdropFilter"];

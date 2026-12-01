@@ -1,6 +1,6 @@
-import type { Camera2DInit, DisplayVec2 } from "gnoblin-std/display/types";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
+import type { Camera2DInit, DisplayVec2 } from "gnoblin/std/display/types";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
 /**
  * A flat camera controls where a viewport looks, its magnification and its roll. It is a scene node, so transitions
  * can animate its position, zoom and rotation. Assign it to `viewport.camera`; the shell reports properties it cannot

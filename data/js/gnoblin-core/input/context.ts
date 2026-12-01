@@ -7,26 +7,26 @@
 // Each hook runs as a scheduled call. A drag keeps only its latest pending position, while starts, ends and cancels
 // remain distinct.
 
-import type { Binding } from "gnoblin-core/bindings/binding";
-import type { BindingClient, BindingEvent, Point } from "gnoblin-core/bindings/types";
-import { InputDevice, classOf } from "gnoblin-core/devices";
-import type { DeviceHome } from "gnoblin-core/devices";
-import { errorCodeOfRefusal } from "gnoblin-core/errors";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { Client } from "gnoblin-core/host/client";
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import { bindIn, checkDeviceName, splitDevice } from "gnoblin-core/input/bind";
-import { ClaimTable } from "gnoblin-core/input/claims";
-import { GestureMatcher } from "gnoblin-core/input/gesture";
-import { Hooks } from "gnoblin-core/input/hooks";
-import type { MatchEnv } from "gnoblin-core/input/hooks";
-import { SEAT_DEFAULTS } from "gnoblin-core/input/host";
-import type { InputHit, InputHost, InputLayout, InputWorld, SeatSettings } from "gnoblin-core/input/host";
-import { KeyMatcher } from "gnoblin-core/input/keys";
-import type { InputMessage } from "gnoblin-core/input/messages";
-import { PointerMatcher } from "gnoblin-core/input/pointer";
-import { TIER_CONTEXT, TIER_DEVICE, TIER_LAYOUT } from "gnoblin-core/input/registration";
-import type { InputBindingInfo } from "gnoblin-core/input/registration";
+import type { Binding } from "gnoblin/bindings/binding";
+import type { BindingClient, BindingEvent, Point } from "gnoblin/bindings/types";
+import { InputDevice, classOf } from "gnoblin/devices";
+import type { DeviceHome } from "gnoblin/devices";
+import { errorCodeOfRefusal } from "gnoblin/errors";
+import { NativeObject } from "gnoblin/native_object";
+import type { Client } from "gnoblin/host/client";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import { bindIn, checkDeviceName, splitDevice } from "gnoblin/input/bind";
+import { ClaimTable } from "gnoblin/input/claims";
+import { GestureMatcher } from "gnoblin/input/gesture";
+import { Hooks } from "gnoblin/input/hooks";
+import type { MatchEnv } from "gnoblin/input/hooks";
+import { SEAT_DEFAULTS } from "gnoblin/input/host";
+import type { InputHit, InputHost, InputLayout, InputWorld, SeatSettings } from "gnoblin/input/host";
+import { KeyMatcher } from "gnoblin/input/keys";
+import type { InputMessage } from "gnoblin/input/messages";
+import { PointerMatcher } from "gnoblin/input/pointer";
+import { TIER_CONTEXT, TIER_DEVICE, TIER_LAYOUT } from "gnoblin/input/registration";
+import type { InputBindingInfo } from "gnoblin/input/registration";
 
 /** The layout a client's workspace shows, for a layout attached without its own ownership test. */
 function layoutOf(client: BindingClient): unknown {

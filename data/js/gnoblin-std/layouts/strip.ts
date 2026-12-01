@@ -2,13 +2,13 @@
 // nodes on a perspective ring with the focused node at the front. Neither layout tiles its nodes. The columns, the view and
 // the ring are the library's (`libgnoblin-std`, kinds `strip` and `carousel`); these classes hold the options.
 
-import { Builtin } from "gnoblin-std/generated/classes";
-import { BuiltinKind } from "gnoblin-std/generated/constants";
-import type { Rect } from "gnoblin-core/types";
-import type { Placement as LibraryPlacement } from "gnoblin-std/generated/records";
-import type { LayoutContext, LayoutNode, Placement } from "gnoblin-std/layout";
-import { argOf, NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { Builtin } from "gnoblin/std/generated/classes";
+import { BuiltinKind } from "gnoblin/std/generated/constants";
+import type { Rect } from "gnoblin/types";
+import type { Placement as LibraryPlacement } from "gnoblin/std/generated/records";
+import type { LayoutContext, LayoutNode, Placement } from "gnoblin/std/layout";
+import { argOf, NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 
 /** The built-in layout `kind` made with `options`, asked once for the placements of `count` cards, and freed. */
 function computeOnce(

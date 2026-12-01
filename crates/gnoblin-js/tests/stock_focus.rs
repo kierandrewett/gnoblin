@@ -1,5 +1,5 @@
 //! Focus, window rules and edge snapping of the stock library: `data/js/gnoblin-std/{focus,snap}.ts` and the
-//! pieces of `gnoblin-core/host` and `gnoblin/bindings` they stand on.
+//! pieces of `gnoblin/host` and `gnoblin/bindings` they stand on.
 //!
 //! The cases are the retired shell's: `the retired retired corpus`. A retired case keeps its
 //! inputs and its expected values; where the JavaScript API changed a word (`hover` is `sloppy`, a retired pattern is a
@@ -39,7 +39,7 @@ import {
     focusSettings, seatFocusSettings, opensFocused, hoverFocus, REST_DELAY, restFocus,
     leaveClears, focusDecision, edgeTilingEnabled, edgeZone, tileRect,
     ClientResizeBinding, ClientMoveBinding,
-} from "gnoblin-std";
+} from "gnoblin/std";
 "#;
 
 /// Evaluates `body` (TypeScript) with the stock library imported and returns what it passed to `emit`.
@@ -66,7 +66,7 @@ fn run(body: &str) -> String {
 fn run_native(body: &str) -> String {
     let dir = tempfile::tempdir().expect("a temp dir");
     let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
-    let imports = "import { Snap } from \"gnoblin-std\";\n";
+    let imports = "import { Snap } from \"gnoblin/std\";\n";
     let prelude = "const emit = (value: unknown) => { (globalThis as any).out = String(value); };\n\
                    const thrown = (fn: () => void) => { try { fn(); } catch (e: any) { return `${e.name}: ${e.message}`; } return \"did not throw\"; };\n";
     fs::write(root.join("shell.ts"), format!("{imports}\n{prelude}{body}\n")).expect("shell.ts is written");
@@ -557,8 +557,8 @@ impl Rig {
     }
 }
 
-const PRELUDE: &str = r#"import { gnoblin } from "gnoblin-core";
-import { Workspace, Layout, FloatingLayout, MoveBinding, ResizeBinding, ClientState, FocusPolicy } from "gnoblin-std";
+const PRELUDE: &str = r#"import { gnoblin } from "gnoblin";
+import { Workspace, Layout, FloatingLayout, MoveBinding, ResizeBinding, ClientState, FocusPolicy } from "gnoblin/std";
 class Plain extends Layout { compute() { return []; } }
 (globalThis as any).Plain = Plain;
 (globalThis as any).lib = {

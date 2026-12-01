@@ -2,9 +2,9 @@
 // child View per client, positioned in the workspace area; the holder's scale and offset fit the area to the View.
 //
 // A tracked `watch` updates the picture when clients join, leave, move or resize, or when the View size or fit changes.
-// The mirror removes the nodes it creates when stopped. `gnoblin-std/scene` creates the View node and calls this module.
-import { noteSignal, untracked, watch } from "gnoblin-core/properties";
-import type { PropertyBinding } from "gnoblin-core/properties";
+// The mirror removes the nodes it creates when stopped. `gnoblin/std/scene` creates the View node and calls this module.
+import { noteSignal, untracked, watch } from "gnoblin/properties";
+import type { PropertyBinding } from "gnoblin/properties";
 
 type NodeId = number;
 

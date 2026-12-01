@@ -4,8 +4,8 @@
 //
 // Starts a command line, watches the session for idleness, begins a launch that no window answers and asks for the session lock with
 // `Super+e`. Every line starts with `services:`, as the Rust shell of the same example spells it.
-import { Gnoblin } from "gnoblin-core";
-import { gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
+import { gnoblin } from "gnoblin";
 
 const model = Gnoblin.get();
 const version = model.version();

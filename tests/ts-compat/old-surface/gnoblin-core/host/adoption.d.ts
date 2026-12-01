@@ -1,6 +1,6 @@
-import type { CollectionState, Member } from "gnoblin-core/host/collection_state";
-import { Output } from "gnoblin-core/host/output";
-import type { NodeId } from "gnoblin-core/types";
+import type { CollectionState, Member } from "gnoblin/host/collection_state";
+import { Output } from "gnoblin/host/output";
+import type { NodeId } from "gnoblin/types";
 /**
  * Wraps a node the first time it appears. Nodes added after startup are announced to collections and listeners.
  * Nodes already present at startup are not announced because the config attaches after they exist.

@@ -115,7 +115,7 @@ impl JsError {
 pub enum JsLoadError {
     /// The specifier is neither relative, absolute for the host's entry, nor an embedded module name.
     #[error(
-        "cannot resolve `{name}`: only `./` and `../` paths and embedded modules such as `gnoblin-core` and `gnoblin-std` can be imported"
+        "cannot resolve `{name}`: only `./` and `../` paths and embedded modules such as `gnoblin` and `gnoblin/std` can be imported"
     )]
     Unresolvable {
         /// The specifier as written.
@@ -127,7 +127,7 @@ pub enum JsLoadError {
         /// The specifier as written.
         name: String,
     },
-    /// A package of the stock library (`gnoblin-core`, `gnoblin-std`) that no directory searched holds.
+    /// A package of the stock library (`gnoblin`, `gnoblin/std`) that no directory searched holds.
     #[error("{package} is not installed (looked in: {looked_in})")]
     NotInstalled {
         /// The package the specifier names.

@@ -3,13 +3,13 @@
 // `triggers` replaces the binding trigger, and `null` leaves the binding out. The algorithm is the library's
 // (`libgnoblin-std`, kind `grid`).
 
-import { resolveTriggers } from "gnoblin-core/bindings/binding";
-import { addTilingBindings } from "gnoblin-std/bindings/tiling";
-import { BuiltinKind } from "gnoblin-std/generated/constants";
-import { GridFill as GridFillMembers } from "gnoblin-std/generated/layouts";
-import { checkGap } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import { resolveTriggers } from "gnoblin/bindings/binding";
+import { addTilingBindings } from "gnoblin/std/bindings/tiling";
+import { BuiltinKind } from "gnoblin/std/generated/constants";
+import { GridFill as GridFillMembers } from "gnoblin/std/generated/layouts";
+import { checkGap } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 
 /** How nodes fill the grid: left to right then down (`"row"`, the default), or top to bottom then right. */
 export type GridFill = "row" | "column";

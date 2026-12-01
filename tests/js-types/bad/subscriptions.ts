@@ -1,8 +1,8 @@
 // What the types of a subscription must refuse. Each `// expect:` line names the error the line after it must
 // produce, and scripts/js-types-check.sh fails when a line has a different one, none, or when another line has any.
-import { gnoblin } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import type { Client } from "gnoblin";
+import "gnoblin/std";
 
 // A title is text.
 // expect: TS2345

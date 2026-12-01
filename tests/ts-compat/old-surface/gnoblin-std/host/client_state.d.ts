@@ -1,5 +1,5 @@
-import type { Client } from "gnoblin-core/host/client";
-import type { Rect } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Rect } from "gnoblin/types";
 /** What a script wrote to a window the library does not know yet. */
 interface Held {
     floating?: boolean;

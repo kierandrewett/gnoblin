@@ -2,7 +2,7 @@
 //!
 //! Both libraries serve their classes through one table of generic calls (`create`, `get`, `set`, `call`, `listen`, `implement`, ...), and
 //! this module is a script's door to it, generic on purpose: it knows no class. The classes a shell uses (`EntryModel`, `FocusPolicy`)
-//! are generated from the catalog into `gnoblin-std/generated/objects` and `gnoblin-core/generated/objects` and call these functions with
+//! are generated from the catalog into `gnoblin/std/generated/objects` and `gnoblin/generated/objects` and call these functions with
 //! the ids the catalog gave, so a class added to a catalog changes no line here.
 //!
 //! A library object is held by a *slot*: a small number the script keeps, which names an entry of a table the native functions share (one

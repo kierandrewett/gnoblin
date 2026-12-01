@@ -469,8 +469,8 @@ name = "pointer_drag_binding"
 since = "0.2.0"
 kind = "interface"
 example.typescript = '''
-import { PointerDragBinding, gnoblin } from "gnoblin-core";
-import type { BindingEvent, Client } from "gnoblin-core";
+import { PointerDragBinding, gnoblin } from "gnoblin";
+import type { BindingEvent, Client } from "gnoblin";
 
 class Nudge extends PointerDragBinding {
     private client: Client | undefined;
@@ -600,7 +600,7 @@ returns = "bool"
 required = true
 optional = true
 example.typescript = '''
-import { PointerDragBinding, gnoblin } from "gnoblin-core";
+import { PointerDragBinding, gnoblin } from "gnoblin";
 
 class Decline extends PointerDragBinding {
     onStart(): boolean {
@@ -1216,7 +1216,7 @@ export = { js = "InputDevice", py = "InputDevice", rust = "InputDevice" }
 since = "0.2.0"
 kind = "handle"
 example.typescript = '''
-import { Keyboard, Mouse, Touchpad } from "gnoblin-core";
+import { Keyboard, Mouse, Touchpad } from "gnoblin";
 
 for (const device of gnoblin.input.devices) {
     if (device instanceof Mouse) {
@@ -1486,7 +1486,7 @@ since = "0.2.0"
 kind = "handle"
 base = "device"
 example.typescript = '''
-import { Keyboard } from "gnoblin-core";
+import { Keyboard } from "gnoblin";
 
 for (const device of gnoblin.input.devices) {
     if (device instanceof Keyboard && device.name.includes("Macro")) {
@@ -1593,7 +1593,7 @@ optional = true
 range = [-1, 1]
 raises = ["invalid_argument"]
 example.typescript = '''
-import { gnoblin, Mouse } from "gnoblin-core/generated/objects";
+import { gnoblin, Mouse } from "gnoblin/generated/objects";
 
 for (const device of gnoblin.input.devices) {
     if (device instanceof Mouse) {
@@ -2150,7 +2150,7 @@ readonly = true
 name = "add_context"
 since = "0.2.0"
 example.typescript = '''
-import { InputContext, gnoblin } from "gnoblin-core";
+import { InputContext, gnoblin } from "gnoblin";
 
 const other = new InputContext("secondary");
 gnoblin.input.addContext(other);

@@ -1,6 +1,6 @@
-import { Canvas } from "gnoblin-std/ui/canvas";
-import type { CanvasOptions } from "gnoblin-std/ui/canvas";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import { Canvas } from "gnoblin/std/ui/canvas";
+import type { CanvasOptions } from "gnoblin/std/ui/canvas";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 /** Options of `FrameGlow`. */
 export interface FrameGlowOptions extends CanvasOptions {
     /** The halo's colour as `#rrggbb`. */

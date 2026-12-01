@@ -59,7 +59,7 @@ fn a_core_only_shell_sees_no_built_in_fade_and_a_std_shell_still_fades_two_hundr
     // Core only: the shell imports `gnoblin-core` alone, so nothing sets the motion and the window goes in the frame after its close.
     let instant = how_long_a_closed_window_stays(
         "shell.js",
-        "import { gnoblin } from \"gnoblin-core\";\nglobalThis.shell = gnoblin.clients.length;\n",
+        "import { gnoblin } from \"gnoblin\";\nglobalThis.shell = gnoblin.clients.length;\n",
         Some(&stock),
     );
     assert!(
@@ -67,7 +67,7 @@ fn a_core_only_shell_sees_no_built_in_fade_and_a_std_shell_still_fades_two_hundr
         "a core-only session fades nothing, yet the closed window stayed {instant:?} in the tree"
     );
     // Std: importing the package opens the library, which sets the desktop's 200 ms motion, so the closed window fades out.
-    let faded = how_long_a_closed_window_stays("shell.js", "import \"gnoblin-std\";\n", None);
+    let faded = how_long_a_closed_window_stays("shell.js", "import \"gnoblin/std\";\n", None);
     assert!(
         faded >= FULL_FADE,
         "a std session fades a closing window for 200 ms from the request, yet the closed window left the tree after {faded:?}"

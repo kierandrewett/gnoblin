@@ -1,4 +1,4 @@
-import { Plane, Vector3 } from "gnoblin-core/math/vector";
+import { Plane, Vector3 } from "gnoblin/math/vector";
 /** A position, rotation and uniform scale that can transform points and directions. */
 export declare class Transform3D {
     #private;

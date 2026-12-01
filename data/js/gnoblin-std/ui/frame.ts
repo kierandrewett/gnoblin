@@ -1,7 +1,7 @@
 // Delivers compositor events, runs frame hooks and updates canvas trees once per frame.
 
-import { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
-import { attached, host, live, measuring, reportError } from "gnoblin-std/ui/state";
+import { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
+import { attached, host, live, measuring, reportError } from "gnoblin/std/ui/state";
 
 /** Marks a compositor node and all canvases in its subtree as gone. */
 export function uiNodeGone(node: number): void {

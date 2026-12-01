@@ -2,10 +2,10 @@
 //
 // The compositor draws the polkit dialog and checks the password itself; a script is never in that path. A script
 // sees each request for a short window before the dialog opens and may only decline it. This module owns the
-// listener class, the request type and the manager view. It does not own the dialog. Read `gnoblin-core/dialogs`
+// listener class, the request type and the manager view. It does not own the dialog. Read `gnoblin/dialogs`
 // first: the manager is a view of `gnoblin.dialogs`, which holds the one observation slot.
 
-import type { DialogManager, DialogRequest } from "gnoblin-core/dialogs";
+import type { DialogManager, DialogRequest } from "gnoblin/dialogs";
 
 /**
  * A polkit authentication the compositor is about to open its dialog for. It lives for the observation window and no

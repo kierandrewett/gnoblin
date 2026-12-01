@@ -1,16 +1,16 @@
 // A node in the compositor's scene tree, with its placement, children, pointer handlers and reactive properties.
 // Position, rotation, scale and transform update the corresponding tree properties.
 
-import { errorCodeOfRefusal } from "gnoblin-core/errors";
-import { propertiesOf } from "gnoblin-core/properties";
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import { host, SceneError, sceneState } from "gnoblin-std/scene/backend";
-import type { HostValue, Scalar } from "gnoblin-std/scene/backend";
-import { givenIds, gone, label, live, metresPerUnit, nodeIdOf, nodes, sceneForget } from "gnoblin-std/scene/registry";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 } from "gnoblin-core/math/vector";
-import { rotationFrom, scaleFrom, transformFrom, vectorFrom, withAxes } from "gnoblin-core/math/spatial";
-import type { AxisTriple, RotationInit, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin-core/math/spatial";
+import { errorCodeOfRefusal } from "gnoblin/errors";
+import { propertiesOf } from "gnoblin/properties";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import { host, SceneError, sceneState } from "gnoblin/std/scene/backend";
+import type { HostValue, Scalar } from "gnoblin/std/scene/backend";
+import { givenIds, gone, label, live, metresPerUnit, nodeIdOf, nodes, sceneForget } from "gnoblin/std/scene/registry";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 } from "gnoblin/math/vector";
+import { rotationFrom, scaleFrom, transformFrom, vectorFrom, withAxes } from "gnoblin/math/spatial";
+import type { AxisTriple, RotationInit, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin/math/spatial";
 
 /** How a pointer that hits a node is handled: forwarded to its content, captured by the node, or ignored. */
 export type InputMode = "forward" | "capture" | "none";

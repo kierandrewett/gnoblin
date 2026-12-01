@@ -418,7 +418,7 @@ name = "suspend"
 since = "0.2.0"
 returns = "object:operation"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 gnoblin.session.suspend().catch((error, code) => {
     gnoblin.spawn(["notify-send", `Suspend failed: ${code}: ${error}`]);
@@ -502,7 +502,7 @@ type = "object:session"
 name = "bell"
 since = "0.2.0"
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
+import { Gnoblin } from "gnoblin";
 
 const gnoblin = Gnoblin.get();
 

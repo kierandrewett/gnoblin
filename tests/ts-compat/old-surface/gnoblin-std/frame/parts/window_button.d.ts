@@ -1,6 +1,6 @@
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Icon } from "gnoblin-std/ui/icon";
-import type { IconOptions } from "gnoblin-std/ui/icon";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Icon } from "gnoblin/std/ui/icon";
+import type { IconOptions } from "gnoblin/std/ui/icon";
 /** The three window buttons. */
 export type WindowButtonName = "minimise" | "maximise" | "close";
 /** The icon of each button, by name from the icon theme. */

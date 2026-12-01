@@ -1,8 +1,8 @@
 // Data shapes shared by the script host APIs and compositor event handling.
 
-import type { ErrorCode } from "gnoblin-core/errors";
-import type { ClockHost } from "gnoblin-core/operation";
-import type { ExitEvent } from "gnoblin-core/process";
+import type { ErrorCode } from "gnoblin/errors";
+import type { ClockHost } from "gnoblin/operation";
+import type { ExitEvent } from "gnoblin/process";
 
 /** Lock states reported by the compositor. */
 export type LockState = "unlocked" | "covering" | "locked" | "failsafe";

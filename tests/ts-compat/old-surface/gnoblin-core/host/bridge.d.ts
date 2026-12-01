@@ -1,5 +1,5 @@
-import type { Host } from "gnoblin-core/host/contract";
-import type { NodeId } from "gnoblin-core/types";
+import type { Host } from "gnoblin/host/contract";
+import type { NodeId } from "gnoblin/types";
 /** Shell-provided operations for reading and changing compositor objects. */
 export declare const host: Host;
 /**
@@ -7,10 +7,10 @@ export declare const host: Host;
  * layer in front of them (the transition staging of `gnoblin-std`) wraps these, not whatever `host` holds by then.
  */
 export declare const native: {
-    get: (node: NodeId, key: string) => import("gnoblin-core/types").HostValue | undefined;
-    set: (node: NodeId, key: string, value: import("gnoblin-core/types").HostValue) => string | undefined;
-    animate: (node: NodeId, key: string, value: import("gnoblin-core/types").HostValue, duration: number, samples: number[], delay?: number, tween?: number) => string | undefined;
-    check: (node: NodeId, key: string, value: import("gnoblin-core/types").HostValue, timed: boolean) => string | undefined;
+    get: (node: NodeId, key: string) => import("gnoblin/types").HostValue | undefined;
+    set: (node: NodeId, key: string, value: import("gnoblin/types").HostValue) => string | undefined;
+    animate: (node: NodeId, key: string, value: import("gnoblin/types").HostValue, duration: number, samples: number[], delay?: number, tween?: number) => string | undefined;
+    check: (node: NodeId, key: string, value: import("gnoblin/types").HostValue, timed: boolean) => string | undefined;
     call: (node: NodeId, method: string) => string | undefined;
     raise: (node: NodeId) => string | undefined;
     lower: (node: NodeId) => string | undefined;

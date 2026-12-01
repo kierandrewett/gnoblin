@@ -266,7 +266,7 @@ since = "0.2.0"
 base = "box"
 retained = true
 example.typescript = '''
-import { Entry } from "gnoblin-std";
+import { Entry } from "gnoblin/std";
 
 const entry = new Entry({ x: 20, y: 48, width: 320, height: 36, fill: "#313244" });
 entry.mountTop();
@@ -438,8 +438,8 @@ type = "uint"
 since = "0.2.0"
 default = 0
 example.typescript = '''
-import { Gnoblin } from "gnoblin-core";
-import { Bar } from "gnoblin-std";
+import { Gnoblin } from "gnoblin";
+import { Bar } from "gnoblin/std";
 
 const second = Gnoblin.get().outputs.at(1);
 if (second) {
@@ -518,7 +518,7 @@ since = "0.2.0"
 function = true
 returns = "object:bar_insets"
 example.typescript = '''
-import { Bar } from "gnoblin-std";
+import { Bar } from "gnoblin/std";
 
 const bar = new Bar({ edge: "top", height: 32 });
 console.log(Bar.insets().top, bar.shown);

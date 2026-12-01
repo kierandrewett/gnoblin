@@ -1,10 +1,10 @@
 //! The editor files of the JavaScript and TypeScript shell: the real library as types, the two globals, and the
 //! `tsconfig.json` that ties them together.
 //!
-//! The types of `import ... from "gnoblin-core"`, `"gnoblin-std"` and their submodules are the library's own
+//! The types of `import ... from "gnoblin"`, `"gnoblin/std"` and their submodules are the library's own
 //! sources, written out as files that the generated `tsconfig.json` maps those names to, so go-to-definition
 //! opens the file the shell runs and a class extends the class it really extends. The two package entries are the
-//! native library's ([`package_entry`]): a bare `gnoblin-std` is the generated classes, as the runtime resolves it. This crate does not embed those
+//! native library's ([`package_entry`]): a bare `gnoblin/std` is the generated classes, as the runtime resolves it. This crate does not embed those
 //! sources (the shell does, in `gnoblin-js`); the caller hands them to [`ensure_user_files`]. What the crate adds is
 //! [`render_dts`], the two globals a script has without an import (`gnoblin`, whose type is the library's `Gnoblin`
 //! class, and `console`), and the two `tsconfig.json` files.

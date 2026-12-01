@@ -1,6 +1,6 @@
-import type { LayoutContext, LayoutNode } from "gnoblin-std/layout";
-import { NativeLayout } from "gnoblin-std/layouts/native";
-import type { OptionSpecs } from "gnoblin-std/layouts/native";
+import type { LayoutContext, LayoutNode } from "gnoblin/std/layout";
+import { NativeLayout } from "gnoblin/std/layouts/native";
+import type { OptionSpecs } from "gnoblin/std/layouts/native";
 /** Options of `ArcLayout`. */
 export interface ArcOptions {
     /** The distance from the centre of the arc to each node, in the scene's units. Default 1200. */

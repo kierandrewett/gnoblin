@@ -1,6 +1,6 @@
-import { PointerDragBinding } from "gnoblin-core/bindings/binding";
-import type { BindingCollection, PointerDragBindingOptions } from "gnoblin-core/bindings/binding";
-import type { BindingClient, DragEvent, Point } from "gnoblin-core/bindings/types";
+import { PointerDragBinding } from "gnoblin/bindings/binding";
+import type { BindingCollection, PointerDragBindingOptions } from "gnoblin/bindings/binding";
+import type { BindingClient, DragEvent, Point } from "gnoblin/bindings/types";
 /**
  * What the tiling bindings read of a client. `tiled` is the flag a layout sets when it places the client, and it stays
  * set when a script floats the client afterwards, so `floating` and `parentWindow` (a dialog is never tiled) are

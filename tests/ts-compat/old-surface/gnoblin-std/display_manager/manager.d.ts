@@ -1,7 +1,7 @@
-import { Display } from "gnoblin-std/display/display";
-import type { OutputProfile } from "gnoblin-std/display/output_profile";
-import type { DisplayOutputCollection } from "gnoblin-std/display/types";
-import type { DisplayBackend } from "gnoblin-std/display_manager/backend";
+import { Display } from "gnoblin/std/display/display";
+import type { OutputProfile } from "gnoblin/std/display/output_profile";
+import type { DisplayOutputCollection } from "gnoblin/std/display/types";
+import type { DisplayBackend } from "gnoblin/std/display_manager/backend";
 /** Coordinates the shell's profiles, displays and outputs. */
 export declare class DisplayManager {
     #private;

@@ -456,8 +456,8 @@ name = "widget"
 since = "0.2.0"
 kind = "interface"
 example.typescript = '''
-import { Canvas, Widget } from "gnoblin-std";
-import type { PaintOp } from "gnoblin-std";
+import { Canvas, Widget } from "gnoblin/std";
+import type { PaintOp } from "gnoblin/std";
 
 class Label extends Widget {
     paint(): PaintOp[] {
@@ -612,8 +612,8 @@ name = "canvas"
 since = "0.2.0"
 retained = true
 example.typescript = '''
-import { Canvas, Widget } from "gnoblin-std";
-import type { PaintOp } from "gnoblin-std";
+import { Canvas, Widget } from "gnoblin/std";
+import type { PaintOp } from "gnoblin/std";
 
 class Meter extends Widget {
     level = 0.5;
@@ -1019,7 +1019,7 @@ base = "canvas"
 retained = true
 export = { rust = "UiBox" }
 example.typescript = '''
-import { Box, Icon, Text } from "gnoblin-std";
+import { Box, Icon, Text } from "gnoblin/std";
 
 const bar = new Box({ width: 300, height: 32, direction: "row", gap: 8, padding: 6, fill: "#1e1e2e" });
 bar.add(new Text({ text: "Files", grow: 1 }));

@@ -1,12 +1,12 @@
 // A canvas is a compositor node that paints a list of drawing operations and can contain other canvases.
 
-import { disposeBindingsOf, propertiesOf } from "gnoblin-core/properties";
-import type { PropertyBindings } from "gnoblin-core/properties";
-import { HANDLERS } from "gnoblin-std/ui/events";
-import type { UiKeyEvent, UiPointerEvent } from "gnoblin-std/ui/events";
-import { encodePaintList } from "gnoblin-std/ui/paint";
-import type { PaintOp } from "gnoblin-std/ui/paint";
-import { host, live, refuse, reportError } from "gnoblin-std/ui/state";
+import { disposeBindingsOf, propertiesOf } from "gnoblin/properties";
+import type { PropertyBindings } from "gnoblin/properties";
+import { HANDLERS } from "gnoblin/std/ui/events";
+import type { UiKeyEvent, UiPointerEvent } from "gnoblin/std/ui/events";
+import { encodePaintList } from "gnoblin/std/ui/paint";
+import type { PaintOp } from "gnoblin/std/ui/paint";
+import { host, live, refuse, reportError } from "gnoblin/std/ui/state";
 
 /**
  * Where a canvas that is a child of a window sits: `frame` (the default) in front of the window's content and part of

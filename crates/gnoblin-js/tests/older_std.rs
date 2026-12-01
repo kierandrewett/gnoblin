@@ -75,7 +75,7 @@ fn a_shell_over_a_std_library_without_begin_desktop_loads_and_its_first_turn_beg
     let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
     fs::write(
         root.join("shell.ts"),
-        "import { Workspace } from \"gnoblin-std\";\n(globalThis as any).Workspace = Workspace;\n",
+        "import { Workspace } from \"gnoblin/std\";\n(globalThis as any).Workspace = Workspace;\n",
     )
     .expect("shell.ts is written");
     let (mut config, clock) = timed_config(&root);

@@ -507,7 +507,7 @@ fn floating_placement_matches_the_typescript_std() {
     let seen = std::cell::RefCell::new(Vec::new());
     reference_run(
         &comp,
-        "import \"gnoblin-std\";\nimport \"gnoblin-std/layout\";\nexport {};\n",
+        "import \"gnoblin/std\";\nimport \"gnoblin/std/layout\";\nexport {};\n",
         |comp, shell| {
             settle(shell);
             comp.create_window(41, "Files", "nautilus");
@@ -601,11 +601,11 @@ fn example_6_arranges_the_clients_of_a_workspace_in_columns_as_they_open_and_clo
 fn reference_layouts() -> Vec<(String, Rects)> {
     let comp = reference_world();
     let seen = std::cell::RefCell::new(Vec::new());
-    // `gnoblin-std/layout` is only in the TypeScript library, which is what picks it as the reference over the generated classes
+    // `gnoblin/std/layout` is only in the TypeScript library, which is what picks it as the reference over the generated classes
     // (`crates/gnoblin-js/src/choice.rs`).
-    let source = "import \"gnoblin-std\";\n\
-        import \"gnoblin-std/layout\";\n\
-        import { Workspace, MasterStackLayout, GridLayout, MonocleLayout } from \"gnoblin-std\";\n\
+    let source = "import \"gnoblin/std\";\n\
+        import \"gnoblin/std/layout\";\n\
+        import { Workspace, MasterStackLayout, GridLayout, MonocleLayout } from \"gnoblin/std\";\n\
         const g = globalThis as any;\n\
         g.g = g;\n\
         g.main = new Workspace({ id: \"main\", layout: new MasterStackLayout(), gaps: { inner: 6, outer: 12 } });\n\

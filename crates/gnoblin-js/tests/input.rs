@@ -35,7 +35,7 @@ fn grammar(body: &str) -> String {
     let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
     let source = format!(
         "import {{ emit }} from \"harness\";\n\
-         import {{ parseTrigger, claimOf, Binding, BindingCollection, KeyBinding, resolveTriggers }} from \"gnoblin-core\"; import {{ FloatingLayout, ClientMoveBinding, ClientResizeBinding, dragConstraintMode, constrainRect }} from \"gnoblin-std\";\n\
+         import {{ parseTrigger, claimOf, Binding, BindingCollection, KeyBinding, resolveTriggers }} from \"gnoblin\"; import {{ FloatingLayout, ClientMoveBinding, ClientResizeBinding, dragConstraintMode, constrainRect }} from \"gnoblin/std\";\n\
          const thrown = (fn: () => void) => {{ try {{ fn(); }} catch (e: any) {{ return `${{e.name}}: ${{e.message}} [${{e.token}}]`; }} return \"did not throw\"; }};\n\
          {body}\n"
     );
@@ -60,7 +60,7 @@ fn grammar_native(body: &str) -> String {
     let dir = tempfile::tempdir().expect("a temp dir");
     let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
     let source = format!(
-        "import {{ ClientMoveBinding, ClientResizeBinding, dragConstraintMode, constrainRect }} from \"gnoblin-std\";\n\
+        "import {{ ClientMoveBinding, ClientResizeBinding, dragConstraintMode, constrainRect }} from \"gnoblin/std\";\n\
          const emit = (value: unknown) => {{ (globalThis as any).out = String(value); }};\n\
          const thrown = (fn: () => void) => {{ try {{ fn(); }} catch (e: any) {{ return `${{e.name}}: ${{e.message}} [${{e.token}}]`; }} return \"did not throw\"; }};\n\
          {body}\n"
@@ -483,7 +483,7 @@ fn rig(comp: &Comp, init: &str) -> Rig {
 
 /// Imports and a `log` for entries that record what their bindings did. The one workspace has a layout with no
 /// bindings, so the stock one a config without workspaces gets (floating, with move and resize) claims nothing here.
-const PRELUDE: &str = "import { gnoblin, BindingCollection, KeyBinding, PointerDragBinding, GestureBinding } from \"gnoblin-core\"; import { FloatingLayout, MonocleLayout, MoveBinding, ResizeBinding, Workspace } from \"gnoblin-std\";\n\
+const PRELUDE: &str = "import { gnoblin, BindingCollection, KeyBinding, PointerDragBinding, GestureBinding } from \"gnoblin\"; import { FloatingLayout, MonocleLayout, MoveBinding, ResizeBinding, Workspace } from \"gnoblin/std\";\n\
                        class Act extends KeyBinding { fn: any; constructor(fn: any) { super(); this.fn = fn; } onPress(e: any) { return this.fn(e); } }\n\
                        const log: string[] = [];\n\
                        (globalThis as any).log = log;\n\
@@ -1895,7 +1895,7 @@ fn a_user_init_replaces_the_stock_default_and_claims_only_its_own_keys() {
     let comp = world(false);
     let mut rig = rig(
         &comp,
-        "import { gnoblin } from \"gnoblin-core\"; import { Workspace, MonocleLayout } from \"gnoblin-std\";\n\
+        "import { gnoblin } from \"gnoblin\"; import { Workspace, MonocleLayout } from \"gnoblin/std\";\n\
          gnoblin.workspaces.add(new Workspace(\"a\", { layout: new MonocleLayout() }));\n\
          gnoblin.workspaces.add(new Workspace(\"b\", { layout: new MonocleLayout() }));\n\
          gnoblin.input.primary.bind(\"Super+Return\", () => gnoblin.spawn([\"true\"]));\n\
@@ -1932,7 +1932,7 @@ fn slide_rig(comp: &Comp) -> Rig {
     add_screen(comp, 1000.0, 800.0);
     let mut rig = rig(
         comp,
-        "import { gnoblin } from \"gnoblin-core\"; import { FloatingLayout, Workspace, WorkspaceSlideBinding } from \"gnoblin-std\";\n\
+        "import { gnoblin } from \"gnoblin\"; import { FloatingLayout, Workspace, WorkspaceSlideBinding } from \"gnoblin/std\";\n\
          for (const id of [\"a\", \"b\", \"c\"]) gnoblin.workspaces.add(new Workspace(id, { layout: new FloatingLayout() }));\n\
          new WorkspaceSlideBinding({ trigger: \"Swipe3\" }).install();\n",
     );
@@ -2063,7 +2063,7 @@ fn role_over(comp: &Comp, init: &str) -> (JsRole, std::path::PathBuf, (TempDir, 
 /// An entry with one monocle workspace (a layout with no bindings of its own), then `rest`.
 fn hand_off_entry(rest: &str) -> String {
     format!(
-        "import {{ gnoblin, BindingCollection, PointerDragBinding }} from \"gnoblin-core\"; import {{ FloatingLayout, MonocleLayout, Workspace }} from \"gnoblin-std\";\n\
+        "import {{ gnoblin, BindingCollection, PointerDragBinding }} from \"gnoblin\"; import {{ FloatingLayout, MonocleLayout, Workspace }} from \"gnoblin/std\";\n\
          class Nop extends PointerDragBinding {{ onStart() {{ return true; }} }}\n\
          const dragLayout = () => {{ const l = new BindingCollection(); l.bindDrag(\"Super+MouseLeft+Drag\", new Nop()); l.bindDrag(\"Super+MouseRight+Drag\", new Nop()); return l; }};\n\
          if (!gnoblin.workspaces.byId(\"main\")) gnoblin.workspaces.add(new Workspace(\"main\", {{ layout: new MonocleLayout() }}));\n\

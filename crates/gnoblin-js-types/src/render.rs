@@ -9,7 +9,7 @@ const HEADER: &str = "\
 //
 // Written by `gnoblinctl types init`; the next call rewrites it, so do not edit it.
 //
-// The library, `import ... from \"gnoblin-core\"` and `\"gnoblin-std\"` (and their submodules), is not declared here: it
+// The library, `import ... from \"gnoblin\"` and `\"gnoblin/std\"` (and their submodules), is not declared here: it
 // is the real TypeScript source under `.gnoblin/lib/`, which the tsconfig maps those names to.
 
 ";

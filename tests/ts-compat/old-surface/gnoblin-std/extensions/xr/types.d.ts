@@ -1,4 +1,4 @@
-import type { SceneBackend } from "gnoblin-std/scene/backend";
+import type { SceneBackend } from "gnoblin/std/scene/backend";
 /** A node of the compositor tree, by its number. */
 export type NodeNumber = number;
 /** What the XR module reads of a client. The shell's `Client` has all of it. */

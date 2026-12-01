@@ -1,8 +1,8 @@
-import type { OutletOwner } from "gnoblin-std/frame/outlet";
-import { Outlet } from "gnoblin-std/frame/outlet";
-import type { Node } from "gnoblin-std/scene/node";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { Rect } from "gnoblin-core/types";
+import type { OutletOwner } from "gnoblin/std/frame/outlet";
+import { Outlet } from "gnoblin/std/frame/outlet";
+import type { Node } from "gnoblin/std/scene/node";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { Rect } from "gnoblin/types";
 /** Which side of the window's content a layer sits. */
 export type LayerKind = "under" | "over";
 /**

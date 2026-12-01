@@ -1,5 +1,5 @@
-import type { ClaimEntry } from "gnoblin-core/input/registration";
-import type { Hooks, MatchEnv } from "gnoblin-core/input/hooks";
+import type { ClaimEntry } from "gnoblin/input/registration";
+import type { Hooks, MatchEnv } from "gnoblin/input/hooks";
 /** Matches the presses of the key chords a context claims. */
 export declare class KeyMatcher {
     #private;

@@ -21,8 +21,8 @@ gnoblin.clients.style.shadows = [{ y: 8, blur: 24, color: "#00000066" }];"##
         ""
     };
     format!(
-        r#"import {{ gnoblin }} from "gnoblin-core";
-import {{ Layout, Workspace }} from "gnoblin-std";
+        r#"import {{ gnoblin }} from "gnoblin";
+import {{ Layout, Workspace }} from "gnoblin/std";
 
 // A layout that places nothing: the windows keep the bounds they open with.
 class Keep extends Layout {{

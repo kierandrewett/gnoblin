@@ -93,7 +93,7 @@ impl JsShell {
             .generation
             .embedded_modules()
             .iter()
-            .any(|name| name == "gnoblin-core/generated/objects");
+            .any(|name| name == "gnoblin/generated/objects");
         if !loaded {
             return Ok(None);
         }

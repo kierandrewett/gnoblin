@@ -117,7 +117,7 @@
             Added by {c.added.package} <span class="cnt">{c.added.properties.length + c.added.methods.length}</span>
         </h2>
         <p class="ref-note">
-            Present when <code>{c.added.package}</code> is loaded; a shell that loads only <code>gnoblin-core</code>
+            Present when <code>{c.added.package}</code> is loaded; a shell that loads only <code>gnoblin</code>
             does not have them. They are declared on {@html c.titleHtml} by <code>{c.added.package}</code>, so importing
             it is enough.
         </p>
@@ -131,7 +131,7 @@
     {#if c.addedElsewhere.length}
         <h2 id="sec-elsewhere">Added to other classes <span class="cnt">{c.addedElsewhere.length}</span></h2>
         <p class="ref-note">
-            This library adds these members to classes of <code>gnoblin-core</code>. They are listed on the page of the
+            This library adds these members to classes of <code>gnoblin</code>. They are listed on the page of the
             class they extend too, under <em>Added by</em>.
         </p>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

@@ -1,6 +1,6 @@
-import type { UiBackend } from "gnoblin-core/host/ui_backend";
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { Text } from "gnoblin-std/ui/text";
+import type { UiBackend } from "gnoblin/host/ui_backend";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { Text } from "gnoblin/std/ui/text";
 /** Receives errors raised while a canvas updates. */
 type Report = (site: string, error: unknown) => void;
 /** Connects the canvas toolkit to its shell host and error handler. */

@@ -1,21 +1,24 @@
-//! The stock library: the TypeScript every generation can import as `gnoblin-core` and `gnoblin-std`.
+//! The stock library: the TypeScript every generation can import as `gnoblin` and `gnoblin/std`.
 //!
 //! The hand-written sources live in `data/js/gnoblin-core/` and `data/js/gnoblin-std/` and are installed as data under
-//! `<prefix>/share/gnoblin/js/<package>/` (`cargo xtask dist`). They are read at run time: the loader finds a package by the
+//! `<prefix>/share/gnoblin/js/<directory>/` (`cargo xtask dist`). The two directories are the two packages, and a package is
+//! imported by its specifier, not by the name of its directory: `gnoblin-core/` is `gnoblin` and `gnoblin-std/` is `gnoblin/std`
+//! ([`PACKAGE_DIRS`]). They are read at run time: the loader finds a package by the
 //! directories of [`stock_search_path`], and a package that is in none of them is an import error that says where it looked
-//! (`gnoblin-std is not installed (looked in: ...)`). A shell that imports only `gnoblin-core` therefore runs on a prefix that has
+//! (`gnoblin/std is not installed (looked in: ...)`). A shell that imports only `gnoblin` therefore runs on a prefix that has
 //! no std library, which is the point of the split.
 //!
-//! The generated modules (`gnoblin-core/generated/*`, `gnoblin-std/generated/*`: the schema's classes, the ABI constants, the verbs,
+//! The generated modules (`gnoblin/generated/*`, `gnoblin/std/generated/*`: the schema's classes, the ABI constants, the verbs,
 //! the std classes and records) are the exception. `gnoblin-sdkgen` renders them from the schema and the ABI crates in `build.rs`
 //! and this crate embeds them, so a module can never describe a different catalog from the libraries the runtime was built with.
 //! They appear under their usual paths, beside the files of the package that is present, and win over an installed file of the same
 //! path.
 //!
 //! [`stock_sources_in`] reads the packages once and returns the name to TypeScript map [`JsConfig::embed_typescript`](crate::JsConfig)
-//! takes. The modules import one another by their package names (`gnoblin-std/layout`), because the loader resolves a relative import
-//! only against a file module. The import name of a file is its path under the library root without `.ts`, and the `index.ts` of a
-//! directory is that directory's name (`gnoblin-core/index.ts` is `gnoblin-core`), the rule TypeScript applies to a directory.
+//! takes. The modules import one another by their package names (`gnoblin/std/layout`), because the loader resolves a relative import
+//! only against a file module. The import name of a file is its path under the library root without `.ts`, with the package
+//! directory replaced by the package specifier, and the `index.ts` of a directory is that directory's name (`gnoblin-core/index.ts`
+//! is `gnoblin`), the rule TypeScript applies to a directory.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -45,26 +48,43 @@ const DEFAULT_SHELL: &str = "share/gnoblin/default-shell/shell.ts";
 /// The starter in a source tree: the file `cargo xtask dist` installs as the packaged default shell.
 const SOURCE_STARTER: &str = "shells/default/shell.ts";
 
-/// The package every shell needs: the machinery, with no desktop policy. Its entry is `gnoblin-core`.
-pub(crate) const CORE_PACKAGE: &str = "gnoblin-core";
+/// The package every shell needs: the machinery, with no desktop policy. Its entry is `gnoblin`, and its sources are in the
+/// directory `gnoblin-core`.
+pub(crate) const CORE_PACKAGE: &str = "gnoblin";
 
-/// The optional package of desktop policy, which imports `gnoblin-core` and is never imported by it.
-pub(crate) const STD_PACKAGE: &str = "gnoblin-std";
+/// The optional package of desktop policy, which imports `gnoblin` and is never imported by it. Its entry is `gnoblin/std`, and
+/// its sources are in the directory `gnoblin-std`. A module of the core package is `gnoblin/<name>`, so the core has no module
+/// named `std`: it would be shadowed by this package.
+pub(crate) const STD_PACKAGE: &str = "gnoblin/std";
 
-/// The packages of the library, core first.
+/// The packages of the library, core first, by the specifier a script imports them by.
 pub const PACKAGES: [&str; 2] = [CORE_PACKAGE, STD_PACKAGE];
 
+/// Each package's directory under the library root, and its specifier.
+const PACKAGE_DIRS: [(&str, &str); 2] = [("gnoblin-core", CORE_PACKAGE), ("gnoblin-std", STD_PACKAGE)];
+
+/// The package a specifier names or sits under (`gnoblin/std/layout` is in `gnoblin/std`, `gnoblin/host` in `gnoblin`), if it is
+/// one of the stock library's. The std package is tried first: its specifiers also start with `gnoblin/`.
+pub(crate) fn package_of(specifier: &str) -> Option<&'static str> {
+    [STD_PACKAGE, CORE_PACKAGE].into_iter().find(|package| {
+        specifier == *package
+            || specifier
+                .strip_prefix(package)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 /// The import name the engine runs the starter under when a shell has no user entry (or its entry could not load), if it was given one.
-pub(crate) const STARTER_MODULE_NAME: &str = "gnoblin-std/starter";
+pub(crate) const STARTER_MODULE_NAME: &str = "gnoblin/std/starter";
 
 /// The import name of the object model of the `gnoblin` global (`gnoblin.clients`, `Client`, the listeners): the
 /// stock module `data/js/gnoblin-core/host.ts`, which the shell imports to build a generation and which the
-/// `gnoblin-core` entry re-exports. `gnoblin-std/host` is what adds the desktop policy to it, and a script that
-/// imports `gnoblin-std` is what loads that.
-pub(crate) const HOST_MODULE_NAME: &str = "gnoblin-core/host";
+/// `gnoblin` entry re-exports. `gnoblin/std/host` is what adds the desktop policy to it, and a script that
+/// imports `gnoblin/std` is what loads that.
+pub(crate) const HOST_MODULE_NAME: &str = "gnoblin/host";
 
 /// What a package entry has beyond the stock index: the exports of the package's host module, so one import line
-/// reaches `Client` and `ClientListener` alike (`Workspace` and `startDecorations` for `gnoblin-std`). The stock
+/// reaches `Client` and `ClientListener` alike (`Workspace` and `startDecorations` for `gnoblin/std`). The stock
 /// sources stay as they are because a host module is only evaluated when something imports it. The TypeScript library appends this to the
 /// index it embeds.
 pub(crate) fn host_export(package: &str) -> String {
@@ -154,7 +174,20 @@ fn import_name(file: &str) -> String {
         .strip_suffix(".ts")
         .or_else(|| file.strip_suffix(".js"))
         .unwrap_or(file);
-    stem.strip_suffix("/index").unwrap_or(stem).to_owned()
+    specifier_of_path(stem.strip_suffix("/index").unwrap_or(stem))
+}
+
+/// `path` (a library path without extension, which starts with a package directory) with the directory replaced by its package's
+/// specifier; a path under no package directory is returned as it is.
+fn specifier_of_path(path: &str) -> String {
+    PACKAGE_DIRS
+        .iter()
+        .find_map(|(dir, package)| {
+            path.strip_prefix(dir)
+                .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                .map(|rest| format!("{package}{rest}"))
+        })
+        .unwrap_or_else(|| path.to_owned())
 }
 
 /// Every `.ts` file under `dir`, sorted, as paths relative to `root` with `/` separators.
@@ -234,7 +267,7 @@ impl Listed {
 /// prefix with no std library reads.
 fn listing(dirs: &[PathBuf]) -> Result<Vec<Listed>, StockError> {
     let mut found = Vec::new();
-    for package in PACKAGES {
+    for (package, _) in PACKAGE_DIRS {
         let Some(root) = package_root(dirs, package) else {
             continue;
         };
@@ -291,11 +324,11 @@ pub fn stock_sources_in(dirs: &[PathBuf]) -> Result<HashMap<String, JsTypeScript
 }
 
 /// The stock library as an editor and a type checker read it: `(path under the library root, TypeScript)` for every module in
-/// path order, so each starts with its package directory (`gnoblin-std/scene/node.ts`). These are the real sources, byte for byte,
-/// except the package entries (`gnoblin-core/index.ts`, `gnoblin-std/index.ts`): a bare `gnoblin-core` or `gnoblin-std` is the native
+/// path order, so each starts with its package directory (`gnoblin-std/scene/node.ts`, the file of `gnoblin/std/scene/node`). These are the real sources, byte for byte,
+/// except the package entries (`gnoblin-core/index.ts`, `gnoblin-std/index.ts`): a bare `gnoblin` or `gnoblin/std` is the native
 /// library's on a shell that imports no deep module, so the entry the editor reads re-exports the generated declarations the native
 /// entry re-exports (`gnoblin_js_types::package_entry`), and a script that names `Workspace` is checked against the class it runs. The generated modules are the ones this runtime was built with. `gnoblinctl types init` writes them next to the user's
-/// config, so `import ... from "gnoblin-std/scene/node"` opens the file the shell runs.
+/// config, so `import ... from "gnoblin/std/scene/node"` opens the file the shell runs.
 ///
 /// # Errors
 ///
@@ -363,25 +396,25 @@ pub(crate) fn failing_module(name: &str, error: &JsTsError) -> String {
 /// A frame reads the revision, and each read makes a script object for the input manager and drops it. That is cheap and leaves
 /// nothing behind: the engine's finaliser of the object files its reference for release at the frame's safe point, and queues no promise
 /// job, so a frame that did nothing else is followed by no other (`FrameGate::plan_next_frame`).
-pub(crate) const DOCUMENT_MODULE: &str = "gnoblin-core/generated/document";
+pub(crate) const DOCUMENT_MODULE: &str = "gnoblin/generated/document";
 
-const DOCUMENT_SOURCE: &str = "import { InputManager } from \"gnoblin-core/generated/objects\";\nglobalThis.__gnoblinDocument = {\n  revision: () => InputManager.get().documentRevision,\n  text: () => InputManager.get().document,\n};\n";
+const DOCUMENT_SOURCE: &str = "import { InputManager } from \"gnoblin/generated/objects\";\nglobalThis.__gnoblinDocument = {\n  revision: () => InputManager.get().documentRevision,\n  text: () => InputManager.get().document,\n};\n";
 
 /// The module of the compositor's verbs and signals (`verbs.session.logout()`). Both libraries serve it: it is written over `__gnoblinCore`,
 /// which every generation has, and over nothing of either object model.
-const VERBS_MODULE: &str = "gnoblin-core/generated/verbs";
+const VERBS_MODULE: &str = "gnoblin/generated/verbs";
 
-/// The package entry `gnoblin-core` on the native library: the core's object classes, the `verbs`, and the global `gnoblin` a shell reads
+/// The package entry `gnoblin` on the native library: the core's object classes, the `verbs`, and the global `gnoblin` a shell reads
 /// without an import. A generation on the native library imports it before the shell, so the global is always there.
-pub(crate) const CORE_ENTRY_MODULE: &str = "gnoblin-core";
+pub(crate) const CORE_ENTRY_MODULE: &str = "gnoblin";
 
-const CORE_ENTRY_SOURCE: &str = "import { gnoblin } from \"gnoblin-core/generated/objects\";\nexport * from \"gnoblin-core/generated/objects\";\nexport * from \"gnoblin-core/generated/verbs\";\nglobalThis.gnoblin = gnoblin;\n";
+const CORE_ENTRY_SOURCE: &str = "import { gnoblin } from \"gnoblin/generated/objects\";\nexport * from \"gnoblin/generated/objects\";\nexport * from \"gnoblin/generated/verbs\";\nglobalThis.gnoblin = gnoblin;\n";
 
-/// The package entry `gnoblin-std` on the native library: the std's object classes, which also put the std members on the core's root
+/// The package entry `gnoblin/std` on the native library: the std's object classes, which also put the std members on the core's root
 /// (`gnoblin.workspaces`) when the module evaluates.
-const STD_ENTRY_MODULE: &str = "gnoblin-std";
+const STD_ENTRY_MODULE: &str = "gnoblin/std";
 
-const STD_ENTRY_SOURCE: &str = "import \"gnoblin-core\";\nexport * from \"gnoblin-std/generated/objects\";\n";
+const STD_ENTRY_SOURCE: &str = "import \"gnoblin\";\nexport * from \"gnoblin/std/generated/objects\";\n";
 
 /// The modules of the native library by import name: the object classes the generator rendered when this crate was built, the
 /// package entries over them, and the engine's own module that reads the document, as the embedded TypeScript the loader strips
@@ -403,7 +436,7 @@ fn native_modules() -> HashMap<String, JsTypeScriptModule> {
         .expect("the generator renders the verbs module");
     NATIVE
         .iter()
-        .map(|(name, source)| module(name, source))
+        .map(|(name, source)| module(&specifier_of_path(name), source))
         .chain([
             module(DOCUMENT_MODULE, DOCUMENT_SOURCE),
             module(VERBS_MODULE, verbs),
@@ -472,7 +505,7 @@ impl StockLibrary {
                             index.source.to_mut().push_str(&host_export(package));
                         }
                     }
-                    // The explicit object paths (`gnoblin-std/generated/objects`) are served on this library too, as they were before
+                    // The explicit object paths (`gnoblin/std/generated/objects`) are served on this library too, as they were before
                     // the native one existed: a shell that mixes them with the package entries is on this library, and runs as it ran.
                     for (name, module) in native_modules() {
                         if name.ends_with("generated/objects") || name.ends_with("generated/object_base") {
@@ -604,33 +637,42 @@ mod tests {
     fn import_names_follow_the_path() {
         let sources = stock_sources_in(&source_tree()).expect("the library reads");
         let names: BTreeSet<&str> = sources.keys().map(String::as_str).collect();
-        assert!(names.contains("gnoblin-core"), "the core index.ts is the package entry");
-        assert!(names.contains("gnoblin-std"), "the std index.ts is the package entry");
-        assert!(names.contains("gnoblin-std/layouts/arc"));
-        assert!(names.contains("gnoblin-core/host"));
-        assert!(names.contains("gnoblin-std/host"));
+        assert!(names.contains("gnoblin"), "the core index.ts is the package entry");
+        assert!(names.contains("gnoblin/std"), "the std index.ts is the package entry");
+        assert!(names.contains("gnoblin/std/layouts/arc"));
+        assert!(names.contains("gnoblin/host"));
+        assert!(names.contains("gnoblin/std/host"));
         // A module that sits beside a directory of the same name is that directory's one import path.
         for barrel in [
-            "gnoblin-std/scene",
-            "gnoblin-std/style",
-            "gnoblin-core/input",
-            "gnoblin-std/ui",
+            "gnoblin/std/scene",
+            "gnoblin/std/style",
+            "gnoblin/input",
+            "gnoblin/std/ui",
         ] {
             assert!(names.contains(barrel), "{barrel}");
         }
         // The `index.ts` of a subdirectory is that directory's import name, so the guarded XR entry keeps its path.
-        assert!(names.contains("gnoblin-std/extensions/xr"));
-        assert!(!names.contains("gnoblin-std/extensions/xr/index"));
+        assert!(names.contains("gnoblin/std/extensions/xr"));
+        assert!(!names.contains("gnoblin/std/extensions/xr/index"));
         assert!(
-            !names.contains("gnoblin-core/index"),
+            !names.contains("gnoblin/index"),
             "the package entry is the package name"
         );
-        // The bare `gnoblin` specifier is gone: a script names the package it wants.
+        // No old specifier survives: a package directory's name is not an import name.
         assert!(
-            !names
+            names
                 .iter()
-                .any(|name| *name == "gnoblin" || name.starts_with("gnoblin/"))
+                .all(|name| !name.starts_with("gnoblin-core") && !name.starts_with("gnoblin-std")),
+            "{names:?}"
         );
+        // The std package sits under `gnoblin/` and the core has no module of that name, so the two never share a specifier.
+        assert_eq!(package_of("gnoblin/std"), Some(STD_PACKAGE));
+        assert_eq!(package_of("gnoblin/std/scene"), Some(STD_PACKAGE));
+        assert_eq!(package_of("gnoblin/input"), Some(CORE_PACKAGE));
+        assert_eq!(package_of("gnoblin/stdx"), Some(CORE_PACKAGE));
+        assert_eq!(package_of("gnoblin"), Some(CORE_PACKAGE));
+        assert_eq!(package_of("gnoblin-std"), None);
+        assert_eq!(package_of("gnoblin-core/host"), None);
     }
 
     /// The editor reads the sources the shell reads: the same files, the same bytes, and for a package entry the same text the shell
@@ -664,10 +706,10 @@ mod tests {
                 assert_eq!(text, source, "{file}");
             }
         }
-        for package in PACKAGES {
+        for (dir, package) in PACKAGE_DIRS {
             let (_, index) = library
                 .iter()
-                .find(|(file, _)| file == &format!("{package}/index.ts"))
+                .find(|(file, _)| file == &format!("{dir}/index.ts"))
                 .expect("the package entry is listed");
             assert!(
                 index.ends_with(&format!("export * from \"{package}/generated/objects\";\n")),
@@ -701,18 +743,18 @@ mod tests {
         found
     }
 
-    /// `gnoblin-std` depends on `gnoblin-core`, never the reverse: a shell that only needs the machinery runs on
-    /// `gnoblin-core` and loads no std module, so no core module may import one. What std adds to the object model it
+    /// `gnoblin/std` depends on `gnoblin`, never the reverse: a shell that only needs the machinery runs on
+    /// `gnoblin` and loads no std module, so no core module may import one. What std adds to the object model it
     /// adds itself, when it is imported (`data/js/gnoblin-core/host/hooks.ts` and `data/js/gnoblin-std/host/install.ts`).
     #[test]
     fn no_core_module_imports_a_std_module() {
         let mut found: Vec<(String, String)> = Vec::new();
         for (name, module) in stock_sources_in(&source_tree()).expect("the library reads") {
-            if !(name == CORE_PACKAGE || name.starts_with("gnoblin-core/")) {
+            if package_of(&name) != Some(CORE_PACKAGE) {
                 continue;
             }
             for target in specifiers(&module.source) {
-                if target == STD_PACKAGE || target.starts_with("gnoblin-std/") {
+                if package_of(&target) == Some(STD_PACKAGE) {
                     found.push((name.clone(), target));
                 }
             }
@@ -757,13 +799,13 @@ mod tests {
         fs::write(core.join("index.ts"), "export const x = 1;\n").expect("an index");
         let sources = stock_sources_in(&[scratch.path().to_path_buf()]).expect("a core-only library reads");
         let names: BTreeSet<&str> = sources.keys().map(String::as_str).collect();
-        assert!(names.contains("gnoblin-core"));
+        assert!(names.contains("gnoblin"));
         assert!(
-            names.iter().all(|name| !name.starts_with("gnoblin-std")),
+            names.iter().all(|name| package_of(name) != Some(STD_PACKAGE)),
             "a prefix without the std package serves no std module, generated or not: {names:?}"
         );
         assert!(
-            names.contains("gnoblin-core/generated/abi"),
+            names.contains("gnoblin/generated/abi"),
             "the generated modules of a present package come with the runtime, not with the prefix"
         );
     }
@@ -779,7 +821,7 @@ mod tests {
         fs::write(generated.join("abi.ts"), "export const OLD_INSTALL_MARKER = true;\n")
             .expect("a stale generated file");
         let sources = stock_sources_in(&[scratch.path().to_path_buf()]).expect("the library reads");
-        let abi = &sources["gnoblin-core/generated/abi"];
+        let abi = &sources["gnoblin/generated/abi"];
         assert!(!abi.source.contains("OLD_INSTALL_MARKER"), "{}", abi.source);
         assert!(abi.path.starts_with(EMBEDDED_ROOT), "{}", abi.path.display());
     }

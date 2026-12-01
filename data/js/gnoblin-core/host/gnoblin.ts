@@ -1,19 +1,19 @@
 // The public object exposed to configuration scripts and the console.
 
-import { CompositorSettings } from "gnoblin-core/devices";
-import type { Client } from "gnoblin-core/host/client";
-import type { Collection } from "gnoblin-core/host/collections";
-import { CLIENT_EVENTS, COLLECTION_EVENTS, OUTPUT_EVENTS } from "gnoblin-core/host/listeners";
-import type { ClientListener, CollectionListener, OutputListener } from "gnoblin-core/host/listeners";
-import { defineSubscriptions, withPrefix } from "gnoblin-core/subscriptions";
-import type { Prefixed, Subscribe } from "gnoblin-core/subscriptions";
-import { ctx } from "gnoblin-core/host/context";
-import type { OutputCollection } from "gnoblin-core/host/roots";
-import { motion } from "gnoblin-core/host/seat";
-import type { Output } from "gnoblin-core/host/output";
-import type { Process, SpawnOptions } from "gnoblin-core/process";
-import type { FocusHistory } from "gnoblin-core/session/focus_history";
-import type { Version } from "gnoblin-core/session/types";
+import { CompositorSettings } from "gnoblin/devices";
+import type { Client } from "gnoblin/host/client";
+import type { Collection } from "gnoblin/host/collections";
+import { CLIENT_EVENTS, COLLECTION_EVENTS, OUTPUT_EVENTS } from "gnoblin/host/listeners";
+import type { ClientListener, CollectionListener, OutputListener } from "gnoblin/host/listeners";
+import { defineSubscriptions, withPrefix } from "gnoblin/subscriptions";
+import type { Prefixed, Subscribe } from "gnoblin/subscriptions";
+import { ctx } from "gnoblin/host/context";
+import type { OutputCollection } from "gnoblin/host/roots";
+import { motion } from "gnoblin/host/seat";
+import type { Output } from "gnoblin/host/output";
+import type { Process, SpawnOptions } from "gnoblin/process";
+import type { FocusHistory } from "gnoblin/session/focus_history";
+import type { Version } from "gnoblin/session/types";
 
 /** What `find` takes: a table of field values, or a predicate that keeps an object when it returns a truthy value. */
 export type FindFilter<T> = Record<string, string | number | boolean> | ((object: T) => unknown);

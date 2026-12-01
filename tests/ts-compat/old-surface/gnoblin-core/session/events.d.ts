@@ -1,5 +1,5 @@
-import type { Runtime, Session } from "gnoblin-core/session/calls";
-import type { Host, LockState, SignalMessage } from "gnoblin-core/session/types";
+import type { Runtime, Session } from "gnoblin/session/calls";
+import type { Host, LockState, SignalMessage } from "gnoblin/session/types";
 /** Observes the session: it came up, a terminal rang the bell, a reload was asked for, the lock changed. */
 export declare class SessionListener {
     /** The session is up: the compositor's first announcement to the shell. */

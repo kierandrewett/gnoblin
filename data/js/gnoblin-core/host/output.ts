@@ -1,18 +1,18 @@
 // `Output`: a connected display, the compositor's `screen` node.
 
-import type { OutputConfig } from "gnoblin-core/output_config";
-import { CREATE, host } from "gnoblin-core/host/bridge";
-import { ctx } from "gnoblin-core/host/context";
-import { attach, detach } from "gnoblin-core/host/dispatch";
-import { assertListener, OUTPUT_EVENTS } from "gnoblin-core/host/listeners";
-import type { OutputListener } from "gnoblin-core/host/listeners";
-import { read, stateOf } from "gnoblin-core/host/node_state";
-import { applyOutput } from "gnoblin-core/host/output_apply";
-import type { Operation } from "gnoblin-core/operation";
-import { defineSubscriptions } from "gnoblin-core/subscriptions";
-import type { Subscriptions } from "gnoblin-core/subscriptions";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { NodeId, Rect } from "gnoblin-core/types";
+import type { OutputConfig } from "gnoblin/output_config";
+import { CREATE, host } from "gnoblin/host/bridge";
+import { ctx } from "gnoblin/host/context";
+import { attach, detach } from "gnoblin/host/dispatch";
+import { assertListener, OUTPUT_EVENTS } from "gnoblin/host/listeners";
+import type { OutputListener } from "gnoblin/host/listeners";
+import { read, stateOf } from "gnoblin/host/node_state";
+import { applyOutput } from "gnoblin/host/output_apply";
+import type { Operation } from "gnoblin/operation";
+import { defineSubscriptions } from "gnoblin/subscriptions";
+import type { Subscriptions } from "gnoblin/subscriptions";
+import { NativeObject } from "gnoblin/native_object";
+import type { NodeId, Rect } from "gnoblin/types";
 
 /** The native output properties retained after an output disconnects. */
 export const OUTPUT_KEYS = [

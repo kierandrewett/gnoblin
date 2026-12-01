@@ -1,5 +1,5 @@
-import type { Canvas } from "gnoblin-std/ui/canvas";
-import type { UiRawEvent } from "gnoblin-core/host/ui_backend";
+import type { Canvas } from "gnoblin/std/ui/canvas";
+import type { UiRawEvent } from "gnoblin/host/ui_backend";
 /**
  * The compositor sends this event to the canvas it hits, then to its parents until a handler calls `stop()`.
  * Coordinates are relative to the canvas whose handler is running.

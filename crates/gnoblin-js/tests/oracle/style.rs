@@ -1,4 +1,4 @@
-//! Style and transitions (`gnoblin-std/style/*`, `gnoblin-std/transition/*`): the cascade, the refusal messages, what a resolved style
+//! Style and transitions (`gnoblin/std/style/*`, `gnoblin/std/transition/*`): the cascade, the refusal messages, what a resolved style
 //! becomes on a window node, shader filters, and what `requestTransition` writes.
 
 use crate::scn::{At, Home, Scn, V, World};

@@ -1,5 +1,5 @@
-import type { NodeId } from "gnoblin-std/scene/backend";
-import type { Node } from "gnoblin-std/scene/node";
+import type { NodeId } from "gnoblin/std/scene/backend";
+import type { Node } from "gnoblin/std/scene/node";
 /** Adds a node to the scene root if it has no parent. */
 export declare function mountOnRoot(node: Node): void;
 /**

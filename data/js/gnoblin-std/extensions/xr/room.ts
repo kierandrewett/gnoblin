@@ -1,13 +1,13 @@
 // The room node, its client panels, head panel and ring layout.
 
-import type { Camera3D } from "gnoblin-std/scene/camera";
-import { Node } from "gnoblin-std/scene/node";
-import type { NodeOptions } from "gnoblin-std/scene/node";
-import { View } from "gnoblin-std/scene/view";
-import { XRCamera3D } from "gnoblin-std/extensions/xr/camera";
-import { SpatialLayout } from "gnoblin-std/extensions/xr/layout";
-import { RING_DEFAULTS } from "gnoblin-std/extensions/xr/ring";
-import type { XRClient } from "gnoblin-std/extensions/xr/types";
+import type { Camera3D } from "gnoblin/std/scene/camera";
+import { Node } from "gnoblin/std/scene/node";
+import type { NodeOptions } from "gnoblin/std/scene/node";
+import { View } from "gnoblin/std/scene/view";
+import { XRCamera3D } from "gnoblin/std/extensions/xr/camera";
+import { SpatialLayout } from "gnoblin/std/extensions/xr/layout";
+import { RING_DEFAULTS } from "gnoblin/std/extensions/xr/ring";
+import type { XRClient } from "gnoblin/std/extensions/xr/types";
 
 /** Initial layout and client filter for an XR room. */
 export interface XRRoomOptions extends NodeOptions {

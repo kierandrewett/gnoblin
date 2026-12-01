@@ -1,8 +1,8 @@
-import type { PropertyBinding, PropertyBindings } from "gnoblin-core/properties";
-import type { HostValue, Scalar } from "gnoblin-std/scene/backend";
-import { Transform3D } from "gnoblin-core/math/transform";
-import { Vector3 } from "gnoblin-core/math/vector";
-import type { AxisTriple, RotationInit, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin-core/math/spatial";
+import type { PropertyBinding, PropertyBindings } from "gnoblin/properties";
+import type { HostValue, Scalar } from "gnoblin/std/scene/backend";
+import { Transform3D } from "gnoblin/math/transform";
+import { Vector3 } from "gnoblin/math/vector";
+import type { AxisTriple, RotationInit, ScaleInit, TransformInit, Triple, Vec3Like } from "gnoblin/math/spatial";
 /** How a pointer that hits a node is handled: forwarded to its content, captured by the node, or ignored. */
 export type InputMode = "forward" | "capture" | "none";
 /** A pointer edge sent to a node handler. The point uses the node's own plane and units. */

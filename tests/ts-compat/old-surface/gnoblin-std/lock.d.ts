@@ -1,7 +1,7 @@
-import { Box } from "gnoblin-std/ui/box";
-import type { LockBackend } from "gnoblin-core/lock";
-import type { UiKeyEvent } from "gnoblin-std/ui/events";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import { Box } from "gnoblin/std/ui/box";
+import type { LockBackend } from "gnoblin/lock";
+import type { UiKeyEvent } from "gnoblin/std/ui/events";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 /** Everything that sets how the screen looks and what it says. */
 export interface LockStyle {
     /** Colour used behind the lock card. */

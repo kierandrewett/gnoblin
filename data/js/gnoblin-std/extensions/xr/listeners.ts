@@ -1,6 +1,6 @@
 // The listeners of one XR object: `XRRuntime` (session start and end) and `XRList` (items added and removed).
 
-import { attach, detach } from "gnoblin-core/host/dispatch";
+import { attach, detach } from "gnoblin/host/dispatch";
 
 /** The listeners of one XR object, told synchronously; a throw is reported once and the next listener still runs. */
 export class XRListeners {

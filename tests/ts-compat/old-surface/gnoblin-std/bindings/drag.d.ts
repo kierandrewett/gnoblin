@@ -1,4 +1,4 @@
-import type { Rect } from "gnoblin-core/bindings/types";
+import type { Rect } from "gnoblin/bindings/types";
 /** How a dragged window is kept in the work area: inside it, or with a strip of it inside. */
 export type DragConstraint = "work_area" | "minimum_strip";
 /** The visible strip of a window kept inside the work area under `minimum_strip`. */

@@ -2,7 +2,7 @@
 //! `output.on('modeChanged', handler)` and `gnoblin.on('clientCreated', handler)`, over the fake compositor of `tests/common`.
 //!
 //! A listener method is also a subscription: it attaches a listener that has that one method and returns the function
-//! that detaches it, by the one `subscriber` of `gnoblin-core/subscriptions`. These tests hold three promises:
+//! that detaches it, by the one `subscriber` of `gnoblin/subscriptions`. These tests hold three promises:
 //!
 //! - every `on…` method a listener class declares in the library's sources is a subscription on the objects that take the
 //!   listener, and no subscription is there that no class declares (the names are read from the sources, so a method added
@@ -22,10 +22,10 @@ use common::*;
 
 /// A shell on `gnoblin-core` alone, with a log the script keeps in `log`.
 const CORE: &str =
-    "import { gnoblin } from \"gnoblin-core\";\n(globalThis as any).g = globalThis;\n(globalThis as any).log = [];\n";
+    "import { gnoblin } from \"gnoblin\";\n(globalThis as any).g = globalThis;\n(globalThis as any).log = [];\n";
 
 /// A shell that has `gnoblin-std` too, which adds `ClientListener.onRequest`.
-const STD: &str = "import { gnoblin } from \"gnoblin-core\";\nimport \"gnoblin-std\";\n(globalThis as any).g = globalThis;\n(globalThis as any).log = [];\n";
+const STD: &str = "import { gnoblin } from \"gnoblin\";\nimport \"gnoblin/std\";\n(globalThis as any).g = globalThis;\n(globalThis as any).log = [];\n";
 
 /// A 1000 by 600 output `DP-1`, and the two windows `3` and `4` that were there at boot.
 fn world(comp: &FakeCompositor) {

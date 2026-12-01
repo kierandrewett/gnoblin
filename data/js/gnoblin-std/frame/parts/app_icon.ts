@@ -3,10 +3,10 @@
 // so the tile carries the first letter of its application id on a colour taken from the id: the same application is
 // the same tile, in every window and every session.
 
-import type { FrameContext } from "gnoblin-std/frame/client";
-import { Box } from "gnoblin-std/ui/box";
-import type { BoxOptions } from "gnoblin-std/ui/box";
-import type { PaintOp } from "gnoblin-std/ui/paint";
+import type { FrameContext } from "gnoblin/std/frame/client";
+import { Box } from "gnoblin/std/ui/box";
+import type { BoxOptions } from "gnoblin/std/ui/box";
+import type { PaintOp } from "gnoblin/std/ui/paint";
 
 /** The colours a tile is taken from, all dark enough for white lettering. */
 const TILE_COLOURS = ["#5b6ee1", "#2f8f6b", "#b5533c", "#8a56ac", "#2d7d9a", "#a0762a", "#a8416a", "#4f7b38"] as const;

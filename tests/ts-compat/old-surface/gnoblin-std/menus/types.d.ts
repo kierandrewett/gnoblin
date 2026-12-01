@@ -35,11 +35,11 @@ export interface MenuClient {
     /** Closes the window. */
     close(): void;
     /**
-     * Starts the keyboard move mode (`gnoblin-std/reposition`). A `Client` has it; for a client that does not, the entry
+     * Starts the keyboard move mode (`gnoblin/std/reposition`). A `Client` has it; for a client that does not, the entry
      * is shown off.
      */
     moveWithKeys?(): void;
-    /** Starts the keyboard resize mode (`gnoblin-std/reposition`). Optional in the same way as `moveWithKeys`. */
+    /** Starts the keyboard resize mode (`gnoblin/std/reposition`). Optional in the same way as `moveWithKeys`. */
     resizeWithKeys?(): void;
 }
 /** A workspace as shown in a menu. `active` marks the workspace the user is on. */

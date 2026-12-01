@@ -1,20 +1,20 @@
 // Tracks the XR seat, room and controller drags for the shell.
 
-import type { Vector3 } from "gnoblin-core/math/vector";
-import type { View } from "gnoblin-std/scene/view";
-import { XRList } from "gnoblin-std/extensions/xr/controller";
-import type { XRController } from "gnoblin-std/extensions/xr/controller";
-import { matches } from "gnoblin-std/extensions/xr/availability";
-import { SpatialLayout } from "gnoblin-std/extensions/xr/layout";
-import { XRListeners } from "gnoblin-std/extensions/xr/listeners";
-import { XRRoom } from "gnoblin-std/extensions/xr/room";
-import { XRExtension, XRSession } from "gnoblin-std/extensions/xr/session";
-import type { XROptions } from "gnoblin-std/extensions/xr/session";
-import type { NodeNumber, XRWorld } from "gnoblin-std/extensions/xr/types";
-import { NEVER, NOW, onWake } from "gnoblin-core/wake";
-import { pickView, XRViewport } from "gnoblin-std/extensions/xr/viewport";
-import { XRControllerDragBinding } from "gnoblin-std/extensions/xr/bindings";
-import type { XRDragEvent } from "gnoblin-std/extensions/xr/bindings";
+import type { Vector3 } from "gnoblin/math/vector";
+import type { View } from "gnoblin/std/scene/view";
+import { XRList } from "gnoblin/std/extensions/xr/controller";
+import type { XRController } from "gnoblin/std/extensions/xr/controller";
+import { matches } from "gnoblin/std/extensions/xr/availability";
+import { SpatialLayout } from "gnoblin/std/extensions/xr/layout";
+import { XRListeners } from "gnoblin/std/extensions/xr/listeners";
+import { XRRoom } from "gnoblin/std/extensions/xr/room";
+import { XRExtension, XRSession } from "gnoblin/std/extensions/xr/session";
+import type { XROptions } from "gnoblin/std/extensions/xr/session";
+import type { NodeNumber, XRWorld } from "gnoblin/std/extensions/xr/types";
+import { NEVER, NOW, onWake } from "gnoblin/wake";
+import { pickView, XRViewport } from "gnoblin/std/extensions/xr/viewport";
+import { XRControllerDragBinding } from "gnoblin/std/extensions/xr/bindings";
+import type { XRDragEvent } from "gnoblin/std/extensions/xr/bindings";
 
 interface Run {
     readonly controller: XRController;
@@ -71,7 +71,7 @@ export class XRRuntime {
         this.#listeners.tell(method, session);
     }
 
-    /** Whether `gnoblin-std/extensions/xr` may be imported now: the session declared XR, or the program has a session. */
+    /** Whether `gnoblin/std/extensions/xr` may be imported now: the session declared XR, or the program has a session. */
     available(): boolean {
         return (
             this.#world.declared() || this.#extension !== null || this.#world.seats().some((seat) => seat.name === "xr")

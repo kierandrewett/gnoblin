@@ -1,8 +1,8 @@
-import { BindingCollection } from "gnoblin-core/bindings/binding";
-import type { Binding } from "gnoblin-core/bindings/binding";
-import type { BindingEvent } from "gnoblin-core/bindings/types";
-import { NativeObject } from "gnoblin-core/native_object";
-import type { ErrorCode } from "gnoblin-core/errors";
+import { BindingCollection } from "gnoblin/bindings/binding";
+import type { Binding } from "gnoblin/bindings/binding";
+import type { BindingEvent } from "gnoblin/bindings/types";
+import { NativeObject } from "gnoblin/native_object";
+import type { ErrorCode } from "gnoblin/errors";
 /** What the shell gives this module: the document validator and the error class the shell's objects throw. */
 export interface DeviceSettingsHost {
     /** The validator's problems for a document patch (JSON text), or undefined when the document would be accepted. */

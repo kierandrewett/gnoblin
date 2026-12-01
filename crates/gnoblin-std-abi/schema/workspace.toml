@@ -734,9 +734,9 @@ since = "0.2.0"
 returns = "list<object:layout_placement>"
 required = true
 example.typescript = '''
-import { Layout, Workspace } from "gnoblin-std";
-import type { LayoutContextInit, LayoutPlacementInit } from "gnoblin-std";
-import { gnoblin } from "gnoblin-core";
+import { Layout, Workspace } from "gnoblin/std";
+import type { LayoutContextInit, LayoutPlacementInit } from "gnoblin/std";
+import { gnoblin } from "gnoblin";
 
 class Columns extends Layout {
     compute(context: LayoutContextInit): LayoutPlacementInit[] {
@@ -909,9 +909,9 @@ since = "0.2.0"
 returns = "list<object:layout_split>"
 default = "native"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { Layout, SplitResizeBinding, Workspace } from "gnoblin-std";
-import type { LayoutContextInit, LayoutPlacementInit, LayoutSplitInit } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { Layout, SplitResizeBinding, Workspace } from "gnoblin/std";
+import type { LayoutContextInit, LayoutPlacementInit, LayoutSplitInit } from "gnoblin/std";
 
 class Halves extends Layout {
     ratio = 0.5;
@@ -1304,8 +1304,8 @@ name = "swap"
 raises = ["read_only", "invalid_argument", "not_found"]
 since = "0.2.0"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import "gnoblin/std";
 
 const dev = gnoblin.workspaces.byId("dev");
 const [first, second] = dev?.clients?.members ?? [];
@@ -1463,8 +1463,8 @@ name = "snap_to"
 since = "0.2.0"
 returns = "bool"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { ClientState } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ClientState } from "gnoblin/std";
 
 const input = gnoblin.input.primary;
 input.bind("Super+Shift+Left", () => {
@@ -1802,8 +1802,8 @@ name = "workspaces"
 since = "0.2.0"
 kind = "service"
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { GridLayout, MasterStackLayout, Workspace } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { GridLayout, MasterStackLayout, Workspace } from "gnoblin/std";
 
 gnoblin.workspaces.add(new Workspace("web", { layout: new MasterStackLayout() }));
 gnoblin.workspaces.add(new Workspace("chat", { layout: new GridLayout() }));
@@ -1896,8 +1896,8 @@ name = "add"
 since = "0.2.0"
 raises = ["already_exists"]
 example.typescript = '''
-import { GnoblinError } from "gnoblin-core";
-import { Workspace, Workspaces } from "gnoblin-std";
+import { GnoblinError } from "gnoblin";
+import { Workspace, Workspaces } from "gnoblin/std";
 
 try {
     Workspaces.get().add(new Workspace("main"));
@@ -1951,7 +1951,7 @@ name = "remove"
 since = "0.2.0"
 returns = "bool"
 example.typescript = '''
-import { Workspaces } from "gnoblin-std";
+import { Workspaces } from "gnoblin/std";
 
 const workspaces = Workspaces.get();
 const dev = workspaces.byId("dev");
@@ -2048,8 +2048,8 @@ name = "show"
 since = "0.2.0"
 raises = ["invalid_state", "not_found", "unavailable"]
 example.typescript = '''
-import { gnoblin } from "gnoblin-core";
-import { Workspace } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { Workspace } from "gnoblin/std";
 
 const web = new Workspace("web");
 gnoblin.workspaces.add(web);

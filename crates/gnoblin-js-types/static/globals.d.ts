@@ -1,8 +1,8 @@
 /**
- * The runtime object, also reachable as `import { gnoblin } from "gnoblin-core"`. Its type is the generated class of the
- * native library (`gnoblin-core/generated/objects`), so a member is declared where the library serves it.
+ * The runtime object, also reachable as `import { gnoblin } from "gnoblin"`. Its type is the generated class of the
+ * native library (`gnoblin/generated/objects`), so a member is declared where the library serves it.
  */
-declare const gnoblin: import("gnoblin-core/generated/objects").Gnoblin;
+declare const gnoblin: import("gnoblin/generated/objects").Gnoblin;
 
 /**
  * The shell's log, as in Node. A call writes one line to the log (component `js`, area `script`; `log` and `info` at

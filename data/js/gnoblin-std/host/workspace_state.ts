@@ -6,14 +6,14 @@
 // reaches through `host/layout_bridge`), the live `gaps` object a script may write into, and the `MutableCollection` whose list
 // `host/membership` keeps equal to the library's.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { CollectionState } from "gnoblin-core/host/collection_state";
-import type { MutableCollection } from "gnoblin-core/host/collections";
-import type { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin-std/generated/classes";
-import type { LayoutBridge } from "gnoblin-std/host/layout_bridge";
-import { std } from "gnoblin-std/host/state";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import type { Gaps, Layout } from "gnoblin-std/layout";
+import type { Client } from "gnoblin/host/client";
+import type { CollectionState } from "gnoblin/host/collection_state";
+import type { MutableCollection } from "gnoblin/host/collections";
+import type { Collection as NativeCollection, Workspace as NativeWorkspace } from "gnoblin/std/generated/classes";
+import type { LayoutBridge } from "gnoblin/std/host/layout_bridge";
+import { std } from "gnoblin/std/host/state";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import type { Gaps, Layout } from "gnoblin/std/layout";
 
 /** What the script's side keeps of one workspace. */
 export interface WorkspaceState {
@@ -62,7 +62,7 @@ export function workspaceOf(native: NativeWorkspace): Workspace {
         return known;
     }
     if (wrap === null) {
-        throw new TypeError("workspaces need `gnoblin-std/host/workspace`, which is not loaded");
+        throw new TypeError("workspaces need `gnoblin/std/host/workspace`, which is not loaded");
     }
     return wrap(native);
 }

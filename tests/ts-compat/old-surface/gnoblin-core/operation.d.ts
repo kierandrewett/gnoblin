@@ -1,4 +1,4 @@
-import type { ErrorCode } from "gnoblin-core/errors";
+import type { ErrorCode } from "gnoblin/errors";
 /** The failure of an operation: a stable `code` to branch on and a `message` for a person. */
 export interface OperationError {
     /** Stable reason code for branching on the failure. */

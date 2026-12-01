@@ -2,9 +2,9 @@
 // being built (which are not changes), and the private store of every style and the home of every list element.
 // Each lives in a table here because a script must not reach it through the object it describes.
 
-import type { Home, StyleElement } from "gnoblin-std/style/element";
-import type { Store } from "gnoblin-std/style/lists";
-import type { Style } from "gnoblin-std/style/style";
+import type { Home, StyleElement } from "gnoblin/std/style/element";
+import type { Store } from "gnoblin/std/style/lists";
+import type { Style } from "gnoblin/std/style/style";
 
 /** The one table of what the style objects share. */
 export const styleState = {

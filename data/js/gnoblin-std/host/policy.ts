@@ -1,30 +1,30 @@
 // Installs the stock window-request, gesture, move-mode and focus policies.
 
-import { FOCUS_DEFAULTS, FocusPolicy, seatFocusSettings } from "gnoblin-std/focus";
-import type { FocusSettings } from "gnoblin-std/focus";
-import { gestureDirection, onPinch, onSwipe } from "gnoblin-std/gesture_actions";
-import type { GestureActions } from "gnoblin-std/gesture_actions";
-import { host } from "gnoblin-core/host/bridge";
-import type { Client } from "gnoblin-core/host/client";
-import { clientHolders } from "gnoblin-core/host/collection_events";
-import { ctx } from "gnoblin-core/host/context";
-import { std } from "gnoblin-std/host/state";
-import { currentWorkspace, hasDesk, primaryOutput, shownOn } from "gnoblin-std/host/desks";
-import { describeListener, handlerOf } from "gnoblin-core/host/dispatch";
-import type { Source } from "gnoblin-core/host/dispatch";
-import { stateOf } from "gnoblin-core/host/node_state";
-import type { Output } from "gnoblin-core/host/output";
-import { focusedClient, hasFocus, mainSeat } from "gnoblin-core/host/seat";
-import { showWorkspace, SLIDE_DURATION } from "gnoblin-std/host/show";
-import { framed, outputRectOf, workAreaOf } from "gnoblin-std/host/work_area";
-import type { Workspace } from "gnoblin-std/host/workspace";
-import { wsState } from "gnoblin-std/host/workspace_state";
-import { repositioning } from "gnoblin-std/reposition";
-import { snappedZone, unsnapClient } from "gnoblin-std/snap";
-import type { SnapClient } from "gnoblin-std/snap";
-import { barsGiveWayTo, barsOnOutputs } from "gnoblin-std/widgets";
-import { windowState } from "gnoblin-std/window_state";
-import type { ClientRequest } from "gnoblin-std/window_state";
+import { FOCUS_DEFAULTS, FocusPolicy, seatFocusSettings } from "gnoblin/std/focus";
+import type { FocusSettings } from "gnoblin/std/focus";
+import { gestureDirection, onPinch, onSwipe } from "gnoblin/std/gesture_actions";
+import type { GestureActions } from "gnoblin/std/gesture_actions";
+import { host } from "gnoblin/host/bridge";
+import type { Client } from "gnoblin/host/client";
+import { clientHolders } from "gnoblin/host/collection_events";
+import { ctx } from "gnoblin/host/context";
+import { std } from "gnoblin/std/host/state";
+import { currentWorkspace, hasDesk, primaryOutput, shownOn } from "gnoblin/std/host/desks";
+import { describeListener, handlerOf } from "gnoblin/host/dispatch";
+import type { Source } from "gnoblin/host/dispatch";
+import { stateOf } from "gnoblin/host/node_state";
+import type { Output } from "gnoblin/host/output";
+import { focusedClient, hasFocus, mainSeat } from "gnoblin/host/seat";
+import { showWorkspace, SLIDE_DURATION } from "gnoblin/std/host/show";
+import { framed, outputRectOf, workAreaOf } from "gnoblin/std/host/work_area";
+import type { Workspace } from "gnoblin/std/host/workspace";
+import { wsState } from "gnoblin/std/host/workspace_state";
+import { repositioning } from "gnoblin/std/reposition";
+import { snappedZone, unsnapClient } from "gnoblin/std/snap";
+import type { SnapClient } from "gnoblin/std/snap";
+import { barsGiveWayTo, barsOnOutputs } from "gnoblin/std/widgets";
+import { windowState } from "gnoblin/std/window_state";
+import type { ClientRequest } from "gnoblin/std/window_state";
 
 /** Whether a non-minimised fullscreen window is shown on the workspace for `output`. */
 function fullscreenShowing(output: { alive: boolean } | null): boolean {

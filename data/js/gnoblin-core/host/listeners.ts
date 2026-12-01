@@ -1,10 +1,10 @@
 // Optional listener classes for client, collection and output events.
 
-import type { Client } from "gnoblin-core/host/client";
-import type { Member as HostMember } from "gnoblin-core/host/collection_state";
-import type { Collection } from "gnoblin-core/host/collections";
-import type { Output } from "gnoblin-core/host/output";
-import type { Rect } from "gnoblin-core/types";
+import type { Client } from "gnoblin/host/client";
+import type { Member as HostMember } from "gnoblin/host/collection_state";
+import type { Collection } from "gnoblin/host/collections";
+import type { Output } from "gnoblin/host/output";
+import type { Rect } from "gnoblin/types";
 
 /** A pointer edge on a window: where, in the window's own coordinates, and which button (0 for the others). */
 export interface ClientPointerEvent {
