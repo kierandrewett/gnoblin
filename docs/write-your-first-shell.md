@@ -48,6 +48,8 @@ What this manifest gives you:
 
 - The std library (workspaces, layouts and window styles) comes with the `gnoblin` crate as `gnoblin::std`. A shell that uses only
   the core sets `default-features = false` and never loads it.
+- The services library (the battery) comes as `gnoblin::services`, behind the `services` feature, which is off by default. Add
+  `features = ["services"]` beside `path` to use it.
 - The finished library loads the installed `libgnoblin-core.so.1` at run time, so it carries no copy of Gnoblin.
 - Keep the default `panic = "unwind"`. A panic in a callback is then logged and the next event still arrives; a build with
   `panic = "abort"` is refused.
@@ -95,23 +97,34 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 A key is a chord: `Super+Return`, `Super+Shift+q`, `Alt+Tab`. The `<Super>Return` spelling works too. A trigger can be bound
 once at one priority; a second binding is refused. See [Shortcuts](/guides/shortcuts).
 
-### Core and std
+### Core, std and services
 
-Gnoblin has two libraries, and a shell chooses which it uses:
+Gnoblin has three libraries, and a shell chooses which it uses:
 
-| Library           | Required | What it provides                                                                     |
-| ----------------- | -------- | ------------------------------------------------------------------------------------ |
-| `libgnoblin-core` | Yes      | Windows, outputs, input claims, programs, timers and the lock card.                  |
-| `libgnoblin-std`  | No       | Workspaces, layouts, move and resize bindings, snapping and stock window management. |
+| Library               | Required | What it provides                                                                     |
+| --------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `libgnoblin-core`     | Yes      | Windows, outputs, input claims, programs, timers and the lock card.                  |
+| `libgnoblin-std`      | No       | Workspaces, layouts, move and resize bindings, snapping and stock window management. |
+| `libgnoblin-services` | No       | Desktop services your shell reads from the system, such as the battery.              |
 
 With only the core, windows open at the top-left corner and nothing arranges them until your shell places them. Use core
 alone for a window manager with its own rules, such as a tiler. Add std for workspaces and ready-made layouts.
 
-- TypeScript imports `gnoblin` and `gnoblin/std`; Python imports `gnoblin` and `gnoblin.std`; Rust depends on the
-  `gnoblin` crate and names the std library as `gnoblin::std`.
-- An install without `libgnoblin-std` runs core-only shells. A shell that uses std there fails to load and names the library.
+Add services for what a bar shows about the machine. The services library needs only the core, so a tiler can read the
+battery without std. [Show the battery in your shell](/guides/battery) has a complete example.
 
-[Complete starter config](/recipes/complete-starter-config) is a shell that uses both.
+Each language names the libraries in its own way:
+
+| Language   | Core      | Std            | Services                                                      |
+| ---------- | --------- | -------------- | ------------------------------------------------------------- |
+| TypeScript | `gnoblin` | `gnoblin/std`  | `gnoblin/services/power`, one module for each service         |
+| Python     | `gnoblin` | `gnoblin.std`  | `gnoblin.services.power`, one module for each service         |
+| Rust       | `gnoblin` | `gnoblin::std` | `gnoblin::services::power`, with the `services` crate feature |
+
+An install without `libgnoblin-std` or `libgnoblin-services` runs the shells that use neither. A shell that uses a library
+that is missing fails to load and names it.
+
+[Complete starter config](/recipes/complete-starter-config) is a shell that uses the core and std.
 
 ## Start from the full default
 
@@ -125,7 +138,7 @@ gnoblinctl config init --language rust    # a Cargo project in ~/.config/gnoblin
 
 TypeScript and Python write a commented file to `~/.config/gnoblin` and the editor files described under
 [Editor setup](#editor-setup). Rust writes the project with the default desktop as `src/lib.rs`, and prints the commands
-to build it and to make `gnoblin` find the library. Its `Cargo.toml` depends on the Gnoblin crates on GitHub; add
+to build it and to make `gnoblin` find the library. Its `Cargo.toml` depends on the `gnoblin` crate on GitHub; add
 `--sdk /path/to/gnoblin` to depend on a checkout instead.
 
 `config init` never replaces a shell. A `shell.*` file in the directory, or a `Cargo.toml` or `src/lib.rs` in the Rust
@@ -226,7 +239,7 @@ underlines a wrong one, and opens the library file when you go to the definition
   .gnoblin/             generated: do not edit it, do not commit it
     tsconfig.json
     gnoblin.d.ts
-    lib/                the library: gnoblin-core/ and gnoblin-std/
+    lib/                the library: gnoblin-core/, gnoblin-std/ and gnoblin-services/
 ```
 
 Run `gnoblinctl types init` again after you update Gnoblin: it rewrites `.gnoblin` for the release you run. It never replaces
@@ -257,7 +270,7 @@ read as the object itself.
 ### Rust
 
 The compiler is the type check: `cargo check` finds a name that does not exist. `rust-analyzer` completes the members and shows
-their documentation. No declaration files are needed, because Cargo finds the SDK crates through the dependency.
+their documentation. No declaration files are needed, because Cargo finds the SDK through the `gnoblin` dependency.
 
 ## Try things live
 
