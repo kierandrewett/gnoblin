@@ -8,11 +8,13 @@ import path from "node:path";
 import { esc, spell } from "../reference/html.ts";
 import {
     LANGUAGE_IDS,
+    PACKAGE_IDS,
     type DefaultValue,
     type Declared,
     type Field,
     type LanguageId,
     type Method,
+    type PackageId,
     type Property,
     type RawClass,
     type RawEnum,
@@ -22,8 +24,8 @@ import {
     type TypeSpelling,
 } from "../reference/types.ts";
 
-export type Pkg = "core" | "std";
-export const PKGS: Pkg[] = ["core", "std"];
+export type Pkg = PackageId;
+export const PKGS: readonly Pkg[] = PACKAGE_IDS;
 
 /** What kind of thing a name is, and the page that explains it. */
 export interface Entity {
@@ -50,10 +52,18 @@ export interface Reference {
 export const key = (pkg: Pkg, name: string) => `${pkg}:${name}`;
 export const slug = (name: string) => name.replace(/_/g, "-");
 
-/** `gnoblin.model` is the core library and `gnoblin.std` the std library. */
-function pkgOf(namespace: RawNamespace): Pkg {
-    return namespace.name.endsWith(".model") ? "core" : "std";
+/** The namespace each library serves: `gnoblin.model` is the core library, `gnoblin.std` the std library and `gnoblin.services` the services library. */
+const NAMESPACE: Record<Pkg, string> = { core: "gnoblin.model", std: "gnoblin.std", services: "gnoblin.services" };
+
+/** The library that serves a namespace of reference.json. A namespace the site has no library for stops the build. */
+export function pkgOf(namespace: string): Pkg {
+    const pkg = PKGS.find((p) => NAMESPACE[p] === namespace);
+    if (!pkg) throw new Error(`reference.json has the namespace ${namespace}, which the site has no library for`);
+    return pkg;
 }
+
+/** Whether a path segment names a library of the reference. */
+export const isPkg = (name: string): name is Pkg => (PKGS as readonly string[]).includes(name);
 
 let loaded: Reference | undefined;
 
@@ -67,7 +77,7 @@ export function reference(): Reference {
     }
     const raw = JSON.parse(readFileSync(file, "utf8")) as RawReference;
     const namespaces = {} as Record<Pkg, RawNamespace>;
-    for (const namespace of raw.namespaces) namespaces[pkgOf(namespace)] = namespace;
+    for (const namespace of raw.namespaces) namespaces[pkgOf(namespace.name)] = namespace;
     for (const pkg of PKGS) {
         if (!namespaces[pkg]) throw new Error(`reference.json has no namespace for the ${pkg} library`);
     }
@@ -138,8 +148,10 @@ export function reference(): Reference {
 /** Resolves a name the schema writes (`client`, or `gnoblin.model.client` from the std library) from a class of `from`. */
 export function resolve(from: Pkg, name: string): Entity | undefined {
     const { entities } = reference();
-    if (name.startsWith("gnoblin.model.")) return entities.get(key("core", name.slice("gnoblin.model.".length)));
-    if (name.startsWith("gnoblin.std.")) return entities.get(key("std", name.slice("gnoblin.std.".length)));
+    for (const pkg of PKGS) {
+        const prefix = `${NAMESPACE[pkg]}.`;
+        if (name.startsWith(prefix)) return entities.get(key(pkg, name.slice(prefix.length)));
+    }
     return entities.get(key(from, name)) ?? entities.get(key("core", name));
 }
 

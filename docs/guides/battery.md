@@ -110,3 +110,5 @@ your shell keeps that connection: the reloaded shell reads the battery at once, 
 change.
 
 The service only reads. Suspending and powering off the machine are the session's verbs, not this service's.
+
+Every property, event and type of the service is in the [Power reference](/reference/services/power).

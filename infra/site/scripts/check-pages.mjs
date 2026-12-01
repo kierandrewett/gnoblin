@@ -40,6 +40,7 @@ const PAGES = [
     "/reference/concepts",
     "/reference/core/client",
     "/reference/std/workspace",
+    "/reference/services/power",
     "/reference/errors",
     "/this-page-does-not-exist",
 ];
@@ -573,7 +574,7 @@ await inParallel(codeTasks);
 // What the reference checks need from the built site: the largest class pages (the ones most likely to overflow), a page of types and an
 // event whose name is spelled differently in the three languages.
 const referenceRoot = path.join(site, "build/reference");
-const referenceClasses = ["core", "std"].flatMap((pkg) =>
+const referenceClasses = ["core", "std", "services"].flatMap((pkg) =>
     readdirSync(path.join(referenceRoot, pkg))
         .filter((name) => name.endsWith(".html"))
         .map((name) => ({
@@ -584,7 +585,15 @@ const referenceClasses = ["core", "std"].flatMap((pkg) =>
 const largestClassPages = referenceClasses
     .sort((a, b) => b.size - a.size)
     .map((c) => c.url)
-    .filter((url) => !["/reference/core/client", "/reference/std/workspace", "/reference/core/output"].includes(url))
+    .filter(
+        (url) =>
+            ![
+                "/reference/core/client",
+                "/reference/std/workspace",
+                "/reference/core/output",
+                "/reference/services/power",
+            ].includes(url),
+    )
     .slice(0, 3);
 const typesPageUrl = `/reference/core/types/${readdirSync(path.join(referenceRoot, "core/types"))
     .find((name) => name.endsWith(".html"))
@@ -601,6 +610,7 @@ const REFERENCE_PAGES = [
     "/reference",
     "/reference/core/client",
     "/reference/std/workspace",
+    "/reference/services/power",
     "/reference/core/output#apply",
     "/reference/errors",
     ...(typesPageUrl ? [typesPageUrl] : []),

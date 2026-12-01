@@ -8,6 +8,10 @@ export type Spelled = Record<LanguageId, string>;
 /** The lines each language's SDK file declares. */
 export type Declared = Record<LanguageId, string[]>;
 
+/** The libraries of the reference: the core, the std library and the services library. Each serves one namespace. */
+export const PACKAGE_IDS = ["core", "std", "services"] as const;
+export type PackageId = (typeof PACKAGE_IDS)[number];
+
 export interface TypeRef {
     kind: "class" | "enum" | "callback";
     name: string;
