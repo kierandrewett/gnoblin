@@ -31,7 +31,7 @@ use crate::session as host_session;
 
 /// What the session tells its applications, in the catalog's spelling.
 #[derive(Clone, Debug, PartialEq)]
-struct Reading {
+struct Preferences {
     /// A name of the catalog's `color_scheme`.
     scheme: &'static str,
     /// A named accent, a colour as `#rrggbb`, or the empty text while none is set.
@@ -40,10 +40,10 @@ struct Reading {
     reduced_motion: bool,
 }
 
-impl Default for Reading {
+impl Default for Preferences {
     /// The stock values: the ones the compositor's `settings` object is created with.
     fn default() -> Self {
-        Reading {
+        Preferences {
             scheme: "default",
             accent: String::new(),
             high_contrast: false,
@@ -58,7 +58,7 @@ struct AppearanceTable {
     service: Obj,
     hooked: bool,
     /// What the properties read when a change was last told.
-    told: Reading,
+    told: Preferences,
 }
 
 thread_local! {
@@ -87,7 +87,7 @@ fn accent_of(red: f64, green: f64, blue: f64) -> String {
 }
 
 /// What the compositor published, from the owner connection, over the stock values for a property it has not published.
-fn published() -> Reading {
+fn published() -> Preferences {
     let uint = |name: &str| match glue::owner_property("settings", name) {
         Some(Value::Uint(value)) => Some(value),
         Some(Value::Int(value)) => u64::try_from(value).ok(),
@@ -97,7 +97,7 @@ fn published() -> Reading {
         Some(Value::Double(value)) => Some(value),
         _ => None,
     };
-    let mut reading = Reading::default();
+    let mut reading = Preferences::default();
     if let Some(scheme) = uint("color_scheme") {
         reading.scheme = match scheme {
             1 => "prefer-dark",
@@ -115,7 +115,7 @@ fn published() -> Reading {
 }
 
 /// What the properties read: what the compositor published, with what the shell wrote over it.
-fn reading(cx: &Cx<'_>) -> Reading {
+fn reading(cx: &Cx<'_>) -> Preferences {
     let mut reading = published();
     if let Some(DeviceSettingValue::Profile(scheme)) = input::written_setting(cx, DeviceSetting::ColorScheme) {
         reading.scheme = scheme;

@@ -6,5 +6,6 @@
 pub(crate) mod cascade;
 pub(crate) mod edit;
 pub(crate) mod objects;
+pub(crate) mod scheme;
 pub(crate) mod table;
 pub(crate) mod values;

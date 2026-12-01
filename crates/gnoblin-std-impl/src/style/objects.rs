@@ -344,6 +344,15 @@ fn terms_of(value: &Val) -> Res<Vec<(String, Want)>> {
             }
         }
     }
+    if let Some(scheme) = field(fields, 15) {
+        let scheme = scheme.text()?;
+        if !matches!(scheme, "dark" | "light") {
+            return Err(Fail::type_error(format!(
+                "StyleQuery.scheme: must be `dark` or `light`, got {scheme:?}"
+            )));
+        }
+        terms.push(("scheme".to_owned(), Want::Text(scheme.to_owned())));
+    }
     Ok(terms)
 }
 

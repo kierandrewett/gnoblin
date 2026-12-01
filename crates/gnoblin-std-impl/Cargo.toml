@@ -56,6 +56,8 @@ gnoblin-core-impl = { path = "../gnoblin-core-impl" }
 gnoblin-runtime-js = { path = "../gnoblin-runtime-js" }
 gnoblin-std-dyn = { path = "../gnoblin-std-dyn" }
 gnoblin-shell-host = { path = "../gnoblin-shell-host" }
+# The properties the fake owner connection of the colour-scheme test publishes (`tests/style_scheme.rs`).
+gnoblin-model = { path = "../gnoblin-model" }
 gnoblin-testkit = { path = "../gnoblin-testkit" }
 gnoblin-tree-client = { path = "../gnoblin-tree-client" }
 tempfile.workspace = true

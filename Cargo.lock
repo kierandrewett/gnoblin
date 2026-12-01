@@ -2311,6 +2311,7 @@ dependencies = [
  "gnoblin-core-abi",
  "gnoblin-core-impl",
  "gnoblin-js",
+ "gnoblin-model",
  "gnoblin-object",
  "gnoblin-paint",
  "gnoblin-provider-wire",
