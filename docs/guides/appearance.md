@@ -19,16 +19,25 @@ application theme. It publishes your preference.
 
 ### Where the preference comes from
 
-The `appearance` section of Gnoblin's configuration is the only source. It holds `color-scheme`, `accent`, `high-contrast` and
-`reduced-motion`. The compositor publishes the section as one settings object, the Settings portal serves that object to
-applications as `org.freedesktop.appearance`, and a change reaches the applications that are already running.
+The `appearance` section of Gnoblin's configuration is the only source. It sets four things:
 
-Gnoblin never reads dconf, so `gsettings set org.gnome.desktop.interface color-scheme prefer-dark` does not change the
-preference. Gnoblin writes dconf, not the other way round: when the session starts, the services role writes a dconf layer from
-the last configuration the compositor accepted, for the apps that read GSettings, such as GTK 3 apps. Programs that Gnoblin
-starts read that layer before your own dconf database, so `gsettings get` there reports the configuration's value even after
-a `gsettings set`. The layer is written once, so a change you make during the session reaches those apps at the next login.
-GTK 3 apps commonly follow the `gtk-theme` setting instead, such as `Adwaita` or `Adwaita-dark`.
+- the colour scheme,
+- the accent colour,
+- high contrast,
+- reduced motion.
+
+The compositor publishes the section as one settings object. The Settings portal serves that object to applications as
+`org.freedesktop.appearance`, and a change reaches the applications that are already running.
+
+Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not change the preference. Gnoblin writes dconf instead:
+
+- When the session starts, the services role writes a dconf layer from the last configuration the compositor accepted, for the
+  apps that read GSettings, such as GTK 3 apps.
+- Programs that Gnoblin starts read that layer before your own dconf database, so `gsettings get` there reports the
+  configuration's value even after a `gsettings set`.
+- The layer is written once, so a change you make during the session reaches those apps at the next login.
+
+GTK 3 apps commonly follow the GTK theme setting instead, such as Adwaita or Adwaita-dark.
 
 ### Set the preference
 
@@ -77,11 +86,16 @@ The named accents are `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`
 named accent reads back as its name.
 
 Python spells the names `color_scheme` and `reduced_motion`, and Rust has a getter and a `set_` method for each. A property reads
-the value applications are told. A write is your shell's override of the `appearance` section: Gnoblin commits it with the rest
-of your shell's settings and the compositor applies it at once. The override lasts while your shell holds it. A reload runs the
-file again, and a setting the file no longer writes goes back to the configuration's. `gnoblin.appearance.reset("color_scheme")`
-takes one override back without a reload. A key binding can write the same property, so a dark mode switch is a function that
-flips `colorScheme`.
+the value applications are told.
+
+A write is your shell's override of the `appearance` section:
+
+- Gnoblin commits it with the rest of your shell's settings, and the compositor applies it at once.
+- The override lasts while your shell holds it. A reload runs the file again, and a setting the file stops writing goes back to
+  the configuration's.
+- `gnoblin.appearance.reset("color_scheme")` takes one override back without a reload.
+
+A key binding can write the same property, so a dark mode switch is a function that flips `colorScheme`.
 
 ### React to a change
 
