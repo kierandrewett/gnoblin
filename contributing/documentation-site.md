@@ -58,7 +58,7 @@ from gnoblin import Gnoblin, IdleListener
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 ...
 ```
 
@@ -95,11 +95,11 @@ The SDK has three languages, and the documentation treats them alike:
 check only those: `cargo xtask docs-examples guides/shortcuts.md`. Run `yarn install` in `infra/site` first, which installs
 `tsc` and `pyright`.
 
-| Language   | Checked with                                                                            | What passing means                                                |
-| ---------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| TypeScript | `tsc` in strict mode, against the declarations `gnoblin` and `gnoblin/std` install      | Every import and member exists, and every argument has its type.  |
-| Python     | `pyright` in standard mode, against the stubs `gnoblin` installs                        | The same, for modules, classes, members and arguments.            |
-| Rust       | `cargo check`, in a crate that depends on `gnoblin-core` and `gnoblin-std`              | The file resolves, type-checks and borrow-checks against the SDK. |
+| Language   | Checked with                                                                                      | What passing means                                                |
+| ---------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| TypeScript | `tsc` in strict mode, against the declarations of `gnoblin`, `gnoblin/std` and `gnoblin/services` | Every import and member exists, and every argument has its type.  |
+| Python     | `pyright` in standard mode, against the stubs `gnoblin` installs                                  | The same, for modules, classes, members and arguments.            |
+| Rust       | `cargo check`, in a crate that depends on `gnoblin` with its `services` feature                   | The file resolves, type-checks and borrow-checks against the SDK. |
 
 Rust examples may use `serde_json`. The check's crate depends on it, so a Rust example can parse the JSON of a protocol the way a
 project would.

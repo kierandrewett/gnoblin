@@ -46,7 +46,7 @@ run, as before. The lane that deletes the reference swaps the TypeScript side fo
 | Window frame and titlebar (`frame/*`, `titlebar.ts`)                                                                    | `reference/frame_*.json` (19), `paint/frame_*.bin` (19)                                                          | room on each side, outlets, layers, zones, parts, buttons, close fade, clicks, drag and resize, rules, the three recipes of `docs/recipes/window-frame.md`                  | NpStdFrame                |
 | Window menu (`menus/*`)                                                                                                 | `reference/menus_*.json` (11), `paint/menus_*.bin` (7)                                                           | card geometry near edges, keys, pointer, workspace submenu, entries, lifecycle, secure cards, scripted items                                                                | NpStdMenus                |
 | Alert, launcher, overview, lock screen (`alerts.ts`, `launcher.ts`, `overview.ts`, `lock.ts`)                           | `reference/parts_*.json` (10), `paint/parts_*.bin` (13)                                                          | arming, force quit, recovery, typing, every lock message                                                                                                                    | NpStdShellUi              |
-| Scene math, nodes, cameras, views, bindings (`gnoblin/math/*`, `scene/*`, `properties.ts`)                         | `reference/scene_*.json` (10)                                                                                    | vector, ray, plane, pose tables (rounded to ten decimals), parsing and refusals, node and view writes, camera defaults, binding dependency tracking                         | NpStdScene                |
+| Scene math, nodes, cameras, views, bindings (`gnoblin/math/*`, `scene/*`, `properties.ts`)                              | `reference/scene_*.json` (10)                                                                                    | vector, ray, plane, pose tables (rounded to ten decimals), parsing and refusals, node and view writes, camera defaults, binding dependency tracking                         | NpStdScene                |
 | Object model listeners (`host/*`, `subscriptions.ts`, `session/*`)                                                      | `model/model_*.json` (13)                                                                                        | order of object, collection and `gnoblin` listeners for 10 client and 4 output events, lifecycle, hotplug, `where`, `find`, focus history, timers, dead objects             | NpCoreModel               |
 | Input matcher (`bindings/*`, `input/*`)                                                                                 | `model/input_*.json` (3) and `reference/tiling_{binding_priority,directed_gesture,gesture_cancel_on_close}.json` | trigger grammar and refusals, claims, tiers, priority, decline, device claims, drags, gestures, cancel on close                                                             | NpCoreInput               |
 
@@ -92,7 +92,7 @@ The native text has no old question to be answered. The next step of the fixture
 ## 4. Which tests exercise which TypeScript module
 
 This is read from the tests' own headers and imports; it was not taken from a loader import log. It names the files whose subject is the
-module; a module also runs, unasserted, in any test that imports `gnoblin-std`.
+module; a module also runs, unasserted, in any test that imports `gnoblin/std`.
 
 | Module                                                           | Tests                                                                                                       |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -107,8 +107,8 @@ module; a module also runs, unasserted, in any test that imports `gnoblin-std`.
 | `focus.ts`, `window_state.ts`, `reposition.ts`                   | `stock_focus.rs`, `client_requests.rs`, `window_policy.rs`, `reposition.rs`                                 |
 | `display/*`, `display_manager/*`                                 | `displays.rs`, `outputs.rs`                                                                                 |
 | `extensions/xr/*`                                                | `xr.rs`                                                                                                     |
-| `gnoblin/host/*`, `subscriptions.ts`, `session/*`           | `subscriptions.rs`, `host_api.rs`, `host_global.rs`, `client_requests.rs`, oracle `model`                   |
-| `gnoblin/bindings/*`, `input/*`, `devices.ts`               | `input.rs`, `input_devices.rs`, oracle `input`                                                              |
+| `gnoblin/host/*`, `subscriptions.ts`, `session/*`                | `subscriptions.rs`, `host_api.rs`, `host_global.rs`, `client_requests.rs`, oracle `model`                   |
+| `gnoblin/bindings/*`, `input/*`, `devices.ts`                    | `input.rs`, `input_devices.rs`, oracle `input`                                                              |
 
 ## 5. Declaration compatibility
 
