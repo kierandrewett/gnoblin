@@ -4,8 +4,8 @@
 //
 // A binding is a class: what a press of its chord does. This one nudges the focused window (or the first one when none has
 // focus) by a fixed step. There is no Rust or C in this example; the shell is this file.
-import { KeyBinding, gnoblin } from "gnoblin-core";
-import type { BindingEvent } from "gnoblin-core";
+import { KeyBinding, gnoblin } from "gnoblin";
+import type { BindingEvent } from "gnoblin";
 
 const input = gnoblin.input.primary;
 

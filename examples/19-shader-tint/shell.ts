@@ -10,8 +10,8 @@
 // it is off the windows are drawn as they are and the log says why (`not applied: style.filter: ...`). The compositor checks the source
 // before it accepts it: a source it refuses leaves the window's other effects as they were, and the compositor's log says where the
 // source is wrong. See docs/guides/window-effects.md.
-import { gnoblin } from "gnoblin-core";
-import { ShaderFilter } from "gnoblin-std";
+import { gnoblin } from "gnoblin";
+import { ShaderFilter } from "gnoblin/std";
 
 /** `p[0]` to `p[2]` is the colour, `p[3]` the strength from 0 to 1. The window's colour is premultiplied, so the tint is scaled by its alpha. */
 const TINT = `

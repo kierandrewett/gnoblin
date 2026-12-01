@@ -3,9 +3,9 @@
 //     gnoblin ./shell.ts
 //
 // The types are erased when the file loads; nothing compiles ahead of time. Run `gnoblinctl types init` once for an editor that
-// knows `gnoblin-core`. An error in any of the three files is reported at the line of the `.ts` file that wrote it.
-import { ClientCollectionListener, gnoblin } from "gnoblin-core";
-import type { Client } from "gnoblin-core";
+// knows `gnoblin`. An error in any of the three files is reported at the line of the `.ts` file that wrote it.
+import { ClientCollectionListener, gnoblin } from "gnoblin";
+import type { Client } from "gnoblin";
 
 import { explode, split } from "./geometry.ts";
 import { Gap } from "./types.ts";

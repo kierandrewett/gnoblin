@@ -1,5 +1,5 @@
 // The launcher keys of example 4, a module imported by `shell.js` as `./keys.js`.
-import { gnoblin } from "gnoblin-core";
+import { gnoblin } from "gnoblin";
 
 /** The programs the keys start: each key runs one command. */
 export const launchers = {
