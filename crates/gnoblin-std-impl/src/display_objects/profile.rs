@@ -8,8 +8,9 @@ use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
-use super::{PROFILES, edit, look};
+use super::{edit, look};
 use crate::displays::{Hid, Match, NeighbourSide, PlaceTarget, Position, ProfileSettings};
+use crate::generation::{Kind, held, hold};
 use crate::object::record::{enumeration, field, record};
 use crate::state::NodeId;
 use gnoblin_std_abi as abi;
@@ -23,14 +24,14 @@ pub(super) struct ProfileRef {
 /// The object of the profile `hid`: the one a shell has, or a new one (a profile made through the std table has none until a shell asks).
 pub(super) fn profile_obj(cx: &mut Cx<'_>, hid: Hid) -> Res<Obj> {
     let ctx = cx.ctx();
-    let found = PROFILES.with(|held| held.borrow().get(&(ctx, hid)).copied());
+    let found = held(ctx, Kind::Profile, hid);
     if let Some(obj) = found
         && cx.class_of(obj).is_ok()
     {
         return Ok(obj);
     }
     let obj = cx.spawn("output_profile", ProfileRef { ctx, hid })?;
-    PROFILES.with(|held| held.borrow_mut().insert((ctx, hid), obj));
+    hold(ctx, Kind::Profile, hid, obj);
     Ok(obj)
 }
 
@@ -328,7 +329,7 @@ pub(super) fn register(builder: &mut Builder) {
             let matcher = match_of(&given)?;
             let id = describe(&matcher);
             let hid = edit(ctx, |st| Ok(st.new_profile(id, matcher, ProfileSettings::default())))?;
-            PROFILES.with(|held| held.borrow_mut().insert((ctx, hid), cx.me()));
+            hold(ctx, Kind::Profile, hid, cx.me());
             Ok(ProfileRef { ctx, hid })
         })
         .get("match", |held, _| {

@@ -18,8 +18,6 @@ mod manager;
 mod profile;
 mod viewport;
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin_core::host::LogLevel;
@@ -30,30 +28,29 @@ use gnoblin_std_abi as abi;
 
 use crate::displays::Hid;
 use crate::error::Res as StdRes;
+use crate::generation::{Kind, held};
 use crate::object::with_lib;
 use crate::scene::CameraState;
 use crate::state::{NodeId, Notice, State, Std};
 
-thread_local! {
-    /// The object of each profile a shell was given: one for each, so asking for a profile again gives the one object.
-    static PROFILES: RefCell<HashMap<(GnoblinCtx, Hid), Obj>> = RefCell::new(HashMap::new());
-    /// The object of each display a shell was given.
-    static DISPLAYS: RefCell<HashMap<(GnoblinCtx, Hid), Obj>> = RefCell::new(HashMap::new());
-    /// The object of each viewport a shell was given.
-    static VIEWPORTS: RefCell<HashMap<(GnoblinCtx, u64), Obj>> = RefCell::new(HashMap::new());
-    /// The manager, once a shell has one.
-    static MANAGERS: RefCell<HashMap<GnoblinCtx, Obj>> = RefCell::new(HashMap::new());
-    /// The objects of the root lists `displays` and `output_profiles`, once a shell has them.
-    static LISTS: RefCell<HashMap<(GnoblinCtx, ListKind), Obj>> = RefCell::new(HashMap::new());
-    /// The outputs each display presented when its object was last told, to tell when they change.
-    static TOLD: RefCell<HashMap<(GnoblinCtx, Hid), Vec<NodeId>>> = RefCell::new(HashMap::new());
-}
+// The object of each profile, display and viewport a shell was given, the manager, the root lists `displays` and `output_profiles`, and
+// the outputs each display presented when its object was last told are kept in the generation's record (`generation/`).
 
 /// Which of the root lists an object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ListKind {
     Displays,
     Profiles,
+}
+
+impl ListKind {
+    /// The class of the list's one object in the generation's record.
+    fn kind(self) -> Kind {
+        match self {
+            ListKind::Displays => Kind::DisplayList,
+            ListKind::Profiles => Kind::ProfileList,
+        }
+    }
 }
 
 /// Runs `work` over the library's state as its desktop, for a change.
@@ -70,7 +67,7 @@ pub(super) fn look<R>(ctx: GnoblinCtx, work: impl FnOnce(&State) -> StdRes<R>) -
 
 /// The manager of the generation `ctx`, if a shell has one.
 fn manager_of(ctx: GnoblinCtx) -> Option<Obj> {
-    MANAGERS.with(|held| held.borrow().get(&ctx).copied())
+    held(ctx, Kind::DisplayManager, 0)
 }
 
 /// Tells the objects of the library what a notice says happened, from the next turn: the lists changed or a display presents other
@@ -85,7 +82,7 @@ pub(crate) fn announce(std: &Std, notice: &Notice) {
                 let _ = with_lib(|lib| lib.with_cx(ctx, manager, |cx| cx.emit("changed", Vec::new())));
             }
             for kind in [ListKind::Displays, ListKind::Profiles] {
-                let list = LISTS.with(|held| held.borrow().get(&(ctx, kind)).copied());
+                let list = held(ctx, kind.kind(), 0);
                 if let Some(list) = list {
                     let _ = with_lib(|lib| lib.with_cx(ctx, list, |cx| cx.emit("changed", Vec::new())));
                 }
@@ -120,19 +117,22 @@ fn changed_outputs(std: &Std, ctx: GnoblinCtx) {
             .map(|hid| (*hid, st.display_outputs(*hid)))
             .collect()
     };
-    let changed: Vec<Obj> = TOLD.with(|told| {
-        let mut told = told.borrow_mut();
+    let Some(generation) = crate::generation::find(ctx) else {
+        return;
+    };
+    let changed: Vec<Obj> = {
+        let mut told = generation.told.borrow_mut();
         let mut changed = Vec::new();
         for (hid, outputs) in now {
-            if told.get(&(ctx, hid)) != Some(&outputs) {
-                told.insert((ctx, hid), outputs);
-                if let Some(obj) = DISPLAYS.with(|held| held.borrow().get(&(ctx, hid)).copied()) {
+            if told.get(&hid) != Some(&outputs) {
+                told.insert(hid, outputs);
+                if let Some(obj) = generation.objects.get(Kind::Display, hid) {
                     changed.push(obj);
                 }
             }
         }
         changed
-    });
+    };
     for obj in changed {
         let _ = with_lib(|lib| lib.with_cx(ctx, obj, |cx| cx.changed("outputs")));
     }
@@ -177,16 +177,6 @@ pub(crate) fn frame(std: &Rc<Std>) {
     for text in told {
         st.note(text.to_owned());
     }
-}
-
-/// The generation ended: the objects it held are gone.
-pub(crate) fn retired(ctx: GnoblinCtx) {
-    PROFILES.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    DISPLAYS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    VIEWPORTS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    MANAGERS.with(|held| held.borrow_mut().remove(&ctx));
-    TOLD.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    LISTS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
 }
 
 /// Implements the classes of the display module.

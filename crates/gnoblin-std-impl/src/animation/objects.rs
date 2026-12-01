@@ -6,13 +6,12 @@
 //! `rollback`: the shell's own callback, held for as long as the transition is being staged, and called when the transition is aborted
 //! or fails, after the library has put back what it holds that the callback may have changed.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gnoblin_core_abi::{self as abi, GnoblinCtx};
 use gnoblin_object::server::{Builder, Cx};
-use gnoblin_object::{Callable, ErrorCode, Fail, Obj, Res, Val};
+use gnoblin_object::{Callable, ErrorCode, Fail, Res, Val};
 use gnoblin_std_abi as sabi;
 
 use super::easing::Easing;
@@ -23,22 +22,6 @@ use crate::object::with_lib;
 use crate::state::{Id, State, Std};
 use crate::table::quiet_of;
 use crate::turn::schedule;
-
-thread_local! {
-    /// The object that stands for each transition a shell was given, to tell when it ends.
-    static HANDLES: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
-}
-
-/// The generation `ctx` retired: the entries of its transitions that never settled go (a retired generation runs no turn to announce them).
-pub(crate) fn retired(ctx: GnoblinCtx) {
-    HANDLES.with(|handles| handles.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-}
-
-/// How many entries `HANDLES` keeps for the generation `ctx`.
-#[cfg(feature = "testing")]
-pub(crate) fn kept_for(ctx: GnoblinCtx) -> usize {
-    HANDLES.with(|handles| handles.borrow().keys().filter(|(owner, _)| *owner == ctx).count())
-}
 
 /// What a transition was when the library last said.
 #[derive(Clone, Copy)]
@@ -113,14 +96,15 @@ fn transition_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
             ended: Cell::new(None),
         },
     )?;
-    HANDLES.with(|handles| handles.borrow_mut().insert((ctx, id), obj));
+    // Its entry in the generation's record (`generation/`) goes when the transition settles, or with the generation.
+    crate::generation::hold(ctx, crate::generation::Kind::Transition, id, obj);
     cx.handout(obj)
 }
 
 /// Tells the objects of the transitions that settled that they did, from the next turn.
 pub(crate) fn announce(ctx: GnoblinCtx, settled: Vec<(Id, bool)>) {
     for (id, cancelled) in settled {
-        let Some(obj) = HANDLES.with(|handles| handles.borrow_mut().remove(&(ctx, id))) else {
+        let Some(obj) = crate::generation::release(ctx, crate::generation::Kind::Transition, id) else {
             continue;
         };
         let _ = with_lib(|lib| {

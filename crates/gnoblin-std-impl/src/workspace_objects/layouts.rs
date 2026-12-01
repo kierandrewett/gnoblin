@@ -6,9 +6,8 @@
 //! object of the interface itself, and the library calls the shell's methods (`shell_layout.rs`). Asking a workspace for its layout gives
 //! the object it was given, or, for a layout the library made itself, an object made then and remembered.
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use gnoblin_core::host::Rect;
 use gnoblin_core_abi::GnoblinCtx;
@@ -24,14 +23,8 @@ use crate::layout::{Known, LayoutObj};
 use crate::object::record::{field, flag_field, number_field};
 use crate::state::Id;
 
-/// The layouts a shell has an object for: the layout weakly, and the object.
-type LayoutObjects = HashMap<(GnoblinCtx, usize), (Weak<LayoutObj>, Obj)>;
-
-thread_local! {
-    /// The object that stands for each layout a shell was given or made: by the layout's address, with a weak reference to check that
-    /// the address still names that layout.
-    static LAYOUT_OBJECTS: RefCell<LayoutObjects> = RefCell::new(HashMap::new());
-}
+// The object that stands for each layout a shell was given or made is kept in the generation's record (`generation/`): by the layout's
+// address, with a weak reference to check that the address still names that layout.
 
 /// What an object of a layout class of the library holds: the layout, and the workspace that uses it.
 pub(super) struct OwnedLayout {
@@ -40,25 +33,27 @@ pub(super) struct OwnedLayout {
     pub(super) on: Option<Id>,
 }
 
-fn key(ctx: GnoblinCtx, layout: &Rc<LayoutObj>) -> (GnoblinCtx, usize) {
-    (ctx, Rc::as_ptr(layout) as usize)
+fn key(layout: &Rc<LayoutObj>) -> usize {
+    Rc::as_ptr(layout) as usize
 }
 
 /// Remembers that `obj` stands for `layout`.
 pub(super) fn remember(ctx: GnoblinCtx, layout: &Rc<LayoutObj>, obj: Obj) {
-    LAYOUT_OBJECTS.with(|held| {
-        held.borrow_mut().insert(key(ctx, layout), (Rc::downgrade(layout), obj));
-    });
-}
-
-/// The generation ended: the layouts it held are gone.
-pub(super) fn retired(ctx: GnoblinCtx) {
-    LAYOUT_OBJECTS.with(|held| held.borrow_mut().retain(|(owner, _), _| *owner != ctx));
+    if let Ok(generation) = crate::generation::of(ctx) {
+        generation
+            .layouts
+            .borrow_mut()
+            .insert(key(layout), (Rc::downgrade(layout), obj));
+    }
 }
 
 /// The object that stands for `layout`, when a shell has one.
 fn known(cx: &Cx<'_>, layout: &Rc<LayoutObj>) -> Option<Obj> {
-    let found = LAYOUT_OBJECTS.with(|held| held.borrow().get(&key(cx.ctx(), layout)).cloned());
+    let found = crate::generation::find(cx.ctx())?
+        .layouts
+        .borrow()
+        .get(&key(layout))
+        .cloned();
     let (weak, obj) = found?;
     let same = weak.upgrade().is_some_and(|alive| Rc::ptr_eq(&alive, layout));
     (same && cx.class_of(obj).is_ok()).then_some(obj)

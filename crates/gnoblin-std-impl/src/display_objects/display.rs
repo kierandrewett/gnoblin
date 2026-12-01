@@ -10,8 +10,9 @@ use gnoblin_std_abi as abi;
 
 use super::profile::{profile_of, profile_val};
 use super::viewport::{new_rec, viewport_obj, viewport_of, viewport_val};
-use super::{DISPLAYS, edit, look};
+use super::{edit, look};
 use crate::displays::{Hid, Sel};
+use crate::generation::{Kind, held, hold};
 use crate::object::record::{enumeration, field, record};
 use crate::state::State;
 
@@ -25,14 +26,14 @@ pub(super) struct DisplayRef {
 /// asks).
 pub(super) fn display_obj(cx: &mut Cx<'_>, hid: Hid) -> Res<Obj> {
     let ctx = cx.ctx();
-    let found = DISPLAYS.with(|held| held.borrow().get(&(ctx, hid)).copied());
+    let found = held(ctx, Kind::Display, hid);
     if let Some(obj) = found
         && cx.class_of(obj).is_ok()
     {
         return Ok(obj);
     }
     let obj = cx.spawn("display", DisplayRef { ctx, hid })?;
-    DISPLAYS.with(|held| held.borrow_mut().insert((ctx, hid), obj));
+    hold(ctx, Kind::Display, hid, obj);
     Ok(obj)
 }
 
@@ -118,7 +119,7 @@ pub(super) fn register(builder: &mut Builder) {
                 Ok((hid, vid))
             })?;
             let _ = viewport_obj(cx, vid)?;
-            DISPLAYS.with(|held| held.borrow_mut().insert((ctx, hid), cx.me()));
+            hold(ctx, Kind::Display, hid, cx.me());
             Ok(DisplayRef { ctx, hid })
         })
         .get("selectors", |held, cx| {

@@ -307,6 +307,20 @@ fn kept_after_retire() -> Vec<(&'static str, usize)> {
     let ctx = host::open_generation("retiring", abi::LANG_NATIVE).expect("a generation opens");
     session.open_desktop(ctx);
     session.hold_one_of_each(ctx);
+    let before = gnoblin_std_impl::kept_for(ctx);
+    for part in [
+        "generation",
+        "state",
+        "objects",
+        "style objects",
+        "collection styles",
+        "transition handles",
+        "clients held",
+        "toolkit",
+        "standalone layouts",
+    ] {
+        assert_ne!(count(&before, part), 0, "{part} is kept before the retire: {before:?}");
+    }
     host::close_generation(ctx);
     gnoblin_std_impl::kept_for(ctx)
 }

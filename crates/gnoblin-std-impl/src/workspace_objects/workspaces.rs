@@ -15,8 +15,9 @@ use gnoblin_std_abi as sabi;
 use super::clients::{collection_val, restore_snap};
 use super::layouts::{self, mode_of, step_of};
 use super::values::{checked_rect, gaps_of, gaps_val, member_val, rect_val, wire_of};
-use super::{LIST_OBJECTS, WORKSPACE_OBJECTS, edit, look};
+use super::{edit, look};
 use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode};
+use crate::generation::{Kind, held, hold};
 use crate::object::client::{client_node, optional_client_node, output_node, output_value};
 use crate::object::record::{field, number_field, record, text_field};
 use crate::state::{Id, NodeId, State};
@@ -50,7 +51,7 @@ pub(super) fn plain_workspace(cx: &mut Cx<'_>, handle: Id) -> Val {
 
 fn workspace_obj(cx: &mut Cx<'_>, handle: Id) -> Res<Obj> {
     let ctx = cx.ctx();
-    let found = WORKSPACE_OBJECTS.with(|held| held.borrow().get(&(ctx, handle)).copied());
+    let found = held(ctx, Kind::Workspace, handle);
     if let Some(obj) = found
         && cx.class_of(obj).is_ok()
     {
@@ -64,7 +65,7 @@ fn workspace_obj(cx: &mut Cx<'_>, handle: Id) -> Res<Obj> {
             layout: None,
         },
     )?;
-    WORKSPACE_OBJECTS.with(|held| held.borrow_mut().insert((ctx, handle), obj));
+    hold(ctx, Kind::Workspace, handle, obj);
     Ok(obj)
 }
 
@@ -153,7 +154,7 @@ fn register_workspace(builder: &mut Builder) {
                 layouts::claimed(cx, obj, handle);
                 held_layout = Some(obj);
             }
-            WORKSPACE_OBJECTS.with(|held| held.borrow_mut().insert((ctx, handle), cx.me()));
+            hold(ctx, Kind::Workspace, handle, cx.me());
             Ok(WorkspaceRef {
                 ctx,
                 handle,
@@ -305,7 +306,7 @@ fn register_list(builder: &mut Builder) {
         .class::<()>("workspaces")
         .ctor(|cx, _| {
             let ctx = cx.ctx();
-            LIST_OBJECTS.with(|held| held.borrow_mut().insert(ctx, cx.me()));
+            hold(ctx, Kind::WorkspaceList, 0, cx.me());
             // The desktop starts with the list: its default workspace, and the adoption of the windows that wait. A shell that has the
             // list is a shell of the classes, whose workspaces the compositor is told of (`State::publish_active_workspace`).
             crate::events::open(ctx).map_err(Fail::from)?;

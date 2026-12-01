@@ -1,7 +1,7 @@
 //! What the library keeps for one shell generation, and how a shell's callbacks are reached.
 //!
-//! A generation that calls `open` gets one [`Std`], kept in a thread-local map keyed by the core's context handle: a shell has one
-//! thread, and everything here runs on it. The [`State`] inside is the object model of the desktop: the clients, outputs and
+//! A generation that calls `open` gets one [`Std`], kept in its record (`generation/`), which is keyed by the core's context handle: a
+//! shell has one thread, and everything here runs on it. The [`State`] inside is the object model of the desktop: the clients, outputs and
 //! workspaces, the collections over them, the desks that say which output shows which workspace, and the notices that are waiting
 //! to be told to the shell's listeners.
 //!
@@ -14,12 +14,12 @@
 
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use gnoblin_core::host::{Host, Rect};
-use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinDropFn, GnoblinStr};
+use gnoblin_core_abi::{GnoblinCtx, GnoblinDropFn, GnoblinStr};
 use gnoblin_std_abi::{GnoblinStdEvent, GnoblinStdEventFn, GnoblinStdRect};
 
 use crate::collection::Coll;
@@ -37,8 +37,6 @@ pub(crate) type NodeId = u64;
 
 thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(0) };
-    static OPEN: RefCell<HashMap<GnoblinCtx, Rc<Std>>> = RefCell::new(HashMap::new());
-    static RETIRED: RefCell<HashSet<GnoblinCtx>> = RefCell::new(HashSet::new());
 }
 
 /// The next id.
@@ -371,19 +369,10 @@ impl Std {
 ///
 /// The generation retired (`E_RETIRED`), or never opened the library (`E_STALE`).
 pub(crate) fn lookup(ctx: GnoblinCtx) -> Res<Rc<Std>> {
-    if let Some(std) = OPEN.with(|open| open.borrow().get(&ctx).cloned()) {
-        return Ok(std);
-    }
-    if RETIRED.with(|retired| retired.borrow().contains(&ctx)) {
-        return Err(Fail::new(
-            abi::E_RETIRED,
-            "the generation has retired; its std objects are gone",
-        ));
-    }
-    Err(
+    crate::generation::model_of(ctx)?.ok_or_else(|| {
         Fail::stale("libgnoblin-std is not open for this generation: call `open` first")
-            .with_code(ErrorCode::InvalidState),
-    )
+            .with_code(ErrorCode::InvalidState)
+    })
 }
 
 /// The library state of the generation `ctx` for the functions that need no desktop (animation, styles, the scene): it is made, with
@@ -394,97 +383,20 @@ pub(crate) fn lookup(ctx: GnoblinCtx) -> Res<Rc<Std>> {
 ///
 /// The generation retired (`E_RETIRED`), or the core refuses the library's attach.
 pub(crate) fn lookup_quiet(ctx: GnoblinCtx) -> Res<Rc<Std>> {
-    if let Some(std) = find(ctx) {
-        return Ok(std);
+    match crate::generation::model_of(ctx)? {
+        Some(std) => Ok(std),
+        None => crate::events::open_model(ctx),
     }
-    if RETIRED.with(|retired| retired.borrow().contains(&ctx)) {
-        return lookup(ctx);
-    }
-    crate::events::open_model(ctx)
-}
-
-/// Records the state of a newly opened generation.
-pub(crate) fn insert(ctx: GnoblinCtx, std: Rc<Std>) {
-    OPEN.with(|open| open.borrow_mut().insert(ctx, std));
-    RETIRED.with(|retired| retired.borrow_mut().remove(&ctx));
 }
 
 /// The state of `ctx` if it is open, without an error.
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Std>> {
-    OPEN.with(|open| open.borrow().get(&ctx).cloned())
-}
-
-/// The generation retired after its shutdown hooks ran (it was replaced or stopped): its state goes, what it kept of the windows goes to
-/// the generations still open, and every registration's `drop_user` runs now, while the shell's code is mapped.
-pub(crate) fn retire(ctx: GnoblinCtx) {
-    end(ctx, true);
-}
-
-/// The generation retired without its shutdown hooks running (staged and thrown away: its `init` or `start` failed, or the reload was
-/// abandoned): its state goes as at [`retire`], and it hands nothing on. From now on its calls are refused with `E_RETIRED`, and it is not
-/// among the successors a later retirement hands the windows to.
-pub(crate) fn abandoned(ctx: GnoblinCtx) {
-    end(ctx, false);
-}
-
-/// Ends the library's state of `ctx`. Only a generation whose hooks ran (`hand_over`) hands its windows and styles on: an abandoned one
-/// never served, so it has nothing the generation that serves needs, and its calls into the core are refused.
-fn end(ctx: GnoblinCtx, hand_over: bool) {
-    let std = OPEN.with(|open| open.borrow_mut().remove(&ctx));
-    RETIRED.with(|retired| retired.borrow_mut().insert(ctx));
-    crate::style::objects::retired(ctx);
-    crate::animation::objects::retired(ctx);
-    if let Some(std) = std {
-        // A transition the generation left staging is closed first, and what the library held before it is what is handed on.
-        crate::animation::transaction::retired(&std);
-        // The windows this generation styled are the next one's to restyle, or come clean now when none is open: a reload commits the
-        // new generation before the old one retires, so the new one's first pass comes after this and writes over what it hands on.
-        let successors: Vec<Rc<Std>> = OPEN.with(|open| open.borrow().values().cloned().collect());
-        let handed = hand_over && std.st.borrow_mut().retire_styles(!successors.is_empty());
-        if handed {
-            for next in &successors {
-                crate::turn::schedule(next);
-            }
-        }
-        // The windows' workspaces, what each output shows and what the library kept about each window go to the next generation by
-        // workspace id: a reload of a shell in any language keeps them (`workspace/carry.rs`).
-        if hand_over {
-            crate::workspace::carry::hand_over(&std, &successors);
-        }
-        // Each binding's `drop_user` runs while the shell's code is still mapped.
-        crate::bindings::retire(&std);
-        crate::workspace_objects::retired(std.st.borrow().ctx);
-        crate::display_objects::retired(std.st.borrow().ctx);
-        crate::object::client::retired(std.st.borrow().ctx);
-        let (regs, workspaces, graveyard) = {
-            let mut st = std.st.borrow_mut();
-            // The generation ends its hold on the compositor: the `tween` nodes of the transitions still running go.
-            st.anim_release();
-            st.notices.clear();
-            let regs: Vec<Rc<RegData>> = st.regs.drain().map(|(_, reg)| reg).collect();
-            let workspaces: Vec<Workspace> = st.ws.drain().map(|(_, workspace)| workspace).collect();
-            let graveyard: Vec<Rc<LayoutObj>> = std::mem::take(&mut st.graveyard);
-            (regs, workspaces, graveyard)
-        };
-        // Each drop below runs the shell's `drop_user` for a listener or a layout, while the shell's code is still mapped.
-        drop(regs);
-        drop(workspaces);
-        drop(graveyard);
-    }
-}
-
-/// Forgets the state of a generation whose `open` failed. The generation is still live, so it is not marked retired.
-pub(crate) fn remove(ctx: GnoblinCtx) {
-    let std = OPEN.with(|open| open.borrow_mut().remove(&ctx));
-    drop(std);
+    crate::generation::find(ctx)?.model()
 }
 
 /// The library state that owns registration `reg`.
 pub(crate) fn owner_of(reg: Id) -> Option<Rc<Std>> {
-    OPEN.with(|open| {
-        open.borrow()
-            .values()
-            .find(|std| std.st.borrow().regs.contains_key(&reg) || std.router.borrow().has(reg))
-            .cloned()
-    })
+    crate::generation::models()
+        .into_iter()
+        .find(|std| std.st.borrow().regs.contains_key(&reg) || std.router.borrow().has(reg))
 }

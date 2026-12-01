@@ -18,7 +18,6 @@
 //! A destroyed client that the shell still holds is not stale: the core keeps it as a frozen object so its last values stay readable.
 //! It is gone all the same, so a window state or a menu cannot be made for it.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gnoblin_core_abi::{self as abi, GnoblinCtx};
@@ -32,9 +31,9 @@ const CORE: &str = "gnoblin.model";
 /// How many turns look for a window's `Client` before the library stops: the core lists a window from its next batch.
 const ARRIVAL_TRIES: u8 = 3;
 
-/// The core's `Client` of each window the library tracks, for one generation.
+/// The core's `Client` of each window the library tracks, for one generation: kept in its record (`generation/`).
 #[derive(Default)]
-struct HeldClients {
+pub(crate) struct HeldClients {
     /// Each window's `Client`, by node, held by one reference of the library's: a value that names it carries no reference, and each
     /// receiver takes its own from the core when the value is handed out (a queued signal holds its own until it is delivered).
     clients: HashMap<u64, Obj>,
@@ -55,8 +54,38 @@ struct HeldClients {
     every_output: Option<Obj>,
 }
 
-thread_local! {
-    static HELD: RefCell<HashMap<GnoblinCtx, HeldClients>> = RefCell::new(HashMap::new());
+impl HeldClients {
+    /// Whether nothing is held.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.clients.is_empty()
+            && self.every.is_none()
+            && self.closing.is_empty()
+            && self.arriving.is_empty()
+            && self.outputs.is_empty()
+            && self.every_output.is_none()
+    }
+}
+
+/// Reads what the library holds for `ctx`: `None` when the generation has no record.
+fn read<R>(ctx: GnoblinCtx, work: impl FnOnce(&HeldClients) -> R) -> Option<R> {
+    let generation = crate::generation::find(ctx)?;
+    let held = generation.clients.borrow();
+    Some(work(&held))
+}
+
+/// Changes what the library holds for `ctx`, making its record on the first touch: `None` when the generation is retiring or retired.
+fn write<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut HeldClients) -> R) -> Option<R> {
+    let generation = crate::generation::of(ctx).ok()?;
+    let mut held = generation.clients.borrow_mut();
+    Some(work(&mut held))
+}
+
+/// Changes what the library holds for `ctx`, if its generation has a record.
+fn change<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut HeldClients) -> R) -> Option<R> {
+    let generation = crate::generation::find(ctx)?;
+    let mut held = generation.clients.borrow_mut();
+    Some(work(&mut held))
 }
 
 /// The core's `Client` of the window `node`, as the value that hands it to a shell (`VALUE_FOREIGN_OBJECT`): what every value of the library
@@ -69,11 +98,7 @@ thread_local! {
 ///
 /// The core has no client of that node, or its object protocol refused.
 pub(crate) fn client_value(ctx: GnoblinCtx, node: u64) -> Res<Val> {
-    let held = HELD.with(|held| {
-        held.borrow()
-            .get(&ctx)
-            .and_then(|held| held.clients.get(&node).copied())
-    });
+    let held = read(ctx, |held| held.clients.get(&node).copied()).flatten();
     let obj = match held {
         Some(obj) => obj,
         None => look_up(ctx, node)?,
@@ -91,11 +116,7 @@ pub(crate) fn client_value(ctx: GnoblinCtx, node: u64) -> Res<Val> {
 ///
 /// The core has no output of that node, or its object protocol refused.
 pub(crate) fn output_value(ctx: GnoblinCtx, node: u64) -> Res<Val> {
-    let held = HELD.with(|held| {
-        held.borrow()
-            .get(&ctx)
-            .and_then(|held| held.outputs.get(&node).copied())
-    });
+    let held = read(ctx, |held| held.outputs.get(&node).copied()).flatten();
     let obj = match held {
         Some(obj) => obj,
         None => look_up_output(ctx, node)?,
@@ -109,7 +130,7 @@ pub(crate) fn output_value(ctx: GnoblinCtx, node: u64) -> Res<Val> {
 /// Asks the core for the `Output` of `node` and keeps it.
 fn look_up_output(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
     let core = core_api(ctx)?;
-    let every = match HELD.with(|held| held.borrow().get(&ctx).and_then(|held| held.every_output)) {
+    let every = match read(ctx, |held| held.every_output).flatten() {
         Some(every) => every,
         None => {
             let root = core.create(core.class("gnoblin")?, &[])?;
@@ -119,7 +140,7 @@ fn look_up_output(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
                 .and_then(|every| every.object());
             let _ = core.release(root);
             let every = every?;
-            HELD.with(|held| held.borrow_mut().entry(ctx).or_default().every_output = Some(every));
+            write(ctx, |held| held.every_output = Some(every));
             every
         }
     };
@@ -132,33 +153,25 @@ fn look_up_output(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
     };
     // Outputs come and go while a generation runs: each lookup lets go of the outputs the core says are gone, so the library holds about the
     // outputs there are. A shell that has one of them holds its own reference.
-    let held: Vec<(u64, Obj)> = HELD.with(|held| {
-        held.borrow()
-            .get(&ctx)
-            .map(|held| held.outputs.iter().map(|(node, obj)| (*node, *obj)).collect())
-            .unwrap_or_default()
-    });
+    let held: Vec<(u64, Obj)> = read(ctx, |held| {
+        held.outputs.iter().map(|(node, obj)| (*node, *obj)).collect()
+    })
+    .unwrap_or_default();
     let alive = core.member(core.class("output")?, abi::MEMBER_PROPERTY, "alive")?;
     for (gone, old) in held {
         if !core.get(old, alive).and_then(|value| value.bool()).unwrap_or(false) {
             let _ = core.release(old);
-            HELD.with(|held| {
-                if let Some(held) = held.borrow_mut().get_mut(&ctx) {
-                    held.outputs.remove(&gone);
-                }
-            });
+            change(ctx, |held| held.outputs.remove(&gone));
         }
     }
-    HELD.with(|held| {
-        held.borrow_mut().entry(ctx).or_default().outputs.insert(node, obj);
-    });
+    write(ctx, |held| held.outputs.insert(node, obj));
     Ok(obj)
 }
 
 /// Asks the core for the `Client` of `node` and keeps it.
 fn look_up(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
     let core = core_api(ctx)?;
-    let every = match HELD.with(|held| held.borrow().get(&ctx).and_then(|held| held.every)) {
+    let every = match read(ctx, |held| held.every).flatten() {
         Some(every) => every,
         None => {
             let root = core.create(core.class("gnoblin")?, &[])?;
@@ -168,7 +181,7 @@ fn look_up(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
                 .and_then(|every| every.object());
             let _ = core.release(root);
             let every = every?;
-            HELD.with(|held| held.borrow_mut().entry(ctx).or_default().every = Some(every));
+            write(ctx, |held| held.every = Some(every));
             every
         }
     };
@@ -179,9 +192,7 @@ fn look_up(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
             return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("the core has no client {node}")));
         }
     };
-    HELD.with(|held| {
-        let mut held = held.borrow_mut();
-        let held = held.entry(ctx).or_default();
+    write(ctx, |held| {
         held.clients.insert(node, obj);
         held.nodes.insert(obj, node);
     });
@@ -192,9 +203,7 @@ fn look_up(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
 ///
 /// It never reads the library's state, so it may be called while the state is borrowed.
 pub(crate) fn client_arrived(ctx: GnoblinCtx, node: u64) {
-    HELD.with(|held| {
-        let mut held = held.borrow_mut();
-        let held = held.entry(ctx).or_default();
+    write(ctx, |held| {
         if !held.clients.contains_key(&node) && !held.arriving.iter().any(|(one, _)| *one == node) {
             held.arriving.push((node, 0));
         }
@@ -203,12 +212,10 @@ pub(crate) fn client_arrived(ctx: GnoblinCtx, node: u64) {
 
 /// The library forgot the window `node` (it closed): its `Client` is let go when the library's turn ends ([`turn_ended`]).
 pub(crate) fn forget_client(ctx: GnoblinCtx, node: u64) {
-    HELD.with(|held| {
-        if let Some(held) = held.borrow_mut().get_mut(&ctx) {
-            held.arriving.retain(|(one, _)| *one != node);
-            if held.clients.contains_key(&node) && !held.closing.contains(&node) {
-                held.closing.push(node);
-            }
+    change(ctx, |held| {
+        held.arriving.retain(|(one, _)| *one != node);
+        if held.clients.contains_key(&node) && !held.closing.contains(&node) {
+            held.closing.push(node);
         }
     });
 }
@@ -216,11 +223,7 @@ pub(crate) fn forget_client(ctx: GnoblinCtx, node: u64) {
 /// The library's turn ended: everything it tells of a window that closed has been said or queued (a queued signal holds what it
 /// names), so the `Client`s of closed windows are let go. The windows that arrived since the last turn are looked up and kept.
 pub(crate) fn turn_ended(ctx: GnoblinCtx) {
-    let due: Vec<Obj> = HELD.with(|held| {
-        let mut held = held.borrow_mut();
-        let Some(held) = held.get_mut(&ctx) else {
-            return Vec::new();
-        };
+    let due: Vec<Obj> = change(ctx, |held| {
         let closing = std::mem::take(&mut held.closing);
         closing
             .into_iter()
@@ -229,7 +232,8 @@ pub(crate) fn turn_ended(ctx: GnoblinCtx) {
                 held.nodes.remove(obj);
             })
             .collect()
-    });
+    })
+    .unwrap_or_default();
     look_up_arrivals(ctx);
     if due.is_empty() {
         return;
@@ -248,48 +252,28 @@ pub(crate) fn turn_ended(ctx: GnoblinCtx) {
 ///
 /// It never reads the library's state, so it may be called while the state is borrowed.
 pub(crate) fn look_up_arrivals(ctx: GnoblinCtx) {
-    let arriving = HELD.with(|held| {
-        held.borrow_mut()
-            .get_mut(&ctx)
-            .map(|held| std::mem::take(&mut held.arriving))
-            .unwrap_or_default()
-    });
+    let arriving = change(ctx, |held| std::mem::take(&mut held.arriving)).unwrap_or_default();
     // Looked up outside the borrow, as `client_value` does.
     let mut again = Vec::new();
     for (node, tries) in arriving {
-        let known = HELD.with(|held| {
-            held.borrow()
-                .get(&ctx)
-                .is_some_and(|held| held.clients.contains_key(&node))
-        });
+        let known = read(ctx, |held| held.clients.contains_key(&node)).unwrap_or(false);
         if !known && look_up(ctx, node).is_err() && tries + 1 < ARRIVAL_TRIES {
             again.push((node, tries + 1));
         }
     }
     if !again.is_empty() {
-        HELD.with(|held| {
-            if let Some(held) = held.borrow_mut().get_mut(&ctx) {
-                held.arriving.extend(again);
-            }
-        });
+        change(ctx, |held| held.arriving.extend(again));
     }
-}
-
-/// The generation retired: what it held went with it.
-pub(crate) fn retired(ctx: GnoblinCtx) {
-    let gone = HELD.with(|held| held.borrow_mut().remove(&ctx));
-    drop(gone);
 }
 
 /// The node of a `Client` the library handed out and whose window is open, without asking the core: `None` for a handle it does not hold
 /// or one whose window closed.
 fn held_node(ctx: GnoblinCtx, obj: Obj) -> Option<u64> {
-    HELD.with(|held| {
-        let held = held.borrow();
-        let held = held.get(&ctx)?;
+    read(ctx, |held| {
         let node = *held.nodes.get(&obj)?;
         (!held.closing.contains(&node)).then_some(node)
     })
+    .flatten()
 }
 
 /// The node of the window the client `value` is, for a call of the member `member` (named in the message of a failure).

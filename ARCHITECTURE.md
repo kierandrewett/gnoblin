@@ -33,7 +33,8 @@ A shell that uses only the core never maps the std library.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process shell link and
   `gnoblin_main`, and owns the SONAME and the link flags.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
-  providers (window manager, portal dialogs, motion defaults) when a shell first uses it.
+  providers (window manager, portal dialogs, motion defaults) when a shell first uses it, and keeps everything it holds
+  for one generation in that generation's record (`generation/`), which ends it in one retire order.
 - `crates/gnoblin-core-abi`, `crates/gnoblin-std-abi`: the C ABI of each library: `repr(C)` types, error codes, the
   versioned function table, the export list and the `abi.lock` that CI checks.
 - `crates/gnoblin-shell-host`: the language-neutral shell host: generation contexts and the registrations they own, the

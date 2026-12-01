@@ -7,11 +7,8 @@
 //! writes to the arrays and the elements they handed out is done here by values (read a list, change it, write it back) and by the
 //! list objects, which make the scope's own copy of an inherited list on the first change.
 //!
-//! The two maps that give a scope its one object (`STYLE_OBJECTS`, `COLLECTION_STYLES`) are keyed by generation, and a generation's
-//! entries go when it retires ([`retired`]).
-
-use std::cell::RefCell;
-use std::collections::HashMap;
+//! The one object of each scope and the scope of each core collection a shell asked for the style of are kept in the generation's record
+//! (`generation/`), and go when it retires.
 
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, ClassBuilder, Cx};
@@ -29,31 +26,7 @@ use crate::object::record::{
 use crate::state::{Id, State};
 
 /// The selections a core collection was made by, from its own up to the root: each one's query and priority.
-type SelectionChain = Vec<(Vec<(String, Want)>, f64)>;
-
-thread_local! {
-    /// The object of each style: one for each scope, so asking for a scope again gives the one object.
-    static STYLE_OBJECTS: RefCell<HashMap<(GnoblinCtx, Id), Obj>> = RefCell::new(HashMap::new());
-
-    /// The style of each core collection a shell asked for one of: the chain of selections it was made by (a query and a priority each)
-    /// and the style, so the same collection gives the same scope.
-    static COLLECTION_STYLES: RefCell<HashMap<(GnoblinCtx, Obj), (SelectionChain, Id)>> = RefCell::new(HashMap::new());
-}
-
-/// The generation `ctx` retired: the entries that named its style objects and the scopes of its core collections go. The objects end with
-/// the generation's other objects.
-pub(crate) fn retired(ctx: GnoblinCtx) {
-    STYLE_OBJECTS.with(|objects| objects.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-    COLLECTION_STYLES.with(|scopes| scopes.borrow_mut().retain(|(owner, _), _| *owner != ctx));
-}
-
-/// How many entries `STYLE_OBJECTS` and `COLLECTION_STYLES` keep for the generation `ctx`.
-#[cfg(feature = "testing")]
-pub(crate) fn kept_for(ctx: GnoblinCtx) -> (usize, usize) {
-    let objects = STYLE_OBJECTS.with(|objects| objects.borrow().keys().filter(|(owner, _)| *owner == ctx).count());
-    let scopes = COLLECTION_STYLES.with(|scopes| scopes.borrow().keys().filter(|(owner, _)| *owner == ctx).count());
-    (objects, scopes)
-}
+pub(crate) type SelectionChain = Vec<(Vec<(String, Want)>, f64)>;
 
 /// What a `style` object holds: where its style lives.
 struct StyleRef {
@@ -352,7 +325,7 @@ fn terms_of(value: &Val) -> Res<Vec<(String, Want)>> {
 /// The object of a style, made the first time it is asked for.
 fn style_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
     let ctx = cx.ctx();
-    let known = STYLE_OBJECTS.with(|objects| objects.borrow().get(&(ctx, id)).copied());
+    let known = crate::generation::held(ctx, crate::generation::Kind::Style, id);
     if let Some(obj) = known
         && cx
             .with_state(obj, |held: &mut StyleRef| held.ctx == ctx && held.style == id)
@@ -361,7 +334,7 @@ fn style_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
         return cx.handout(obj);
     }
     let obj = cx.spawn("style", StyleRef { ctx, style: id })?;
-    STYLE_OBJECTS.with(|objects| objects.borrow_mut().insert((ctx, id), obj));
+    crate::generation::hold(ctx, crate::generation::Kind::Style, id, obj);
     cx.handout(obj)
 }
 
@@ -702,10 +675,11 @@ pub(crate) fn register_collection_augment(builder: &mut Builder) {
             // One selection is one scope: asking again for the style of the same collection gives the scope it made the first time, so
             // what was set on it is still there to read and to take back.
             let ctx = cx.ctx();
-            let known = COLLECTION_STYLES.with(|scopes| {
-                scopes
+            let known = crate::generation::find(ctx).and_then(|generation| {
+                generation
+                    .collection_styles
                     .borrow()
-                    .get(&(ctx, held))
+                    .get(&held)
                     .filter(|(chain, _)| *chain == selections)
                     .map(|(_, style)| *style)
             });
@@ -722,7 +696,9 @@ pub(crate) fn register_collection_augment(builder: &mut Builder) {
                 }
                 Ok(style)
             })?;
-            COLLECTION_STYLES.with(|scopes| scopes.borrow_mut().insert((ctx, held), (chain, style)));
+            if let Ok(generation) = crate::generation::of(ctx) {
+                generation.collection_styles.borrow_mut().insert(held, (chain, style));
+            }
             style_val(cx, style)
         });
 }
