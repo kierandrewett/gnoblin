@@ -62,6 +62,7 @@ pub(crate) fn query_keys(kind: u32) -> &'static [&'static str] {
             "width",
             "height",
             "workspace",
+            "scheme",
         ],
         abi::STD_COLLECTION_OUTPUTS => &[
             "id",
@@ -165,6 +166,7 @@ impl State {
                         .map(|workspace| workspace.id().to_owned())
                         .unwrap_or_default(),
                 ),
+                "scheme" => Want::Text(self.scheme.to_owned()),
                 _ => return None,
             }),
             abi::STD_COLLECTION_OUTPUTS => Some(match key {
@@ -206,6 +208,9 @@ impl State {
                 Some((_, alternatives)) => alternatives.push(want),
                 None => query.push((key, vec![want])),
             }
+        }
+        if query.iter().any(|(key, _)| key == "scheme") {
+            self.follow_scheme();
         }
         let id = crate::state::next_id();
         self.colls.insert(

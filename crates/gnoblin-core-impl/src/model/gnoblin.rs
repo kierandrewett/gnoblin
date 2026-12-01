@@ -156,6 +156,7 @@ pub(super) fn register(builder: &mut Builder) {
         .get("compositor", |_, cx| {
             glue::service_value(cx.ctx(), "compositor_settings")
         })
+        .get("appearance", |_, cx| glue::service_value(cx.ctx(), "appearance"))
         .method("version", |_, cx, _| session_service::version(cx))
         .method("motion", |_, cx, args| {
             let duration = args[0].double()?;

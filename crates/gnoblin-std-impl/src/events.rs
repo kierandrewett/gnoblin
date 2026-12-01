@@ -87,6 +87,8 @@ impl State {
             anim: crate::animation::engine::AnimState::default(),
             styles: crate::style::cascade::StyleState::default(),
             scene: crate::scene::SceneState::default(),
+            scheme: "light",
+            scheme_followed: false,
         };
         let clients = state.new_root(abi::STD_COLLECTION_CLIENTS, Source::Clients);
         let outputs = state.new_root(abi::STD_COLLECTION_OUTPUTS, Source::Outputs);
@@ -288,7 +290,7 @@ impl State {
 }
 
 /// Runs a handler over the state, then posts a turn and tells the listeners what it queued.
-fn handle(std: &Rc<Std>, f: impl FnOnce(&mut State)) {
+pub(crate) fn handle(std: &Rc<Std>, f: impl FnOnce(&mut State)) {
     f(&mut std.st.borrow_mut());
     schedule(std);
     std.drain();

@@ -101,7 +101,7 @@ pub struct ExitNotice {
 /// What the connection to the compositor's owner socket learned that is not a signal or an answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OwnerNotice {
-    /// A property of the one object of `class` (`session`, `idle`) changed, or was first published. The new value is the link's
+    /// A property of the one object of `class` (`session`, `idle`, `settings`) changed, or was first published. The new value is the link's
     /// `property`.
     Property {
         /// The object's type without its namespace.

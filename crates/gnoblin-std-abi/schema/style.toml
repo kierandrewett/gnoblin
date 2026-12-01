@@ -387,7 +387,7 @@ since = "0.2.0"
 optional = true
 
 # Which windows a selection holds: a field that is given must equal the window's, or for an `any_` field be one of its values. Fields of
-# one selection are all required to match.
+# one selection are all required to match. `scheme` is the one field that is not about the window: it is the session's colour scheme.
 [[object]]
 name = "style_query"
 since = "0.2.0"
@@ -497,6 +497,61 @@ name = "any_title"
 type = "list<string>"
 since = "0.2.0"
 optional = true
+
+# The session's colour scheme, `dark` or `light`: `dark` while `gnoblin.appearance.color_scheme` is `prefer-dark`, and `light` for `default`
+# and `prefer-light`. `default` is light because it states no preference, and an application that has none to follow draws light. It is the
+# session's and not the window's, so every window has the same one: a style selected by it applies to all the windows while the scheme
+# matches, applies at once when the scheme changes to it, and stops applying when the scheme changes away. Any other text is refused. The
+# library listens to the appearance from the first selection that names `scheme`, and not before.
+[[object.property]]
+name = "scheme"
+type = "string"
+since = "0.2.0"
+optional = true
+example.typescript = '''
+import { ClientStyle } from "gnoblin-std";
+
+const clients = ClientStyle.ofClients();
+clients.shadows = [{ y: 8, blur: 24, color: "#00000033" }];
+// A deeper shadow while the session prefers dark: no code runs when the preference changes.
+clients.where({ scheme: "dark" }).shadows = [{ y: 8, blur: 24, color: "#000000aa" }];
+'''
+example.python = '''
+from gnoblin.std import ClientStyle, Shadow, StyleQuery
+
+clients = ClientStyle.of_clients()
+clients.shadows = [Shadow(y=8, blur=24, color="#00000033")]
+# A deeper shadow while the session prefers dark: no code runs when the preference changes.
+clients.where(StyleQuery(scheme="dark")).shadows = [Shadow(y=8, blur=24, color="#000000aa")]
+'''
+example.rust = '''
+use gnoblin_std::prelude::*;
+use gnoblin_std::{ClientStyle, Shadow, StyleQuery};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin_std::Result<()> {
+    let objects = g.objects()?.std()?;
+    let clients = ClientStyle::of_clients(&objects)?;
+    clients.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#00000033".to_owned(),
+        ..Shadow::default()
+    }])?;
+    // A deeper shadow while the session prefers dark: no code runs when the preference changes.
+    let dark = StyleQuery {
+        scheme: Some("dark".to_owned()),
+        ..StyleQuery::default()
+    };
+    clients.where_(&dark, None)?.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#000000aa".to_owned(),
+        ..Shadow::default()
+    }])?;
+    Ok(())
+}
+'''
 
 # Where each property of a window's resolved style came from: `default`, `global`, `workspace:<id>`, `where(<query>)` or `client`.
 [[object]]

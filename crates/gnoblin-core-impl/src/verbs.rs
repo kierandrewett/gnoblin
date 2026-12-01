@@ -89,7 +89,7 @@ pub trait VerbLink {
     /// The connection is gone.
     fn call(&mut self, call: VerbCall) -> Result<(), String>;
 
-    /// What the compositor last published for `name` of the one object of `class` (`session`, `idle`), or nothing when it published
+    /// What the compositor last published for `name` of the one object of `class` (`session`, `idle`, `settings`), or nothing when it published
     /// none or the link keeps none.
     fn property(&self, class: &str, name: &str) -> Option<Value> {
         let _ = (class, name);
@@ -318,16 +318,16 @@ pub(crate) fn ipc_version() -> Version {
     Version::new(major, minor, patch)
 }
 
-/// The properties the link keeps of the objects of the `gnoblin` namespace it follows (`session`, `idle`): by the object's type and the
+/// The properties the link keeps of the objects of the `gnoblin` namespace it follows (`session`, `idle`, `settings`): by the object's type and the
 /// property's name.
 type Props = Arc<Mutex<BTreeMap<(String, String), Value>>>;
 
 /// The objects whose properties the link keeps. The compositor publishes one of each.
-const FOLLOWED: &[&str] = &["session", "idle"];
+const FOLLOWED: &[&str] = &["session", "idle", "settings"];
 
 /// [`VerbLink`] over a connection to the owner socket, served by a thread of its own: it subscribes to the whole object graph (so
 /// it knows each object's type and sees every signal), makes the calls it is given and publishes what comes back. It keeps the
-/// properties of the `session` and `idle` objects as the compositor publishes them and says when one changed.
+/// properties of the `session`, `idle` and `settings` objects as the compositor publishes them and says when one changed.
 pub struct OwnerSocketLink {
     commands: Sender<VerbCall>,
     /// Written to wake the thread when a command is waiting.

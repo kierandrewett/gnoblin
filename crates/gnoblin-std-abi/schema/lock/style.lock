@@ -132,6 +132,7 @@ member | style_query.height | property double rw,optional | 0.2.0
 member | style_query.id | property string rw,optional | 0.2.0
 member | style_query.maximised | property bool rw,optional | 0.2.0
 member | style_query.minimised | property bool rw,optional | 0.2.0
+member | style_query.scheme | property string rw,optional | 0.2.0
 member | style_query.title | property string rw,optional | 0.2.0
 member | style_query.width | property double rw,optional | 0.2.0
 member | style_query.workspace | property string rw,optional | 0.2.0

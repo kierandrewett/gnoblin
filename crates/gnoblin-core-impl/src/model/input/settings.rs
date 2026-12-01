@@ -1,15 +1,17 @@
-//! The settings a shell writes to the configuration document: what it wrote to `keyboard`, `mouse` and `touchpad`, and to the compositor's own
-//! settings, checked when it is written and kept as one ledger.
+//! The settings a shell writes to the configuration document: what it wrote to `keyboard`, `mouse` and `touchpad`, to the compositor's own
+//! settings and to the session's appearance, checked when it is written and kept as one ledger.
 //!
 //! The compositor reads the device settings from the `input` section of the configuration document, once for each kind of device and not for
 //! each device, so a write on one mouse is the setting of every mouse, and another mouse reads it too. Its own settings are the `compositor`
-//! section, which it reads when it starts, so a write to them applies at the next login. The ledger is the generation's: it holds what was
+//! section, which it reads when it starts, so a write to them applies at the next login. The appearance (`gnoblin.appearance`) is the
+//! `appearance` section, which the compositor applies as soon as the document is committed. The ledger is the generation's: it holds what was
 //! written, in the order each setting was first written, and a number that grows with each change. `document` is its text in the document's
-//! own spelling (`{"input":{"mouse":{"speed":0.5}},"compositor":{"user-shaders":false}}`); a host commits it, and commits it again when
-//! `document_revision` has grown: the JavaScript runtime for a TypeScript shell, and for every other shell the core's shell host
-//! (`crate::document`). Writing none takes a setting back to the system's. This module reaches no compositor: a write is checked
-//! against the ranges the configuration schema accepts, and nothing more.
+//! own spelling (`{"input":{"mouse":{"speed":0.5}},"compositor":{"user-shaders":false},"appearance":{"color-scheme":"prefer-dark"}}`); a host
+//! commits it, and commits it again when `document_revision` has grown: the JavaScript runtime for a TypeScript shell, and for every other
+//! shell the core's shell host (`crate::document`). Writing none takes a setting back to the system's. This module reaches no compositor: a
+//! write is checked against the ranges the configuration schema accepts, and nothing more.
 
+use gnoblin_config::appearance::{Accent, AccentRgb};
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Fail, Obj, Res, Val};
 
@@ -19,9 +21,15 @@ use super::with;
 /// The acceleration profiles, in the spelling of the catalog's `acceleration_profile` and of the document.
 const PROFILES: [&str; 3] = ["default", "flat", "adaptive"];
 
-/// One setting of a kind of device.
+/// The colour schemes, in the spelling of the catalog's `color_scheme` and of the document.
+const SCHEMES: [&str; 3] = ["default", "prefer-dark", "prefer-light"];
+
+/// The contrast levels, in the spelling of the catalog's `contrast_level`. The document holds `high` as `high-contrast = true`.
+const CONTRASTS: [&str; 2] = ["normal", "high"];
+
+/// One setting of a kind of device, of the compositor or of the appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DeviceSetting {
+pub(in crate::model) enum DeviceSetting {
     RepeatRate,
     RepeatDelay,
     MouseSensitivity,
@@ -33,18 +41,29 @@ pub(super) enum DeviceSetting {
     TapToClick,
     /// `compositor.user-shaders`, the compositor's own setting (`gnoblin.compositor.user_shaders`).
     UserShaders,
+    /// `appearance.color-scheme` (`gnoblin.appearance.color_scheme`).
+    ColorScheme,
+    /// `appearance.accent` (`gnoblin.appearance.accent`).
+    Accent,
+    /// `appearance.high-contrast` (`gnoblin.appearance.contrast`).
+    Contrast,
+    /// `appearance.reduced-motion` (`gnoblin.appearance.reduced_motion`).
+    ReducedMotion,
 }
 
 /// What a setting holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum DeviceSettingValue {
+pub(in crate::model) enum DeviceSettingValue {
     Number(f64),
     Flag(bool),
+    /// One of the names of an enum, in the document's spelling.
     Profile(&'static str),
+    /// An accent: a named one, or a colour.
+    Colour(Accent),
 }
 
 impl DeviceSetting {
-    /// The kind of device it belongs to, none for a setting of the compositor.
+    /// The kind of device it belongs to, none for a setting of the compositor or of the appearance.
     fn kind(self) -> Option<InputDeviceKind> {
         match self {
             DeviceSetting::RepeatRate | DeviceSetting::RepeatDelay => Some(InputDeviceKind::Keyboard),
@@ -55,12 +74,35 @@ impl DeviceSetting {
             | DeviceSetting::TouchpadAcceleration
             | DeviceSetting::TouchpadNaturalScroll
             | DeviceSetting::TapToClick => Some(InputDeviceKind::Touchpad),
-            DeviceSetting::UserShaders => None,
+            DeviceSetting::UserShaders
+            | DeviceSetting::ColorScheme
+            | DeviceSetting::Accent
+            | DeviceSetting::Contrast
+            | DeviceSetting::ReducedMotion => None,
+        }
+    }
+
+    /// The section of the document a setting of no device is in: `compositor` or `appearance`.
+    fn section(self) -> &'static str {
+        match self {
+            DeviceSetting::ColorScheme
+            | DeviceSetting::Accent
+            | DeviceSetting::Contrast
+            | DeviceSetting::ReducedMotion => "appearance",
+            _ => "compositor",
+        }
+    }
+
+    /// What a refusal calls the object of a setting of no device.
+    fn owner(self) -> &'static str {
+        match self.section() {
+            "appearance" => "gnoblin.appearance",
+            _ => "CompositorSettings",
         }
     }
 
     /// The name of the property on the class of the kind.
-    pub(super) fn property(self) -> &'static str {
+    pub(in crate::model) fn property(self) -> &'static str {
         match self {
             DeviceSetting::RepeatRate => "repeat_rate",
             DeviceSetting::RepeatDelay => "repeat_delay",
@@ -69,6 +111,10 @@ impl DeviceSetting {
             DeviceSetting::MouseNaturalScroll | DeviceSetting::TouchpadNaturalScroll => "natural_scroll",
             DeviceSetting::TapToClick => "tap_to_click",
             DeviceSetting::UserShaders => "user_shaders",
+            DeviceSetting::ColorScheme => "color_scheme",
+            DeviceSetting::Accent => "accent",
+            DeviceSetting::Contrast => "contrast",
+            DeviceSetting::ReducedMotion => "reduced_motion",
         }
     }
 
@@ -82,6 +128,10 @@ impl DeviceSetting {
             DeviceSetting::MouseNaturalScroll | DeviceSetting::TouchpadNaturalScroll => "natural-scroll",
             DeviceSetting::TapToClick => "tap-to-click",
             DeviceSetting::UserShaders => "user-shaders",
+            DeviceSetting::ColorScheme => "color-scheme",
+            DeviceSetting::Accent => "accent",
+            DeviceSetting::Contrast => "high-contrast",
+            DeviceSetting::ReducedMotion => "reduced-motion",
         }
     }
 
@@ -92,10 +142,16 @@ impl DeviceSetting {
             DeviceSetting::RepeatDelay => "a whole number of milliseconds from 1 to 10000",
             DeviceSetting::MouseSensitivity | DeviceSetting::TouchpadSensitivity => "a number from -1 to 1",
             DeviceSetting::MouseAcceleration | DeviceSetting::TouchpadAcceleration => "one of default, flat, adaptive",
+            DeviceSetting::ColorScheme => "one of default, prefer-dark, prefer-light",
+            DeviceSetting::Contrast => "one of normal, high",
+            DeviceSetting::Accent => {
+                "a named accent (blue, teal, green, yellow, orange, red, pink, purple, slate), #rgb or #rrggbb"
+            }
             DeviceSetting::MouseNaturalScroll
             | DeviceSetting::TouchpadNaturalScroll
             | DeviceSetting::TapToClick
-            | DeviceSetting::UserShaders => "true or false",
+            | DeviceSetting::UserShaders
+            | DeviceSetting::ReducedMotion => "true or false",
         }
     }
 
@@ -107,7 +163,16 @@ impl DeviceSetting {
             (_, DeviceSettingValue::Number(number)) => number_text(number),
             (_, DeviceSettingValue::Flag(flag)) => flag.to_string(),
             (_, DeviceSettingValue::Profile(name)) => format!("\"{name}\""),
+            (_, DeviceSettingValue::Colour(accent)) => format!("\"{}\"", accent_text(accent)),
         }
+    }
+}
+
+/// An accent in the spelling the document and the `accent` property use: a named accent by its name, a colour as `#rrggbb`.
+pub(in crate::model) fn accent_text(accent: Accent) -> String {
+    match accent {
+        Accent::Named(name) => name.to_owned(),
+        Accent::Hex(AccentRgb { red, green, blue }) => format!("#{red:02x}{green:02x}{blue:02x}"),
     }
 }
 
@@ -129,7 +194,7 @@ pub(in crate::model) struct SettingsLedger {
 }
 
 impl SettingsLedger {
-    pub(super) fn get(&self, setting: DeviceSetting) -> Option<DeviceSettingValue> {
+    pub(in crate::model) fn get(&self, setting: DeviceSetting) -> Option<DeviceSettingValue> {
         self.entries
             .iter()
             .find(|(held, _)| *held == setting)
@@ -166,18 +231,19 @@ impl SettingsLedger {
     }
 
     /// The sections of the configuration document the written settings make: `input` with a group for each kind of device, then
-    /// `compositor`; `{}` when none is written.
+    /// `compositor`, then `appearance`; `{}` when none is written.
     pub(super) fn document(&self) -> String {
         let mut groups: Vec<(&'static str, Vec<String>)> = Vec::new();
-        let mut compositor: Vec<String> = Vec::new();
+        let mut others: Vec<(&'static str, Vec<String>)> = Vec::new();
         for (setting, value) in &self.entries {
             let item = format!("\"{}\":{}", setting.key(), setting.document(*value));
-            match setting.kind() {
-                Some(kind) => match groups.iter_mut().find(|(name, _)| *name == kind.group()) {
-                    Some((_, items)) => items.push(item),
-                    None => groups.push((kind.group(), vec![item])),
-                },
-                None => compositor.push(item),
+            let (list, name) = match setting.kind() {
+                Some(kind) => (&mut groups, kind.group()),
+                None => (&mut others, setting.section()),
+            };
+            match list.iter_mut().find(|(held, _)| *held == name) {
+                Some((_, items)) => items.push(item),
+                None => list.push((name, vec![item])),
             }
         }
         let mut sections: Vec<String> = Vec::new();
@@ -188,8 +254,10 @@ impl SettingsLedger {
                 .collect();
             sections.push(format!("\"input\":{{{}}}", kinds.join(",")));
         }
-        if !compositor.is_empty() {
-            sections.push(format!("\"compositor\":{{{}}}", compositor.join(",")));
+        for section in ["compositor", "appearance"] {
+            if let Some((_, items)) = others.iter().find(|(name, _)| *name == section) {
+                sections.push(format!("\"{section}\":{{{}}}", items.join(",")));
+            }
         }
         format!("{{{}}}", sections.join(","))
     }
@@ -205,7 +273,28 @@ pub(super) fn read(cx: &Cx<'_>, setting: DeviceSetting) -> Res<Val> {
         DeviceSettingValue::Number(number) => Val::Double(number),
         DeviceSettingValue::Flag(flag) => Val::Bool(flag),
         DeviceSettingValue::Profile(name) => cx.enum_val("acceleration_profile", name)?,
+        DeviceSettingValue::Colour(accent) => Val::Text(accent_text(accent)),
     })
+}
+
+/// The name among `names` that `value` is, a value of the catalog's enum `class`. `refuse` makes the failure of a value that is none of them.
+fn enum_name(
+    cx: &Cx<'_>,
+    class: &str,
+    names: &[&'static str],
+    value: &Val,
+    refuse: &dyn Fn(String) -> Fail,
+) -> Res<&'static str> {
+    let wanted = value.enum_value()?;
+    names
+        .iter()
+        .copied()
+        .find(|name| {
+            cx.enum_val(class, name)
+                .and_then(|known| known.enum_value())
+                .is_ok_and(|known| known == wanted)
+        })
+        .ok_or_else(|| refuse(format!("enum value {wanted}")))
 }
 
 /// Checks `value` for `setting`. None for a value of none, which takes the setting back to the system's.
@@ -237,21 +326,26 @@ fn accept(cx: &Cx<'_>, setting: DeviceSetting, value: &Val, target: &str) -> Res
             DeviceSettingValue::Number(speed)
         }
         DeviceSetting::MouseAcceleration | DeviceSetting::TouchpadAcceleration => {
-            let wanted = value.enum_value()?;
-            let found = PROFILES.iter().find(|name| {
-                cx.enum_val("acceleration_profile", name)
-                    .and_then(|known| known.enum_value())
-                    .is_ok_and(|known| known == wanted)
-            });
-            match found {
-                Some(name) => DeviceSettingValue::Profile(name),
-                None => return Err(refuse(format!("enum value {wanted}"))),
+            DeviceSettingValue::Profile(enum_name(cx, "acceleration_profile", &PROFILES, value, &refuse)?)
+        }
+        DeviceSetting::ColorScheme => {
+            DeviceSettingValue::Profile(enum_name(cx, "color_scheme", &SCHEMES, value, &refuse)?)
+        }
+        DeviceSetting::Contrast => {
+            DeviceSettingValue::Flag(enum_name(cx, "contrast_level", &CONTRASTS, value, &refuse)? == "high")
+        }
+        DeviceSetting::Accent => {
+            let text = value.text()?;
+            match Accent::parse(text) {
+                Ok(accent) => DeviceSettingValue::Colour(accent),
+                Err(_) => return Err(refuse(format!("{text:?}"))),
             }
         }
         DeviceSetting::MouseNaturalScroll
         | DeviceSetting::TouchpadNaturalScroll
         | DeviceSetting::TapToClick
-        | DeviceSetting::UserShaders => DeviceSettingValue::Flag(value.bool()?),
+        | DeviceSetting::UserShaders
+        | DeviceSetting::ReducedMotion => DeviceSettingValue::Flag(value.bool()?),
     }))
 }
 
@@ -282,15 +376,13 @@ pub(super) fn write(cx: &Cx<'_>, device: Obj, setting: DeviceSetting, value: &Va
     Ok(())
 }
 
-/// Writes `setting` of the compositor (`gnoblin.compositor`). The setting applies at the next login: the ledger holds it, the document the host
-/// commits has it, and the object that was written is told the property changed when it did.
-pub(super) fn write_compositor(cx: &Cx<'_>, setting: DeviceSetting, value: &Val) -> Res<()> {
-    let target = format!("CompositorSettings.{}", setting.property());
+/// Writes `setting` of a service that is not a device: the compositor's (`gnoblin.compositor`), which applies at the next login, or the
+/// appearance's (`gnoblin.appearance`), which the compositor applies as soon as the host commits the document. The ledger holds it and the
+/// document the host commits has it. True when the ledger changed: the service tells its own listeners.
+pub(in crate::model) fn write_service(cx: &Cx<'_>, setting: DeviceSetting, value: &Val) -> Res<bool> {
+    let target = format!("{}.{}", setting.owner(), setting.property());
     let accepted = accept(cx, setting, value, &target)?;
-    if with(cx.ctx(), |table| table.settings.set(setting, accepted)) {
-        cx.changed_on(cx.me(), setting.property());
-    }
-    Ok(())
+    Ok(with(cx.ctx(), |table| table.settings.set(setting, accepted)))
 }
 
 #[cfg(test)]
@@ -332,5 +424,29 @@ mod tests {
         );
         assert!(ledger.set(DeviceSetting::UserShaders, None));
         assert_eq!(ledger.document(), r#"{"input":{"mouse":{"speed":0.5}}}"#);
+    }
+
+    #[test]
+    fn the_appearance_settings_make_the_last_section_and_an_accent_is_spelled_as_the_document_does() {
+        let mut ledger = SettingsLedger::default();
+        assert!(ledger.set(
+            DeviceSetting::Accent,
+            Some(DeviceSettingValue::Colour(Accent::parse("#3584E4").expect("a colour")))
+        ));
+        assert!(ledger.set(
+            DeviceSetting::ColorScheme,
+            Some(DeviceSettingValue::Profile("prefer-dark"))
+        ));
+        assert!(ledger.set(DeviceSetting::UserShaders, Some(DeviceSettingValue::Flag(false))));
+        assert!(ledger.set(DeviceSetting::Contrast, Some(DeviceSettingValue::Flag(true))));
+        assert_eq!(
+            ledger.document(),
+            r##"{"compositor":{"user-shaders":false},"appearance":{"accent":"#3584e4","color-scheme":"prefer-dark","high-contrast":true}}"##
+        );
+        assert!(ledger.set(
+            DeviceSetting::Accent,
+            Some(DeviceSettingValue::Colour(Accent::parse("teal").expect("a name")))
+        ));
+        assert!(ledger.document().contains(r#""accent":"teal""#));
     }
 }

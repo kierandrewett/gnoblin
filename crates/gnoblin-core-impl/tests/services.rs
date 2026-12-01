@@ -2215,3 +2215,254 @@ fn the_root_no_longer_has_the_members_timers_and_version_replaced() {
         );
     }
 }
+
+// ---- appearance ------------------------------------------------------------------------------------------------------------
+
+/// The value of the enum `class` named `name`.
+fn enum_of(rig: &Rig, class: &str, name: &str) -> Val {
+    let class = rig.class(class);
+    let value = rig
+        .api
+        .member(class, abi::MEMBER_VALUE, name)
+        .unwrap_or_else(|error| panic!("no value {name}: {error}"));
+    Val::Enum { class, value }
+}
+
+/// What the listeners of the appearance's properties were told: the property and the value it was told with.
+type Told = Rc<RefCell<Vec<(&'static str, Val)>>>;
+
+/// Listens to the change of each property of the appearance. The registrations end when they are dropped.
+fn watch_appearance(rig: &Rig, appearance: Obj, told: &Told) -> Vec<impl Sized> {
+    ["color_scheme", "accent", "contrast", "reduced_motion"]
+        .into_iter()
+        .map(|name| {
+            let member = rig.member(appearance, abi::MEMBER_PROPERTY, name);
+            let told = Rc::clone(told);
+            rig.api
+                .listen(appearance, member, move |_, args| {
+                    told.borrow_mut().push((name, args[0].clone()));
+                    Ok(Val::None)
+                })
+                .expect("a listener")
+        })
+        .collect()
+}
+
+/// The `settings` object's accent components for the colour `rgb`.
+fn publish_accent(rig: &Rig, rgb: (u8, u8, u8)) {
+    for (name, channel) in [("accent_red", rgb.0), ("accent_green", rgb.1), ("accent_blue", rgb.2)] {
+        rig.owner
+            .publish("settings", name, Value::Double(f64::from(channel) / 255.0));
+    }
+}
+
+fn root_appearance(rig: &Rig) -> Obj {
+    rig.object(rig.prop(root_of(rig), "appearance"))
+}
+
+#[test]
+fn appearance_reads_the_stock_values_until_the_compositor_publishes_others() {
+    let rig = Rig::new();
+    let appearance = root_appearance(&rig);
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "default"));
+    assert_eq!(rig.text_of(appearance, "accent"), "");
+    assert!(rig.is(&rig.prop(appearance, "contrast"), "normal"));
+    assert!(!rig.flag(appearance, "reduced_motion"));
+    assert_eq!(
+        root_appearance(&rig),
+        appearance,
+        "the appearance is one object for the generation"
+    );
+}
+
+/// A scheme change of the compositor's `settings` object reaches the shell as the change of the property, with the new value, once for each change.
+#[test]
+fn a_shell_hears_the_colour_scheme_the_compositor_publishes_with_the_new_value() {
+    let rig = Rig::new();
+    let appearance = root_appearance(&rig);
+    let told = Told::default();
+    let _watching = watch_appearance(&rig, appearance, &told);
+    rig.settle();
+    assert!(told.borrow().is_empty(), "nothing changed yet");
+
+    rig.owner.publish("settings", "color_scheme", Value::Uint(1));
+    rig.settle();
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "prefer-dark"));
+    assert_eq!(told.borrow().len(), 1);
+    assert_eq!(told.borrow()[0].0, "color_scheme");
+    assert!(rig.is(&told.borrow()[0].1, "prefer-dark"));
+
+    rig.owner.publish("settings", "color_scheme", Value::Uint(1));
+    rig.settle();
+    assert_eq!(told.borrow().len(), 1, "the same value is no change");
+
+    rig.owner.publish("settings", "color_scheme", Value::Uint(2));
+    rig.settle();
+    assert_eq!(told.borrow().len(), 2);
+    assert!(rig.is(&told.borrow()[1].1, "prefer-light"));
+
+    rig.owner.publish("settings", "color_scheme", Value::Uint(0));
+    rig.settle();
+    assert!(rig.is(&told.borrow()[2].1, "default"));
+    assert_eq!(told.borrow().len(), 3);
+}
+
+#[test]
+fn the_accent_contrast_and_reduced_motion_are_read_from_the_settings_object_and_told() {
+    let rig = Rig::new();
+    let appearance = root_appearance(&rig);
+    let told = Told::default();
+    let _watching = watch_appearance(&rig, appearance, &told);
+
+    // A colour is three properties of the object and one change: a named accent keeps its name, any other colour is `#rrggbb`.
+    publish_accent(&rig, (0x35, 0x84, 0xe4));
+    rig.settle();
+    assert_eq!(rig.text_of(appearance, "accent"), "blue");
+    publish_accent(&rig, (0x11, 0x22, 0x33));
+    rig.settle();
+    assert_eq!(rig.text_of(appearance, "accent"), "#112233");
+    for name in ["accent_red", "accent_green", "accent_blue"] {
+        rig.owner.publish("settings", name, Value::Double(-1.0));
+    }
+    rig.settle();
+    assert_eq!(
+        rig.text_of(appearance, "accent"),
+        "",
+        "a component outside [0, 1] is no accent"
+    );
+    let accents: Vec<String> = told
+        .borrow()
+        .iter()
+        .filter(|(name, _)| *name == "accent")
+        .map(|(_, value)| value.text().expect("text").to_owned())
+        .collect();
+    assert_eq!(accents, ["blue", "#112233", ""]);
+
+    rig.owner.publish("settings", "contrast", Value::Uint(1));
+    rig.owner.publish("settings", "reduced_motion", Value::Uint(1));
+    rig.settle();
+    assert!(rig.is(&rig.prop(appearance, "contrast"), "high"));
+    assert!(rig.flag(appearance, "reduced_motion"));
+    let told = told.borrow();
+    let contrast = told.iter().find(|(name, _)| *name == "contrast").expect("told");
+    assert!(rig.is(&contrast.1, "high"));
+    let motion = told.iter().find(|(name, _)| *name == "reduced_motion").expect("told");
+    assert_eq!(motion.1.bool(), Ok(true));
+}
+
+/// A write is the shell's override of the `appearance` section: the document the host commits has it, the property reads it back and
+/// tells it, the compositor publishing the same value later tells nothing more, and `reset` takes it back.
+#[test]
+fn a_write_is_the_shells_override_of_the_appearance_section() {
+    let rig = Rig::new();
+    let appearance = root_appearance(&rig);
+    let input = rig.object(rig.prop(root_of(&rig), "input"));
+    let document = || rig.text_of(input, "document");
+    let revision = || rig.prop(input, "document_revision").uint().expect("a number");
+    let told = Told::default();
+    let _watching = watch_appearance(&rig, appearance, &told);
+    let write = |name: &str, value: Val| {
+        let member = rig.member(appearance, abi::MEMBER_PROPERTY, name);
+        rig.api.set(appearance, member, &value)
+    };
+    assert_eq!((document().as_str(), revision()), ("{}", 0));
+
+    write("color_scheme", enum_of(&rig, "color_scheme", "prefer-dark")).expect("a scheme");
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "prefer-dark"));
+    assert_eq!(
+        (document().as_str(), revision()),
+        (r#"{"appearance":{"color-scheme":"prefer-dark"}}"#, 1)
+    );
+    rig.settle();
+    assert_eq!(told.borrow().len(), 1, "the write is told");
+    assert!(rig.is(&told.borrow()[0].1, "prefer-dark"));
+
+    // The compositor applies the committed document and publishes the same value: nothing new to tell.
+    rig.owner.publish("settings", "color_scheme", Value::Uint(1));
+    rig.settle();
+    assert_eq!(told.borrow().len(), 1);
+
+    write("color_scheme", enum_of(&rig, "color_scheme", "prefer-dark")).expect("the same value");
+    assert_eq!(revision(), 1, "the same value is no change");
+
+    write("accent", Val::Text("#3584E4".to_owned())).expect("a colour");
+    write("contrast", enum_of(&rig, "contrast_level", "high")).expect("a contrast");
+    write("reduced_motion", Val::Bool(true)).expect("a flag");
+    assert_eq!(
+        rig.text_of(appearance, "accent"),
+        "blue",
+        "a colour that is a named accent reads as its name"
+    );
+    assert_eq!(
+        document(),
+        r##"{"appearance":{"color-scheme":"prefer-dark","accent":"#3584e4","high-contrast":true,"reduced-motion":true}}"##
+    );
+    // The document is one the compositor's validator accepts, and it means what the shell wrote.
+    let config =
+        gnoblin_config::Config::from_json_bytes(document().as_bytes()).expect("the compositor accepts the document");
+    let section = config.appearance.expect("the appearance section");
+    assert_eq!(section.color_scheme, Some(gnoblin_config::ColorScheme::PreferDark));
+    assert_eq!(section.accent.as_deref(), Some("#3584e4"));
+    assert_eq!(section.high_contrast, Some(true));
+    assert_eq!(section.reduced_motion, Some(true));
+    rig.settle();
+    let names: Vec<&str> = told.borrow().iter().map(|(name, _)| *name).collect();
+    // The object layer tells every write of a property, the write of the value it held included (the second `color_scheme`); the
+    // compositor publishing the value of a write told nothing (above).
+    assert_eq!(
+        names,
+        ["color_scheme", "color_scheme", "accent", "contrast", "reduced_motion"]
+    );
+
+    // A value the setting does not accept is refused, and leaves the setting.
+    let refused = write("accent", Val::Text("puce".to_owned())).expect_err("not an accent");
+    assert!(refused.to_string().contains("gnoblin.appearance.accent"), "{refused}");
+    assert!(refused.to_string().contains("puce"), "{refused}");
+    write("accent", Val::Text(String::new())).expect_err("the way back is `reset`");
+    write("reduced_motion", Val::Text("yes".to_owned())).expect_err("a boolean only");
+    assert_eq!(rig.text_of(appearance, "accent"), "blue");
+
+    // `reset` gives the override back: the document drops the key and the property reads what the compositor holds.
+    rig.owner.publish("settings", "color_scheme", Value::Uint(2));
+    rig.settle();
+    assert!(
+        rig.is(&rig.prop(appearance, "color_scheme"), "prefer-dark"),
+        "the override wins while it stands"
+    );
+    rig.call(appearance, "reset", &[Val::Text("color_scheme".to_owned())]);
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "prefer-light"));
+    assert_eq!(
+        document(),
+        r##"{"appearance":{"accent":"#3584e4","high-contrast":true,"reduced-motion":true}}"##
+    );
+    rig.settle();
+    let last = told.borrow().last().cloned().expect("told");
+    assert_eq!(last.0, "color_scheme");
+    assert!(rig.is(&last.1, "prefer-light"));
+    let before = revision();
+    rig.call(appearance, "reset", &[Val::Text("color_scheme".to_owned())]);
+    assert_eq!(
+        revision(),
+        before,
+        "giving up a setting that is not written is no change"
+    );
+    rig.try_call(appearance, "reset", &[Val::Text("no_such_setting".to_owned())])
+        .expect_err("a name the service has no setting for");
+}
+
+#[test]
+fn a_shell_with_no_owner_connection_reads_the_stock_appearance_and_still_writes_its_override() {
+    let rig = Rig::with(false, false);
+    let appearance = root_appearance(&rig);
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "default"));
+    let member = rig.member(appearance, abi::MEMBER_PROPERTY, "color_scheme");
+    rig.api
+        .set(appearance, member, &enum_of(&rig, "color_scheme", "prefer-light"))
+        .expect("a scheme");
+    assert!(rig.is(&rig.prop(appearance, "color_scheme"), "prefer-light"));
+    let input = rig.object(rig.prop(root_of(&rig), "input"));
+    assert_eq!(
+        rig.text_of(input, "document"),
+        r#"{"appearance":{"color-scheme":"prefer-light"}}"#
+    );
+}

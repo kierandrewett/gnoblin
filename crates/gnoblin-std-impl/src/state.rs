@@ -234,6 +234,11 @@ pub(crate) struct State {
     pub(crate) styles: crate::style::cascade::StyleState,
     /// The scene nodes the shell made.
     pub(crate) scene: crate::scene::SceneState,
+    /// The session's colour scheme as a style query names it: `dark` while the appearance prefers dark, else `light`. It is `light` until
+    /// the first selection that names `scheme` makes the library follow the appearance (`follow_scheme`).
+    pub(crate) scheme: &'static str,
+    /// The library follows the appearance: a selection named `scheme`, and the core's listener for it is made.
+    pub(crate) scheme_followed: bool,
 }
 
 /// One generation's library state and the flags that decide what runs when.

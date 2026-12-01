@@ -13,9 +13,9 @@ separate programs, or write your own.
 Without a shell of your own, Gnoblin runs its packaged default: titlebars, workspaces, keys and a launcher, with no bar or
 wallpaper (see [Start Gnoblin](/starting-gnoblin#the-packaged-default)).
 
-Gnoblin itself provides window management, locking, desktop services and a small recovery panel for shell setup. Native
-notifications and the keyboard-layout popup are optional. Run one notification daemon only: leave Gnoblin's native
-notifications off when you use Mako.
+Gnoblin itself provides window management, locking, [desktop services](/guides/desktop-services) (a keyring, a portal backend and
+a location agent) and a small recovery panel for shell setup. It has no notification daemon and no keyboard-layout popup: your
+shell or a program you start, such as Mako, provides them. Run one notification daemon only.
 
 ## Waybar, Fuzzel and Mako
 
