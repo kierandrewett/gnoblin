@@ -44,10 +44,14 @@ crate-type = ["cdylib"]
 gnoblin = { path = "/path/to/gnoblin/crates/gnoblin" }
 ```
 
-The `gnoblin` crate brings the std library (workspaces, layouts and window styles) as `gnoblin::std`. A shell that uses only the
-core says `default-features = false` and never loads it. The finished library asks for the installed `libgnoblin-core.so.1` at
-run time, so it carries no copy of Gnoblin. Keep the default `panic = "unwind"`: a panic in a callback is then logged and the
-next event is still delivered, and a build with `panic = "abort"` is refused. The shell needs no `unsafe` code.
+What this manifest gives you:
+
+- The std library (workspaces, layouts and window styles) comes with the `gnoblin` crate as `gnoblin::std`. A shell that uses only
+  the core sets `default-features = false` and never loads it.
+- The finished library loads the installed `libgnoblin-core.so.1` at run time, so it carries no copy of Gnoblin.
+- Keep the default `panic = "unwind"`. A panic in a callback is then logged and the next event still arrives; a build with
+  `panic = "abort"` is refused.
+- The shell needs no `unsafe` code.
 
 ## Bind a key
 
