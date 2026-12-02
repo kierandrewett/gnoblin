@@ -15,9 +15,9 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["dbus", "pipewire"]
-# The clients of services on D-Bus (UPower, the session's privacy agent). Without it those services read `available: false` with the
-# reason `unsupported`.
-dbus = ["dep:zbus", "dep:futures-lite"]
+# The clients of services on D-Bus (UPower, the session's privacy agent, the media players). Without it those services read
+# `available: false` with the reason `unsupported`.
+dbus = ["dep:zbus", "dep:futures-lite", "dep:futures-channel", "dep:async-io"]
 # The client of PipeWire (`audio`). Without it `audio` reads `available: false` with the reason `unsupported`.
 pipewire = ["dep:pipewire", "dep:serde_json"]
 
@@ -30,10 +30,13 @@ gnoblin-object = { path = "../gnoblin-object" }
 gnoblin-core = { path = "../gnoblin-core" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-services-abi = { path = "../gnoblin-services-abi" }
-# The clients of UPower on the system bus and of the privacy agent on the session bus, each on a thread of the library's own.
+# The clients of UPower on the system bus and of the privacy and MPRIS players on the session bus, each on a thread of the library's own.
 zbus = { workspace = true, optional = true }
 # The one blocking wait of those threads, and the streams they race.
 futures-lite = { workspace = true, optional = true }
+# The channel the shell's commands reach the media client on, and its timer for a call that is not answered.
+futures-channel = { workspace = true, optional = true }
+async-io = { workspace = true, optional = true }
 # The client of PipeWire's graph (the registry, nodes' `Props`, links, the `default` metadata), on a thread of the library's own.
 pipewire = { version = "0.10", features = ["v0_3_34"], optional = true }
 # The values of the `default` metadata are JSON (`{"name": "alsa_output..."}`).

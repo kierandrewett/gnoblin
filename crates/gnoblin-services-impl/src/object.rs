@@ -53,6 +53,7 @@ fn build() -> Library {
     crate::audio::register(&mut builder);
     crate::power::register(&mut builder);
     crate::privacy::register(&mut builder);
+    crate::media::register(&mut builder);
     builder.finish(Hooks {
         first_use,
         schedule,
@@ -94,6 +95,7 @@ impl Drop for GenerationEnd {
             crate::audio::forget(ctx);
             crate::power::forget(ctx);
             crate::privacy::forget(ctx);
+            crate::media::forget(ctx);
             let _ = with_lib(|lib| lib.retire(ctx));
         }));
     }

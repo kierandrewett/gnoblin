@@ -22,7 +22,47 @@ use std::thread::LocalKey;
 use gnoblin_core::host::Poster;
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::Cx;
-use gnoblin_object::{Fail, Obj, Res};
+use gnoblin_object::{Fail, Obj, Res, Val};
+
+/// The namespace of the core's classes: the `operation` a method of a service returns is one of them.
+const CORE: &str = "gnoblin.model";
+
+/// The answer to a call of a shell that a client settles later: the core `operation` the shell holds, settled on the generation's shell
+/// thread. A method that returns one calls [`Reply::begin`], hands the shell [`Reply::handle`], and gives the reply to the client, which
+/// calls [`Reply::settle`] once.
+pub(crate) struct Reply {
+    poster: Poster,
+    op: u64,
+}
+
+impl Reply {
+    /// An operation of generation `ctx`, not settled yet. Shell thread.
+    pub(crate) fn begin(ctx: GnoblinCtx) -> Res<Reply> {
+        let g = gnoblin_core::private::gnoblin_for(ctx).map_err(Fail::from)?;
+        let op = gnoblin_core::private::operation_begin(&g).map_err(Fail::from)?;
+        Ok(Reply { poster: g.poster(), op })
+    }
+
+    /// The operation as the value the method returns: the reference `operation_begin` gave is the one the shell gets.
+    pub(crate) fn handle(&self) -> Val {
+        Val::Foreign {
+            namespace: CORE.to_owned(),
+            obj: self.op,
+        }
+    }
+
+    /// Settles the operation from the generation's next turn. A generation that ended has had it settled `cancelled` by the core.
+    pub(crate) fn settle(self, outcome: Result<(), (&'static str, String)>) {
+        let op = self.op;
+        let _ = self.poster.post(move |g| {
+            let outcome = match &outcome {
+                Ok(()) => Ok(()),
+                Err((code, words)) => Err((*code, words.as_str())),
+            };
+            let _ = gnoblin_core::private::operation_finish(g, op, outcome);
+        });
+    }
+}
 
 /// Why a service does not read its system service, in the words of the catalog's `reason`. Each service uses the ones its client can
 /// meet.
@@ -112,6 +152,24 @@ impl<R: Clone + PartialEq> ServiceReading<R> {
             return;
         }
         inner.reading = reading;
+        self.post_turns(inner);
+    }
+
+    /// Changes the reading in place, under the lock, so a change of the client's and one of a shell's cannot overwrite each other. As
+    /// [`ServiceReading::publish`], the generations are posted a turn when it differs afterwards. `change` must not reach this service
+    /// again.
+    pub(crate) fn modify(&self, change: impl FnOnce(&mut R)) {
+        let inner = &mut *self.lock();
+        let mut next = inner.reading.clone();
+        change(&mut next);
+        if inner.reading == next {
+            return;
+        }
+        inner.reading = next;
+        self.post_turns(inner);
+    }
+
+    fn post_turns(&self, inner: &ReadingState<R>) {
         let tell = self.tell;
         for (&ctx, subscriber) in &inner.subscribers {
             if subscriber.pending.swap(true, Ordering::AcqRel) {

@@ -1,0 +1,386 @@
+# The `media` module of `gnoblin.services`: the media players of the session (a music player, a browser tab playing video), as they
+# announce themselves on the session bus with MPRIS (`org.mpris.MediaPlayer2.*`), with what they play and the controls to drive them.
+#
+# The library's client runs on the library's D-Bus thread, once for the whole process: it connects to the session bus the first time a
+# shell gets the service, follows every bus name that starts with `org.mpris.MediaPlayer2.` for the rest of the process, and is not asked
+# again when a shell reloads, so a new generation reads the players the client already knows at once. A player that starts later is read
+# from the moment it appears. It reads each player again whenever the player says a property changed (`PropertiesChanged`) and hears
+# `Seeked`; it never polls. A player that is not there is not an error: `players` is then empty.
+namespace = "gnoblin.services"
+version = "0.2.0"
+local = true
+title = "Media"
+
+# What a player is doing, as MPRIS's `PlaybackStatus` says.
+[[enum]]
+name = "playback_state"
+since = "0.2.0"
+values = [
+    # The player is playing: `position` moves.
+    "playing",
+    # The player has a track and has stopped its clock: `position` stays where it was.
+    "paused",
+    # The player plays nothing. It is the value too for a player that told no status.
+    "stopped",
+]
+
+# Whether, and what, a player repeats, as MPRIS's `LoopStatus` says.
+[[enum]]
+name = "loop_state"
+since = "0.2.0"
+values = [
+    # The player plays on to the next track and stops after the last. It is the value too for a player that has no loop control.
+    "none",
+    # The player repeats the current track.
+    "track",
+    # The player repeats its whole playlist.
+    "playlist",
+]
+
+# `Media`: the media players of the session, from MPRIS.
+#
+# The first `Media.get()` of the process starts the client; until the session bus answers, `available` is false and `reason` is
+# `starting`. Every change the client folds is told from the turn after it arrived: a player that appears or leaves tells
+# `player_added` or `player_removed` (and `players` changed), the player that last started playing is `active` and its own change
+# event `active_changed` tells when it is another, and each property of a player that changed tells its own `<property>Changed` event on that player
+# (`title_changed` in Python, `on_title_changed` in Rust).
+[[object]]
+name = "media"
+since = "0.2.0"
+kind = "service"
+example.typescript = '''
+import { Media } from "gnoblin/services/media";
+
+const media = Media.get();
+media.on("activeChanged", () => {
+    const player = media.active;
+    console.log(player ? `${player.identity}: ${player.title}` : "nothing playing");
+});
+'''
+example.python = '''
+from gnoblin import gnoblin
+from gnoblin.services.media import Media
+
+media = Media.get()
+
+
+def show(*_):
+    player = media.active
+    gnoblin.log(f"{player.identity}: {player.title}" if player else "nothing playing")
+
+
+media.on("active_changed", show)
+'''
+example.rust = '''
+use gnoblin::services::media::Media;
+use gnoblin::services::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let media = Media::get(&g.objects()?.services()?)?;
+    for player in media.players()? {
+        g.log(&format!("{}: {}", player.identity()?, player.title()?));
+    }
+    Ok(())
+}
+'''
+
+# Whether the readings are the session bus's: true while the client is connected to the session bus, false before it has answered and
+# in a library built without D-Bus. `reason` says which. It is true with no player running: `players` is then empty.
+[[object.property]]
+name = "available"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Why `available` is false, or the empty text while it is true. One of `starting` (the client has not connected yet), `no-bus: <error>`
+# (the session bus cannot be reached, or closed the connection; `<error>` says why) and `unsupported` (the library was built without
+# D-Bus, so it never reads).
+[[object.property]]
+name = "reason"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The media players on the session bus, in the order they appeared. A player that restarts is a new player: it is added at the end, and
+# the one that left stays a `removed` object that reads its last values. Empty while `available` is false.
+[[object.property]]
+name = "players"
+type = "list<object:media_player>"
+since = "0.2.0"
+readonly = true
+
+# The player that last started playing: a player that went from not playing to `playing` since the client began, or that was already
+# playing when the client found it. A player that pauses or stops stays active; it is the convention a now-playing label wants, not
+# something MPRIS says, so a shell may ignore it and pick from `players`. When the active player leaves, it is the player that started
+# playing before it and is still there. Absent while no player in `players` has played.
+[[object.property]]
+name = "active"
+type = "object:media_player"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# A player appeared. Told from the turn after the client found it; the players there when the service starts are in `players` and are
+# not told.
+[[object.signal]]
+name = "player_added"
+since = "0.2.0"
+
+# The player that appeared.
+[[object.signal.field]]
+name = "player"
+type = "object:media_player"
+
+# A player left the bus: it is no longer in `players`, and the player's own `removed` was told.
+[[object.signal]]
+name = "player_removed"
+since = "0.2.0"
+
+# The player that left. It keeps reading its last values and refuses what changes it.
+[[object.signal.field]]
+name = "player"
+type = "object:media_player"
+
+# `MediaPlayer`: one media player, a bus name `org.mpris.MediaPlayer2.<name>`. It is the same object for as long as the generation holds
+# it, and each property that changes tells its own `<property>Changed` event, a write of the shell's own included. After the player left
+# it reads its last values and refuses what changes it.
+#
+# The controls are operations that settle when the player has answered the call (its D-Bus method returned): they succeed when the
+# player took it, which says nothing yet about what the player did, and the changes it makes arrive as the property events. They fail
+# with `unsupported` when the player says it cannot (`can_play`, `can_pause`, `can_seek`, `can_go_next`, `can_go_previous` or `can_raise`
+# is false, or it takes no control at all), with `not_found` when the player has left, with `invalid_argument` for a number that is not
+# finite, with `invalid_state` for `set_position` while the player names no track, with `timed_out`
+# when the player did not answer within three seconds, with `denied` when it refused, with `unavailable` when the library is not
+# connected to the session bus or the call failed otherwise (the words give the player's own error), and with `cancelled` when the
+# generation ends first.
+[[object]]
+name = "media_player"
+since = "0.2.0"
+kind = "handle"
+
+# The player's well-known bus name, such as `org.mpris.MediaPlayer2.vlc`. A player that has several windows or instances has one name
+# for each, for example `org.mpris.MediaPlayer2.firefox.instance1234`.
+[[object.property]]
+name = "bus_name"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The name to show (`Identity` of the player's `org.mpris.MediaPlayer2`), such as `VLC media player`; the bus name after the prefix when
+# the player gave none.
+[[object.property]]
+name = "identity"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The base name of the player's desktop file without `.desktop` (`DesktopEntry`), such as `vlc`: what finds the player's icon and the
+# application behind it. Empty when the player named none.
+[[object.property]]
+name = "desktop_entry"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# What the player is doing.
+[[object.property]]
+name = "playback"
+type = "enum:playback_state"
+since = "0.2.0"
+readonly = true
+
+# The track's title (`xesam:title`); empty when the player gave none, or has no track.
+[[object.property]]
+name = "title"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The track's artists (`xesam:artist`), in the player's order. Empty when the player gave none. A player that sends one text where MPRIS
+# wants a list reads as a list of that text.
+[[object.property]]
+name = "artist"
+type = "list<string>"
+since = "0.2.0"
+readonly = true
+
+# The album's title (`xesam:album`); empty when the player gave none.
+[[object.property]]
+name = "album"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# Where the track's cover art is (`mpris:artUrl`), usually a `file://` or an `https://` address; empty when the player gave none. The
+# library reads the address only: it neither fetches nor decodes the picture.
+[[object.property]]
+name = "art_url"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The track's length in seconds (`mpris:length`, which MPRIS gives in microseconds). Absent when the player gave none, as a live stream
+# does not.
+[[object.property]]
+name = "length"
+type = "double"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# How far into the track the player is, in seconds, 0 or more, and no more than `length` when that is known. The library does not poll
+# the player: it reads the number from the clock it keeps, which starts at the last `Position` it read and from there runs at the
+# player's `Rate` while `playback` is `playing`, stands still otherwise, and starts again at each `Seeked` the player sends, so a read
+# is as good as the player's own signals; a shell that draws a progress bar redraws it from its own timer and reads the value then.
+# `position_changed` tells when the clock was set again: the player seeked or its state or rate changed, or the library read a position
+# that differs from the clock's by more than a second. It does not tell as time goes by.
+[[object.property]]
+name = "position"
+type = "double"
+since = "0.2.0"
+readonly = true
+
+# Whether `play` and `toggle` start the track (`CanPlay`). False for a player that takes no control at all (`CanControl` is false), which
+# makes every `can_*` below false but `can_raise`.
+[[object.property]]
+name = "can_play"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether `pause` and `toggle` pause the track (`CanPause`).
+[[object.property]]
+name = "can_pause"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether `seek` and `set_position` move the position (`CanSeek`).
+[[object.property]]
+name = "can_seek"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether `next` goes to another track (`CanGoNext`).
+[[object.property]]
+name = "can_go_next"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether `previous` goes to another track (`CanGoPrevious`).
+[[object.property]]
+name = "can_go_previous"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether `raise` brings the player's window to the front (`CanRaise`).
+[[object.property]]
+name = "can_raise"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# The player's own volume (`Volume`), 0 for silence and 1 for the full volume; a player may take more than 1 to amplify. Not the volume of
+# the sound device: that is `Audio`'s. It reads 0 for a player that has no volume control, and a write then fails with `unsupported`. A
+# write sets the volume at once, as the player has it; a value below 0 or not finite fails with `invalid_argument`, and a player that
+# refuses the write reads the volume it has again.
+[[object.property]]
+name = "volume"
+type = "double"
+since = "0.2.0"
+
+# Whether, and what, the player repeats (`LoopStatus`). A write sets it as `volume` is written; `unsupported` for a player that has no
+# loop control.
+[[object.property]]
+name = "loop_state"
+type = "enum:loop_state"
+since = "0.2.0"
+
+# Whether the player plays its tracks in random order (`Shuffle`). False for a player that has no shuffle control. A write sets it as
+# `volume` is written; `unsupported` for a player that has none.
+[[object.property]]
+name = "shuffle"
+type = "bool"
+since = "0.2.0"
+
+# Starts or resumes the track (`Play`).
+[[object.method]]
+name = "play"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Pauses the track (`Pause`).
+[[object.method]]
+name = "pause"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Pauses the track when it plays and starts it otherwise (`PlayPause`): the call a media key makes.
+[[object.method]]
+name = "toggle"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Stops the track (`Stop`): `position` goes back to the start.
+[[object.method]]
+name = "stop"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Goes to the next track (`Next`).
+[[object.method]]
+name = "next"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Goes to the previous track, or to the start of this one, as the player decides (`Previous`).
+[[object.method]]
+name = "previous"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# Moves the position by `offset_s` seconds, forward when positive and back when negative (`Seek`, which takes microseconds). A player
+# that ends up past the track's end goes to the next track.
+[[object.method]]
+name = "seek"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# The seconds to move by.
+[[object.method.param]]
+name = "offset_s"
+type = "double"
+
+# Moves the position to `position_s` seconds from the start of the current track (`SetPosition` with the track MPRIS names in
+# `mpris:trackid`, which takes microseconds). A number outside 0 to `length` is ignored by the player, as MPRIS says; it fails with
+# `invalid_state` while the player names no track.
+[[object.method]]
+name = "set_position"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# The seconds from the start of the track.
+[[object.method.param]]
+name = "position_s"
+type = "double"
+
+# Brings the player's window to the front (`Raise`).
+[[object.method]]
+name = "raise"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# The track changed: `title`, `artist`, `album`, `art_url`, `length` or the track MPRIS names in `mpris:trackid` read differently.
+# Told once per turn, after the events of the properties that changed.
+[[object.signal]]
+name = "track_changed"
+since = "0.2.0"
+
+# The player left the bus. Told once, from the turn after, before the service's `player_removed`.
+[[object.signal]]
+name = "removed"
+since = "0.2.0"
