@@ -561,19 +561,19 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let core = g.objects()?;
     let objects = g.objects()?.std()?;
     let model = Gnoblin::get(&core)?;
-    // The camera first: a size written to a view that has a camera is in metres, and one written before it is taken as pixels.
     let camera = Camera3D::new(&objects)?;
     camera.set_metres(0.001)?;
+    // The camera is applied before the size, as in TypeScript and Python, so the size is in metres.
     let panel = View::new_with(
         &objects,
         ViewOptions {
+            camera: Some(camera.clone()),
+            size: Some(SceneSize::new(0.9, 0.55)),
             fit: Some(ContentFit::Contain),
             input: Some(InputMode::Forward),
             ..ViewOptions::default()
         },
     )?;
-    panel.set_camera(&camera)?;
-    panel.set_size(&SceneSize::new(0.9, 0.55))?;
     let input = model.input()?;
     let primary = input.primary()?;
     if let Some(focused) = primary.focused_client()? {
@@ -594,8 +594,10 @@ raises = ["not_found"]
 
 # The picture's rectangle: writing it sets `width` and `height`. When the view has a `camera3d` the size is in metres and is written as whole
 # scene units, `round(metres / camera.metres)`; a view with no camera takes client pixels. The camera is read when the size is written, so
-# set the camera first: a size written before the camera is taken as pixels. Reading gives `units * camera.metres`. A value that is not finite
-# is refused as a bad argument, and neither is written then.
+# set the camera first: a size written before the camera is taken as pixels. In the options of a constructor (`new View({ camera, size })`,
+# `View(camera=..., size=...)`, `ViewOptions { camera, size, .. }`) the camera is applied before the size in every language, whatever
+# order the fields are written in. Reading gives `units * camera.metres`. A value that is not finite is refused as a bad argument, and
+# neither is written then.
 [[object.property]]
 name = "size"
 type = "object:scene_size"
