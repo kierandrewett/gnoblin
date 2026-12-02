@@ -46,7 +46,7 @@ monitors {
 | `supersample` | 1 to 16; 1, 2 and 4 are recommended                                          | 1                       |
 | `transform`   | `normal` is the only one drawn; the other seven names are refused, see below | `normal`                |
 | `position`    | `x=` and `y=`, whole numbers; give both or neither                           | follows the row         |
-| `enabled`     | `#true`, `#false`                                                            | `#true`                 |
+| `enabled`     | `true`, `false`                                                              | `true`                  |
 | `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
 
 - **When it applies.** A section applies when its connector appears and again when the section changes. A section for a

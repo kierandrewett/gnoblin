@@ -366,11 +366,11 @@ Next:
   1. Open /home/me/.config/gnoblin/rust-shell/src/lib.rs in your editor.
   2. Build it with `cargo build --manifest-path /home/me/.config/gnoblin/rust-shell/Cargo.toml`.
   3. Run it once, from a terminal, with `gnoblin /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so`.
-  4. To run it at every start, copy the library into the config directory with `cp /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so /home/me/.config/gnoblin/shell.so`, or set `plugins { shell path="/home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so" }` in /home/me/.config/gnoblin/config.kdl.
+  4. To run it at every start, copy the library into the config directory with `cp /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so /home/me/.config/gnoblin/shell.so`.
 ```
 
-A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 4; the
-`shell path` entry of `plugins` is tier 3. Rebuild with the same `cargo build` line, and a running shell reloads the library.
+A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 3. Rebuild with
+the same `cargo build` line, and a running shell reloads the library.
 
 #### Refusals and `--force`
 

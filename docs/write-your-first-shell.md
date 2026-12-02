@@ -153,7 +153,7 @@ Lines that start with `// ` or `# ` in the starter are examples. Remove the mark
 | Once, from a terminal     | `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin ./target/debug/libmyshell.so`             |
 | At every start            | Save it as `~/.config/gnoblin/shell.ts` or `shell.py`; copy the Rust library to `shell.so`       |
 | By name                   | Save it as `~/.local/share/gnoblin/shells/tiler.ts` (`.py`, `.so`), then `gnoblin --shell tiler` |
-| Chosen in a file          | Put `plugins { shell path="~/dev/tiler/shell.ts" }` in `~/.config/gnoblin/config.kdl`            |
+| As a plugin               | Give it a section in `~/.config/gnoblin/config.kdl`: `myshell { path "~/dev/tiler/libtiler.so" }` |
 | Chosen by the environment | `GNOBLIN_SHELL=~/dev/tiler/shell.ts gnoblin`                                                     |
 
 The Rust library is named `lib` plus the crate name, with dashes turned to underscores, plus `.so`. Build it with
