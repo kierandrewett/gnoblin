@@ -1,0 +1,494 @@
+//! What a shell says about a client and the library keeps for it: [`ClientProps`].
+//!
+//! It is the room the client's frame takes round its content (`inset`), the sizes the shell allows it (`min`, `max`), whether the shell
+//! floated it (`floating`), the rectangle it floats at (`float_rect`), the zone it is snapped to (`snap`) and the room its frame took when
+//! the library last fitted it (`fitted`). The TypeScript library keeps the same things as properties of a client (`frameInset`,
+//! `minSize` and `maxSize`, `floatingBounds`) and as a record of `gnoblin/std/snap`; here they are the library's, so every language's
+//! shell reads and writes the one record and the library's refit of a window to a new work area (`fit.rs`) can honour them.
+//!
+//! The record has two kinds of writer:
+//!
+//! - The shell's writes (`set_floating`, `set_inset`, `set_min`, `set_max`, `set_float_rect`, `restore_fitted`) validate their value
+//!   and say what the workspace must do about it: read its windows again, and lay them out again when the frame's room changed or
+//!   the floating flag did. They are made through [`State::write_client_state`], which keeps all of a write or none, finds the client
+//!   once, and tells the workspace once. The C table's whole-record write (`client_state.rs`) and the object protocol's one-property
+//!   writes (`workspace_objects/clients.rs`) are both calls of these, so a write of one property cannot change another.
+//! - The library's own (`left_at`, `put_snap`, `take_snap`, `fit_to`, `follow`, `map_float_rect`): where the user left a window, where it
+//!   is snapped, the frame it was fitted for. They take what the library computed, so they do not validate and the pass already knows.
+//!
+//! What is not here: the write verification of the layout pass (`turn.rs`), the dialog bookkeeping and the workspace membership (`state.rs`
+//! `ClientRec`, with the code that uses them in `events.rs` and `workspace.rs`). The C table's `GnoblinStdClientState` and its flag bits
+//! are a codec of this record (`client_state.rs`) and go no further.
+
+use gnoblin_core::host::Rect;
+use gnoblin_core_abi as abi;
+use gnoblin_std_abi::{STD_SNAP_LEFT, STD_SNAP_RIGHT, STD_SNAP_TOP};
+
+use crate::error::Fail;
+use crate::floating::{Inset, grow, shrink};
+use crate::nodes;
+use crate::state::{ClientRec, NodeId, State};
+
+/// Where a snapped client floated before it snapped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Snap {
+    pub(crate) zone: u32,
+    pub(crate) floating: Rect,
+}
+
+/// The part of the work area a window tiles to in `zone`: the halves are whole pixels. `None` for a zone that does not tile.
+pub(crate) fn tile_rect(zone: u32, area: &Rect) -> Option<Rect> {
+    let half = (area.width / 2.0).floor();
+    match zone {
+        STD_SNAP_LEFT => Some(Rect::new(area.x, area.y, half, area.height)),
+        STD_SNAP_RIGHT => Some(Rect::new(area.x + half, area.y, area.width - half, area.height)),
+        STD_SNAP_TOP => Some(*area),
+        _ => None,
+    }
+}
+
+/// The rectangle `rect` becomes as a frame inside `area`: the frame (the content with `inset` round it) shrunk to fit and moved the
+/// least distance that puts all of it inside, then the content inside that.
+pub(crate) fn fit_content(rect: &Rect, inset: &Inset, area: &Rect) -> Rect {
+    shrink(&crate::fit::fit_into(&grow(rect, inset), area), inset)
+}
+
+/// The refusal of a value of a client's state that is not a number it can hold.
+fn refusal() -> Fail {
+    Fail::type_error(
+        "a client's frame inset must be four finite numbers of at least 0, and its limits and rectangle finite",
+    )
+}
+
+/// Refuses numbers that are not all finite: what a client's state may be made of.
+pub(crate) fn check_finite(numbers: &[f64]) -> Result<(), Fail> {
+    if numbers.iter().all(|n| n.is_finite()) {
+        Ok(())
+    } else {
+        Err(refusal())
+    }
+}
+
+/// The refusal of a node that is not a client the library knows.
+fn not_a_client(node: NodeId) -> Fail {
+    Fail::new(abi::E_NO_SUCH_NODE, format!("node {node} is not a client"))
+}
+
+/// What a write of the record asks of the client's workspace.
+#[derive(Clone, Copy, Debug, Default)]
+struct Dirty {
+    /// The pass reads the workspace's windows again: a frame the shell set may be one the window was not fitted for (`follow_frame`).
+    rescan: bool,
+    /// The layout places the workspace's windows again: the content moves with what the frame takes, a floating window is left alone.
+    invalidate: bool,
+}
+
+/// What the shell says about one client, and the library keeps for it. See the module docs for who writes it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ClientProps {
+    /// The shell marked the client floating: a layout leaves it where it is.
+    floating: bool,
+    /// The room the client's frame takes round its content.
+    inset: Inset,
+    /// The least and the most the client may be resized to, when the shell said.
+    min: Option<(f64, f64)>,
+    max: Option<(f64, f64)>,
+    /// The rectangle the client floats at, when the shell or the user kept one.
+    float_rect: Option<Rect>,
+    /// The room the frame took when the client was last fitted: a layout pass that finds another has the frame keep its place.
+    fitted: Option<Inset>,
+    /// Where the client is snapped, and the rectangle it floated at before.
+    snap: Option<Snap>,
+    /// What the writes since the record was last kept ask of the workspace. Never read outside [`State::write_client_state`].
+    dirty: Dirty,
+}
+
+impl ClientProps {
+    /// Whether the shell floated the client.
+    pub(crate) fn floating(&self) -> bool {
+        self.floating
+    }
+
+    /// The room the client's frame takes round its content.
+    pub(crate) fn inset(&self) -> Inset {
+        self.inset
+    }
+
+    /// The least the client may be resized to.
+    pub(crate) fn min(&self) -> Option<(f64, f64)> {
+        self.min
+    }
+
+    /// The most the client may be resized to.
+    pub(crate) fn max(&self) -> Option<(f64, f64)> {
+        self.max
+    }
+
+    /// The rectangle the client floats at.
+    pub(crate) fn float_rect(&self) -> Option<Rect> {
+        self.float_rect
+    }
+
+    /// The room the frame took when the client was last fitted.
+    pub(crate) fn fitted(&self) -> Option<Inset> {
+        self.fitted
+    }
+
+    /// Where the client is snapped.
+    pub(crate) fn snap(&self) -> Option<Snap> {
+        self.snap
+    }
+
+    /// Whether the room the frame takes is not the one the client was last fitted for, so that `follow_frame` has something to do.
+    pub(crate) fn fit_pending(&self) -> bool {
+        self.fitted != Some(self.inset)
+    }
+
+    // ---- the shell's writes ----
+
+    /// Marks the client floating, or not. Its workspace is laid out again.
+    pub(crate) fn set_floating(&mut self, floating: bool) {
+        self.floating = floating;
+        self.dirty.invalidate = true;
+    }
+
+    /// Sets the room the client's frame takes: four finite numbers of at least 0. A new inset lays the workspace out again, because a
+    /// layout places the frame and the content moves with what the frame takes.
+    pub(crate) fn set_inset(&mut self, inset: Inset) -> Result<(), Fail> {
+        let sides = [inset.top, inset.right, inset.bottom, inset.left];
+        check_finite(&sides)?;
+        if sides.iter().any(|n| *n < 0.0) {
+            return Err(refusal());
+        }
+        self.dirty.rescan = true;
+        self.dirty.invalidate |= self.inset != inset;
+        self.inset = inset;
+        Ok(())
+    }
+
+    /// Sets the least the client may be resized to, or takes the limit away.
+    pub(crate) fn set_min(&mut self, min: Option<(f64, f64)>) -> Result<(), Fail> {
+        check_finite(&min.map_or([0.0; 2], |(width, height)| [width, height]))?;
+        self.dirty.rescan = true;
+        self.min = min;
+        Ok(())
+    }
+
+    /// Sets the most the client may be resized to, or takes the limit away.
+    pub(crate) fn set_max(&mut self, max: Option<(f64, f64)>) -> Result<(), Fail> {
+        check_finite(&max.map_or([0.0; 2], |(width, height)| [width, height]))?;
+        self.dirty.rescan = true;
+        self.max = max;
+        Ok(())
+    }
+
+    /// Sets the rectangle the client floats at, or forgets it.
+    pub(crate) fn set_float_rect(&mut self, rect: Option<Rect>) -> Result<(), Fail> {
+        check_finite(&rect.map_or([0.0; 4], |rect| [rect.x, rect.y, rect.width, rect.height]))?;
+        self.dirty.rescan = true;
+        self.float_rect = rect;
+        Ok(())
+    }
+
+    /// Puts back the room the frame took when the client was last fitted, as the library told the shell: the shell only hands back
+    /// what it read, so the value is the library's and is not checked.
+    pub(crate) fn restore_fitted(&mut self, fitted: Option<Inset>) {
+        self.dirty.rescan = true;
+        self.fitted = fitted;
+    }
+
+    // ---- the library's writes ----
+
+    /// Records where the user left the client: the rectangle it floats at.
+    pub(crate) fn left_at(&mut self, rect: Rect) {
+        self.float_rect = Some(rect);
+    }
+
+    /// Records where the client is snapped.
+    pub(crate) fn put_snap(&mut self, snap: Snap) {
+        self.snap = Some(snap);
+    }
+
+    /// Forgets where the client is snapped, and returns it.
+    pub(crate) fn take_snap(&mut self) -> Option<Snap> {
+        self.snap.take()
+    }
+
+    /// The rectangle a client that snaps now floated at: the one it first floated at when it is snapped already; when it is
+    /// maximised, the one it floated at before it was (`own` when it kept none); else `own`.
+    fn snaps_from(&self, maximised: bool, own: Rect) -> Rect {
+        match self.snap {
+            Some(snap) => snap.floating,
+            None if maximised => self.float_rect.unwrap_or(own),
+            None => own,
+        }
+    }
+
+    /// Records that the client was fitted for the room `inset`; returns the room it was fitted for before.
+    pub(crate) fn fit_to(&mut self, inset: Inset) -> Option<Inset> {
+        self.fitted.replace(inset)
+    }
+
+    /// Moves the rectangle the client floats at, if it has one.
+    pub(crate) fn map_float_rect(&mut self, moved: impl Fn(&Rect) -> Rect) {
+        self.float_rect = self.float_rect.as_ref().map(moved);
+    }
+
+    /// The frame changed: the rectangles the client returns to (the one it floats at and the one it floated at before it snapped) move
+    /// as the window did, so they do not bring the old offset back.
+    pub(crate) fn follow(&mut self, moved: impl Fn(&Rect) -> Rect) {
+        if let Some(snap) = self.snap.as_mut() {
+            snap.floating = moved(&snap.floating);
+        }
+        self.map_float_rect(moved);
+    }
+
+    // ---- what a reload carries ----
+
+    /// What a reload carries to the next generation of the shell: the rectangle the client floats at, where it is snapped and the
+    /// room its frame had when it was last fitted. The rest the new shell says again. `None` when the client has none of the three.
+    pub(crate) fn carried(&self) -> Option<ClientProps> {
+        let kept = ClientProps {
+            float_rect: self.float_rect,
+            snap: self.snap,
+            fitted: self.fitted,
+            ..ClientProps::default()
+        };
+        (kept.float_rect.is_some() || kept.snap.is_some() || kept.fitted.is_some()).then_some(kept)
+    }
+
+    /// Takes what an earlier generation carried ([`ClientProps::carried`]): what it has, over what this one has. The frame the window
+    /// was fitted with is the baseline this generation's frame moves the content from.
+    pub(crate) fn adopt(&mut self, kept: &ClientProps) {
+        if kept.float_rect.is_some() {
+            self.float_rect = kept.float_rect;
+        }
+        if kept.snap.is_some() {
+            self.snap = kept.snap;
+        }
+        if kept.fitted.is_some() {
+            self.fitted = kept.fitted;
+        }
+    }
+}
+
+impl State {
+    /// The record of a client the library knows. A node that is not a client is refused.
+    pub(crate) fn known_client(&self, client: NodeId) -> Result<&ClientRec, Fail> {
+        self.rec.get(&client).ok_or_else(|| not_a_client(client))
+    }
+
+    /// The record of a client the library knows and whose node is in the tree. A node that is not, or is gone, is refused.
+    pub(crate) fn live_client(&self, client: NodeId) -> Result<&ClientRec, Fail> {
+        let rec = self.known_client(client)?;
+        if nodes::alive(&self.g, client) {
+            Ok(rec)
+        } else {
+            Err(not_a_client(client))
+        }
+    }
+
+    /// What the shell says about a client the library knows.
+    pub(crate) fn client_state(&self, client: NodeId) -> Result<&ClientProps, Fail> {
+        self.known_client(client).map(|rec| &rec.state)
+    }
+
+    /// Changes what the shell says about a client: `change` edits a copy, which is kept only when it succeeds, and the client's
+    /// workspace is then told what the writes ask of it. A node that is not a client is refused.
+    pub(crate) fn write_client_state<R>(
+        &mut self,
+        client: NodeId,
+        change: impl FnOnce(&mut ClientProps) -> Result<R, Fail>,
+    ) -> Result<R, Fail> {
+        let rec = self.rec.get_mut(&client).ok_or_else(|| not_a_client(client))?;
+        let mut next = rec.state;
+        let done = change(&mut next)?;
+        let dirty = std::mem::take(&mut next.dirty);
+        rec.state = next;
+        if let Some(workspace) = rec.workspace.and_then(|id| self.ws.get_mut(&id)) {
+            if dirty.rescan {
+                workspace.rescan();
+            }
+            if dirty.invalidate {
+                workspace.invalidate();
+            }
+        }
+        Ok(done)
+    }
+
+    /// Whether the shell gave `client` floating bounds.
+    pub(crate) fn has_floating_bounds(&self, client: NodeId) -> bool {
+        self.client_state(client)
+            .is_ok_and(|state| state.float_rect().is_some())
+    }
+
+    /// The room the client's frame takes round its content.
+    pub(crate) fn inset_of(&self, client: NodeId) -> Inset {
+        self.client_state(client).map(ClientProps::inset).unwrap_or_default()
+    }
+
+    /// Where the client is snapped, if it is.
+    pub(crate) fn snap_of(&self, client: NodeId) -> Option<Snap> {
+        self.client_state(client).ok().and_then(ClientProps::snap)
+    }
+
+    /// Marks the client floating, or not: a layout leaves a floating client where it is. Its workspace is laid out again.
+    pub(crate) fn set_floating(&mut self, client: NodeId, floating: bool) -> Result<(), Fail> {
+        self.write_client_state(client, |state| {
+            state.set_floating(floating);
+            Ok(())
+        })
+    }
+
+    /// `snapClient`: tiles the client to `zone` of `area` (less its frame) when edge tiling is on. A maximised client floats first,
+    /// so unsnapping returns it to the rectangle it had before; a snapped client keeps the rectangle it first floated at.
+    pub(crate) fn snap_client(&mut self, client: NodeId, zone: u32, area: &Rect, edge_tiling: bool) -> bool {
+        let Some(rect) = edge_tiling.then(|| tile_rect(zone, area)).flatten() else {
+            return false;
+        };
+        let g = self.g.clone();
+        let inset = self.inset_of(client);
+        let maximised = nodes::flag(&g, client, "maximised");
+        let own = nodes::rect_of(&g, client);
+        let Some(rec) = self.rec.get_mut(&client) else {
+            return false;
+        };
+        let floating = rec.state.snaps_from(maximised, own);
+        rec.state.put_snap(Snap { zone, floating });
+        if maximised {
+            nodes::write_flag(&g, client, "maximised", false);
+        }
+        nodes::write_rect(&g, client, &shrink(&rect, &inset));
+        true
+    }
+
+    /// `snapClient` of a client in the tree: whether it was tiled. A node that is not a client, or is gone, is refused.
+    pub(crate) fn snap_known(
+        &mut self,
+        client: NodeId,
+        zone: u32,
+        area: &Rect,
+        edge_tiling: bool,
+    ) -> Result<bool, Fail> {
+        self.live_client(client)?;
+        Ok(self.snap_client(client, zone, area, edge_tiling))
+    }
+
+    /// `unsnapClient`: puts a snapped client back where it floated. With `forget` the client is left where it is.
+    pub(crate) fn unsnap_client(&mut self, client: NodeId, forget: bool) -> bool {
+        let Some(snap) = self.rec.get_mut(&client).and_then(|rec| rec.state.take_snap()) else {
+            return false;
+        };
+        if !forget {
+            nodes::write_rect(&self.g.clone(), client, &snap.floating);
+        }
+        true
+    }
+
+    /// `unsnapClient` of a client the library knows: whether it was snapped. A node that is not a client is refused.
+    pub(crate) fn unsnap_known(&mut self, client: NodeId, forget: bool) -> Result<bool, Fail> {
+        self.known_client(client)?;
+        Ok(self.unsnap_client(client, forget))
+    }
+
+    /// Puts back where a client was snapped and where it floated before (a reload of the shell's own record). A node that is not a
+    /// client is refused.
+    pub(crate) fn restore_snap(&mut self, client: NodeId, snap: Snap) -> Result<(), Fail> {
+        self.rec
+            .get_mut(&client)
+            .ok_or_else(|| not_a_client(client))?
+            .state
+            .put_snap(snap);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inset(top: f64, right: f64, bottom: f64, left: f64) -> Inset {
+        Inset {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    #[test]
+    fn the_halves_are_whole_pixels_and_the_top_zone_takes_the_area() {
+        let area = Rect::new(0.0, 0.0, 1001.0, 800.0);
+        assert_eq!(tile_rect(STD_SNAP_LEFT, &area), Some(Rect::new(0.0, 0.0, 500.0, 800.0)));
+        assert_eq!(
+            tile_rect(STD_SNAP_RIGHT, &area),
+            Some(Rect::new(500.0, 0.0, 501.0, 800.0))
+        );
+        assert_eq!(tile_rect(STD_SNAP_TOP, &area), Some(area));
+        assert_eq!(tile_rect(gnoblin_std_abi::STD_SNAP_NONE, &area), None);
+    }
+
+    #[test]
+    fn a_frame_stays_inside_the_area() {
+        let inset = inset(30.0, 2.0, 2.0, 2.0);
+        let area = Rect::new(0.0, 0.0, 1000.0, 800.0);
+        let content = fit_content(&Rect::new(-50.0, -50.0, 300.0, 200.0), &inset, &area);
+        assert_eq!(grow(&content, &inset).x, 0.0);
+        assert_eq!(grow(&content, &inset).y, 0.0);
+    }
+
+    #[test]
+    fn a_write_of_one_property_leaves_the_others() {
+        let mut state = ClientProps::default();
+        state.left_at(Rect::new(1.0, 2.0, 3.0, 4.0));
+        state.fit_to(inset(5.0, 5.0, 5.0, 5.0));
+        state.put_snap(Snap {
+            zone: STD_SNAP_LEFT,
+            floating: Rect::new(9.0, 9.0, 9.0, 9.0),
+        });
+        let before = (state.float_rect(), state.fitted(), state.snap());
+        state.set_min(Some((10.0, 20.0))).unwrap();
+        state.set_max(None).unwrap();
+        state.set_inset(inset(30.0, 0.0, 0.0, 0.0)).unwrap();
+        state.set_floating(true);
+        assert_eq!((state.float_rect(), state.fitted(), state.snap()), before);
+        assert_eq!((state.min(), state.max()), (Some((10.0, 20.0)), None));
+    }
+
+    #[test]
+    fn a_value_the_record_cannot_hold_is_refused_and_changes_nothing() {
+        let mut state = ClientProps::default();
+        state.set_inset(inset(30.0, 2.0, 2.0, 2.0)).unwrap();
+        assert!(state.set_inset(inset(-1.0, 0.0, 0.0, 0.0)).is_err());
+        assert!(state.set_inset(inset(f64::NAN, 0.0, 0.0, 0.0)).is_err());
+        assert!(state.set_min(Some((f64::INFINITY, 1.0))).is_err());
+        assert!(state.set_max(Some((1.0, f64::NAN))).is_err());
+        assert!(state.set_float_rect(Some(Rect::new(0.0, 0.0, f64::NAN, 1.0))).is_err());
+        assert_eq!(state.inset(), inset(30.0, 2.0, 2.0, 2.0));
+        assert_eq!((state.min(), state.max(), state.float_rect()), (None, None, None));
+    }
+
+    #[test]
+    fn a_reload_carries_the_rectangles_and_nothing_the_shell_says_again() {
+        let mut old = ClientProps::default();
+        assert!(old.carried().is_none());
+        old.set_floating(true);
+        old.set_min(Some((1.0, 1.0))).unwrap();
+        assert!(old.carried().is_none());
+        old.left_at(Rect::new(1.0, 2.0, 3.0, 4.0));
+        old.fit_to(inset(1.0, 1.0, 1.0, 1.0));
+        let kept = old.carried().expect("a rectangle to carry");
+        let mut next = ClientProps::default();
+        next.set_min(Some((5.0, 5.0))).unwrap();
+        next.put_snap(Snap {
+            zone: STD_SNAP_TOP,
+            floating: Rect::new(0.0, 0.0, 1.0, 1.0),
+        });
+        next.adopt(&kept);
+        assert_eq!(next.float_rect(), Some(Rect::new(1.0, 2.0, 3.0, 4.0)));
+        assert_eq!(next.fitted(), Some(inset(1.0, 1.0, 1.0, 1.0)));
+        assert_eq!(next.min(), Some((5.0, 5.0)));
+        assert_eq!(next.snap().map(|snap| snap.zone), Some(STD_SNAP_TOP));
+        assert!(!next.floating());
+    }
+}

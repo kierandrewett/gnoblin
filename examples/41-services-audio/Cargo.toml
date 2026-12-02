@@ -1,0 +1,20 @@
+[package]
+name = "gnoblin-example-services-audio"
+description = "Example 41: a native shell with volume keys and the audio and privacy indicators of a bar, from the services library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "services_audio"
+crate-type = ["cdylib"]
+
+# The shell depends on the SDK (`gnoblin`) with its feature `services`, and on nothing of std: it links the core and the services
+# library only.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", default-features = false, features = ["services"] }
+
+[lints]
+workspace = true

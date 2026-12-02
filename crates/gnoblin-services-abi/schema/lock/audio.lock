@@ -1,0 +1,47 @@
+# The public surface of the `audio` module of the `gnoblin.services` namespace: every object and member, with the version that
+# added it. Written by `cargo xtask gen-sdks --update`; reviewed like source.
+#
+# `cargo xtask gen-sdks --check` compares this file with crates/gnoblin-services-abi/schema. An entry here that is missing or
+# different in the catalog is a removal or change; when `released` covers its `since` it is a breaking change and fails with
+# no way to bless it inside this major. A new entry in the catalog is additive and is recorded with `--update`.
+#
+# `released none` means the surface is still unstable: the release commit sets it
+# to the version that ships, and from then on its entries are frozen.
+released none
+
+enum | audio_direction | values output input | 0.2.0
+
+member | audio.available | property bool ro | 0.2.0
+member | audio.default_changed | signal (direction:enum:audio_direction) | 0.2.0
+member | audio.default_input | property object:audio_device ro,optional | 0.2.0
+member | audio.default_output | property object:audio_device ro,optional | 0.2.0
+member | audio.device_added | signal (device:object:audio_device) | 0.2.0
+member | audio.device_removed | signal (device:object:audio_device) | 0.2.0
+member | audio.devices | property list<object:audio_device> ro | 0.2.0
+member | audio.reason | property string ro | 0.2.0
+member | audio.set_default | method (device:object:audio_device) -> object:gnoblin.model.operation | 0.2.0
+member | audio.stream_added | signal (stream:object:audio_stream) | 0.2.0
+member | audio.stream_removed | signal (stream:object:audio_stream) | 0.2.0
+member | audio.streams | property list<object:audio_stream> ro | 0.2.0
+member | audio_device.channels | property list<double> ro | 0.2.0
+member | audio_device.description | property string ro | 0.2.0
+member | audio_device.direction | property enum:audio_direction ro | 0.2.0
+member | audio_device.id | property uint ro | 0.2.0
+member | audio_device.muted | property bool rw | 0.2.0
+member | audio_device.name | property string ro | 0.2.0
+member | audio_device.removed | signal () | 0.2.0
+member | audio_device.set_channels | method (volumes:list<double>) | 0.2.0
+member | audio_device.volume | property double rw | 0.2.0
+member | audio_stream.app_id | property string ro | 0.2.0
+member | audio_stream.app_name | property string ro | 0.2.0
+member | audio_stream.direction | property enum:audio_direction ro | 0.2.0
+member | audio_stream.icon_name | property string ro | 0.2.0
+member | audio_stream.id | property uint ro | 0.2.0
+member | audio_stream.muted | property bool rw | 0.2.0
+member | audio_stream.removed | signal () | 0.2.0
+member | audio_stream.target | property object:audio_device ro,optional | 0.2.0
+member | audio_stream.volume | property double rw | 0.2.0
+
+object | audio | base none service | 0.2.0
+object | audio_device | base none | 0.2.0
+object | audio_stream | base none | 0.2.0

@@ -1,0 +1,2428 @@
+# The `workspace` module of `gnoblin.std`: workspaces and the list of them, the desks that say which output shows which workspace and the
+# policies that decide it, the membership of clients, the `layout` interface a shell implements to place windows, and the floating layout.
+#
+# A workspace is a place windows are laid out in. The compositor does not know it: the library makes it, keeps its clients as a collection
+# the shell may change, and asks its layout where they go. Removing a workspace, or a window from one, never closes the window. A shell
+# passes a client to a member, and the library tells the shell of one, as the core's `Client` (`object:gnoblin.model.client`), the same
+# object the core's own collections give.
+#
+# The built-in layouts (master and stack, grid, monocle, dwindle, strip, arc, carousel) are classes of this module that `gnoblin-sdkgen`
+# writes from `gnoblin_std_abi::layouts::LAYOUT_KINDS`, the one table of their options and actions (`crates/gnoblin-sdkgen/src/layouts.rs`),
+# so a class here is never a second copy of that list.
+namespace = "gnoblin.std"
+version = "0.2.0"
+local = true
+title = "Workspaces and layouts"
+
+# ---- enums ---------------------------------------------------------------------------------------------------------------------------
+
+# Where the floating layout puts a window that has no place yet: the first spot of the area that overlaps nothing (`smart`), the middle
+# of the area (`center`), or a cascade from its top left (`cascade`). A spot that is taken is cascaded from.
+[[enum]]
+name = "place_mode"
+since = "0.2.0"
+values = [
+    # The first spot of the area that overlaps no window. A spot that is taken is cascaded from.
+    "smart",
+    # The middle of the area.
+    "center",
+    # A cascade from the area's top left.
+    "cascade",
+]
+
+# How the outputs share workspaces: each shows its own (`separate`), every output shows what the lead output shows and the compositor
+# mirrors them (`duplicate`), or one workspace is laid out over the union of the outputs, which show a part each (`extend`).
+[[enum]]
+name = "output_policy_mode"
+since = "0.2.0"
+values = [
+    # Each output shows its own workspace.
+    "separate",
+    # Every output shows what the lead output shows, and the compositor mirrors them.
+    "duplicate",
+    # One workspace is laid out over the union of the outputs, which show a part each.
+    "extend",
+]
+
+# Where workspaces come from: the shell adds and removes every one (`manual`), or the library adds one for each output that appears and
+# removes it when the output goes (`per_output`).
+[[enum]]
+name = "workspace_policy_mode"
+since = "0.2.0"
+values = [
+    # The shell adds and removes every workspace.
+    "manual",
+    # The library adds a workspace for each output that appears and removes it when the output goes.
+    "per_output",
+]
+
+# The pointer's axis that carries a divider.
+[[enum]]
+name = "split_axis"
+since = "0.2.0"
+values = [
+    # The divider moves with the pointer's travel left and right.
+    "horizontal",
+    # The divider moves with the pointer's travel up and down.
+    "vertical",
+]
+
+# The part of the work area a snapped window tiles to: the left half, the right half, or all of it.
+[[enum]]
+name = "snap_zone"
+since = "0.2.0"
+values = [
+    # The left half of the work area.
+    "left",
+    # The right half of the work area.
+    "right",
+    # All of the work area.
+    "top",
+]
+
+# ---- records -------------------------------------------------------------------------------------------------------------------------
+
+# A rectangle in the compositor's logical pixels.
+[[object]]
+name = "layout_rect"
+since = "0.2.0"
+kind = "record"
+
+# Left edge.
+[[object.property]]
+name = "x"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Top edge.
+[[object.property]]
+name = "y"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Width, 0 or more.
+[[object.property]]
+name = "width"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Height, 0 or more.
+[[object.property]]
+name = "height"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# The gaps of a workspace's layout, in logical pixels, each a finite number of at least 0.
+[[object]]
+name = "gaps"
+since = "0.2.0"
+kind = "record"
+
+# The gap between tiles.
+[[object.property]]
+name = "inner"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# The gap between the tiles and the edge of the area.
+[[object.property]]
+name = "outer"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# How a workspace is shown.
+[[object]]
+name = "show_options"
+since = "0.2.0"
+kind = "record"
+
+# Milliseconds the slide between the two workspaces takes; 0 switches at once.
+[[object.property]]
+name = "duration"
+type = "double"
+since = "0.2.0"
+unit = "ms"
+default = 0.0
+
+# How much of the slide a touchpad gesture has made already, 0 to 1.
+[[object.property]]
+name = "progress"
+type = "double"
+since = "0.2.0"
+range = [0, 1]
+default = 0.0
+
+# The output to show it on; left out, the one under the pointer (the primary output when no pointer says).
+[[object.property]]
+name = "output"
+type = "uint"
+since = "0.2.0"
+optional = true
+
+# What a layout is told when it computes or hears a hook. A copy: a layout may keep what it reads, and nothing it does to it reaches the
+# workspace.
+[[object]]
+name = "layout_context"
+since = "0.2.0"
+kind = "record"
+
+# The id of the workspace the layout belongs to.
+[[object.property]]
+name = "workspace"
+type = "string"
+since = "0.2.0"
+
+# The clients to place, in the workspace's order: the tiled ones (a floating, fullscreen or maximised client, and a dialog, keep their own
+# place).
+[[object.property]]
+name = "children"
+type = "list<object:gnoblin.model.client>"
+since = "0.2.0"
+
+# The workspace's rectangle. A tiling layout insets it by `outer_gap` itself.
+[[object.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+
+# The workspace's gap between tiles.
+[[object.property]]
+name = "inner_gap"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# The workspace's gap between the tiles and the edge of the area.
+[[object.property]]
+name = "outer_gap"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# The child that has the keyboard; left out when none has.
+[[object.property]]
+name = "focused"
+type = "object:gnoblin.model.client"
+since = "0.2.0"
+optional = true
+
+# Where one client goes: what a layout's `compute` answers, one for each client it places. A client the layout gives no placement is
+# placed with the defaults (not tiled, shown, no depth, no rotation, unit scale). A placement for a node that is not one of the
+# context's children, or with a number that is not finite, makes the whole answer refused before anything is written.
+[[object]]
+name = "layout_placement"
+since = "0.2.0"
+kind = "record"
+
+# The client this placement is for.
+[[object.property]]
+name = "node"
+type = "object:gnoblin.model.client"
+since = "0.2.0"
+
+# The client's rectangle; left out, the client stays where it is.
+[[object.property]]
+name = "bounds"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# Whether the client is shown.
+[[object.property]]
+name = "visible"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether the client is in a tiled layout, so it drops the border and rounding it draws itself.
+[[object.property]]
+name = "tiled"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# Depth along the viewing axis; negative is in front of the camera.
+[[object.property]]
+name = "z"
+type = "double"
+since = "0.2.0"
+default = 0.0
+
+# Rotation about the x, y and z axes, in radians; left out, none.
+[[object.property]]
+name = "rotation"
+type = "list<double>"
+since = "0.2.0"
+unit = "rad"
+optional = true
+
+# Scale along the x, y and z axes; left out, 1 along each.
+[[object.property]]
+name = "scale"
+type = "list<double>"
+since = "0.2.0"
+optional = true
+
+# How far the rectangle moves along x, or (without `bounds`) the client's own size centred in the area.
+[[object.property]]
+name = "offset_x"
+type = "double"
+since = "0.2.0"
+unit = "px"
+optional = true
+
+# How far the rectangle moves along y.
+[[object.property]]
+name = "offset_y"
+type = "double"
+since = "0.2.0"
+unit = "px"
+optional = true
+
+# The placement's position, rotation and scale as one record, for a layout that computes a `transform_parts`. Its `position` moves the
+# rectangle along x and y and sets the depth along z, its `rotation` (angles, or a quaternion as `orientation`) turns the window and its
+# `scale` (an amount for each axis, or `uniform_scale`) scales it. A part left out is not applied. The flat fields win: a `rotation`,
+# `scale`, `offset_x` or `offset_y` that is given, and a `z` other than 0, is used in place of the part of the transform. A part that is
+# not finite is refused with the placement named.
+[[object.property]]
+name = "transform"
+type = "object:transform_parts"
+since = "0.2.0"
+optional = true
+
+# A divider a drag moves, as a layout describes it: dragging the pointer `span` pixels along `axis` moves `ratio` by one, in the direction
+# `direction` says. The layout holds `ratio` to `min` and `max`. With `cross`, a second divider on another axis moves with it.
+[[object]]
+name = "layout_split"
+since = "0.2.0"
+kind = "record"
+
+# Names this drag's dividers in `set_split` and `reset_split`; it is valid until the next `find_split` of the layout.
+[[object.property]]
+name = "token"
+type = "uint"
+since = "0.2.0"
+default = 0
+
+# The axis of the pointer's travel that moves the divider.
+[[object.property]]
+name = "axis"
+type = "enum:split_axis"
+since = "0.2.0"
+default = "horizontal"
+
+# 1 when moving the pointer right or down grows `ratio`, -1 when it shrinks it.
+[[object.property]]
+name = "direction"
+type = "int"
+since = "0.2.0"
+default = 1
+
+# Pixels of pointer travel that change `ratio` by 1. Above zero.
+[[object.property]]
+name = "span"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 1.0
+
+# The lowest ratio the layout allows.
+[[object.property]]
+name = "min"
+type = "double"
+since = "0.2.0"
+default = 0.0
+
+# The highest ratio the layout allows.
+[[object.property]]
+name = "max"
+type = "double"
+since = "0.2.0"
+default = 1.0
+
+# The divider's position now, as a ratio.
+[[object.property]]
+name = "ratio"
+type = "double"
+since = "0.2.0"
+default = 0.5
+
+# The axis of the second divider; left out when the drag moves one divider only.
+[[object.property]]
+name = "cross_axis"
+type = "enum:split_axis"
+since = "0.2.0"
+optional = true
+
+# The direction of the second divider.
+[[object.property]]
+name = "cross_direction"
+type = "int"
+since = "0.2.0"
+default = 1
+
+# The pointer travel that changes the second ratio by 1.
+[[object.property]]
+name = "cross_span"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 1.0
+
+# The lowest ratio of the second divider.
+[[object.property]]
+name = "cross_min"
+type = "double"
+since = "0.2.0"
+default = 0.0
+
+# The highest ratio of the second divider.
+[[object.property]]
+name = "cross_max"
+type = "double"
+since = "0.2.0"
+default = 1.0
+
+# The second divider's position as a ratio.
+[[object.property]]
+name = "cross_ratio"
+type = "double"
+since = "0.2.0"
+default = 0.5
+
+# How the outputs share workspaces: what `desks.outputs` holds.
+[[object]]
+name = "output_policy"
+since = "0.2.0"
+kind = "record"
+
+# How the outputs share.
+[[object.property]]
+name = "mode"
+type = "enum:output_policy_mode"
+since = "0.2.0"
+default = "separate"
+
+# For `duplicate` and `extend`: the output the others copy or the span starts from; left out, the primary output.
+[[object.property]]
+name = "lead"
+type = "uint"
+since = "0.2.0"
+optional = true
+
+# Where workspaces come from: what `desks.workspaces` holds.
+[[object]]
+name = "workspace_policy"
+since = "0.2.0"
+kind = "record"
+
+# Where they come from.
+[[object.property]]
+name = "mode"
+type = "enum:workspace_policy_mode"
+since = "0.2.0"
+default = "manual"
+
+# For `per_output`: the workspaces are named `<prefix><n>`, `n` counting from 1. Empty reads as `workspace-`.
+[[object.property]]
+name = "name_prefix"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# For `per_output`: the gaps of every workspace it makes.
+[[object.property]]
+name = "gaps"
+type = "object:gaps"
+since = "0.2.0"
+optional = true
+
+# For `per_output`: where the floating layout of every workspace it makes puts a new window.
+[[object.property]]
+name = "placement"
+type = "enum:place_mode"
+since = "0.2.0"
+default = "smart"
+
+# For `per_output`: the distance between cascade positions; 0 reads as 32.
+[[object.property]]
+name = "cascade_step"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# What the desk knows about an output: whether it shows a workspace, which, and the room it has.
+[[object]]
+name = "output_desk"
+since = "0.2.0"
+kind = "record"
+
+# Whether the output has a desk (it is on and mirrors nothing).
+[[object.property]]
+name = "has_desk"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# Whether the desk waits hidden for an output to return.
+[[object.property]]
+name = "parked"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# The id of the workspace the output shows; left out when it shows none.
+[[object.property]]
+name = "workspace"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# The output's rectangle; left out for an output with no size yet.
+[[object.property]]
+name = "rect"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# What a layout tiles in on the output: its rectangle less the room the shell's bars take.
+[[object.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# The output a window is on and the room it may be laid out in.
+[[object]]
+name = "client_areas"
+since = "0.2.0"
+kind = "record"
+
+# The rectangle of the output the window is on; left out when it is on none.
+[[object.property]]
+name = "output"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# The work area of that output.
+[[object.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# The room a window's frame takes on each side of its content, in logical pixels, each side 0 or more. The frame a layout places is the
+# content with this much added on each side.
+[[object]]
+name = "frame_inset"
+since = "0.2.0"
+kind = "record"
+
+# Room above the content.
+[[object.property]]
+name = "top"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Room to the right of the content.
+[[object.property]]
+name = "right"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Room below the content.
+[[object.property]]
+name = "bottom"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Room to the left of the content.
+[[object.property]]
+name = "left"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# A width and a height a window may be resized to, in logical pixels.
+[[object]]
+name = "size_limit"
+since = "0.2.0"
+kind = "record"
+
+# The width.
+[[object.property]]
+name = "width"
+type = "double"
+since = "0.2.0"
+unit = "px"
+
+# The height.
+[[object.property]]
+name = "height"
+type = "double"
+since = "0.2.0"
+unit = "px"
+
+# Where a window is snapped, and where it floated before.
+[[object]]
+name = "client_snap"
+since = "0.2.0"
+kind = "record"
+
+# The zone the window is tiled to.
+[[object.property]]
+name = "zone"
+type = "enum:snap_zone"
+since = "0.2.0"
+
+# The rectangle the window floated at before it was snapped.
+[[object.property]]
+name = "floating"
+type = "object:layout_rect"
+since = "0.2.0"
+
+# What a client is asked to match when a selection of the clients is made: every field that is given must equal the client's, and a field
+# left out is not asked.
+[[object]]
+name = "client_query"
+since = "0.2.0"
+kind = "record"
+
+# The client's app id.
+[[object.property]]
+name = "app_id"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# The client's title.
+[[object.property]]
+name = "title"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# The id of the workspace the client is on; empty matches a client on none.
+[[object.property]]
+name = "workspace"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# Whether the client has the keyboard.
+[[object.property]]
+name = "focused"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# Whether the client is fullscreen.
+[[object.property]]
+name = "fullscreen"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# Whether the client is maximised.
+[[object.property]]
+name = "maximised"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# Whether the client is minimised.
+[[object.property]]
+name = "minimised"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# What the floating layout is asked: where a new window of a size goes among the windows that are already there.
+[[object]]
+name = "floating_query"
+since = "0.2.0"
+kind = "record"
+
+# How the window is placed.
+[[object.property]]
+name = "mode"
+type = "enum:place_mode"
+since = "0.2.0"
+default = "smart"
+
+# The distance between cascade positions; 0 reads as 32.
+[[object.property]]
+name = "step"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# The window's width, frame included. Below 1 it is read as 1.
+[[object.property]]
+name = "width"
+type = "double"
+since = "0.2.0"
+unit = "px"
+
+# The window's height, frame included. Below 1 it is read as 1.
+[[object.property]]
+name = "height"
+type = "double"
+since = "0.2.0"
+unit = "px"
+
+# The rectangle the window goes in.
+[[object.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+
+# The rectangles of the windows already there, frame included.
+[[object.property]]
+name = "occupied"
+type = "list<object:layout_rect>"
+since = "0.2.0"
+
+# After the spot is chosen, a window that would sit exactly on the top-left corner of another is moved back toward the area's origin one
+# step at a time, so a cascade that ran out of room does not pile windows on one point.
+[[object.property]]
+name = "apart"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# ---- the layout interface and the floating layout ------------------------------------------------------------------------------------
+
+# What a shell implements to place a workspace's windows. `compute` answers where the tiled clients go; every other method is optional and
+# the library does nothing for one the shell left out. Every method runs on the shell thread from the library's layout pass, never inside a
+# call of the shell's. A layout of the library's own (the floating layout, the built-in ones) is an object of a class that extends this
+# one, so a workspace takes either.
+[[object]]
+name = "layout"
+since = "0.2.0"
+kind = "interface"
+
+# Places the workspace's tiled clients: one placement for each it moves. Pure: the same context gives the same placements. A failure, or
+# a placement the library refuses, leaves the workspace as it was and fails the transition that was committing.
+[[object.method]]
+name = "compute"
+since = "0.2.0"
+returns = "list<object:layout_placement>"
+required = true
+example.typescript = '''
+import { Layout, Workspace } from "gnoblin/std";
+import type { LayoutContextInit, LayoutPlacementInit } from "gnoblin/std";
+import { gnoblin } from "gnoblin";
+
+class Columns extends Layout {
+    compute(context: LayoutContextInit): LayoutPlacementInit[] {
+        const { x = 0, y = 0, width = 0, height = 0 } = context.area;
+        const count = context.children.length;
+        return context.children.map((node, index) => ({
+            node,
+            tiled: true,
+            bounds: {
+                x: Math.floor(x + (index * width) / count),
+                y,
+                width: Math.floor(width / count),
+                height,
+            },
+        }));
+    }
+}
+
+gnoblin.workspaces.add(new Workspace("columns", { layout: new Columns() }));
+'''
+example.python = '''
+from gnoblin.std import Layout, LayoutPlacement, LayoutRect, Workspace, Workspaces
+
+
+class Columns(Layout):
+    def compute(self, context):
+        area = context.area
+        count = len(context.children)
+        return [
+            LayoutPlacement(
+                node=node,
+                tiled=True,
+                bounds=LayoutRect(
+                    x=int(area.x + index * area.width / count),
+                    y=area.y,
+                    width=int(area.width / count),
+                    height=area.height,
+                ),
+            )
+            for index, node in enumerate(context.children)
+        ]
+
+
+Workspaces.get().add(Workspace("columns", layout=Columns()))
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
+    LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, WorkspaceOptions,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let columns = LayoutHandlers::new(|_, context| {
+        let LayoutRect { x, y, width, height } = context.area;
+        let count = context.children.len().max(1) as f64;
+        Ok(context
+            .children
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| {
+                let mut placement = LayoutPlacement::new(node);
+                placement.tiled = true;
+                placement.bounds = Some(LayoutRect {
+                    x: (x + index as f64 * width / count).floor(),
+                    y,
+                    width: (width / count).floor(),
+                    height,
+                });
+                placement
+            })
+            .collect())
+    })
+    .implement(&std)?;
+
+    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&Workspace::new_with(
+        &std,
+        "columns",
+        WorkspaceOptions { layout: Some(columns), ..WorkspaceOptions::default() },
+    )?)?;
+    Ok(())
+}
+'''
+
+# The workspace as the layout sees it now: its clients, area and gaps.
+[[object.method.param]]
+name = "context"
+type = "object:layout_context"
+
+# A client joined the workspace.
+[[object.method]]
+name = "client_added"
+since = "0.2.0"
+default = "native"
+
+# The workspace as the layout sees it now.
+[[object.method.param]]
+name = "context"
+type = "object:layout_context"
+
+# The client that joined.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# A client left the workspace.
+[[object.method]]
+name = "client_removed"
+since = "0.2.0"
+default = "native"
+
+# The workspace as the layout sees it now.
+[[object.method.param]]
+name = "context"
+type = "object:layout_context"
+
+# The client that left.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# The workspace's rectangle changed.
+[[object.method]]
+name = "area_changed"
+since = "0.2.0"
+default = "native"
+
+# The rectangle the workspace had.
+[[object.method.param]]
+name = "before"
+type = "object:layout_rect"
+
+# The rectangle the workspace has now.
+[[object.method.param]]
+name = "now"
+type = "object:layout_rect"
+
+# Two clients traded places in the workspace's order.
+[[object.method]]
+name = "clients_swapped"
+since = "0.2.0"
+default = "native"
+
+# One of the two clients.
+[[object.method.param]]
+name = "a"
+type = "object:gnoblin.model.client"
+
+# The other client.
+[[object.method.param]]
+name = "b"
+type = "object:gnoblin.model.client"
+
+# A number that changes when one of the layout's own options does, so the workspace computes again. Absent, the layout never changes by
+# itself and the shell calls `invalidate`.
+[[object.method]]
+name = "revision"
+since = "0.2.0"
+returns = "uint"
+default = "native"
+
+# The divider a drag that pressed `client` at (`x`, `y`) would move: a list of one divider, or an empty list when there is none there (an
+# interface method answers a value, and only a library's own method may answer none). Absent, the layout has no dividers.
+[[object.method]]
+name = "find_split"
+since = "0.2.0"
+returns = "list<object:layout_split>"
+default = "native"
+example.typescript = '''
+import { gnoblin } from "gnoblin";
+import { Layout, SplitResizeBinding, Workspace } from "gnoblin/std";
+import type { LayoutContextInit, LayoutPlacementInit, LayoutSplitInit } from "gnoblin/std";
+
+class Halves extends Layout {
+    ratio = 0.5;
+    width = 0;
+    private start = 0.5;
+    private changes = 0;
+
+    compute(context: LayoutContextInit): LayoutPlacementInit[] {
+        const { x = 0, y = 0, width = 0, height = 0 } = context.area;
+        const left = Math.floor(width * this.ratio);
+        this.width = width;
+        return context.children.map((node, index) => ({
+            node,
+            tiled: true,
+            bounds: index === 0 ? { x, y, width: left, height } : { x: x + left, y, width: width - left, height },
+        }));
+    }
+
+    findSplit(): LayoutSplitInit[] {
+        this.start = this.ratio;
+        if (this.width === 0) {
+            return [];
+        }
+        return [
+            { token: 1, axis: "horizontal", direction: 1, span: this.width, min: 0.2, max: 0.8, ratio: this.ratio },
+        ];
+    }
+
+    setSplit(_token: number, ratio: number): void {
+        this.ratio = ratio;
+        this.changes += 1;
+    }
+
+    resetSplit(): void {
+        this.ratio = this.start;
+        this.changes += 1;
+    }
+
+    revision(): number {
+        return this.changes;
+    }
+}
+
+gnoblin.workspaces.add(new Workspace("halves", { layout: new Halves() }));
+new SplitResizeBinding().install();
+'''
+example.python = '''
+from gnoblin import Client
+from gnoblin.std import (
+    Layout,
+    LayoutContext,
+    LayoutPlacement,
+    LayoutRect,
+    LayoutSplit,
+    SplitAxis,
+    SplitResizeBinding,
+    Workspace,
+    Workspaces,
+)
+
+
+class Halves(Layout):
+    def __init__(self) -> None:
+        self.ratio = 0.5
+        self.width = 0.0
+        self.start = 0.5
+        self.changes = 0
+
+    def compute(self, context: LayoutContext) -> list[LayoutPlacement]:
+        area = context.area
+        left = int(area.width * self.ratio)
+        self.width = area.width
+        placements = []
+        for index, node in enumerate(context.children):
+            if index == 0:
+                bounds = LayoutRect(x=area.x, y=area.y, width=left, height=area.height)
+            else:
+                bounds = LayoutRect(x=area.x + left, y=area.y, width=area.width - left, height=area.height)
+            placements.append(LayoutPlacement(node=node, bounds=bounds, tiled=True))
+        return placements
+
+    def find_split(self, client: Client, x: float, y: float) -> list[LayoutSplit]:
+        self.start = self.ratio
+        if self.width == 0:
+            return []
+        return [
+            LayoutSplit(token=1, axis=SplitAxis.HORIZONTAL, direction=1, span=self.width, min=0.2, max=0.8, ratio=self.ratio)
+        ]
+
+    def set_split(self, token: int, ratio: float, cross_ratio: float | None = None) -> None:
+        self.ratio = ratio
+        self.changes += 1
+
+    def reset_split(self, token: int) -> None:
+        self.ratio = self.start
+        self.changes += 1
+
+    def revision(self) -> int:
+        return self.changes
+
+
+Workspaces.get().add(Workspace("halves", layout=Halves()))
+SplitResizeBinding().install()
+'''
+example.rust = '''
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gnoblin::{Client, Gnoblin};
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
+    LayoutContext, LayoutHandlers, LayoutPlacement, LayoutRect, LayoutSplit, SplitAxis,
+    SplitResizeBinding, SplitResizeBindingOptions, Workspace,
+};
+
+struct Halves {
+    ratio: f64,
+    width: f64,
+    start: f64,
+    changes: u64,
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let halves = Rc::new(RefCell::new(Halves { ratio: 0.5, width: 0.0, start: 0.5, changes: 0 }));
+    let compute = {
+        let halves = Rc::clone(&halves);
+        move |_: &Gnoblin, context: LayoutContext| {
+            let mut state = halves.borrow_mut();
+            let area = context.area;
+            let left = (area.width * state.ratio).floor();
+            state.width = area.width;
+            Ok(context
+                .children
+                .into_iter()
+                .enumerate()
+                .map(|(index, node)| {
+                    let bounds = if index == 0 {
+                        LayoutRect { x: area.x, y: area.y, width: left, height: area.height }
+                    } else {
+                        LayoutRect { x: area.x + left, y: area.y, width: area.width - left, height: area.height }
+                    };
+                    let mut placement = LayoutPlacement::new(node);
+                    placement.bounds = Some(bounds);
+                    placement.tiled = true;
+                    placement
+                })
+                .collect())
+        }
+    };
+    let find_split = {
+        let halves = Rc::clone(&halves);
+        move |_: &Gnoblin, _client: Client, _x: f64, _y: f64| {
+            let mut state = halves.borrow_mut();
+            state.start = state.ratio;
+            if state.width == 0.0 {
+                return Ok(Vec::new());
+            }
+            Ok(vec![LayoutSplit {
+                token: 1,
+                axis: SplitAxis::Horizontal,
+                direction: 1,
+                span: state.width,
+                min: 0.2,
+                max: 0.8,
+                ratio: state.ratio,
+                cross_axis: None,
+                cross_direction: 0,
+                cross_span: 0.0,
+                cross_min: 0.0,
+                cross_max: 0.0,
+                cross_ratio: 0.0,
+            }])
+        }
+    };
+    let set_split = {
+        let halves = Rc::clone(&halves);
+        move |_: &Gnoblin, _token: u64, ratio: f64, _cross_ratio: Option<f64>| {
+            let mut state = halves.borrow_mut();
+            state.ratio = ratio;
+            state.changes += 1;
+            Ok(())
+        }
+    };
+    let reset_split = {
+        let halves = Rc::clone(&halves);
+        move |_: &Gnoblin, _token: u64| {
+            let mut state = halves.borrow_mut();
+            state.ratio = state.start;
+            state.changes += 1;
+            Ok(())
+        }
+    };
+    let revision = {
+        let halves = Rc::clone(&halves);
+        move |_: &Gnoblin| Ok(halves.borrow().changes)
+    };
+    let layout = LayoutHandlers {
+        revision: Some(Box::new(revision)),
+        find_split: Some(Box::new(find_split)),
+        set_split: Some(Box::new(set_split)),
+        reset_split: Some(Box::new(reset_split)),
+        ..LayoutHandlers::new(compute)
+    }
+    .implement(&std)?;
+    let workspace = Workspace::new(&std, "halves")?;
+    workspace.set_layout(&layout)?;
+    g.workspaces()?.add(&workspace)?;
+    SplitResizeBinding::new_with(&std, SplitResizeBindingOptions { priority: None, trigger: None })?.install()?;
+    Ok(())
+}
+'''
+
+# The client the press was on.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Horizontal position of the press, in logical pixels.
+[[object.method.param]]
+name = "x"
+type = "double"
+unit = "px"
+
+# Vertical position of the press, in logical pixels.
+[[object.method.param]]
+name = "y"
+type = "double"
+unit = "px"
+
+# Moves the dividers `find_split` returned. (On a Rust handle the method is `move_split`, because `set_split` is the setter of the dwindle's `split` option; the field of `LayoutHandlers` is `set_split`.)
+[[object.method]]
+name = "set_split"
+since = "0.2.0"
+default = "native"
+export = { rust = "move_split" }
+
+# The `token` of the divider `find_split` returned.
+[[object.method.param]]
+name = "token"
+type = "uint"
+
+# The divider's new position, as a ratio.
+[[object.method.param]]
+name = "ratio"
+type = "double"
+
+# The second divider's new position, as a ratio. Left out when the drag has one divider.
+[[object.method.param]]
+name = "cross_ratio"
+type = "double"
+optional = true
+
+# Puts the dividers `find_split` returned back as they were.
+[[object.method]]
+name = "reset_split"
+since = "0.2.0"
+default = "native"
+
+# The `token` of the divider `find_split` returned.
+[[object.method.param]]
+name = "token"
+type = "uint"
+
+# The library's floating layout: a window is placed once when it joins the workspace and is left where the user puts it. It is what a
+# workspace has until a shell gives it another.
+[[object]]
+name = "floating_layout"
+since = "0.2.0"
+base = "layout"
+
+# Where a window that has no place yet goes.
+[[object.property]]
+name = "placement"
+type = "enum:place_mode"
+since = "0.2.0"
+default = "smart"
+
+# The distance between cascade positions in logical pixels; 0 reads as 32.
+[[object.property]]
+name = "cascade_step"
+type = "double"
+since = "0.2.0"
+unit = "px"
+default = 0.0
+
+# Where a new window of a size goes among the windows already there: the rectangle the floating layout would give it. A function that
+# reads nothing of the library's state and never starts its desktop.
+[[object.method]]
+name = "place"
+since = "0.2.0"
+function = true
+returns = "object:layout_rect"
+
+# The size of the window and the rectangle and windows it is placed among.
+[[object.method.param]]
+name = "query"
+type = "object:floating_query"
+
+# ---- clients -------------------------------------------------------------------------------------------------------------------------
+
+# A live list of clients, in order. A workspace's clients are one the shell changes (`add`, `remove`, `swap`, `clear`); the list of every
+# client and a selection of one (`where`) follow what the library tracks and refuse a change. `add`, `remove`, `contains` and `swap` take the
+# core's `Client`, and `members` lists the core's `Client` objects.
+[[object]]
+name = "client_collection"
+since = "0.2.0"
+
+# How many clients the collection holds.
+[[object.property]]
+name = "length"
+type = "uint"
+since = "0.2.0"
+readonly = true
+
+# The clients, in order.
+[[object.property]]
+name = "members"
+type = "list<object:gnoblin.model.client>"
+since = "0.2.0"
+readonly = true
+
+# The style of the collection's windows: the workspace scope of the style cascade for a workspace's clients, and for a selection made with
+# `where` the windows that match its query, with the queries of the collections it was made from. The selection's rank is 0.
+[[object.property]]
+name = "style"
+type = "object:style"
+since = "0.2.0"
+readonly = true
+
+# Whether `client` is in the collection now.
+[[object.method]]
+name = "contains"
+raises = ["not_found"]
+since = "0.2.0"
+returns = "bool"
+
+# The client to look for.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# The selection of this collection whose clients match `query`: a live list that follows the parent as clients come, go and change.
+[[object.method]]
+name = "where"
+since = "0.2.0"
+returns = "object:client_collection"
+
+# What a client must match to be in the selection.
+[[object.method.param]]
+name = "query"
+type = "object:client_query"
+
+# Moves `client` onto the workspace this collection belongs to, leaving the one it was on. Refused for the list of every client and for a
+# selection.
+[[object.method]]
+name = "add"
+raises = ["read_only", "invalid_state", "not_found"]
+since = "0.2.0"
+
+# The client to move here. Refused with `not_found` once it is gone.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Takes `client` out of the workspace: it has no workspace until it is given one, and no window is closed. Answers whether it was there.
+[[object.method]]
+name = "remove"
+raises = ["read_only", "not_found"]
+since = "0.2.0"
+returns = "bool"
+
+# The client to take out.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Takes every client out of the workspace.
+[[object.method]]
+raises = ["read_only"]
+name = "clear"
+since = "0.2.0"
+
+# Trades the places of two clients in the workspace's order; its layout hears of it from its next pass.
+[[object.method]]
+name = "swap"
+raises = ["read_only", "invalid_argument", "not_found"]
+since = "0.2.0"
+example.typescript = '''
+import { gnoblin } from "gnoblin";
+import "gnoblin/std";
+
+const dev = gnoblin.workspaces.byId("dev");
+const [first, second] = dev?.clients?.members ?? [];
+if (dev?.clients && first && second) {
+    dev.clients.swap(first, second);
+}
+'''
+example.python = '''
+from gnoblin.std import Workspaces
+
+dev = Workspaces.get().by_id("dev")
+if dev is not None and dev.clients is not None:
+    members = dev.clients.members
+    if len(members) >= 2:
+        dev.clients.swap(members[0], members[1])
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    if let Some(dev) = Gnoblin::get(&g.objects()?)?.workspaces()?.by_id("dev")? {
+        if let Some(clients) = dev.clients()? {
+            let members = clients.members()?;
+            if let [first, second, ..] = members.as_slice() {
+                clients.swap(first, second)?;
+            }
+        }
+    }
+    Ok(())
+}
+'''
+
+# One of the two clients. Both must be in the collection.
+[[object.method.param]]
+name = "a"
+type = "object:gnoblin.model.client"
+
+# The other client.
+[[object.method.param]]
+name = "b"
+type = "object:gnoblin.model.client"
+
+# Every client of the compositor, in the order they appeared.
+[[object.method]]
+name = "all"
+since = "0.2.0"
+function = true
+returns = "object:client_collection"
+
+# A client joined the collection.
+[[object.signal]]
+name = "added"
+since = "0.2.0"
+
+# The client that joined.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# A client left the collection (it moved, was removed, closed, or stopped matching the selection).
+[[object.signal]]
+name = "removed"
+since = "0.2.0"
+
+# The client that left.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# What the library remembers about one client beyond the tree: its workspace, whether the shell floated it, the room its frame takes, the
+# sizes it allows itself, the rectangle it floats at and the zone it is snapped to.
+[[object]]
+name = "client_state"
+since = "0.2.0"
+
+# The client: the core's `Client` of the window.
+[[object.property]]
+name = "node"
+type = "object:gnoblin.model.client"
+since = "0.2.0"
+readonly = true
+
+# The workspace the client is on; none when it is on none.
+[[object.property]]
+name = "workspace"
+type = "object:workspace"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Whether the shell floated the client: a layout leaves it where it is.
+[[object.property]]
+name = "floating"
+type = "bool"
+since = "0.2.0"
+raises = ["not_found"]
+
+# The room the client's frame takes round its content.
+[[object.property]]
+name = "inset"
+type = "object:frame_inset"
+since = "0.2.0"
+raises = ["not_found"]
+
+# The least the client may be resized to; none when the shell said nothing.
+[[object.property]]
+name = "min_size"
+type = "object:size_limit"
+since = "0.2.0"
+raises = ["not_found"]
+optional = true
+
+# The most the client may be resized to; none when the shell said nothing.
+[[object.property]]
+name = "max_size"
+type = "object:size_limit"
+since = "0.2.0"
+raises = ["not_found"]
+optional = true
+
+# The rectangle the client floats at, when the shell kept one.
+[[object.property]]
+name = "floating_bounds"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# The zone the client is snapped to, and where it floated before; none when it is not snapped.
+[[object.property]]
+name = "snap"
+type = "object:client_snap"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Moves the client to `workspace`, which must be in the list. Answers whether it moved: it does not for a fullscreen client, a dialog, a
+# workspace it is on already, or a client that is gone.
+[[object.method]]
+name = "move_to_workspace"
+since = "0.2.0"
+returns = "bool"
+
+# The workspace to move to.
+[[object.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# Snaps the client to `zone` of `area`, less the room its frame takes: it tiles there and remembers where it floated. A maximised client
+# floats first. `edge_tiling` is the shell's setting of whether edges tile (left out, it does); with it off nothing happens. Answers
+# whether the client was snapped.
+[[object.method]]
+name = "snap_to"
+since = "0.2.0"
+returns = "bool"
+example.typescript = '''
+import { gnoblin } from "gnoblin";
+import { ClientState } from "gnoblin/std";
+
+const input = gnoblin.input.primary;
+input.bind("Super+Shift+Left", () => {
+    const client = input.focusedClient;
+    const area = gnoblin.workspaces.area;
+    if (client && area) {
+        ClientState.of(client).snapTo("left", area, true);
+    }
+});
+input.bind("Super+Shift+Down", () => {
+    const client = input.focusedClient;
+    if (client) {
+        ClientState.of(client).unsnap();
+    }
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import ClientState, Workspaces
+
+gnoblin = Gnoblin.get()
+workspaces = Workspaces.get()
+seat = gnoblin.input.primary
+
+
+def snap_left(event):
+    client = seat.focused_client
+    area = workspaces.area
+    if client and area:
+        ClientState.of(client).snap_to("left", area, True)
+
+
+def unsnap(event):
+    client = seat.focused_client
+    if client:
+        ClientState.of(client).unsnap()
+
+
+seat.bind("Super+Shift+Left", snap_left)
+seat.bind("Super+Shift+Down", unsnap)
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{ClientState, SnapZone};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let seat = g.input()?.primary()?;
+
+    let objects = std.clone();
+    seat.bind_with(
+        "Super+Shift+Left",
+        Some(move |g: &Gnoblin, _| {
+            if let (Some(client), Some(area)) = (g.input()?.focused_client()?, g.workspaces()?.area()?) {
+                ClientState::of(&objects, &client)?.snap_to_with(SnapZone::Left, &area, true)?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+
+    seat.bind_with(
+        "Super+Shift+Down",
+        Some(move |g: &Gnoblin, _| {
+            if let Some(client) = g.input()?.focused_client()? {
+                ClientState::of(&std, &client)?.unsnap()?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
+
+# The part of `area` the client tiles to.
+[[object.method.param]]
+name = "zone"
+type = "enum:snap_zone"
+
+# The rectangle the zone is taken from, in logical pixels.
+[[object.method.param]]
+name = "area"
+type = "object:layout_rect"
+
+# Whether edges tile. Left out, they do.
+[[object.method.param]]
+name = "edge_tiling"
+type = "bool"
+default = true
+optional = true
+
+# Takes the client out of its snap zone and puts it back where it floated. Answers whether it was snapped.
+[[object.method]]
+name = "unsnap"
+since = "0.2.0"
+returns = "bool"
+
+# Forgets the snap and leaves the client where it is. Answers whether it was snapped.
+[[object.method]]
+name = "forget_snap"
+since = "0.2.0"
+returns = "bool"
+
+# The state of `client`.
+[[object.method]]
+name = "of"
+since = "0.2.0"
+raises = ["not_found"]
+function = true
+returns = "object:client_state"
+
+# The window whose state is wanted. Refused with `not_found` when it is not a window.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# ---- workspaces ----------------------------------------------------------------------------------------------------------------------
+
+# A place windows are laid out in. A shell makes it, gives it a layout and adds it to `workspaces`; it stays usable after it leaves the
+# list. Its id is what finds it across a reload: a workspace an earlier generation left in the library is the one a new workspace of that
+# id becomes. In the script languages `workspace.set(props, options)` writes its properties in one transition (`assign`).
+[[object]]
+name = "workspace"
+since = "0.2.0"
+retained = true
+ctor = ["id"]
+assign = true
+
+# The workspace's id, unique among the workspaces in the list.
+[[object.property]]
+name = "id"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The name people see; empty reads as the id.
+[[object.property]]
+name = "name"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# The gaps of the layout, in logical pixels.
+[[object.property]]
+name = "gaps"
+type = "object:gaps"
+since = "0.2.0"
+
+# The layout that places the workspace's windows; the floating layout until a shell gives another. The windows stay where they are until
+# it computes. None while the layout is one that a shell of the TypeScript library gave through the std table.
+[[object.property]]
+name = "layout"
+type = "object:layout"
+since = "0.2.0"
+raises = ["busy"]
+optional = true
+
+# The workspace's clients, in order.
+[[object.property]]
+name = "clients"
+type = "object:client_collection"
+since = "0.2.0"
+readonly = true
+
+# Whether the workspace is in the list.
+[[object.property]]
+name = "attached"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Whether an output shows the workspace. With several outputs several workspaces are active.
+[[object.property]]
+name = "active"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# The position in the list, or -1 while it is not in it.
+[[object.property]]
+name = "index"
+type = "int"
+since = "0.2.0"
+readonly = true
+
+# The node of the output that shows the workspace, or 0 while none does.
+[[object.property]]
+name = "output"
+type = "uint"
+since = "0.2.0"
+readonly = true
+
+# The reactive properties of the workspace: `workspace.properties.bind_text("name", () => ...)` keeps `name` in step with what the
+# function reads, from the turn after the call and again after a change. A binding ends with the generation. It is the same
+# `node_bindings` a scene node has.
+[[object.property]]
+name = "properties"
+type = "object:node_bindings"
+since = "0.2.0"
+readonly = true
+
+# Shows the workspace on the output under the pointer, or the one `options` names, sliding when it has a duration.
+[[object.method]]
+name = "show"
+since = "0.2.0"
+raises = ["invalid_state", "not_found", "unavailable"]
+
+# How and where to show it. Left out, it is shown at once on the output under the pointer.
+[[object.method.param]]
+name = "options"
+type = "object:show_options"
+optional = true
+
+# Asks the layout to compute again. A layout with no `revision` calls for this when its own options change.
+[[object.method]]
+name = "invalidate"
+since = "0.2.0"
+
+# Moves the keyboard focus `step` windows along the workspace's windows, in the order they are listed: 1 to the next, -1 to the
+# previous. Nothing moves when no window of the workspace has the focus, and a step past either end leaves the focus where it is.
+[[object.method]]
+name = "walk"
+since = "0.2.0"
+
+# How many windows to move along: 1 for the next, -1 for the previous.
+[[object.method.param]]
+name = "step"
+type = "int"
+
+# The divider a drag that pressed `client` at (`x`, `y`) would move: none when the layout has none there.
+[[object.method]]
+name = "find_split"
+since = "0.2.0"
+returns = "object:layout_split"
+optional = true
+
+# The client the press was on.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Horizontal position of the press, in logical pixels. A number that is not finite is refused as a bad argument.
+[[object.method.param]]
+name = "x"
+type = "double"
+unit = "px"
+
+# Vertical position of the press, in logical pixels. A number that is not finite is refused as a bad argument.
+[[object.method.param]]
+name = "y"
+type = "double"
+unit = "px"
+
+# Moves the dividers `find_split` returned to `ratio` (and `cross_ratio` when the drag has a second).
+[[object.method]]
+name = "set_split"
+since = "0.2.0"
+
+# The `token` of the divider `find_split` returned.
+[[object.method.param]]
+name = "token"
+type = "uint"
+
+# The divider's new position, as a ratio. A number that is not finite is refused as a bad argument.
+[[object.method.param]]
+name = "ratio"
+type = "double"
+
+# The second divider's new position, as a ratio. Left out when the drag has one divider.
+[[object.method.param]]
+name = "cross_ratio"
+type = "double"
+optional = true
+
+# Puts the dividers `find_split` returned back as they were.
+[[object.method]]
+name = "reset_split"
+since = "0.2.0"
+
+# The `token` of the divider `find_split` returned.
+[[object.method.param]]
+name = "token"
+type = "uint"
+
+# The workspace shows on an output.
+[[object.signal]]
+name = "shown"
+since = "0.2.0"
+
+# The node of the output it is shown on.
+[[object.signal.field]]
+name = "output"
+type = "uint"
+
+# The workspace stopped showing on an output.
+[[object.signal]]
+name = "hidden"
+since = "0.2.0"
+
+# A client joined the workspace.
+[[object.signal]]
+name = "client_added"
+since = "0.2.0"
+
+# The client that joined.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# A client left the workspace.
+[[object.signal]]
+name = "client_removed"
+since = "0.2.0"
+
+# The client that left.
+[[object.signal.field]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# `gnoblin.workspaces`: the list of workspaces. Adding one gives it the windows that wait for a workspace; removing one moves its windows
+# to the neighbour before it (the one after it, for the first), which is shown where the removed one was. The last workspace stays.
+[[object]]
+name = "workspaces"
+since = "0.2.0"
+kind = "service"
+example.typescript = '''
+import { gnoblin } from "gnoblin";
+import { GridLayout, MasterStackLayout, Workspace } from "gnoblin/std";
+
+gnoblin.workspaces.add(new Workspace("web", { layout: new MasterStackLayout() }));
+gnoblin.workspaces.add(new Workspace("chat", { layout: new GridLayout() }));
+
+gnoblin.input?.primary?.bind("Super+Tab", () => {
+    const list = gnoblin.workspaces.list;
+    const current = list.find((workspace) => workspace.active);
+    const next = list[(current?.index ?? -1) + 1] ?? list[0];
+    if (next) {
+        gnoblin.workspaces.show(next);
+    }
+});
+'''
+example.python = '''
+from gnoblin import Gnoblin
+from gnoblin.std import GridLayout, MasterStackLayout, Workspace, Workspaces
+
+gnoblin = Gnoblin.get()
+workspaces = Workspaces.get()
+workspaces.add(Workspace("web", layout=MasterStackLayout()))
+workspaces.add(Workspace("chat", layout=GridLayout()))
+
+
+def cycle(*_args):
+    items = workspaces.list
+    current = next((i for i, workspace in enumerate(items) if workspace.active), -1)
+    items[(current + 1) % len(items)].show(None)
+
+
+gnoblin.input.primary.bind("Super+Tab", cycle)
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{
+    GridLayout, InputContextStdExt, MasterStackLayout, Workspace, WorkspaceOptions,
+};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let workspaces = g.workspaces()?;
+    workspaces.add(&Workspace::new_with(
+        &std,
+        "web",
+        WorkspaceOptions { layout: Some(MasterStackLayout::new(&std)?.as_layout()?), ..WorkspaceOptions::default() },
+    )?)?;
+    workspaces.add(&Workspace::new_with(
+        &std,
+        "chat",
+        WorkspaceOptions { layout: Some(GridLayout::new(&std)?.as_layout()?), ..WorkspaceOptions::default() },
+    )?)?;
+
+    let seat = g.input()?.primary()?;
+    seat.bind_with(
+        "Super+Tab",
+        Some(move |_: &Gnoblin, _| {
+            let items = workspaces.list()?;
+            let current = items.iter().position(|workspace| workspace.active().unwrap_or(false));
+            let next = current.map_or(0, |i| i + 1) % items.len();
+            items[next].show()?;
+            Ok(true)
+        }),
+        None,
+    )?;
+    Ok(())
+}
+'''
+
+# The workspaces in the list, in order.
+[[object.property]]
+name = "list"
+type = "list<object:workspace>"
+since = "0.2.0"
+readonly = true
+
+# How many workspaces are in the list.
+[[object.property]]
+name = "length"
+type = "uint"
+since = "0.2.0"
+readonly = true
+
+# Adds a workspace to the list. Refused when another workspace in the list has its id.
+[[object.method]]
+name = "add"
+since = "0.2.0"
+raises = ["already_exists"]
+example.typescript = '''
+import { GnoblinError } from "gnoblin";
+import { Workspace, Workspaces } from "gnoblin/std";
+
+try {
+    Workspaces.get().add(new Workspace("main"));
+} catch (error) {
+    if (error instanceof GnoblinError && error.code === "already_exists") {
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"]);
+    }
+}
+'''
+example.python = '''
+from gnoblin import GnoblinError
+from gnoblin import Gnoblin
+from gnoblin.std import Workspace, Workspaces
+
+gnoblin = Gnoblin.get()
+
+try:
+    Workspaces.get().add(Workspace("main"))
+except GnoblinError as error:
+    if error.code == "already_exists":
+        gnoblin.spawn(["notify-send", "There is a workspace with that id already"])
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::{Workspace, WorkspaceOptions};
+use gnoblin::std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let objects = g.objects()?.std()?;
+    let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
+    if let Err(fail) = model.workspaces()?.add(&workspace) {
+        model.spawn(["notify-send", &format!("Cannot add the workspace: {fail}")])?;
+    }
+    Ok(())
+}
+'''
+
+# The workspace to add.
+[[object.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# Takes a workspace out of the list. Answers whether it was taken: the last one is not, and one that is not in the list is not.
+[[object.method]]
+name = "remove"
+since = "0.2.0"
+returns = "bool"
+example.typescript = '''
+import { Workspaces } from "gnoblin/std";
+
+const workspaces = Workspaces.get();
+const dev = workspaces.byId("dev");
+if (dev && !workspaces.remove(dev)) {
+    console.log("the last workspace stays");
+}
+'''
+example.python = '''
+from gnoblin.std import Workspaces
+
+workspaces = Workspaces.get()
+dev = workspaces.by_id("dev")
+if dev is not None and not workspaces.remove(dev):
+    print("the last workspace stays")
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
+    let workspaces = model.workspaces()?;
+    if let Some(dev) = workspaces.by_id("dev")? {
+        if !workspaces.remove(&dev)? {
+            println!("the last workspace stays");
+        }
+    }
+    Ok(())
+}
+'''
+
+# The workspace to take out.
+[[object.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# Takes every workspace out of the list, closing no window. The last one goes too, which a shell that clears the list fills again.
+[[object.method]]
+name = "clear"
+since = "0.2.0"
+
+# The workspace in the list with this id, or none.
+[[object.method]]
+name = "by_id"
+since = "0.2.0"
+returns = "object:workspace"
+optional = true
+
+# The id to look for.
+[[object.method.param]]
+name = "id"
+type = "string"
+
+# The workspace a client is on, or none.
+[[object.method]]
+name = "of_client"
+since = "0.2.0"
+raises = ["not_found"]
+returns = "object:workspace"
+optional = true
+
+# The client whose workspace is wanted. Refused with `not_found` once it is gone.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# The workspace an output shows, or none.
+[[object.method]]
+name = "of_output"
+since = "0.2.0"
+returns = "object:workspace"
+optional = true
+
+# The output's node number.
+[[object.method.param]]
+name = "output"
+type = "uint"
+
+# The area windows are laid out in on the primary output: its rectangle less the room the shell's bars take. None while the tree has no
+# output yet.
+[[object.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Shows `workspace` on `options.output`, or on the output under the pointer (the primary output when no pointer says). With
+# `options.duration` the windows slide from one workspace to the other; without it the switch is at once. Refused when the workspace is
+# not in the list.
+[[object.method]]
+name = "show"
+since = "0.2.0"
+raises = ["invalid_state", "not_found", "unavailable"]
+example.typescript = '''
+import { gnoblin } from "gnoblin";
+import { Workspace } from "gnoblin/std";
+
+const web = new Workspace("web");
+gnoblin.workspaces.add(web);
+gnoblin.workspaces.show(web, { duration: 250 });
+'''
+example.python = '''
+from gnoblin.std import ShowOptions, Workspace, Workspaces
+
+web = Workspace("web")
+Workspaces.get().add(web)
+web.show(ShowOptions(duration=250.0))
+'''
+example.rust = '''
+use gnoblin::Gnoblin;
+use gnoblin::std::GnoblinStdExt;
+use gnoblin::std::ObjectsStdExt;
+use gnoblin::std::{ShowOptions, Workspace};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let std = g.objects()?.std()?;
+    let web = Workspace::new(&std, "web")?;
+    Gnoblin::get(&g.objects()?)?.workspaces()?.add(&web)?;
+    web.show_with(&ShowOptions { duration: 250.0, progress: 0.0, output: None })?;
+    Ok(())
+}
+'''
+
+# The workspace to show. It must be in the list.
+[[object.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# How and where to show it. Left out, it is shown at once on the output under the pointer.
+[[object.method.param]]
+name = "options"
+type = "object:show_options"
+optional = true
+
+# `show` for the workspace of the list that has this id. Refused when no workspace in the list has it.
+[[object.method]]
+name = "show_by_id"
+since = "0.2.0"
+raises = ["not_found", "invalid_state", "unavailable"]
+
+# The id of the workspace to show.
+[[object.method.param]]
+name = "id"
+type = "string"
+
+# How and where to show it. Left out, it is shown at once on the output under the pointer.
+[[object.method.param]]
+name = "options"
+type = "object:show_options"
+optional = true
+
+# A workspace joined the list.
+[[object.signal]]
+name = "added"
+since = "0.2.0"
+
+# The workspace that joined.
+[[object.signal.field]]
+name = "workspace"
+type = "object:workspace"
+
+# A workspace left the list.
+[[object.signal]]
+name = "removed"
+since = "0.2.0"
+
+# The workspace that left.
+[[object.signal.field]]
+name = "workspace"
+type = "object:workspace"
+
+# `gnoblin.desks`: which output shows which workspace, the policies that decide it, and what the desk knows about an output. A desk is what
+# an output shows: one workspace at a time.
+[[object]]
+name = "desks"
+since = "0.2.0"
+kind = "service"
+
+# How the outputs share workspaces.
+[[object.property]]
+name = "outputs"
+type = "object:output_policy"
+since = "0.2.0"
+
+# Where workspaces come from.
+[[object.property]]
+name = "workspaces"
+type = "object:workspace_policy"
+since = "0.2.0"
+
+# What the desk knows about `output`.
+[[object.method]]
+name = "output"
+since = "0.2.0"
+raises = ["not_found"]
+returns = "object:output_desk"
+
+# The output's node number. Refused with `not_found` when it is not an output.
+[[object.method.param]]
+name = "output"
+type = "uint"
+
+# The room the shell's bars take from the top and the bottom of `output`: every workspace is laid out in what is left.
+[[object.method]]
+name = "set_insets"
+since = "0.2.0"
+raises = ["not_found"]
+
+# The output's node number. Refused with `not_found` when it is not an output.
+[[object.method.param]]
+name = "output"
+type = "uint"
+
+# The room taken at the top, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+[[object.method.param]]
+name = "top"
+type = "double"
+unit = "px"
+
+# The room taken at the bottom, in logical pixels. A number that is below 0 or not finite is refused as a bad argument.
+[[object.method.param]]
+name = "bottom"
+type = "double"
+unit = "px"
+
+# Stretches one workspace over the outputs `members` (the lead first); an empty list ends the span.
+[[object.method]]
+name = "span"
+since = "0.2.0"
+raises = ["not_found"]
+
+# The output the span starts from. Refused with `not_found` when it is not an output.
+[[object.method.param]]
+name = "lead"
+type = "uint"
+
+# The nodes of the outputs the workspace stretches over, the lead first. An empty list ends the span.
+[[object.method.param]]
+name = "members"
+type = "list<uint>"
+
+# The output a client is on and the room it may be laid out in; for no client, the primary output's.
+[[object.method]]
+name = "areas"
+since = "0.2.0"
+returns = "object:client_areas"
+
+# The window whose output is wanted. Left out, the primary output's.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+optional = true
+
+# A reload gives `client` back to `workspace`: it moves, with its dialogs, but is not refitted. `arrived` says a layout may place it.
+# Answers whether it moved.
+[[object.method]]
+name = "restore_client"
+since = "0.2.0"
+returns = "bool"
+
+# The workspace to give the client back to.
+[[object.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# The client to give back.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Whether a layout may place the client: it has arrived and was not there before.
+[[object.method.param]]
+name = "arrived"
+type = "bool"
+
+# A reload gives `client` back its snap: the zone it was in and the rectangle it floated at.
+[[object.method]]
+name = "restore_snap"
+since = "0.2.0"
+
+# The client whose snap is given back.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# The zone the client was in.
+[[object.method.param]]
+name = "zone"
+type = "enum:snap_zone"
+
+# The rectangle the client floated at.
+[[object.method.param]]
+name = "floating"
+type = "object:layout_rect"
+
+# The fields `gnoblin.find("Workspace", filter)` selects on: a workspace matches when it equals every field that is given.
+[[object]]
+name = "workspace_query"
+since = "0.2.0"
+kind = "record"
+
+# The workspace's id.
+[[object.property]]
+name = "id"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# The workspace's name.
+[[object.property]]
+name = "name"
+type = "string"
+since = "0.2.0"
+optional = true
+
+# The workspace's place in the list, from 0.
+[[object.property]]
+name = "index"
+type = "int"
+since = "0.2.0"
+optional = true
+
+# Whether an output shows the workspace.
+[[object.property]]
+name = "active"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# The list of workspaces is `gnoblin.workspaces` of the core's root once this library is loaded: the core has no workspace, so the member is
+# the library's. A shell that loads no std library has no such member.
+[[augment]]
+target = "core.gnoblin"
+since = "0.2.0"
+
+# The workspaces: their list, the area windows are laid out in, and which workspace an output shows.
+[[augment.property]]
+name = "workspaces"
+type = "object:workspaces"
+since = "0.2.0"
+readonly = true
+
+# The workspaces of the list that match `query`, in list order, or every one: the kind `Workspace` of the root's `find`, which
+# `gnoblin.find("Workspace", filter)` calls.
+[[augment.method]]
+name = "find_workspaces"
+since = "0.2.0"
+returns = "list<object:workspace>"
+find = "Workspace"
+
+# What a workspace must equal to be listed. Left out, every workspace is.
+[[augment.method.param]]
+name = "query"
+type = "object:workspace_query"
+optional = true
+
+# Shows `workspace` as `gnoblin.workspaces.show` does: on the output `options.output` names, else on the output under the pointer, else on
+# the primary output.
+[[augment.method]]
+name = "show"
+since = "0.2.0"
+raises = ["invalid_state", "not_found", "unavailable"]
+
+# The workspace to show. It must be in the list.
+[[augment.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# How and where to show it. Left out, it is shown at once on the output under the pointer.
+[[augment.method.param]]
+name = "options"
+type = "object:show_options"
+optional = true
+
+# What a window has once this library is loaded: the core has no workspace. In the script languages `client.set(props, options)` writes
+# the window's properties, the core's and these, in one transition (`assign`).
+[[augment]]
+target = "core.client"
+since = "0.2.0"
+receiver = true
+assign = true
+
+# The workspace the window belongs to, or none for a window that is in none.
+[[augment.property]]
+name = "workspace"
+type = "object:workspace"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Moves the window to `workspace`, which is in the list. False when the move is refused: the window is there already, is gone, or the
+# workspace is not in the list.
+[[augment.method]]
+name = "move_to_workspace"
+since = "0.2.0"
+returns = "bool"
+
+# The workspace to move the window to.
+[[augment.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# The output that shows the window's workspace, or none while no output shows it.
+[[augment.property]]
+name = "output"
+type = "object:gnoblin.model.output"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Moves the window to the workspace `output` shows. False when the output shows none, or the move is refused as `move_to_workspace`
+# refuses one.
+[[augment.method]]
+name = "move_to_output"
+since = "0.2.0"
+returns = "bool"
+
+# The output whose workspace the window moves to.
+[[augment.method.param]]
+name = "output"
+type = "object:gnoblin.model.output"
+
+# The room the window's frame takes round its content, as the decorations last told the library: 0 on each side for a window that has no
+# frame.
+[[augment.property]]
+name = "frame_inset"
+type = "object:frame_inset"
+since = "0.2.0"
+readonly = true
+
+# Whether the window floats on a workspace whose layout tiles: a layout leaves a floating window where it is. The same value as
+# `ClientState.floating` of the window.
+[[augment.property]]
+name = "floating"
+type = "bool"
+since = "0.2.0"
+
+# The rectangle the window floats at, which the library keeps so a refit to another work area moves it too, or none while it keeps none.
+# Writing none forgets it. The same value as `ClientState.floating_bounds` of the window.
+[[augment.property]]
+name = "floating_bounds"
+type = "object:layout_rect"
+since = "0.2.0"
+optional = true
+
+# What an output has once this library is loaded: the core has no workspace.
+[[augment]]
+target = "core.output"
+since = "0.2.0"
+receiver = true
+
+# The workspace the output shows (the one its span shows, for an output a span covers), or none.
+[[augment.property]]
+name = "workspace"
+type = "object:workspace"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# What a layout tiles in on the output: the output less the room the shell's bars take. None for an output the library has no rectangle
+# of.
+[[augment.property]]
+name = "area"
+type = "object:layout_rect"
+since = "0.2.0"
+readonly = true
+optional = true
+
+# Shows `workspace` on the output, as `gnoblin.workspaces.show` does when `options.output` names it. `options.output` is not read.
+[[augment.method]]
+name = "show"
+since = "0.2.0"
+raises = ["invalid_state", "not_found", "unavailable"]
+
+# The workspace to show. It must be in the list.
+[[augment.method.param]]
+name = "workspace"
+type = "object:workspace"
+
+# How to show it. Its `output` is not read.
+[[augment.method.param]]
+name = "options"
+type = "object:show_options"
+optional = true

@@ -7,8 +7,13 @@
 //! that name an absolute path (the Wayland session entry and the
 //! portal's D-Bus service) carry an `@PREFIX@` placeholder, replaced with the prefix as the file is
 //! written.
-//! The layout has `--libdir` (`lib`, `lib64` or a multiarch directory) naming where a shell package's modules go: the
-//! directories shell packages install into (`share/gnoblin/shells`, `<libdir>/gnoblin/shells`) are made.
+//!
+//! The layout is the one `cargo xtask dist-check` checks, with `--libdir` (`lib`, `lib64` or a multiarch
+//! directory) naming where libraries go: the core library `libgnoblin_core_impl.so` is installed as
+//! `<libdir>/libgnoblin-core.so.<major>.<minor>.<patch>` with the SONAME link and the linker link, the generated header
+//! `include/gnoblin/core.h` and `<libdir>/pkgconfig/gnoblin-core.pc` go with it, `share/gnoblin/js/` holds the stock JavaScript
+//! library as data, and the directories shell packages install into (`share/gnoblin/shells`, `<libdir>/gnoblin/shells`)
+//! are made. All of these need the core library to have been built, except the JavaScript data.
 //!
 //! Every installed path is listed in `share/gnoblin/install-manifest` as `<digest>  <path>`, relative to the prefix: a
 //! file's sha256, `symlink:<target>` for a link, `dir` for a directory the install made. An install replaces only entries
@@ -22,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -38,6 +43,23 @@ const DEFAULT_LIBDIR: &str = "lib";
 const LIBDIR_TOKEN: &str = "@LIBDIR@";
 /// The manifest records a symlink as this prefix followed by its target, where a file has its sha256.
 const LINK_PREFIX: &str = "symlink:";
+/// What cargo names the JavaScript runtime's `cdylib` (`libgnoblin_runtime_js.so`); dist installs it as
+/// `libgnoblin-runtime-js.so`, the name the loader looks for.
+pub(crate) const RUNTIME_JS_BUILT_NAME: &str = "libgnoblin_runtime_js.so";
+
+/// What cargo names the Python runtime's `cdylib` (`libgnoblin_runtime_python.so`); dist installs it as
+/// `libgnoblin-runtime-python.so`, the name the loader looks for a `.py` shell's runtime under.
+pub(crate) const RUNTIME_PYTHON_BUILT_NAME: &str = "libgnoblin_runtime_python.so";
+
+/// What cargo names the core's `cdylib` (`libgnoblin_core_impl.so`); dist installs it under the SONAME's name.
+const CORE_BUILT_NAME: &str = "libgnoblin_core_impl.so";
+
+/// What cargo names the std library's `cdylib` (`libgnoblin_std_impl.so`); dist installs it under the SONAME's name too.
+const STD_BUILT_NAME: &str = "libgnoblin_std_impl.so";
+
+/// What cargo names the services library's `cdylib` (`libgnoblin_services_impl.so`); dist installs it under the SONAME's name too.
+const SERVICES_BUILT_NAME: &str = "libgnoblin_services_impl.so";
+
 /// What the manifest records for a directory the install made, where a file has its sha256: the directory is ours while it
 /// stays empty, and is removed with the install only then (another package may install into it).
 const DIR_DIGEST: &str = "dir";
@@ -85,8 +107,67 @@ enum InstallItem {
     /// there and skipped when it is not. An optional extension has its own workspace, so building the
     /// session alone must still install.
     BuiltIfPresent { name: &'static str, to: &'static str },
-    /// An empty directory the layout needs (a place other packages install into).
-    Dir { to: &'static str },
+    /// A shared library the build wrote: installed as `<libdir>/<stem>.so.<major>.<minor>.<patch>` with the SONAME link
+    /// `<stem>.so.<major>` and the linker link `<stem>.so`, when `target/<profile>/<name>` is there.
+    BuiltLibrary {
+        name: &'static str,
+        stem: &'static str,
+        major: u32,
+        minor: u32,
+        patch: u32,
+    },
+    /// A development file made from the ABI crate (the C header, the pkg-config file), installed when `requires_built`
+    /// was built, so a tree never describes a library it does not contain.
+    Generated {
+        to: &'static str,
+        kind: Generated,
+        requires_built: &'static str,
+    },
+    /// Every regular file under a repository directory, installed under `to` with the same relative paths, as plain data.
+    Tree { from: &'static str, to: &'static str },
+    /// The files `gnoblin-sdkgen` renders for one language, installed under `to` with the paths of the library they belong to. No
+    /// generated file is committed, so a tree made from the repository gets these from the generator, as it gets the C header.
+    Sdk { to: &'static str, set: SdkSet },
+    /// An empty directory the layout needs (a place other packages install into), made when `requires_built` was built.
+    Dir {
+        to: &'static str,
+        requires_built: &'static str,
+    },
+}
+
+/// The language an [`InstallItem::Sdk`] installs the generated files of.
+#[derive(Clone, Copy, Debug)]
+enum SdkSet {
+    /// `gnoblin/generated/*` and `gnoblin/std/generated/*`: the modules the runtime also embeds, installed so a `tsconfig.json`
+    /// that maps the packages to the installed library finds every module an editor opens.
+    TypeScript,
+    /// `gnoblin/_generated/*` and `gnoblin/std.py(i)`: likewise for the Python package, whose stubs import them.
+    Python,
+}
+
+/// What a generated development file is.
+#[derive(Clone, Copy, Debug)]
+enum Generated {
+    /// `include/gnoblin/core.h`.
+    CoreHeader,
+    /// `<libdir>/pkgconfig/gnoblin-core.pc`.
+    CorePkgConfig,
+    /// `include/gnoblin/std.h`.
+    StdHeader,
+    /// `<libdir>/pkgconfig/gnoblin-std.pc`.
+    StdPkgConfig,
+    /// `include/gnoblin/services.h`.
+    ServicesHeader,
+    /// `<libdir>/pkgconfig/gnoblin-services.pc`.
+    ServicesPkgConfig,
+    /// `share/gnoblin/types/gnoblin.d.ts`: the globals of a TypeScript shell (`gnoblin`, `console`), as `gnoblinctl types init` writes it.
+    TypesGlobals,
+    /// `share/gnoblin/types/<package directory>/index.ts`: the package entry as an editor reads it, the native library's
+    /// (`gnoblin_js_types::package_entry`, which `gnoblin-js`'s `editor_library_in` also uses for `types init`). It holds the
+    /// specifier the package is imported by (`gnoblin`, `gnoblin/std`), not the name of its directory.
+    TypesIndex(&'static str),
+    /// `share/gnoblin/types/tsconfig.json`: the configuration that maps the two packages to the installed library and loads the globals.
+    TypesConfig,
 }
 
 /// What the session installs. The GeoClue authorisation file (`packaging/geoclue/`)
@@ -161,14 +242,157 @@ const ITEMS: &[InstallItem] = &[
         mode: FileMode::Data,
         template: false,
     },
-    // The two places a shell package installs into: launcher files under `share`, the modules they name under the library
-    // directory (`module` in a launcher file is relative to it). The install makes them so discovery finds a directory,
-    // empty, on a fresh install.
+    // The core library, when the build wrote it: the versioned file, the SONAME link and the linker link, then the
+    // development files that describe it. An install of a build without the core ships none of these. The build names
+    // the file after the crate (`libgnoblin_core_impl.so`); the install gives it the SONAME's name.
+    InstallItem::BuiltLibrary {
+        name: CORE_BUILT_NAME,
+        stem: "libgnoblin-core",
+        major: gnoblin_core_abi::ABI_MAJOR,
+        minor: gnoblin_core_abi::ABI_MINOR,
+        patch: gnoblin_core_abi::ABI_PATCH,
+    },
+    // The JavaScript and TypeScript runtime, when the build wrote it: the loader opens it by the file name
+    // `libgnoblin-runtime-js.so` in the core's library directory when a `.js`, `.mjs`, `.ts` or `.mts` shell is selected. It is
+    // optional: a build, and a package, without it still runs native shells.
+    InstallItem::BuiltIfPresent {
+        name: RUNTIME_JS_BUILT_NAME,
+        to: "@LIBDIR@/gnoblin/libgnoblin-runtime-js.so",
+    },
+    // The Python runtime, the same way: optional, opened when a `.py` shell is selected. It links the system libpython, so a package of
+    // it depends on the distribution's Python of the version it was built against.
+    InstallItem::BuiltIfPresent {
+        name: RUNTIME_PYTHON_BUILT_NAME,
+        to: "@LIBDIR@/gnoblin/libgnoblin-runtime-python.so",
+    },
+    InstallItem::Generated {
+        to: "include/gnoblin/core.h",
+        kind: Generated::CoreHeader,
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "@LIBDIR@/pkgconfig/gnoblin-core.pc",
+        kind: Generated::CorePkgConfig,
+        requires_built: CORE_BUILT_NAME,
+    },
+    // The std library, the same way: the versioned file with its SONAME and linker links, its header (which includes core.h) and its
+    // pkg-config file (which requires gnoblin-core). Only when the build wrote it: a tree without it is a tree whose shells use the core
+    // alone, which is a supported install (example 17).
+    InstallItem::BuiltLibrary {
+        name: STD_BUILT_NAME,
+        stem: "libgnoblin-std",
+        major: gnoblin_std_abi::ABI_MAJOR,
+        minor: gnoblin_std_abi::ABI_MINOR,
+        patch: gnoblin_std_abi::ABI_PATCH,
+    },
+    InstallItem::Generated {
+        to: "include/gnoblin/std.h",
+        kind: Generated::StdHeader,
+        requires_built: STD_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "@LIBDIR@/pkgconfig/gnoblin-std.pc",
+        kind: Generated::StdPkgConfig,
+        requires_built: STD_BUILT_NAME,
+    },
+    // The services library, the same way, when the build wrote it: a prefix without it is a prefix whose shells read no services.
+    InstallItem::BuiltLibrary {
+        name: SERVICES_BUILT_NAME,
+        stem: "libgnoblin-services",
+        major: gnoblin_services_abi::ABI_MAJOR,
+        minor: gnoblin_services_abi::ABI_MINOR,
+        patch: gnoblin_services_abi::ABI_PATCH,
+    },
+    InstallItem::Generated {
+        to: "include/gnoblin/services.h",
+        kind: Generated::ServicesHeader,
+        requires_built: SERVICES_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "@LIBDIR@/pkgconfig/gnoblin-services.pc",
+        kind: Generated::ServicesPkgConfig,
+        requires_built: SERVICES_BUILT_NAME,
+    },
+    // The stock JavaScript library as installed data (`share/gnoblin/js/<package>/`): the JavaScript runtime holds no copy and reads
+    // `gnoblin-core`, `gnoblin-std` and the entry of `gnoblin-services` from here, so a prefix without the std
+    // directory is a prefix whose scripts get the error of example 17 when they import it.
+    InstallItem::Tree {
+        from: "data/js/gnoblin-core",
+        to: "share/gnoblin/js/gnoblin-core",
+    },
+    InstallItem::Tree {
+        from: "data/js/gnoblin-std",
+        to: "share/gnoblin/js/gnoblin-std",
+    },
+    InstallItem::Tree {
+        from: "data/js/gnoblin-services",
+        to: "share/gnoblin/js/gnoblin-services",
+    },
+    // The generated modules of both packages (`generated/*`), beside the sources that import them. The runtime serves its own copy,
+    // embedded when it was built; these are what an editor opens when the installed `tsconfig.json` maps a package to this directory.
+    InstallItem::Sdk {
+        to: "share/gnoblin/js",
+        set: SdkSet::TypeScript,
+    },
+    // The declarations of a TypeScript shell (section 11: `share/gnoblin/types/**`). The two packages are declared by their own sources, which
+    // the generated bindings of `gen-sdks` (`gnoblin/std/generated/*`) are part of, so this directory holds what is not a source of the
+    // library: the globals, the two entry modules as the runtime builds them (the stock index plus its host module's exports), and the
+    // configuration that maps the package names to those and their submodules to `../js`. A shell's `tsconfig.json` extends it.
+    InstallItem::Generated {
+        to: "share/gnoblin/types/gnoblin.d.ts",
+        kind: Generated::TypesGlobals,
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "share/gnoblin/types/gnoblin-core/index.ts",
+        kind: Generated::TypesIndex("gnoblin"),
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "share/gnoblin/types/gnoblin-std/index.ts",
+        kind: Generated::TypesIndex("gnoblin/std"),
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "share/gnoblin/types/gnoblin-services/index.ts",
+        kind: Generated::TypesIndex("gnoblin/services"),
+        requires_built: CORE_BUILT_NAME,
+    },
+    InstallItem::Generated {
+        to: "share/gnoblin/types/tsconfig.json",
+        kind: Generated::TypesConfig,
+        requires_built: CORE_BUILT_NAME,
+    },
+    // The starter is the packaged default shell (section 7.2, tier 7): what `gnoblin` runs on a fresh install, and what `gnoblinctl
+    // config init` writes.
+    InstallItem::File {
+        from: InstallSource::Repo("shells/default/shell.ts"),
+        to: "share/gnoblin/default-shell/shell.ts",
+        mode: FileMode::Data,
+        template: false,
+    },
+    // The Python package a `.py` shell imports (`from gnoblin import gnoblin`) is embedded in the runtime and installed as no source. What
+    // is installed is its declarations, for editors and type checkers: `share/gnoblin/types/python/`, a stub package with `py.typed`.
+    // The hand-written stubs are the crate's own (checked against what the runtime reflects), and the generated ones come from the
+    // generator below.
+    InstallItem::Tree {
+        from: "crates/gnoblin-runtime-python/stubs",
+        to: "share/gnoblin/types/python",
+    },
+    InstallItem::Sdk {
+        to: "share/gnoblin/types/python",
+        set: SdkSet::Python,
+    },
+    // The two places a shell package installs into: launcher files under `share`, the modules they name under the core's
+    // library directory (`module` in a launcher file is relative to it; `$libdir/gnoblin/` is also where the runtime
+    // modules go). The install makes them so discovery finds a directory, empty, on a fresh install.
     InstallItem::Dir {
         to: "share/gnoblin/shells",
+        requires_built: CORE_BUILT_NAME,
     },
     InstallItem::Dir {
         to: "@LIBDIR@/gnoblin/shells",
+        requires_built: CORE_BUILT_NAME,
     },
 ];
 
@@ -177,6 +401,10 @@ const ITEMS: &[InstallItem] = &[
 enum PlannedContent {
     /// A file, read when the install runs.
     File(PathBuf),
+    /// Bytes generated while planning.
+    Bytes(Vec<u8>),
+    /// A symlink with this relative target.
+    Link(String),
     /// A directory (an empty one, or one a file below it creates).
     Dir,
 }
@@ -213,6 +441,8 @@ pub enum DistError {
     Duplicate(String),
     /// A source the install table names is not a regular file or directory, or is not text.
     Unsupported(PathBuf, &'static str),
+    /// A development file could not be generated from the ABI crate.
+    Generate(String),
     Io(PathBuf, io::Error),
 }
 
@@ -236,6 +466,7 @@ impl fmt::Display for DistError {
             }
             Self::Duplicate(to) => write!(f, "the install table names {to} twice"),
             Self::Unsupported(path, reason) => write!(f, "{} {reason}", path.display()),
+            Self::Generate(message) => write!(f, "cannot generate a development file: {message}"),
             Self::Io(path, error) => write!(f, "{}: {error}", path.display()),
         }
     }
@@ -414,6 +645,32 @@ fn current_digest(path: &Path) -> Result<Option<String>, DistError> {
     }
 }
 
+/// What differs between an installed tree and the manifest its install recorded: one line per listed path that is missing
+/// or no longer holds what the install wrote, and the number of paths checked. `dist-check` runs it, so a tree that was
+/// edited, or only half copied, is not mistaken for the layout of section 11.
+pub(crate) fn manifest_problems(root: &Path) -> Result<(Vec<String>, usize), String> {
+    let path = root.join(MANIFEST);
+    if !path.is_file() {
+        return Ok((
+            vec![format!(
+                "{} does not exist: the tree was not made by `dist install`",
+                path.display()
+            )],
+            0,
+        ));
+    }
+    let manifest = read_manifest(&path).map_err(|error| error.to_string())?;
+    let mut problems = Vec::new();
+    for (rel, digest) in &manifest {
+        match current_digest(&root.join(rel)).map_err(|error| error.to_string())? {
+            None => problems.push(format!("{rel} is listed in the manifest and missing")),
+            Some(now) if now != *digest => problems.push(format!("{rel} no longer holds what the install wrote")),
+            Some(_) => {}
+        }
+    }
+    Ok((problems, manifest.len()))
+}
+
 fn read_manifest(path: &Path) -> Result<Manifest, DistError> {
     match fs::read_to_string(path) {
         Ok(text) => parse_manifest(path, &text),
@@ -436,6 +693,25 @@ fn write_file(dest: &Path, contents: &[u8], mode: FileMode) -> Result<(), DistEr
     fs::rename(&temp, dest).map_err(io_at(dest))
 }
 
+/// Makes a symlink at `dest` pointing at `target`, replacing a link already there, through a sibling temporary link so a
+/// reader never finds the name missing.
+pub(crate) fn write_link(dest: &Path, target: &str) -> Result<(), DistError> {
+    let parent = dest
+        .parent()
+        .ok_or_else(|| DistError::Unsupported(dest.to_owned(), "has no parent directory"))?;
+    fs::create_dir_all(parent).map_err(io_at(parent))?;
+    let mut name = dest.file_name().unwrap_or_default().to_os_string();
+    name.push(".gnoblin-dist");
+    let temp = parent.join(name);
+    match fs::remove_file(&temp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(DistError::Io(temp, error)),
+    }
+    symlink(target, &temp).map_err(io_at(&temp))?;
+    fs::rename(&temp, dest).map_err(io_at(dest))
+}
+
 /// Removes the directories that `removed` left empty, stopping below `root`. A directory that still
 /// holds files stops the walk, and so does any error: the directory is then not ours to remove.
 fn prune_dirs(root: &Path, removed: &Path) {
@@ -453,10 +729,6 @@ fn origin_path(repo: &Path, built: &Path, origin: InstallSource) -> PathBuf {
         InstallSource::Repo(path) => repo.join(path),
         InstallSource::Built(name) => built.join(name),
     }
-}
-
-fn expand_libdir(to: &str, libdir: &str) -> String {
-    to.replace(LIBDIR_TOKEN, libdir)
 }
 
 /// Expands the install table into one entry per file or link. Built files are not read here (they are read when installed);
@@ -487,12 +759,150 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
                     });
                 }
             }
-            InstallItem::Dir { to } => planned.push(Planned {
-                to: expand_libdir(to, libdir),
-                content: PlannedContent::Dir,
-                mode: FileMode::Data,
-                template: false,
-            }),
+            InstallItem::BuiltLibrary {
+                name,
+                stem,
+                major,
+                minor,
+                patch,
+            } => {
+                let source = built.join(name);
+                if source.is_file() {
+                    let versioned = format!("{stem}.so.{major}.{minor}.{patch}");
+                    let soname = format!("{stem}.so.{major}");
+                    let linker = format!("{stem}.so");
+                    let dir = |file: &str| format!("{libdir}/{file}");
+                    planned.push(Planned {
+                        to: dir(&versioned),
+                        content: PlannedContent::File(source),
+                        mode: FileMode::Program,
+                        template: false,
+                    });
+                    // The SONAME link is what the dynamic loader resolves a NEEDED entry through; the linker name is what
+                    // `-lgnoblin-core` finds, and points at the SONAME link so a build records the SONAME, not the file.
+                    planned.push(Planned {
+                        to: dir(&soname),
+                        content: PlannedContent::Link(versioned),
+                        mode: FileMode::Program,
+                        template: false,
+                    });
+                    planned.push(Planned {
+                        to: dir(&linker),
+                        content: PlannedContent::Link(soname),
+                        mode: FileMode::Program,
+                        template: false,
+                    });
+                }
+            }
+            InstallItem::Generated {
+                to,
+                kind,
+                requires_built,
+            } => {
+                if built.join(requires_built).is_file() {
+                    let (bytes, template) = match kind {
+                        Generated::CoreHeader => (
+                            crate::abi_c::render_header(&gnoblin_core_abi::reflect::reflection())
+                                .map_err(DistError::Generate)?
+                                .into_bytes(),
+                            false,
+                        ),
+                        Generated::CorePkgConfig => (core_pkg_config(libdir).into_bytes(), true),
+                        Generated::StdHeader => (
+                            crate::abi_c::render_header_with(&gnoblin_std_abi::reflection(), &crate::abi_c::STD_HEADER)
+                                .map_err(DistError::Generate)?
+                                .into_bytes(),
+                            false,
+                        ),
+                        Generated::StdPkgConfig => (std_pkg_config(libdir).into_bytes(), true),
+                        Generated::ServicesHeader => (
+                            crate::abi_c::render_header_with(
+                                &gnoblin_services_abi::reflection(),
+                                &crate::abi_c::SERVICES_HEADER,
+                            )
+                            .map_err(DistError::Generate)?
+                            .into_bytes(),
+                            false,
+                        ),
+                        Generated::ServicesPkgConfig => (services_pkg_config(libdir).into_bytes(), true),
+                        Generated::TypesGlobals => (gnoblin_js_types::render_dts().into_bytes(), false),
+                        Generated::TypesIndex(package) => {
+                            let entry = gnoblin_js_types::package_entry(package).ok_or_else(|| {
+                                DistError::Generate(format!("`{package}` is not a package of the library"))
+                            })?;
+                            (entry.as_bytes().to_vec(), false)
+                        }
+                        Generated::TypesConfig => (gnoblin_js_types::render_installed_tsconfig().into_bytes(), false),
+                    };
+                    planned.push(Planned {
+                        to: expand_libdir(to, libdir),
+                        content: PlannedContent::Bytes(bytes),
+                        mode: FileMode::Data,
+                        template,
+                    });
+                }
+            }
+            InstallItem::Tree { from, to } => {
+                let source = repo.join(from);
+                let mut files = Vec::new();
+                collect_files(&source, &mut files)?;
+                for file in files {
+                    let relative = file.strip_prefix(&source).map_err(|_| {
+                        DistError::Unsupported(file.clone(), "is not under the directory the install table names")
+                    })?;
+                    let relative = relative
+                        .to_str()
+                        .ok_or_else(|| DistError::Unsupported(file.clone(), "has a name that is not UTF-8"))?;
+                    planned.push(Planned {
+                        to: format!("{}/{relative}", expand_libdir(to, libdir)),
+                        content: PlannedContent::File(file),
+                        mode: FileMode::Data,
+                        template: false,
+                    });
+                }
+            }
+            InstallItem::Sdk { to, set } => {
+                // `object-types` is the declarations of the object classes: `.d.ts` under `js/` and `.pyi` under `python/`. The classes
+                // themselves (`object-js`, `object-py`) are embedded in the runtimes and installed nowhere.
+                let (targets, prefix): (&[&str], &str) = match set {
+                    SdkSet::TypeScript => (&["typescript", "object-types"], "js/"),
+                    SdkSet::Python => (&["python", "object-types"], "python/"),
+                };
+                let spec = gnoblin_sdkgen::SdkSpec::load(repo).map_err(DistError::Generate)?;
+                for target in targets {
+                    let rendered = gnoblin_sdkgen::render(&spec, Some(target)).map_err(DistError::Generate)?;
+                    let files = gnoblin_sdkgen::files_of(&rendered);
+                    // A Python module with a stub is read from the stub: its source is embedded in the runtime and is not installed.
+                    let stubbed: BTreeSet<String> = files
+                        .iter()
+                        .filter_map(|(path, _)| path.strip_suffix(".pyi").map(str::to_owned))
+                        .collect();
+                    for (path, text) in files {
+                        if path.strip_suffix(".py").is_some_and(|module| stubbed.contains(module)) {
+                            continue;
+                        }
+                        let Some(relative) = path.strip_prefix(prefix) else {
+                            continue;
+                        };
+                        planned.push(Planned {
+                            to: format!("{}/{relative}", expand_libdir(to, libdir)),
+                            content: PlannedContent::Bytes(text.into_bytes()),
+                            mode: FileMode::Data,
+                            template: false,
+                        });
+                    }
+                }
+            }
+            InstallItem::Dir { to, requires_built } => {
+                if built.join(requires_built).is_file() {
+                    planned.push(Planned {
+                        to: expand_libdir(to, libdir),
+                        content: PlannedContent::Dir,
+                        mode: FileMode::Data,
+                        template: false,
+                    });
+                }
+            }
         }
     }
     let mut seen = BTreeSet::new();
@@ -502,6 +912,134 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
         }
     }
     Ok(planned)
+}
+
+/// The regular files under `dir`, in name order. A symlink or anything else is refused: a tree is plain data.
+fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), DistError> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(io_at(dir))?
+        .map(|entry| entry.map(|entry| entry.path()).map_err(io_at(dir)))
+        .collect::<Result<_, _>>()?;
+    entries.sort();
+    for path in entries {
+        let kind = fs::symlink_metadata(&path).map_err(io_at(&path))?.file_type();
+        if kind.is_dir() {
+            // Python's bytecode cache, which a run of a source tree leaves beside the package, is not part of it.
+            if path.file_name().is_some_and(|name| name == "__pycache__") {
+                continue;
+            }
+            collect_files(&path, files)?;
+        } else if kind.is_file() {
+            files.push(path);
+        } else {
+            return Err(DistError::Unsupported(
+                path,
+                "is not a regular file or a directory, and a data tree holds only those",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Writes what an install gives an editor or a type checker, with nothing built, under `dest`: the stock TypeScript library and its generated declarations
+/// (`share/gnoblin/js`), the globals and the `tsconfig.json` that maps the package names to them (`share/gnoblin/types`), and the Python stub package
+/// (`share/gnoblin/types/python`). It runs the install's own plan, so the files are the ones `dist install` would write, byte for byte. `docs-examples`
+/// type-checks the examples of the documentation against this tree.
+pub(crate) fn write_editor_tree(repo: &Path, dest: &Path) -> Result<(), DistError> {
+    // The plan writes a generated file only when the library it describes was built, so the tree is planned against a build that names both.
+    let built = dest.join(".planned-build");
+    fs::create_dir_all(&built).map_err(io_at(&built))?;
+    for name in [CORE_BUILT_NAME, STD_BUILT_NAME] {
+        fs::write(built.join(name), b"").map_err(io_at(&built))?;
+    }
+    let planned = plan(repo, &built, DEFAULT_LIBDIR)?;
+    fs::remove_dir_all(&built).map_err(io_at(&built))?;
+    for entry in planned {
+        if !(entry.to.starts_with("share/gnoblin/js/") || entry.to.starts_with("share/gnoblin/types/")) {
+            continue;
+        }
+        let to = dest.join(&entry.to);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(io_at(parent))?;
+        }
+        match entry.content {
+            PlannedContent::File(from) => {
+                fs::copy(&from, &to).map_err(io_at(&from))?;
+            }
+            PlannedContent::Bytes(bytes) => fs::write(&to, bytes).map_err(io_at(&to))?,
+            PlannedContent::Link(_) | PlannedContent::Dir => {}
+        }
+    }
+    Ok(())
+}
+
+fn expand_libdir(to: &str, libdir: &str) -> String {
+    to.replace(LIBDIR_TOKEN, libdir)
+}
+
+/// `gnoblin-core.pc`, for the development package. `@PREFIX@` is replaced with the install prefix when it is written, so
+/// a relocated or staged install still names its own location; a consumer can override it with
+/// `pkg-config --define-variable=prefix=...`.
+fn core_pkg_config(libdir: &str) -> String {
+    pkg_config(
+        libdir,
+        "gnoblin-core",
+        "The Gnoblin compositor core library: the shell ABI",
+        (
+            gnoblin_core_abi::ABI_MAJOR,
+            gnoblin_core_abi::ABI_MINOR,
+            gnoblin_core_abi::ABI_PATCH,
+        ),
+        None,
+    )
+}
+
+/// `gnoblin-services.pc`: the services library builds on the core's (and not on std's).
+fn services_pkg_config(libdir: &str) -> String {
+    pkg_config(
+        libdir,
+        "gnoblin-services",
+        "The Gnoblin desktop services library beside std: the battery, through the object protocol",
+        (
+            gnoblin_services_abi::ABI_MAJOR,
+            gnoblin_services_abi::ABI_MINOR,
+            gnoblin_services_abi::ABI_PATCH,
+        ),
+        Some("gnoblin-core"),
+    )
+}
+
+/// `gnoblin-std.pc`: the std library builds on the core's, so a consumer that asks for it gets both.
+fn std_pkg_config(libdir: &str) -> String {
+    pkg_config(
+        libdir,
+        "gnoblin-std",
+        "The Gnoblin desktop library above the core: clients, collections, workspaces and layouts",
+        (
+            gnoblin_std_abi::ABI_MAJOR,
+            gnoblin_std_abi::ABI_MINOR,
+            gnoblin_std_abi::ABI_PATCH,
+        ),
+        Some("gnoblin-core"),
+    )
+}
+
+/// A pkg-config file for one of the libraries, with `requires` as its dependency on the other.
+fn pkg_config(libdir: &str, name: &str, description: &str, version: (u32, u32, u32), requires: Option<&str>) -> String {
+    let requires = requires.map_or_else(String::new, |module| format!("Requires: {module}\n"));
+    format!(
+        "prefix={PLACEHOLDER}\n\
+         libdir=${{prefix}}/{libdir}\n\
+         includedir=${{prefix}}/include\n\
+         \n\
+         Name: {name}\n\
+         Description: {description}\n\
+         Version: {}.{}.{}\n\
+         {requires}\
+         Libs: -L${{libdir}} -l{name}\n\
+         Cflags: -I${{includedir}}\n",
+        version.0, version.1, version.2,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -581,6 +1119,7 @@ fn parse(args: &[String], target_dir: PathBuf) -> Result<DistOptions, String> {
 /// What an entry writes, with its template already rendered.
 enum Payload {
     Bytes(Vec<u8>),
+    Link(String),
     Dir,
 }
 
@@ -609,10 +1148,12 @@ fn install(repo: &Path, options: &DistOptions) -> Result<(), DistError> {
     let mut staged = Vec::with_capacity(planned.len());
     for entry in &planned {
         let (payload, digest) = match &entry.content {
+            PlannedContent::Link(target) => (Payload::Link(target.clone()), link_digest(target)),
             PlannedContent::File(source) => {
                 let raw = fs::read(source).map_err(io_at(source))?;
                 prepare(raw, source, entry, &options.prefix)?
             }
+            PlannedContent::Bytes(bytes) => prepare(bytes.clone(), Path::new(&entry.to), entry, &options.prefix)?,
             PlannedContent::Dir => (Payload::Dir, DIR_DIGEST.to_owned()),
         };
         let dest = root.join(&entry.to);
@@ -639,6 +1180,7 @@ fn install(repo: &Path, options: &DistOptions) -> Result<(), DistError> {
     for (entry, dest, payload, digest) in &staged {
         let written = match payload {
             Payload::Bytes(contents) => write_file(dest, contents, entry.mode),
+            Payload::Link(target) => write_link(dest, target),
             Payload::Dir => fs::create_dir_all(dest).map_err(io_at(dest)),
         };
         if let Err(error) = written {
@@ -749,14 +1291,8 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A fresh directory of this test's own.
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gnoblin-xtask-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::test_fixtures::{good_core, launcher, scratch};
+    use gnoblin_core_abi as abi;
 
     fn repo_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -952,8 +1488,9 @@ mod tests {
         }
     }
 
-    /// A build directory with the programs the install table needs, as plain bytes.
-    fn fake_build(dir: &Path, launcher: Option<&Path>) -> PathBuf {
+    /// A build directory with the programs the install table needs, as plain bytes, plus the core library when `core` is
+    /// given (a path to a file to copy as `libgnoblin_core_impl.so`).
+    fn fake_build(dir: &Path, launcher: Option<&Path>, core: Option<&Path>) -> PathBuf {
         let built = dir.join("target/release");
         fs::create_dir_all(&built).unwrap();
         for name in ["gnoblinctl", "xdg-desktop-portal-gnoblin", "libpam_gnoblin_keyring.so"] {
@@ -964,6 +1501,9 @@ mod tests {
                 fs::copy(launcher, built.join("gnoblin")).unwrap();
             }
             None => fs::write(built.join("gnoblin"), b"fake launcher").unwrap(),
+        }
+        if let Some(core) = core {
+            fs::copy(core, built.join(CORE_BUILT_NAME)).unwrap();
         }
         dir.join("target")
     }
@@ -977,6 +1517,154 @@ mod tests {
             target_dir: target.to_owned(),
             libdir: libdir.to_owned(),
         }
+    }
+
+    #[test]
+    fn the_javascript_runtime_is_installed_under_the_name_the_loader_looks_for_only_when_it_was_built() {
+        let dir = scratch("dist-plan-runtime");
+        let built = fake_build(&dir, None, None);
+        let without = plan(&repo_root(), &built.join("release"), "lib64").unwrap();
+        assert!(without.iter().all(|entry| !entry.to.contains("runtime-js")));
+        fs::write(built.join("release").join(RUNTIME_JS_BUILT_NAME), b"fake runtime").unwrap();
+        let with = plan(&repo_root(), &built.join("release"), "lib64").unwrap();
+        let runtime = with
+            .iter()
+            .find(|entry| entry.to == "lib64/gnoblin/libgnoblin-runtime-js.so")
+            .expect("the runtime is planned");
+        assert_eq!(runtime.mode, FileMode::Program);
+        assert!(matches!(runtime.content, PlannedContent::File(_)));
+    }
+
+    #[test]
+    fn the_editor_tree_is_what_an_install_writes_for_a_type_checker_with_nothing_built() {
+        let dir = scratch("dist-editor-tree");
+        write_editor_tree(&repo_root(), &dir).unwrap();
+        for file in [
+            "share/gnoblin/types/tsconfig.json",
+            "share/gnoblin/types/gnoblin.d.ts",
+            "share/gnoblin/types/gnoblin-core/index.ts",
+            "share/gnoblin/js/gnoblin-core/generated/objects.d.ts",
+            "share/gnoblin/types/python/gnoblin/py.typed",
+            "share/gnoblin/types/python/gnoblin/objects/model.pyi",
+        ] {
+            assert!(dir.join(file).is_file(), "{file} is written");
+        }
+        // Nothing that needs a build: no program, no library, no header, and the scratch build the plan was made against is gone.
+        assert!(!dir.join("bin").exists() && !dir.join("include").exists() && !dir.join(".planned-build").exists());
+    }
+
+    #[test]
+    fn the_python_runtime_and_its_package_are_installed_where_the_loader_and_the_runtime_look() {
+        let dir = scratch("dist-plan-runtime-python");
+        let built = fake_build(&dir, None, None);
+        let without = plan(&repo_root(), &built.join("release"), "lib64").unwrap();
+        assert!(without.iter().all(|entry| !entry.to.contains("runtime-python")));
+        fs::write(built.join("release").join(RUNTIME_PYTHON_BUILT_NAME), b"fake runtime").unwrap();
+        let with = plan(&repo_root(), &built.join("release"), "lib64").unwrap();
+        let runtime = with
+            .iter()
+            .find(|entry| entry.to == "lib64/gnoblin/libgnoblin-runtime-python.so")
+            .expect("the runtime is planned");
+        assert_eq!(runtime.mode, FileMode::Program);
+        // Nothing of the package is installed as source: the runtime serves it from itself. The declarations an editor reads are the
+        // hand-written stubs of the crate, copied, and the generated ones, which come from the generator.
+        for wanted in [
+            "share/gnoblin/types/python/gnoblin/__init__.pyi",
+            "share/gnoblin/types/python/gnoblin/_base.pyi",
+            "share/gnoblin/types/python/gnoblin/api.pyi",
+            "share/gnoblin/types/python/gnoblin/errors.pyi",
+            "share/gnoblin/types/python/gnoblin/events.pyi",
+            "share/gnoblin/types/python/gnoblin/host.pyi",
+            "share/gnoblin/types/python/gnoblin/py.typed",
+            "share/gnoblin/types/python/_gnoblin_core.pyi",
+        ] {
+            let entry = with
+                .iter()
+                .find(|entry| entry.to == wanted)
+                .unwrap_or_else(|| panic!("{wanted} is installed"));
+            assert!(matches!(entry.content, PlannedContent::File(_)), "{wanted} is copied");
+        }
+        for wanted in [
+            "share/gnoblin/types/python/gnoblin/_generated/classes.pyi",
+            "share/gnoblin/types/python/gnoblin/_generated/verbs.py",
+            "share/gnoblin/types/python/gnoblin/std.pyi",
+            "share/gnoblin/types/python/gnoblin/objects/std.pyi",
+            "share/gnoblin/types/python/gnoblin/objects/__init__.pyi",
+        ] {
+            let entry = with
+                .iter()
+                .find(|entry| entry.to == wanted)
+                .unwrap_or_else(|| panic!("{wanted} is installed"));
+            assert!(
+                matches!(entry.content, PlannedContent::Bytes(_)),
+                "{wanted} is generated, not copied"
+            );
+        }
+        // A module with a stub is installed as the stub only, and none of the package is installed as source.
+        for absent in [
+            "share/gnoblin/types/python/gnoblin/std.py",
+            "share/gnoblin/types/python/gnoblin/_generated/classes.py",
+            "share/gnoblin/types/python/gnoblin/__init__.py",
+            "share/gnoblin/types/python/gnoblin/_loader.py",
+        ] {
+            assert!(with.iter().all(|entry| entry.to != absent), "{absent} is not installed");
+        }
+        assert!(
+            with.iter().all(|entry| !entry.to.starts_with("share/gnoblin/python/")),
+            "the package is embedded: no directory of it is installed"
+        );
+    }
+
+    #[test]
+    fn the_core_library_and_its_development_files_are_planned_only_when_it_was_built() {
+        let dir = scratch("dist-plan-core");
+        let without = plan(&repo_root(), &fake_build(&dir, None, None).join("release"), "lib64").unwrap();
+        assert!(
+            without
+                .iter()
+                .all(|entry| !entry.to.contains("libgnoblin-core") && !entry.to.starts_with("include/")),
+            "an install without the core ships no core files"
+        );
+
+        let core_dir = dir.join("fixture-core-src");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let with = plan(
+            &repo_root(),
+            &fake_build(&dir, None, Some(&core)).join("release"),
+            "lib64",
+        )
+        .unwrap();
+        let version = format!("{}.{}.{}", abi::ABI_MAJOR, abi::ABI_MINOR, abi::ABI_PATCH);
+        let find = |to: &str| {
+            with.iter()
+                .find(|entry| entry.to == to)
+                .unwrap_or_else(|| panic!("{to} is not planned"))
+        };
+        let file = find(&format!("lib64/libgnoblin-core.so.{version}"));
+        assert!(matches!(file.content, PlannedContent::File(_)));
+        assert_eq!(file.mode, FileMode::Program);
+        assert_eq!(
+            find("lib64/libgnoblin-core.so.1").content,
+            PlannedContent::Link(format!("libgnoblin-core.so.{version}"))
+        );
+        assert_eq!(
+            find("lib64/libgnoblin-core.so").content,
+            PlannedContent::Link("libgnoblin-core.so.1".to_owned())
+        );
+        assert!(matches!(
+            find("include/gnoblin/core.h").content,
+            PlannedContent::Bytes(_)
+        ));
+        let pc = find("lib64/pkgconfig/gnoblin-core.pc");
+        assert!(pc.template, "the .pc file carries the prefix");
+        let PlannedContent::Bytes(bytes) = &pc.content else {
+            panic!("the .pc file is generated")
+        };
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("libdir=${prefix}/lib64"), "{text}");
+        assert!(text.contains(&format!("Version: {version}")), "{text}");
+        assert!(text.contains("prefix=@PREFIX@"), "{text}");
     }
 
     #[test]
@@ -1003,6 +1691,178 @@ mod tests {
     }
 
     #[test]
+    fn a_built_core_installs_with_its_links_and_the_installed_tree_passes_dist_check() {
+        let dir = scratch("dist-install-core");
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let launcher = launcher(&dir, "launcher", &core_dir, "$ORIGIN/../lib64");
+        let target = fake_build(&dir, Some(&launcher), Some(&core));
+        let destdir = dir.join("dest");
+
+        install(&repo_root(), &options(&destdir, &target, "lib64")).unwrap();
+
+        let root = install_root(&destdir, "/usr");
+        let version = format!("{}.{}.{}", abi::ABI_MAJOR, abi::ABI_MINOR, abi::ABI_PATCH);
+        assert!(root.join(format!("lib64/libgnoblin-core.so.{version}")).is_file());
+        assert_eq!(
+            fs::read_link(root.join("lib64/libgnoblin-core.so.1")).unwrap(),
+            Path::new(&format!("libgnoblin-core.so.{version}"))
+        );
+        assert_eq!(
+            fs::read_link(root.join("lib64/libgnoblin-core.so")).unwrap(),
+            Path::new("libgnoblin-core.so.1")
+        );
+        let pc = fs::read_to_string(root.join("lib64/pkgconfig/gnoblin-core.pc")).unwrap();
+        assert!(pc.contains("prefix=/usr\n"), "the prefix is substituted: {pc}");
+        let manifest = read_manifest(&root.join(MANIFEST)).unwrap();
+        assert_eq!(manifest["lib64/libgnoblin-core.so"], "symlink:libgnoblin-core.so.1");
+        assert!(manifest.contains_key("include/gnoblin/core.h"));
+
+        // The whole point of the install: what it wrote passes the dynamic-linking checks, including a C program built
+        // through pkg-config and run against the installed library.
+        let failures = crate::dist_check::check_installed(&destdir, "/usr", "lib64").unwrap();
+        assert_eq!(
+            failures, 0,
+            "dist-check found problems in the installed tree (printed above)"
+        );
+    }
+
+    #[test]
+    fn a_reinstall_replaces_links_and_a_foreign_link_is_refused_before_anything_is_written() {
+        let dir = scratch("dist-reinstall-core");
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let target = fake_build(&dir, None, Some(&core));
+        let destdir = dir.join("dest");
+        install(&repo_root(), &options(&destdir, &target, "lib")).unwrap();
+        install(&repo_root(), &options(&destdir, &target, "lib")).unwrap();
+
+        let root = install_root(&destdir, "/usr");
+        let link = root.join("lib/libgnoblin-core.so");
+        assert_eq!(fs::read_link(&link).unwrap(), Path::new("libgnoblin-core.so.1"));
+
+        // Someone repointed the linker name: the install notices it is no longer what it wrote.
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("elsewhere.so", &link).unwrap();
+        let error = install(&repo_root(), &options(&destdir, &target, "lib")).unwrap_err();
+        assert!(matches!(error, DistError::Modified(_)), "{error}");
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            Path::new("elsewhere.so"),
+            "the refused install changed nothing"
+        );
+
+        // A link where the manifest knows nothing is foreign.
+        let fresh = dir.join("fresh");
+        fs::create_dir_all(fresh.join("usr/lib")).unwrap();
+        std::os::unix::fs::symlink("elsewhere.so", fresh.join("usr/lib/libgnoblin-core.so")).unwrap();
+        let error = install(&repo_root(), &options(&fresh, &target, "lib")).unwrap_err();
+        assert!(matches!(error, DistError::Foreign(_)), "{error}");
+    }
+
+    #[test]
+    fn uninstall_removes_the_links_with_the_files_and_prunes_the_directories() {
+        let dir = scratch("dist-uninstall-core");
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let target = fake_build(&dir, None, Some(&core));
+        let destdir = dir.join("dest");
+        install(&repo_root(), &options(&destdir, &target, "lib")).unwrap();
+        let root = install_root(&destdir, "/usr");
+        assert!(fs::symlink_metadata(root.join("lib/libgnoblin-core.so")).is_ok());
+
+        let mut remove = options(&destdir, &target, "lib");
+        remove.action = DistAction::Uninstall;
+        uninstall(&remove).unwrap();
+        assert!(
+            fs::symlink_metadata(root.join("lib/libgnoblin-core.so")).is_err(),
+            "the link is gone"
+        );
+        assert!(!root.join("lib/pkgconfig").exists(), "the empty directory is pruned");
+        assert!(!root.join(MANIFEST).exists());
+    }
+
+    #[test]
+    fn the_stock_javascript_library_and_the_shell_directories_are_part_of_a_core_install() {
+        let dir = scratch("dist-plan-layout");
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let without = plan(&repo_root(), &fake_build(&dir, None, None).join("release"), "lib64").unwrap();
+        assert!(
+            without.iter().all(|entry| entry.content != PlannedContent::Dir),
+            "a build without the core makes no shell directory"
+        );
+        let with = plan(
+            &repo_root(),
+            &fake_build(&dir, None, Some(&core)).join("release"),
+            "lib64",
+        )
+        .unwrap();
+        for directory in ["share/gnoblin/shells", "lib64/gnoblin/shells"] {
+            assert!(
+                with.iter()
+                    .any(|entry| entry.to == directory && entry.content == PlannedContent::Dir),
+                "{directory} is not planned"
+            );
+        }
+        // Every file of both stock packages is installed under the same relative path, as plain data.
+        for package in ["gnoblin-core", "gnoblin-std"] {
+            let source = repo_root().join("data/js").join(package);
+            let mut files = Vec::new();
+            collect_files(&source, &mut files).unwrap();
+            assert!(!files.is_empty(), "{package} has no files");
+            for file in files {
+                let relative = file.strip_prefix(&source).unwrap().to_str().unwrap().to_owned();
+                let entry = with
+                    .iter()
+                    .find(|entry| entry.to == format!("share/gnoblin/js/{package}/{relative}"))
+                    .unwrap_or_else(|| panic!("{package}/{relative} is not planned"));
+                assert_eq!(entry.content, PlannedContent::File(file));
+                assert_eq!(entry.mode, FileMode::Data);
+                assert!(!entry.template);
+            }
+        }
+        // The generated modules come from the generator, not from a committed file, and land beside the sources that import them.
+        for generated in [
+            "share/gnoblin/js/gnoblin-core/generated/abi.ts",
+            "share/gnoblin/js/gnoblin-core/generated/schema.ts",
+            "share/gnoblin/js/gnoblin-std/generated/classes.ts",
+            "share/gnoblin/js/gnoblin-std/generated/records.ts",
+        ] {
+            let entry = with
+                .iter()
+                .find(|entry| entry.to == generated)
+                .unwrap_or_else(|| panic!("{generated} is not planned"));
+            assert!(matches!(entry.content, PlannedContent::Bytes(_)), "{generated}");
+            assert_eq!(entry.mode, FileMode::Data);
+        }
+        // The starter is installed as the packaged default shell, which discovery runs on a fresh install (tier 7).
+        let shell = with
+            .iter()
+            .find(|entry| entry.to == "share/gnoblin/default-shell/shell.ts")
+            .expect("the packaged default shell is planned");
+        assert_eq!(
+            shell.content,
+            PlannedContent::File(repo_root().join("shells/default/shell.ts"))
+        );
+        assert_eq!(shell.mode, FileMode::Data);
+    }
+
+    #[test]
+    fn a_data_tree_refuses_a_symlink() {
+        let dir = scratch("dist-tree-link");
+        fs::write(dir.join("real"), b"x").unwrap();
+        std::os::unix::fs::symlink("real", dir.join("alias")).unwrap();
+        let mut files = Vec::new();
+        let error = collect_files(&dir, &mut files).unwrap_err();
+        assert!(matches!(error, DistError::Unsupported(..)), "{error}");
+    }
+
+    #[test]
     fn the_manifest_records_a_directory_and_the_removal_order_puts_directories_last() {
         let good = sha256_hex(b"x");
         let text = format!("dir  lib/gnoblin/shells\n{good}  lib/a.so\ndir  lib/gnoblin\n");
@@ -1020,29 +1880,51 @@ mod tests {
     }
 
     #[test]
-    fn the_install_makes_the_layout_and_uninstall_keeps_a_directory_another_package_filled() {
+    fn the_core_install_makes_the_layout_and_uninstall_keeps_a_directory_another_package_filled() {
         let dir = scratch("dist-install-layout");
-        let target = fake_build(&dir, None);
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let target = fake_build(&dir, None, Some(&core));
         let destdir = dir.join("dest");
-        install(&repo_root(), &options(&destdir, &target, "lib64")).unwrap();
+        // A shell package installed first: its directory is adopted, not refused, and not removed with ours.
         let root = install_root(&destdir, "/usr");
-        for installed in ["bin/gnoblin", "bin/gnoblinctl", "libexec/xdg-desktop-portal-gnoblin"] {
-            assert!(root.join(installed).is_file(), "{installed}");
-        }
-        for made in ["share/gnoblin/shells", "lib64/gnoblin/shells"] {
-            assert!(root.join(made).is_dir(), "{made}");
-        }
+        fs::create_dir_all(root.join("share/gnoblin/shells")).unwrap();
+        fs::write(root.join("share/gnoblin/shells/tiler.toml"), b"module = \"x\"\n").unwrap();
 
-        // Another package installs a launcher into a directory this install made: uninstall leaves the directory and its file.
-        fs::write(root.join("share/gnoblin/shells/tiler.toml"), b"path = \"/x\"\n").unwrap();
+        install(&repo_root(), &options(&destdir, &target, "lib64")).unwrap();
+        let manifest = read_manifest(&root.join(MANIFEST)).unwrap();
+        assert_eq!(manifest["share/gnoblin/shells"], DIR_DIGEST);
+        assert_eq!(manifest["lib64/gnoblin/shells"], DIR_DIGEST);
+        assert!(root.join("lib64/gnoblin/shells").is_dir());
+        assert!(root.join("share/gnoblin/js/gnoblin-core/index.ts").is_file());
+        assert!(root.join("share/gnoblin/js/gnoblin-std/index.ts").is_file());
+        assert!(root.join("share/gnoblin/types/gnoblin.d.ts").is_file());
+        let config = fs::read_to_string(root.join("share/gnoblin/types/tsconfig.json")).unwrap();
+        assert!(
+            config.contains("./gnoblin-std/index.ts") && config.contains("../js/gnoblin-std/*"),
+            "{config}"
+        );
+        let index = fs::read_to_string(root.join("share/gnoblin/types/gnoblin-std/index.ts")).unwrap();
+        assert!(
+            index.ends_with("export * from \"gnoblin/std/generated/objects\";\n"),
+            "{index}"
+        );
+        assert_eq!(manifest_problems(&root).unwrap().0, Vec::<String>::new());
+
         let mut remove = options(&destdir, &target, "lib64");
         remove.action = DistAction::Uninstall;
         uninstall(&remove).unwrap();
-        assert!(root.join("share/gnoblin/shells/tiler.toml").is_file());
         assert!(
-            !root.join("bin/gnoblin").exists(),
-            "the files the install wrote are gone"
+            !root.join("lib64/gnoblin").exists(),
+            "the empty module directory went with the install"
         );
+        assert!(
+            root.join("share/gnoblin/shells/tiler.toml").is_file(),
+            "the other package's launcher file stays"
+        );
+        assert!(!root.join("share/gnoblin/js").exists());
+        assert!(!root.join(MANIFEST).exists());
 
         // A file where a directory belongs is not ours to replace.
         let fresh = dir.join("fresh");
@@ -1053,18 +1935,33 @@ mod tests {
     }
 
     #[test]
-    fn a_reinstall_replaces_what_it_wrote_and_refuses_a_file_it_did_not() {
-        let dir = scratch("dist-reinstall");
-        let target = fake_build(&dir, None);
+    fn a_tree_that_drifted_from_its_manifest_is_reported() {
+        let dir = scratch("dist-manifest-drift");
+        let core_dir = dir.join("fixture-core");
+        fs::create_dir_all(&core_dir).unwrap();
+        let core = good_core(&core_dir);
+        let target = fake_build(&dir, None, Some(&core));
         let destdir = dir.join("dest");
         install(&repo_root(), &options(&destdir, &target, "lib")).unwrap();
-        fs::write(target.join("release/gnoblin"), b"a newer launcher").unwrap();
-        install(&repo_root(), &options(&destdir, &target, "lib")).unwrap();
         let root = install_root(&destdir, "/usr");
-        assert_eq!(fs::read(root.join("bin/gnoblin")).unwrap(), b"a newer launcher");
 
-        fs::write(root.join("bin/gnoblinctl"), b"edited by hand").unwrap();
-        let error = install(&repo_root(), &options(&destdir, &target, "lib")).unwrap_err();
-        assert!(matches!(error, DistError::Modified(_)), "{error}");
+        fs::write(root.join("share/gnoblin/js/gnoblin-core/index.ts"), b"// edited\n").unwrap();
+        fs::remove_file(root.join("include/gnoblin/core.h")).unwrap();
+        let (problems, listed) = manifest_problems(&root).unwrap();
+        assert!(listed > 10, "{listed}");
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.starts_with("share/gnoblin/js/gnoblin-core/index.ts no longer")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.starts_with("include/gnoblin/core.h is listed")),
+            "{problems:?}"
+        );
+        let (problems, _) = manifest_problems(&dir.join("nothing")).unwrap();
+        assert!(problems[0].contains("not made by `dist install`"), "{problems:?}");
     }
 }

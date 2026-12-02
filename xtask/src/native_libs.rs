@@ -34,7 +34,16 @@ const NATIVE: &[(&str, &[&str])] = &[
 
 /// `-sys` crates that need no system package on Linux: pure bindings, or a vendored C build that needs only the
 /// compiler, or a library opened at run time.
-const NO_NATIVE: &[&str] = &["js-sys", "linux-raw-sys", "openxr-sys", "web-sys", "windows-sys"];
+const NO_NATIVE: &[&str] = &[
+    "inotify-sys",
+    "js-sys",
+    "kqueue-sys",
+    "linux-raw-sys",
+    "openxr-sys",
+    "rquickjs-sys",
+    "web-sys",
+    "windows-sys",
+];
 
 /// The `-sys` crates [`NATIVE`] says link a system library, for `native-probe`, which accounts for each of them.
 pub fn native_crates() -> impl Iterator<Item = &'static str> {

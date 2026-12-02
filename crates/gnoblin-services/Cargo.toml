@@ -1,0 +1,33 @@
+[package]
+name = "gnoblin-services"
+description = "The Rust SDK for the optional Gnoblin desktop services library: the battery, audio and the privacy indicator (and later media players and the tray), as safe wrappers over the installed libgnoblin-services. It links the library and never contains a copy of it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+publish = true
+build = "build.rs"
+
+[dependencies]
+# The core SDK: `Gnoblin`, the root a service's closures receive, and the core's object table a service handle is reached from.
+gnoblin-core.workspace = true
+gnoblin-core-abi.workspace = true
+gnoblin-services-abi.workspace = true
+# The client half of the object protocol, which the typed classes of `gnoblin.services` are written over.
+gnoblin-object.workspace = true
+
+[build-dependencies]
+# The link stub runs in build.rs, so the helper code is a build dependency only.
+gnoblin-services-abi = { workspace = true, features = ["build-support"] }
+# The typed classes of `gnoblin.services` are generated at build time and never committed.
+gnoblin-sdkgen.workspace = true
+
+# The workspace table forbids unsafe code; the SDK's FFI modules need it. Only the modules that open with `#![allow(unsafe_code)]` and a
+# SAFETY note use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

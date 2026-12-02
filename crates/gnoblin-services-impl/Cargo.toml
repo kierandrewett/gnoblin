@@ -1,0 +1,58 @@
+[package]
+name = "gnoblin-services-impl"
+description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator, media players, notifications) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "gnoblin_services_impl"
+# The cdylib is the library. The rlib exists for this crate's own unit tests; nothing else may depend on it (`impl-sealed`).
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["dbus", "pipewire"]
+# The clients of services on D-Bus (UPower, the session's privacy agent, the media players, the notification agent). Without it those
+# services read `available: false` with the reason `unsupported`.
+dbus = ["dep:zbus", "dep:futures-lite", "dep:futures-channel", "dep:async-io", "dep:serde"]
+# The client of PipeWire (`audio`). Without it `audio` reads `available: false` with the reason `unsupported`.
+pipewire = ["dep:pipewire", "dep:serde_json"]
+
+[dependencies]
+# The object protocol: the server that gives this library its classes.
+gnoblin-object = { path = "../gnoblin-object" }
+# The library acts on the compositor only through the installed core, as a shell's guest: it holds the same handle on the generation that
+# the shell does (`gnoblin_core::private::gnoblin_for`), posts its turns through the core's poster and hears a generation end through
+# its shutdown hook. It names the core SDK and the two ABI crates, never the core's implementation, and nothing of std.
+gnoblin-core = { path = "../gnoblin-core" }
+gnoblin-core-abi = { path = "../gnoblin-core-abi" }
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }
+# The clients of UPower on the system bus and of the privacy and MPRIS players on the session bus, each on a thread of the library's own.
+zbus = { workspace = true, optional = true }
+# The one blocking wait of those threads, and the streams they race.
+futures-lite = { workspace = true, optional = true }
+# The channel the shell's commands reach the media client on, and its timer for a call that is not answered.
+futures-channel = { workspace = true, optional = true }
+async-io = { workspace = true, optional = true }
+# The client of PipeWire's graph (the registry, nodes' `Props`, links, the `default` metadata), on a thread of the library's own.
+pipewire = { version = "0.10", features = ["v0_3_34"], optional = true }
+# The values of the `default` metadata are JSON (`{"name": "alsa_output..."}`).
+serde_json = { workspace = true, optional = true }
+# The notification agent's entries are read as the structs they are on the bus.
+serde = { workspace = true, optional = true }
+
+[build-dependencies]
+gnoblin-services-abi = { path = "../gnoblin-services-abi" }
+# The static catalog of `gnoblin.services` is generated at build time and never committed.
+gnoblin-sdkgen = { path = "../gnoblin-sdkgen" }
+
+# The workspace table forbids unsafe code; a library that exports a C ABI needs it. Only the modules that open with
+# `#![allow(unsafe_code)]` and a SAFETY note use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

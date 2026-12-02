@@ -1,0 +1,93 @@
+[package]
+name = "gnoblin-js"
+description = "JavaScript shell runtime: TypeScript stripping, the module loader, and one QuickJS generation with its budgets and error remapping."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+# The workspace's lint table with one deliberate difference: `unsafe_code` is `deny` rather than `forbid`. The one
+# exception is `engine::load` in the `bytecode` module, which hands QuickJS the bytecode the cache verified; `rquickjs`
+# marks that call `unsafe` and no safe API reads bytecode that is not `'static`. Nothing else in the crate may use it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[dependencies]
+# The JavaScript engine (QuickJS-ng). One generation owns one runtime and context.
+rquickjs.workspace = true
+# TypeScript stripping: the parser, the semantic pass the transformer needs for enums and
+# parameter properties, the transformer, and the printer that writes the source map.
+oxc_allocator.workspace = true
+oxc_codegen.workspace = true
+oxc_diagnostics.workspace = true
+oxc_parser.workspace = true
+oxc_semantic.workspace = true
+oxc_span.workspace = true
+oxc_sourcemap.workspace = true
+oxc_transformer.workspace = true
+# What every shell language shares: the strike policy, the file watcher, the process table and the reload protocol.
+gnoblin-shell-host = { path = "../gnoblin-shell-host" }
+# Error types: each `Display` says what failed and the `source` chain is kept.
+thiserror.workspace = true
+# The tree protocol's client side: the mirror, the transaction builder and the link trait the shell runs over.
+gnoblin-tree-client.workspace = true
+# The text of a seat claim travels as a `SecretText`, which is what the call op carries.
+gnoblin-secret.workspace = true
+# The owner socket's client: the role connects and handshakes as every client does.
+gnoblin-client = { path = "../gnoblin-client" }
+# The IPC version this build advertises in that handshake.
+gnoblin-proto = { path = "../gnoblin-proto" }
+# The configuration document's validator: the shell checks the document it commits as the retired host does.
+gnoblin-config = { path = "../gnoblin-config" }
+# The document crosses the owner socket as JSON; the shell reads the one in force and writes the next.
+serde_json.workspace = true
+# The console reads its peer's uid from the kernel (`SO_PEERCRED`) and compares it with its own; a call's budget counts
+# the calling thread's CPU time (`clock_gettime`), which only the kernel can say.
+rustix = { workspace = true, features = ["net", "process", "time"] }
+# The log facade every crate logs through.
+gnoblin-log = { path = "../gnoblin-log" }
+# The host API (`gnoblin.session`) reads the object graph's values, and its options cross the module boundary as JSON;
+# the idle connection reads the `idle` object and calls its methods.
+gnoblin-model = { path = "../gnoblin-model" }
+# The package entries an editor reads (`editor_library_in`).
+gnoblin-js-types = { path = "../gnoblin-js-types" }
+serde.workspace = true
+# The bytecode cache names each file by the SHA-256 of what its bytecode is made from and checks a file against the
+# SHA-256 it was written with (the `bytecode` module).
+sha2.workspace = true
+# The codes of the native libraries' ABI a call into the std table may fail with, which the engine tells apart (`begin_desktop`).
+gnoblin-core-abi = { path = "../gnoblin-core-abi" }
+
+[build-dependencies]
+# The generated half of the stock library (`gnoblin-core/generated`, `gnoblin-std/generated`) is rendered at build time and embedded.
+gnoblin-sdkgen = { path = "../gnoblin-sdkgen" }
+
+[dev-dependencies]
+# The loader and budget tests write real module trees and symlinks under a temp root.
+tempfile = "3.23.0"
+# The stock placement goldens are read from `tests/shell/placement_cases.toml` (tests/stock_layouts.rs).
+toml.workspace = true
+# The paint list tests compare the toolkit's bytes with the compositor's own encoder and decoder
+# (`tests/ui.rs`); the shell itself never links the painter.
+gnoblin-paint.workspace = true
+# The console tests read what a script logged through `console`, with the level each line was logged at.
+gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
+# The fake compositor behind the tree link, shared with the native shell core's tests.
+gnoblin-testkit = { path = "../gnoblin-testkit" }
+
+# The tests that touch the desktop library run the shell over the real core and the real std library, in the test's own process: the
+# core's implementation is the host of a generation (`gnoblin-core-impl`'s `host`), the std library is a guest of it, and the runtime's
+# `embed` module is what makes the engine's link a view of the core's tree and installs `__gnoblinStd`. A development dependency is
+# what `impl-sealed` allows: a test target may load the implementation, and that edge cannot ship.
+gnoblin-core-impl = { path = "../gnoblin-core-impl" }
+# `testing`: the counter of trips to the core that `tests/turn_scans.rs` compares across a turn.
+gnoblin-std-impl = { path = "../gnoblin-std-impl", features = ["testing"] }
+# The library that serves the `probe` catalog, one class of every kind, which `tests/object_probe.rs` runs the generated classes against.
+gnoblin-fixture-object-probe = { path = "../gnoblin-object/fixtures/probe" }
+gnoblin-std-dyn = { path = "../gnoblin-std-dyn" }
+gnoblin-runtime-js = { path = "../gnoblin-runtime-js" }

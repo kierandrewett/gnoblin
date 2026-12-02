@@ -17,6 +17,7 @@ members = [
     "crates/compat/gnoblin-compat-wayland-mutter-x11-interop",
     "crates/compat/gnoblin-compat-qt-portal-settings",
     "crates/compat/gnoblin-compat-x11-xsettings",
+    "crates/gnoblin",
     "crates/gnoblin-a11y",
     "crates/gnoblin-animation",
     "crates/gnoblin-authority",
@@ -29,6 +30,25 @@ members = [
     "crates/gnoblin-compositor",
     "crates/gnoblin-config",
     "crates/gnoblin-config-codegen",
+    "crates/gnoblin-core",
+    "crates/gnoblin-core-abi",
+    "crates/gnoblin-core-impl",
+    "crates/gnoblin-core-impl/fixtures/launcher",
+    "crates/gnoblin-core-impl/fixtures/runtime-test",
+    "crates/gnoblin-core-impl/fixtures/shell-fault",
+    "crates/gnoblin-core-impl/fixtures/shell-hot",
+    "crates/gnoblin-core-impl/fixtures/shell-min",
+    "crates/gnoblin-core-impl/fixtures/shell-plus",
+    "crates/gnoblin-core-impl/fixtures/shell-settings",
+    "crates/gnoblin-core-impl/fixtures/shell-verbs",
+    "crates/gnoblin-core-impl/fixtures/shell-wake",
+    "crates/gnoblin-std-impl/fixtures/shell-anim",
+    "crates/gnoblin-std-impl/fixtures/shell-bindings",
+    "crates/gnoblin-std-impl/fixtures/shell-layouts",
+    "crates/gnoblin-std-impl/fixtures/shell-objects",
+    "crates/gnoblin-std-impl/fixtures/shell-policy",
+    "crates/gnoblin-shell-host",
+    "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
     "crates/gnoblin-portal",
     "crates/gnoblin-portal-appchooser",
@@ -36,11 +56,13 @@ members = [
     "crates/gnoblin-portal-core",
     "crates/gnoblin-portal-filechooser",
     "crates/gnoblin-portal-ui",
+    "crates/gnoblin-provider-wire",
     # One crate per Wayland protocol, the api seam and the aggregate (crates/protocols/api/DESIGN.md); the list
     # is `xtask/protocols.toml`, so a new protocol does not touch this manifest.
     "crates/protocols/*",
     "crates/gnoblin-input",
     "crates/gnoblin-input-eis",
+    "crates/gnoblin-js-types",
     "crates/gnoblin-keyring-store",
     "crates/gnoblin-keyring-handoff",
     "crates/pam-gnoblin-keyring",
@@ -48,7 +70,10 @@ members = [
     "crates/gnoblin-lock",
     "crates/gnoblin-lock-auth",
     "crates/gnoblin-log",
+    "crates/gnoblin-js",
     "crates/gnoblin-model",
+    "crates/gnoblin-object",
+    "crates/gnoblin-object/fixtures/probe",
     "crates/gnoblin-output",
     "crates/gnoblin-paint",
     "crates/gnoblin-pipewire-export",
@@ -61,7 +86,10 @@ members = [
     "crates/gnoblin-render-software",
     "crates/gnoblin-render-vulkan",
     "crates/gnoblin-schema",
+    "crates/gnoblin-sdkgen",
     "crates/gnoblin-secret",
+    "crates/gnoblin-runtime-js",
+    "crates/gnoblin-runtime-python",
     "crates/gnoblin-service-core",
     "crates/gnoblin-service-location",
     "crates/gnoblin-service-notifications",
@@ -70,11 +98,18 @@ members = [
     "crates/gnoblin-service-screensaver",
     "crates/gnoblin-service-sessionidle",
     "crates/gnoblin-service-testkit",
+    "crates/gnoblin-services",
+    "crates/gnoblin-services-abi",
+    "crates/gnoblin-services-impl",
     "crates/gnoblin-services-role",
     "crates/gnoblin-session",
     "crates/gnoblin-shell-discovery",
     "crates/gnoblin-std-portal",
     "crates/gnoblin-std-wm",
+    "crates/gnoblin-std",
+    "crates/gnoblin-std-abi",
+    "crates/gnoblin-std-dyn",
+    "crates/gnoblin-std-impl",
     "crates/gnoblin-testkit",
     "crates/gnoblin-tree-client",
     "crates/gnoblin-types",
@@ -84,6 +119,37 @@ members = [
     "crates/gnoblin-xwayland",
     "crates/gnoblinctl",
     "crates/xdg-desktop-portal-gnoblin",
+    "examples/01-minimal-core-shell",
+    "examples/02-std-prelude",
+    "examples/06-rust-layout",
+    "examples/08-no-workspaces",
+    "examples/09-native-linked",
+    "examples/10-hot-reload",
+    "examples/19-shader-tint",
+    "examples/20-native-object",
+    "examples/21-native-model",
+    "examples/22-native-ui",
+    "examples/23-native-services",
+    "examples/24-native-scene",
+    "examples/25-native-style",
+    "examples/26-native-objects",
+    "examples/27-native-frame",
+    "examples/28-native-input",
+    "examples/29-native-menus",
+    "examples/30-native-pointer",
+    "examples/31-native-shell-ui",
+    "examples/33-native-displays",
+    "examples/34-native-workspaces",
+    "examples/35-native-root",
+    "examples/36-native-clients",
+    "examples/37-native-std-root",
+    "examples/38-native-options",
+    "examples/39-native-errors",
+    "examples/32-native-policy",
+    "examples/40-services-battery",
+    "examples/41-services-audio",
+    "examples/42-services-media",
+    "examples/43-services-notifications",
     "xtask",
 ]
 # `extensions/` packages are separate workspaces with their own lockfiles and target dirs (extensions/README.md).
@@ -92,7 +158,7 @@ exclude = ["extensions"]
 [workspace.package]
 # The rewrite ships as 0.2.0 and the IPC version is exactly the Gnoblin version,
 # so candidate builds are `0.2.0-alpha.N`. The release workflow, tracked in issue #379, sets the released
-# version; do not edit this by hand. The entries of the published crates in `[workspace.dependencies]`
+# version; do not edit this by hand. The entries of the published SDK crates in `[workspace.dependencies]`
 # carry the same version and change with it.
 version = "0.2.0-alpha.0"
 edition = "2024"
@@ -100,7 +166,8 @@ rust-version = "1.97.0"
 license = "GPL-2.0-or-later"
 repository = "https://github.com/kierandrewett/gnoblin"
 # Workspace crates are built from the tree and packaged by the distribution
-# packaging, never uploaded to crates.io.
+# packaging, never uploaded to crates.io. The Rust shell SDK is the exception: its
+# nine crates (listed in `[workspace.dependencies]`) set `publish = true`.
 publish = false
 # `rust-version` is the measured MSRV: the newest `rust-version` among the exact
 # pinned dependencies (`cranelift-*` 0.137.1 needs 1.97.0; 1.96.0 fails). `just msrv`
@@ -115,15 +182,21 @@ publish = false
 # the clippy levels below with `unsafe_code = "deny"`; it then confines unsafe to
 # named FFI shim modules that each open with `#[allow(unsafe_code)]` and a
 # `// SAFETY:` comment. Adding such a crate is a reviewable change to this file
-# and to the dependency rules in `xtask/src/deps.rs`.
+# and to the dependency rules in `xtask/src/deps.rs`. The ABI crates are the other
+# kind of opt-out: `gnoblin-core-abi` (one `unsafe impl Sync`), `gnoblin-core` (the
+# SDK's extern declarations and trampolines), `gnoblin-core-impl` (the exported C
+# ABI and the module loader) and the fixture launcher. Shell crates and
+# `gnoblin-macros` and `gnoblin` (the SDK crate a shell names) inherit the forbid: the macro's expansion needs no unsafe.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 
-# Panics unwind, stated here because the plan depends on it rather than on Cargo's default. A panic at a boundary the
-# compositor catches (a window-manager provider) is counted as a strike instead of ending the session, so `panic = "abort"` in
+# Panics unwind, stated here because the plan depends on it rather than on Cargo's default.
+# The shell host catches a panic at every boundary it calls (a shell callback, a window-manager
+# provider, a runtime module) and counts it as a strike instead of ending the session, and
+# `gnoblin-js`'s supervisor already relies on unwinding through host frames. `panic = "abort"` in
 # any profile would turn the first such panic into a process abort, so `cargo xtask deps` fails
 # a workspace that sets it. `test` and `bench` inherit these.
 [profile.dev]
@@ -238,6 +311,30 @@ wayland-client = "0.31.15"
 wayland-scanner = "0.31.11"
 wayland-backend = "0.3.17"
 
+# The JavaScript engine the JS shell runtime embeds,
+# QuickJS-ng through its Rust bindings. Only `gnoblin-js` names it. `std` gives the
+# libc allocator, which the memory limit needs; `loader` gives the module resolver
+# and loader traits. No `dyn-load`, `parallel` or `futures`: the runtime owns its own
+# job loop and loads no native code from scripts.
+rquickjs = { version = "0.14.0", default-features = false, features = ["std", "loader"] }
+# The TypeScript transformer, pinned exactly because the 0.x releases break their
+# API. `oxc_transformer` strips types, `oxc_codegen` prints the result and its source
+# map, `oxc_diagnostics` is the error type the parser reports through, and
+# `oxc_sourcemap` is the map type `gnoblin-js` remaps stack frames through. All
+# are the same release, and `oxc_sourcemap` must match the version `oxc_codegen`
+# depends on (9.0.0 at 0.158.0), or the map types would not unify.
+oxc_allocator = "=0.158.0"
+oxc_codegen = "=0.158.0"
+oxc_diagnostics = "=0.158.0"
+oxc_parser = "=0.158.0"
+oxc_semantic = "=0.158.0"
+oxc_span = "=0.158.0"
+oxc_sourcemap = "=9.0.0"
+oxc_transformer = "=0.158.0"
+# The file watcher behind JS hot reload: inotify on Linux, CC0-1.0.
+# No default features: they only add the macOS FSEvents backend, which this workspace does not
+# target.
+notify = { version = "8.2.1", default-features = false }
 # Error types for the library crates: a derive, so each `Display` says what failed
 # and the `source` chain is kept.
 thiserror = "2.0.21"
@@ -277,8 +374,24 @@ gnoblin-secret = { path = "crates/gnoblin-secret" }
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
 # The Canvas paint list: its encoding, the deterministic CPU rasteriser with text and icons, and text measurement.
 gnoblin-paint = { path = "crates/gnoblin-paint" }
-# The schema: the classes, properties, methods, signals and error codes of the tree and the IPC.
+# The JavaScript shell runtime: TypeScript stripping, the module loader, and one QuickJS generation with its budgets.
+gnoblin-js = { path = "crates/gnoblin-js" }
+# The Rust shell SDK, published to crates.io so a shell builds outside this repository. Each entry carries the
+# workspace version, which a published crate needs for its dependencies on the others. In release order (each
+# depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
+# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the crate a shell depends
+# on).
 gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
+gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
+gnoblin-std-abi = { path = "crates/gnoblin-std-abi", version = "0.2.0-alpha.0" }
+gnoblin-services-abi = { path = "crates/gnoblin-services-abi", version = "0.2.0-alpha.0" }
+gnoblin-object = { path = "crates/gnoblin-object", version = "0.2.0-alpha.0" }
+gnoblin-macros = { path = "crates/gnoblin-macros", version = "0.2.0-alpha.0" }
+gnoblin-sdkgen = { path = "crates/gnoblin-sdkgen", version = "0.2.0-alpha.0" }
+gnoblin-core = { path = "crates/gnoblin-core", version = "0.2.0-alpha.0" }
+gnoblin-std = { path = "crates/gnoblin-std", version = "0.2.0-alpha.0" }
+gnoblin-services = { path = "crates/gnoblin-services", version = "0.2.0-alpha.0" }
+gnoblin = { path = "crates/gnoblin", version = "0.2.0-alpha.0" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }

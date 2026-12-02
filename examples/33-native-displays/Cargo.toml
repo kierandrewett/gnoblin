@@ -1,0 +1,20 @@
+[package]
+name = "gnoblin-example-native-displays"
+description = "Example 33: a native shell that lists the displays of the library, adds an output profile and a display of its own, and removes it again."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "native_displays"
+crate-type = ["cdylib"]
+
+# The shell depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
+# build time from the library's catalog and call the library through its object table.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[lints]
+workspace = true

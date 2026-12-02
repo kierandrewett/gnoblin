@@ -3,13 +3,13 @@
 //! The executable has all its roles in one binary. The command line:
 //!
 //! ```text
-//! gnoblin [--shell NAME] [--list-shells] [PATH]
+//! gnoblin [--shell NAME] [--watch] [--isolate] [--list-shells] [PATH]
 //! ```
 //!
-//! `PATH` is always a path to the program that is the shell (so `./myshell` and `~/bin/panel` both work); `--shell` is always a
-//! name; the two together are a usage error. `--role` is what the guardian starts its children with, and it is the only flag
-//! that is not about choosing a shell. A role is a word a supervisor passes, not a configuration surface, and every other knob
-//! belongs to the configuration a role reads.
+//! `PATH` is always a path (so `./myshell.so` and `myshell.py` both work); `--shell` is always a name; the two together are a
+//! usage error. Everything else is the guardian's own business: `--role` and `--language` are what the guardian starts its
+//! children with, and they are the only two flags that are not about choosing and running a shell. A role is a word a supervisor
+//! passes, not a configuration surface, and every other knob belongs to the configuration a role reads.
 //!
 //! A role name this build does not have is a command line error, the same as any other unknown word: the supervisor's exit 2
 //! names the roles that exist.
@@ -23,29 +23,47 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 pub enum Role {
     /// The default: session start and end, supervision, environment and recovery. It resolves the shell.
     Guardian,
-    /// Wayland, rendering, input, outputs, the window manager, the object store and the IPC socket. The shell is not in this
-    /// process: it is a program of its own, started by the guardian.
+    /// Wayland, rendering, input, outputs, the policy core, the object store and the IPC socket. It runs the shell in its
+    /// own process unless the shell is isolated.
     Compositor,
+    /// The shell host in a process of its own: what `--isolate` starts, connected to the compositor over its socket.
+    Shell,
     /// The D-Bus agents: polkit, GeoClue, prompts, privacy, screen saver, idle.
     Services,
+    /// The dry run of a shell module over a tree with nothing in it, which is what `gnoblinctl check` asks for. It prints its verdict
+    /// and exits; it starts no session.
+    Check,
 }
 
 impl Role {
     /// Every role, in the order the plan lists them.
-    pub const ALL: [Role; 3] = [Role::Guardian, Role::Compositor, Role::Services];
+    pub const ALL: [Role; 5] = [
+        Role::Guardian,
+        Role::Compositor,
+        Role::Shell,
+        Role::Services,
+        Role::Check,
+    ];
 
     /// The word the command line uses.
     pub fn name(self) -> &'static str {
         match self {
             Role::Guardian => "guardian",
             Role::Compositor => "compositor",
+            Role::Shell => "shell",
             Role::Services => "services",
+            Role::Check => "check",
         }
     }
 
     /// The role a command line word names, if it names one.
     pub fn from_name(name: &str) -> Option<Role> {
         Role::ALL.into_iter().find(|role| role.name() == name)
+    }
+
+    /// Whether this role loads a shell module, and so takes `--watch`, `--language` and a `PATH`.
+    pub fn loads_shell(self) -> bool {
+        matches!(self, Role::Guardian | Role::Compositor | Role::Shell | Role::Check)
     }
 }
 
@@ -60,16 +78,14 @@ Which shell runs, first match wins (a tier that names a shell that is not there 
   6. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
   7. the packaged default shell, <prefix>/share/gnoblin/default-shell/
 
-A shell is a program the guardian starts after the compositor and the services, in a process of its own. It draws its \
-interface as a Wayland client and drives window management over the compositor's socket.
 Several equally preferred shells in one tier are an error that lists them (a shell named `default` wins inside a shells/ \
 directory). `gnoblin --list-shells` prints every shell in every tier and marks the one that would run.
 With no shell found, gnoblin says where it looked and exits 1 before any compositor starts.";
 
 /// The command line.
 ///
-/// `--version` prints the version the IPC serves. `--role` is the guardian's children's flag and is shown under its own
-/// heading, not among the shell options.
+/// `--version` prints the version the IPC serves. `--role` and `--language` are the guardian's children's flags and are shown
+/// under their own heading, not among the shell options.
 pub fn command() -> Command {
     Command::new("gnoblin")
         .about("Gnoblin session entry point: starts the compositor and the shell you choose.")
@@ -79,7 +95,10 @@ pub fn command() -> Command {
             Arg::new("shell")
                 .value_name("PATH")
                 .value_parser(value_parser!(PathBuf))
-                .help("Run this shell: a program (`./myshell`), or a `name.toml` launcher. Relative to the working directory."),
+                .help(
+                    "Run this shell: a module (`./libmyshell.so`, `shell.py`, `shell.ts`, ...), a directory holding \
+                     `shell.<ext>`, or a `name.toml` launcher. Relative to the working directory.",
+                ),
         )
         .arg(
             Arg::new("named")
@@ -89,9 +108,28 @@ pub fn command() -> Command {
                 .help("Run the installed shell called NAME (see --list-shells). Not a path: use PATH for that."),
         )
         .arg(
+            Arg::new("watch")
+                .long("watch")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Reload the shell when its files change: the module (and a launcher's target) for a native shell, every \
+                     file the script imported for a script. Watches the shell discovery selects when no PATH is given.",
+                ),
+        )
+        .arg(
+            Arg::new("isolate")
+                .long("isolate")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Run the shell in a process of its own, connected to the compositor over its socket, so a crash in \
+                     shell code cannot take the compositor with it. `[shell] isolate = true` in config.toml does the same.",
+                ),
+        )
+        .arg(
             Arg::new("list")
                 .long("list-shells")
                 .action(ArgAction::SetTrue)
+                .conflicts_with_all(["watch", "isolate"])
                 .help("Print every shell discovery can see, in precedence order, and mark the one that would run."),
         )
         .next_help_heading("Roles (what the session starts its children as)")
@@ -103,12 +141,23 @@ pub fn command() -> Command {
                 .value_parser(Role::ALL.map(Role::name))
                 .help(
                     "The role this process plays. The default, `guardian`, supervises the session; `compositor` runs it \
-                     in the foreground and `services` runs the D-Bus agents.",
+                     in the foreground (with PATH, running that shell in its process; with none, alone); `shell` is the \
+                     isolated shell host, `services` the D-Bus agents and `check` the dry run of a shell module \
+                     (what `gnoblinctl check` asks for).",
+                ),
+        )
+        .arg(
+            Arg::new("language")
+                .long("language")
+                .value_name("LANGUAGE")
+                .help(
+                    "How to load the module, instead of detecting it: `native`, `python`, `js`, `ts`, or any language \
+                     with a `libgnoblin-runtime-<LANGUAGE>.so`. The guardian passes it for a launcher file's `language =`.",
                 ),
         )
 }
 
-/// The shell program the command line names by path, if it names one.
+/// The shell module the command line names by path, if it names one.
 pub fn path_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
     matches.get_one::<PathBuf>("shell").cloned()
 }
@@ -121,6 +170,11 @@ pub fn name_from_matches(matches: &ArgMatches) -> Option<String> {
 /// Whether a boolean flag was given.
 pub fn flag(matches: &ArgMatches, name: &str) -> bool {
     matches.get_flag(name)
+}
+
+/// The `--language` the command line forces, if any.
+pub fn language_from_matches(matches: &ArgMatches) -> Option<String> {
+    matches.get_one::<String>("language").cloned()
 }
 
 /// The version `--version` prints.
@@ -159,7 +213,9 @@ pub fn from_matches(matches: &ArgMatches) -> Result<Role, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, command, flag, from_matches, name_from_matches, path_from_matches, version_line};
+    use super::{
+        Role, command, flag, from_matches, language_from_matches, name_from_matches, path_from_matches, version_line,
+    };
 
     #[test]
     fn every_role_round_trips_through_its_name() {
@@ -167,13 +223,11 @@ mod tests {
             assert_eq!(Role::from_name(role.name()), Some(role));
         }
         assert_eq!(Role::from_name("compositorr"), None);
-        for gone in ["runtime", "shell", "check"] {
-            assert_eq!(
-                Role::from_name(gone),
-                None,
-                "`{gone}` is not a role: the shell is a program of its own"
-            );
-        }
+        assert_eq!(
+            Role::from_name("runtime"),
+            None,
+            "the script runtime role is the shell role now"
+        );
     }
 
     #[test]
@@ -195,10 +249,13 @@ mod tests {
     #[test]
     fn a_positional_argument_is_the_shell_path() {
         let matches = command()
-            .try_get_matches_from(["gnoblin", "./myshell"])
+            .try_get_matches_from(["gnoblin", "./libshell.so"])
             .expect("a path is accepted");
         assert_eq!(from_matches(&matches), Ok(Role::Guardian));
-        assert_eq!(path_from_matches(&matches), Some(std::path::PathBuf::from("./myshell")));
+        assert_eq!(
+            path_from_matches(&matches),
+            Some(std::path::PathBuf::from("./libshell.so"))
+        );
         assert_eq!(name_from_matches(&matches), None);
         let none = command().try_get_matches_from(["gnoblin"]).expect("no flag is fine");
         assert_eq!(path_from_matches(&none), None);
@@ -207,35 +264,36 @@ mod tests {
     #[test]
     fn the_shell_flags_are_read() {
         let matches = command()
-            .try_get_matches_from(["gnoblin", "--shell", "tiler"])
-            .expect("the flag is accepted");
+            .try_get_matches_from(["gnoblin", "--shell", "tiler", "--watch", "--isolate"])
+            .expect("the flags are accepted");
         assert_eq!(name_from_matches(&matches).as_deref(), Some("tiler"));
-        assert!(!flag(&matches, "list"));
+        assert!(flag(&matches, "watch") && flag(&matches, "isolate") && !flag(&matches, "list"));
         assert_eq!(path_from_matches(&matches), None);
         let matches = command()
             .try_get_matches_from(["gnoblin", "--list-shells"])
             .expect("the list flag is accepted");
         assert!(flag(&matches, "list"));
-    }
-
-    #[test]
-    fn the_flags_of_the_in_process_shell_are_gone() {
-        for flags in [["--watch"], ["--isolate"], ["--language"]] {
-            let mut words = vec!["gnoblin"];
-            words.extend(flags);
-            assert!(
-                command().try_get_matches_from(words).is_err(),
-                "{flags:?} belonged to the in-process shell"
-            );
-        }
+        let matches = command()
+            .try_get_matches_from(["gnoblin", "--role", "shell", "--language", "python", "a.py"])
+            .expect("the children's flags are accepted");
+        assert_eq!(language_from_matches(&matches).as_deref(), Some("python"));
     }
 
     #[test]
     fn a_path_and_a_name_together_are_a_usage_error() {
         let error = command()
-            .try_get_matches_from(["gnoblin", "--shell", "tiler", "./x"])
+            .try_get_matches_from(["gnoblin", "--shell", "tiler", "./x.so"])
             .expect_err("a path and a name together");
         assert!(error.use_stderr(), "a usage error, not help: {error}");
+    }
+
+    #[test]
+    fn listing_does_not_take_the_flags_that_run_a_shell() {
+        for flags in [["--watch"], ["--isolate"]] {
+            let mut words = vec!["gnoblin", "--list-shells"];
+            words.extend(flags);
+            assert!(command().try_get_matches_from(words).is_err());
+        }
     }
 
     #[test]

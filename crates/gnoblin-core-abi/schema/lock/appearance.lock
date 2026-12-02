@@ -1,0 +1,21 @@
+# The public surface of the `appearance` module of the `gnoblin.model` namespace: every object and member, with the version that
+# added it. Written by `cargo xtask gen-sdks --update`; reviewed like source.
+#
+# `cargo xtask gen-sdks --check` compares this file with crates/gnoblin-core-abi/schema. An entry here that is missing or
+# different in the catalog is a removal or change; when `released` covers its `since` it is a breaking change and fails with
+# no way to bless it inside this major. A new entry in the catalog is additive and is recorded with `--update`.
+#
+# `released none` means the surface is still unstable: the release commit sets it
+# to the version that ships, and from then on its entries are frozen.
+released none
+
+enum | color_scheme | values default prefer-dark prefer-light | 0.2.0
+enum | contrast_level | values normal high | 0.2.0
+
+member | appearance.accent | property string rw | 0.2.0
+member | appearance.color_scheme | property enum:color_scheme rw | 0.2.0
+member | appearance.contrast | property enum:contrast_level rw | 0.2.0
+member | appearance.reduced_motion | property bool rw | 0.2.0
+member | appearance.reset | method (name:string) | 0.2.0
+
+object | appearance | base none service | 0.2.0

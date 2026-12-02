@@ -7,6 +7,7 @@
 //! after `attach`, before the attach reply, is refused `not-privileged`: the shell waits for
 //! the attach reply before it transacts.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -61,8 +62,10 @@ pub mod member {
     pub const TRACK_ENDED: &str = "track_ended";
 }
 
-/// What the frame tells one connection of the tree: the frames of the `tree` namespace, which the dispatcher writes to the
-/// socket. The attach, the detach and the transaction are this file's.
+/// What the frame tells one connection of the tree, whichever transport carries it. A socket connection hears it as the
+/// frames of the `tree` namespace, which the dispatcher writes; an in-process shell hears it through its mailbox
+/// (`inproc_shell`). It is the one thing the two differ in: the attach, the detach and the transaction are this file's,
+/// for both.
 #[derive(Debug)]
 pub(crate) enum TreeDelivery {
     /// The frame applied a batch the connection must hear about.
@@ -83,9 +86,19 @@ pub(crate) enum TreeDelivery {
     },
 }
 
-/// Where deliveries go: the dispatcher, which writes them to the socket connection they are for.
+/// A connection that is served in this process instead of over a socket.
+pub(crate) trait LocalSink: Send + Sync {
+    /// Takes one delivery, on the frame's thread, so it never waits for the connection. `false` says the connection
+    /// cannot be served any longer (it took nothing for too long): the host detaches it, as it drops a socket client
+    /// that does not read.
+    fn deliver(&self, delivery: TreeDelivery) -> bool;
+}
+
+/// Where deliveries go: the dispatcher, for a socket connection, or the sink a connection registered, for one served in
+/// this process.
 struct TreeRoute {
     events: Sender<IpcEvent>,
+    local: Mutex<BTreeMap<ClientId, Arc<dyn LocalSink>>>,
 }
 
 /// The shell's tree as the dispatcher sees it. Clones share one queue, one session and one
@@ -123,7 +136,10 @@ impl TreeHostHandle {
         Ok(Self {
             queue: TreeQueue::default(),
             classes,
-            route: Arc::new(TreeRoute { events }),
+            route: Arc::new(TreeRoute {
+                events,
+                local: Mutex::new(BTreeMap::new()),
+            }),
             session: Arc::new(Mutex::new(TreeSession::default())),
             serial: Arc::new(AtomicU64::new(0)),
             painter: SharedPainter::system(),
@@ -148,9 +164,46 @@ impl TreeHostHandle {
         self
     }
 
-    /// Hands `delivery` to the dispatcher, which writes it to the connection it is for.
+    /// Serves `client` in this process: what the frame tells it goes to `sink` and not to the dispatcher. The attach, the
+    /// transaction and the detach are the same calls a socket connection makes.
+    pub(crate) fn serve_locally(&self, client: ClientId, sink: Arc<dyn LocalSink>) {
+        self.route
+            .local
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(client, sink);
+    }
+
+    /// Ends the local service of `client` and detaches it, so its hold, its nodes and its observation go as a closed
+    /// socket's do.
+    pub(crate) fn detach_locally(&self, client: ClientId) {
+        self.route
+            .local
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&client);
+        self.detach(client);
+    }
+
+    /// Hands `delivery` to the connection it is for.
     pub(crate) fn deliver(&self, client: ClientId, delivery: TreeDelivery) {
-        let _ = self.route.events.send(IpcEvent::Tree { client, delivery });
+        let sink = self
+            .route
+            .local
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&client)
+            .cloned();
+        match sink {
+            Some(sink) => {
+                if !sink.deliver(delivery) {
+                    self.detach_locally(client);
+                }
+            }
+            None => {
+                let _ = self.route.events.send(IpcEvent::Tree { client, delivery });
+            }
+        }
     }
 
     /// The hooks the Wayland session's frame runs the tree with. The frame publishes each batch

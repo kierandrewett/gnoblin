@@ -23,8 +23,8 @@ pub enum ChildKind {
     Compositor,
     /// `gnoblin --role services`: the D-Bus agents.
     Services,
-    /// The shell: a program of its own that the guardian runs as discovery resolved it, with the privileged IPC stream and
-    /// the report descriptor. It draws its interface as a Wayland client and drives window management over the socket.
+    /// `gnoblin --role shell PATH`: the shell host in a process of its own, which `--isolate` asks for. A session whose shell runs
+    /// in the compositor's process has no such child.
     Shell,
     /// `xdg-desktop-portal-gnoblin`: the portal backend. The guardian starts it so its bus
     /// name exists before the front and autostart applications, and it is ready-gated for that.
@@ -318,6 +318,17 @@ impl Plan {
         Self::new(children)
     }
 
+    /// This plan without its shell child: the plan of a session whose shell runs in the compositor's process.
+    ///
+    /// An in-process shell is loaded by the compositor and reports on the compositor's descriptor, so there is no
+    /// `gnoblin --role shell` child to start, and a second shell would find the tree already held. The other children keep their
+    /// identifiers: they are names the events use, not positions.
+    #[must_use]
+    pub fn without_shell(mut self) -> Self {
+        self.children.retain(|child| child.kind != ChildKind::Shell);
+        self
+    }
+
     /// Every child, in start order.
     #[must_use]
     pub fn children(&self) -> &[ChildSpec] {
@@ -345,6 +356,16 @@ mod tests {
 
     fn names(plan: &Plan) -> Vec<&str> {
         plan.children().iter().map(|child| child.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_session_with_an_in_process_shell_has_no_shell_child_and_keeps_the_rest_in_order() {
+        let plan = Plan::standard(true, true, false, ["app.desktop".to_owned()])
+            .expect("valid plan")
+            .without_shell();
+        let names: Vec<&str> = plan.children().iter().map(|child| child.name.as_str()).collect();
+        assert_eq!(names, ["compositor", "services", "portal", "front", "app.desktop"]);
+        assert_eq!(plan.children()[0].kind, ChildKind::Compositor);
     }
 
     #[test]

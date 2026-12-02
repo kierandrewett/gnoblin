@@ -1,6 +1,6 @@
 //! Session entry point: the role this process plays.
 //!
-//! Design/rust-compositor.md, "Process model": one executable, three roles, and a
+//! Design/rust-compositor.md, "Process model": one executable, four roles, and a
 //! guardian that starts and supervises the others. `gnoblin` is that executable. It
 //! parses the command line, dispatches to exactly one role, and owns no policy of its own: a
 //! role that needs work done names the crate that does it, which is why this file is
@@ -9,19 +9,21 @@
 //! | role                  | what this build does                                                                     |
 //! | --------------------- | ---------------------------------------------------------------------------------------- |
 //! | none (the guardian)   | resolves the shell, then supervises the session: starts, restarts and stops every child |
-//! | `--role compositor`   | runs the compositor in the foreground (`compositor.rs`), with the stock window manager  |
+//! | `--role compositor`   | runs the compositor in the foreground, with the shell in its process when given a PATH  |
+//! | `--role shell`        | runs the shell host in a process of its own (`--isolate`), over the compositor's socket |
 //! | `--role services`     | runs the D-Bus agents: polkit, the keyring and slots                                    |
 //!
-//! The shell is not a role: it is an ordinary program, which the guardian starts after the compositor and the services, in a
-//! process group of its own with a privileged connection to the compositor's socket. It draws its interface as a Wayland
-//! client and drives window management over that socket.
+//! The compositor and shell roles are not in this executable. They are `libgnoblin-core.so.1`'s `gnoblin_main`: the
+//! launcher links the library through a stub, forwards
+//! the command line and exits with the library's code.
 //!
 //! # Which shell
 //!
 //! The guardian resolves the shell **once, before it starts anything** (`gnoblin-shell-discovery`, the seven tiers of
 //! design section 7), so a session that has no shell, or an ambiguous one, ends with the reason and exit 1 instead of a blank
-//! compositor. What it resolved is the program the guardian starts as its `shell` child. `gnoblin ./x` and `gnoblin` run the
-//! same code from there on; the only difference is which tier answered.
+//! compositor. What it resolved is passed down: the compositor child loads exactly that file (`--role compositor PATH`), or,
+//! with `--isolate`, the shell child does (`--role shell PATH`). `gnoblin ./x.so` and `gnoblin` run the same code from there on;
+//! the only difference is which tier answered.
 //!
 //! The guardian is the default because that is the process a session manager starts: it is
 //! the one that lives for the login, and every other role is a child of it.
@@ -52,9 +54,8 @@
 //!    line error (exit 2) naming the roles this build has:
 //!    `tests/roles.rs::an_unknown_role_is_a_command_line_error`.
 
-mod compositor;
+mod core_link;
 mod role;
-mod stock;
 
 use std::process::ExitCode;
 
@@ -107,27 +108,43 @@ fn run_reporting(
     };
     let role = role::from_matches(&matches).map_err(|_| Exit(2))?;
     check_flags(&matches, role)?;
-    let _log = install_log(log_role(role));
+    // The compositor and the shell install no log here: they are the core library's, the log is one copy per library, and
+    // the records of those roles are the library's to write.
+    let _log = log_role(&role).map(install_log);
     dispatch(role, &matches)
 }
 
-/// The flags that belong to the guardian's own command line, refused for the roles it starts children as.
+/// The flags that belong to the guardian's own command line, refused for the roles it starts children as, and the path
+/// refused for the roles that load no shell.
 fn check_flags(matches: &clap::ArgMatches, role: role::Role) -> Result<(), Exit> {
-    if role == role::Role::Guardian {
-        return Ok(());
-    }
     let refuse = |what: &str| {
         eprintln!("gnoblin: {what} does not apply to `--role {}`", role.name());
         Err(Exit(2))
     };
-    if role::flag(matches, "list") {
-        return refuse("`--list-shells`");
+    if role != role::Role::Guardian {
+        for flag in ["list", "isolate"] {
+            if role::flag(matches, flag) {
+                return refuse(&format!("`--{}`", if flag == "list" { "list-shells" } else { flag }));
+            }
+        }
+        if role::name_from_matches(matches).is_some() {
+            return refuse("`--shell NAME`");
+        }
     }
-    if role::name_from_matches(matches).is_some() {
-        return refuse("`--shell NAME`");
+    if !role.loads_shell() {
+        if role::path_from_matches(matches).is_some() {
+            return refuse("a shell path");
+        }
+        if role::flag(matches, "watch") {
+            return refuse("`--watch`");
+        }
+        if role::language_from_matches(matches).is_some() {
+            return refuse("`--language`");
+        }
     }
-    if role::path_from_matches(matches).is_some() {
-        return refuse("a shell path");
+    if matches!(role, role::Role::Shell | role::Role::Check) && role::path_from_matches(matches).is_none() {
+        eprintln!("gnoblin: `--role {}` needs the shell module's path", role.name());
+        return Err(Exit(2));
     }
     Ok(())
 }
@@ -148,21 +165,57 @@ fn install_log(process: gnoblin_log::ProcessRole) -> gnoblin_log::init::LogGuard
     guard
 }
 
+/// The command line the core's `gnoblin_main` serves for `role`: the program, the role, the shell's flags and its path.
+fn core_arguments(role: role::Role, matches: &clap::ArgMatches) -> Result<Vec<std::ffi::OsString>, Exit> {
+    let mut arguments: Vec<std::ffi::OsString> = vec!["gnoblin".into(), "--role".into(), role.name().into()];
+    if role::flag(matches, "watch") {
+        arguments.push("--watch".into());
+    }
+    if let Some(language) = role::language_from_matches(matches) {
+        arguments.push("--language".into());
+        arguments.push(language.into());
+    }
+    if let Some(path) = role::path_from_matches(matches) {
+        // The core takes the path as given: the guardian already made it absolute, and a person who runs the role by hand
+        // names a file that is there or is told it is not.
+        let absolute = std::path::absolute(&path).map_err(|error| {
+            eprintln!("gnoblin: cannot resolve the shell module `{}`: {error}", path.display());
+            Exit(1)
+        })?;
+        if !absolute.is_file() {
+            eprintln!("gnoblin: cannot find the shell module `{}`", path.display());
+            return Err(Exit(1));
+        }
+        arguments.push(absolute.into_os_string());
+    }
+    Ok(arguments)
+}
+
+/// The exit a code the core returned is.
+fn core_exit(code: i32) -> Result<(), Exit> {
+    match code {
+        0 => Ok(()),
+        code => Err(Exit(u8::try_from(code).unwrap_or(1))),
+    }
+}
+
 /// Runs one role.
 fn dispatch(role: role::Role, matches: &clap::ArgMatches) -> Result<(), Exit> {
     match role {
-        role::Role::Compositor => compositor::serve(),
+        role::Role::Compositor | role::Role::Shell | role::Role::Check => {
+            core_exit(core_link::main(&core_arguments(role, matches)?))
+        }
         role::Role::Guardian => guardian(matches),
         role::Role::Services => services(),
     }
 }
 
-/// The process role this executable's own log records for `role`.
-fn log_role(role: role::Role) -> gnoblin_log::ProcessRole {
+/// The process role this executable's own log records for `role`, or `None` for the compositor, which the core library logs.
+fn log_role(role: &role::Role) -> Option<gnoblin_log::ProcessRole> {
     match role {
-        role::Role::Compositor => gnoblin_log::ProcessRole::Compositor,
-        role::Role::Guardian => gnoblin_log::ProcessRole::Guardian,
-        role::Role::Services => gnoblin_log::ProcessRole::Services,
+        role::Role::Compositor | role::Role::Shell | role::Role::Check => None,
+        role::Role::Guardian => Some(gnoblin_log::ProcessRole::Guardian),
+        role::Role::Services => Some(gnoblin_log::ProcessRole::Services),
     }
 }
 
@@ -206,17 +259,11 @@ fn request_from(matches: &clap::ArgMatches) -> gnoblin_shell_discovery::Request 
     }
 }
 
-/// The facts discovery reads: the environment, and the directory launcher files' `module` keys are relative to, which is
-/// `<prefix>/lib/gnoblin/shells` (or `lib64`) for the prefix this executable is installed in.
+/// The facts discovery reads: the environment, and the directory launcher files' `module` keys are relative to, which only
+/// the code that knows where the core library was mapped from can say.
 fn discovery_environment() -> gnoblin_shell_discovery::Environment {
     let mut environment = gnoblin_shell_discovery::Environment::from_env();
-    environment.module_dir = std::env::current_exe().ok().and_then(|executable| {
-        let prefix = executable.parent()?.parent()?.to_path_buf();
-        ["lib", "lib64"]
-            .into_iter()
-            .map(|lib| prefix.join(lib).join("gnoblin").join("shells"))
-            .find(|directory| directory.is_dir())
-    });
+    environment.module_dir = core_link::core_directory().map(|directory| directory.join("gnoblin").join("shells"));
     environment
 }
 
@@ -232,14 +279,21 @@ fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPla
         log::warn!("{warning}");
     }
     log::info!(
-        "shell: {} {}, chosen by tier {} ({}), found in tier {}",
+        "shell: {} ({}) {}, chosen by tier {} ({}), found in tier {}",
         selection.name,
+        selection.language,
         selection.path.display(),
         selection.chosen_by.number(),
         selection.chosen_by.as_str(),
         selection.found_in.number()
     );
-    Ok(gnoblin_session::ShellPlan::new(selection.path))
+    let isolate = role::flag(matches, "isolate") || selection.isolate.unwrap_or(false);
+    Ok(gnoblin_session::ShellPlan {
+        path: selection.path,
+        language: Some(selection.language.as_str().to_owned()),
+        watch: role::flag(matches, "watch"),
+        isolate,
+    })
 }
 
 /// Prints every shell discovery can see and the one that would run.
