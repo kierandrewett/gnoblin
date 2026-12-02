@@ -38,9 +38,8 @@ use tempfile::TempDir;
 
 /// A shell that does what the guardian asks of one: it reports ready and that it accepted its (empty) configuration on the
 /// report descriptor, then stays up like a shell that serves a desktop.
-const MINIMAL_SHELL: &str = "#!/bin/sh\n\
-     printf 'ready\\n\\n' >&\"$GNOBLIN_READY_FD\"\n\
-     printf 'config-accepted 0\\n' >&\"$GNOBLIN_READY_FD\"\n\
+const MINIMAL_SHELL: &str = "#!/bin/bash\n\
+     printf 'ready\\n\\nconfig-accepted 0\\n' >&\"$GNOBLIN_READY_FD\"\n\
      exec sleep 3600\n";
 
 /// A shell that exits at once on every start.

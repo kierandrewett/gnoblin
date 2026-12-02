@@ -1843,12 +1843,7 @@ mod tests {
         assert_eq!(
             violations(&[(
                 "gnoblin-bin",
-                &[
-                    "gnoblin-session",
-                    "gnoblin-js",
-                    "gnoblin-services-role",
-                    "gnoblin-shell-discovery",
-                ],
+                &["gnoblin-session", "gnoblin-services-role", "gnoblin-shell-discovery",],
             )]),
             Vec::<String>::new()
         );

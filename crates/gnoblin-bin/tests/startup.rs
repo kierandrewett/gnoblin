@@ -143,7 +143,7 @@ fn a_name_that_is_not_installed_says_so_and_starts_nothing() {
 #[test]
 fn the_list_shows_an_installed_shell_and_marks_the_one_that_would_run() {
     let home = Home::new();
-    let shell = home.write("data/gnoblin/shells/tiler", "#!/bin/sh\n");
+    let shell = home.write("data/gnoblin/shells/tiler.so", "#!/bin/sh\n");
     std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).expect("executable");
     home.write("config/gnoblin/config.toml", "[shell]\ndefault = \"tiler\"\n");
     let output = home.command().arg("--list-shells").output().expect("the binary runs");
@@ -154,7 +154,7 @@ fn the_list_shows_an_installed_shell_and_marks_the_one_that_would_run() {
         .find(|line| line.starts_with("tiler"))
         .unwrap_or_else(|| panic!("the shell is listed:\n{table}"));
     assert!(
-        row.contains(&home.user_shells().join("tiler").display().to_string()),
+        row.contains(&home.user_shells().join("tiler.so").display().to_string()),
         "{row}"
     );
     assert!(row.contains("yes"), "the default is marked: {row}");
