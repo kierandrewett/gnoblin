@@ -273,7 +273,7 @@ fn example_15_a_shell_named_default_wins_and_config_kdl_does_not_choose_a_shell(
     home.write("config/gnoblin/config.kdl", "lines {\n    path \"/x/liblines.so\"\n}\n");
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     let chosen = started(&mut session);
-    assert!(chosen.contains("chosen by tier 5"), "{chosen}");
+    assert!(chosen.contains("chosen by tier 4 (user-shells)"), "{chosen}");
 }
 
 #[test]
