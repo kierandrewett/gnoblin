@@ -58,7 +58,7 @@ from gnoblin import Gnoblin, IdleListener
 ```
 
 ```rust
-use gnoblin_core::Gnoblin;
+use gnoblin::Gnoblin;
 ...
 ```
 
@@ -95,11 +95,11 @@ The SDK has three languages, and the documentation treats them alike:
 check only those: `cargo xtask docs-examples guides/shortcuts.md`. Run `yarn install` in `infra/site` first, which installs
 `tsc` and `pyright`.
 
-| Language   | Checked with                                                                            | What passing means                                                |
-| ---------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| TypeScript | `tsc` in strict mode, against the declarations `gnoblin` and `gnoblin/std` install      | Every import and member exists, and every argument has its type.  |
-| Python     | `pyright` in standard mode, against the stubs `gnoblin` installs                        | The same, for modules, classes, members and arguments.            |
-| Rust       | `cargo check`, in a crate that depends on `gnoblin-core` and `gnoblin-std`              | The file resolves, type-checks and borrow-checks against the SDK. |
+| Language   | Checked with                                                                                      | What passing means                                                |
+| ---------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| TypeScript | `tsc` in strict mode, against the declarations of `gnoblin`, `gnoblin/std` and `gnoblin/services` | Every import and member exists, and every argument has its type.  |
+| Python     | `pyright` in standard mode, against the stubs `gnoblin` installs                                  | The same, for modules, classes, members and arguments.            |
+| Rust       | `cargo check`, in a crate that depends on `gnoblin` with its `services` feature                   | The file resolves, type-checks and borrow-checks against the SDK. |
 
 Rust examples may use `serde_json`. The check's crate depends on it, so a Rust example can parse the JSON of a protocol the way a
 project would.
@@ -137,15 +137,15 @@ import { connect } from "node:net";
 
 The [API reference](https://gnoblin.org/reference) is made by this site, from one file the SDK generator writes, `reference.json`. It has:
 
-- A page for each class and service: `/reference/core/<class>` and `/reference/std/<class>`.
-- One page of types for each area: `/reference/core/types/<area>`.
+- A page for each class and service: `/reference/core/<class>`, `/reference/std/<class>` and `/reference/services/<class>`.
+- One page of types for each area: `/reference/core/types/<area>`, and the same under `std` and `services`.
 - One page of error codes, `/reference/errors`, and one of concepts, `/reference/concepts`.
 
 A reader picks TypeScript, Python or Rust once, and every name, signature and example on the page follows.
 
 | What                                  | URL                                                  |
 | ------------------------------------- | ---------------------------------------------------- |
-| The index of both libraries           | `/reference`                                         |
+| The index of the three libraries      | `/reference`                                         |
 | A class or a service                  | `/reference/core/client`, `/reference/std/workspace` |
 | Records, enums, interfaces, callbacks | `/reference/core/types/client`                       |
 | The error codes                       | `/reference/errors`                                  |
@@ -161,8 +161,8 @@ On a machine that cannot build the SDK crates, `node scripts/reference.mjs --fro
 - A name, a type and a declaration is what the generator wrote for that language, the line the SDK file has: the `.d.ts` declaration for
   TypeScript, the `.pyi` stub for Python and the generated API for Rust. The site spells nothing itself, so the reference cannot name a member
   the SDK lacks.
-- A description is the comment above the class or member in the schema file under `crates/gnoblin-core-abi/schema` or
-  `crates/gnoblin-std-abi/schema`, so it is the same sentence in the three languages and in an editor's hover text. To change one, edit that
+- A description is the comment above the class or member in the schema file under `crates/gnoblin-core-abi/schema`,
+  `crates/gnoblin-std-abi/schema` or `crates/gnoblin-services-abi/schema`, so it is the same sentence in the three languages and in an editor's hover text. To change one, edit that
   comment. A name in backticks in a description follows the language that is read. A paragraph indented by two spaces more than the comment
   around it is kept as a code block.
 - The keys `title`, `range`, `unit`, `default`, `raises` and `example` of the schema files are shown as the area's name, a range line, a unit,

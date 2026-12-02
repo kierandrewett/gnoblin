@@ -27,25 +27,25 @@ Coverage counts the three catalogs (`crates/gnoblin-core-abi/schema`, `crates/gn
 libraries. The gap is one shared implementation, and TypeScript, which "has no files, no network, no `setTimeout` and no
 packages" (`docs/write-your-first-shell.md:342`).
 
-| Quickshell module | What it exposes (type pages) | Gnoblin | Where, or what is missing |
-| ----------------- | ---------------------------- | ------- | ------------------------- |
-| [Quickshell][qs] | `PanelWindow`, `PopupWindow`, `ShellScreen`, `DesktopEntries`, `SystemClock`, `PersistentProperties` | Partly | Canvases (`ui.toml`), `outputs`, `keep_state`; no desktop-entry index |
-| [Bluetooth][bt] | `Bluetooth`, `BluetoothAdapter`, `BluetoothDevice`: power, discover, pair, connect, battery | No | Nothing |
-| [DBusMenu][dbm] | `DBusMenuHandle`, `DBusMenuItem`: a menu another program exports | No | The appmenu address is on the window node, not the core `client` |
-| [Hyprland][hypr], [I3][i3] | That compositor's IPC: monitors, workspaces, events | Not applicable | Gnoblin's own model replaces compositor IPC |
-| [Io][io] | `Process`, `FileView`, `JsonAdapter`, `Socket`, `SocketServer`, `SplitParser`, `IpcHandler` | Partly | `processes` (`process.toml`); no files, sockets, line streams or IPC handlers |
-| [Networking][net] | `Networking`, `NetworkDevice`, `WifiDevice`, `Network`: connect, forget, connectivity | No | Nothing |
-| [Greetd][greetd] | `Greetd`: log a user in from a greeter | No | Gnoblin runs as the session, not as a greeter |
-| [Mpris][mpris] | `MprisPlayer`: track metadata, position, play, pause, seek, raise | No | Nothing |
-| [Notifications][notif] | `NotificationServer`, `Notification`: a notification daemon | No | No `org.freedesktop.Notifications` anywhere in the tree |
-| [Pam][pam] | `PamContext`: any PAM conversation | Partly | `lock.authenticate` only, through the compositor's PAM check |
-| [Pipewire][pw] | `PwNode`, `PwNodeAudio` (volume, mute, channels), default sink and source, links | No | The privacy agent reads PipeWire but publishes only on D-Bus |
-| [Polkit][polkit] | `PolkitAgent`, `AuthFlow`: a shell-drawn polkit dialog | Partly, by design | The compositor draws it; a shell observes or declines |
-| [SystemTray][tray] | `SystemTray`, `SystemTrayItem`: StatusNotifierItem icons and menus | No | Nothing |
-| [UPower][upower] | `UPower`, `UPowerDevice`, `PowerProfiles` | No | Session verbs (suspend, power off) exist; battery does not |
-| [Wayland][wl] | Layer shell, toplevels, idle, session lock, screencopy, blur | Yes | `clients`, `idle`, `lock`, std `scene` views, style blur |
-| [Widgets][widgets] | `IconImage`, `ClippingRectangle`, wrappers | Partly | std `ui` toolkit; `icon` draws theme icons only, no raster image |
-| [WindowManager][wm] | `Windowset`, `WindowsetProjection` over `ext-workspace-v1` | Yes | std `workspace`; `ext-workspace-v1` is served to clients |
+| Quickshell module          | What it exposes (type pages)                                                                         | Gnoblin           | Where, or what is missing                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------- |
+| [Quickshell][qs]           | `PanelWindow`, `PopupWindow`, `ShellScreen`, `DesktopEntries`, `SystemClock`, `PersistentProperties` | Partly            | Canvases (`ui.toml`), `outputs`, `keep_state`; no desktop-entry index         |
+| [Bluetooth][bt]            | `Bluetooth`, `BluetoothAdapter`, `BluetoothDevice`: power, discover, pair, connect, battery          | No                | Nothing                                                                       |
+| [DBusMenu][dbm]            | `DBusMenuHandle`, `DBusMenuItem`: a menu another program exports                                     | No                | The appmenu address is on the window node, not the core `client`              |
+| [Hyprland][hypr], [I3][i3] | That compositor's IPC: monitors, workspaces, events                                                  | Not applicable    | Gnoblin's own model replaces compositor IPC                                   |
+| [Io][io]                   | `Process`, `FileView`, `JsonAdapter`, `Socket`, `SocketServer`, `SplitParser`, `IpcHandler`          | Partly            | `processes` (`process.toml`); no files, sockets, line streams or IPC handlers |
+| [Networking][net]          | `Networking`, `NetworkDevice`, `WifiDevice`, `Network`: connect, forget, connectivity                | No                | Nothing                                                                       |
+| [Greetd][greetd]           | `Greetd`: log a user in from a greeter                                                               | No                | Gnoblin runs as the session, not as a greeter                                 |
+| [Mpris][mpris]             | `MprisPlayer`: track metadata, position, play, pause, seek, raise                                    | No                | Nothing                                                                       |
+| [Notifications][notif]     | `NotificationServer`, `Notification`: a notification daemon                                          | No                | No `org.freedesktop.Notifications` anywhere in the tree                       |
+| [Pam][pam]                 | `PamContext`: any PAM conversation                                                                   | Partly            | `lock.authenticate` only, through the compositor's PAM check                  |
+| [Pipewire][pw]             | `PwNode`, `PwNodeAudio` (volume, mute, channels), default sink and source, links                     | No                | The privacy agent reads PipeWire but publishes only on D-Bus                  |
+| [Polkit][polkit]           | `PolkitAgent`, `AuthFlow`: a shell-drawn polkit dialog                                               | Partly, by design | The compositor draws it; a shell observes or declines                         |
+| [SystemTray][tray]         | `SystemTray`, `SystemTrayItem`: StatusNotifierItem icons and menus                                   | No                | Nothing                                                                       |
+| [UPower][upower]           | `UPower`, `UPowerDevice`, `PowerProfiles`                                                            | No                | Session verbs (suspend, power off) exist; battery does not                    |
+| [Wayland][wl]              | Layer shell, toplevels, idle, session lock, screencopy, blur                                         | Yes               | `clients`, `idle`, `lock`, std `scene` views, style blur                      |
+| [Widgets][widgets]         | `IconImage`, `ClippingRectangle`, wrappers                                                           | Partly            | std `ui` toolkit; `icon` draws theme icons only, no raster image              |
+| [WindowManager][wm]        | `Windowset`, `WindowsetProjection` over `ext-workspace-v1`                                           | Yes               | std `workspace`; `ext-workspace-v1` is served to clients                      |
 
 Sources for the Gnoblin column:
 
@@ -64,20 +64,20 @@ Sources for the Gnoblin column:
 The services role is a separate process and an IPC client of the compositor (`crates/gnoblin-services-role/src/lib.rs`). Its
 agents own D-Bus names. A shell reaches their state only where the compositor publishes it in its graph.
 
-| Piece | Holds | Can a shell reach it? |
-| ----- | ----- | --------------------- |
-| `gnoblin-service-polkit` | polkit `BeginAuthentication` requests | Yes: `gnoblin.authentication` and `dialogs` (observe, decline). Off by default (`[auth] polkit-agent`) |
-| `gnoblin-service-keyring` | The Secret Service store | Passphrase prompts only, as `secret` dialog requests. Never a secret |
-| `gnoblin-service-location` | GeoClue `AuthorizeApp` | No: `dialog_kind` is `consent`, `secret` or `auth` (`dialogs.toml:16`) |
-| `gnoblin-service-screensaver` | `Inhibit` cookies, as compositor idle holds | The count only, as `idle.inhibitors`; not who holds them |
-| `gnoblin-service-sessionidle` | `org.gnoblin.SessionIdle` | Same source as core `idle`, which a shell has |
-| `gnoblin-service-privacy` | Microphone or camera in use, from the PipeWire graph | No. It is served as `org.gnoblin.Privacy` on D-Bus only |
-| `gnoblin-services-role::power` | logind power verbs | Yes: the `session` verbs |
-| `gnoblin-service-core` slots | `slot_*` provider of each capability | No: they are in the `gnoblin` wire namespace, not `gnoblin.model` |
-| `xdg-desktop-portal-gnoblin` | Portal backends; Settings from the `settings` object | Settings via `gnoblin.appearance`; Notification portal is not served |
-| `gnoblin-pipewire-export` | Video streams of granted ScreenCasts | No audio state; not reusable for volume |
-| `compat/*-dbus-*` | DisplayConfig, IdleMonitor, Introspect | They re-serve compositor state the shell already has |
-| `compat/*-dconf-*`, `*-qt-*`, `*-xsettings` | Appearance values for toolkits | `gnoblin.appearance` reads and overrides them |
+| Piece                                       | Holds                                                | Can a shell reach it?                                                                                  |
+| ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `gnoblin-service-polkit`                    | polkit `BeginAuthentication` requests                | Yes: `gnoblin.authentication` and `dialogs` (observe, decline). Off by default (`[auth] polkit-agent`) |
+| `gnoblin-service-keyring`                   | The Secret Service store                             | Passphrase prompts only, as `secret` dialog requests. Never a secret                                   |
+| `gnoblin-service-location`                  | GeoClue `AuthorizeApp`                               | No: `dialog_kind` is `consent`, `secret` or `auth` (`dialogs.toml:16`)                                 |
+| `gnoblin-service-screensaver`               | `Inhibit` cookies, as compositor idle holds          | The count only, as `idle.inhibitors`; not who holds them                                               |
+| `gnoblin-service-sessionidle`               | `org.gnoblin.SessionIdle`                            | Same source as core `idle`, which a shell has                                                          |
+| `gnoblin-service-privacy`                   | Microphone or camera in use, from the PipeWire graph | No. It is served as `org.gnoblin.Privacy` on D-Bus only                                                |
+| `gnoblin-services-role::power`              | logind power verbs                                   | Yes: the `session` verbs                                                                               |
+| `gnoblin-service-core` slots                | `slot_*` provider of each capability                 | No: they are in the `gnoblin` wire namespace, not `gnoblin.model`                                      |
+| `xdg-desktop-portal-gnoblin`                | Portal backends; Settings from the `settings` object | Settings via `gnoblin.appearance`; Notification portal is not served                                   |
+| `gnoblin-pipewire-export`                   | Video streams of granted ScreenCasts                 | No audio state; not reusable for volume                                                                |
+| `compat/*-dbus-*`                           | DisplayConfig, IdleMonitor, Introspect               | They re-serve compositor state the shell already has                                                   |
+| `compat/*-dconf-*`, `*-qt-*`, `*-xsettings` | Appearance values for toolkits                       | `gnoblin.appearance` reads and overrides them                                                          |
 
 Appearance is out of scope here: the core catalog has `gnoblin.appearance`, with a colour-scheme event.
 
@@ -102,18 +102,18 @@ Appearance is out of scope here: the core catalog has `gnoblin.appearance`, with
 
 ## 2. Gaps, ranked by how often a bar needs them
 
-| Rank | Gap | What a bar needs | Backend | Reuse |
-| ---- | --- | ---------------- | ------- | ----- |
-| 1 | Audio | Default output and input: volume, mute; device list; per-app streams | PipeWire (+ WirePlumber metadata) | Privacy agent's registry fold (`gnoblin-service-privacy/src/model.rs`) |
-| 2 | Media players | Title, artist, art, play/pause, next, position | MPRIS on the session bus | Nothing |
-| 3 | Notifications | Be the daemon; list, act on, dismiss | Own `org.freedesktop.Notifications` | Keyring's name policy, `keep_state` |
-| 4 | System tray | Items, icons, activate, menus | Own `org.kde.StatusNotifierWatcher`; DBusMenu client | Appmenu address for global menus |
-| 5 | Battery and power | Percentage, charging, time left, profile | UPower, power-profiles-daemon | Session power verbs |
-| 6 | Network | Connected or not, Wi-Fi strength, connect | NetworkManager | Nothing |
-| 7 | Bluetooth | Power, connected devices, battery | BlueZ | Nothing |
-| 8 | Io | Read and watch a file, a Unix socket, any D-Bus call | Files, sockets, D-Bus | Shell host's debounced watcher (`gnoblin-shell-host/src/watch.rs`) |
-| 9 | Privacy indicator | Microphone or camera in use | `org.gnoblin.Privacy` | The agent exists; only the catalog surface is missing |
-| 10 | Greeter and PAM | Log in, check a password | greetd, PAM | `gnoblin-lock-auth` (lock only) |
+| Rank | Gap               | What a bar needs                                                     | Backend                                              | Reuse                                                                  |
+| ---- | ----------------- | -------------------------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1    | Audio             | Default output and input: volume, mute; device list; per-app streams | PipeWire (+ WirePlumber metadata)                    | Privacy agent's registry fold (`gnoblin-service-privacy/src/model.rs`) |
+| 2    | Media players     | Title, artist, art, play/pause, next, position                       | MPRIS on the session bus                             | Nothing                                                                |
+| 3    | Notifications     | Be the daemon; list, act on, dismiss                                 | Own `org.freedesktop.Notifications`                  | Keyring's name policy, `keep_state`                                    |
+| 4    | System tray       | Items, icons, activate, menus                                        | Own `org.kde.StatusNotifierWatcher`; DBusMenu client | Appmenu address for global menus                                       |
+| 5    | Battery and power | Percentage, charging, time left, profile                             | UPower, power-profiles-daemon                        | Session power verbs                                                    |
+| 6    | Network           | Connected or not, Wi-Fi strength, connect                            | NetworkManager                                       | Nothing                                                                |
+| 7    | Bluetooth         | Power, connected devices, battery                                    | BlueZ                                                | Nothing                                                                |
+| 8    | Io                | Read and watch a file, a Unix socket, any D-Bus call                 | Files, sockets, D-Bus                                | Shell host's debounced watcher (`gnoblin-shell-host/src/watch.rs`)     |
+| 9    | Privacy indicator | Microphone or camera in use                                          | `org.gnoblin.Privacy`                                | The agent exists; only the catalog surface is missing                  |
+| 10   | Greeter and PAM   | Log in, check a password                                             | greetd, PAM                                          | `gnoblin-lock-auth` (lock only)                                        |
 
 Two cross-cutting gaps sit under several services:
 
@@ -202,15 +202,15 @@ Daemons in the services role work like this:
 
 What a reload or hot swap does to each piece:
 
-| Piece | Reload in one process | Isolated shell crash and restart | Staged generation (init not yet committed) |
-| ----- | --------------------- | -------------------------------- | ------------------------------------------ |
-| Client subscriptions (PipeWire, MPRIS, UPower, ...) | Kept; the new generation reads the current model at once | Lost; reconnect and re-read | Reads allowed |
-| Calls that change something | An operation of the retired generation completes but tells nobody | Lost with the process | Held until takeover, dropped on abandon, as `processes` does |
-| Listeners and signals | Removed with the old generation (existing machinery) | Lost | Told from takeover |
-| `org.freedesktop.Notifications` | Untouched: the services role owns it | Untouched; open notifications are still listed | Not affected |
-| `org.kde.StatusNotifierWatcher` | Untouched | Untouched | Not affected |
-| Tray host registration | Kept: it is the library's connection | Dropped with the process, then registered again | Registered at takeover |
-| Generic D-Bus names a shell requests | Released with the generation that requested them | Released by the bus | Requested at takeover |
+| Piece                                               | Reload in one process                                             | Isolated shell crash and restart                | Staged generation (init not yet committed)                   |
+| --------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
+| Client subscriptions (PipeWire, MPRIS, UPower, ...) | Kept; the new generation reads the current model at once          | Lost; reconnect and re-read                     | Reads allowed                                                |
+| Calls that change something                         | An operation of the retired generation completes but tells nobody | Lost with the process                           | Held until takeover, dropped on abandon, as `processes` does |
+| Listeners and signals                               | Removed with the old generation (existing machinery)              | Lost                                            | Told from takeover                                           |
+| `org.freedesktop.Notifications`                     | Untouched: the services role owns it                              | Untouched; open notifications are still listed  | Not affected                                                 |
+| `org.kde.StatusNotifierWatcher`                     | Untouched                                                         | Untouched                                       | Not affected                                                 |
+| Tray host registration                              | Kept: it is the library's connection                              | Dropped with the process, then registered again | Registered at takeover                                       |
+| Generic D-Bus names a shell requests                | Released with the generation that requested them                  | Released by the bus                             | Requested at takeover                                        |
 
 The alternative is the library owning the names at process scope. A reload is then seamless, which is how
 [Quickshell's `keepOnReload`][qs-notif-server] works. The cost is a gap after a crash of an isolated shell or the
@@ -225,11 +225,11 @@ daemon and later instances proxy to it.
 The owner's new names are `"gnoblin"` and `"gnoblin/std"` in TypeScript, `gnoblin.std` in Python and `gnoblin::std` in
 Rust. The services library follows them, one module per service:
 
-| Language | Package | One service | Getting the service object |
-| -------- | ------- | ----------- | -------------------------- |
-| TypeScript | `"gnoblin/services"` | `import { Audio } from "gnoblin/services/audio"` | `Audio.get()`, as std's `Scene.get()` |
-| Python | `gnoblin.services` | `from gnoblin.services.audio import Audio` | `Audio.get()` |
-| Rust | `gnoblin::services` (feature `services` of the `gnoblin` crate) | `use gnoblin::services::audio::Audio` | `Audio::get(g)?` |
+| Language   | Package                                                         | One service                                      | Getting the service object            |
+| ---------- | --------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------- |
+| TypeScript | `"gnoblin/services"`                                            | `import { Audio } from "gnoblin/services/audio"` | `Audio.get()`, as std's `Scene.get()` |
+| Python     | `gnoblin.services`                                              | `from gnoblin.services.audio import Audio`       | `Audio.get()`                         |
+| Rust       | `gnoblin::services` (feature `services` of the `gnoblin` crate) | `use gnoblin::services::audio::Audio`            | `Audio::get(g)?`                      |
 
 Modules: `audio`, `media`, `notifications`, `tray`, `power`, `network`, `bluetooth`, `privacy`, `files`, `dbus`. The
 catalog namespace is `gnoblin.services`, with one file per module and one lock per file, as the core does.
@@ -240,12 +240,12 @@ manifests and four `use` sites. The alternative is a different stem, with names 
 
 ### 3.4 Dependencies and build options
 
-| Dependency | Used by | Build-time option | Without it |
-| ---------- | ------- | ----------------- | ---------- |
-| `zbus` (workspace) | Every D-Bus service | Feature `dbus`, default on | Those services read `available: false`, reason `unsupported` |
-| `pipewire` 0.10 (already in the tree) | `audio` | Feature `pipewire`, default on | `audio.available` is false |
-| `async-io`, `futures-lite` (workspace) | The D-Bus thread | With `dbus` | Not built |
-| A desktop-entry and icon lookup | Phases 3 to 5 | None | Icons fall back to the name an app sends |
+| Dependency                             | Used by             | Build-time option              | Without it                                                   |
+| -------------------------------------- | ------------------- | ------------------------------ | ------------------------------------------------------------ |
+| `zbus` (workspace)                     | Every D-Bus service | Feature `dbus`, default on     | Those services read `available: false`, reason `unsupported` |
+| `pipewire` 0.10 (already in the tree)  | `audio`             | Feature `pipewire`, default on | `audio.available` is false                                   |
+| `async-io`, `futures-lite` (workspace) | The D-Bus thread    | With `dbus`                    | Not built                                                    |
+| A desktop-entry and icon lookup        | Phases 3 to 5       | None                           | Icons fall back to the name an app sends                     |
 
 Rules to change, each a reviewed line:
 
@@ -388,11 +388,11 @@ Tests:
 
 - Unit tests of the fold: UPower property maps into `power` values, the state enum, an absent time.
 - E2E on a private system bus (`gnoblin-service-testkit::Bus`):
-  1. A fake `org.freedesktop.UPower` serves a display device.
-  2. A headless compositor runs a TypeScript, a Python and a Rust example shell, which log `percentage`.
-  3. The fake changes the charge, and each shell logs `changed` with the new value.
-  4. The test reloads the shell. The new generation reads the value at once and no D-Bus reconnect is seen.
-  5. The fake leaves the bus and `available` goes false.
+    1. A fake `org.freedesktop.UPower` serves a display device.
+    2. A headless compositor runs a TypeScript, a Python and a Rust example shell, which log `percentage`.
+    3. The fake changes the charge, and each shell logs `changed` with the new value.
+    4. The test reloads the shell. The new generation reads the value at once and no D-Bus reconnect is seen.
+    5. The fake leaves the bus and `available` goes false.
 - The `modular` test runs the new example in three languages, as it runs the other examples.
 - A test that a core-only shell using `power` does not register std's window manager.
 
@@ -499,10 +499,10 @@ notification (handle)
   be checked; the window node's "launcher minted" flag (`tree/window.toml:91`) suggests a trusted connection can.
 - Notifications that arrive while no generation is attached are kept, and the next generation reads them in `open`.
 - Tests: a private session bus, the services role agent and a `Notify` client.
-  - A shell `serve`s, receives `added`, invokes an action, and the client receives `ActionInvoked`.
-  - Reload the shell with a notification open. `NameHasOwner` holds throughout and the new generation lists it.
-  - With `serve` never called, the name stays free.
-  - With another owner present, `serve` fails `busy` and names the owner.
+    - A shell `serve`s, receives `added`, invokes an action, and the client receives `ActionInvoked`.
+    - Reload the shell with a notification open. `NameHasOwner` holds throughout and the new generation lists it.
+    - With `serve` never called, the name stays free.
+    - With another owner present, `serve` fails `busy` and names the owner.
 - Docs: `docs/guides/notifications.md`; a section in `docs/guides/desktop-services.md` for the config key; fix
   `docs/choose-a-shell.md:16`.
 - Size: 3,000 (agent 1,300, library 900, tests 800).
@@ -539,10 +539,10 @@ menu_item (handle)
 - The menu module also serves a global-menu shell. Expose `appmenu_service` and `appmenu_path` on the core `client`,
   which is a core catalog addition owned by the core.
 - Tests:
-  - A fake item and a fake menu on a private bus. The item registers, the shell sees it, `activate` reaches the fake, and
-    the menu tree matches `GetLayout`. A click sends `Event`.
-  - Reload: the host stays registered.
-  - An isolated shell is killed: the host goes, and the items stay with the watcher.
+    - A fake item and a fake menu on a private bus. The item registers, the shell sees it, `activate` reaches the fake, and
+      the menu tree matches `GetLayout`. A click sends `Event`.
+    - Reload: the host stays registered.
+    - An isolated shell is killed: the host goes, and the items stay with the watcher.
 - Docs: `docs/guides/system-tray.md`. Size: 2,500.
 
 ### Phase 6: Io (files, sockets, D-Bus)

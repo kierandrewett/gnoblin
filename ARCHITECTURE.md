@@ -144,6 +144,11 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   reload keeps the running shell. Compositor-owned state (clients, surfaces, outputs) never lived in the shell and is
   untouched. Std's transition stage belongs to the generation (`animation/transaction.rs`): the two generations open
   during a reload never stage each other's writes, and one that retires while staging has its stage closed.
+- **The tree's write rules.** One validator in `gnoblin-render` judges every transaction a shell sends, in the compositor and
+  in the test kit's fake compositor alike. It refuses the whole transaction when a node's `width` or `height` is not a whole,
+  non-negative number of pixels (`bad-value`) or when it holds more than 4096 ops (`too-large`). So std places windows at whole
+  pixels, the tree client splits a larger update into transactions of at most 4096 ops, and a View with a camera takes its
+  `size` in metres and writes whole scene units.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
 - **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin-bin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.

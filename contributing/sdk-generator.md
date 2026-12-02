@@ -98,11 +98,12 @@ Generated Rust is not formatted in a build: the compiler does not care, and `gen
 
 ## The sources
 
-| Source                                               | Says                                                                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| the schema catalog (`crates/gnoblin-schema/schema`)  | classes, properties, methods, signals and their types, defaults, read-only and animated flags |
-| the core ABI (`crates/gnoblin-core-abi`, `types.rs`) | constants, handles, callbacks, `repr(C)` records and the function table of `libgnoblin-core`  |
-| the std ABI (`crates/gnoblin-std-abi`, `types.rs`)   | the same for `libgnoblin-std`; its table is `object_verb` named, so it groups into classes    |
+| Source                                               | Says                                                                                            |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| the schema catalog (`crates/gnoblin-schema/schema`)  | classes, properties, methods, signals and their types, defaults, read-only and animated flags   |
+| the core ABI (`crates/gnoblin-core-abi`, `types.rs`) | constants, handles, callbacks, `repr(C)` records and the function table of `libgnoblin-core`    |
+| the std ABI (`crates/gnoblin-std-abi`, `types.rs`)   | the same for `libgnoblin-std`; its table is `object_verb` named, so it groups into classes      |
+| the services ABI (`crates/gnoblin-services-abi`)     | the same for `libgnoblin-services`; its table holds `object_api` alone, so a service is a class |
 
 The ABI crates declare themselves as data (`reflect`), so the generator reads the compiler's own layouts and docs, never source text.
 `Catalog::fingerprint()` hashes everything the generators read from the catalog. The core reports it as `gnoblin_catalog_hash`,
@@ -238,7 +239,7 @@ The rules:
       checker finds the members as in TypeScript. The lowered classes (`GnoblinAugment` and the others) stay for calls through the service.
     - Rust: an extension trait for each target, the core's typed class and the suffix `StdExt` (`GnoblinStdExt`, `ClientStdExt`,
       `OutputStdExt`, `InputContextStdExt`, `ClientCollectionStdExt`, `OutputCollectionStdExt`), is implemented for the core's typed
-      class, and `gnoblin_std::prelude` brings them in.
+      class, and `gnoblin::std::prelude` brings them in.
 - A shell that loads no std has none of the members: the attribute is missing in TypeScript and Python, and a call of an extension
   trait that is not imported does not compile in Rust.
 
@@ -252,15 +253,15 @@ A catalog may also take a schema file that is not on disk (`Catalog::load_dirs_w
 - Each class extends the interface `layout`: it has the interface's methods and its own options and actions, and a call that takes a `layout`
   takes it, or an object a shell implemented.
 
-| Target         | Writes                                                                                                 | Consumed by                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `objects`      | `rust-objects/{model,std}_catalog.rs`: the static `CATALOG` of each namespace and its `CATALOG_HASH`   | `build.rs` of `gnoblin-core-impl`, `-std-impl`                      |
-| `object-api`   | `rust-objects/{model,std}_api.rs`: the typed Rust API of each namespace, over the protocol's client    | `build.rs` of `gnoblin-core`, `gnoblin-std`                         |
-| `object-js`    | `js/<package>/generated/objects.js` for each namespace, and `js/gnoblin-core/generated/object_base.js` | `build.rs` of `gnoblin-js`                                          |
-| `object-py`    | `python/gnoblin/objects/{model,std}.py`, with `__init__.py` and `_base.py`                             | `build.rs` of `gnoblin-runtime-python`                              |
-| `object-types` | `js/<package>/generated/objects.d.ts` and `object_base.d.ts`; `python/gnoblin/objects/*.pyi`           | `build.rs` of `gnoblin-js` (the editor library), `cargo xtask dist` |
+| Target         | Writes                                                                                                        | Consumed by                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `objects`      | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace and its `CATALOG_HASH` | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl`    |
+| `object-api`   | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace, over the protocol's client  | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`     |
+| `object-js`    | `js/<package>/generated/objects.js` for each namespace, and `js/gnoblin-core/generated/object_base.js`        | `build.rs` of `gnoblin-js`                                          |
+| `object-py`    | `python/gnoblin/objects/{model,std,services}.py`, with `__init__.py` and `_base.py`                           | `build.rs` of `gnoblin-runtime-python`                              |
+| `object-types` | `js/<package>/generated/objects.d.ts` and `object_base.d.ts`; `python/gnoblin/objects/*.pyi`                  | `build.rs` of `gnoblin-js` (the editor library), `cargo xtask dist` |
 
-The typed Rust API (the roots of `gnoblin_core` and `gnoblin_std`; a shell gets the handle from `gnoblin.objects()` and `gnoblin.objects()?.std()`) is one
+The typed Rust API (the roots of `gnoblin`, `gnoblin::std` and `gnoblin::services`; a shell gets the handle from `g.objects()?`, `g.objects()?.std()?` and `g.objects()?.services()?`) is one
 Rust type for each catalog type:
 
 - an **enum** is a Rust enum whose discriminants are the ids the protocol numbers its values with (`ALL`, `as_str`);
@@ -286,8 +287,8 @@ library and fails only on a name the library lacks.
 
 A member whose type names a class of another namespace is refused at build time with a
 message that says so: a typed reference across two libraries needs both libraries' `Objects`, which no catalog needs yet. A shell that
-makes classes of both libraries reaches the std `Objects` from the core's: `g.objects()?.std()?` or `g.objects()?.std()?`, both in
-`gnoblin_std::prelude`.
+makes classes of both libraries reaches the std `Objects` from the core's: `g.objects()?.std()?`, which `gnoblin::std::prelude`
+brings in. The services `Objects` is `g.objects()?.services()?`, which `gnoblin::services::prelude` brings in.
 
 ### Check which class an object is
 
@@ -341,7 +342,7 @@ A failed call raises the language's own error:
 - TypeScript: every generated getter, setter, method, constructor, `on` and `destroy` is wrapped to throw `GnoblinError`. The
   class and the `ErrorCode` union are exported beside the generated classes.
 - Python: the same members are decorated to raise `gnoblin.errors.GnoblinError`, with `code` and `target` set.
-- Rust: a generated member returns `Res<T>`, and its `Fail` (`gnoblin_core::Fail`, also in `gnoblin_std::prelude`) carries `code()`,
+- Rust: a generated member returns `Res<T>`, and its `Fail` (`gnoblin::Fail`, also in `gnoblin::std::prelude`) carries `code()`,
   `reason()` and `target()`. The errors of the core and of the std library convert into `Fail`, so `?` works on any of their calls inside
   a handler.
 
@@ -365,7 +366,7 @@ core's own class for it:
 
 - TypeScript: `Client`.
 - Python: `gnoblin.Client`.
-- Rust: `&gnoblin_core::Client`.
+- Rust: `&gnoblin::Client`.
 
 TypeScript and Python refuse any other value with a `TypeError` that names the class (`expected a Client, got string`). A result, a
 property or a signal field of another catalog's class is not generated.
@@ -489,16 +490,17 @@ same message the Rust target gives.
 
 The JavaScript is embedded in `libgnoblin-runtime-js.so` and the Python in `libgnoblin-runtime-python.so`:
 
-- the JavaScript modules are `gnoblin/std/generated/objects`, `gnoblin/generated/objects` and `gnoblin/generated/object_base`,
-  which both import;
-- the Python modules are `gnoblin.objects.std` and `gnoblin.objects.model`.
+- the JavaScript modules are `gnoblin/std/generated/objects`, `gnoblin/services/generated/objects`, `gnoblin/generated/objects`
+  and `gnoblin/generated/object_base`, which each import;
+- the Python modules are `gnoblin.objects.std`, `gnoblin.objects.services` and `gnoblin.objects.model`.
 
 The declarations are what an editor and `gnoblinctl check --types` read. `gnoblin-js` embeds them with the library sources
 (`editor_library_in`, which leaves the JavaScript out), and `cargo xtask dist install` writes them to `share/gnoblin/js` and
 `share/gnoblin/types/python`.
 
 Importing `gnoblin/std` opens `libgnoblin-std.so.1` and throws `gnoblin-std is not installed (looked for libgnoblin-std.so.1 in ...)`
-without it; `gnoblin.objects.std` raises `ImportError` the same way.
+without it; `gnoblin.objects.std` raises `ImportError` the same way. Importing `gnoblin/services/<module>` does the same for
+`libgnoblin-services.so.1` and `gnoblin-services`; `gnoblin.objects.services` raises `ImportError`.
 
 A crate that serves a catalog of its own, as a test fixture, renders the same two files with `gnoblin_sdkgen::emit_catalog_for_build`
 (`crates/gnoblin-object/fixtures/probe` covers one class of every kind, so the generated tables and the generated typed API are compiled
@@ -511,7 +513,7 @@ implementation names a member the catalog lacks.
 Class ids are positions in the catalog (ordered by name), and a member's id is its
 position in its class's list, a base class's members first, so a base member has the same id in every derived class.
 
-The surface lock of a local namespace is one file per catalog file: `crates/gnoblin-{core,std}-abi/schema/lock/<module>.lock`. A lane that
+The surface lock of a local namespace is one file per catalog file: `crates/gnoblin-{core,std,services}-abi/schema/lock/<module>.lock`. A lane that
 adds classes to its module edits that module's file and that module's lock, and never `abi.lock`. `--update` records an additive change.
 
 ## What `--check` proves

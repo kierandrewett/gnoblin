@@ -89,6 +89,9 @@ A workspace that sets only `cornerRadius` leaves the shadows to the global style
 whole. Of two `where` selections the higher `priority` wins, and of equal ones the one whose style was set later. A window that
 stops matching a selection loses its values at once.
 
+A `where` query selects windows by fields such as `appId`. Its `scheme` field selects on the session's colour scheme instead of
+the window: see [Style windows by the scheme](/guides/appearance#style-windows-by-the-scheme).
+
 To inspect a scope:
 
 - `style.isSet(property)` says whether the scope sets a property.

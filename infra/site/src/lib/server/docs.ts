@@ -82,7 +82,8 @@ export function resolveDocsLink(target: string, fromFile: string): string | null
     if (docsPages().has(slug)) return docsHref(slug) + hash;
 
     // The API reference is not made of docs pages: its routes are /reference, /reference/core/<class>, /reference/std/<class>,
-    // /reference/<core|std>/types/<area> and /reference/errors (src/routes/reference). A link names one of them.
+    // /reference/services/<class>, /reference/<core|std|services>/types/<area> and /reference/errors (src/routes/reference). A link
+    // names one of them.
     if (rel === "reference" || rel.startsWith("reference/")) {
         const path = `/${rel.replace(/\/$/, "")}`;
         return referencePaths().has(path) ? path + hash : null;

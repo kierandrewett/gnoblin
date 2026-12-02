@@ -1,7 +1,8 @@
 //! Target `object-api`: the typed Rust API of each namespace a library serves, over the object protocol's client.
 //!
-//! For `gnoblin.model` and `gnoblin.std` this writes `rust-objects/{model,std}_api.rs`, which the SDK crate of the library includes
-//! (`gnoblin_core::objects`, `gnoblin_std::objects`). What it renders, by the kind a catalog gives a class:
+//! For `gnoblin.model`, `gnoblin.std` and `gnoblin.services` this writes `rust-objects/{model,std,services}_api.rs`, which the SDK crate
+//! of the library includes (`gnoblin_core::objects`, `gnoblin_std::objects`, `gnoblin_services::objects`). What it renders, by the kind a
+//! catalog gives a class:
 //!
 //! - an enum is a Rust enum whose discriminants are the ids the protocol numbers its values with;
 //! - a record is a struct of its properties in catalog order. A property with a schema default is the type itself and starts at that

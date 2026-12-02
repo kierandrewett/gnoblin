@@ -2,6 +2,8 @@
 // string named `html` is markup the loader wrote: names, types and declarations come from reference.json, written once for each language
 // that spells them differently (`data-only`, see html.ts), so a page holds the three languages and styles/reference.css shows one.
 
+import type { PackageId } from "./types.ts";
+
 export type Html = string;
 
 export interface Crumb {
@@ -23,7 +25,7 @@ export interface NavArea {
 }
 
 export interface NavPackage {
-    id: "core" | "std";
+    id: PackageId;
     name: string;
     areas: NavArea[];
 }
@@ -59,7 +61,7 @@ export interface IndexArea {
 }
 
 export interface IndexPackage {
-    id: "core" | "std";
+    id: PackageId;
     name: string;
     blurb: string;
     /** The import line of one of its classes, for each language. */

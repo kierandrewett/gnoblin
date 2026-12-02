@@ -10,7 +10,7 @@ The desktop is a tree of objects: windows, workspaces, outputs, seats, processes
 - **Methods** are calls.
 - **Events** are things the object tells you about.
 
-`gnoblin` is the root every shell starts from, and the package that has the compositor's own objects: a shell is complete on them alone. `gnoblin/std` adds the desktop above them: workspaces, layouts, window policy, style and widgets.
+`gnoblin` is the root every shell starts from, and the package that has the compositor's own objects: a shell is complete on them alone. `gnoblin/std` adds the desktop above them: workspaces, layouts, window policy, style and widgets. `gnoblin/services` adds what the system tells a shell, such as the battery.
 
 A read returns a live object or a plain value. A write to a live object asks the compositor, and the next read shows the result. An object's `id` names it in errors, as in `Client#7`.
 
@@ -136,7 +136,7 @@ A refusal names the member in the spelling of the language that made the call:
 
 The target follows the same spelling: `Keyboard#1.repeatRate` in TypeScript, `Keyboard#1.repeat_rate` in Python and Rust.
 
-A member that `gnoblin-std` adds to a core class names that class: `Gnoblin.requestTransition` in TypeScript and `Gnoblin.request_transition` in Python and Rust.
+A member that the std library adds to a core class names that class: `Gnoblin.requestTransition` in TypeScript and `Gnoblin.request_transition` in Python and Rust.
 
 ## Handler errors and time budgets
 

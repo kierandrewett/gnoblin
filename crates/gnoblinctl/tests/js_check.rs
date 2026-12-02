@@ -349,6 +349,12 @@ fn types_init_writes_the_real_sources_and_a_second_run_keeps_an_edited_tsconfig(
     let (code, out, err) = run(&args);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("library refreshed"), "{out}");
+    // The status line wraps at the terminal width, so the words are compared, not the line breaks.
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains("the declarations of `gnoblin/services`"),
+        "the line names the third package: {out}"
+    );
     assert!(out.contains("gnoblin.d.ts refreshed"), "{out}");
     assert!(out.contains("tsconfig.json created"), "{out}");
     let declarations = fs::read_to_string(target.join(".gnoblin/gnoblin.d.ts")).expect("the declarations are written");
@@ -378,7 +384,11 @@ fn types_init_writes_the_real_sources_and_a_second_run_keeps_an_edited_tsconfig(
             "{file}"
         );
     }
-    for (directory, package) in [("gnoblin-core", "gnoblin"), ("gnoblin-std", "gnoblin/std")] {
+    for (directory, package) in [
+        ("gnoblin-core", "gnoblin"),
+        ("gnoblin-std", "gnoblin/std"),
+        ("gnoblin-services", "gnoblin/services"),
+    ] {
         let index = fs::read_to_string(library.join(directory).join("index.ts")).expect("the index is written");
         // A bare import is the native library's at run time, so the editor's entry re-exports its generated classes.
         assert_eq!(

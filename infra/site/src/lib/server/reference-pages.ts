@@ -44,7 +44,9 @@ import {
     fieldRefs,
     firstSentence,
     inline,
+    isPkg,
     key,
+    pkgOf,
     reference,
     refsOf,
     resolve,
@@ -58,6 +60,8 @@ import {
 const BLURB: Record<Pkg, string> = {
     core: "The compositor's own objects: windows, outputs, input, the session and processes. A shell is complete on the core alone.",
     std: "The desktop above the core: workspaces, layouts, window policy and style, the scene and the widgets.",
+    services:
+        "What a shell reads from the rest of the system, such as the battery. The services library needs the core alone.",
 };
 
 const packageName = (pkg: Pkg) => reference().namespaces[pkg].package.typescript.package;
@@ -522,7 +526,7 @@ export function classEntries(): { package: Pkg; name: string }[] {
 }
 
 export function findClass(pkg: string, name: string): { pkg: Pkg; c: RawClass } | undefined {
-    if (pkg !== "core" && pkg !== "std") return undefined;
+    if (!isPkg(pkg)) return undefined;
     const c = reference().namespaces[pkg].classes.find((c) => isPage(c) && slug(c.name) === name);
     return c ? { pkg, c } : undefined;
 }
@@ -628,7 +632,7 @@ function returnedBy(c: RawClass): MemberLink[] {
     const data = reference();
     const out: MemberLink[] = [];
     for (const r of c.returned_by) {
-        const owner: Pkg = r.namespace.endsWith(".model") ? "core" : "std";
+        const owner = pkgOf(r.namespace);
         const ownerClass = data.classes.get(key(owner, r.class));
         const entity = data.entities.get(key(owner, r.class));
         if (!ownerClass || !entity) continue;
@@ -803,7 +807,7 @@ export function typesEntries(): { package: Pkg; area: string }[] {
 }
 
 export async function typesPage(pkg: string, areaSlug: string): Promise<{ pkg: Pkg; page: TypesPage } | undefined> {
-    if (pkg !== "core" && pkg !== "std") return undefined;
+    if (!isPkg(pkg)) return undefined;
     const data = reference();
     const namespace = data.namespaces[pkg];
     const area = namespace.areas.find((a) => slug(a.id) === areaSlug);

@@ -94,7 +94,8 @@ Specific causes:
   to look in first.
 - **A Python shell fails to start.** It needs a system Python 3.10 or newer with its shared library (`libpython3.N`, or
   `python3-libs` on Fedora).
-- **A shell that uses std fails and names a library.** An install without `libgnoblin-std` runs core-only shells; install it.
+- **A shell that uses std or services fails and names a library.** An install without `libgnoblin-std` or
+  `libgnoblin-services` runs the shells that use neither. Install the library the message names.
 - **A Rust reload is refused with `32 retired shell libraries are still mapped (the limit is 32)`.** Native code that may
   still run is never unloaded, so each reload keeps one library mapped. After 32 the shell that serves keeps serving
   (`gnoblinctl shell status` shows `32 of 32 retired shell libraries retained`). Restart `gnoblin` to reload again.

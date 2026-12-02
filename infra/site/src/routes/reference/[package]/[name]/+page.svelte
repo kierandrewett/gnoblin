@@ -131,8 +131,8 @@
     {#if c.addedElsewhere.length}
         <h2 id="sec-elsewhere">Added to other classes <span class="cnt">{c.addedElsewhere.length}</span></h2>
         <p class="ref-note">
-            This library adds these members to classes of <code>gnoblin</code>. They are listed on the page of the
-            class they extend too, under <em>Added by</em>.
+            This library adds these members to classes of <code>gnoblin</code>. They are listed on the page of the class
+            they extend too, under <em>Added by</em>.
         </p>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="tbl-wrap" tabindex="0" role="region" aria-label="Members added to other classes">

@@ -296,7 +296,7 @@ gnoblinctl config init
 
 ```text
 ok  shell.ts written: /home/me/.config/gnoblin/shell.ts
-ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files, the real sources of `gnoblin` and `gnoblin/std`)
+ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files: the real sources of `gnoblin` and `gnoblin/std`, and the declarations of `gnoblin/services`)
 ok  gnoblin.d.ts refreshed: /home/me/.config/gnoblin/.gnoblin/gnoblin.d.ts
 ok  tsconfig.json created: /home/me/.config/gnoblin/tsconfig.json
 
@@ -447,7 +447,7 @@ hint:  the module threw while loading, before any handler could run
 
 `check` runs the file in the dry-run shell: the `gnoblin` launcher's `check` role, which loads the file the way a session does, in a core of its own, and prints its verdict.
 
-It is the shell's own library and objects over a tree with a root and one seat, and no windows, outputs or devices. A file that imports `gnoblin-std` runs it over the installed `libgnoblin-std.so.1`, so what the library refuses in a session it refuses here.
+It is the shell's own library and objects over a tree with a root and one seat, and no windows, outputs or devices. A file that imports `gnoblin/std` runs it over the installed `libgnoblin-std.so.1`, so what the library refuses in a session it refuses here.
 
 The launcher is the `gnoblin` that is installed beside `gnoblinctl` (set
 `GNOBLIN_LAUNCHER` to name another). `check` without it says so and exits 1.
@@ -508,11 +508,12 @@ shows the comment written above the class, and a class extends the class it real
   shell.ts
   tsconfig.json              yours: extends .gnoblin/tsconfig.json
   .gnoblin/                  generated, rewritten on every run
-    tsconfig.json            the compiler options and the two `paths` that find the library
+    tsconfig.json            the compiler options and the `paths` that find the library
     gnoblin.d.ts             the `gnoblin` and `console` globals
     lib/                     the library, one directory a package: `gnoblin` is gnoblin-core/index.ts,
                              `gnoblin/std/scene` is gnoblin-std/scene.ts, `gnoblin/std/scene/node` is
-                             gnoblin-std/scene/node.ts, and so on
+                             gnoblin-std/scene/node.ts, `gnoblin/services/power` is gnoblin-services/power.d.ts,
+                             and so on
     VERSION                  the release that wrote the directory
     .gitignore               so a repository that holds your config skips the directory
 ```

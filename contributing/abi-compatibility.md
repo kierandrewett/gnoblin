@@ -1,12 +1,12 @@
 # ABI compatibility
 
-A shell built against Gnoblin ABI 1.0 keeps running when the core and std libraries are upgraded to a later 1.x, with no recompile. This page
+A shell built against Gnoblin ABI 1.0 keeps running when the core, std and services libraries are upgraded to a later 1.x, with no recompile. This page
 is the policy: what the version numbers mean, which changes keep that promise, what an upgrade is, and how the project checks the
 promise on every change.
 
 ## The version numbers
 
-`libgnoblin-core` and `libgnoblin-std` are versioned apart, each as `<major>.<minor>.<patch>`. The file on disk carries all three; the
+`libgnoblin-core`, `libgnoblin-std` and `libgnoblin-services` are versioned apart, each as `<major>.<minor>.<patch>`. The file on disk carries all three; the
 name a shell records carries the major only:
 
 ```text
@@ -162,7 +162,7 @@ The rules a shell and a library keep, which the table's documentation states in 
 
 `gnoblin-object` is the one implementation of both ends. Two checks hold it to the ABI:
 
-- `cargo xtask gen-sdks --check` proves the catalogs of the two libraries and their locks.
+- `cargo xtask gen-sdks --check` proves the catalogs of the three libraries and their locks.
 - The golden shells prove the tables did not move what they were built against. B1 appended `object_api` to `GnoblinApi` and
   `GnoblinStdApi`. `set_write_stage`, `node_effects_serial`, `take_notices` and `next_timer` were appended to `GnoblinApi` later, and
   `begin_desktop` to `GnoblinStdApi`. Later changes appended fields to `GnoblinObjectApi` (`track` in B1.1, then `last_error_code` and
@@ -224,25 +224,26 @@ the library's first turn does the same.
 
 ## What a shell sees
 
-Both libraries answer `gnoblin_abi_version` (`gnoblin_std_abi_version` for std) with their major, minor and patch. The SDK asks for the
-table with `gnoblin_get_api(major, minor_built, &table)`, and the loader compares the major the shell was built for with the core's:
+Each library answers `gnoblin_abi_version` (`gnoblin_std_abi_version` for std, `gnoblin_services_abi_version` for services) with its major, minor and patch. The SDK asks for the
+table with `gnoblin_get_api(major, minor_built, &table)` (`gnoblin_std_get_api` and `gnoblin_services_get_api` for the others), and the loader compares the major the shell was built for with the installed library's:
 
 - the major is the one the shell was built for: the table comes back, and its `size` says how many functions it holds;
-- the major differs: the load fails with `incompatible ABI: this shell was built for gnoblin ABI 1.0; the installed core is 2.0`, and
-  for std `incompatible ABI: this shell was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0`. The compositor logs the
-  text and goes on without the shell, as it does for any shell that cannot load.
+- the major differs: the load fails with `incompatible ABI: this shell was built for gnoblin ABI 1.0; the installed core is 2.0`,
+  for std `incompatible ABI: this shell was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0`, and for
+  services `incompatible ABI: this shell was built for gnoblin services ABI 1.0; the installed libgnoblin-services is 2.0`.
+  The compositor logs the text and goes on without the shell, as it does for any shell that cannot load.
 
-In Rust, `gnoblin::installed_abi()` and `gnoblin_std::installed_abi()` return the numbers of the libraries the shell found, and
-`gnoblin::ABI_MINOR` is the minor it was built against.
+In Rust, `gnoblin::installed_abi()`, `gnoblin::std::installed_abi()` and `gnoblin::services::installed_abi()` return the numbers
+of the libraries the shell found, and `gnoblin::ABI_MINOR` is the minor it was built against.
 
 ## Upgrading the libraries
 
 Replace the library files, keep the SONAME links, and restart the session. A shell binary is not touched:
 
 1. Install the new `libgnoblin-core.so.1.<minor>.<patch>` and move the `libgnoblin-core.so.1` link to it. Do the same for
-   `libgnoblin-std` if it is installed. They upgrade independently: std is a client of the core's ABI and runs on any core of that major.
+   `libgnoblin-std` and `libgnoblin-services` if they are installed. They upgrade independently: std and services are clients of the core's ABI and run on any core of that major.
 2. Leave `bin/gnoblin` and the installed shells as they are. A package manager does this by replacing the library package.
-3. Start the session again. A running compositor keeps the library it started with mapped (both libraries are linked `-z nodelete`,
+3. Start the session again. A running compositor keeps the library it started with mapped (all three libraries are linked `-z nodelete`,
    because a retired shell generation may still hold pointers into them), and a shell reload replaces the shell, not the libraries.
 
 ## How the promise is checked
@@ -302,6 +303,8 @@ dynamic facts above, and that the ABI the lock names is one the tree has.
 
 A change the table above does not allow is a new major, which is a decision for the owners and a design note first.
 
+The services table holds `object_api` alone, so a new service is a class in the catalog of `crates/gnoblin-services-abi/schema` and no function in the table.
+
 ### Growing a struct that is passed as an array
 
 A struct that starts with `size: u32` may gain fields at its end, and a shell built earlier keeps passing the shorter struct. When the struct is
@@ -317,8 +320,8 @@ with its own `sizeof`:
 
 ### The test knobs
 
-The ABI crates carry two features that exist only for the upgrade tests, `next-minor` and `next-major`. The libraries and the core SDK
-forward them. They never go on in a build that ships, and `cargo xtask abi-check` refuses a build that has them on.
+The core and std ABI crates carry two features that exist only for the upgrade tests, `next-minor` and `next-major`. The libraries and the core SDK
+forward them. They never go on in a build that ships, and `cargo xtask abi-check` refuses a build that has them on. The services ABI crate has neither, and no golden shell is built against it.
 
 - `next-minor` makes the version 1.1 at patch 1 and appends `uptime_ms` to each table.
 - `next-major` makes the major 2 and leaves the SONAME alone, so the same prefix layout carries a library of another major.

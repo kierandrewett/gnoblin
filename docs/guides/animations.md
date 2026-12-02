@@ -20,7 +20,9 @@ A client that reuses a GPU buffer for its next frame while a fade runs can show 
 ## Turn animations off
 
 Reduced motion makes every animation instant: a workspace switch lands at once, a window is hidden at once, and the
-titlebar's close fade is skipped. A shell can read it as `gnoblin.input.primary.settings.reducedMotion`, but cannot set it.
+titlebar's close fade is skipped. Turn it on with `gnoblin.appearance.reducedMotion`, which also tells applications to stop
+animating: see [Appearance](/guides/appearance#set-the-preference). A shell reads whether it is on as
+`gnoblin.input.primary.settings.reducedMotion`.
 
 To stop only the compositor's own fades and placement tweens, for a shell that animates windows itself, turn off
 `builtinMotion`. It takes effect for changes that start after the write, and the compositor turns it on again when the
