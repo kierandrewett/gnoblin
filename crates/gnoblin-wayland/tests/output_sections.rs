@@ -1,0 +1,299 @@
+//! The `output` sections of a configuration, on the real compositor: `ControlHandle::set_output_sections` against
+//! virtual (headless) outputs.
+//!
+//! Everything here runs the real `State`, the real frame loop and the real output engine. What it does not prove: a DRM
+//! modeset on hardware, or the parsing of the document (`gnoblin-config`'s own tests do that).
+
+use gnoblin_wayland_testkit::session;
+
+use std::time::{Duration, Instant};
+
+use gnoblin_backend::headless::{DEFAULT_CONNECTOR, DEFAULT_MODE, HeadlessHandle};
+use gnoblin_config::{Output, OutputPosition, OutputTransform, Outputs};
+use gnoblin_output::DisplayMode;
+use gnoblin_types::{OutputId, Rect, Scale};
+use session::{Handle, Session};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// Polls `check` until it holds, or fails with `what`.
+#[track_caller]
+fn until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "never saw {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The id of the output with this connector, once the session presents on it.
+#[track_caller]
+fn id_of(handle: &Handle, connector: &str) -> OutputId {
+    until(&format!("an output named {connector}"), || {
+        handle
+            .windows()
+            .output_details()
+            .iter()
+            .find(|output| output.name == connector)
+            .map(|output| output.id)
+    })
+}
+
+/// Waits until the session's rectangle for `output` is `rect`.
+#[track_caller]
+fn wait_rect(handle: &Handle, output: OutputId, rect: Rect) {
+    until(&format!("{output:?} at {rect:?}"), || {
+        (handle.windows().output_rect(output) == Some(rect)).then_some(())
+    });
+}
+
+/// Checks for a while that the rectangle of `output` stays `rect`: how a refusal is told from a slow apply.
+#[track_caller]
+fn stays_at(handle: &Handle, output: OutputId, rect: Rect) {
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        assert_eq!(handle.windows().output_rect(output), Some(rect), "the output moved");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn plug(outputs: &HeadlessHandle, connector: &str, width: u32, height: u32, scale: Scale) {
+    outputs
+        .connect_output(connector, DisplayMode::new(width, height, 60_000), scale)
+        .expect("a mode that covers pixels");
+}
+
+/// The `output` section of a document with these sections.
+fn sections(entries: impl IntoIterator<Item = (&'static str, Output)>) -> Option<Outputs> {
+    Some(Outputs {
+        output: entries
+            .into_iter()
+            .map(|(name, section)| (name.to_owned(), section))
+            .collect(),
+    })
+}
+
+fn at(x: i64, y: i64) -> Option<OutputPosition> {
+    Some(OutputPosition { x: Some(x), y: Some(y) })
+}
+
+#[test]
+fn a_section_is_applied_to_its_output_and_goes_back_to_the_defaults_when_it_leaves_the_document() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        let row = Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480);
+        wait_rect(handle, second, row);
+
+        // A mode, a scale and a position, from the document: the output is driven at the mode, composes at the scale
+        // (so its logical size is the mode divided by it) and sits where the section says.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                mode: Some("800x600@60".to_owned()),
+                scale: Some(2.0),
+                position: at(0, i64::from(DEFAULT_MODE.height)),
+                ..Output::default()
+            },
+        )]));
+        wait_rect(handle, second, Rect::new(0, DEFAULT_MODE.height as i32, 400, 300));
+        assert_eq!(
+            handle.control.screenshot(second).expect("a picture").size().width,
+            800,
+            "the backend drives the mode"
+        );
+
+        // A setting the next document leaves out goes back to its default; the others stay.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                mode: Some("800x600@60".to_owned()),
+                scale: Some(2.0),
+                ..Output::default()
+            },
+        )]));
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 400, 300));
+
+        // The whole section leaves: the scale follows the output's default again. The mode goes back to the preferred
+        // one, which for a virtual output (it lists only the mode it is in) is the mode it is in.
+        handle.control.set_output_sections(None);
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 800, 600));
+    });
+}
+
+#[test]
+fn a_section_for_an_output_that_is_not_connected_applies_when_it_connects() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        id_of(handle, DEFAULT_CONNECTOR);
+        handle.control.set_output_sections(sections([(
+            "Virtual-3",
+            Output {
+                mode: Some("800x600@60".to_owned()),
+                scale: Some(2.0),
+                ..Output::default()
+            },
+        )]));
+        plug(&outputs, "Virtual-3", 640, 480, Scale::integral(1));
+        let third = id_of(handle, "Virtual-3");
+        until("the parked section", || {
+            handle
+                .windows()
+                .output_rect(third)
+                .filter(|rect| rect.width == 400 && rect.height == 300)
+        });
+    });
+}
+
+#[test]
+fn a_size_with_no_rate_is_driven_at_that_size() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        // The section is in the document before the output exists, and the output has no mode list to read the size from
+        // until it is connected: the connect step resolves it.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                mode: Some("800x600".to_owned()),
+                ..Output::default()
+            },
+        )]));
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        until("the connect step", || {
+            handle
+                .windows()
+                .output_rect(second)
+                .filter(|rect| rect.width == 800 && rect.height == 600)
+        });
+    });
+}
+
+#[test]
+fn outputs_that_swap_places_are_applied_as_one_transaction() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+
+        // Each of the two placements alone overlaps the other output, so each is refused alone. Together they are a
+        // layout, and the sections of one document are tried together first.
+        handle.control.set_output_sections(sections([
+            (
+                "Virtual-2",
+                Output {
+                    position: at(0, 0),
+                    ..Output::default()
+                },
+            ),
+            (
+                DEFAULT_CONNECTOR,
+                Output {
+                    position: at(640, 0),
+                    ..Output::default()
+                },
+            ),
+        ]));
+        wait_rect(handle, second, Rect::new(0, 0, 640, 480));
+        wait_rect(
+            handle,
+            first,
+            Rect::new(640, 0, DEFAULT_MODE.width, DEFAULT_MODE.height),
+        );
+    });
+}
+
+#[test]
+fn a_section_scale_wins_over_the_global_scale() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+
+        // Virtual-2 names its own scale, which is the scale it has; the global scale moves the output that names none.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                scale: Some(1.0),
+                ..Output::default()
+            },
+        )]));
+        handle.control.set_global_scale(Some(2));
+        until("the global scale on the output without a section", || {
+            handle
+                .windows()
+                .output_rect(first)
+                .filter(|rect| rect.width == DEFAULT_MODE.width / 2)
+        });
+        let moved = handle.windows().output_rect(second).expect("the second output");
+        assert_eq!(
+            (moved.width, moved.height),
+            (640, 480),
+            "the section's scale stands: {moved:?}"
+        );
+    });
+}
+
+#[test]
+fn a_section_with_a_rotation_is_refused_and_the_output_keeps_what_it_has() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        let row = Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480);
+        wait_rect(handle, second, row);
+
+        // The engine draws only `normal`: the section is refused whole, scale included, as `output apply` refuses it.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                scale: Some(2.0),
+                transform: Some(OutputTransform::Rotate90),
+                ..Output::default()
+            },
+        )]));
+        stays_at(handle, second, row);
+
+        // The next document is measured from what the output has, so the same section without the rotation applies.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                scale: Some(2.0),
+                transform: Some(OutputTransform::Normal),
+                ..Output::default()
+            },
+        )]));
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+    });
+}
+
+#[test]
+fn an_output_the_document_never_named_keeps_what_a_person_set() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+        let applied = handle
+            .control
+            .output_apply(second, "scale=2")
+            .expect("the loop answers");
+        assert_eq!(applied, Ok(()));
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+
+        // A document that names another connector, and then one with no sections at all, leave Virtual-2 alone.
+        handle
+            .control
+            .set_output_sections(sections([("Virtual-9", Output::default())]));
+        handle.control.set_output_sections(None);
+        stays_at(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+    });
+}

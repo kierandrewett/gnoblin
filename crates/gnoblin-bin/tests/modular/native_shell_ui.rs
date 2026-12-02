@@ -32,11 +32,11 @@ use crate::{copy_example, serving};
 use super::native_std::assert_one_core_one_std;
 
 /// The compositor pings a client and marks one that has not answered within this time as unresponsive.
-const CHECK_ALIVE: &str = "[window-management]\ncheck-alive-timeout = 800\n";
+const CHECK_ALIVE: &str = "window-management {\n    check-alive-timeout 800\n}\n";
 
 fn home() -> Home {
     let home = Home::new();
-    home.write("config/gnoblin/config.toml", CHECK_ALIVE);
+    home.write("config/gnoblin/config.kdl", CHECK_ALIVE);
     home
 }
 

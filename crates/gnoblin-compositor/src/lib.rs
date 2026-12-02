@@ -86,6 +86,7 @@ mod backend;
 /// Which backend a started session drives: the setting, the environment override and the host.
 pub mod backend_select;
 mod compat;
+mod config_source;
 mod cursor;
 mod eis;
 /// A shell that runs in the compositor process on its own thread, through the tree link and the mailbox the host serves.
@@ -116,6 +117,7 @@ pub use backend::drm_hint;
 pub use backend::{Backend, OutputTap};
 pub use backend_select::SelectError as BackendSelectError;
 pub use compat::configure_compat_extensions;
+pub use config_source::ConfigSource;
 pub use eis::EisGate;
 pub use gnoblin_config::{LogConsole, Logging, logging_from_environment};
 pub use gnoblin_proto::LOGOUT_EXIT_CODE;
@@ -217,6 +219,13 @@ pub struct SessionConfig {
     ///
     /// [`StartupDocument::apply`] sets it to the home the start-up document was read from.
     pub last_good: Option<DocumentHome>,
+    /// The `config.kdl` this session reads its configuration from, or [`None`] for a session whose configuration is only what
+    /// a shell commits.
+    ///
+    /// [`StartupDocument::apply`] sets it when the configuration it located is a `config.kdl`. The session then applies the
+    /// document at start, watches the files it read and applies an edit to any of them, and answers `config.reload` by reading
+    /// the files again. What a shell commits is laid under it: each section of the file replaces the shell's whole.
+    pub config_source: Option<ConfigSource>,
     /// A tap a test feeds the input events a real device sends and the EIS protocol cannot carry (a touchpad's
     /// gestures), or [`None`] for the usual session. The session fills it when it starts serving.
     pub input_tap: Option<InputTap>,
@@ -502,6 +511,7 @@ impl Compositor {
                     gnoblin_config::Config::from_json_bytes(b"{}").expect("the empty document is valid")
                 }),
                 last_good: config.last_good.take(),
+                config_source: config.config_source.take(),
                 polkit_helper: config.polkit_helper.take(),
                 shell: config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
                 providers: config.providers.clone(),

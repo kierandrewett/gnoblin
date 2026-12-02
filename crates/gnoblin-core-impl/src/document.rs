@@ -210,7 +210,8 @@ fn same_file(left: &Path, right: &Path) -> bool {
     }
 }
 
-/// Whether the shell that runs may write the stored document: it is the shell the configuration belongs to, or none is (a first login).
+/// Whether the shell that runs may write the stored document: it is the shell the configuration belongs to, or none is (a first login),
+/// or the configuration is `config.kdl`, which belongs to no shell: every shell's settings are layered under it by the compositor.
 /// Said once, at info, when it is not.
 fn fence_open() -> bool {
     if let Some(known) = COMMITTER.with(|committer| committer.borrow().fence_open) {
@@ -218,7 +219,11 @@ fn fence_open() -> bool {
     }
     let shell = COMMITTER.with(|committer| committer.borrow().shell.clone());
     let open = match (shell, gnoblin_config::locate(&Environment::from_env())) {
-        (Some(shell), Ok(located)) if located.exists() && !same_file(&shell, located.path()) => {
+        (Some(shell), Ok(located))
+            if located.exists()
+                && located.path().file_name() != Some(std::ffi::OsStr::new(gnoblin_config::kdl::FILE_NAME))
+                && !same_file(&shell, located.path()) =>
+        {
             log::info!(
                 area = "document",
                 "the shell {} runs, and the stored configuration belongs to {}: the settings it writes will not be kept for this run",

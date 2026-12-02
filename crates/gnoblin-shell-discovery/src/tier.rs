@@ -9,7 +9,7 @@ pub enum Tier {
     CommandLine = 1,
     /// Tier 2: `GNOBLIN_SHELL`.
     Environment = 2,
-    /// Tier 3: `[shell] default` or `[shell] path` in `$XDG_CONFIG_HOME/gnoblin/config.toml`.
+    /// Tier 3: `shell path="..."` or an entry naming an installed shell, in `plugins` in `$XDG_CONFIG_HOME/gnoblin/config.kdl`.
     Config = 3,
     /// Tier 4: `$XDG_CONFIG_HOME/gnoblin/shell.<ext>`.
     UserConfig = 4,
@@ -65,7 +65,7 @@ pub enum Source {
     CommandLine,
     /// `GNOBLIN_SHELL`.
     Environment,
-    /// The `[shell]` section of this `config.toml`.
+    /// The `plugins` block of this `config.kdl`.
     Config(PathBuf),
 }
 
@@ -85,7 +85,7 @@ impl std::fmt::Display for Source {
         match self {
             Source::CommandLine => formatter.write_str("the command line"),
             Source::Environment => formatter.write_str("GNOBLIN_SHELL"),
-            Source::Config(path) => write!(formatter, "[shell] in {}", path.display()),
+            Source::Config(path) => write!(formatter, "`plugins` in {}", path.display()),
         }
     }
 }
@@ -123,10 +123,10 @@ mod tests {
     fn a_source_belongs_to_its_tier() {
         assert_eq!(Source::CommandLine.tier(), Tier::CommandLine);
         assert_eq!(Source::Environment.tier(), Tier::Environment);
-        assert_eq!(Source::Config(PathBuf::from("/c/config.toml")).tier(), Tier::Config);
+        assert_eq!(Source::Config(PathBuf::from("/c/config.kdl")).tier(), Tier::Config);
         assert_eq!(
-            Source::Config(PathBuf::from("/c/config.toml")).to_string(),
-            "[shell] in /c/config.toml"
+            Source::Config(PathBuf::from("/c/config.kdl")).to_string(),
+            "`plugins` in /c/config.kdl"
         );
     }
 }

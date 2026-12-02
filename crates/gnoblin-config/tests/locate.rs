@@ -206,42 +206,55 @@ fn a_typescript_shell_named_by_the_variable_is_accepted_and_names_one_file() {
 }
 
 #[test]
-fn the_config_toml_default_is_how_a_user_picks_an_installed_shell() {
-    let root = RuntimeDir::new("locate-config-toml").expect("temp dir");
-    let environment = home_with(&root, &["config.toml", "shell.ts"]);
-    let shells = root.join("share").join("gnoblin").join("shells");
-    fs::create_dir_all(&shells).expect("the shells directory");
-    fs::write(shells.join("tiler.js"), "// a shell\n").expect("an installed shell");
-    fs::write(config_dir(&root).join("config.toml"), "[shell]\ndefault = \"tiler\"\n").expect("config.toml");
+fn config_kdl_is_the_configuration_when_it_exists() {
+    let root = RuntimeDir::new("locate-config-kdl").expect("temp dir");
+    let environment = home_with(&root, &["config.kdl", "shell.ts"]);
     let found = locate(&environment).expect("a path");
-    assert_eq!(found.path(), shells.join("tiler.js"));
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
     assert_eq!(found.tier(), Tier::Config);
-    assert_eq!(found.language(), Some(Language::JavaScript));
+    assert!(found.exists());
+    assert_eq!(found.language(), None, "no script is evaluated for config.kdl");
 }
 
 #[test]
-fn a_bad_config_toml_is_an_error_naming_the_file() {
-    let root = RuntimeDir::new("locate-bad-config-toml").expect("temp dir");
-    let environment = home_with(&root, &["config.toml", "shell.ts"]);
-    fs::write(config_dir(&root).join("config.toml"), "[shell]\nisolate = 3\n").expect("config.toml");
-    let error = locate(&environment).expect_err("a number is not a boolean");
-    assert!(error.to_string().contains("config.toml"), "{error}");
-    assert!(
-        error.to_string().contains("`[shell] isolate` must be true or false"),
-        "{error}"
-    );
-}
-
-#[test]
-fn unknown_config_toml_keys_travel_as_warnings() {
-    let root = RuntimeDir::new("locate-warnings").expect("temp dir");
-    let environment = home_with(&root, &["config.toml", "shell.ts"]);
-    fs::write(config_dir(&root).join("config.toml"), "[shell]\ncolour = 1\n").expect("config.toml");
+fn config_kdl_is_the_file_whichever_shell_runs() {
+    let root = RuntimeDir::new("locate-config-kdl-shell-variable").expect("temp dir");
+    let chosen = root.join("mine.py");
+    fs::write(&chosen, "# a shell\n").expect("write the shell");
+    let environment = Environment {
+        gnoblin_shell: Some(chosen.into_os_string()),
+        ..home_with(&root, &["config.kdl"])
+    };
     let found = locate(&environment).expect("a path");
-    assert_eq!(found.warnings().len(), 1);
-    assert!(
-        found.warnings()[0].ends_with("config.toml: unknown key `shell.colour`"),
-        "{:?}",
-        found.warnings()
-    );
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
+    assert_eq!(found.tier(), Tier::Config);
+}
+
+#[test]
+fn config_kdl_is_the_file_even_when_discovery_would_refuse() {
+    let root = RuntimeDir::new("locate-config-kdl-ambiguous").expect("temp dir");
+    // Two conventional shells are an ambiguity for discovery; the configuration does not depend on which shell runs.
+    let environment = home_with(&root, &["config.kdl", "shell.ts", "shell.js"]);
+    let found = locate(&environment).expect("a path");
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
+}
+
+#[test]
+fn a_config_kdl_that_cannot_be_parsed_is_still_the_file() {
+    let root = RuntimeDir::new("locate-config-kdl-broken").expect("temp dir");
+    let environment = home_with(&root, &["shell.ts"]);
+    fs::write(config_dir(&root).join("config.kdl"), "plugins {\n").expect("write config.kdl");
+    let found = locate(&environment).expect("a path");
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
+    assert!(found.exists());
+}
+
+#[test]
+fn a_directory_named_config_kdl_is_not_skipped() {
+    // It exists, so it is the answer; the loader reports that it cannot be read.
+    let root = RuntimeDir::new("locate-config-kdl-directory").expect("temp dir");
+    let environment = home_with(&root, &["shell.ts"]);
+    fs::create_dir(config_dir(&root).join("config.kdl")).expect("a directory");
+    let found = locate(&environment).expect("a path");
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
 }

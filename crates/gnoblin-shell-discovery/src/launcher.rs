@@ -19,7 +19,6 @@ use std::path::Path;
 use crate::candidate::Target;
 use crate::environment::Environment;
 use crate::language::Language;
-use crate::shell_config::describe;
 
 /// The parsed keys of a launcher file.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -81,6 +80,18 @@ pub(crate) fn resolve(file: &Path, environment: &Environment) -> Result<Target, 
         description: launcher.description,
         warnings: launcher.warnings,
     })
+}
+
+/// A TOML syntax error as one line: the line number and the parser's message.
+fn describe(text: &str, error: &toml::de::Error) -> String {
+    match error.span() {
+        Some(span) => {
+            let start = span.start.min(text.len());
+            let line = text.as_bytes()[..start].iter().filter(|byte| **byte == b'\n').count() + 1;
+            format!("line {line}: {}", error.message())
+        }
+        None => error.message().to_owned(),
+    }
 }
 
 /// Parse the text of a launcher file. The error is one line.

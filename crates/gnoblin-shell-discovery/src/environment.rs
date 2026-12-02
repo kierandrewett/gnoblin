@@ -15,8 +15,8 @@ use std::path::{Component, Path, PathBuf};
 /// The directory Gnoblin owns under every XDG base directory.
 const DIRECTORY_NAME: &str = "gnoblin";
 
-/// The file name of the shell settings under the config directory.
-pub const CONFIG_FILE_NAME: &str = "config.toml";
+/// The file name of the configuration under the config directory.
+pub const CONFIG_FILE_NAME: &str = "config.kdl";
 
 /// The directory of installed shells under a `gnoblin` data directory.
 pub const SHELLS_DIRECTORY: &str = "shells";
@@ -81,8 +81,8 @@ impl Environment {
         base(&self.xdg_config_home, &self.home, ".config").map(|dir| dir.join(DIRECTORY_NAME))
     }
 
-    /// The `config.toml` that holds the `[shell]` section.
-    pub fn config_toml(&self) -> Option<PathBuf> {
+    /// The `config.kdl` that holds the `plugins` block, and every other setting.
+    pub fn config_file(&self) -> Option<PathBuf> {
         self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME))
     }
 
@@ -208,7 +208,7 @@ mod tests {
         };
         assert_eq!(relative_home.config_dir(), None);
         assert_eq!(relative_home.user_shells_dir(), None);
-        assert_eq!(Environment::default().config_toml(), None);
+        assert_eq!(Environment::default().config_file(), None);
     }
 
     #[test]

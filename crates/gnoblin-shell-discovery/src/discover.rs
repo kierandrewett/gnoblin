@@ -4,7 +4,7 @@
 //! | ---- | ------ |
 //! | 1 | the command line: a `PATH`, or `--shell NAME` |
 //! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/config.toml`: `[shell] default = "name"` or `[shell] path = "..."` |
+//! | 3 | `$XDG_CONFIG_HOME/gnoblin/config.kdl`: a `shell path="..."` entry in `plugins`, or an entry that names an installed shell |
 //! | 4 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
 //! | 5 | `$XDG_DATA_HOME/gnoblin/shells/` |
 //! | 6 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
@@ -16,7 +16,7 @@
 //! directory a shell named `default` wins over the others. The first `XDG_DATA_DIRS` directory with any shell
 //! decides, so an earlier directory shadows a later one, which is XDG precedence.
 //!
-//! A name given to `--shell`, `GNOBLIN_SHELL` or `[shell] default` is looked up in tiers 5, 6 and 7 only, in that
+//! A name given to `--shell`, `GNOBLIN_SHELL` or a `plugins` entry is looked up in tiers 5, 6 and 7 only, in that
 //! order. The packaged default is the shell named `default`.
 
 use std::path::{Path, PathBuf};
@@ -60,16 +60,16 @@ pub struct Selection {
     pub launcher: Option<PathBuf>,
     /// The launcher's `description`.
     pub description: Option<String>,
-    /// The tier that decided. For `[shell] default = "name"` it is [`Tier::Config`], and
+    /// The tier that decided. For a `plugins` entry that names an installed shell it is [`Tier::Config`], and
     /// [`found_in`](Self::found_in) says where the name was found.
     pub chosen_by: Tier,
     /// The tier the shell itself was found in.
     pub found_in: Tier,
     /// What was found in the tier: the file, the directory, the launcher or the link.
     pub location: PathBuf,
-    /// `[shell] isolate` from `config.toml`, which is read whichever tier chose the shell.
+    /// `isolate=` in `plugins` of `config.kdl`, which is read whichever tier chose the shell.
     pub isolate: Option<bool>,
-    /// Things that did not stop the lookup: an unknown key, or a `config.toml` that was ignored.
+    /// Things that did not stop the lookup: what `config.kdl` warned about, or a `config.kdl` that was ignored.
     pub warnings: Vec<Warning>,
 }
 
@@ -87,7 +87,7 @@ impl std::fmt::Display for Selection {
     }
 }
 
-/// What `config.toml` came to.
+/// What `config.kdl` came to.
 enum ConfigState {
     /// There is no usable home, so there is no config directory.
     Unavailable,
@@ -160,7 +160,7 @@ pub(crate) fn pick_default(candidates: Vec<Candidate>) -> Option<Pick> {
     }
 }
 
-/// Everything one lookup shares: the environment and what `config.toml` said.
+/// Everything one lookup shares: the environment and what `config.kdl` said.
 pub(crate) struct Context<'a> {
     pub(crate) environment: &'a Environment,
     config_path: Option<PathBuf>,
@@ -169,14 +169,16 @@ pub(crate) struct Context<'a> {
 
 impl<'a> Context<'a> {
     pub(crate) fn new(environment: &'a Environment) -> Context<'a> {
-        let config_path = environment.config_toml();
+        let config_path = environment.config_file();
         let config = match &config_path {
             None => ConfigState::Unavailable,
-            Some(path) => match read_shell_config(path) {
-                Ok(None) => ConfigState::Missing,
-                Ok(Some(config)) => ConfigState::Loaded(config),
-                Err(error) => ConfigState::Broken(error),
-            },
+            Some(path) => {
+                match read_shell_config(path, environment.home.as_deref().filter(|home| home.is_absolute())) {
+                    Ok(None) => ConfigState::Missing,
+                    Ok(Some(config)) => ConfigState::Loaded(config),
+                    Err(error) => ConfigState::Broken(error),
+                }
+            }
         };
         Context {
             environment,
@@ -189,7 +191,7 @@ impl<'a> Context<'a> {
         Remedies::new(self.config_path.as_deref())
     }
 
-    /// The `[shell]` table, when `config.toml` was read.
+    /// The `plugins` block's shell entries, when `config.kdl` was read.
     pub(crate) fn shell_config(&self) -> Option<&ShellConfig> {
         match &self.config {
             ConfigState::Loaded(config) => Some(config),
@@ -197,9 +199,17 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// The path of `config.toml`, when there is a config directory.
+    /// The path of `config.kdl`, when there is a config directory.
     pub(crate) fn config_path(&self) -> Option<&Path> {
         self.config_path.as_deref()
+    }
+
+    /// Whether a shell of this name is installed in tier 5, 6 or 7.
+    fn is_installed(&self, name: &str) -> bool {
+        nameable_places(self.environment).iter().any(|place| {
+            scan_place(place, self.environment)
+                .is_ok_and(|candidates| candidates.iter().any(|candidate| candidate.name == name))
+        })
     }
 
     fn isolate(&self) -> Option<bool> {
@@ -209,19 +219,12 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// The warnings `config.toml` contributes. A broken file only warns when a higher tier chose the shell: then
+    /// The warnings `config.kdl` contributes. A broken file only warns when a higher tier chose the shell: then
     /// `isolate` could not be read, and nothing else depended on the file.
     fn config_warnings(&self, chosen_by: Tier) -> Vec<Warning> {
-        match (&self.config, &self.config_path) {
-            (ConfigState::Loaded(config), Some(path)) => config
-                .warnings
-                .iter()
-                .map(|message| Warning {
-                    source: path.clone(),
-                    message: message.clone(),
-                })
-                .collect(),
-            (ConfigState::Broken(error), _) if chosen_by < Tier::Config => vec![Warning {
+        match &self.config {
+            ConfigState::Loaded(config) => config.warnings.clone(),
+            ConfigState::Broken(error) if chosen_by < Tier::Config => vec![Warning {
                 source: error.path.clone(),
                 message: format!("ignored: {}", error.message),
             }],
@@ -247,10 +250,6 @@ impl<'a> Context<'a> {
                 });
             }
         };
-        let language_override = match (&self.config, chosen_by) {
-            (ConfigState::Loaded(config), Tier::Config) => config.language.clone(),
-            _ => None,
-        };
         let mut warnings = self.config_warnings(chosen_by);
         let warning_source = target.launcher.clone().unwrap_or_else(|| candidate.location.clone());
         warnings.extend(target.warnings.iter().map(|message| Warning {
@@ -260,7 +259,7 @@ impl<'a> Context<'a> {
         Ok(Selection {
             name: candidate.name.clone(),
             path: target.path.clone(),
-            language: language_override.unwrap_or_else(|| target.language.clone()),
+            language: target.language.clone(),
             launcher: target.launcher.clone(),
             description: target.description.clone(),
             chosen_by,
@@ -280,7 +279,7 @@ impl<'a> Context<'a> {
     }
 
     /// The absolute path an explicit request names: relative to the working directory for the command line and
-    /// `GNOBLIN_SHELL`, relative to the directory of `config.toml` for `[shell] path`, which also expands `~`.
+    /// `GNOBLIN_SHELL`, relative to the directory of `config.kdl` for a `shell` entry's `path=`, which also expands `~`.
     /// `None` when `~` has no home to expand to.
     pub(crate) fn resolve_path(&self, given: &Path, source: &Source) -> Option<PathBuf> {
         match source {
@@ -293,7 +292,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// An explicit path: from the command line, from `GNOBLIN_SHELL`, or from `[shell] path`.
+    /// An explicit path: from the command line, from `GNOBLIN_SHELL`, or from a `shell path=` entry.
     fn select_path(&self, given: &Path, source: Source) -> Result<Selection, DiscoveryError> {
         let Some(resolved) = self.resolve_path(given, &source) else {
             return Err(DiscoveryError::PathUnusable {
@@ -428,7 +427,7 @@ impl<'a> Context<'a> {
 /// # Errors
 ///
 /// [`DiscoveryError`] when nothing is found, when several shells are equally preferred, when an explicit request
-/// cannot be satisfied (an explicit request never falls through to a lower tier), or when `config.toml` is needed
+/// cannot be satisfied (an explicit request never falls through to a lower tier), or when `config.kdl` is needed
 /// and cannot be used. Its `Display` is the text to print after `gnoblin: `.
 pub fn discover(environment: &Environment, request: &Request) -> Result<Selection, DiscoveryError> {
     let context = Context::new(environment);
@@ -456,16 +455,16 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
         (ConfigState::Broken(error), _) => return Err(DiscoveryError::Config(error.clone())),
         (ConfigState::Loaded(config), Some(path)) => {
             let source = Source::Config(path.clone());
-            if let Some(name) = &config.default {
-                return context.select_name(name, source);
-            }
             if let Some(file) = &config.path {
                 return context.select_path(Path::new(file), source);
             }
+            if let Some(name) = config.names.iter().find(|name| context.is_installed(name)) {
+                return context.select_name(name, source);
+            }
             let status = if config.section {
-                "no default or path in [shell]"
+                "no shell or installed shell in plugins"
             } else {
-                "no [shell] section"
+                "no plugins block"
             };
             trace.set(Tier::Config, status);
         }

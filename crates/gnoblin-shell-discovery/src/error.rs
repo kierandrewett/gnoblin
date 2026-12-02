@@ -16,15 +16,15 @@ use crate::trace::Trace;
 /// The three ways to say which shell, printed under every failure that is about finding one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Remedies {
-    /// The file a `[shell] default` goes in, as text.
-    pub config_toml: String,
+    /// The file a shell entry in `plugins` goes in, as text.
+    pub config_file: String,
 }
 
 impl Remedies {
-    pub(crate) fn new(config_toml: Option<&Path>) -> Remedies {
+    pub(crate) fn new(config_file: Option<&Path>) -> Remedies {
         Remedies {
-            config_toml: config_toml.map_or_else(
-                || "$XDG_CONFIG_HOME/gnoblin/config.toml".to_owned(),
+            config_file: config_file.map_or_else(
+                || "$XDG_CONFIG_HOME/gnoblin/config.kdl".to_owned(),
                 |path| path.display().to_string(),
             ),
         }
@@ -34,8 +34,8 @@ impl Remedies {
         format!(
             "Run a shell directly:     gnoblin ./myshell.so\n\
              Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)\n\
-             Set a default:            [shell] default = \"NAME\"  in {}",
-            self.config_toml
+             Set a default:            plugins {{ NAME }}  in {}",
+            self.config_file
         )
     }
 }
@@ -126,7 +126,7 @@ pub enum DiscoveryError {
         /// What is wrong, one line.
         problem: String,
     },
-    /// `config.toml` cannot be used.
+    /// `config.kdl` cannot be used.
     Config(ConfigError),
 }
 

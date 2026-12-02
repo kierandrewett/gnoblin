@@ -1299,6 +1299,7 @@ dependencies = [
  "gnoblin-cursor",
  "gnoblin-input",
  "gnoblin-input-eis",
+ "gnoblin-kdl",
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
@@ -1320,6 +1321,7 @@ dependencies = [
  "gnoblin-wm-api",
  "gnoblin-xwayland",
  "gnoblinctl",
+ "notify",
  "png",
  "prost",
  "reis",
@@ -2339,6 +2341,7 @@ dependencies = [
 name = "gnoblin-shell-discovery"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-kdl",
  "tempfile",
  "toml",
 ]

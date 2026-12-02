@@ -333,6 +333,35 @@ impl State {
         self.apply_output_changes(backend, &[(output, change)], false)
     }
 
+    /// Lays `change` over the stored profile of `connector`, for an output that is not connected: the profile applies
+    /// when the connector appears. A profile made earlier keeps its monitor identity; a new one matches any monitor.
+    pub(crate) fn park_output_profile(&mut self, connector: &str, change: &ProfileChange) {
+        let seen = OutputSighting {
+            connector,
+            identity: None,
+        };
+        let profile = self
+            .output_policy
+            .profiles
+            .find(seen)
+            .cloned()
+            .unwrap_or_else(|| OutputProfile::new(connector, None))
+            .with(change);
+        self.output_policy.profiles.keep(profile);
+    }
+
+    /// Makes the stored profile of `connector` forget its scale, so the output follows the default again.
+    pub(crate) fn forget_profile_scale(&mut self, connector: &str) {
+        let seen = OutputSighting {
+            connector,
+            identity: None,
+        };
+        if let Some(mut profile) = self.output_policy.profiles.find(seen).cloned() {
+            profile.scale = None;
+            self.output_policy.profiles.keep(profile);
+        }
+    }
+
     /// Applies changes to one or more outputs as one transaction, or only checks them when `test_only` is set.
     ///
     /// This is the one engine behind a shell's `screen.apply`, the IPC's `output.apply` and a
