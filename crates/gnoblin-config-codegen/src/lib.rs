@@ -338,6 +338,7 @@ pub const HOOKS: &[&str] = &[
     "dialogs_style",
     "gesture",
     "gestures",
+    "output",
     "pad_button",
     "tablet",
     "window_management",
@@ -769,7 +770,7 @@ fn render_rust(schema: &Schema) -> String {
     let _ = writeln!(text, "use crate::engine::*;");
     let _ = writeln!(
         text,
-        "use crate::model::{{Alias, Default, EnumSpec, Inherit, Kind, Setting, SettingEnum}};"
+        "use crate::model::{{Alias, Default, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind}};"
     );
     let _ = writeln!(text, "use crate::path::Path;");
     let _ = writeln!(text, "use crate::value::Value;");
@@ -965,7 +966,103 @@ fn render_rust(schema: &Schema) -> String {
         }
     }
     let _ = writeln!(text, "];");
+    render_shapes(schema, &mut text);
     text
+}
+
+/// Every collection in the document, by its path with `*` for a map entry or a list item, for the KDL front end.
+///
+/// A KDL file writes a list as arguments or as repeated child nodes, and a map as child nodes; the document wants a list
+/// or a table there. The table tells the front end which paths are collections, so a one-item list (`exclude "mpv"`) is
+/// still a list and the items of a record list stay in the order they were written.
+fn render_shapes(schema: &Schema, text: &mut String) {
+    let records: BTreeMap<&str, &TableDecl> = schema.record.iter().map(|decl| (decl.rust_name(), decl)).collect();
+    let mut shapes: Vec<(String, &'static str, Option<String>)> = Vec::new();
+    for section in schema.section.iter().filter(|section| !section.carried) {
+        if let Some(spread) = &section.spread {
+            let record = spread.record.as_deref().unwrap_or_default();
+            match spread.kind() {
+                Kind::RecordList => shapes.push((section.key.clone(), "RecordList", item_key(&records, record))),
+                Kind::RecordMap => shapes.push((section.key.clone(), "RecordMap", None)),
+                _ => continue,
+            }
+            walk_record(&records, record, &format!("{}.*", section.key), 0, &mut shapes);
+            continue;
+        }
+        for field in &section.field {
+            walk_field(
+                &records,
+                field,
+                &format!("{}.{}", section.key, field.key),
+                0,
+                &mut shapes,
+            );
+        }
+    }
+    let _ = writeln!(text);
+    let _ = writeln!(
+        text,
+        "/// Every collection of the document: its path, with `*` for a map entry or a list item, and what it holds."
+    );
+    let _ = writeln!(text, "pub const SHAPES: &[Shape] = &[");
+    for (path, kind, key_field) in shapes {
+        let key_field = key_field.map_or("None".to_owned(), |name| format!("Some(\"{name}\")"));
+        let _ = writeln!(
+            text,
+            "    Shape {{ path: \"{path}\", kind: ShapeKind::{kind}, key_field: {key_field} }},"
+        );
+    }
+    let _ = writeln!(text, "];");
+}
+
+/// The field of a record that a key written in a KDL file fills: `id`, else `name`, else `button`.
+fn item_key(records: &BTreeMap<&str, &TableDecl>, record: &str) -> Option<String> {
+    let decl = records.get(record)?;
+    ["id", "name", "button"]
+        .into_iter()
+        .find(|candidate| decl.field.iter().any(|field| field.key == *candidate))
+        .map(str::to_owned)
+}
+
+fn walk_record(
+    records: &BTreeMap<&str, &TableDecl>,
+    record: &str,
+    path: &str,
+    depth: usize,
+    shapes: &mut Vec<(String, &'static str, Option<String>)>,
+) {
+    let Some(decl) = records.get(record) else {
+        return;
+    };
+    for field in &decl.field {
+        walk_field(records, field, &format!("{path}.{}", field.key), depth + 1, shapes);
+    }
+}
+
+fn walk_field(
+    records: &BTreeMap<&str, &TableDecl>,
+    field: &FieldDecl,
+    path: &str,
+    depth: usize,
+    shapes: &mut Vec<(String, &'static str, Option<String>)>,
+) {
+    if depth > 8 {
+        return;
+    }
+    let record = field.record.as_deref().unwrap_or_default();
+    match field.kind() {
+        Kind::TextList | Kind::FloatList | Kind::EnumList => shapes.push((path.to_owned(), "Scalars", None)),
+        Kind::RecordList => {
+            shapes.push((path.to_owned(), "RecordList", item_key(records, record)));
+            walk_record(records, record, &format!("{path}.*"), depth, shapes);
+        }
+        Kind::RecordMap => {
+            shapes.push((path.to_owned(), "RecordMap", None));
+            walk_record(records, record, &format!("{path}.*"), depth, shapes);
+        }
+        Kind::Record => walk_record(records, record, path, depth, shapes),
+        _ => {}
+    }
 }
 
 fn kind_literal(field: &FieldDecl) -> String {

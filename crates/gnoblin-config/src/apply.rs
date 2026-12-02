@@ -303,6 +303,17 @@ pub const RULES: &[ApplyRule] = &[
     ),
     unused("monitors", "privacy-screen", "no output applies it yet"),
     live("monitors", "global-scale"),
+    live("output", "*"),
+    unused(
+        "plugins",
+        "*",
+        "no plugin host reads the block yet; it is checked and kept",
+    ),
+    unused(
+        "plugin-sections",
+        "*",
+        "no plugin reads its section yet; the sections are kept for the plugins",
+    ),
     live("xwayland", "allow-grabs"),
     live("xwayland", "allow-byte-swapped-clients"),
     live("xwayland", "grab-access-rules"),

@@ -1340,11 +1340,13 @@ name = "gnoblin-config"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-config-codegen",
+ "gnoblin-kdl",
  "gnoblin-shell-discovery",
  "gnoblin-testkit",
  "gnoblin-wm-api",
  "rustix 1.1.6",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

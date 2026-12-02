@@ -22,8 +22,8 @@ use std::collections::BTreeMap;
 use crate::appearance::Accent;
 use crate::engine::Parser;
 use crate::generated::{
-    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Gesture, GesturePoint, PadButton, PadButtonAction,
-    Tablet, TouchpadGestures, WindowManagement, Workspace, Workspaces, Xwayland,
+    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Gesture, GesturePoint, Output, PadButton,
+    PadButtonAction, Tablet, TouchpadGestures, WindowManagement, Workspace, Workspaces, Xwayland,
 };
 use crate::model::Inherit;
 use crate::path::Path;
@@ -59,6 +59,57 @@ pub(crate) fn compositor(
         return false;
     }
     true
+}
+
+/// `output`: the mode is `preferred`, `WIDTHxHEIGHT` or `WIDTHxHEIGHT@HERTZ`.
+///
+/// A size is 1 to 65535 in each direction. The refresh rate is a decimal number above 0 and at most 1000, so a fractional
+/// rate such as `59.94` is a mode. `WIDTHxHEIGHT` without a rate leaves the choice of rate to the backend.
+pub(crate) fn output(section: &mut Output, _map: &BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> bool {
+    let Some(mode) = section.mode.as_deref() else {
+        return true;
+    };
+    if valid_mode(mode) {
+        return true;
+    }
+    out.problem(
+        &path.key("mode"),
+        Fault::UnsupportedValue {
+            expected: "preferred, WIDTHxHEIGHT, or WIDTHxHEIGHT@HERTZ such as 2560x1440@144 or 1920x1080@59.94"
+                .to_owned(),
+        },
+    );
+    section.mode = None;
+    false
+}
+
+/// Whether `mode` is `preferred` or a size with an optional rate.
+#[must_use]
+pub fn valid_mode(mode: &str) -> bool {
+    if mode == "preferred" {
+        return true;
+    }
+    let (size, rate) = match mode.split_once('@') {
+        Some((size, rate)) => (size, Some(rate)),
+        None => (mode, None),
+    };
+    let Some((width, height)) = size.split_once('x') else {
+        return false;
+    };
+    let dimension = |text: &str| {
+        !text.is_empty()
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && text.parse::<u32>().is_ok_and(|value| (1..=65535).contains(&value))
+    };
+    let rate_ok = rate.is_none_or(|rate| {
+        let digits = rate.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.');
+        digits
+            && rate.matches('.').count() <= 1
+            && !rate.starts_with('.')
+            && !rate.ends_with('.')
+            && rate.parse::<f64>().is_ok_and(|hertz| hertz > 0.0 && hertz <= 1000.0)
+    });
+    dimension(width) && dimension(height) && rate_ok
 }
 
 /// `xwayland`: a scale is `0` or at least `0.5`.

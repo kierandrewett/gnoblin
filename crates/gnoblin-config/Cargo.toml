@@ -21,6 +21,8 @@ gnoblin-shell-discovery = { path = "../gnoblin-shell-discovery" }
 # The crate holds only those types and the provider trait, over `gnoblin-types`; the other way round would pull this
 # crate's JSON store into every window manager.
 gnoblin-wm-api = { path = "../gnoblin-wm-api" }
+# The KDL front end: files with spans, includes, the merge by syntax and the plugins block.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
 
 [build-dependencies]
 # The generator is the same library `cargo xtask gen-config` calls, so the build
@@ -31,6 +33,8 @@ gnoblin-config-codegen = { path = "../gnoblin-config-codegen" }
 # A private temporary directory for the store tests, and nothing else: the
 # validation core takes its input as an argument precisely so it needs no fixture.
 gnoblin-testkit = { path = "../gnoblin-testkit" }
+# Private directories for the `config.kdl` tests, which write files and read them back.
+tempfile.workspace = true
 
 [lints]
 workspace = true
