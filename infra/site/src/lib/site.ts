@@ -1,5 +1,5 @@
 // Site-wide data: project links, the setup command, the systems with an install guide and the build information.
-import { docsHref, NAV } from "./nav.ts";
+import { docsHref } from "./nav.ts";
 
 export const REPO = "https://github.com/kierandrewett/gnoblin";
 export const BINGUX_REPO = "https://github.com/kierandrewett/bingux";
@@ -14,11 +14,11 @@ export const PROJECT_LINKS = [
     { label: "Releases", href: `${REPO}/releases` },
 ];
 
-/** The header's areas: the docs (the sidebar's four sections) and the API reference. */
+/** The header's areas: the docs (the sidebar's sections) and the API reference. */
 export type SiteArea = "docs" | "reference";
 
 export const SITE_NAV: { label: string; href: string; area: SiteArea }[] = [
-    { label: "Docs", href: docsHref(NAV[0]!.items[0]!.slug), area: "docs" },
+    { label: "Docs", href: docsHref("starting-gnoblin"), area: "docs" },
     { label: "Reference", href: "/reference", area: "reference" },
 ];
 

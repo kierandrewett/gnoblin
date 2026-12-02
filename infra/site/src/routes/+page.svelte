@@ -53,7 +53,7 @@
         </p>
         <p class="cta">
             <a class="btn primary" href={docsHref("installation")}>Install</a>
-            <a class="btn secondary" href={docsHref("write-your-first-shell")}>Docs</a>
+            <a class="btn secondary" href={docsHref("starting-gnoblin")}>Docs</a>
         </p>
         <div class="hero-shot">
             <Screenshot
