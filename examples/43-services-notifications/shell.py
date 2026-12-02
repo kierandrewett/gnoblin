@@ -90,6 +90,15 @@ context.bind("Super+r", reply)
 
 for name in ("available_changed", "serving_changed", "owner_changed"):
     notifications.on(name, lambda value: show_notifications("changed"))
+
+
+def agent_appeared(available):
+    """The services role may start after the shell: serve again when the agent appears."""
+    if available and not notifications.serving:
+        serve()
+
+
+notifications.on("available_changed", agent_appeared)
 notifications.on("added", added)
 notifications.on("replaced", lambda notification: gnoblin.log(f"notifications replaced: {describe(notification)}"))
 notifications.on(

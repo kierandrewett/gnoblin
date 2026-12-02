@@ -14,10 +14,11 @@ Without a shell of your own, Gnoblin runs its packaged default: titlebars, works
 wallpaper (see [Start Gnoblin](/starting-gnoblin#the-packaged-default)).
 
 Gnoblin itself provides window management, locking, [desktop services](/guides/desktop-services) (a keyring, a portal backend,
-a location agent and a notification daemon) and a small recovery panel for shell setup. Its notification daemon draws
-nothing and claims the name only when your shell asks, so a shell [shows notifications](/guides/notifications) itself, or a
-program you start, such as Mako, does. There is no keyboard-layout popup: your shell or a program you start provides it. Run
-one notification daemon only.
+a location agent and a notification daemon) and a small recovery panel for shell setup.
+
+Its notification daemon draws nothing and claims the name only when your shell asks. A shell
+[shows notifications](/guides/notifications) itself, or a program you start, such as Mako, does. There is no keyboard-layout
+popup: your shell or a program you start provides it. Run one notification daemon only.
 
 ## Waybar, Fuzzel and Mako
 

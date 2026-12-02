@@ -163,7 +163,7 @@ reads it once, when it starts, so a change takes effect at the next session.
 | Value  | Meaning                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `auto` | The default. Gnoblin claims the name when a shell calls `serve`, and not before. Until then Mako or dunst keep the name. |
-| `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.        |
+| `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.         |
 | `off`  | Gnoblin never claims the name. A shell's `serve` fails with `denied`.                                                    |
 
 ```toml

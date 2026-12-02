@@ -62,6 +62,12 @@ gnoblin.input.primary.bind("Super+r", () => {
 for (const name of ["availableChanged", "servingChanged", "ownerChanged"] as const) {
     notifications.on(name, () => showNotifications("changed"));
 }
+// The services role may start after the shell: serve again when the agent appears.
+notifications.on("availableChanged", () => {
+    if (notifications.available && !notifications.serving) {
+        serve();
+    }
+});
 notifications.on("added", (notification) => {
     watch(notification);
     console.log(`notifications added: ${describe(notification)}`);

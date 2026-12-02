@@ -9,7 +9,7 @@
 use gnoblin::services::notifications::{Notification, Notifications, ServerOptions};
 use gnoblin::services::prelude::*;
 
-fn notifications(g: &Gnoblin) -> gnoblin::Result<Notifications> {
+fn service(g: &Gnoblin) -> gnoblin::Result<Notifications> {
     Notifications::get(&g.objects()?.services()?)
 }
 
@@ -26,7 +26,7 @@ fn describe(notification: &Notification) -> gnoblin::Result<String> {
 
 /// One line of what the notification service reads.
 fn show_notifications(g: &Gnoblin, why: &str) -> gnoblin::Result<()> {
-    let notifications = notifications(g)?;
+    let notifications = service(g)?;
     let mut open = Vec::new();
     for notification in notifications.open()? {
         open.push(describe(&notification)?);
@@ -65,12 +65,12 @@ fn serve(g: &Gnoblin) -> gnoblin::Result<()> {
         inline_reply: Some(true),
         ..ServerOptions::default()
     };
-    settled("serve".to_owned(), notifications(g)?.serve_with(&options)?)
+    settled("serve".to_owned(), service(g)?.serve_with(&options)?)
 }
 
 /// The notification that arrived last.
 fn newest(g: &Gnoblin) -> gnoblin::Result<Option<Notification>> {
-    Ok(notifications(g)?.open()?.pop())
+    Ok(service(g)?.open()?.pop())
 }
 
 /// Logs what `notification` tells from now on.
@@ -148,10 +148,18 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         None,
     )?;
 
-    let notifications = notifications(g)?;
+    let notifications = service(g)?;
     notifications
-        .on_available_changed(|g, _| {
+        .on_available_changed(|g, available| {
             let _ = show_notifications(g, "changed");
+            // The services role may start after the shell: serve again when the agent appears.
+            if available
+                && !service(g)
+                    .and_then(|notifications| notifications.serving())
+                    .unwrap_or(true)
+            {
+                let _ = serve(g);
+            }
         })?
         .keep();
     notifications

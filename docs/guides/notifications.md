@@ -84,14 +84,14 @@ notification and gives the name back.
 
 Gnoblin never takes the name from another daemon. `serve` returns an `operation` that fails with one of these codes:
 
-| Outcome                       | When                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| fails with `busy`             | Another daemon holds the name. The words and `owner` name it, such as `mako (:1.42)`.          |
-| fails with `denied`           | The configuration says `notifications.server = "off"`, or the caller is in a sandbox.          |
-| fails with `invalid_argument` | The agent does not know a capability.                                                          |
-| fails with `unavailable`      | The services role's notification agent is not on the session bus.                              |
-| fails with `timed_out`        | The agent did not answer within three seconds.                                                 |
-| fails with `cancelled`        | Your shell reloaded before it settled.                                                         |
+| Outcome                       | When                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| fails with `busy`             | Another daemon holds the name. The words and `owner` name it, such as `mako (:1.42)`. |
+| fails with `denied`           | The configuration says `notifications.server = "off"`, or the caller is in a sandbox. |
+| fails with `invalid_argument` | The agent does not know a capability.                                                 |
+| fails with `unavailable`      | The services role's notification agent is not on the session bus.                     |
+| fails with `timed_out`        | The agent did not answer within three seconds.                                        |
+| fails with `cancelled`        | Your shell reloaded before it settled.                                                |
 
 To let Gnoblin claim the name when the services role starts, or never, see
 [the `notifications.server` setting](/guides/desktop-services#notifications).
@@ -99,7 +99,7 @@ To let Gnoblin claim the name when the services role starts, or never, see
 ## Show a toast with the actions
 
 `added` tells each notification as it arrives. This shell draws a toast with the summary and the labels of the
-actions, and binds `Super+Return` to choose the first action of the newest notification. Choosing an action tells the
+actions, and binds `Super+Return` to choose the first action of the notification that arrived last. Choosing an action tells the
 application and, unless the notification is `resident`, closes it:
 
 ::: tabs
@@ -235,40 +235,47 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 :::
 
 The same notification is the same object for as long as your shell runs. When an application sends it again under its
-id, the object changes in place: each property that differs tells its own change event (`summaryChanged` in TypeScript,
-`summary_changed` in Python, `on_summary_changed` in Rust), and the notification and the service tell `replaced`. When it
-closes, both tell `closed` with the reason, and the object keeps reading its last values.
+id, the object changes in place:
+
+- Each property that differs tells its own change event: `summaryChanged` in TypeScript, `summary_changed` in Python and
+  `on_summary_changed` in Rust.
+- The notification and the service tell `replaced`.
+- When it closes, both tell `closed` with the reason, and the object keeps reading its last values.
 
 ## Dismiss and reply
 
 `dismiss` closes a notification as the user would, and `reply` sends the text a user typed. Both return an `operation`.
-`reply` needs `inline_reply` in the options of `serve`, and fails with `unsupported` without it. An `invoke`, `dismiss` or
-`reply` fails with `not_found` when the notification or the action is gone, with `invalid_state` while Gnoblin does not
-hold the name, and with `denied` when the caller is in a sandbox.
+
+`reply` needs `inline_reply` in the options of `serve`, and fails with `unsupported` without it. `invoke`, `dismiss` and
+`reply` fail in these cases:
+
+- `not_found`: the notification or the action is gone.
+- `invalid_state`: Gnoblin does not hold the name.
+- `denied`: the caller is in a sandbox.
 
 ## What the service reads
 
-| Property    | Value                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| `available` | `true` while the services role's notification agent answers.                                   |
-| `reason`    | Why `available` is `false`: `starting`, `not-running`, `no-bus: ...` or `unsupported`.         |
-| `serving`   | `true` while Gnoblin owns `org.freedesktop.Notifications` for the session.                     |
-| `owner`     | Who holds the name when it is not Gnoblin, or empty.                                           |
-| `open`      | The notifications that are open, oldest first, including ones that arrived before your shell.  |
+| Property    | Value                                                                                         |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `available` | `true` while the services role's notification agent answers.                                  |
+| `reason`    | Why `available` is `false`: `starting`, `not-running`, `no-bus: ...` or `unsupported`.        |
+| `serving`   | `true` while Gnoblin owns `org.freedesktop.Notifications` for the session.                    |
+| `owner`     | Who holds the name when it is not Gnoblin, or empty.                                          |
+| `open`      | The notifications that are open, oldest first, including ones that arrived before your shell. |
 
 The service tells `added`, `replaced` and `closed`. A notification reads:
 
-| Property                                    | Value                                                                              |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `id`                                        | The number the application is told.                                                |
-| `app_name`, `app_icon`, `desktop_entry`     | Who sent it, and what finds its icon. Empty when the application gave none.        |
-| `summary`, `body`                           | The text. The body may carry markup when your shell served `body_markup`.          |
-| `urgency`                                   | `low`, `normal` or `critical`.                                                     |
-| `actions`                                   | The buttons the application asked for, each with a `key` and a `label`.            |
-| `expire_ms`                                 | -1 for the server's default, 0 for ever, or milliseconds.                          |
-| `resident`, `transient`                     | The hints of the same names.                                                       |
-| `hints`                                     | The names of the hints the application sent.                                       |
-| `has_image`                                 | Whether `image()` has something. It returns a PNG, or the bytes of an image file.  |
+| Property                                | Value                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| `id`                                    | The number the application is told.                                               |
+| `app_name`, `app_icon`, `desktop_entry` | Who sent it, and what finds its icon. Empty when the application gave none.       |
+| `summary`, `body`                       | The text. The body may carry markup when your shell served `body_markup`.         |
+| `urgency`                               | `low`, `normal` or `critical`.                                                    |
+| `actions`                               | The buttons the application asked for, each with a `key` and a `label`.           |
+| `expire_ms`                             | -1 for the server's default, 0 for ever, or milliseconds.                         |
+| `resident`, `transient`                 | The hints of the same names.                                                      |
+| `hints`                                 | The names of the hints the application sent.                                      |
+| `has_image`                             | Whether `image()` has something. It returns a PNG, or the bytes of an image file. |
 
 In TypeScript the names are `appName`, `appIcon`, `desktopEntry`, `expireMs` and `hasImage`.
 
