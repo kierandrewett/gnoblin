@@ -400,53 +400,6 @@ variants = [
     { spelling = "flipped-270", doc = "Flipped, then rotated 270 degrees counter-clockwise." },
 ]
 
-# --- Deprecated spellings ----------------------------------------------------
-# One table, accepted until `removed_in`. A spelling must not also be a current
-# variant: the generator refuses that, because an alias that is already current
-# can never fire.
-
-[[alias]]
-setting = "focus-mode"
-spelling = "sloppy"
-canonical = "hover"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "focus-mode"
-spelling = "mouse"
-canonical = "hover-strict"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "focus-new-windows"
-spelling = "smart"
-canonical = "allow"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "focus-new-windows"
-spelling = "strict"
-canonical = "prevent"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "left-handed"
-spelling = "mouse"
-canonical = "follow-mouse"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "tap-button-map"
-spelling = "lrm"
-canonical = "left-right-middle"
-removed_in = "0.3.0"
-
-[[alias]]
-setting = "tap-button-map"
-spelling = "lmr"
-canonical = "left-middle-right"
-removed_in = "0.3.0"
-
 # --- Records ----------------------------------------------------------------
 # A record is a table inside a section. Records come first so a field can name
 # one; the generator refuses a field that names a record declared later.

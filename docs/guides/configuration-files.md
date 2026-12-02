@@ -54,7 +54,7 @@ gnoblinctl config validate ./other.kdl    # one file you name
 ```
 
 With no file, an absent `config.kdl` is valid: the session starts from the built-in configuration. The check prints each
-problem as `file:line:column: text`, and exits 1 when there is an error. A deprecated spelling or a setting no plugin owns is a
+problem as `file:line:column: text`, and exits 1 when there is an error. A setting no plugin owns is a
 warning, and the file still validates.
 
 ## Split config.kdl into files

@@ -121,7 +121,7 @@ fn an_output_section_the_compositor_refuses_is_a_warning_at_its_line() {
 
 #[test]
 fn json_output_names_the_file_and_lists_the_warnings() {
-    let root = config_home("window-management {\n    focus-mode \"sloppy\"\n}\n", &[]);
+    let root = config_home("output \"DP-1\" {\n    transform \"flipped\"\n}\n", &[]);
     let run = validate(root.path(), &["--json"]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
     let json: serde_json::Value = serde_json::from_slice(&run.stdout).expect("JSON on stdout");
@@ -134,7 +134,7 @@ fn json_output_names_the_file_and_lists_the_warnings() {
     assert!(
         warnings.iter().any(|warning| warning
             .as_str()
-            .is_some_and(|text| text.contains("window-management.focus-mode"))),
+            .is_some_and(|text| text.contains("output.DP-1.transform"))),
         "{json}"
     );
 }

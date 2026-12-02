@@ -8,7 +8,7 @@
 //!
 //! # One declaration per setting
 //!
-//! The typed document, its enums, the alias table, the per-field validators, the
+//! The typed document, its enums, the per-field validators, the
 //! settings catalogue and the reference tables all come from
 //! `schema/config.toml` at build time: [`generated`] is its `OUT_DIR` output,
 //! compiled here with `include!`, and `cargo xtask gen-config` writes the
@@ -27,8 +27,8 @@
 //!    refused with a reason.
 //! 3. **Two files disagree about precedence.** [`merge_layers`] takes layers in
 //!    load order and the last one wins.
-//! 4. **An alias is accepted silently.** A deprecated spelling is canonicalised
-//!    in the document and reported; [`ALIASES`] is the one generated table.
+//! 4. **An old spelling lingers.** A setting has one spelling per value; anything else is refused with the accepted
+//!    values, as [`EnumSpec::expected`] lists them.
 //! 5. **A second problem hides behind the first.** [`Config::from_value`] collects
 //!    problems and returns one [`Report`].
 //! 6. **A last-good document from an older schema.** Re-validated on load and
@@ -46,8 +46,7 @@
 //! 12. **A removed setting reads as a typo.** A key that used to exist is refused
 //!     with what replaced it, before the unknown-key pass.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
-//!     re-reads the catalogue: every default is inside its own range, every alias
-//!     names a current spelling, and the hooks the schema lists are the hooks that
+//!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
 //!
 //! Three sections are carried but not interpreted: `keybindings`, `portals` and
@@ -102,18 +101,18 @@ pub mod generated {
 pub use autostart::{enabled_autostart, keyring_conflict};
 /// The typed document, the sections it carries, and the salvage that keeps valid sections.
 pub use document::{CARRIED_SECTIONS, Config, Salvaged, TOP_LEVEL_KEYS, salvage};
-/// Generated enums, settings and the alias table, all from `schema/config.toml`.
+/// Generated enums and settings, all from `schema/config.toml`.
 pub use generated::{
-    ALIASES, AccelProfile, Accessibility, Appearance, Auth, Autostart, AutostartEntry, AutostartWhen, BackendChoice,
-    Blur, BounceKeys, CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat,
-    CompatCapture, Compositor, Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont,
-    DialogsStyle, ENUM_SPECS, FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint,
-    Handedness, Input, InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location,
-    LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NestedDecorations, NotificationServer,
-    Notifications, PadButton, PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod,
-    Shortcut, ShortcutTrigger, Shortcuts, SlowKeys, StickyKeys, Stylus, StylusAction, StylusEraserMode, Tablet,
-    TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType,
-    WindowManagement, Workspace, Xwayland, XwaylandExtension,
+    AccelProfile, Accessibility, Appearance, Auth, Autostart, AutostartEntry, AutostartWhen, BackendChoice, Blur,
+    BounceKeys, CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture,
+    Compositor, Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle,
+    ENUM_SPECS, FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint, Handedness, Input,
+    InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy,
+    LogConsole, Logging, Monitors, Mouse, MouseKeys, NestedDecorations, NotificationServer, Notifications, PadButton,
+    PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, Shortcut, ShortcutTrigger,
+    Shortcuts, SlowKeys, StickyKeys, Stylus, StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap,
+    TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType, WindowManagement, Workspace,
+    Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};
@@ -130,8 +129,8 @@ pub use locate::{ConfigPath, Environment, Language, LocateError, Tier, locate};
 pub use logging::logging_from_environment;
 /// Merges layered documents into one, last layer wins.
 pub use merge::{merge, merge_layers};
-/// Shared model types: deprecations, enum parsing, settings and their kinds.
-pub use model::{Default, Deprecation, EnumParse, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind};
+/// Shared model types: enum specs, settings and their kinds.
+pub use model::{Default, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind};
 /// `notifications.server`: from a document, or from the last accepted file.
 pub use notifications::{last_good_notification_server_from_environment, notification_server_from_document};
 /// Dotted path and segment types used in diagnostics.

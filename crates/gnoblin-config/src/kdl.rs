@@ -669,8 +669,6 @@ impl Document {
     }
 
     /// Every message, errors and warnings, each as `severity: file:line:column: text`.
-    ///
-    /// The deprecated spellings the document used are warnings here, each with the place it was written.
     #[must_use]
     pub fn messages(&self) -> Vec<String> {
         let mut messages: Vec<String> = self
@@ -678,25 +676,13 @@ impl Document {
             .iter()
             .map(|found| found.render_with_severity(&self.loaded.sources))
             .collect();
-        match &self.config {
-            Some(Ok(config)) => {
-                for deprecation in config.deprecations() {
-                    let place = self
-                        .spans
-                        .nearest(&deprecation.path)
-                        .map_or_else(String::new, |span| format!("{}: ", self.loaded.sources.locate(span)));
-                    messages.push(format!("warning: {place}{deprecation}"));
-                }
-            }
-            Some(Err(report)) => {
-                messages.extend(
-                    report
-                        .problems()
-                        .iter()
-                        .map(|problem| format!("error: {}", self.describe(problem))),
-                );
-            }
-            None => {}
+        if let Some(Err(report)) = &self.config {
+            messages.extend(
+                report
+                    .problems()
+                    .iter()
+                    .map(|problem| format!("error: {}", self.describe(problem))),
+            );
         }
         messages
     }

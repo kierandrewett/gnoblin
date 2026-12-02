@@ -199,9 +199,13 @@ plugins isolate=#true {
 | `isolate=#true`        | `#true` or `#false`, on the `plugins` block               | Runs the shell in its own process, whichever tier chose it.     |
 | `shell isolate=#false` | `#true` or `#false`, on the `shell` entry                 | Overrides the block's `isolate` for the shell.                  |
 
-The first entry, in load order, that names an installed shell is the default. An entry that is a stock plugin's name, or has
-its own `path` or `command`, is an ordinary plugin and never the shell. An entry that names no installed shell is an ordinary
-plugin too, not an error. The language of a shell file is detected from its extension.
+The first entry, in load order, that names an installed shell is the default. Three kinds of entry are never the shell:
+
+- a stock plugin's name;
+- an entry with its own `path` or `command`;
+- a name that matches no installed shell. It is an ordinary plugin, not an error.
+
+The language of a shell file is detected from its extension.
 
 `include` lines and globs work here as in the rest of the file. A `config.kdl` that does not parse, or a bad `plugins` block,
 ends the start when the lookup reaches tier 3, with `file:line:column: message` lines. It is only a warning when a higher tier
@@ -313,10 +317,11 @@ By default the shell runs in the compositor's process, on a thread of its own. A
 compositor: a callback that never returns costs the shell its own events, and the lock screen falls back to the compositor's
 built-in card. A crash in native shell code, though, takes the process with it.
 
-`gnoblin --isolate` (or `isolate=#true` on the `plugins` block of `config.kdl`) runs the shell as a child of the session
-instead, over the compositor's
-socket. The guardian restarts it with a back-off if it dies, and a segfault in shell code is the shell's alone. `gnoblinctl
-shell reload` reaches only a shell in the compositor's process; an isolated shell reloads with `--watch`.
+With `gnoblin --isolate`, or `isolate=#true` on the `plugins` block of `config.kdl`, the shell runs as a child of the
+session instead, over the compositor's socket. The guardian restarts it with a back-off if it dies, and a segfault in shell
+code is the shell's alone.
+
+`gnoblinctl shell reload` reaches only a shell in the compositor's process. An isolated shell reloads with `--watch`.
 
 ## The packaged default
 

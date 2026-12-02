@@ -524,12 +524,13 @@ fn a_file_that_cannot_be_read_gives_no_document_and_the_message_names_it() {
 }
 
 #[test]
-fn a_deprecated_spelling_is_a_warning_with_the_place_it_was_written() {
+fn an_old_spelling_is_an_error_at_the_place_it_was_written() {
     let document = document("window-management {\n    focus-mode \"sloppy\"\n}\n");
-    let found = warnings(&document);
+    assert!(document.has_errors());
+    let found = document.messages();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("config.kdl:2:16: "), "{found:?}");
-    assert!(found[0].contains("sloppy"), "{found:?}");
+    assert!(found[0].starts_with("error: config.kdl:2:16: "), "{found:?}");
+    assert!(found[0].contains("one of click, hover, hover-strict"), "{found:?}");
 }
 
 #[test]

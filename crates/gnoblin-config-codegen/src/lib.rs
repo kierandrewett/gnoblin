@@ -2,10 +2,9 @@
 //!
 //! `crates/gnoblin-config/schema/config.toml` declares every setting once:
 //! section, key, type and range, default, accepted-values text, `since`,
-//! whether the runtime may override it, and the deprecated spellings that still
-//! parse. This crate reads that file and writes:
+//! whether the runtime may override it. This crate reads that file and writes:
 //!
-//! * the Rust document (structs, enums, the alias table, the per-field
+//! * the Rust document (structs, enums, the per-field
 //!   validators and the settings catalogue) into `OUT_DIR`, which
 //!   `gnoblin-config`'s `build.rs` compiles with `include!`, so a clean checkout
 //!   builds with plain `cargo build` and no prior step;
@@ -17,9 +16,7 @@
 //!
 //! The generator is also the first line of validation, because a schema mistake
 //! should fail the build rather than produce a document that cannot be
-//! validated: a default outside its own range, an alias whose canonical spelling
-//! is not a variant of its setting, an alias spelling that is already current (so
-//! the alias could never fire), a reference to a record declared later, or a hook
+//! validated: a default outside its own range, a reference to a record declared later, or a hook
 //! named on a field (a hook belongs to a whole table) are all errors here.
 //!
 //! # Adding a setting
@@ -132,8 +129,6 @@ struct Schema {
     #[serde(default)]
     r#enum: Vec<EnumDecl>,
     #[serde(default)]
-    alias: Vec<AliasDecl>,
-    #[serde(default)]
     record: Vec<TableDecl>,
     #[serde(default)]
     section: Vec<TableDecl>,
@@ -153,15 +148,6 @@ struct EnumDecl {
 struct VariantDecl {
     spelling: String,
     doc: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AliasDecl {
-    setting: String,
-    spelling: String,
-    canonical: String,
-    removed_in: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -360,45 +346,6 @@ fn check_schema(schema: &Schema, errors: &mut Vec<String>) {
     for decl in &schema.r#enum {
         if decl.variants.is_empty() {
             errors.push(format!("enum {} has no variants", decl.name));
-        }
-    }
-    // An alias must resolve to a variant of an enum declared for that setting.
-    for alias in &schema.alias {
-        let matching: Vec<&EnumDecl> = schema
-            .r#enum
-            .iter()
-            .filter(|decl| decl.setting == alias.setting)
-            .collect();
-        if matching.is_empty() {
-            errors.push(format!(
-                "alias `{}` names setting `{}`, which no enum declares",
-                alias.spelling, alias.setting
-            ));
-            continue;
-        }
-        if !matching
-            .iter()
-            .any(|decl| decl.variants.iter().any(|v| v.spelling == alias.canonical))
-        {
-            errors.push(format!(
-                "alias `{}` -> `{}`: no enum for setting `{}` has that canonical spelling",
-                alias.spelling, alias.canonical, alias.setting
-            ));
-        }
-        if matching
-            .iter()
-            .any(|decl| decl.variants.iter().any(|v| v.spelling == alias.spelling))
-        {
-            errors.push(format!(
-                "alias `{}` is already a current spelling of `{}`, so it could never fire",
-                alias.spelling, alias.setting
-            ));
-        }
-        if !is_release(&alias.removed_in) {
-            errors.push(format!(
-                "alias `{}` has removed_in `{}`, not x.y.z",
-                alias.spelling, alias.removed_in
-            ));
         }
     }
     for decl in &schema.record {
@@ -666,8 +613,8 @@ fn read_call(field: &FieldDecl) -> String {
                 format!("{}(map, \"{key}\", path, out)", base("text"))
             }
         }
-        Kind::Enum => format!("{}(map, \"{key}\", \"{key}\", path, out)", base("setting")),
-        Kind::EnumList => format!("{}(map, \"{key}\", \"{key}\", path, out)", base("settings")),
+        Kind::Enum => format!("{}(map, \"{key}\", path, out)", base("setting")),
+        Kind::EnumList => format!("{}(map, \"{key}\", path, out)", base("settings")),
         Kind::TextList if field.first_nonempty => format!("nonempty_argv(map, \"{key}\", path, out)"),
         Kind::TextList => format!("{}(map, \"{key}\", path, out)", base("strings")),
         Kind::FloatList => format!(
@@ -770,7 +717,7 @@ fn render_rust(schema: &Schema) -> String {
     let _ = writeln!(text, "use crate::engine::*;");
     let _ = writeln!(
         text,
-        "use crate::model::{{Alias, Default, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind}};"
+        "use crate::model::{{Default, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind}};"
     );
     let _ = writeln!(text, "use crate::path::Path;");
     let _ = writeln!(text, "use crate::value::Value;");
@@ -862,21 +809,7 @@ fn render_rust(schema: &Schema) -> String {
         let _ = writeln!(text);
     }
 
-    let _ = writeln!(text, "/// Deprecated spellings, accepted until they are removed.");
-    let _ = writeln!(text, "pub const ALIASES: &[Alias] = &[");
-    for alias in &schema.alias {
-        let _ = writeln!(
-            text,
-            "    Alias {{ setting: \"{}\", spelling: \"{}\", canonical: \"{}\", removed_in: \"{}\" }},",
-            alias.setting, alias.spelling, alias.canonical, alias.removed_in
-        );
-    }
-    let _ = writeln!(text, "];");
-    let _ = writeln!(text);
-    let _ = writeln!(
-        text,
-        "/// Every enumerated setting, for the alias test and the reference."
-    );
+    let _ = writeln!(text, "/// Every enumerated setting, for the reference.");
     let _ = writeln!(text, "pub const ENUM_SPECS: &[EnumSpec] = &[");
     for decl in &schema.r#enum {
         let _ = writeln!(text, "    {}::SPEC,", decl.name);
@@ -1390,12 +1323,6 @@ fn render_settings_json(schema: &Schema) -> String {
         "format": 1,
         "generated_by": "cargo xtask gen-config",
         "settings": entries,
-        "aliases": schema.alias.iter().map(|alias| serde_json::json!({
-            "setting": alias.setting,
-            "spelling": alias.spelling,
-            "canonical": alias.canonical,
-            "removed_in": alias.removed_in,
-        })).collect::<Vec<serde_json::Value>>(),
     }))
     .unwrap_or_else(|error| format!("{{\"error\": \"{error}\"}}"))
 }

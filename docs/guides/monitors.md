@@ -1,10 +1,13 @@
 # Monitors
 
-A monitor's mode, scale, rotation, position and power are the settings of an output. There are two places to set them. An
-`output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector. An output
-profile in your [shell file](/guides/configuration-files) is code: it selects the hardware with a match, and it can place one
-monitor against another. Either way the settings apply whenever the monitor is connected, so they survive unplugging and
-hotplug. Use one of the two for a given monitor.
+A monitor's mode, scale, rotation, position and power are the settings of an output. There are two places to set them.
+
+- An `output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector.
+- An output profile in your [shell file](/guides/configuration-files) is code. It selects the hardware with a match, and it
+  can place one monitor against another.
+
+Either way the settings apply whenever the monitor is connected, so they survive unplugging and hotplug. Use one of the two
+for a given monitor.
 
 ## Set a monitor in config.kdl
 

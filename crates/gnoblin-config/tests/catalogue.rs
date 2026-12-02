@@ -6,7 +6,7 @@
 //! read the generated constants, so they test what the build compiled rather than
 //! re-reading the schema.
 
-use gnoblin_config::{ALIASES, Default, ENUM_SPECS, Kind, Setting, TOP_LEVEL_KEYS, generated, hooks};
+use gnoblin_config::{Default, ENUM_SPECS, Kind, Setting, TOP_LEVEL_KEYS, generated, hooks};
 
 /// Every declared setting, in section order.
 fn settings() -> &'static [Setting] {
@@ -55,30 +55,6 @@ fn every_default_is_inside_the_range_it_is_declared_with() {
             (kind, default) => panic!("{where_} declares {kind:?} with default {default:?}"),
         };
         assert!(inside, "{where_} has a default outside its declared range or spellings");
-    }
-}
-
-#[test]
-fn every_alias_names_a_current_spelling_of_its_own_setting() {
-    for alias in ALIASES {
-        let specs: Vec<_> = ENUM_SPECS.iter().filter(|spec| spec.setting == alias.setting).collect();
-        assert!(!specs.is_empty(), "alias `{}` names no enum setting", alias.spelling);
-        assert!(
-            specs.iter().any(|spec| spec.variants.contains(&alias.canonical)),
-            "alias `{}` -> `{}`: no enum accepts the canonical spelling",
-            alias.spelling,
-            alias.canonical
-        );
-        assert!(
-            !specs.iter().any(|spec| spec.variants.contains(&alias.spelling)),
-            "alias `{}` is already current, so it could never fire",
-            alias.spelling
-        );
-        assert_eq!(
-            alias.removed_in.split('.').count(),
-            3,
-            "an alias names the release it goes away"
-        );
     }
 }
 

@@ -215,9 +215,13 @@ is about, with a path relative to the config directory for a file it included:
 gnoblinctl: invalid-config: error: conf.d/20-bad.kdl:3:18: monitors.global-scale: expected an integer from 0 through 4
 ```
 
-A deprecated spelling, a section no plugin owns and an `output` section the compositor will refuse (a `transform` other than
-`normal`) are warnings: they print after `valid`, and the exit code stays 0. A `config.kdl` that is not there is valid when
-you did not name it, and prints a `note:` that the session starts from the built-in configuration; a file you name must exist.
+Some findings are warnings. They print after `valid`, and the exit code stays 0:
+
+- A section no plugin owns.
+- An `output` section the compositor will refuse, such as a `transform` other than `normal`.
+
+A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the
+built-in configuration. A file you name must exist.
 
 A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it, so a syntax error exits 1 with the
 `error: file:line:column` block shown under [What a module check finds](#what-a-module-check-finds).
