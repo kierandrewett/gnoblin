@@ -471,6 +471,25 @@ mod tests {
     }
 
     #[test]
+    fn a_rust_change_event_of_an_optional_property_hands_the_closure_an_option() {
+        // `Audio.default_output` is an optional object: a reader of the property gets an `Option`, and the closure of its change event
+        // is told `None` when the default goes, so it takes an `Option` as well (a closure typed with the object failed with "expected
+        // an object, got none" the moment the property became absent). A property that is not optional hands the value itself.
+        let services = generated("object-api", "rust-objects/services_api.rs");
+        let signature = |name: &str| {
+            services
+                .lines()
+                .find(|line| line.contains(&format!("pub fn {name}(&self, mut run")))
+                .unwrap_or_else(|| panic!("{name} is declared"))
+                .to_owned()
+        };
+        let optional = signature("on_default_output_changed");
+        assert!(optional.contains(", Option<AudioDevice>)"), "{optional}");
+        let required = signature("on_volume_changed");
+        assert!(required.contains(", f64)"), "{required}");
+    }
+
+    #[test]
     fn a_schema_description_is_the_comment_of_its_member_in_every_language() {
         let sentence = "True while the session has been idle for `ms` with no inhibitor.";
         let typescript = generated("object-types", "js/gnoblin-core/generated/objects.d.ts");

@@ -47,6 +47,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     menus
         .on_current_changed(|g, menu| {
+            // The card is none once it closed.
+            let Some(menu) = menu else { return };
             let client = menu.client().unwrap_or_default();
             let secure = menu
                 .panel()
@@ -58,6 +60,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             if let Ok(Some(nav)) = menu.nav() {
                 let _ = nav
                     .on_selected_changed(|g, row| {
+                        // No row is selected once the keyboard leaves the card's rows.
+                        let Some(row) = row else { return };
                         g.log(&format!(
                             "menus: the keyboard is on {}",
                             row.label().unwrap_or_default()

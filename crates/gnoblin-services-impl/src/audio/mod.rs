@@ -20,18 +20,14 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
-use gnoblin_core::host::Poster;
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
-use crate::backend::{Reason, ServiceReading};
+use crate::backend::{Reason, Reply, ServiceReading};
 
 /// The highest volume a shell may set: 150 % on the cubic scale, as desktops' sliders allow.
 const MAX_VOLUME: f64 = 1.5;
-
-/// The namespace of the core's classes: the `operation` `set_default` returns is one of them.
-const CORE: &str = "gnoblin.model";
 
 /// Which way sound goes through a device or a stream, as the catalog's `audio_direction` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,26 +142,6 @@ pub(crate) enum Volumes {
     All(f64),
     /// Each channel at its own, in the node's order.
     Each(Vec<f64>),
-}
-
-/// The answer to a `set_default`: the operation the shell holds, settled on the generation's shell thread.
-pub(crate) struct Reply {
-    poster: Poster,
-    op: u64,
-}
-
-impl Reply {
-    /// Settles the operation from the generation's next turn. A generation that ended has had it settled `cancelled` by the core.
-    pub(crate) fn settle(self, outcome: Result<(), (&'static str, String)>) {
-        let op = self.op;
-        let _ = self.poster.post(move |g| {
-            let outcome = match &outcome {
-                Ok(()) => Ok(()),
-                Err((code, words)) => Err((*code, words.as_str())),
-            };
-            let _ = gnoblin_core::private::operation_finish(g, op, outcome);
-        });
-    }
 }
 
 /// What a shell asks of the client.
@@ -611,20 +587,15 @@ fn set_default(cx: &Cx<'_>, device: &Val) -> Res<Val> {
     let id = cx
         .with_state::<DeviceState, _>(obj, |state| state.id)
         .map_err(|_| Fail::type_error("set_default takes an AudioDevice"))?;
-    let g = gnoblin_core::private::gnoblin_for(cx.ctx()).map_err(Fail::from)?;
-    let op = gnoblin_core::private::operation_begin(&g).map_err(Fail::from)?;
-    let reply = Reply { poster: g.poster(), op };
+    let reply = Reply::begin(cx.ctx())?;
+    let handle = reply.handle();
     if let Err(AudioCommand::SetDefault { reply, .. }) = send(AudioCommand::SetDefault { id, reply }) {
         reply.settle(Err((
             "unavailable",
             "the library is not connected to PipeWire".to_owned(),
         )));
     }
-    // The reference `operation_begin` gave is the one the shell gets.
-    Ok(Val::Foreign {
-        namespace: CORE.to_owned(),
-        obj: op,
-    })
+    Ok(handle)
 }
 
 /// The device a getter reads: the graph's while it is there, else the last it read.

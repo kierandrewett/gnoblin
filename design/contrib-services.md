@@ -450,7 +450,24 @@ privacy (service)                        gnoblin/services/privacy
 
 ### Phase 3: media players (MPRIS)
 
-Prerequisite: std's image paint operation, for album art.
+Status: built (lane ServicesP3), except album art. `media` and `media_player` are in the catalog and the library
+(`media/mod.rs`, the client in `media/mpris.rs`), example 42 runs them in three languages against two fake players on a
+private session bus, and `docs/guides/media-players.md` teaches them. Changes from the sketch below:
+
+- `active_changed`, `playback_changed` and `position_changed` are the protocol's property events of `active`, `playback` and
+  `position`, not signals of their own; the catalog cannot give a signal the name of a property's event. `track_changed` and
+  `removed` are signals.
+- `loop_state` can be written like `volume` and `shuffle`.
+- `length` reads 0 when the player gave none, not absent: only an object-valued property can be absent in the object
+  protocol (the Rust getter of a number is an `f64`), so "optional" does not apply to a number.
+- Position: the client reads `Position` when it reads a player and sets the clock again only when the player's state or rate
+  changed, or its position is more than a second from the clock's; `Seeked` sets it. `position_changed` tells when the clock
+  was set again, not as time goes by.
+
+**Open prerequisite: std's image paint operation, for album art.** std's UI has no image paint operation today
+(`paint_kind` has rect, line, text, icon, clips and opacity), and this phase does not add one. `art_url` is exposed as the
+player gave it, and the guide shows the title, the artists and the controls and no art. Drawing the art waits for that
+operation.
 
 ```text
 media (service)                          gnoblin/services/media

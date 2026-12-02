@@ -23,6 +23,9 @@
 //!   (`gnoblin_core::private::operation_begin`).
 //! - `privacy`: whether a microphone or a camera is in use, from the session's `org.gnoblin.Privacy` on the session bus
 //!   (`privacy/agent.rs`, with the feature `dbus`).
+//! - `media`: the media players of the session, from MPRIS on the session bus (`media/mpris.rs`, with the feature `dbus`). A player's
+//!   position is a clock the client sets from `Position` and `Seeked`, and a control returns a core `operation` the client settles when
+//!   the player's D-Bus method returned.
 //!
 //! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the generation
 //! that the shell does (`gnoblin_core::private::gnoblin_for`). It names nothing of std. Nothing outside this crate's own tests may depend
@@ -34,6 +37,7 @@ mod backend;
 mod dbus;
 mod error;
 mod exports;
+mod media;
 mod object;
 mod power;
 mod privacy;

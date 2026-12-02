@@ -69,3 +69,74 @@ pub(crate) async fn woken(
     })
     .await
 }
+
+/// How a client's whole life on its bus ended, as the words of the `no-bus` reason: the error that ended `watch`, or `closed` when the bus
+/// ended the connection without one.
+pub(crate) async fn ended(watch: impl Future<Output = zbus::Result<()>>, closed: &str) -> String {
+    match watch.await {
+        Ok(()) => closed.to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// A bus name of a namespace (`org.mpris.MediaPlayer2.vlc` of `org.mpris.MediaPlayer2`) changed hands.
+pub(crate) struct NameChange {
+    pub(crate) name: String,
+    /// The connection that owned it, none when nobody did.
+    pub(crate) old: Option<String>,
+    /// The connection that owns it now, none when nobody does.
+    pub(crate) new: Option<String>,
+}
+
+/// Follows every bus name that starts with `prefix.` for a client that serves many instances of one interface (the media players): the
+/// names that are owned now, and each change of an owner after.
+pub(crate) struct NamespaceNames {
+    prefix: String,
+    dbus: fdo::DBusProxy<'static>,
+    owners: NameOwnerChangedStream,
+}
+
+impl NamespaceNames {
+    /// Subscribes to the changes of owners first, so a name that appears while the present ones are listed is not missed.
+    pub(crate) async fn follow(connection: &Connection, prefix: &str) -> zbus::Result<NamespaceNames> {
+        let dbus = fdo::DBusProxy::new(connection).await?;
+        let owners = dbus.receive_name_owner_changed().await?;
+        Ok(NamespaceNames {
+            prefix: format!("{prefix}."),
+            dbus,
+            owners,
+        })
+    }
+
+    /// The names in the namespace that have an owner now, each with its owner's unique name.
+    pub(crate) async fn owned(&self) -> zbus::Result<Vec<(String, String)>> {
+        let mut owned = Vec::new();
+        for name in self.dbus.list_names().await? {
+            if !name.starts_with(&self.prefix) {
+                continue;
+            }
+            // A name that left between the two calls has no owner any more, and its change is in the stream.
+            if let Ok(owner) = self.dbus.get_name_owner(name.inner().clone()).await {
+                owned.push((name.to_string(), owner.to_string()));
+            }
+        }
+        Ok(owned)
+    }
+
+    /// The next change of the owner of a name in the namespace; `None` when the stream ended.
+    pub(crate) async fn next(&mut self) -> Option<NameChange> {
+        loop {
+            let signal = self.owners.next().await?;
+            let Ok(args) = signal.args() else { continue };
+            let name = args.name().as_str();
+            if !name.starts_with(&self.prefix) {
+                continue;
+            }
+            return Some(NameChange {
+                name: name.to_owned(),
+                old: args.old_owner().as_ref().map(ToString::to_string),
+                new: args.new_owner().as_ref().map(ToString::to_string),
+            });
+        }
+    }
+}

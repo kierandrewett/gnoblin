@@ -38,10 +38,7 @@ pub(super) fn start(shared: &'static ServiceReading<Reading>) {
 
 /// Connects to the system bus and follows UPower for as long as the connection lives.
 async fn follow(shared: &'static ServiceReading<Reading>) {
-    let error = match watch(shared).await {
-        Ok(()) => "the system bus closed the connection".to_owned(),
-        Err(error) => error.to_string(),
-    };
+    let error = crate::dbus::ended(watch(shared), "the system bus closed the connection").await;
     shared.publish(Reading::without(Reason::NoBus(error)));
 }
 

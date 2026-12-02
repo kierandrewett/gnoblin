@@ -413,6 +413,8 @@ pub struct ServicesShells {
     pub battery: PathBuf,
     /// Example 41: volume keys and the audio and privacy indicators.
     pub audio: PathBuf,
+    /// Example 42: media keys and the now-playing line.
+    pub media: PathBuf,
 }
 
 /// The services examples' Rust shells, built into the shells' target directory once per test binary.
@@ -430,19 +432,22 @@ pub fn services_shells() -> &'static ServicesShells {
                 "gnoblin-example-services-battery",
                 "-p",
                 "gnoblin-example-services-audio",
+                "-p",
+                "gnoblin-example-services-media",
             ])
             .env("CARGO_TARGET_DIR", &target)
             .output()
             .map_err(|error| format!("cannot run cargo: {error}"))?;
         if !output.status.success() {
             return Err(format!(
-                "cargo build of examples 40 and 41 failed:\n{}",
+                "cargo build of examples 40, 41 and 42 failed:\n{}",
                 String::from_utf8_lossy(&output.stderr)
             ));
         }
         Ok(ServicesShells {
             battery: target.join("debug/libservices_battery.so"),
             audio: target.join("debug/libservices_audio.so"),
+            media: target.join("debug/libservices_media.so"),
         })
     });
     match &*SHELLS {
@@ -1360,6 +1365,7 @@ pub const KEY_TAB: u32 = 15;
 pub const KEY_A: u32 = 30;
 pub const KEY_B: u32 = 48;
 pub const KEY_G: u32 = 34;
+pub const KEY_P: u32 = 25;
 pub const KEY_UP: u32 = 103;
 pub const KEY_ESC: u32 = 1;
 

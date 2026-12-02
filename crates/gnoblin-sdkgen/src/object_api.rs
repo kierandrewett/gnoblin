@@ -1438,7 +1438,8 @@ pub struct @Options@ {
         }
         let watch = format!("on_{}_changed", property_stem(property));
         claim(&watch)?;
-        let owned = self.owned(&property.ty)?;
+        // The type the getter reads: an object the library may not have is an `Option`, and the change event is told `None` when it goes.
+        let owned = self.getter_type(property)?;
         let sig = format!(
             "pub fn {watch}(&self, mut run: impl FnMut({}) + 'static) -> crate::Res<crate::Listener>",
             self.closure_params(&[owned])
