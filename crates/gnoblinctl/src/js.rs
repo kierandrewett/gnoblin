@@ -514,7 +514,7 @@ pub(crate) fn editor_lines(theme: &OutputTheme, written: &JsWritten, dir: &Path)
         line(
             LineOutcome::Ok,
             format!(
-                "library refreshed: {} ({} files, the real sources of `gnoblin` and `gnoblin/std`)",
+                "library refreshed: {} ({} files: the real sources of `gnoblin` and `gnoblin/std`, and the declarations of `gnoblin/services`)",
                 written.library.display(),
                 written.library_files
             ),

@@ -296,7 +296,7 @@ gnoblinctl config init
 
 ```text
 ok  shell.ts written: /home/me/.config/gnoblin/shell.ts
-ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files, the real sources of `gnoblin` and `gnoblin/std`)
+ok  library refreshed: /home/me/.config/gnoblin/.gnoblin/lib (232 files: the real sources of `gnoblin` and `gnoblin/std`, and the declarations of `gnoblin/services`)
 ok  gnoblin.d.ts refreshed: /home/me/.config/gnoblin/.gnoblin/gnoblin.d.ts
 ok  tsconfig.json created: /home/me/.config/gnoblin/tsconfig.json
 
