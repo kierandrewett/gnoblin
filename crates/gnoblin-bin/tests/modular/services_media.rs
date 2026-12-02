@@ -70,6 +70,8 @@ struct FakePlayer {
     artists: Vec<String>,
     /// Microseconds.
     position: i64,
+    /// Microseconds; none for a player that gives no `mpris:length`.
+    length: Option<i64>,
 }
 
 impl FakePlayer {
@@ -147,9 +149,8 @@ impl FakePlayer {
     #[zbus(property)]
     fn metadata(&self) -> HashMap<String, OwnedVariant> {
         let track = ObjectPath::try_from(format!("/fake/track/{}", self.track)).expect("a path");
-        HashMap::from([
+        let mut metadata = HashMap::from([
             ("mpris:trackid".to_owned(), owned(Variant::from(track))),
-            ("mpris:length".to_owned(), owned(Variant::I64(200_000_000))),
             ("xesam:title".to_owned(), owned(Variant::from(self.title.as_str()))),
             (
                 "xesam:artist".to_owned(),
@@ -157,7 +158,11 @@ impl FakePlayer {
                     self.artists.iter().map(String::as_str).collect::<Vec<_>>(),
                 )),
             ),
-        ])
+        ]);
+        if let Some(length) = self.length {
+            metadata.insert("mpris:length".to_owned(), owned(Variant::I64(length)));
+        }
+        metadata
     }
 
     #[zbus(property(emits_changed_signal = "false"))]
@@ -204,7 +209,15 @@ struct Fake {
 
 impl Fake {
     /// `org.mpris.MediaPlayer2.<short>`, paused at `position` seconds in `title` by `artists`.
-    fn start(bus: &Bus, short: &str, identity: &str, title: &str, artists: &[&str], position: i64) -> Fake {
+    fn start(
+        bus: &Bus,
+        short: &str,
+        identity: &str,
+        title: &str,
+        artists: &[&str],
+        position: i64,
+        length: Option<i64>,
+    ) -> Fake {
         let calls = Calls::default();
         let connection = block_on(
             Builder::address(bus.address())
@@ -225,6 +238,7 @@ impl Fake {
                         track: 1,
                         artists: artists.iter().map(|artist| (*artist).to_owned()).collect(),
                         position: position * 1_000_000,
+                        length: length.map(|seconds| seconds * 1_000_000),
                     },
                 )
                 .build(),
@@ -334,6 +348,8 @@ fn assert_the_media_keys_drive_the_active_player(
             && line.contains("available=true")
             && reads(line, "Fake A:paused:Alpha One:Ann")
             && reads(line, "Fake B:paused:Beta One:Bob+Bea")
+            && line.contains("Fake A=200")
+            && line.contains("Fake B=none")
             && line.contains("active=none")
     });
 
@@ -396,6 +412,8 @@ fn assert_the_media_keys_drive_the_active_player(
             read.contains("available=true")
                 && reads(&read, "Fake A:playing:Alpha Two:Ann")
                 && reads(&read, "Fake B:playing:Beta One:Bob+Bea")
+                && read.contains("Fake A=200")
+                && read.contains("Fake B=none")
                 && read.contains("active=Fake B"),
             "a reload keeps the library's client, so the new generation reads the players at once: {read}"
         );
@@ -424,8 +442,8 @@ fn assert_the_media_keys_drive_the_active_player(
 
 fn fakes(bus: &Bus) -> (Fake, Fake) {
     (
-        Fake::start(bus, "fakea", "Fake A", "Alpha One", &["Ann"], 30),
-        Fake::start(bus, "fakeb", "Fake B", "Beta One", &["Bob", "Bea"], 5),
+        Fake::start(bus, "fakea", "Fake A", "Alpha One", &["Ann"], 30, Some(200)),
+        Fake::start(bus, "fakeb", "Fake B", "Beta One", &["Bob", "Bea"], 5, None),
     )
 }
 

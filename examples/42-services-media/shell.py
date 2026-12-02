@@ -21,11 +21,18 @@ def describe(player):
     return f"{player.identity}:{player.playback.name.lower()}:{player.title}:{'+'.join(player.artist)}"
 
 
+def length_text(player):
+    """`identity=seconds`, or `identity=none` while the player gave no length."""
+    length = player.length
+    return f"{player.identity}={'none' if length is None else format(length, 'g')}"
+
+
 def show_media(why):
     active = media.active
     gnoblin.log(
         f"media {why}: available={flag(media.available)} reason={media.reason}"
         f" players={','.join(describe(player) for player in media.players)}"
+        f" lengths={','.join(length_text(player) for player in media.players)}"
         f" active={active.identity if active else 'none'}"
     )
 

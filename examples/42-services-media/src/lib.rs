@@ -35,14 +35,20 @@ fn active_name(g: &Gnoblin) -> gnoblin::Result<String> {
 fn show_media(g: &Gnoblin, why: &str) -> gnoblin::Result<()> {
     let media = media(g)?;
     let mut players = Vec::new();
+    let mut lengths = Vec::new();
     for player in media.players()? {
         players.push(describe(&player)?);
+        let length = player
+            .length()?
+            .map_or("none".to_owned(), |seconds| seconds.to_string());
+        lengths.push(format!("{}={length}", player.identity()?));
     }
     g.log(&format!(
-        "media {why}: available={} reason={} players={} active={}",
+        "media {why}: available={} reason={} players={} lengths={} active={}",
         media.available()?,
         media.reason()?,
         players.join(","),
+        lengths.join(","),
         active_name(g)?,
     ));
     Ok(())

@@ -15,7 +15,7 @@ const describe = (player: MediaPlayer) =>
 
 const showMedia = (why: string) => {
     console.log(
-        `media ${why}: available=${media.available} reason=${media.reason} players=${media.players.map(describe).join(",")} active=${media.active?.identity ?? "none"}`,
+        `media ${why}: available=${media.available} reason=${media.reason} players=${media.players.map(describe).join(",")} lengths=${media.players.map((player) => `${player.identity}=${player.length ?? "none"}`).join(",")} active=${media.active?.identity ?? "none"}`,
     );
 };
 

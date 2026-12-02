@@ -220,14 +220,15 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# The track's length in seconds (`mpris:length`, which MPRIS gives in microseconds). 0 when the player gave none, as a live stream does
-# not, and while the player has no track: a property of the object protocol is always a number, so "no length" cannot be told apart
-# from one any other way.
+# The track's length in seconds (`mpris:length`, which MPRIS gives in microseconds). Absent when the player gave none, or one of zero or
+# less, as a live stream does, and while the player has no track: it reads `undefined` in TypeScript, `None` in Python and `None` in
+# Rust's `Option`. A length of 0 does not exist, so absent is the only way a shell is told there is none.
 [[object.property]]
 name = "length"
 type = "double"
 since = "0.2.0"
 readonly = true
+optional = true
 
 # How far into the track the player is, in seconds, 0 or more, and no more than `length` when that is known. The library does not poll
 # the player: it reads the number from the clock it keeps, which starts at the last `Position` it read and from there runs at the

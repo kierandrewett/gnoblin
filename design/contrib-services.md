@@ -458,8 +458,8 @@ private session bus, and `docs/guides/media-players.md` teaches them. Changes fr
   `position`, not signals of their own; the catalog cannot give a signal the name of a property's event. `track_changed` and
   `removed` are signals.
 - `loop_state` can be written like `volume` and `shuffle`.
-- `length` reads 0 when the player gave none, not absent: only an object-valued property can be absent in the object
-  protocol (the Rust getter of a number is an `f64`), so "optional" does not apply to a number.
+- `length` is absent when the player gave none (an optional double: Rust `Option<f64>`, TypeScript `number | undefined`, Python
+  `float | None`; the generators read an `optional` scalar of a handle as absent, as they always did an object).
 - Position: the client reads `Position` when it reads a player and sets the clock again only when the player's state or rate
   changed, or its position is more than a second from the clock's; `Seeked` sets it. `position_changed` tells when the clock
   was set again, not as time goes by.

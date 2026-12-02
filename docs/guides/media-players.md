@@ -268,7 +268,7 @@ and a shell that wants another rule reads `players` and chooses.
 
 ## Seek and show a progress bar
 
-`position` is the number of seconds into the track, and `length` is the track's length, 0 for a live stream.
+`position` is the number of seconds into the track, and `length` is the track's length, absent for a live stream.
 
 The library does not poll the player. It keeps a clock that starts at the last position the player gave and runs at the
 player's rate while it plays. It starts again where the player says it seeked. A read gives the position at that moment.
@@ -318,8 +318,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         && player.can_seek()?
     {
         let position = player.position()?;
-        let length = player.length()?;
-        let fraction = if length > 0.0 { position / length } else { 0.0 };
+        let fraction = player.length()?.map_or(0.0, |length| position / length);
         g.log(&format!(
             "{} is {:.0}% through {}",
             player.identity()?,
@@ -386,7 +385,7 @@ While `available` is `false`, `players` is empty and `reason` says why:
 | `playback`                                    | `playing`, `paused` or `stopped`.                                              |
 | `title`, `artist`, `album`                    | What the track says. `artist` is a list of texts. Empty when not given.        |
 | `art_url`                                     | Where the cover art is. The library reads the address and does not fetch it.   |
-| `length`                                      | The track's length in seconds, or 0 when the player gave none.                 |
+| `length`                                      | The track's length in seconds, or none when the player gave none.              |
 | `position`                                    | Seconds into the track, as described above. Read only.                         |
 | `can_play`, `can_pause`, `can_seek`           | What the player can do. All `false` for a player that takes no control.        |
 | `can_go_next`, `can_go_previous`, `can_raise` | The same for skipping and for `raise`.                                         |

@@ -30,7 +30,7 @@ member | media_player.can_raise | property bool ro | 0.2.0
 member | media_player.can_seek | property bool ro | 0.2.0
 member | media_player.desktop_entry | property string ro | 0.2.0
 member | media_player.identity | property string ro | 0.2.0
-member | media_player.length | property double ro | 0.2.0
+member | media_player.length | property double ro,optional | 0.2.0
 member | media_player.loop_state | property enum:loop_state rw | 0.2.0
 member | media_player.next | method () -> object:gnoblin.model.operation | 0.2.0
 member | media_player.pause | method () -> object:gnoblin.model.operation | 0.2.0
