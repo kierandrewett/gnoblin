@@ -9,7 +9,8 @@
 //!
 //! `config validate` is the one verb that never opens a connection: it checks a file on
 //! disk. A `shell.ts` or `shell.js` goes to the in-process check `gnoblinctl check` runs (`js.rs`, routed
-//! in `lib.rs`); a JSON document goes through the configuration layer's parser. None needs a session.
+//! in `lib.rs`); anything else is a `config.kdl`, read with its includes and checked by the configuration layer, as the
+//! session reads it. None needs a session.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,8 +38,8 @@ pub(crate) enum Verb {
     ConfigGet,
     /// Ask the runtime to re-read the configuration in place.
     ConfigReload,
-    /// Check a configuration document on disk, without connecting.
-    ConfigValidate { path: PathBuf },
+    /// Check a configuration file on disk, without connecting: the user's `config.kdl` when no path is named.
+    ConfigValidate { path: Option<PathBuf> },
     /// What the shell the compositor runs in its own process is doing.
     ShellStatus,
     /// Reload that shell and report how it went.
@@ -65,7 +66,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::Version => version(client, json, out),
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
-        Verb::ConfigValidate { path } => validate(path, json, out),
+        Verb::ConfigValidate { path } => validate(path.as_deref(), json, out),
         Verb::ShellStatus => crate::shell::status(client, json, out),
         Verb::ShellReload => crate::shell::reload(client, json, out),
         Verb::ShellWatch { path, once } => crate::shell::watch(client, path.as_deref(), *once, json, out, err),
@@ -293,16 +294,66 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
     })
 }
 
-/// `config validate FILE`: check a configuration document the way the runtime would.
-/// Deprecated spellings are reported as warnings; they do not fail it.
-pub(crate) fn validate(path: &Path, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
-    let warnings = validate_json(path)?;
+/// `config validate [FILE]`: read a `config.kdl` and everything it includes, and check it the way the session does.
+/// Deprecated spellings and settings a plugin does not own are reported as warnings; they do not fail it.
+///
+/// With no `FILE` the user's `config.kdl` in the config directory is checked. That one may be absent: the session then
+/// starts from the built-in configuration, which is valid. A file named on the command line must be there.
+pub(crate) fn validate(path: Option<&Path>, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
+    validate_in(path, gnoblin_config::Environment::from_env().config_dir(), json, out)
+}
+
+/// [`validate`] with the config directory given, so a test does not read the environment of the test runner.
+fn validate_in(
+    path: Option<&Path>,
+    config_dir: Option<PathBuf>,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<u8, Failure> {
+    let (path, note) = match path {
+        Some(path) => (path.to_path_buf(), None),
+        None => {
+            let Some(dir) = config_dir else {
+                return Err(Failure::Refusal {
+                    code: "no-config-dir".to_owned(),
+                    message:
+                        "neither XDG_CONFIG_HOME nor HOME is set, so there is no config directory; name the file: \
+                              `gnoblinctl config validate FILE`"
+                            .to_owned(),
+                });
+            };
+            let path = dir.join(gnoblin_config::kdl::FILE_NAME);
+            let note = (!path.exists()).then(|| {
+                format!(
+                    "there is no {}; the session starts from the built-in configuration",
+                    path.display()
+                )
+            });
+            (path, note)
+        }
+    };
+    let warnings = match note {
+        Some(_) => Vec::new(),
+        None => validate_kdl(&path)?,
+    };
     let result = if json {
-        writeln!(out, "{}", json!({"valid": true, "warnings": warnings}))
+        let warnings: Vec<&str> = warnings
+            .iter()
+            .map(|warning| warning.strip_prefix("warning: ").unwrap_or(warning))
+            .collect();
+        writeln!(
+            out,
+            "{}",
+            json!({"valid": true, "file": path, "warnings": warnings, "note": note})
+        )
     } else {
         let mut text = String::from("valid\n");
         for warning in &warnings {
-            text.push_str(&format!("warning: {warning}\n"));
+            text.push_str(warning);
+            text.push('\n');
+        }
+        if let Some(note) = &note {
+            text.push_str(&format!("note: {note}\n"));
         }
         write!(out, "{text}")
     };
@@ -310,17 +361,70 @@ pub(crate) fn validate(path: &Path, json: bool, out: &mut dyn Write) -> Result<u
     Ok(0)
 }
 
-/// Parse a JSON configuration document with the configuration layer's own parser.
-fn validate_json(path: &Path) -> Result<Vec<String>, Failure> {
-    let bytes = std::fs::read(path).map_err(|error| Failure::Refusal {
-        code: "io".to_owned(),
-        message: format!("cannot read {}: {error}", path.display()),
-    })?;
-    let config = Config::from_json_bytes(&bytes).map_err(|message| Failure::Refusal {
-        code: "invalid-config".to_owned(),
-        message,
-    })?;
-    Ok(config.deprecations().iter().map(ToString::to_string).collect())
+/// Reads `path` with the configuration layer's own reader: parse, includes, merge, lowering and validation.
+///
+/// The warnings come back as `warning: FILE:LINE:COLUMN: text` lines. A problem is a refusal that carries every message,
+/// errors and warnings, each with the place it was written.
+fn validate_kdl(path: &Path) -> Result<Vec<String>, Failure> {
+    if let Err(error) = std::fs::metadata(path) {
+        return Err(Failure::Refusal {
+            code: "io".to_owned(),
+            message: format!("cannot read {}: {error}", path.display()),
+        });
+    }
+    let document = gnoblin_config::kdl::read(path, &gnoblin_kdl::Options::default());
+    let mut messages = document.messages();
+    if let Some(config) = document.accepted() {
+        messages.extend(output_findings(&document, config));
+    }
+    if document.has_errors() || messages.iter().any(|message| message.starts_with("error: ")) {
+        return Err(Failure::Refusal {
+            code: "invalid-config".to_owned(),
+            message: messages.join("\n"),
+        });
+    }
+    Ok(messages)
+}
+
+/// What the compositor will do with the `output` sections that the schema cannot say: a section the engine refuses is
+/// reported where it was written, so it is not found out only in the log.
+fn output_findings(document: &gnoblin_config::kdl::Document, config: &Config) -> Vec<String> {
+    use gnoblin_config::{OutputTransform, Path};
+    let Some(outputs) = &config.output else {
+        return Vec::new();
+    };
+    let place = |path: &Path| {
+        document
+            .spans
+            .nearest(path)
+            .map(|span| format!("{}: ", document.loaded.sources.locate(span)))
+            .unwrap_or_default()
+    };
+    let mut findings = Vec::new();
+    for (connector, section) in &outputs.output {
+        let base = Path::root().key("output").key(connector);
+        if let Some(position) = &section.position
+            && (position.x.is_none() || position.y.is_none())
+        {
+            let path = base.key("position");
+            findings.push(format!(
+                "error: {}output.{connector}.position: give both x and y, or neither to follow the row of outputs",
+                place(&path)
+            ));
+        }
+        if section
+            .transform
+            .is_some_and(|transform| transform != OutputTransform::Normal)
+        {
+            let path = base.key("transform");
+            findings.push(format!(
+                "warning: {}output.{connector}.transform: this compositor draws only `normal`, so it refuses the whole \
+                 `output \"{connector}\"` section and applies none of it",
+                place(&path)
+            ));
+        }
+    }
+    findings
 }
 
 /// The first live object of a schema type, by its command name.
@@ -342,51 +446,148 @@ mod tests {
         assert_eq!(code, "invalid-document");
     }
 
-    /// Write `bytes` to a file unique to this test, named with `extension`, and run `validate` on it.
-    fn validate_bytes(name: &str, extension: &str, bytes: &[u8]) -> (Result<u8, Failure>, String) {
-        let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-{name}.{extension}", std::process::id()));
-        std::fs::write(&path, bytes).expect("write the test document");
+    /// Write `text` to a `config.kdl` unique to this test and run `validate` on it.
+    fn validate_text(name: &str, text: &str) -> (Result<u8, Failure>, String) {
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let path = dir.join("config.kdl");
+        std::fs::write(&path, text).expect("write the test document");
         let mut out = Vec::new();
-        let result = validate(&path, false, &mut out);
-        let _ = std::fs::remove_file(&path);
+        let result = validate(Some(&path), false, &mut out);
+        let _ = std::fs::remove_dir_all(&dir);
         (result, String::from_utf8(out).expect("UTF-8 output"))
+    }
+
+    fn refusal_message(result: Result<u8, Failure>) -> (String, String) {
+        let Err(Failure::Refusal { code, message }) = result else {
+            panic!("the document is refused");
+        };
+        (code, message)
     }
 
     #[test]
     fn a_valid_document_validates_with_no_warnings() {
-        let (result, out) = validate_bytes("valid", "json", b"{}");
+        let (result, out) = validate_text("valid", "monitors {\n    global-scale 2\n}\n");
+        assert_eq!(result.expect("a valid document"), 0);
+        assert_eq!(out, "valid\n");
+        let (result, out) = validate_text("empty", "");
         assert_eq!(result.expect("an empty document is valid"), 0);
         assert_eq!(out, "valid\n");
     }
 
     #[test]
-    fn a_deprecated_spelling_warns_but_still_validates() {
-        let (result, out) = validate_bytes(
-            "deprecated",
-            "json",
-            br#"{"window-management": {"focus-mode": "sloppy"}}"#,
-        );
+    fn a_deprecated_spelling_warns_with_its_place_but_still_validates() {
+        let (result, out) = validate_text("deprecated", "window-management {\n    focus-mode \"sloppy\"\n}\n");
         assert_eq!(result.expect("a deprecated spelling is not a failure"), 0);
-        assert!(out.starts_with("valid\n"), "{out}");
-        assert!(out.contains("warning: window-management.focus-mode"), "{out}");
+        assert!(out.starts_with("valid\nwarning: "), "{out}");
+        assert!(out.contains("config.kdl:2:"), "the warning names the line: {out}");
+        assert!(out.contains("window-management.focus-mode"), "{out}");
     }
 
     #[test]
-    fn a_document_that_does_not_parse_is_refused() {
-        let (result, _) = validate_bytes("invalid", "json", b"not json");
-        let Err(Failure::Refusal { code, .. }) = result else {
-            panic!("an unparseable document is refused");
-        };
+    fn a_bad_value_is_refused_at_the_place_it_was_written() {
+        let (result, _) = validate_text("bad-value", "monitors {\n    global-scale 7\n}\n");
+        let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
+        assert!(message.contains("config.kdl:2:"), "{message}");
+        assert!(message.contains("monitors.global-scale"), "{message}");
+    }
+
+    #[test]
+    fn a_syntax_error_is_refused_at_the_place_it_was_written() {
+        let (result, _) = validate_text("syntax", "monitors {\n    global-scale 2\n");
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "invalid-config");
+        assert!(message.contains("config.kdl:"), "{message}");
+    }
+
+    #[test]
+    fn a_problem_in_an_included_file_names_that_file() {
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-include", std::process::id()));
+        std::fs::create_dir_all(dir.join("conf.d")).expect("a scratch directory");
+        std::fs::write(
+            dir.join("config.kdl"),
+            "monitors {\n    global-scale 2\n}\ninclude \"conf.d/*.kdl\"\n",
+        )
+        .expect("config");
+        std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug #true\n}\n").expect("a valid include");
+        std::fs::write(dir.join("conf.d/20-bad.kdl"), "\nmonitors {\n    global-scale 9\n}\n").expect("a bad include");
+        let mut out = Vec::new();
+        let result = validate(Some(&dir.join("config.kdl")), false, &mut out);
+        let _ = std::fs::remove_dir_all(&dir);
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "invalid-config");
+        assert!(
+            message.contains("20-bad.kdl:3:"),
+            "the included file and line: {message}"
+        );
+    }
+
+    #[test]
+    fn an_output_section_the_engine_refuses_is_reported_where_it_was_written() {
+        let (result, out) = validate_text(
+            "transform",
+            "output \"DP-1\" {\n    scale 1.5\n    transform \"rotate-90\"\n}\n",
+        );
+        assert_eq!(
+            result.expect("a refused transform is a warning, the document is valid"),
+            0
+        );
+        assert!(out.contains("config.kdl:3:"), "{out}");
+        assert!(out.contains("output.DP-1.transform"), "{out}");
+        assert!(out.contains("draws only `normal`"), "{out}");
+
+        let (result, _) = validate_text("half-position", "output \"DP-1\" {\n    position x=10\n}\n");
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "invalid-config");
+        assert!(message.contains("config.kdl:2:"), "{message}");
+        assert!(message.contains("output.DP-1.position"), "{message}");
+    }
+
+    /// With no FILE the user's config.kdl in the config directory is read; one that is not there is valid, and says so.
+    #[test]
+    fn no_file_checks_the_config_directorys_config_kdl() {
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-default", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let mut out = Vec::new();
+        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        assert_eq!(result.expect("an absent config.kdl is valid"), 0);
+        let text = String::from_utf8(out).expect("UTF-8 output");
+        assert!(text.starts_with("valid\nnote: there is no "), "{text}");
+        assert!(text.contains("built-in configuration"), "{text}");
+
+        std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 7\n}\n").expect("a bad config");
+        let mut out = Vec::new();
+        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "invalid-config");
+        assert!(message.contains("config.kdl:2:"), "{message}");
+
+        std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 2\n}\n").expect("a good config");
+        let mut out = Vec::new();
+        let result = validate_in(None, Some(dir.clone()), true, &mut out);
+        assert_eq!(result.expect("a valid config.kdl"), 0);
+        let json: Json = serde_json::from_slice(&out).expect("JSON output");
+        assert_eq!(json["valid"], json!(true));
+        assert_eq!(json["warnings"], json!([]));
+        assert!(
+            json["file"].as_str().is_some_and(|file| file.ends_with("config.kdl")),
+            "{json}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut out = Vec::new();
+        let (code, _) = refusal_message(validate_in(None, None, false, &mut out));
+        assert_eq!(code, "no-config-dir");
     }
 
     /// `validate` names the file the user gave; a missing one is refused, not reported valid.
     #[test]
     fn a_missing_file_is_refused_not_reported_valid() {
-        let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-absent.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-absent.kdl", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut out = Vec::new();
-        let Err(Failure::Refusal { code, message }) = validate(&path, false, &mut out) else {
+        let Err(Failure::Refusal { code, message }) = validate(Some(&path), false, &mut out) else {
             panic!("a missing file is refused");
         };
         assert_eq!(code, "io");

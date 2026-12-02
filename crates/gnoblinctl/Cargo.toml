@@ -30,6 +30,8 @@ gnoblin-schema = { path = "../gnoblin-schema" }
 # `config validate` parses a file with the runtime's own parser, so a document
 # that validates here is one the compositor accepts.
 gnoblin-config = { path = "../gnoblin-config" }
+# `config validate` reads the files with the reader's options, so an include's `~/` expands as it does in a session.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
 # `check` on a `shell.ts` loads the module graph through the runtime's own loader, so a
 # file that checks here is one the shell runtime loads; `types init` writes the editor files.
 gnoblin-js = { path = "../gnoblin-js" }

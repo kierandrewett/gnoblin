@@ -144,7 +144,7 @@ pub fn run(
                 js::check(&file, types, json, out, err)
             } else {
                 // Not a module the shell runtime loads: the configuration check, as `config validate`.
-                match verbs::validate(&file, json, out) {
+                match verbs::validate(Some(&file), json, out) {
                     Ok(code) => code,
                     Err(failure) => failure.report(err, json),
                 }
@@ -161,15 +161,14 @@ pub fn run(
             verb: verbs::Verb::ConfigValidate { path },
             json,
         } => {
-            if js::runs_in_dry_run_host(&path) {
+            match path {
                 // A TypeScript or JavaScript config is checked in process, as `check` does: it runs in the dry-run
                 // host, so the file is refused for the reasons the shell would give.
-                js::check(&path, false, json, out, err)
-            } else {
-                match verbs::validate(&path, json, out) {
+                Some(path) if js::runs_in_dry_run_host(&path) => js::check(&path, false, json, out, err),
+                path => match verbs::validate(path.as_deref(), json, out) {
                     Ok(code) => code,
                     Err(failure) => failure.report(err, json),
-                }
+                },
             }
         }
         cli::Invocation::Verb { verb, json } => match connection.connect() {

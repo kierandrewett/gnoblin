@@ -3205,6 +3205,7 @@ dependencies = [
  "gnoblin-core-impl",
  "gnoblin-js",
  "gnoblin-js-types",
+ "gnoblin-kdl",
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-proto",

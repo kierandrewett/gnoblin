@@ -278,16 +278,16 @@ fn run_without_session(args: &[&str]) -> (u8, String, String) {
 }
 
 /// The documented `config validate FILE` example, run for real: a valid file exits 0 and
-/// prints `valid`, a file that does not parse exits 1 with `invalid-config`. Exit 2 would be
-/// the clap usage error this test exists to catch, so it is refused by name.
+/// prints `valid`, a file that does not validate exits 1 with `invalid-config` and the place the setting was written.
+/// Exit 2 would be the clap usage error this test exists to catch, so it is refused by name.
 #[test]
 fn config_validate_runs_on_a_valid_and_an_invalid_file() {
     let dir = std::env::temp_dir().join(format!("gnoblinctl-docs-validate-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a scratch directory");
-    let valid = dir.join("valid.json");
-    let invalid = dir.join("invalid.json");
-    std::fs::write(&valid, "{}\n").expect("the valid file is written");
-    std::fs::write(&invalid, "this is not json\n").expect("the invalid file is written");
+    let valid = dir.join("valid.kdl");
+    let invalid = dir.join("invalid.kdl");
+    std::fs::write(&valid, "monitors {\n    global-scale 2\n}\n").expect("the valid file is written");
+    std::fs::write(&invalid, "monitors {\n    global-scale 7\n}\n").expect("the invalid file is written");
     let valid_path = valid.to_string_lossy().into_owned();
     let invalid_path = invalid.to_string_lossy().into_owned();
 
@@ -302,6 +302,7 @@ fn config_validate_runs_on_a_valid_and_an_invalid_file() {
         err.contains("invalid-config"),
         "the refusal names `invalid-config`: {err}"
     );
+    assert!(err.contains("invalid.kdl:2:"), "the refusal names the line: {err}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

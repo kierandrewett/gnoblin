@@ -1,8 +1,151 @@
 # Configuration files
 
-Your configuration is one shell file in the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
-variable is an absolute path. The file is a program: it runs from top to bottom against live objects such as `gnoblin.input`,
-`gnoblin.workspaces` and `gnoblin.clients`, and what it sets is what the desktop does. Nothing is layered under it.
+Gnoblin reads two kinds of file from the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
+variable is an absolute path:
+
+- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and the
+  list of plugins to load. It is data, written in [KDL](https://kdl.dev), and it can include other files.
+- A shell file is a program. It runs from top to bottom against live objects such as `gnoblin.input`, `gnoblin.workspaces`
+  and `gnoblin.clients`, and what it sets is what the desktop does.
+
+Both are optional. A setting in `config.kdl` wins over the same setting a shell file sets, so `config.kdl` is the place for
+what you always want and the shell file is the place for behaviour.
+
+## Write config.kdl
+
+A section is a node named after what it configures, and a setting is a node inside it. Everything is checked when the file is
+read, and a mistake names the file, line and column it was written at.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+
+// A section: the keyboard's repeat behaviour, two blocks deep.
+input {
+    keyboard {
+        // Milliseconds a held key waits before it starts to repeat.
+        delay 250
+        // Milliseconds between repeats.
+        repeat-interval 33
+    }
+}
+
+// A section with one setting: focus follows the pointer.
+window-management {
+    focus-mode "hover"
+}
+
+// Some sections hold a node for each thing, keyed by its name. This one is a monitor,
+// named by its connector. `gnoblinctl output list` prints the names.
+output "DP-1" {
+    mode "2560x1440@144"
+    scale 1.25
+    position x=0 y=0
+}
+```
+
+A line starts a comment with `//`, and `/-` in front of a node turns the whole node off. Strings are written in double quotes
+and booleans as `#true` and `#false`.
+
+Check a file without starting a session:
+
+```sh
+gnoblinctl config validate                # your ~/.config/gnoblin/config.kdl, and every file it includes
+gnoblinctl config validate ./other.kdl    # one file you name
+```
+
+With no file, an absent `config.kdl` is valid: the session starts from the built-in configuration. The check prints each
+problem as `file:line:column: text`, and exits 1 when there is an error. A deprecated spelling or a setting no plugin owns is a
+warning, and the file still validates.
+
+## Split config.kdl into files
+
+A top-level `include` reads another file at that place. The included nodes take the line's place, so where you put the line
+decides what overrides what: a drop-in directory that should override goes at the end, and one that supplies defaults goes at
+the top.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+
+// Defaults first: a file here can be overridden by anything below it.
+include "defaults.kdl"
+
+window-management {
+    focus-mode "hover"
+}
+
+// Every .kdl file in conf.d, in file name order: 10-monitors.kdl before 20-input.kdl.
+// An empty or missing conf.d is fine, so you can create it later.
+include "conf.d/*.kdl"
+
+// One file that may not exist on this machine. A missing file is a warning, not an error.
+include "~/.config/gnoblin/local.kdl" optional=#true
+```
+
+```kdl
+// ~/.config/gnoblin/conf.d/10-monitors.kdl
+// A drop-in is an ordinary file of sections. Nothing marks it as a fragment.
+output "DP-1" {
+    scale 1.5
+}
+```
+
+| Rule            | Behaviour                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| Where           | At the top level only. An `include` inside a section is an error.                                    |
+| Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`. |
+| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                   |
+| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                    |
+| Hidden files    | A glob never matches a name that starts with `.`, and never matches a directory.                     |
+| Empty glob      | Not an error.                                                                                        |
+| Missing file    | An error that names the `include` line. With `optional=#true` it is a warning.                       |
+| Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8. |
+| Syntax error    | Always an error, in any file.                                                                        |
+| Nesting         | A file may include files. More than 16 levels deep is an error.                                      |
+| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                        |
+| The same file   | A second include of a file is skipped with a warning that names both lines.                          |
+
+### How sections merge
+
+Files are merged by what they say, whatever the setting means, so `gnoblinctl config validate` and the session read one
+document.
+
+- **A block** (`input { ... }`) merges with an earlier block of the same name, setting by setting.
+- **A keyed block** (`output "DP-1" { ... }`) merges with the earlier block of the same name and key.
+- **A setting** (`scale 1.5`) replaces the earlier setting of that name whole.
+- **`reset=#true`** on a block drops everything earlier in it, then applies its own content.
+- **`remove=#true`** on a node deletes the earlier node of that name and key.
+- A merged node keeps the place where it first appeared.
+
+```kdl
+// ~/.config/gnoblin/conf.d/90-laptop.kdl
+// Merges with the output "DP-1" above: the mode stays, the scale changes.
+output "DP-1" {
+    scale 2
+}
+
+// Forget everything the files above said inside input, then set only this.
+input reset=#true {
+    keyboard {
+        delay 400
+    }
+}
+
+// This machine has no second monitor: drop that section.
+output "HDMI-A-1" remove=#true
+```
+
+Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1`, `Mod4+Shift+1` and
+`Super+Shift+1` are one key.
+
+### Reload
+
+A running session watches `config.kdl`, every file it includes and the directory each glob reads. Saving any of them, an editor's
+save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
+yet watches the nearest directory above it, so creating `conf.d/` counts.
+
+- A setting you delete is back to its default.
+- A document with an error anywhere keeps the running configuration. `gnoblinctl config reload` prints the error with its file,
+  line and column.
 
 ## Choose the file
 
@@ -22,15 +165,16 @@ Gnoblin runs one shell, chosen at start. It takes the first of these that names 
 1. The command line: `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin --shell NAME`.
 2. The `GNOBLIN_SHELL` variable: a path when it has a `/`, else the name of an installed shell. A running compositor does
    not see a variable you set in a terminal.
-3. `[shell]` in `config.toml`: `default = "NAME"` or `path = "..."`.
+3. `plugins` in `config.kdl`: an entry that names an installed shell (`plugins { tiler }`) or `shell path="..."`.
 4. A shell file in the config directory.
 5. An installed shell in `~/.local/share/gnoblin/shells/`.
 6. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
 7. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
 
 With no user config, the session runs the stock config. `gnoblin --list-shells` prints the shells Gnoblin can see and the
-one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no drop-in
-directories such as `/etc/gnoblin/conf.d`, so a setting a package suggests goes in your shell file.
+one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no system directory such
+as `/etc/gnoblin/conf.d` by itself: a package's suggested settings are a file you include, such as
+`include "/etc/gnoblin/conf.d/*.kdl"` in `config.kdl`.
 
 ## Write a starter
 

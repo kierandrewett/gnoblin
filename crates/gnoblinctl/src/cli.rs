@@ -502,16 +502,19 @@ fn verb_commands() -> Vec<Command> {
                 Command::new("validate")
                     .about("Check a configuration file without connecting to a session.")
                     .long_about(
-                        "Check a configuration file without connecting to a session. A .ts, .mts, .js or .mjs file is \
-                         checked in process exactly as `gnoblinctl check` checks it; a JSON document is checked \
-                         against the configuration schema.",
+                        "Check a configuration file without connecting to a session. With no FILE it checks your \
+                         config.kdl in the config directory (a missing one is valid: the session starts from the \
+                         built-in configuration). The file and everything it includes are read, merged and checked \
+                         against the configuration schema, and each problem names the file, line and column it was \
+                         written at. A .ts, .mts, .js or .mjs file is checked in process exactly as `gnoblinctl \
+                         check` checks it.",
                     )
                     .arg(
                         Arg::new("file")
                             .value_name("FILE")
-                            .required(true)
+                            .required(false)
                             .value_parser(value_parser!(PathBuf))
-                            .help("The configuration file or document to check."),
+                            .help("The config.kdl or shell file to check. Default: config.kdl in the config directory."),
                     ),
             )
             .subcommand(
@@ -663,7 +666,7 @@ fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usa
         "get" => verbs::Verb::ConfigGet,
         "reload" => verbs::Verb::ConfigReload,
         "validate" => verbs::Verb::ConfigValidate {
-            path: sub.get_one::<PathBuf>("file").cloned().expect("clap requires the file"),
+            path: sub.get_one::<PathBuf>("file").cloned(),
         },
         "list" | "watch" => {
             let object = tree::CliObject::find("config").expect("the schema declares the `config` object");
