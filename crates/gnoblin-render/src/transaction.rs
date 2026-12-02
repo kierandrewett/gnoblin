@@ -27,11 +27,15 @@
 //!   (`not-finite`) and form a curve from 0 to 1, monotonic and within `[0, 1]`
 //!   (`bad-curve`).
 //! - `call`: node exists; the class has the method (`unknown-member`).
-//! - `new`: the class exists (`unknown-class`); the id is free (`duplicate-node`);
-//!   the scene's caps hold (`too-many-nodes`).
+//! - `new`: the class exists (`unknown-class`); the shell makes neither a `window` nor a
+//!   `surface` (`not-owner`: the compositor makes every window node and every client
+//!   surface node); the id is free (`duplicate-node`); the scene's caps hold
+//!   (`too-many-nodes`).
 //! - `insert`: both nodes exist (`unknown-node`); the root is not moved
-//!   (`root-immutable`); the actor may move the node (`not-owner`); the move is not
-//!   a cycle (`cycle`) and not deeper than the cap (`too-deep`).
+//!   (`root-immutable`); the actor may move the node (`not-owner`: the shell never moves a
+//!   node the compositor parented, which includes a window's toplevel surface node); the
+//!   move is not a cycle (`cycle`); it puts no window under a window and no node that holds
+//!   a window under one (`window-nested`); and it is not deeper than the cap (`too-deep`).
 //! - `destroy`: the node exists; the root is not destroyed (`root-immutable`); the
 //!   actor owns the node (`not-owner`).
 //!
@@ -137,6 +141,8 @@ pub enum Code {
     TooManyNodes,
     /// A node would sit deeper than [`crate::scene_ids::MAX_DEPTH`].
     TooDeep,
+    /// A move would put a `window` node inside another window's subtree, or a node that holds a window under one.
+    WindowNested,
     /// Declared for another slice: a base revision no longer matches.
     StaleBase,
     /// Declared for another slice: a serial is not valid.
@@ -177,6 +183,7 @@ impl Code {
             Self::TooLarge => "too-large",
             Self::TooManyNodes => "too-many-nodes",
             Self::TooDeep => "too-deep",
+            Self::WindowNested => "window-nested",
             Self::StaleBase => "stale-base",
             Self::InvalidSerial => "invalid-serial",
             Self::NotPrivileged => "not-privileged",
@@ -649,6 +656,11 @@ fn new_node(
 ) -> Result<(), Code> {
     if !classes.has_class(class) {
         return Err(Code::UnknownClass);
+    }
+    // The compositor makes every window node and every client surface node, so the tree can say what a window is: a
+    // shell that could make one could name any node a window or a client's surface.
+    if actor == Actor::Shell && matches!(class, "window" | "surface") {
+        return Err(Code::NotOwner);
     }
     work.insert_as(actor, id, NodeSpec::new(Rect::new(0, 0, 0, 0)))
         .map_err(|error| scene_code(&error))?;
@@ -1380,6 +1392,7 @@ const fn scene_code(error: &SceneError) -> Code {
         SceneError::OutOfBounds { .. } => Code::OutOfBounds,
         SceneError::TooManyNodes => Code::TooManyNodes,
         SceneError::TooDeep => Code::TooDeep,
+        SceneError::WindowNested { .. } => Code::WindowNested,
         SceneError::NonFinite { .. } => Code::NotFinite,
         SceneError::IndexOutOfRange { .. } => Code::OutOfRange,
         _ => Code::BadValue,
