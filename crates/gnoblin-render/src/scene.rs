@@ -89,6 +89,9 @@ use crate::matrix::Mat4;
 use crate::scene_ids::{Actor, COMPOSITOR_ID_BASE, MAX_DEPTH, MAX_NODES};
 use crate::transaction::TreeValue;
 
+/// The class of a window node. The scene keeps no node of this class inside another's subtree ([`SceneError::WindowNested`]).
+const WINDOW_CLASS: &str = "window";
+
 /// The default number of damage rectangles per output.
 ///
 /// Eight is the size at which a frame's rectangle list is still cheaper than a
@@ -373,6 +376,14 @@ pub enum SceneError {
     TooManyNodes,
     /// The node would sit deeper than the maximum depth.
     TooDeep,
+    /// The move would put a `window` node inside another window's subtree, or a window's subtree under a window: a node may
+    /// have at most one window above it.
+    WindowNested {
+        /// The window that would sit inside `outer`.
+        inner: NodeId,
+        /// The window that would contain it.
+        outer: NodeId,
+    },
 }
 
 impl std::fmt::Display for SceneError {
@@ -382,6 +393,9 @@ impl std::fmt::Display for SceneError {
             Self::NotOwner(id) => write!(formatter, "node {id} belongs to another owner"),
             Self::TooManyNodes => write!(formatter, "the scene is full"),
             Self::TooDeep => write!(formatter, "the node would be too deep"),
+            Self::WindowNested { inner, outer } => {
+                write!(formatter, "window {inner} cannot be inside window {outer}")
+            }
             Self::UnknownNode(id) => write!(formatter, "no node {id}"),
             Self::UnknownParent(id) => write!(formatter, "no parent {id}"),
             Self::NonFinite { field } => write!(formatter, "`{field}` is not finite"),
@@ -732,6 +746,11 @@ impl Scene {
             if subtree.contains(&parent) {
                 return Err(SceneError::Cycle { node: id, parent });
             }
+            if let Some(outer) = self.window_at_or_above(parent)
+                && let Some(inner) = subtree.iter().copied().find(|node| self.is_window(*node))
+            {
+                return Err(SceneError::WindowNested { inner, outer });
+            }
             if self.depth_of(parent) + self.subtree_height(id) > MAX_DEPTH {
                 return Err(SceneError::TooDeep);
             }
@@ -1037,10 +1056,44 @@ impl Scene {
     }
 
     /// Set a node's class. The class is schema metadata and changes no pixels.
+    ///
+    /// A node cannot become a `window` while a window is above it or inside it ([`SceneError::WindowNested`]).
     pub fn set_class(&mut self, id: NodeId, class: Option<String>) -> Result<(), SceneError> {
-        let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
+        if !self.nodes.contains_key(&id) {
+            return Err(SceneError::UnknownNode(id));
+        }
+        if class.as_deref() == Some(WINDOW_CLASS) {
+            if let Some(outer) = self.nodes[&id]
+                .parent
+                .and_then(|parent| self.window_at_or_above(parent))
+            {
+                return Err(SceneError::WindowNested { inner: id, outer });
+            }
+            let below = self.subtree_ids(id);
+            if let Some(inner) = below.into_iter().skip(1).find(|node| self.is_window(*node)) {
+                return Err(SceneError::WindowNested { inner, outer: id });
+            }
+        }
+        let node = self.nodes.get_mut(&id).expect("node existence checked above");
         node.class = class;
         Ok(())
+    }
+
+    /// Whether a node is of class `window`.
+    fn is_window(&self, id: NodeId) -> bool {
+        self.class(id) == Some(WINDOW_CLASS)
+    }
+
+    /// The nearest window that is `id` or above it, or `None` when there is none.
+    fn window_at_or_above(&self, id: NodeId) -> Option<NodeId> {
+        let mut current = Some(id);
+        while let Some(node) = current {
+            if self.is_window(node) {
+                return Some(node);
+            }
+            current = self.nodes.get(&node).and_then(Node::parent);
+        }
+        None
     }
 
     /// The value the tree last accepted for `key` on a node, or `None` when it has none.
@@ -1524,6 +1577,58 @@ impl Scene {
             })
     }
 
+    /// The rectangle a node's subtree draws into, in the node's own plane and in whole pixels (rounded outward), or
+    /// `None` for an unknown node. This is the rectangle a capture of the node as a window has to cover.
+    ///
+    /// It is the union of the node's own area ([`Scene::absolute_bounds`]'s local rectangle: its bounds, its `draw_extent`
+    /// and its effects' padding, with the room a frame shadow or a border takes around its decoration children) and the
+    /// same area of every node below it that draws, each placed in the node's plane by the transforms between them.
+    ///
+    /// What does not count:
+    /// - the node's own `visible`, `opacity` and placement transform: the extent is the subtree as it is, not as the
+    ///   shell now shows it, so a hidden, faded or moved window has the extent it would show;
+    /// - a descendant that is not `visible`, or whose own opacity is 0, and everything under it;
+    /// - what a `clip` cuts: a node with `clip` set cuts everything under it to its own rectangle, so a child that
+    ///   reaches past a clipping ancestor adds only the part inside it, and one wholly outside adds nothing. The node's own
+    ///   `clip` cuts its children too. A rotated clip cuts to the bounding box of its projected rectangle;
+    /// - a descendant with an empty rectangle, or one a perspective camera puts behind the eye.
+    #[must_use]
+    pub fn subtree_extent(&self, root: NodeId) -> Option<Rect> {
+        let root_node = self.nodes.get(&root)?;
+        let mut extent = self.visual_area(root, root_node);
+        let root_clip = root_node.clip.then(|| root_node.bounds.to_f64());
+        let mut pending = vec![(root, root_node.content_matrix(), root_clip)];
+        while let Some((parent, frame, clip)) = pending.pop() {
+            for child in self.nodes.get(&parent).map_or(&[][..], |node| &node.children[..]) {
+                let Some(node) = self.nodes.get(child) else {
+                    continue;
+                };
+                if !node.visible || node.transform.opacity <= 0.0 {
+                    continue;
+                }
+                let world = frame.mul(&node.local_matrix());
+                if let Some(drawn) = project_bounds(&world, self.visual_area(*child, node))
+                    && let Some(shown) = clipped(clip, drawn)
+                {
+                    extent = extent.union(shown);
+                }
+                let below = if node.clip {
+                    // What a clipping node holds is cut to its rectangle, and nothing is left when that is wholly cut away.
+                    let Some(cut) =
+                        project_bounds(&world, node.bounds.to_f64()).and_then(|bounds| clipped(clip, bounds))
+                    else {
+                        continue;
+                    };
+                    Some(cut)
+                } else {
+                    clip
+                };
+                pending.push((*child, world.mul(&node.content_matrix()), below));
+            }
+        }
+        Some(extent.to_pixel())
+    }
+
     /// A node's own rectangle on the output plane, before its effect padding, as its current
     /// transform places it. A renderer draws a window's content here, so a moved or scaled node
     /// shows where its animated pose puts it rather than where its target is.
@@ -1864,6 +1969,20 @@ fn project_bounds(world: &Mat4, rect: RectF) -> Option<RectF> {
         width: max_x - min_x,
         height: max_y - min_y,
     })
+}
+
+/// `rect` cut to `clip` when there is one, or `None` when nothing of it is left: the rectangle has no area, or lies outside the clip.
+fn clipped(clip: Option<RectF>, rect: RectF) -> Option<RectF> {
+    let (left, top, right, bottom) = match clip {
+        Some(clip) => (
+            rect.x.max(clip.x),
+            rect.y.max(clip.y),
+            rect.right().min(clip.right()),
+            rect.bottom().min(clip.bottom()),
+        ),
+        None => (rect.x, rect.y, rect.right(), rect.bottom()),
+    };
+    (right > left && bottom > top).then(|| RectF::new(left, top, right - left, bottom - top))
 }
 
 /// The index a child lands at: `None` means last, and an index past `len` is refused.
@@ -2591,6 +2710,269 @@ mod tests {
         assert!(
             scene.take_damage().for_output(OutputId::new(0)).is_none(),
             "a flag that did not change damages nothing"
+        );
+    }
+
+    // -- The extent of a subtree --------------------------------------------------------------------------------------
+
+    /// A window at (100, 100) 200 by 200, the way the compositor places one, and the shell's nodes under it.
+    fn extent_window() -> (Scene, NodeId) {
+        let mut scene = Scene::new();
+        let window = NodeId::new(1);
+        scene
+            .insert(window, NodeSpec::new(rect(0, 0, 200, 200)))
+            .expect("window");
+        scene.set_class(window, Some("window".to_owned())).expect("class");
+        scene.set_transform(window, placed_at(100.0, 100.0)).expect("placed");
+        (scene, window)
+    }
+
+    fn placed_at(x: f64, y: f64) -> VisualTransform {
+        VisualTransform {
+            base: gnoblin_types::Transform::translate(x, y),
+            ..VisualTransform::IDENTITY
+        }
+    }
+
+    /// A child `raw` of `parent` with `bounds`, changed by `change`.
+    fn child_of(
+        scene: &mut Scene,
+        raw: u64,
+        parent: NodeId,
+        bounds: Rect,
+        change: impl FnOnce(&mut NodeSpec),
+    ) -> NodeId {
+        let node = NodeId::new(raw);
+        let mut spec = NodeSpec::new(bounds);
+        spec.parent = Some(parent);
+        change(&mut spec);
+        scene.insert(node, spec).expect("child");
+        node
+    }
+
+    #[test]
+    fn an_unknown_node_has_no_extent_and_a_bare_window_has_its_own_rectangle() {
+        let (scene, window) = extent_window();
+        assert_eq!(scene.subtree_extent(NodeId::new(99)), None);
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 200)),
+            "in the node's own plane, so the placement at (100, 100) is not in it"
+        );
+    }
+
+    #[test]
+    fn the_window_nodes_own_visibility_opacity_and_placement_are_not_applied() {
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, -28, 200, 28), |_| {});
+        let shown = scene.subtree_extent(window);
+        scene.set_visible(window, false).expect("hidden");
+        let mut faded = placed_at(500.0, 400.0);
+        faded.opacity = 0.0;
+        scene.set_transform(window, faded).expect("faded and moved");
+        assert_eq!(shown, Some(rect(0, -28, 200, 228)));
+        assert_eq!(
+            scene.subtree_extent(window),
+            shown,
+            "a capture is the window as it is, not as the shell shows it"
+        );
+    }
+
+    #[test]
+    fn children_outside_the_window_rectangle_grow_the_extent() {
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, -28, 200, 28), |_| {});
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, -28, 200, 228)),
+            "a titlebar above"
+        );
+        child_of(&mut scene, 3, window, rect(-40, -40, 280, 280), |_| {});
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-40, -40, 280, 280)),
+            "a glow all around"
+        );
+    }
+
+    #[test]
+    fn the_client_surface_past_the_window_geometry_is_in_the_extent() {
+        let (mut scene, window) = extent_window();
+        // A client that draws a 30 pixel shadow margin: its whole buffer is 260 by 260, placed 30 pixels up and left.
+        child_of(&mut scene, 2, window, rect(0, 0, 260, 260), |spec| {
+            spec.transform = placed_at(-30.0, -30.0);
+        });
+        assert_eq!(scene.subtree_extent(window), Some(rect(-30, -30, 260, 260)));
+        scene
+            .set_draw_extent(window, Some(rect(-30, -30, 300, 260)))
+            .expect("a draw extent on the window node");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-30, -30, 300, 260)),
+            "the node's own draw extent counts too"
+        );
+    }
+
+    #[test]
+    fn the_window_nodes_effects_pad_the_extent() {
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, -28, 200, 28), |_| {});
+        scene.set_effects(window, shadow_of(false)).expect("a content shadow");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-10, -28, 220, 238)),
+            "the bar is not padded by the window's content shadow"
+        );
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, -28, 200, 28), |_| {});
+        scene.set_effects(window, shadow_of(true)).expect("a frame shadow");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-10, -38, 220, 248)),
+            "a frame shadow reaches 10 pixels above the 28 pixel bar"
+        );
+    }
+
+    #[test]
+    fn a_descendants_effects_pad_its_own_rectangle_only() {
+        let (mut scene, window) = extent_window();
+        let glow = child_of(&mut scene, 2, window, rect(50, 50, 20, 20), |_| {});
+        scene.set_effects(glow, shadow_of(false)).expect("a shadow");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 200)),
+            "inside the window already"
+        );
+        scene
+            .set_transform(glow, placed_at(160.0, 0.0))
+            .expect("moved to the right edge");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 240, 200)),
+            "50 + 160 + 20 + 10 of shadow"
+        );
+    }
+
+    #[test]
+    fn a_hidden_or_transparent_descendant_adds_nothing_and_neither_does_what_is_under_it() {
+        let (mut scene, window) = extent_window();
+        let hidden = child_of(&mut scene, 2, window, rect(300, 0, 10, 10), |spec| spec.visible = false);
+        child_of(&mut scene, 3, hidden, rect(0, 0, 50, 50), |spec| {
+            spec.transform = placed_at(0.0, 600.0)
+        });
+        let mut clear = VisualTransform::IDENTITY;
+        clear.opacity = 0.0;
+        let transparent = child_of(&mut scene, 4, window, rect(0, 300, 10, 10), |spec| {
+            spec.transform = clear
+        });
+        child_of(&mut scene, 5, transparent, rect(0, 0, 50, 50), |spec| {
+            spec.transform = placed_at(0.0, 600.0)
+        });
+        assert_eq!(scene.subtree_extent(window), Some(rect(0, 0, 200, 200)));
+        let mut half = VisualTransform::IDENTITY;
+        half.opacity = 0.5;
+        scene.set_transform(transparent, half).expect("half transparent");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 650)),
+            "a faded node is still drawn, and what is under it; what is under the hidden node still is not"
+        );
+    }
+
+    #[test]
+    fn a_descendants_transform_places_its_area_in_the_window_plane() {
+        let (mut scene, window) = extent_window();
+        let moved = child_of(&mut scene, 2, window, rect(0, 0, 50, 50), |spec| {
+            spec.transform = placed_at(300.0, 10.0);
+        });
+        assert_eq!(scene.subtree_extent(window), Some(rect(0, 0, 350, 200)));
+        // Two levels: the grandchild sits in the child's plane, which is moved.
+        child_of(&mut scene, 3, moved, rect(0, 0, 10, 10), |spec| {
+            spec.transform = placed_at(0.0, 400.0)
+        });
+        assert_eq!(scene.subtree_extent(window), Some(rect(0, 0, 350, 420)));
+        // A scale about the centre of the child's rectangle, on a window of its own.
+        let (mut scene, window) = extent_window();
+        let scaled = child_of(&mut scene, 2, window, rect(0, 0, 50, 50), |_| {});
+        let mut transform = placed_at(300.0, 10.0);
+        transform.base.scale = Vec3::new(2.0, 2.0, 1.0);
+        scene.set_transform(scaled, transform).expect("moved and scaled");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, -15, 375, 215)),
+            "the 50 pixel child doubled about its centre spans 275 to 375 across and -15 to 85 down"
+        );
+    }
+
+    #[test]
+    fn a_clip_cuts_what_its_children_draw() {
+        let (mut scene, window) = extent_window();
+        // A clipping node half outside the window, holding a child far bigger than itself.
+        let holder = child_of(&mut scene, 2, window, rect(150, 150, 100, 100), |spec| spec.clip = true);
+        child_of(&mut scene, 3, holder, rect(-400, -400, 1000, 1000), |_| {});
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 250, 250)),
+            "the child adds the part of itself inside the clipping node, and the node adds its own rectangle"
+        );
+        scene.set_clip(holder, false).expect("clip off");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-400, -400, 1000, 1000)),
+            "without the clip the child is whole"
+        );
+    }
+
+    #[test]
+    fn a_clip_cuts_what_is_wholly_outside_it_and_clips_nest() {
+        let (mut scene, window) = extent_window();
+        let outer = child_of(&mut scene, 2, window, rect(0, 0, 100, 100), |spec| spec.clip = true);
+        let inner = child_of(&mut scene, 3, outer, rect(50, 50, 300, 300), |spec| spec.clip = true);
+        child_of(&mut scene, 4, inner, rect(0, 0, 500, 500), |_| {});
+        child_of(&mut scene, 5, outer, rect(400, 400, 20, 20), |_| {});
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 200)),
+            "everything is cut to the outer rectangle, which is in the window"
+        );
+    }
+
+    #[test]
+    fn the_window_nodes_own_clip_cuts_its_children_and_not_its_own_padding() {
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, -28, 200, 28), |_| {});
+        scene.set_clip(window, true).expect("clip");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 200)),
+            "a titlebar above a clipping window is cut"
+        );
+        scene.set_effects(window, shadow_of(false)).expect("a shadow");
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(-10, -10, 220, 220)),
+            "the shadow is the window's own and stays"
+        );
+    }
+
+    #[test]
+    fn an_empty_descendant_and_a_fraction_of_a_pixel() {
+        let (mut scene, window) = extent_window();
+        child_of(&mut scene, 2, window, rect(0, 0, 0, 0), |spec| {
+            spec.transform = placed_at(1000.0, 1000.0)
+        });
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, 0, 200, 200)),
+            "a node with no area draws nothing"
+        );
+        child_of(&mut scene, 3, window, rect(0, 0, 10, 10), |spec| {
+            spec.transform = placed_at(200.4, -0.4)
+        });
+        assert_eq!(
+            scene.subtree_extent(window),
+            Some(rect(0, -1, 211, 201)),
+            "the extent covers whole pixels: it rounds outward"
         );
     }
 }

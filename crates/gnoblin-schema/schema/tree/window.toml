@@ -11,6 +11,17 @@ version = "0.2.0"
 # sent to the client as the size of its window geometry (the `xdg_toplevel.configure` size), so a size written to
 # `width` and `height` comes back unchanged. The surface's pixels outside the rectangle are drawn and are hit only
 # where the client's input region says.
+#
+# The window node is what makes a window a window: the window is the node's subtree, and anything the shell inserts
+# under the node (a frame, a title bar, a shadow, a badge) is part of it, while a node placed beside it is not. The
+# compositor makes the node when the window first has content, with one child of its own, the window's toplevel
+# `surface` node (`role` `toplevel`), which is the client's surface: its rectangle is the client's whole buffer. The
+# compositor destroys the node and its toplevel surface node together, and the shell
+# may place the node but never makes, re-classes or destroys one: a `new` of class `window` (or of `surface`) from the
+# shell is refused `not-owner`, and so is moving or destroying the toplevel surface node. A window cannot be inside
+# another window's subtree and cannot hold one: an `insert` that would put a `window` node under a node that has a
+# `window` at or above it, or a node that holds a `window` under one, is refused `window-nested`. A dialog is its own
+# window node, related to its parent by `parent_window`, never placed inside it.
 [[object]]
 name = "window"
 since = "0.2.0"
@@ -203,4 +214,38 @@ name = "presented"
 type = "uint"
 since = "0.2.0"
 default = 0
+readonly = true
+
+# The identifier the window is published under on `ext_foreign_toplevel_list_v1`: `gnoblin-` followed by sixteen hex
+# digits derived from the window's identity, such as `gnoblin-000000000000002a`. A program that reads the tree and also
+# binds the list (an extension in its own process) pairs a window node with its list handle by this text. The compositor
+# writes it when it makes the node and it never changes while the node lives. Read-only.
+[[object.property]]
+name = "toplevel_id"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+# The rectangle the window's subtree draws into, as `[x, y, width, height]` in logical pixels in the window node's own
+# plane: its origin is the top-left of the window geometry, so a title bar above the window has a negative `y`, and the
+# window geometry itself is `[0, 0, width, height]` (the node's `width` and `height`). It is whole pixels, rounded
+# outward, and it is the area a capture of the window has to cover.
+#
+# It is the union of the window rectangle, the room the window's own `effects` (shadow, border) take around it and
+# around its frame, and the drawn area of every node under the window node: the client's whole surface, margin
+# included, its popups and subsurfaces, and every node the shell inserted anywhere under it. A node counts as the
+# shell shows it: a descendant that is not `visible` or has opacity 0 adds nothing, nor does anything under it; its
+# `transform` places it; its own `effects` pad it; and a node with `clip` set cuts what is under it to its own
+# rectangle, so a child that reaches past a clipping ancestor adds only the part inside. The window node's own
+# `visible`, `opacity` and placement transform are not applied: a hidden, faded or moved window has the extent it would
+# show. A blur (`blur` effect) adds nothing, as it draws no pixels beyond the node.
+#
+# The compositor writes it when the window first has content and again whenever the subtree changes it, at most once
+# a frame. It is empty (`[]`) until then. Read-only.
+[[object.property]]
+name = "extent"
+type = "list<double>"
+since = "0.2.0"
+default = []
 readonly = true

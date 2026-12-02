@@ -139,6 +139,9 @@ use layers::LayerNode;
 mod surface_shell;
 pub use surface_shell::{PickSurface, SurfaceShell};
 
+mod window_node;
+use window_node::ToplevelNode;
+
 mod seat_input;
 pub use seat_input::ShellCursor;
 
@@ -468,6 +471,9 @@ struct WindowNode {
     /// The draw and hit extents last set on the node, in the node's local plane, so a sync that changes neither
     /// damages nothing.
     applied_extents: (Option<Rect>, Option<Rect>),
+    /// The scene node of the window's toplevel surface, the child of the window's node that stands for the client's
+    /// whole buffer. It lives and dies with the window's node.
+    toplevel: Option<ToplevelNode>,
     /// The surfaces below the window's toplevel surface, and the nodes made for them.
     tree: SurfaceTree,
     /// What the window's own surface's pixels are, and what the last commit changed in them.
@@ -956,6 +962,7 @@ impl Composer {
     /// that is stale, and a buffer `reader` answers `None` for is masked.
     pub fn begin_frame_reading(&mut self, reader: &mut ReadDmabuf<'_>) {
         let dirty = self.scene.take_dirty();
+        self.publish_extents(&dirty);
         self.take_secure_scope();
         self.render_canvases();
         // A change under the lock node dirties the node itself, which is how the lock cover knows to be drawn again.
@@ -1147,6 +1154,7 @@ impl Composer {
                 published_geometry: None,
                 hit_extent: None,
                 applied_extents: (None, None),
+                toplevel: None,
                 tree: SurfaceTree::default(),
                 track: ContentTrack::new(),
                 snapshot_key: None,
@@ -3433,6 +3441,7 @@ impl Composer {
             if let Some(entry) = self.windows.get_mut(&window) {
                 entry.node = None;
                 entry.applied_extents = (None, None);
+                entry.toplevel = None;
                 // The nodes under the window's node went with it; the tree is kept to be made again.
                 entry.tree.nodes.clear();
                 entry.tree.keys.clear();
@@ -3462,6 +3471,7 @@ impl Composer {
                     let _ = self.scene.set_transform(node, current);
                 }
                 self.apply_extents(window);
+                self.sync_toplevel_surface(window);
                 self.publish_geometry(window);
                 self.retarget(window, animate);
                 self.sync_tree(TreeOwner::Window(window));
@@ -3496,6 +3506,11 @@ impl Composer {
                             None => (String::new(), String::new()),
                         };
                         self.tree_ready.push(id);
+                        self.write(
+                            id,
+                            member::window::TOPLEVEL_ID,
+                            TreeValue::Text(window.toplevel_identifier()),
+                        );
                         for (key, value) in [(member::window::TITLE, title), (member::window::APP_ID, app_id)] {
                             // An empty text is the schema's default, which the node reads without a write.
                             if !value.is_empty() {
@@ -3508,6 +3523,7 @@ impl Composer {
                             entry.applied_extents = (None, None);
                         }
                         self.apply_extents(window);
+                        self.sync_toplevel_surface(window);
                         self.publish_geometry(window);
                         if fades_in {
                             self.retarget_over(window, true, self.motion_policy.map_fade_ms);
@@ -3835,6 +3851,10 @@ mod decorated_window_tests;
 #[cfg(test)]
 #[path = "surface_tree_tests.rs"]
 mod surface_tree_tests;
+
+#[cfg(test)]
+#[path = "window_node_tests.rs"]
+mod window_node_tests;
 
 #[cfg(all(test, feature = "gles"))]
 #[path = "view_gpu_tests.rs"]

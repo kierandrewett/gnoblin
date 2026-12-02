@@ -37,6 +37,10 @@
 //! - **Hit testing is the inverse of rendering.** [`Scene::hit_test`] maps the
 //!   point through the inverse of the same matrix chain, so a hit cannot
 //!   disagree with the drawn position.
+//! - **A window is a window node's subtree.** The scene never holds a `window` node with another `window` node above it
+//!   ([`SceneError::WindowNested`]), whoever moves it, and the shell's transactions cannot make a `window` or a `surface`
+//!   node (`not-owner`), so the compositor's window nodes are the only ones. [`Scene::subtree_extent`] is the rectangle a
+//!   window's subtree draws into. See `DESIGN.md`.
 //!
 //! # Modules
 //!

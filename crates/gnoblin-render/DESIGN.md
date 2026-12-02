@@ -1,7 +1,11 @@
 # The window node: the node that is the window
 
-Status: design, not implemented. The scene tree in this crate holds the window node, so the rationale lives here; open
-work is in Beads.
+Status: design. Lane 1 (core schema and refusals) is implemented: R1 (the window node and its toplevel surface node are
+made and destroyed together, as a window node's compositor-made child that describes the buffer), R2 and R4 (`not-owner`,
+`window-nested`), R3 as it already was, `surface.role` `toplevel`, `window.toplevel_id`, `window.extent` and
+`Scene::subtree_extent`. The compositor still draws and picks the client's pixels through the window node, and R5 is not
+enforced: those are lane 2. Nothing else in section 3 is implemented. The scene tree in this crate holds the window node,
+so the rationale lives here; open work is in Beads.
 
 Owner decision (Doop choice 47, restated): shells must say exactly what a window is. "Make it so they need to wrap in the
 Window/Client parent node, and this is what we use to determine what a window is. Anything inside that node means it's a

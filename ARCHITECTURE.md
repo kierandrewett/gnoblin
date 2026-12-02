@@ -152,7 +152,10 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   in the test kit's fake compositor alike. It refuses the whole transaction when a node's `width` or `height` is not a whole,
   non-negative number of pixels (`bad-value`) or when it holds more than 4096 ops (`too-large`). The tree client splits a
   larger update into transactions of at most 4096 ops, and a View with a camera takes its `size` in metres and writes whole
-  scene units.
+  scene units. The same validator keeps the window node the compositor's: a shell's `new window` or `new surface` is
+  refused `not-owner`, as is its move or destruction of a window's toplevel surface node, and an `insert` that would put a
+  window node in another window node's subtree, or a node that holds one under it, is refused `window-nested`
+  (`crates/gnoblin-render/DESIGN.md`, section 3.2).
 - **Window sizes are whole pixels.** A shell works in doubles (`1000 / 3`), so the core rounds every `width` or `height`
   write to the nearest whole number, and a negative one to 0, where it builds the write of the tree
   (`TxBuilder::set_animated` in `gnoblin-tree-client`); no language and no setter rounds for itself. A position is not
