@@ -1759,3 +1759,50 @@ fn the_write_stage_is_installed_for_a_live_context_and_cleared_without_one() {
     assert_eq!(code, abi::E_OK, "clearing never fails, whatever the context");
     drop(rig);
 }
+
+/// A window of the fixture, its `bounds` read back as the record of the catalog.
+fn bounds_record(rig: &Rig, window: Obj, x: f64, y: f64, width: f64, height: f64) -> Val {
+    let Val::Record { class, .. } = rig.prop(window, "bounds") else {
+        panic!("bounds is a record");
+    };
+    Val::Record {
+        class,
+        fields: [x, y, width, height].into_iter().map(Val::Double).collect(),
+    }
+}
+
+#[test]
+fn a_fractional_window_size_is_rounded_to_whole_pixels_and_lands_instead_of_being_refused() {
+    let rig = Rig::new("model_dead_objects", &[]);
+    rig.boot();
+    let window = rig.client(3);
+    rig.set(window, "width", &Val::Double(1000.0 / 3.0)).expect("a width");
+    rig.set(window, "height", &Val::Double(250.5)).expect("a height");
+    rig.settle();
+    assert_eq!(
+        rig.comp.number(3, "width"),
+        333.0,
+        "the compositor took 1000 / 3 as 333"
+    );
+    assert_eq!(rig.comp.number(3, "height"), 251.0, "250.5 is 251");
+    assert_eq!(rig.prop(window, "width").double().unwrap(), 333.0);
+
+    rig.set(window, "width", &Val::Double(-20.0)).expect("a negative width");
+    rig.settle();
+    assert_eq!(rig.comp.number(3, "width"), 0.0, "a negative size is zero");
+
+    // A rect writes its four fields: the place stays as written and the size is whole.
+    let bounds = bounds_record(&rig, window, 10.5, 20.25, 1000.0 / 3.0, 799.5);
+    rig.set(window, "bounds", &bounds).expect("bounds");
+    rig.settle();
+    assert_eq!(
+        (
+            rig.comp.number(3, "x"),
+            rig.comp.number(3, "y"),
+            rig.comp.number(3, "width"),
+            rig.comp.number(3, "height")
+        ),
+        (10.5, 20.25, 333.0, 800.0),
+        "the rect's size is whole, its place is as the shell wrote it"
+    );
+}

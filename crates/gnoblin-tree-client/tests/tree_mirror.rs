@@ -572,3 +572,113 @@ fn debug_of_a_retired_call_never_shows_its_text() {
         );
     }
 }
+
+/// The ops a transaction holds for `key` of `node`, as the values they carry.
+fn sent_values(tx: TxBuilder, mirror: &TreeMirror, node: NodeId, key: &str) -> Vec<MirrorValue> {
+    tx.into_transaction(mirror, 6)
+        .ops
+        .into_iter()
+        .filter_map(|op| match op {
+            TxOp::Set {
+                node: n, key: k, value, ..
+            } if n == node && k == key => Some(value),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_size_is_written_in_whole_pixels_rounded_to_the_nearest() {
+    let mirror = base_mirror();
+    let mut tx = TxBuilder::new();
+    for (key, written) in [
+        ("width", 1000.0 / 3.0),
+        ("height", 250.5),
+        ("width", 250.49),
+        ("height", -12.0),
+        ("width", -0.4),
+        ("height", 400.0),
+    ] {
+        tx.set(&mirror, 4, key, MirrorValue::Double(written), None, None)
+            .expect("set on a node the tree has");
+    }
+    let sent = sent_values(tx, &mirror, 4, "width");
+    assert_eq!(
+        sent,
+        [
+            MirrorValue::Double(333.0),
+            MirrorValue::Double(250.0),
+            MirrorValue::Double(0.0)
+        ],
+        "the widths 1000/3, 250.49 and -0.4 go whole, and a negative becomes zero"
+    );
+    let mut tx = TxBuilder::new();
+    for written in [250.5, -12.0, 400.0] {
+        tx.set(&mirror, 4, "height", MirrorValue::Double(written), None, None)
+            .expect("set");
+    }
+    assert_eq!(
+        sent_values(tx, &mirror, 4, "height"),
+        [
+            MirrorValue::Double(251.0),
+            MirrorValue::Double(0.0),
+            MirrorValue::Double(400.0)
+        ],
+        "a half goes up, a negative becomes zero, a whole size stays"
+    );
+}
+
+#[test]
+fn a_size_the_builder_rounded_reads_back_rounded_and_an_animated_one_is_rounded_to_its_target() {
+    let mirror = base_mirror();
+    let mut tx = TxBuilder::new();
+    tx.set(&mirror, 4, "width", MirrorValue::Double(1000.0 / 3.0), None, None)
+        .expect("set");
+    assert_eq!(
+        tx.get(&mirror, 4, "width"),
+        Some(&MirrorValue::Double(333.0)),
+        "the shell reads what the compositor will hold"
+    );
+    tx.set(
+        &mirror,
+        4,
+        "height",
+        MirrorValue::Double(99.6),
+        Some(0.2),
+        Some(vec![0.0, 1.0]),
+    )
+    .expect("animated set");
+    let ops = tx.into_transaction(&mirror, 6).ops;
+    assert!(
+        matches!(
+            ops.last(),
+            Some(TxOp::Set { key, value: MirrorValue::Double(100.0), seconds: Some(_), .. }) if key == "height"
+        ),
+        "{ops:?}"
+    );
+}
+
+#[test]
+fn only_a_size_is_rounded_a_position_and_a_non_finite_number_go_as_written() {
+    let mirror = base_mirror();
+    let mut tx = TxBuilder::new();
+    tx.set(&mirror, 4, "x", MirrorValue::Double(10.5), None, None)
+        .expect("x");
+    tx.set(&mirror, 4, "y", MirrorValue::Double(-3.25), None, None)
+        .expect("y");
+    tx.set(&mirror, 4, "opacity", MirrorValue::Double(0.75), None, None)
+        .expect("opacity");
+    tx.set(&mirror, 4, "width", MirrorValue::Double(f64::NAN), None, None)
+        .expect("a width that is not a number is the compositor's to refuse");
+    let ops = tx.into_transaction(&mirror, 6).ops;
+    let value_of = |wanted: &str| {
+        ops.iter().find_map(|op| match op {
+            TxOp::Set { key, value, .. } if key == wanted => Some(value.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(value_of("x"), Some(MirrorValue::Double(10.5)));
+    assert_eq!(value_of("y"), Some(MirrorValue::Double(-3.25)));
+    assert_eq!(value_of("opacity"), Some(MirrorValue::Double(0.75)));
+    assert!(matches!(value_of("width"), Some(MirrorValue::Double(width)) if width.is_nan()));
+}
