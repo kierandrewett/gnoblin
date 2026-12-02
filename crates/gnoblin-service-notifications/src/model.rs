@@ -214,7 +214,7 @@ impl Model {
     ///
     /// [`Refusal::InvalidArgs`] for actions that are not pairs or are too many, text past [`MAX_TEXT`], or an `expire_timeout` below -1.
     pub fn notify(&mut self, request: Request, now: Instant) -> Result<(u32, Vec<Event>), Refusal> {
-        if request.actions.len() % 2 != 0 {
+        if !request.actions.len().is_multiple_of(2) {
             return Err(Refusal::InvalidArgs(
                 "actions come as a key and a label each, so their number must be even".to_owned(),
             ));
@@ -253,8 +253,10 @@ impl Model {
         let actions = if self.has("actions") {
             request
                 .actions
-                .chunks_exact(2)
-                .map(|pair| (pair[0].clone(), pair[1].clone()))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|[key, label]| (key.clone(), label.clone()))
                 .collect()
         } else {
             Vec::new()

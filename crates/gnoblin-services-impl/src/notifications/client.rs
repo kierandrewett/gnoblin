@@ -65,9 +65,11 @@ pub(super) fn send(command: Command) -> Result<(), Command> {
 }
 
 /// The calls that wait fail: nobody will answer them.
-fn fail_waiting(commands: &RefCell<UnboundedReceiver<Command>>, words: &str) {
-    while let Ok(command) = commands.borrow_mut().try_recv() {
-        command.into_reply().settle(Err(("unavailable", words.to_owned())));
+fn fail_waiting(commands: &RefCell<Option<UnboundedReceiver<Command>>>, words: &str) {
+    if let Some(receiver) = commands.borrow_mut().as_mut() {
+        while let Ok(command) = receiver.try_recv() {
+            command.into_reply().settle(Err(("unavailable", words.to_owned())));
+        }
     }
 }
 
@@ -128,14 +130,17 @@ pub(super) fn start() {
 
 /// Connects to the session bus and follows the agent for as long as the connection lives.
 async fn follow(sender: UnboundedSender<Command>, receiver: UnboundedReceiver<Command>) {
-    let commands = RefCell::new(receiver);
+    let commands = RefCell::new(Some(receiver));
     let error = ended(watch(&sender, &commands), "the session bus closed the connection").await;
     *link() = Link::Absent;
     fail_waiting(&commands, "the session bus is gone");
     NOTIFICATIONS.modify(|reading| reading.agent_left(Reason::NoBus(error)));
 }
 
-async fn watch(sender: &UnboundedSender<Command>, commands: &RefCell<UnboundedReceiver<Command>>) -> zbus::Result<()> {
+async fn watch(
+    sender: &UnboundedSender<Command>,
+    commands: &RefCell<Option<UnboundedReceiver<Command>>>,
+) -> zbus::Result<()> {
     let connection = Connection::session().await?;
     follow_name(
         &connection,
@@ -186,7 +191,7 @@ async fn read_while_owned(
     connection: &Connection,
     owners: &mut NameOwnerChangedStream,
     sender: &UnboundedSender<Command>,
-    commands: &RefCell<UnboundedReceiver<Command>>,
+    commands: &RefCell<Option<UnboundedReceiver<Command>>>,
 ) -> zbus::Result<bool> {
     let agent = Proxy::new(connection, AGENT.0, AGENT.1, AGENT.2).await?;
     // Subscribing comes before the reading, so nothing the agent tells in between is lost.
@@ -207,15 +212,19 @@ async fn read_while_owned(
     }
     NOTIFICATIONS.modify(|reading| reading.connected(serving, owner, open));
     *link() = Link::Connected(sender.clone());
-    let mut commands = commands.borrow_mut();
+    // The receiver is this function's while the agent is read; calls that wait while it is not are failed by whoever has it then.
+    let Some(mut receiver) = commands.borrow_mut().take() else {
+        return Ok(false);
+    };
     let outcome = loop {
-        match next_event(&mut signals, &mut commands, owners).await {
+        match next_event(&mut signals, &mut receiver, owners).await {
             Wake::Signal(message) => signalled(&agent, &message).await,
             Wake::Command(command) => commanded(&agent, command).await,
             Wake::Owner => break Ok(true),
             Wake::Ended => break Ok(false),
         }
     };
+    *commands.borrow_mut() = Some(receiver);
     *link() = Link::Waiting(sender.clone());
     outcome
 }

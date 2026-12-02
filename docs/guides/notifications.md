@@ -167,6 +167,7 @@ Gnoblin.get().input.primary.bind("Super+Return", choose_action)
 ```rust
 use gnoblin::services::notifications::{Notification, Notifications, ServerOptions};
 use gnoblin::services::prelude::*;
+use gnoblin::std::prelude::*;
 use gnoblin::std::Toast;
 
 fn text(notification: &Notification) -> gnoblin::Result<String> {

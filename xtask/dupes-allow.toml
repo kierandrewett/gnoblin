@@ -2604,3 +2604,447 @@ left = "gnoblin-services-impl::Prop"
 right = "gnoblin-std-impl::Prop"
 kind = "same-name"
 reason = "std's Props are staged property writes and style values; the services library's Prop is a value UPower sent over D-Bus, as the battery fold reads it; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-a11y::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-a11y::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-a11y::Model"
+right = "gnoblin-service-notifications::Model"
+kind = "same-name"
+reason = "the notification agent's Model is its store of open notifications; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-authority::Decision"
+right = "gnoblin-services-role::Decision"
+kind = "same-name"
+reason = "the role's Decision is the value of a setting it read once and where that came from (setting::decide); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-authority::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-authority::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Closing"
+right = "gnoblin-services-impl::Closing"
+kind = "same-name"
+reason = "the services library's Closing is why a notification closed (the specification's reason numbers); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-capture::Refusal"
+right = "gnoblin-service-notifications::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-client::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-client::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-client::Link"
+right = "gnoblin-services-impl::Link"
+kind = "same-name"
+reason = "the services library's Link is where the shell's calls to the notification agent go (waiting, connected, absent); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-client::Server"
+right = "gnoblin-service-notifications::Server"
+kind = "same-name"
+reason = "the notification agent's Server is the zbus object of org.freedesktop.Notifications; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compat-core::Decision"
+right = "gnoblin-services-role::Decision"
+kind = "same-name"
+reason = "the role's Decision is the value of a setting it read once and where that came from (setting::decide); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compat-core::Mode"
+right = "gnoblin-service-notifications::Mode"
+kind = "same-name"
+reason = "the notification agent's Mode is when it claims org.freedesktop.Notifications (notifications.server); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compat-core::Refusal"
+right = "gnoblin-service-notifications::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compositor::Error"
+right = "gnoblin-service-notifications::Error"
+kind = "same-name"
+reason = "the notification agent's Error is the D-Bus error of its private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compositor::Refusal"
+right = "gnoblin-service-notifications::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compositor::Request"
+right = "gnoblin-service-notifications::Request"
+kind = "same-name"
+reason = "the notification agent's Request is a Notify call; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compositor::Wake"
+right = "gnoblin-service-notifications::Wake"
+kind = "same-name"
+reason = "the notification agent's Wake is what its loop waits for (a command, a change of owner, a deadline); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-compositor::Wake"
+right = "gnoblin-services-impl::Wake"
+kind = "same-name"
+reason = "the services library's Wake is what its notification client waits for (a signal, a command, a change of owner); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-config::Status"
+right = "gnoblin-services-impl::Status"
+kind = "same-name"
+reason = "the services library's Status is the notification service's availability, reason, serving and owner; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-core-impl::Model"
+right = "gnoblin-service-notifications::Model"
+kind = "same-name"
+reason = "the notification agent's Model is its store of open notifications; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-core::Command"
+right = "gnoblin-service-notifications::Command"
+kind = "same-name"
+reason = "the notification agent's Command is what an interface hands its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-core::Command"
+right = "gnoblin-services-impl::Command"
+kind = "same-name"
+reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-input-eis::Request"
+right = "gnoblin-service-notifications::Request"
+kind = "same-name"
+reason = "the notification agent's Request is a Notify call; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-input::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-input::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-input::Reason"
+right = "gnoblin-service-notifications::Reason"
+kind = "same-name"
+reason = "the notification agent's Reason is why a notification closed (the specification's numbers); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-lock::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-lock::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-lock::State"
+right = "gnoblin-service-notifications::State"
+kind = "same-name"
+reason = "the notification agent's State is whether it holds org.freedesktop.Notifications and who does when it does not; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-object::Entry"
+right = "gnoblin-service-notifications::Entry"
+kind = "same-name"
+reason = "the notification agent's Entry is one notification on its private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-output::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-output::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-output::Source"
+right = "gnoblin-services-role::Source"
+kind = "same-name"
+reason = "the role's Source is where a setting it read once came from (the accepted configuration, the last file, the default); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-portal-core::Event"
+right = "gnoblin-service-notifications::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-portal-core::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-portal-core::Refusal"
+right = "gnoblin-service-notifications::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-render-frame::Model"
+right = "gnoblin-service-notifications::Model"
+kind = "same-name"
+reason = "the notification agent's Model is its store of open notifications; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-core::Agent"
+right = "gnoblin-service-notifications::Agent"
+kind = "same-name"
+reason = "the notification agent's Agent is the state of its loop; the service core's is the offerer of requests to the compositor; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-core::Decision"
+right = "gnoblin-services-role::Decision"
+kind = "same-name"
+reason = "the role's Decision is the value of a setting it read once and where that came from (setting::decide); the service core's is the answer to an offered request; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-core::Refusal"
+right = "gnoblin-service-notifications::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Command"
+right = "gnoblin-services-impl::Command"
+kind = "same-name"
+reason = "the agent's Command is what an interface hands its loop; the services library's is a call of the shell on the agent; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Command"
+right = "gnoblin-wayland::Command"
+kind = "same-name"
+reason = "the notification agent's Command is what an interface hands its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Command"
+right = "xdg-desktop-portal-gnoblin::Command"
+kind = "same-name"
+reason = "the notification agent's Command is what an interface hands its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Entry"
+right = "gnoblin-std-impl::Entry"
+kind = "same-name"
+reason = "the notification agent's Entry is one notification on its private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Entry"
+right = "gnoblinctl::Entry"
+kind = "same-name"
+reason = "the notification agent's Entry is one notification on its private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Error"
+right = "gnoblin-std::Error"
+kind = "same-name"
+reason = "the notification agent's Error is the D-Bus error of its private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Event"
+right = "gnoblin-services-impl::Event"
+kind = "same-name"
+reason = "the agent's Event is what its store tells the bus layer; the services library's is what happened to a notification, for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Event"
+right = "gnoblin-session::Event"
+kind = "same-name"
+reason = "the notification agent's Event is what its store tells the bus layer (a notification added, replaced, closed); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Failure"
+right = "gnoblinctl::Failure"
+kind = "same-name"
+reason = "the notification agent's Failure is why a call of its loop failed (busy, disabled, not serving, refused); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Handle"
+right = "gnoblin-wayland-testkit::Handle"
+kind = "same-name"
+reason = "the notification agent's Handle is the way its interfaces reach its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Handle"
+right = "gnoblin-xwayland::Handle"
+kind = "same-name"
+reason = "the notification agent's Handle is the way its interfaces reach its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Handle"
+right = "xdg-desktop-portal-gnoblin::Handle"
+kind = "same-name"
+reason = "the notification agent's Handle is the way its interfaces reach its loop; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Raw"
+right = "gnoblin-services-impl::Raw"
+kind = "same-name"
+reason = "the notification agent's Raw is the pixels of an image-data hint; the services library's is the properties a media player sent; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Reason"
+right = "gnoblin-services-impl::Reason"
+kind = "same-name"
+reason = "the agent's Reason is why a notification closed; the services library's is why a service does not read its system service; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Refusal"
+right = "xdg-desktop-portal-gnoblin::Refusal"
+kind = "same-name"
+reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Request"
+right = "gnoblin-shell-discovery::Request"
+kind = "same-name"
+reason = "the notification agent's Request is a Notify call; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Server"
+right = "gnoblin-wayland::Server"
+kind = "same-name"
+reason = "the notification agent's Server is the zbus object of org.freedesktop.Notifications; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::State"
+right = "gnoblin-std-impl::State"
+kind = "same-name"
+reason = "the notification agent's State is whether it holds org.freedesktop.Notifications and who does when it does not; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::State"
+right = "gnoblin-wayland::State"
+kind = "same-name"
+reason = "the notification agent's State is whether it holds org.freedesktop.Notifications and who does when it does not; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::State"
+right = "xdg-desktop-portal-gnoblin::State"
+kind = "same-name"
+reason = "the notification agent's State is whether it holds org.freedesktop.Notifications and who does when it does not; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Urgency"
+right = "gnoblin-services-impl::Urgency"
+kind = "same-name"
+reason = "the agent and the services library each name the urgency hint's three values for their own side of the private interface; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Wake"
+right = "gnoblin-services-impl::Wake"
+kind = "same-name"
+reason = "the agent's Wake is what its loop waits for; the services library's is what its client waits for; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-impl::Command"
+right = "gnoblin-wayland::Command"
+kind = "same-name"
+reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-impl::Command"
+right = "xdg-desktop-portal-gnoblin::Command"
+kind = "same-name"
+reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-impl::Event"
+right = "gnoblin-session::Event"
+kind = "same-name"
+reason = "the services library's Event is what happened to a notification, kept in the reading for each generation to be told; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-impl::Status"
+right = "gnoblin-xwayland::Status"
+kind = "same-name"
+reason = "the services library's Status is the notification service's availability, reason, serving and owner; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-role::Source"
+right = "gnoblin-shell-discovery::Source"
+kind = "same-name"
+reason = "the role's Source is where a setting it read once came from (the accepted configuration, the last file, the default); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-services-role::Source"
+right = "gnoblin-std-impl::Source"
+kind = "same-name"
+reason = "the role's Source is where a setting it read once came from (the accepted configuration, the last file, the default); the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-service-notifications::Entry"
+right = "gnoblin-services-impl::WireEntry"
+kind = "same-shape"
+reason = "the agent's Entry and the library's WireEntry are the two ends of one D-Bus struct on the private interface; the library never links the agent's crate (the interface is the contract), so each side declares it"
+
+[[allow]]
+left = "gnoblin-service-notifications::Reason"
+right = "gnoblin-services-impl::Closing"
+kind = "same-shape"
+reason = "the agent's Reason and the library's Closing are the two ends of the specification's close-reason numbers on the private interface; the library never links the agent's crate, so each side declares it"
+
+[[allow]]
+left = "gnoblin-service-notifications::Entry"
+right = "gnoblin-services-impl::NotificationReading"
+kind = "near-shape"
+reason = "the agent's Entry is a notification on the wire; the library's NotificationReading is the same notification as the client folded it, with the image fetched; the library never links the agent's crate"
+
+[[allow]]
+left = "gnoblin-service-notifications::Notification"
+right = "gnoblin-services-impl::NotificationReading"
+kind = "near-shape"
+reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a shell reads it; the library never links the agent's crate"
