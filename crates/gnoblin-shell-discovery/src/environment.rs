@@ -81,7 +81,7 @@ impl Environment {
         base(&self.xdg_config_home, &self.home, ".config").map(|dir| dir.join(DIRECTORY_NAME))
     }
 
-    /// The `config.kdl` that holds the `plugins` block, and every other setting.
+    /// The `config.kdl`, which holds every setting. Shell discovery does not read it; the config loader locates it here.
     pub fn config_file(&self) -> Option<PathBuf> {
         self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME))
     }

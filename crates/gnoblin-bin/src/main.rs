@@ -19,7 +19,7 @@
 //!
 //! # Which shell
 //!
-//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-shell-discovery`, the seven tiers of
+//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-shell-discovery`, the six tiers of
 //! design section 7), so a session that has no shell, or an ambiguous one, ends with the reason and exit 1 instead of a blank
 //! compositor. What it resolved is passed down: the compositor child loads exactly that file (`--role compositor PATH`), or,
 //! with `--isolate`, the shell child does (`--role shell PATH`). `gnoblin ./x.so` and `gnoblin` run the same code from there on;
@@ -287,7 +287,7 @@ fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPla
         selection.chosen_by.as_str(),
         selection.found_in.number()
     );
-    let isolate = role::flag(matches, "isolate") || selection.isolate.unwrap_or(false);
+    let isolate = role::flag(matches, "isolate");
     Ok(gnoblin_session::ShellPlan {
         path: selection.path,
         language: Some(selection.language.as_str().to_owned()),

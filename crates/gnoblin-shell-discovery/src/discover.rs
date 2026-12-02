@@ -1,23 +1,22 @@
-//! The lookup: seven tiers, first one that yields exactly one shell wins.
+//! The lookup: six tiers, first one that yields exactly one shell wins.
 //!
 //! | Tier | Source |
 //! | ---- | ------ |
 //! | 1 | the command line: a `PATH`, or `--shell NAME` |
 //! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/config.kdl`: a `shell path="..."` entry in `plugins`, or an entry that names an installed shell |
-//! | 4 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
-//! | 5 | `$XDG_DATA_HOME/gnoblin/shells/` |
-//! | 6 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
-//! | 7 | the packaged default, `<prefix>/share/gnoblin/default-shell/shell.<ext>` |
+//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
+//! | 4 | `$XDG_DATA_HOME/gnoblin/shells/` |
+//! | 5 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
+//! | 6 | the packaged default, `<prefix>/share/gnoblin/default-shell/shell.<ext>` |
 //!
-//! Tiers 1 to 3 are explicit requests: a request that cannot be satisfied is an error, and the lookup never falls
+//! Tiers 1 and 2 are explicit requests: a request that cannot be satisfied is an error, and the lookup never falls
 //! through to a lower tier, because a person who named a shell and got a different one has been misled. A tier with
-//! nothing in it is skipped. A tier with several shells is an ambiguity error, except that inside a tier 5, 6 or 7
+//! nothing in it is skipped. A tier with several shells is an ambiguity error, except that inside a tier 4, 5 or 6
 //! directory a shell named `default` wins over the others. The first `XDG_DATA_DIRS` directory with any shell
 //! decides, so an earlier directory shadows a later one, which is XDG precedence.
 //!
-//! A name given to `--shell`, `GNOBLIN_SHELL` or a `plugins` entry is looked up in tiers 5, 6 and 7 only, in that
-//! order. The packaged default is the shell named `default`.
+//! A name given to `--shell` or `GNOBLIN_SHELL` is looked up in tiers 4, 5 and 6 only, in that order. The packaged
+//! default is the shell named `default`.
 
 use std::path::{Path, PathBuf};
 
@@ -26,9 +25,8 @@ use crate::candidate::{
     packaged_candidates, scan_shells_directory,
 };
 use crate::environment::Environment;
-use crate::error::{DiscoveryError, Installed, Remedies, Searched, nearest};
+use crate::error::{DiscoveryError, Installed, Searched, nearest};
 use crate::language::Language;
-use crate::shell_config::{ConfigError, ShellConfig, read_shell_config};
 use crate::tier::{Request, Source, Tier};
 use crate::trace::Trace;
 
@@ -60,16 +58,13 @@ pub struct Selection {
     pub launcher: Option<PathBuf>,
     /// The launcher's `description`.
     pub description: Option<String>,
-    /// The tier that decided. For a `plugins` entry that names an installed shell it is [`Tier::Config`], and
-    /// [`found_in`](Self::found_in) says where the name was found.
+    /// The tier that asked for the shell.
     pub chosen_by: Tier,
     /// The tier the shell itself was found in.
     pub found_in: Tier,
     /// What was found in the tier: the file, the directory, the launcher or the link.
     pub location: PathBuf,
-    /// `isolate=` in `plugins` of `config.kdl`, which is read whichever tier chose the shell.
-    pub isolate: Option<bool>,
-    /// Things that did not stop the lookup: what `config.kdl` warned about, or a `config.kdl` that was ignored.
+    /// Things that did not stop the lookup: what a launcher file warned about.
     pub warnings: Vec<Warning>,
 }
 
@@ -87,18 +82,6 @@ impl std::fmt::Display for Selection {
     }
 }
 
-/// What `config.kdl` came to.
-enum ConfigState {
-    /// There is no usable home, so there is no config directory.
-    Unavailable,
-    /// The file is not there.
-    Missing,
-    /// The file was read.
-    Loaded(ShellConfig),
-    /// The file is there and cannot be used.
-    Broken(ConfigError),
-}
-
 /// A directory the lookup can list shells from.
 pub(crate) struct Place {
     pub(crate) tier: Tier,
@@ -113,7 +96,7 @@ pub(crate) fn scan_place(place: &Place, environment: &Environment) -> Result<Vec
     }
 }
 
-/// The directories names are looked up in, in order: tier 5, tier 6 and tier 7.
+/// The directories names are looked up in, in order: tier 4, tier 5 and tier 6.
 pub(crate) fn nameable_places(environment: &Environment) -> Vec<Place> {
     let user = environment.user_shells_dir().map(|directory| Place {
         tier: Tier::UserShells,
@@ -160,76 +143,14 @@ pub(crate) fn pick_default(candidates: Vec<Candidate>) -> Option<Pick> {
     }
 }
 
-/// Everything one lookup shares: the environment and what `config.kdl` said.
+/// Everything one lookup shares: the environment.
 pub(crate) struct Context<'a> {
     pub(crate) environment: &'a Environment,
-    config_path: Option<PathBuf>,
-    config: ConfigState,
 }
 
 impl<'a> Context<'a> {
     pub(crate) fn new(environment: &'a Environment) -> Context<'a> {
-        let config_path = environment.config_file();
-        let config = match &config_path {
-            None => ConfigState::Unavailable,
-            Some(path) => {
-                match read_shell_config(path, environment.home.as_deref().filter(|home| home.is_absolute())) {
-                    Ok(None) => ConfigState::Missing,
-                    Ok(Some(config)) => ConfigState::Loaded(config),
-                    Err(error) => ConfigState::Broken(error),
-                }
-            }
-        };
-        Context {
-            environment,
-            config_path,
-            config,
-        }
-    }
-
-    fn remedies(&self) -> Remedies {
-        Remedies::new(self.config_path.as_deref())
-    }
-
-    /// The `plugins` block's shell entries, when `config.kdl` was read.
-    pub(crate) fn shell_config(&self) -> Option<&ShellConfig> {
-        match &self.config {
-            ConfigState::Loaded(config) => Some(config),
-            _ => None,
-        }
-    }
-
-    /// The path of `config.kdl`, when there is a config directory.
-    pub(crate) fn config_path(&self) -> Option<&Path> {
-        self.config_path.as_deref()
-    }
-
-    /// Whether a shell of this name is installed in tier 5, 6 or 7.
-    fn is_installed(&self, name: &str) -> bool {
-        nameable_places(self.environment).iter().any(|place| {
-            scan_place(place, self.environment)
-                .is_ok_and(|candidates| candidates.iter().any(|candidate| candidate.name == name))
-        })
-    }
-
-    fn isolate(&self) -> Option<bool> {
-        match &self.config {
-            ConfigState::Loaded(config) => config.isolate,
-            _ => None,
-        }
-    }
-
-    /// The warnings `config.kdl` contributes. A broken file only warns when a higher tier chose the shell: then
-    /// `isolate` could not be read, and nothing else depended on the file.
-    fn config_warnings(&self, chosen_by: Tier) -> Vec<Warning> {
-        match &self.config {
-            ConfigState::Loaded(config) => config.warnings.clone(),
-            ConfigState::Broken(error) if chosen_by < Tier::Config => vec![Warning {
-                source: error.path.clone(),
-                message: format!("ignored: {}", error.message),
-            }],
-            _ => Vec::new(),
-        }
+        Context { environment }
     }
 
     /// The selection for a candidate that can be used, or the error that says why it cannot.
@@ -250,7 +171,7 @@ impl<'a> Context<'a> {
                 });
             }
         };
-        let mut warnings = self.config_warnings(chosen_by);
+        let mut warnings = Vec::new();
         let warning_source = target.launcher.clone().unwrap_or_else(|| candidate.location.clone());
         warnings.extend(target.warnings.iter().map(|message| Warning {
             source: warning_source.clone(),
@@ -265,46 +186,18 @@ impl<'a> Context<'a> {
             chosen_by,
             found_in: candidate.tier,
             location: candidate.location.clone(),
-            isolate: self.isolate(),
             warnings,
         })
     }
 
     fn ambiguous(&self, candidates: Vec<Candidate>, trace: Option<Trace>) -> DiscoveryError {
-        DiscoveryError::Ambiguous {
-            candidates,
-            trace,
-            remedies: self.remedies(),
-        }
+        DiscoveryError::Ambiguous { candidates, trace }
     }
 
-    /// The absolute path an explicit request names: relative to the working directory for the command line and
-    /// `GNOBLIN_SHELL`, relative to the directory of `config.kdl` for a `shell` entry's `path=`, which also expands `~`.
-    /// `None` when `~` has no home to expand to.
-    pub(crate) fn resolve_path(&self, given: &Path, source: &Source) -> Option<PathBuf> {
-        match source {
-            Source::Config(config) => {
-                let expanded = self.environment.expand_home(&given.to_string_lossy())?;
-                let directory = config.parent().unwrap_or(Path::new("/"));
-                Some(self.environment.absolute(&directory.join(expanded)))
-            }
-            _ => Some(self.environment.absolute(given)),
-        }
-    }
-
-    /// An explicit path: from the command line, from `GNOBLIN_SHELL`, or from a `shell path=` entry.
+    /// An explicit path: from the command line or from `GNOBLIN_SHELL`, relative to the working directory.
     fn select_path(&self, given: &Path, source: Source) -> Result<Selection, DiscoveryError> {
-        let Some(resolved) = self.resolve_path(given, &source) else {
-            return Err(DiscoveryError::PathUnusable {
-                source,
-                path: given.to_path_buf(),
-                reason: "starts with `~` and there is no home directory".to_owned(),
-            });
-        };
-        let shown = match source {
-            Source::Config(_) => resolved.clone(),
-            _ => given.to_path_buf(),
-        };
+        let resolved = self.environment.absolute(given);
+        let shown = given.to_path_buf();
         match candidates_at(&resolved, source.tier(), self.environment) {
             PathOutcome::Missing => Err(DiscoveryError::PathMissing {
                 bare_word: source == Source::CommandLine && !given.is_absolute() && given.components().count() == 1,
@@ -325,7 +218,7 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// A name: looked up in tiers 5, 6 and 7 in order; the first directory that has it decides.
+    /// A name: looked up in tiers 4, 5 and 6 in order; the first directory that has it decides.
     fn select_name(&self, name: &str, source: Source) -> Result<Selection, DiscoveryError> {
         if name.is_empty() || name == "." || name == ".." || name.contains('/') {
             return Err(DiscoveryError::InvalidName {
@@ -382,7 +275,7 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// One directory of tier 5, 6 or 7 when nobody asked for a name: `Ok(None)` when it has nothing.
+    /// One directory of tier 4, 5 or 6 when nobody asked for a name: `Ok(None)` when it has nothing.
     fn select_in_place(
         &self,
         place: &Place,
@@ -426,9 +319,9 @@ impl<'a> Context<'a> {
 ///
 /// # Errors
 ///
-/// [`DiscoveryError`] when nothing is found, when several shells are equally preferred, when an explicit request
-/// cannot be satisfied (an explicit request never falls through to a lower tier), or when `config.kdl` is needed
-/// and cannot be used. Its `Display` is the text to print after `gnoblin: `.
+/// [`DiscoveryError`] when nothing is found, when several shells are equally preferred, or when an explicit request
+/// cannot be satisfied (an explicit request never falls through to a lower tier). Its `Display` is the text to print after
+/// `gnoblin: `.
 pub fn discover(environment: &Environment, request: &Request) -> Result<Selection, DiscoveryError> {
     let context = Context::new(environment);
     let mut trace = Trace::new(environment);
@@ -451,28 +344,6 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
     trace.set(Tier::Environment, "not set");
 
     // Tier 3.
-    match (&context.config, &context.config_path) {
-        (ConfigState::Broken(error), _) => return Err(DiscoveryError::Config(error.clone())),
-        (ConfigState::Loaded(config), Some(path)) => {
-            let source = Source::Config(path.clone());
-            if let Some(file) = &config.path {
-                return context.select_path(Path::new(file), source);
-            }
-            if let Some(name) = config.names.iter().find(|name| context.is_installed(name)) {
-                return context.select_name(name, source);
-            }
-            let status = if config.section {
-                "no shell or installed shell in plugins"
-            } else {
-                "no plugins block"
-            };
-            trace.set(Tier::Config, status);
-        }
-        (ConfigState::Missing, _) => trace.set(Tier::Config, "missing"),
-        _ => trace.set(Tier::Config, "no home directory"),
-    }
-
-    // Tier 4.
     match environment.config_dir() {
         Some(directory) => match pick_default(conventional_candidates(&directory)) {
             None => trace.set(Tier::UserConfig, "none present"),
@@ -485,7 +356,7 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
         None => trace.set(Tier::UserConfig, "no home directory"),
     }
 
-    // Tiers 5, 6 and 7, each place in order.
+    // Tiers 4, 5 and 6, each place in order.
     let places = nameable_places(environment);
     if environment.user_shells_dir().is_none() {
         trace.set(Tier::UserShells, "no home directory");
@@ -504,8 +375,5 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
             return Ok(selection);
         }
     }
-    Err(DiscoveryError::NoShell {
-        trace,
-        remedies: context.remedies(),
-    })
+    Err(DiscoveryError::NoShell { trace })
 }

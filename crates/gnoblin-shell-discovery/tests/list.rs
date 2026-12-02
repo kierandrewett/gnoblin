@@ -28,13 +28,16 @@ fn rows_come_in_precedence_order_with_the_selected_one_marked() {
         "home/.local/share/gnoblin/shells/tiler.toml",
         &format!("path = \"{}\"\n", module.display()),
     );
-    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n    tiler\n}\n");
+    sandbox.write(
+        "home/.config/gnoblin/config.kdl",
+        "myshell {\n    path \"/x/libtiler.so\"\n}\n",
+    );
     sandbox.touch("usr/share/gnoblin/shells/lines.py");
     sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
     let expected = "NAME     TIER  LANGUAGE  DEFAULT  LOCATION
-tiler    5     native    yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
-lines    6     python             <root>/usr/share/gnoblin/shells/lines.py
-default  7     ts                 <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
+tiler    4     native    yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
+lines    5     python             <root>/usr/share/gnoblin/shells/lines.py
+default  6     ts                 <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
@@ -44,8 +47,8 @@ fn a_shell_hidden_by_an_earlier_tier_is_marked_shadowed() {
     sandbox.touch("home/.local/share/gnoblin/shells/default.py");
     sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
     let expected = "NAME     TIER  LANGUAGE  DEFAULT   LOCATION
-default  5     python    yes       <root>/home/.local/share/gnoblin/shells/default.py
-default  7     ts        shadowed  <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
+default  4     python    yes       <root>/home/.local/share/gnoblin/shells/default.py
+default  6     ts        shadowed  <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(
@@ -59,7 +62,7 @@ default  7     ts        shadowed  <root>/prefix/share/gnoblin/default-shell/she
 }
 
 #[test]
-fn conventional_user_files_are_listed_under_tier_four() {
+fn conventional_user_files_are_listed_under_tier_three() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/shell.ts");
     let listing = list_shells(&sandbox.environment, &Request::Discover);
@@ -88,7 +91,7 @@ fn an_unusable_shell_is_listed_with_its_problem() {
     let sandbox = Sandbox::new();
     sandbox.write("usr/share/gnoblin/shells/tiler.toml", "path = \"/opt/gone/shell.py\"\n");
     let expected = "NAME   TIER  LANGUAGE  DEFAULT  LOCATION
-tiler  6     ?                  <root>/usr/share/gnoblin/shells/tiler.toml  [unusable: its target /opt/gone/shell.py does not exist]";
+tiler  5     ?                  <root>/usr/share/gnoblin/shells/tiler.toml  [unusable: its target /opt/gone/shell.py does not exist]";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
@@ -97,7 +100,7 @@ fn a_directory_shell_shows_the_file_it_leads_to() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/mine/shell.js");
     let expected = "NAME  TIER  LANGUAGE  DEFAULT  LOCATION
-mine  5     js        yes      <root>/home/.local/share/gnoblin/shells/mine -> <root>/home/.local/share/gnoblin/shells/mine/shell.js";
+mine  4     js        yes      <root>/home/.local/share/gnoblin/shells/mine -> <root>/home/.local/share/gnoblin/shells/mine/shell.js";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
@@ -137,19 +140,6 @@ fn explicit_requests_are_listed_first_and_win_the_marker() {
 }
 
 #[test]
-fn a_shell_entry_path_is_listed_under_tier_three() {
-    let sandbox = Sandbox::new();
-    let script = sandbox.touch("opt/tiler/shell.py");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        &format!("plugins {{\n    shell path=\"{}\"\n}}\n", script.display()),
-    );
-    let listing = list_shells(&sandbox.environment, &Request::Discover);
-    assert_eq!(listing.rows.len(), 1);
-    assert_eq!((listing.rows[0].tier, listing.rows[0].is_default), (Tier::Config, true));
-}
-
-#[test]
 fn a_named_request_marks_the_installed_shell_it_resolved_to() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
@@ -165,28 +155,24 @@ fn a_named_request_marks_the_installed_shell_it_resolved_to() {
 }
 
 #[test]
-fn config_warnings_travel_with_the_listing() {
+fn a_launchers_warnings_travel_with_the_listing() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
+    let script = sandbox.touch("opt/tiler/shell.py");
     sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "include \"missing.kdl\" optional=#true\n",
+        "home/.local/share/gnoblin/shells/tiler.toml",
+        &format!("path = \"{}\"\nauthor = \"me\"\n", script.display()),
     );
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.warnings.len(), 1);
-    assert!(
-        listing.warnings[0].message.starts_with("1:1: "),
-        "{}",
-        listing.warnings[0]
-    );
+    assert_eq!(listing.warnings[0].message, "unknown key `author`");
 }
 
 #[test]
-fn a_broken_config_does_not_stop_the_listing() {
+fn a_config_kdl_is_not_read_by_the_listing_even_when_it_is_broken() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
-    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n");
+    sandbox.write("home/.config/gnoblin/config.kdl", "overview {\n");
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.rows.len(), 1);
-    assert!(matches!(listing.selected, Err(DiscoveryError::Config(_))));
+    assert!(listing.selected.is_ok(), "{:?}", listing.selected);
 }

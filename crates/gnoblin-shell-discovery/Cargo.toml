@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-shell-discovery"
-description = "Which shell Gnoblin runs: the seven discovery tiers, installed shell entries, the list of shells and the error text."
+description = "Which shell Gnoblin runs: the six discovery tiers, installed shell entries, the list of shells and the error text."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,6 @@ publish.workspace = true
 [dependencies]
 # The launcher files are TOML.
 toml.workspace = true
-# `config.kdl`: the `plugins` block is read through the loader the compositor uses, so includes and globs behave alike.
-gnoblin-kdl = { path = "../gnoblin-kdl" }
 
 [dev-dependencies]
 tempfile.workspace = true

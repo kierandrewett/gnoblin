@@ -2213,13 +2213,8 @@ accepted = "a table of output tables, keyed by a connector name such as DP-1"
 doc = "Each output, in connector name order."
 
 [[section]]
-key = "plugins"
-doc = "The plugins to load, in load order: `stock`, and entries with `path`, `watch`, `isolate`, `restart` and `command`. The block is read, merged and checked; nothing loads a plugin yet."
-carried = true
-
-[[section]]
 key = "plugin-sections"
-doc = "The sections that belong to plugins, by section name, as the files wrote them. The core does not read them; a plugin reads the one with its own name."
+doc = "The sections that belong to plugins, by plugin name, as the files wrote them: the host's keys (`enabled`, `path`, `command`, `isolate`, `watch`) and the plugin's own. The core does not read them; a plugin reads the one with its own name."
 carried = true
 
 [[section]]

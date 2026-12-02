@@ -7,14 +7,22 @@
 //!
 //! # Core sections and plugin sections
 //!
-//! Every top-level node is an `include` (gone by now), a core section, `plugins`, or a section that belongs to a plugin.
+//! Every top-level node is an `include` (gone by now), a core section, or a section that belongs to a plugin.
 //!
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
 //!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was.
-//! * `plugins` is lowered from the block `gnoblin-kdl` read, as `{ isolate, entries }`, entries in load order.
-//! * Any other node is a plugin section. It is kept, lowered without a schema, in the document's `plugin-sections` table, and
-//!   a plugin reads the one with its own name. A section that no enabled plugin owns, and that is no core section, is a warning
-//!   with a suggestion, so disabling a plugin does not break the file. With no `plugins` block the stock set is enabled.
+//! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
+//!   `overview { enabled false }`). `gnoblin-kdl` reads and checks the five keys that are the host's (`enabled`, `path`,
+//!   `command`, `isolate`, `watch`); every other key is the plugin's. The section is kept, lowered without a schema, in the
+//!   document's `plugin-sections` table, and a plugin reads the one with its own name. A name that is close to a core section
+//!   (or to a bundled plugin) but is neither is a warning with a suggestion, as that is a typing mistake; any other name may be
+//!   an installed plugin and is accepted.
+//!
+//! # Booleans
+//!
+//! Where the schema declares a boolean (the generated [`FLAGS`] table), the value must be `true` or `false`, bare or with a
+//! `#`, and becomes a boolean; any other value is an error that says `expected true or false`. A setting that also takes
+//! `"inherit"` keeps that word. A boolean setting written with no value is an error too.
 //!
 //! # Lowering
 //!
@@ -22,7 +30,7 @@
 //! | --------------------------------------------- | ----------------------------------------------------- |
 //! | Leaf with one argument: `ratio 0.6`           | The scalar                                            |
 //! | Leaf with several arguments                   | A list                                                |
-//! | Leaf with no argument and no property: `stock`| `true`                                                |
+//! | Leaf with no argument and no property         | `true`, except for a boolean setting, which needs its value |
 //! | Leaf with properties only: `position x=0 y=0` | A table of the properties                             |
 //! | Leaf with arguments and properties            | A table: the properties, and `args` with the list     |
 //! | Block: `master { … }`                         | A table of its children, and of its properties        |
@@ -52,10 +60,10 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path as FilePath;
 
-use gnoblin_kdl::{Diagnostic, Loaded, Node, Options, Plugins, STOCK_PLUGINS, Scalar, Severity, Span};
+use gnoblin_kdl::{BUNDLED, Diagnostic, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span};
 
 use crate::document::{Config, Salvaged, TOP_LEVEL_KEYS, salvage};
-use crate::generated::SHAPES;
+use crate::generated::{FLAGS, SHAPES};
 use crate::model::{Shape, ShapeKind};
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
@@ -122,10 +130,12 @@ impl SpanTable {
 /// The result of lowering: the document and where it came from.
 #[derive(Debug)]
 pub struct Lowered {
-    /// The document: core sections, `plugins` and `plugin-sections`.
+    /// The document: core sections and `plugin-sections`.
     pub value: Value,
     /// Where each value was written.
     pub spans: SpanTable,
+    /// The plugin sections, in the order they were first written.
+    pub plugins: Vec<PluginSection>,
     /// What lowering found.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -146,13 +156,59 @@ fn is_keyed(node: &Node) -> bool {
     node.children.is_some() && !node.args.is_empty()
 }
 
+/// What a value has to be at its place in the schema.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Want {
+    /// Whatever it is written as.
+    Any,
+    /// A boolean: `true` or `false`.
+    Flag,
+    /// A boolean, or the word `"inherit"`.
+    FlagOrInherit,
+}
+
+/// Whether `path` is the path `pattern` names, where a `*` in the pattern stands for any one name.
+fn path_matches(pattern: &str, path: &str) -> bool {
+    let mut names = path.split('.');
+    pattern
+        .split('.')
+        .all(|part| names.next().is_some_and(|name| part == "*" || part == name))
+        && names.next().is_none()
+}
+
+fn want_of_path(path: &str) -> Want {
+    match FLAGS.iter().find(|(pattern, _)| path_matches(pattern, path)) {
+        Some((_, true)) => Want::FlagOrInherit,
+        Some((_, false)) => Want::Flag,
+        None => Want::Any,
+    }
+}
+
+/// What the node at `schema` has to be.
+fn want_at(schema: &[String]) -> Want {
+    want_of_path(&schema.join("."))
+}
+
+/// What the property `name` of the node at `schema` has to be.
+fn want_flag(schema: &[String], name: &str) -> Want {
+    let mut path = schema.join(".");
+    if !path.is_empty() {
+        path.push('.');
+    }
+    path.push_str(name);
+    want_of_path(&path)
+}
+
 impl Lowerer {
     fn error(&mut self, span: Span, message: String) {
         self.diagnostics.push(Diagnostic::error(Some(span), message));
     }
 
-    fn scalar(&mut self, value: &Scalar, span: Span, path: &Path) -> Option<Value> {
+    fn scalar(&mut self, value: &Scalar, span: Span, path: &Path, want: Want) -> Option<Value> {
         self.spans.value(path.clone(), span);
+        if want != Want::Any {
+            return self.flag(value, span, want, path);
+        }
         match value {
             Scalar::Null => {
                 self.error(
@@ -177,11 +233,31 @@ impl Lowerer {
         }
     }
 
+    /// A value where the schema wants a boolean: `true`, `false` or (for some settings) `"inherit"`. A refusal names the
+    /// setting, as the validation of every other value does.
+    fn flag(&mut self, value: &Scalar, span: Span, want: Want, path: &Path) -> Option<Value> {
+        match value.flag() {
+            Ok(flag) => Some(Value::Bool(flag)),
+            Err(_) if want == Want::FlagOrInherit && value.as_str() == Some("inherit") => {
+                Some(Value::String("inherit".to_owned()))
+            }
+            Err(message) => {
+                let message = if want == Want::FlagOrInherit {
+                    message.replacen("expected true or false", "expected true, false or \"inherit\"", 1)
+                } else {
+                    message
+                };
+                self.error(span, format!("{path}: {message}"));
+                None
+            }
+        }
+    }
+
     fn arguments(&mut self, node: &Node, skip: usize, path: &Path) -> Vec<Value> {
         let mut values = Vec::new();
         for arg in node.args.iter().skip(skip) {
             let at = path.entry(values.len());
-            if let Some(value) = self.scalar(&arg.value, arg.span, &at) {
+            if let Some(value) = self.scalar(&arg.value, arg.span, &at, Want::Any) {
                 values.push(value);
             }
         }
@@ -189,15 +265,26 @@ impl Lowerer {
     }
 
     /// A node with no block.
-    fn leaf(&mut self, node: &Node, path: &Path) -> Option<Value> {
+    fn leaf(&mut self, node: &Node, schema: &[String], path: &Path) -> Option<Value> {
         if node.props.is_empty() {
+            let want = want_at(schema);
             return match node.args.len() {
+                0 if want != Want::Any => {
+                    self.error(
+                        node.span,
+                        format!(
+                            "`{}` needs a value: write `{} true` or `{} false`",
+                            node.name, node.name, node.name
+                        ),
+                    );
+                    None
+                }
                 0 => Some(Value::Bool(true)),
-                1 => self.scalar(&node.args[0].value, node.args[0].span, path),
+                1 => self.scalar(&node.args[0].value, node.args[0].span, path, want),
                 _ => Some(Value::List(self.arguments(node, 0, path))),
             };
         }
-        self.block_map(node, &[], path, 0).map(Value::Map)
+        self.block_map(node, schema, path, 0).map(Value::Map)
     }
 
     /// A node as a table: its properties, the arguments after `skip` as `args`, and its children.
@@ -225,7 +312,8 @@ impl Lowerer {
                 );
                 continue;
             }
-            if let Some(value) = self.scalar(&prop.value, prop.span, &at) {
+            let want = want_flag(schema, &prop.name);
+            if let Some(value) = self.scalar(&prop.value, prop.span, &at, want) {
                 map.insert(prop.name.clone(), value);
             }
         }
@@ -330,7 +418,7 @@ impl Lowerer {
         if node.children.is_some() {
             self.block_map(node, schema, path, 0).map(Value::Map)
         } else {
-            self.leaf(node, path)
+            self.leaf(node, schema, path)
         }
     }
 
@@ -447,43 +535,6 @@ impl Lowerer {
     }
 }
 
-fn plugins_value(plugins: &Plugins, spans: &mut SpanTable) -> Value {
-    let root = Path::root().key("plugins");
-    spans.name(root.clone(), plugins.span);
-    let mut block = BTreeMap::new();
-    if let Some(isolate) = plugins.isolate {
-        block.insert("isolate".to_owned(), Value::Bool(isolate));
-    }
-    let mut entries = Vec::new();
-    for (index, entry) in plugins.entries.iter().enumerate() {
-        let at = root.key("entries").entry(index);
-        spans.name(at.clone(), entry.span);
-        let mut item = BTreeMap::new();
-        item.insert("name".to_owned(), Value::string(entry.name.clone()));
-        if let Some(path) = &entry.path {
-            item.insert("path".to_owned(), Value::string(path.clone()));
-        }
-        if let Some(watch) = entry.watch {
-            item.insert("watch".to_owned(), Value::Bool(watch));
-        }
-        if let Some(isolate) = entry.isolate {
-            item.insert("isolate".to_owned(), Value::Bool(isolate));
-        }
-        if let Some(restart) = entry.restart {
-            item.insert("restart".to_owned(), Value::string(restart.as_str()));
-        }
-        if let Some(command) = &entry.command {
-            item.insert(
-                "command".to_owned(),
-                Value::List(command.iter().cloned().map(Value::String).collect()),
-            );
-        }
-        entries.push(Value::Map(item));
-    }
-    block.insert("entries".to_owned(), Value::List(entries));
-    Value::Map(block)
-}
-
 /// The closest of `candidates` to `name`, when it is near enough to be a typing mistake.
 fn suggest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     candidates
@@ -521,7 +572,10 @@ pub fn lower(loaded: &Loaded) -> Lowered {
     };
     for node in &loaded.nodes {
         match node.name.as_str() {
-            "plugins" => {}
+            "plugins" => lowerer.error(
+                node.span,
+                "`plugins` is not a section: a plugin is set up in a section of its own name, as in `overview false` to turn a bundled plugin off or `my-plugin { path \"…\" }` to load one".to_owned(),
+            ),
             "plugin-sections" => lowerer.error(
                 node.span,
                 "`plugin-sections` is the name the document keeps plugin sections under; use another name".to_owned(),
@@ -532,59 +586,56 @@ pub fn lower(loaded: &Loaded) -> Lowered {
     }
     let mut document = BTreeMap::new();
     lowerer.children(&core, &[], &Path::root(), &mut document);
-    if let Some(plugins) = &loaded.plugins {
-        document.insert("plugins".to_owned(), plugins_value(plugins, &mut lowerer.spans));
-    }
 
-    // Plugin sections: kept whole, and warned about when nothing owns them.
-    let enabled: Vec<&str> = match &loaded.plugins {
-        Some(plugins) => plugins.entries.iter().map(|entry| entry.name.as_str()).collect(),
-        None => STOCK_PLUGINS.to_vec(),
-    };
-    if let Some(plugins) = &loaded.plugins {
-        for entry in &plugins.entries {
-            if TOP_LEVEL_KEYS.contains(&entry.name.as_str()) && !STOCK_PLUGINS.contains(&entry.name.as_str()) {
-                lowerer.error(
-                    entry.span,
-                    format!(
-                        "the plugin `{}` has the name of a core section, and a plugin may not take one",
-                        entry.name
-                    ),
+    // Plugin sections: the reserved keys are read and checked by `gnoblin-kdl`; every other key is the plugin's and is kept,
+    // lowered without a schema.
+    let mut not_plugins: Vec<&str> = TOP_LEVEL_KEYS.to_vec();
+    not_plugins.extend(["plugins", "plugin-sections"]);
+    let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &mut lowerer.diagnostics);
+    lowerer.plugin_mode = true;
+    let root = Path::root().key("plugin-sections");
+    let mut sections = BTreeMap::new();
+    let mut blocks: Vec<Node> = Vec::new();
+    for node in &foreign {
+        match &node.children {
+            // `overview false`: only the reserved key `enabled`, filled in below.
+            None => {
+                lowerer.spans.name(root.key(&node.name), node.span);
+                sections.insert(node.name.clone(), Value::Map(BTreeMap::new()));
+            }
+            Some(children) => {
+                let mut own = (*node).clone();
+                own.children = Some(
+                    children
+                        .iter()
+                        .filter(|child| !RESERVED_KEYS.contains(&child.name.as_str()))
+                        .cloned()
+                        .collect(),
                 );
+                blocks.push(own);
             }
         }
     }
-    lowerer.plugin_mode = true;
-    let mut sections = BTreeMap::new();
-    lowerer.children(&foreign, &[], &Path::root().key("plugin-sections"), &mut sections);
+    let block_refs: Vec<&Node> = blocks.iter().collect();
+    lowerer.children(&block_refs, &[], &root, &mut sections);
+    for section in &plugins {
+        if let Some(Value::Map(map)) = sections.get_mut(&section.name) {
+            insert_reserved(map, section);
+        }
+    }
     let mut seen: Vec<&str> = Vec::new();
     for node in &foreign {
-        if seen.contains(&node.name.as_str()) || enabled.contains(&node.name.as_str()) {
+        let name = node.name.as_str();
+        if seen.contains(&name) || BUNDLED.contains(&name) {
             continue;
         }
-        seen.push(&node.name);
-        let removal = loaded
-            .removed
-            .iter()
-            .find(|removal| removal.name == node.name && removal.parents == ["plugins"]);
-        let message = if let Some(removal) = removal {
-            format!(
-                "`{}` names no enabled plugin (removed at {}), so the section is unused",
-                node.name,
-                loaded.sources.locate(removal.span)
-            )
-        } else if let Some(near) = suggest(
-            &node.name,
-            TOP_LEVEL_KEYS.iter().copied().chain(enabled.iter().copied()),
-        ) {
-            format!("`{}` belongs to no plugin; did you mean `{near}`?", node.name)
-        } else {
-            format!(
-                "`{}` is no core section and names no enabled plugin, so the section is unused",
-                node.name
-            )
-        };
-        lowerer.diagnostics.push(Diagnostic::warning(Some(node.span), message));
+        seen.push(name);
+        if let Some(near) = suggest(name, TOP_LEVEL_KEYS.iter().copied().chain(BUNDLED.iter().copied())) {
+            lowerer.diagnostics.push(Diagnostic::warning(
+                Some(node.span),
+                format!("`{name}` is no core section and no bundled plugin has that name; did you mean `{near}`?"),
+            ));
+        }
     }
     if !sections.is_empty() {
         document.insert("plugin-sections".to_owned(), Value::Map(sections));
@@ -592,20 +643,41 @@ pub fn lower(loaded: &Loaded) -> Lowered {
     Lowered {
         value: Value::Map(document),
         spans: lowerer.spans,
+        plugins,
         diagnostics: lowerer.diagnostics,
+    }
+}
+
+/// The host's keys of a plugin section, as the document keeps them beside the plugin's own.
+fn insert_reserved(map: &mut BTreeMap<String, Value>, section: &PluginSection) {
+    for (key, flag) in [
+        ("enabled", section.enabled),
+        ("isolate", section.isolate),
+        ("watch", section.watch),
+    ] {
+        if let Some(flag) = flag {
+            map.insert(key.to_owned(), Value::Bool(flag));
+        }
+    }
+    for (key, text) in [("path", &section.path), ("command", &section.command)] {
+        if let Some(text) = text {
+            map.insert(key.to_owned(), Value::string(text.clone()));
+        }
     }
 }
 
 /// A `config.kdl` read, lowered and validated.
 #[derive(Debug)]
 pub struct Document {
-    /// The files, the merged tree and the plugins block.
+    /// The files and the merged tree.
     pub loaded: Loaded,
     /// The lowered document. Empty when a file could not be read.
     pub value: Value,
     /// Where each value was written.
     pub spans: SpanTable,
-    /// Every problem found before validation: reading, merging, lowering and the `plugins` block, errors and warnings, in
+    /// The plugin sections, in the order they were first written. Empty when a file could not be read.
+    pub plugins: Vec<PluginSection>,
+    /// Every problem found before validation: reading, merging, lowering and the plugin sections, errors and warnings, in
     /// the order they were found.
     pub diagnostics: Vec<Diagnostic>,
     /// The validated document, or `None` when [`Document::diagnostics`] holds an error and validation was not attempted.
@@ -623,6 +695,7 @@ pub fn read(path: &FilePath, options: &Options) -> Document {
             value: Value::Map(BTreeMap::new()),
             spans: SpanTable::default(),
             diagnostics,
+            plugins: Vec::new(),
             config: None,
         };
     }
@@ -634,6 +707,7 @@ pub fn read(path: &FilePath, options: &Options) -> Document {
         loaded,
         value: lowered.value,
         spans: lowered.spans,
+        plugins: lowered.plugins,
         diagnostics,
         config,
     }

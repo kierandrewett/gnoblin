@@ -900,6 +900,7 @@ fn render_rust(schema: &Schema) -> String {
     }
     let _ = writeln!(text, "];");
     render_shapes(schema, &mut text);
+    render_flags(schema, &mut text);
     text
 }
 
@@ -946,6 +947,83 @@ fn render_shapes(schema: &Schema, text: &mut String) {
         );
     }
     let _ = writeln!(text, "];");
+}
+
+/// Every place in the document that holds a boolean, by its path with `*` for a map entry, a list item or any name in a map of
+/// booleans, for the KDL front end.
+///
+/// KDL 2.0 has no bare booleans, so a file writes `true` and `false` and the front end turns the words into booleans only where
+/// this table says one is expected. The flag says whether the setting also takes `"inherit"`.
+fn render_flags(schema: &Schema, text: &mut String) {
+    let records: BTreeMap<&str, &TableDecl> = schema.record.iter().map(|decl| (decl.rust_name(), decl)).collect();
+    let mut flags: Vec<(String, bool)> = Vec::new();
+    for section in schema.section.iter().filter(|section| !section.carried) {
+        if let Some(spread) = &section.spread {
+            let record = spread.record.as_deref().unwrap_or_default();
+            match spread.kind() {
+                Kind::EnumBoolMap | Kind::Bool => flags.push((format!("{}.*", section.key), false)),
+                Kind::RecordList | Kind::RecordMap => {
+                    flag_record(&records, record, &format!("{}.*", section.key), 0, &mut flags);
+                }
+                _ => {}
+            }
+            continue;
+        }
+        for field in &section.field {
+            flag_field(
+                &records,
+                field,
+                &format!("{}.{}", section.key, field.key),
+                0,
+                &mut flags,
+            );
+        }
+    }
+    let _ = writeln!(text);
+    let _ = writeln!(
+        text,
+        "/// Every boolean of the document: its path, with `*` for a map entry, a list item or any name in a map of booleans, and whether it also takes \"inherit\"."
+    );
+    let _ = writeln!(text, "pub const FLAGS: &[(&str, bool)] = &[");
+    for (path, inherit) in flags {
+        let _ = writeln!(text, "    (\"{path}\", {inherit}),");
+    }
+    let _ = writeln!(text, "];");
+}
+
+fn flag_record(
+    records: &BTreeMap<&str, &TableDecl>,
+    record: &str,
+    path: &str,
+    depth: usize,
+    flags: &mut Vec<(String, bool)>,
+) {
+    let Some(decl) = records.get(record) else {
+        return;
+    };
+    for field in &decl.field {
+        flag_field(records, field, &format!("{path}.{}", field.key), depth + 1, flags);
+    }
+}
+
+fn flag_field(
+    records: &BTreeMap<&str, &TableDecl>,
+    field: &FieldDecl,
+    path: &str,
+    depth: usize,
+    flags: &mut Vec<(String, bool)>,
+) {
+    if depth > 8 {
+        return;
+    }
+    let record = field.record.as_deref().unwrap_or_default();
+    match field.kind() {
+        Kind::Bool => flags.push((path.to_owned(), field.inherit)),
+        Kind::EnumBoolMap => flags.push((format!("{path}.*"), false)),
+        Kind::Record => flag_record(records, record, path, depth, flags),
+        Kind::RecordList | Kind::RecordMap => flag_record(records, record, &format!("{path}.*"), depth, flags),
+        _ => {}
+    }
 }
 
 /// The field of a record that a key written in a KDL file fills: `id`, else `name`, else `button`.

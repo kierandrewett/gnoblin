@@ -305,14 +305,9 @@ pub const RULES: &[ApplyRule] = &[
     live("monitors", "global-scale"),
     live("output", "*"),
     unused(
-        "plugins",
-        "*",
-        "no plugin host reads the block yet; it is checked and kept",
-    ),
-    unused(
         "plugin-sections",
         "*",
-        "no plugin reads its section yet; the sections are kept for the plugins",
+        "no plugin host reads the sections yet; they are checked and kept for the plugins",
     ),
     live("xwayland", "allow-grabs"),
     live("xwayland", "allow-byte-swapped-clients"),

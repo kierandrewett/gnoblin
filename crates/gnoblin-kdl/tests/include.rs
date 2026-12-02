@@ -178,14 +178,14 @@ fn a_missing_file_is_an_error_naming_the_include_line() {
     let loaded = home.load();
     assert_eq!(
         errors(&loaded),
-        vec!["config.kdl:3:1: cannot include `gone.kdl`: no such file; add `optional=#true` if it may be missing"]
+        vec!["config.kdl:3:1: cannot include `gone.kdl`: no such file; add `optional=true` if it may be missing"]
     );
 }
 
 #[test]
 fn an_optional_missing_file_is_a_warning_and_the_rest_loads() {
     let home = Home::new();
-    home.write("config.kdl", "include optional=#true \"local.kdl\"\nkept 1\n");
+    home.write("config.kdl", "include optional=true \"local.kdl\"\nkept 1\n");
     let loaded = home.load();
     assert_eq!(errors(&loaded), Vec::<String>::new());
     assert_eq!(
@@ -200,7 +200,7 @@ fn a_dangling_symlink_is_a_missing_file() {
     let home = Home::new();
     home.write(
         "config.kdl",
-        "include optional=#true \"link.kdl\"\ninclude \"link2.kdl\"\n",
+        "include optional=true \"link.kdl\"\ninclude \"link2.kdl\"\n",
     );
     std::os::unix::fs::symlink(home.path("nowhere.kdl"), home.path("link.kdl")).expect("a symlink");
     std::os::unix::fs::symlink(home.path("nowhere.kdl"), home.path("link2.kdl")).expect("a symlink");
@@ -213,7 +213,7 @@ fn a_dangling_symlink_is_a_missing_file() {
 #[test]
 fn a_directory_is_unreadable_even_when_optional() {
     let home = Home::new();
-    home.write("config.kdl", "include optional=#true \"a-directory\"\n");
+    home.write("config.kdl", "include optional=true \"a-directory\"\n");
     std::fs::create_dir(home.path("a-directory")).expect("a directory");
     let loaded = home.load();
     let found = errors(&loaded);
@@ -227,7 +227,7 @@ fn a_directory_is_unreadable_even_when_optional() {
 #[test]
 fn invalid_utf8_is_unreadable_even_when_optional() {
     let home = Home::new();
-    home.write("config.kdl", "include optional=#true \"bad.kdl\"\n");
+    home.write("config.kdl", "include optional=true \"bad.kdl\"\n");
     std::fs::write(home.path("bad.kdl"), [0x61, 0x20, 0xff, 0xfe, 0x0a]).expect("bytes");
     let loaded = home.load();
     assert_eq!(
@@ -240,7 +240,7 @@ fn invalid_utf8_is_unreadable_even_when_optional() {
 fn a_file_that_cannot_be_read_is_an_error_even_when_optional() {
     use std::os::unix::fs::PermissionsExt;
     let home = Home::new();
-    home.write("config.kdl", "include optional=#true \"locked.kdl\"\n");
+    home.write("config.kdl", "include optional=true \"locked.kdl\"\n");
     let locked = home.write("locked.kdl", "a 1\n");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("permissions");
     if std::fs::read(&locked).is_ok() {
@@ -282,7 +282,7 @@ fn a_directory_under_a_glob_that_cannot_be_listed_is_an_error() {
 #[test]
 fn a_syntax_error_is_an_error_in_any_file_and_names_its_place() {
     let home = Home::new();
-    home.write("config.kdl", "include optional=#true \"bad.kdl\"\nok 1\n");
+    home.write("config.kdl", "include optional=true \"bad.kdl\"\nok 1\n");
     home.write("bad.kdl", "fine 1\nbroken {\n");
     let loaded = home.load();
     let found = errors(&loaded);
@@ -441,9 +441,17 @@ fn an_include_line_with_the_wrong_shape_is_an_error() {
         ("include 3\n", "takes a path as a string, not an integer"),
         (
             "include \"a.kdl\" optional=\"yes\"\n",
-            "`optional` must be #true or #false, not a string",
+            "`optional`: expected true or false, not \"yes\"",
         ),
         ("include \"a.kdl\" mode=1\n", "`include` has no property `mode`"),
+        (
+            "include \"a.kdl\" optional=on\n",
+            "`optional`: expected true or false, not \"on\"",
+        ),
+        (
+            "include \"a.kdl\" optional=1\n",
+            "`optional`: expected true or false, not 1",
+        ),
         (
             "include \"a.kdl\" {\n    x 1\n}\n",
             "`include` takes a path and no block",
@@ -480,7 +488,7 @@ fn the_watch_set_names_files_directories_and_the_nearest_directory_of_a_missing_
     let home = Home::new();
     home.write(
         "config.kdl",
-        "include \"conf.d/*.kdl\"\ninclude \"sub/x.kdl\"\ninclude optional=#true \"later.kdl\"\n",
+        "include \"conf.d/*.kdl\"\ninclude \"sub/x.kdl\"\ninclude optional=true \"later.kdl\"\n",
     );
     home.write("sub/x.kdl", "x 1\n");
     let loaded = home.load();
@@ -501,4 +509,70 @@ fn the_watch_set_names_files_directories_and_the_nearest_directory_of_a_missing_
     );
     assert!(!watch.concerns(&root.join("conf.d/new.txt")));
     assert!(!watch.concerns(&root.join("unrelated.kdl")));
+}
+
+#[test]
+fn optional_is_true_or_false_written_bare_or_with_a_hash() {
+    for (flag, warns) in [("true", true), ("#true", true), ("false", false), ("#false", false)] {
+        let home = Home::new();
+        home.write(
+            "config.kdl",
+            &format!("include \"local.kdl\" optional={flag}\nkept 1\n"),
+        );
+        let loaded = home.load();
+        assert_eq!(
+            (errors(&loaded).is_empty(), warnings(&loaded).len() == 1),
+            (warns, warns),
+            "optional={flag}: {:?} {:?}",
+            errors(&loaded),
+            warnings(&loaded)
+        );
+    }
+}
+
+#[test]
+fn a_property_on_an_include_that_has_a_block_is_refused_twice_over() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\" optional=true {\n}\n");
+    home.write("a.kdl", "a 1\n");
+    let found = errors(&home.load());
+    assert!(
+        found.contains(&"config.kdl:1:17: properties are not allowed on a block; write them as children".to_owned()),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|line| line.contains("`include` takes a path and no block")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_property_on_a_block_in_an_included_file_names_that_file() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/10-bad.kdl\"\n");
+    home.write(
+        "conf.d/10-bad.kdl",
+        "ok 1\nm {\n    n size=3 {\n        x 1\n    }\n}\n",
+    );
+    assert_eq!(
+        errors(&home.load()),
+        vec!["conf.d/10-bad.kdl:3:7: properties are not allowed on a block; write them as children"]
+    );
+}
+
+#[test]
+fn a_property_on_a_leaf_is_still_fine() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "position x=0 y=0\noutput \"DP-2\" {\n    position x=1 y=2\n}\n",
+    );
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(
+        dump(&loaded.nodes),
+        "position x=0 y=0\noutput \"DP-2\" {\n  position x=1 y=2\n}\n"
+    );
 }

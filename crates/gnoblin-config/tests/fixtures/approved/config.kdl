@@ -1,0 +1,31 @@
+include "conf.d/*.kdl"
+include "local.kdl" optional=true
+input {
+    keyboard {
+        delay 250
+        repeat-interval 33
+    }
+    touchpad {
+        tap-to-click true
+    }
+}
+window-management {
+    focus-mode "hover"
+}
+output "eDP-1" {
+    scale 1.5
+}
+output "DP-2" {
+    mode "2560x1440@144"
+    position x=0 y=0
+}
+myshell {
+    path "~/.local/lib/gnoblin/myshell.so"
+}
+overview false
+dwindle {
+    ratio 0.6
+}
+firefox-rules {
+    watch true
+}

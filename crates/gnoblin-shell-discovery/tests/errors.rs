@@ -16,11 +16,10 @@ fn failure(sandbox: &Sandbox, request: &Request) -> String {
 }
 
 const REMEDIES: &str = "Run a shell directly:     gnoblin ./myshell.so
-Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)
-Set a default:            plugins { NAME }  in <root>/home/.config/gnoblin/config.kdl";
+Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)";
 
 #[test]
-fn no_shell_found_lists_every_place_and_the_three_remedies() {
+fn no_shell_found_lists_every_place_and_the_two_remedies() {
     let sandbox = Sandbox::new();
     let expected = format!(
         "no shell found.
@@ -28,11 +27,10 @@ fn no_shell_found_lists_every_place_and_the_three_remedies() {
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/config.kdl   missing
-  4. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
-  5. <root>/home/.local/share/gnoblin/shells/  missing
-  6. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
-  7. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
+  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
+  4. <root>/home/.local/share/gnoblin/shells/  missing
+  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
+  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
 
 {REMEDIES}"
     );
@@ -47,9 +45,9 @@ fn the_launcher_prints_the_error_after_its_own_name() {
 }
 
 #[test]
-fn empty_places_say_empty_and_a_config_without_a_section_says_so() {
+fn empty_places_say_empty_and_a_config_kdl_is_not_looked_at() {
     let sandbox = Sandbox::new();
-    sandbox.write("home/.config/gnoblin/config.kdl", "master {\n    ratio 0.6\n}\n");
+    sandbox.write("home/.config/gnoblin/config.kdl", "dwindle {\n    ratio 0.6\n}\n");
     sandbox.dir("home/.local/share/gnoblin/shells");
     sandbox.dir("usr/share/gnoblin/shells");
     sandbox.dir("prefix/share/gnoblin/default-shell");
@@ -59,11 +57,10 @@ fn empty_places_say_empty_and_a_config_without_a_section_says_so() {
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/config.kdl   no plugins block
-  4. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
-  5. <root>/home/.local/share/gnoblin/shells/  empty
-  6. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  empty
-  7. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
+  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
+  4. <root>/home/.local/share/gnoblin/shells/  empty
+  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  empty
+  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
 
 {REMEDIES}"
     );
@@ -80,15 +77,13 @@ fn without_a_home_the_error_names_the_xdg_expressions_instead() {
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. $XDG_CONFIG_HOME/gnoblin/config.kdl   no home directory
-  4. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}   no home directory
-  5. $XDG_DATA_HOME/gnoblin/shells/  no home directory
-  6. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
-  7. <prefix>/share/gnoblin/default-shell/shell.*   location unknown
+  3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}   no home directory
+  4. $XDG_DATA_HOME/gnoblin/shells/  no home directory
+  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
+  6. <prefix>/share/gnoblin/default-shell/shell.*   location unknown
 
 Run a shell directly:     gnoblin ./myshell.so
-Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)
-Set a default:            plugins { NAME }  in $XDG_CONFIG_HOME/gnoblin/config.kdl";
+Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)";
     assert_eq!(failure(&sandbox, &Request::Discover), expected);
 }
 
@@ -109,11 +104,10 @@ fn an_ambiguity_lists_the_candidates_then_where_it_looked_then_the_remedies() {
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/config.kdl   missing
-  4. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
-  5. <root>/home/.local/share/gnoblin/shells/  2 shells
-  6. <root>/usr-local/share/gnoblin/shells/  not reached;  <root>/usr/share/gnoblin/shells/  not reached
-  7. <root>/prefix/share/gnoblin/default-shell/shell.*   not reached
+  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
+  4. <root>/home/.local/share/gnoblin/shells/  2 shells
+  5. <root>/usr-local/share/gnoblin/shells/  not reached;  <root>/usr/share/gnoblin/shells/  not reached
+  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not reached
 
 {REMEDIES}"
     );
@@ -138,7 +132,7 @@ Looked in this order:
         "{text}"
     );
     assert!(
-        text.contains("  4. <root>/home/.config/gnoblin/shell.{so,py,js,mjs,ts,mts}   2 shells\n"),
+        text.contains("  3. <root>/home/.config/gnoblin/shell.{so,py,js,mjs,ts,mts}   2 shells\n"),
         "{text}"
     );
 }
@@ -212,15 +206,6 @@ fn a_missing_path_names_who_asked() {
         failure(&sandbox, &Request::Discover),
         "./x.so: no such file (from GNOBLIN_SHELL)."
     );
-    sandbox.environment.gnoblin_shell = None;
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    shell path=\"ghost.so\"\n}\n",
-    );
-    assert_eq!(
-        failure(&sandbox, &Request::Discover),
-        "<root>/home/.config/gnoblin/ghost.so: no such file (from `plugins` in <root>/home/.config/gnoblin/config.kdl)."
-    );
 }
 
 #[test]
@@ -265,19 +250,6 @@ fn a_name_that_cannot_be_a_name_says_to_give_a_path() {
     assert_eq!(
         failure(&sandbox, &Request::Name("a/b".to_owned())),
         "\"a/b\" is not a shell name (from the command line): a name is one word with no `/`; to run a file, give its path."
-    );
-}
-
-#[test]
-fn a_bad_config_names_the_file_and_the_place_of_the_problem() {
-    let sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    stock\n    tiler path=1\n}\n",
-    );
-    assert_eq!(
-        failure(&sandbox, &Request::Discover),
-        "<root>/home/.config/gnoblin/config.kdl:3:11: `path` must be a non-empty string"
     );
 }
 

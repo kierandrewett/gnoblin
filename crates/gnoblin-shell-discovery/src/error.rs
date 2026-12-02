@@ -2,43 +2,19 @@
 //!
 //! The text is one block meant to be printed after `gnoblin: ` with the compositor never started, so the guardian
 //! sees an exit and a reason instead of a blank screen. A failure lists where the lookup looked, how to name a shell
-//! explicitly, how to configure a default and which candidates were found. [`DiscoveryError`]'s `Display` is the
-//! text after `gnoblin: `; the tests pin it word for word.
+//! explicitly and which candidates were found. [`DiscoveryError`]'s `Display` is the text after `gnoblin: `; the tests pin
+//! it word for word.
 
 use std::fmt::{self, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::candidate::Candidate;
-use crate::shell_config::ConfigError;
 use crate::tier::Source;
 use crate::trace::Trace;
 
-/// The three ways to say which shell, printed under every failure that is about finding one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Remedies {
-    /// The file a shell entry in `plugins` goes in, as text.
-    pub config_file: String,
-}
-
-impl Remedies {
-    pub(crate) fn new(config_file: Option<&Path>) -> Remedies {
-        Remedies {
-            config_file: config_file.map_or_else(
-                || "$XDG_CONFIG_HOME/gnoblin/config.kdl".to_owned(),
-                |path| path.display().to_string(),
-            ),
-        }
-    }
-
-    fn render(&self) -> String {
-        format!(
-            "Run a shell directly:     gnoblin ./myshell.so\n\
-             Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)\n\
-             Set a default:            plugins {{ NAME }}  in {}",
-            self.config_file
-        )
-    }
-}
+/// The two ways to say which shell, printed under every failure that is about finding one.
+const REMEDIES: &str = "Run a shell directly:     gnoblin ./myshell.so\n\
+                        Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)";
 
 /// An installed shell, for the list a missing name prints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,8 +41,6 @@ pub enum DiscoveryError {
     NoShell {
         /// Where the lookup looked.
         trace: Trace,
-        /// How to fix it.
-        remedies: Remedies,
     },
     /// A tier, a directory or a name had several equally preferred shells, and none of them is named `default`.
     Ambiguous {
@@ -74,8 +48,6 @@ pub enum DiscoveryError {
         candidates: Vec<Candidate>,
         /// Where the lookup looked. `None` for an explicit request, which looked nowhere else.
         trace: Option<Trace>,
-        /// How to fix it.
-        remedies: Remedies,
     },
     /// A path that was asked for is not there. Discovery does not fall through on an explicit request.
     PathMissing {
@@ -126,24 +98,17 @@ pub enum DiscoveryError {
         /// What is wrong, one line.
         problem: String,
     },
-    /// `config.kdl` cannot be used.
-    Config(ConfigError),
 }
 
 impl fmt::Display for DiscoveryError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DiscoveryError::NoShell { trace, remedies } => write!(
+            DiscoveryError::NoShell { trace } => write!(
                 formatter,
-                "no shell found.\n\nLooked in this order:\n{}\n\n{}",
-                trace.render(),
-                remedies.render()
+                "no shell found.\n\nLooked in this order:\n{}\n\n{REMEDIES}",
+                trace.render()
             ),
-            DiscoveryError::Ambiguous {
-                candidates,
-                trace,
-                remedies,
-            } => {
+            DiscoveryError::Ambiguous { candidates, trace } => {
                 write!(
                     formatter,
                     "several shells are equally preferred:\n{}",
@@ -152,7 +117,7 @@ impl fmt::Display for DiscoveryError {
                 if let Some(trace) = trace {
                     write!(formatter, "\n\nLooked in this order:\n{}", trace.render())?;
                 }
-                write!(formatter, "\n\n{}", remedies.render())
+                write!(formatter, "\n\n{REMEDIES}")
             }
             DiscoveryError::PathMissing {
                 source,
@@ -221,7 +186,6 @@ impl fmt::Display for DiscoveryError {
                 }
                 write!(formatter, ":\n  {}: {problem}", location.display())
             }
-            DiscoveryError::Config(error) => write!(formatter, "{error}"),
         }
     }
 }
