@@ -112,6 +112,35 @@ impl Players {
         self.add(connection, tracked).await;
     }
 
+    /// The players the names own when the client starts. They are all read before any is put in the reading, and the service turns
+    /// available in the same step, so a shell that is told it is available finds the players that were there.
+    async fn first(&mut self, connection: &Connection, owned: Vec<(String, String)>) {
+        let mut read_all = Vec::new();
+        for (name, owner) in owned {
+            let mut tracked = Tracked {
+                instance: stamp(),
+                name,
+                owner,
+                tries: 0,
+            };
+            match read(connection, &tracked.owner).await {
+                Ok(read) => read_all.push((tracked, read)),
+                Err(_) => {
+                    tracked.tries = 1;
+                    self.pending.push(tracked);
+                }
+            }
+        }
+        let now = Instant::now();
+        MEDIA.modify(|reading| {
+            reading.reason = Reason::None;
+            for (tracked, (raw, position)) in &read_all {
+                fold_into(reading, tracked, raw, *position, now);
+            }
+        });
+        self.live.extend(read_all.into_iter().map(|(tracked, _)| tracked));
+    }
+
     async fn add(&mut self, connection: &Connection, mut tracked: Tracked) {
         match refresh(connection, &tracked).await {
             Ok(()) => self.live.push(tracked),
@@ -205,11 +234,8 @@ async fn watch() -> zbus::Result<()> {
     let mut signals = MessageStream::for_match_rule(rule, &connection, None).await?;
     let mut names = NamespaceNames::follow(&connection, NAMESPACE).await?;
     let (commands_in, mut commands) = unbounded();
-    MEDIA.modify(|reading| reading.reason = Reason::None);
     let mut players = Players::default();
-    for (name, owner) in names.owned().await? {
-        players.found(&connection, name, owner).await;
-    }
+    players.first(&connection, names.owned().await?).await;
     *sender() = Some(commands_in);
     loop {
         match next_event(&mut names, &mut signals, &mut commands, !players.pending.is_empty()).await {
@@ -301,18 +327,21 @@ async fn properties(connection: &Connection, owner: &str) -> zbus::Result<Proper
 async fn refresh(connection: &Connection, tracked: &Tracked) -> zbus::Result<()> {
     let (raw, position) = read(connection, &tracked.owner).await?;
     let now = Instant::now();
-    MEDIA.modify(|reading| {
-        let mut player = PlayerReading::fold(
-            &tracked.name,
-            &raw,
-            position,
-            reading.players.get(&tracked.instance),
-            now,
-        );
-        player.instance = tracked.instance;
-        reading.put(player);
-    });
+    MEDIA.modify(|reading| fold_into(reading, tracked, &raw, position, now));
     Ok(())
+}
+
+/// Puts what a read of `tracked` says in `reading`.
+fn fold_into(reading: &mut Reading, tracked: &Tracked, raw: &Raw, position: Option<f64>, now: Instant) {
+    let mut player = PlayerReading::fold(
+        &tracked.name,
+        raw,
+        position,
+        reading.players.get(&tracked.instance),
+        now,
+    );
+    player.instance = tracked.instance;
+    reading.put(player);
 }
 
 /// Every property of both interfaces of the player owned by `owner`, its metadata, and its position in seconds when it answers one (a

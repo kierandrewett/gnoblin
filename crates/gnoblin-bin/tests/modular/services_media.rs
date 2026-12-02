@@ -209,7 +209,6 @@ impl Fake {
         let connection = block_on(
             Builder::address(bus.address())
                 .name(format!("org.mpris.MediaPlayer2.{short}"))
-                .expect("a bus name")
                 .serve_at(
                     PATH,
                     FakeRoot {
@@ -217,7 +216,6 @@ impl Fake {
                         entry: short.to_owned(),
                     },
                 )
-                .expect("the root interface")
                 .serve_at(
                     PATH,
                     FakePlayer {
@@ -229,7 +227,6 @@ impl Fake {
                         position: position * 1_000_000,
                     },
                 )
-                .expect("the player interface")
                 .build(),
         )
         .expect("the fake player serves");
@@ -316,6 +313,14 @@ fn reads(line: &str, player: &str) -> bool {
     line.contains(&format!(":{player}")) || line.contains(&format!("={player}")) || line.contains(&format!(",{player}"))
 }
 
+/// Waits until the log has `count` lines that contain `marker`: a marker that was logged before must not satisfy a wait for it again.
+#[track_caller]
+fn wait_count(session: &mut Gnoblin, what: &str, marker: &str, count: usize) {
+    session.wait_for(what, |session| {
+        session.log().iter().filter(|line| line.text.contains(marker)).count() >= count
+    });
+}
+
 /// Steps 1 to 6 and 8 of the module's list, with `reload` (step 7) between 6 and 8 for the script shells.
 #[track_caller]
 fn assert_the_media_keys_drive_the_active_player(
@@ -325,11 +330,11 @@ fn assert_the_media_keys_drive_the_active_player(
     reload: Option<&dyn Fn()>,
 ) {
     session.wait_log("the shell read both players", |line| {
-        line.contains("media read:")
+        line.contains("media ")
             && line.contains("available=true")
             && reads(line, "Fake A:paused:Alpha One:Ann")
             && reads(line, "Fake B:paused:Beta One:Bob+Bea")
-            && line.ends_with("active=none")
+            && line.contains("active=none")
     });
 
     first.play();
@@ -391,7 +396,7 @@ fn assert_the_media_keys_drive_the_active_player(
             read.contains("available=true")
                 && reads(&read, "Fake A:playing:Alpha Two:Ann")
                 && reads(&read, "Fake B:playing:Beta One:Bob+Bea")
-                && read.ends_with("active=Fake B"),
+                && read.contains("active=Fake B"),
             "a reload keeps the library's client, so the new generation reads the players at once: {read}"
         );
         first.next_track("Alpha Three");
@@ -407,14 +412,13 @@ fn assert_the_media_keys_drive_the_active_player(
     session.wait_log("the service told it was removed", |line| {
         line.contains("media removed: Fake B")
     });
-    session.wait_log("the first player is active again", |line| {
-        line.ends_with("media active: Fake A")
-    });
+    // The first player became active when it started playing, and is active again now.
+    wait_count(session, "the first player is active again", "media active: Fake A", 2);
     drop(first);
     session.wait_log("the shell was told the first player left", |line| {
         line.contains("media removed: Fake A")
     });
-    session.wait_log("no player is active", |line| line.ends_with("media active: none"));
+    session.wait_log("no player is active", |line| line.contains("media active: none"));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

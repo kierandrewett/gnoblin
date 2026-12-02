@@ -805,7 +805,7 @@ pub(crate) fn register(builder: &mut Builder) {
             Ok(Val::Text(player_now(state, |player| player.art_url.clone())))
         })
         .get("length", |state, _| {
-            Ok(player_now(state, |player| player.length).map_or(Val::None, Val::Double))
+            Ok(Val::Double(player_now(state, |player| player.length.unwrap_or(0.0))))
         })
         .get("position", |state, _| {
             let now = Instant::now();

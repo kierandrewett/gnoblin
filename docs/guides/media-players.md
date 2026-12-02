@@ -259,18 +259,22 @@ its last values.
 
 ### Which player is active
 
-`active` is the player that last started playing. It is a convention a now-playing label wants, and MPRIS does not say
-it: a shell that wants another rule reads `players` and chooses. A player that pauses stays active. When the active
-player leaves, the player that started playing before it is active, or none when no other has played. `active` is absent
-until a player has played, so a player that is paused when your shell starts is not active.
+`active` is the player that last started playing. MPRIS does not say this: it is a convention a now-playing label wants,
+and a shell that wants another rule reads `players` and chooses.
+
+- A player that pauses stays active.
+- When the active player leaves, the player that started playing before it is active, or none when no other has played.
+- `active` is absent until a player has played, so a player that is paused when your shell starts is not active.
 
 ## Seek and show a progress bar
 
-`position` is the number of seconds into the track, and `length` is the track's length, absent for a live stream. The
-library does not poll the player. It keeps a clock that starts at the last position the player gave and runs at the
-player's rate while it plays, and it starts again where the player says it seeked. A read gives the position at that
-moment, and `position_changed` tells when the clock was set again, not as time goes by. A shell that draws a progress
-bar redraws it from its own timer and reads `position` then.
+`position` is the number of seconds into the track, and `length` is the track's length, 0 for a live stream.
+
+The library does not poll the player. It keeps a clock that starts at the last position the player gave and runs at the
+player's rate while it plays. It starts again where the player says it seeked. A read gives the position at that moment.
+
+`position_changed` tells when the clock was set again, not as time goes by. A shell that draws a progress bar redraws it
+from its own timer and reads `position` then.
 
 `seek` moves the position by a number of seconds, forward or back, and `set_position` moves it to a number of seconds
 from the start of the track. Both need `can_seek`:
@@ -314,7 +318,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         && player.can_seek()?
     {
         let position = player.position()?;
-        let fraction = player.length()?.map_or(0.0, |length| position / length);
+        let length = player.length()?;
+        let fraction = if length > 0.0 { position / length } else { 0.0 };
         g.log(&format!(
             "{} is {:.0}% through {}",
             player.identity()?,
@@ -353,44 +358,49 @@ The words of a failure name the player and give its own error.
 
 ## What the service reads
 
-| Property    | Value                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| `available` | `true` while the library is connected to the session bus, with or without a player running.     |
-| `reason`    | Why `available` is `false`; empty while it is `true`.                                           |
-| `players`   | The players on the bus, in the order they appeared.                                             |
-| `active`    | The player that last started playing, or none.                                                  |
+| Property    | Value                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `available` | `true` while the library is connected to the session bus, with or without a player running. |
+| `reason`    | Why `available` is `false`; empty while it is `true`.                                       |
+| `players`   | The players on the bus, in the order they appeared.                                         |
+| `active`    | The player that last started playing, or none.                                              |
 
-The service tells `player_added` and `player_removed`. A player that restarts is a new player: it is added at the end,
-and the old one stays a removed object. While `available` is `false`, `players` is empty and `reason` says why:
+The service tells `player_added` and `player_removed` when a player comes or goes. A player that restarts is a new
+player: it is added at the end, and the old one stays a removed object.
 
-| Reason        | Meaning                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `starting`    | The library has not connected yet. It is the first value after the first `Media.get()`.      |
+While `available` is `false`, `players` is empty and `reason` says why:
+
+| Reason        | Meaning                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `starting`    | The library has not connected yet. It is the first value after the first `Media.get()`.         |
 | `no-bus: ...` | The session bus cannot be reached, or closed the connection. The text after the colon says why. |
-| `unsupported` | The library was built without D-Bus, so it never reads.                                      |
+| `unsupported` | The library was built without D-Bus, so it never reads.                                         |
 
-A player has these properties. The names are `busName`, `desktopEntry`, `artUrl`, `canPlay`, `canPause`, `canSeek`,
-`canGoNext`, `canGoPrevious`, `canRaise` and `loopState` in TypeScript.
+### What a player reads
 
-| Property                                       | Value                                                                       |
-| ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `bus_name`                                     | The player's bus name, such as `org.mpris.MediaPlayer2.vlc`.                |
-| `identity`                                     | The name to show, such as `VLC media player`.                               |
-| `desktop_entry`                                | The name of the player's desktop file without `.desktop`, or empty.         |
-| `playback`                                     | `playing`, `paused` or `stopped`.                                           |
-| `title`, `artist`, `album`                     | What the track says. `artist` is a list of texts. Empty when not given.     |
-| `art_url`                                      | Where the cover art is. The library reads the address and does not fetch it. |
-| `length`                                       | The track's length in seconds, or none.                                     |
-| `position`                                     | Seconds into the track, as described above. Read only.                      |
-| `can_play`, `can_pause`, `can_seek`            | What the player can do. They are all `false` for a player that takes no control. |
-| `can_go_next`, `can_go_previous`, `can_raise`  | The same for skipping and for `raise`.                                      |
-| `volume`                                       | The player's own volume, 0 for silence and 1 for full. Not the sound device's. |
-| `loop_state`                                   | `none`, `track` or `playlist`.                                              |
-| `shuffle`                                      | Whether the player plays in random order.                                   |
+| Property                                      | Value                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------ |
+| `bus_name`                                    | The player's bus name, such as `org.mpris.MediaPlayer2.vlc`.                   |
+| `identity`                                    | The name to show, such as `VLC media player`.                                  |
+| `desktop_entry`                               | The name of the player's desktop file without `.desktop`, or empty.            |
+| `playback`                                    | `playing`, `paused` or `stopped`.                                              |
+| `title`, `artist`, `album`                    | What the track says. `artist` is a list of texts. Empty when not given.        |
+| `art_url`                                     | Where the cover art is. The library reads the address and does not fetch it.   |
+| `length`                                      | The track's length in seconds, or 0 when the player gave none.                 |
+| `position`                                    | Seconds into the track, as described above. Read only.                         |
+| `can_play`, `can_pause`, `can_seek`           | What the player can do. All `false` for a player that takes no control.        |
+| `can_go_next`, `can_go_previous`, `can_raise` | The same for skipping and for `raise`.                                         |
+| `volume`                                      | The player's own volume, 0 for silence and 1 for full. Not the sound device's. |
+| `loop_state`                                  | `none`, `track` or `playlist`.                                                 |
+| `shuffle`                                     | Whether the player plays in random order.                                      |
 
-A player that sends nothing for a property reads as `""`, an empty list, none, `false`, 0 or `none`. `volume`,
-`loop_state` and `shuffle` can be written, and the write reads back at once. A write to a player that has no such
-control fails with `unsupported`, and a player that refuses it reads the value it has again.
+In TypeScript the names are `busName`, `desktopEntry`, `artUrl`, `canPlay`, `canPause`, `canSeek`, `canGoNext`,
+`canGoPrevious`, `canRaise` and `loopState`.
+
+A player that sends nothing for a property reads as an empty text, an empty list, none, `false`, 0 or `none`.
+
+`volume`, `loop_state` and `shuffle` can be written, and the write reads back at once. A write to a player that has no
+such control fails with `unsupported`. A player that refuses the write reads the value it has again.
 
 ### Album art
 
