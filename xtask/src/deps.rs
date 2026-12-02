@@ -889,16 +889,23 @@ const PIPEWIRE_EXPORT_ALLOWED: &[&str] = &[
 ];
 
 /// Crates allowed to link `pipewire` directly. `gnoblin-pipewire-export` is the frame export;
-/// `gnoblin-service-privacy` reads capture-node state from the registry. Each is listed here
-/// so that a new PipeWire user is a reviewed change to this rule, not an accident.
-const PIPEWIRE_LINKERS: &[&str] = &["gnoblin-pipewire-export", "gnoblin-service-privacy"];
+/// `gnoblin-service-privacy` reads capture-node state from the registry; `gnoblin-services-impl`
+/// is the shell's audio client (devices, streams, volumes, defaults; design/contrib-services.md,
+/// phase 2). Each is listed here so that a new PipeWire user is a reviewed change to this rule,
+/// not an accident.
+const PIPEWIRE_LINKERS: &[&str] = &[
+    "gnoblin-pipewire-export",
+    "gnoblin-service-privacy",
+    "gnoblin-services-impl",
+];
 
-/// Only `gnoblin-wayland` may name the PipeWire export, and only the export and the privacy
-/// agent may link `pipewire`. The PipeWire client is a large stack, so it stays in as few
-/// crates as possible: the export names only the types listed in [`PIPEWIRE_EXPORT_ALLOWED`],
-/// and the privacy agent is the one other crate that reads the graph itself, because its
-/// question (is a capture node running right now) is answered by the registry and not by
-/// the frame export. Its only other link to the rest of the workspace is the log crate.
+/// Only `gnoblin-wayland` may name the PipeWire export, and only [`PIPEWIRE_LINKERS`] may link
+/// `pipewire`. The PipeWire client is a large stack, so it stays in as few crates as possible:
+/// the export names only the types listed in [`PIPEWIRE_EXPORT_ALLOWED`]; the privacy agent
+/// reads the graph itself, because its question (is a capture node running right now) is
+/// answered by the registry and not by the frame export, and its only other link to the rest of
+/// the workspace is the log crate; the services library reads and writes the graph for a
+/// shell's volume controls, in the shell's process and behind its feature `pipewire`.
 fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
     if package.name == "gnoblin-pipewire-export" {
         if dep.name == "pipewire" || dep.name.starts_with("gnoblin-") {

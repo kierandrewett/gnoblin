@@ -50,7 +50,9 @@ static API: GnoblinObjectApi = api_table::<ServicesLibrary>(CATALOG_HASH);
 
 fn build() -> Library {
     let mut builder = Builder::new(&CATALOG);
+    crate::audio::register(&mut builder);
     crate::power::register(&mut builder);
+    crate::privacy::register(&mut builder);
     builder.finish(Hooks {
         first_use,
         schedule,
@@ -89,7 +91,9 @@ impl Drop for GenerationEnd {
         let ctx = self.ctx;
         // This runs inside the core's call of the hook or its release of it, an `extern "C"` function: a panic must not cross it.
         let _ = catch_unwind(AssertUnwindSafe(|| {
+            crate::audio::forget(ctx);
             crate::power::forget(ctx);
+            crate::privacy::forget(ctx);
             let _ = with_lib(|lib| lib.retire(ctx));
         }));
     }

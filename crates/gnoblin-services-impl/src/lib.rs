@@ -16,17 +16,27 @@
 //!   library's own, and folds what it hears into one reading; each generation that reads the service is posted one turn when the
 //!   reading changed, however many changes arrived, and tells its listeners from it. A reload therefore keeps the client and its
 //!   connection: the new generation reads the reading the client already has.
+//! - `dbus`: what the clients of D-Bus services share: a thread of their own, and following a bus name.
 //! - `power`: the battery, from UPower's display device on the system bus (`power/upower.rs`, with the feature `dbus`).
+//! - `audio`: the sound devices and streams, their volumes and the default devices, from PipeWire's graph (`audio/pipewire.rs`, with the
+//!   feature `pipewire`, folded by `audio/graph.rs`). `set_default` hands the shell a core `operation` that the client settles
+//!   (`gnoblin_core::private::operation_begin`).
+//! - `privacy`: whether a microphone or a camera is in use, from the session's `org.gnoblin.Privacy` on the session bus
+//!   (`privacy/agent.rs`, with the feature `dbus`).
 //!
 //! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the generation
 //! that the shell does (`gnoblin_core::private::gnoblin_for`). It names nothing of std. Nothing outside this crate's own tests may depend
 //! on it as a Rust library (`impl-sealed`).
 
+mod audio;
 mod backend;
+#[cfg(feature = "dbus")]
+mod dbus;
 mod error;
 mod exports;
 mod object;
 mod power;
+mod privacy;
 mod table;
 
 pub use exports::{gnoblin_services_abi_version, gnoblin_services_get_api, gnoblin_services_last_error};

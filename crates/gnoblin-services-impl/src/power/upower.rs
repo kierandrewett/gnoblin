@@ -7,12 +7,13 @@
 //! (`PropertiesChanged`): the signals are subscribed before the first read, so no change between the two is missed.
 
 use futures_lite::StreamExt as _;
-use zbus::fdo::{self, PropertiesProxy};
-use zbus::names::{BusName, InterfaceName, WellKnownName};
+use zbus::fdo::{NameOwnerChangedStream, PropertiesProxy};
+use zbus::names::InterfaceName;
 use zbus::{Connection, Variant};
 
 use super::{Prop, Props, Reading, Reason};
 use crate::backend::ServiceReading;
+use crate::dbus::Woken;
 
 /// UPower's bus name.
 const UPOWER: &str = "org.freedesktop.UPower";
@@ -28,14 +29,11 @@ const DISPLAY_DEVICE: (&str, &str) = (
 
 /// Starts the D-Bus thread, which follows UPower for the rest of the process and publishes into `shared`.
 pub(super) fn start(shared: &'static ServiceReading<Reading>) {
-    let started = std::thread::Builder::new()
-        .name("gnoblin-services-dbus".into())
-        .spawn(move || futures_lite::future::block_on(follow(shared)));
-    if let Err(error) = started {
-        shared.publish(Reading::without(Reason::NoBus(format!(
-            "the D-Bus thread did not start: {error}"
-        ))));
-    }
+    crate::dbus::start(
+        "gnoblin-services-dbus",
+        move || follow(shared),
+        |error| shared.publish(Reading::without(Reason::NoBus(error))),
+    );
 }
 
 /// Connects to the system bus and follows UPower for as long as the connection lives.
@@ -49,38 +47,19 @@ async fn follow(shared: &'static ServiceReading<Reading>) {
 
 async fn watch(shared: &ServiceReading<Reading>) -> zbus::Result<()> {
     let connection = Connection::system().await?;
-    let dbus = fdo::DBusProxy::new(&connection).await?;
-    let mut owners = dbus.receive_name_owner_changed_with_args(&[(0, UPOWER)]).await?;
-    let name = BusName::WellKnown(WellKnownName::from_static_str_unchecked(UPOWER));
-    loop {
-        if dbus.name_has_owner(name.clone()).await? {
-            match read_while_owned(&connection, &mut owners, shared).await {
-                Ok(true) => continue,
-                Ok(false) => return Ok(()),
-                // UPower answered nothing it could be read by (it is leaving the bus): it is read again when its name changes hands.
-                Err(_) => shared.publish(Reading::without(Reason::NotRunning)),
-            }
-        } else {
-            shared.publish(Reading::without(Reason::NotRunning));
-        }
-        if owners.next().await.is_none() {
-            return Ok(());
-        }
-    }
-}
-
-/// What woke the client while UPower is there.
-enum Woken {
-    /// A property of the manager or the display device changed.
-    Changed,
-    /// UPower's name changed hands.
-    Owner,
+    crate::dbus::follow_name(
+        &connection,
+        UPOWER,
+        async |owners| read_while_owned(&connection, owners, shared).await,
+        || shared.publish(Reading::without(Reason::NotRunning)),
+    )
+    .await
 }
 
 /// Reads UPower and reads it again at every change, until its name changes hands (`true`) or a stream ends (`false`).
 async fn read_while_owned(
     connection: &Connection,
-    owners: &mut fdo::NameOwnerChangedStream,
+    owners: &mut NameOwnerChangedStream,
     shared: &ServiceReading<Reading>,
 ) -> zbus::Result<bool> {
     let manager = properties(connection, MANAGER.0).await?;
@@ -89,13 +68,10 @@ async fn read_while_owned(
     let mut device_changes = device.receive_properties_changed().await?;
     shared.publish(read(&manager, &device).await?);
     loop {
-        let woken = futures_lite::future::or(
-            async { manager_changes.next().await.map(|_| Woken::Changed) },
-            futures_lite::future::or(async { device_changes.next().await.map(|_| Woken::Changed) }, async {
-                owners.next().await.map(|_| Woken::Owner)
-            }),
-        )
-        .await;
+        let changed = futures_lite::future::or(async { manager_changes.next().await.map(drop) }, async {
+            device_changes.next().await.map(drop)
+        });
+        let woken = crate::dbus::woken(changed, owners).await;
         match woken {
             Some(Woken::Changed) => shared.publish(read(&manager, &device).await?),
             Some(Woken::Owner) => return Ok(true),

@@ -1,0 +1,334 @@
+# The `audio` module of `gnoblin.services`: the sound devices and the applications' streams, as PipeWire's graph has them, with their
+# volumes and the session's default devices.
+#
+# The library's client of PipeWire runs on a thread of its own, once for the whole process: it connects the first time a shell gets the
+# service, follows PipeWire's registry for the rest of the process, and is not asked again when a shell reloads, so a new generation reads
+# what the client already knows at once. When PipeWire is not running the service says so (`available` is false and `reason` says why) and
+# starts reading as soon as it appears. The default devices are the ones the session manager (WirePlumber) chose, read from PipeWire's
+# `default` metadata; a write of a volume, a mute or a default goes to PipeWire as `wpctl` sends it.
+namespace = "gnoblin.services"
+version = "0.2.0"
+local = true
+title = "Audio"
+
+# Which way sound goes through a device or a stream.
+[[enum]]
+name = "audio_direction"
+since = "0.2.0"
+values = [
+    # Sound out: a device that plays (a sink: speakers, headphones, an HDMI output), or an application's playback stream.
+    "output",
+    # Sound in: a device that records (a source: a microphone, a line input), or an application's capture stream.
+    "input",
+]
+
+# `Audio`: the sound devices and streams of the session, from PipeWire.
+#
+# The first `Audio.get()` of the process starts the client; until PipeWire answers, `available` is false and `reason` is `starting`. Every
+# change the client folds is told from the turn after it arrived: a device or a stream that appears or goes tells `device_added`,
+# `device_removed`, `stream_added` or `stream_removed`, a new default tells `default_changed`, and each property of a device or a stream
+# that changed tells its own `<property>Changed` event on that object (`volume_changed` in Python, `on_volume_changed` in Rust).
+[[object]]
+name = "audio"
+since = "0.2.0"
+kind = "service"
+example.typescript = '''
+import { Audio } from "gnoblin/services/audio";
+
+const audio = Audio.get();
+audio.on("defaultChanged", () => {
+    const output = audio.defaultOutput;
+    console.log(`output: ${output ? output.description : "none"}`);
+});
+'''
+example.python = '''
+from gnoblin import gnoblin
+from gnoblin.services.audio import Audio
+
+audio = Audio.get()
+
+
+def show(direction):
+    output = audio.default_output
+    gnoblin.log(f"output: {output.description if output else 'none'}")
+
+
+audio.on("default_changed", show)
+'''
+example.rust = '''
+use gnoblin::services::audio::Audio;
+use gnoblin::services::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let audio = Audio::get(&g.objects()?.services()?)?;
+    for device in audio.devices()? {
+        g.log(&format!("{} at {:.2}", device.description()?, device.volume()?));
+    }
+    Ok(())
+}
+'''
+
+# Whether the readings are PipeWire's: true while the client is connected and has read the graph, false before it has, while PipeWire is
+# not running, and in a library built without PipeWire. `reason` says which.
+[[object.property]]
+name = "available"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# Why `available` is false, or the empty text while it is true. One of `starting` (the client has not read the graph yet), `not-running`
+# (PipeWire's socket does not answer; the client tries again every two seconds and reads the graph when PipeWire appears) and
+# `unsupported` (the library was built without PipeWire, so it never reads).
+[[object.property]]
+name = "reason"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The device sound plays to by default: the one PipeWire's `default` metadata names as `default.audio.sink`. Absent while no session
+# manager has chosen one, while that device is not in `devices`, and while `available` is false.
+[[object.property]]
+name = "default_output"
+type = "object:audio_device"
+since = "0.2.0"
+optional = true
+readonly = true
+
+# The device sound is recorded from by default: `default.audio.source` of the `default` metadata. Absent as `default_output` is.
+[[object.property]]
+name = "default_input"
+type = "object:audio_device"
+since = "0.2.0"
+optional = true
+readonly = true
+
+# The sound devices: every sink (`output`) and source (`input`) node of PipeWire's graph, in the order PipeWire numbered them. The
+# monitors of sinks are left out: they record what a sink plays and are not devices of their own. Empty while `available` is false.
+[[object.property]]
+name = "devices"
+type = "list<object:audio_device>"
+since = "0.2.0"
+readonly = true
+
+# The applications' streams: every playback (`output`) and capture (`input`) stream node, in the order PipeWire numbered them. Streams
+# that only watch a level (a peak meter's monitor stream) are left out. Empty while `available` is false.
+[[object.property]]
+name = "streams"
+type = "list<object:audio_stream>"
+since = "0.2.0"
+readonly = true
+
+# Makes `device` the default for its direction: the configured default the session manager keeps (`default.configured.audio.sink` or
+# `default.configured.audio.source` of the `default` metadata), as `wpctl set-default` does. The session manager then makes it the default,
+# which `default_changed` tells. The operation succeeds once PipeWire has taken the write, and fails with `unavailable` while PipeWire is
+# not read or has no `default` metadata (no session manager runs), with `not_found` for a device that is gone, and with `cancelled` when
+# the generation ends first.
+[[object.method]]
+name = "set_default"
+since = "0.2.0"
+returns = "object:gnoblin.model.operation"
+
+# The device to make the default.
+[[object.method.param]]
+name = "device"
+type = "object:audio_device"
+
+# A device appeared. Told from the turn after PipeWire announced it; the devices there when the service starts are in `devices` and are
+# not told.
+[[object.signal]]
+name = "device_added"
+since = "0.2.0"
+
+# The device that appeared.
+[[object.signal.field]]
+name = "device"
+type = "object:audio_device"
+
+# A device went: it is no longer in `devices`, and the device's own `removed` was told.
+[[object.signal]]
+name = "device_removed"
+since = "0.2.0"
+
+# The device that went. It keeps reading its last values.
+[[object.signal.field]]
+name = "device"
+type = "object:audio_device"
+
+# An application's stream appeared.
+[[object.signal]]
+name = "stream_added"
+since = "0.2.0"
+
+# The stream that appeared.
+[[object.signal.field]]
+name = "stream"
+type = "object:audio_stream"
+
+# An application's stream went.
+[[object.signal]]
+name = "stream_removed"
+since = "0.2.0"
+
+# The stream that went. It keeps reading its last values.
+[[object.signal.field]]
+name = "stream"
+type = "object:audio_stream"
+
+# The default device of one direction changed: `default_output` or `default_input` reads another device, or none.
+[[object.signal]]
+name = "default_changed"
+since = "0.2.0"
+
+# Which default changed: `output` for `default_output`, `input` for `default_input`.
+[[object.signal.field]]
+name = "direction"
+type = "enum:audio_direction"
+
+# `AudioDevice`: one sound device, a sink or a source node of PipeWire. The same device is the same object for as long as the generation
+# holds it, and its `id` stays the same across reloads. Each property that changes tells its own `<property>Changed` event, a write of the
+# shell's own included; after the device went, it reads its last values and refuses a write.
+[[object]]
+name = "audio_device"
+since = "0.2.0"
+kind = "handle"
+
+# PipeWire's id of the node (`object.id`, the number `wpctl status` shows).
+[[object.property]]
+name = "id"
+type = "uint"
+since = "0.2.0"
+readonly = true
+
+# The node's `node.name`: a stable name such as `alsa_output.pci-0000_00_1f.3.analog-stereo`, which the `default` metadata names.
+[[object.property]]
+name = "name"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The node's `node.description`, the name to show (`Built-in Audio Analog Stereo`); `node.nick`, else `name`, when it has none.
+[[object.property]]
+name = "description"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# Whether the device plays (`output`, a sink) or records (`input`, a source).
+[[object.property]]
+name = "direction"
+type = "enum:audio_direction"
+since = "0.2.0"
+readonly = true
+
+# The volume, 0 to 1.5, on the cubic scale `wpctl` and the volume sliders of desktops show: 1 is the device's full volume with no boost,
+# 0.5 sounds about half as loud, and above 1 amplifies. It reads the mean of the channel volumes PipeWire holds (`channelVolumes` of the
+# node's `Props`, which are linear), as its cube root, to four decimal places. A write sets every channel to it, as `wpctl set-volume`
+# does. 0 until PipeWire told the node's volume.
+[[object.property]]
+name = "volume"
+type = "double"
+since = "0.2.0"
+range = [0, 1.5]
+
+# Whether the device is muted (`mute` of the node's `Props`). A write mutes or unmutes it and keeps the volume.
+[[object.property]]
+name = "muted"
+type = "bool"
+since = "0.2.0"
+
+# The volume of each channel, in the node's channel order (front left, then front right, for stereo), on the same cubic scale as `volume`.
+# Empty until PipeWire told the node's volume. Written with `set_channels`.
+[[object.property]]
+name = "channels"
+type = "list<double>"
+since = "0.2.0"
+readonly = true
+
+# Sets the volume of each channel, in the order `channels` reads, each 0 to 1.5 on the cubic scale. Refuses a list whose length is not the
+# number of channels the device has, or a volume out of range, with `invalid_argument`, and a device that went with `not_found`.
+[[object.method]]
+name = "set_channels"
+since = "0.2.0"
+raises = ["invalid_argument", "not_found"]
+
+# The volumes, one for each channel.
+[[object.method.param]]
+name = "volumes"
+type = "list<double>"
+
+# The device went from PipeWire's graph. Told once, from the turn after, before the service's `device_removed`.
+[[object.signal]]
+name = "removed"
+since = "0.2.0"
+
+# `AudioStream`: one application's playback or capture stream, a stream node of PipeWire. It is the same object for as long as the
+# generation holds it; each property that changes tells its own `<property>Changed` event, and after the stream went it reads its last
+# values and refuses a write.
+[[object]]
+name = "audio_stream"
+since = "0.2.0"
+kind = "handle"
+
+# PipeWire's id of the node.
+[[object.property]]
+name = "id"
+type = "uint"
+since = "0.2.0"
+readonly = true
+
+# The application's name (`application.name`, such as `Firefox`); the node's `node.name` when the application gave none.
+[[object.property]]
+name = "app_name"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The application's id: `application.id`, else the Flatpak id the portal gave (`pipewire.access.portal.app_id`), else the program's name
+# (`application.process.binary`); empty when PipeWire knows none of them.
+[[object.property]]
+name = "app_id"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The icon the application named (`application.icon-name`, else `media.icon-name`); empty when it named none.
+[[object.property]]
+name = "icon_name"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# `output` for a stream that plays, `input` for one that records.
+[[object.property]]
+name = "direction"
+type = "enum:audio_direction"
+since = "0.2.0"
+readonly = true
+
+# The stream's volume, 0 to 1.5 on the cubic scale `AudioDevice.volume` reads, the mean of its channels. A write sets every channel.
+[[object.property]]
+name = "volume"
+type = "double"
+since = "0.2.0"
+range = [0, 1.5]
+
+# Whether the stream is muted. A write mutes or unmutes it.
+[[object.property]]
+name = "muted"
+type = "bool"
+since = "0.2.0"
+
+# The device the stream plays to or records from: the device its links in PipeWire's graph join it to. Absent while it is linked to no
+# device in `devices`.
+[[object.property]]
+name = "target"
+type = "object:audio_device"
+since = "0.2.0"
+optional = true
+readonly = true
+
+# The stream went from PipeWire's graph. Told once, from the turn after, before the service's `stream_removed`.
+[[object.signal]]
+name = "removed"
+since = "0.2.0"

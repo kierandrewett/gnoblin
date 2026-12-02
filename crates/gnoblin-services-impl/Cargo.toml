@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-services-impl"
-description = "libgnoblin-services: the optional library of desktop services (the battery) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
+description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,9 +14,12 @@ name = "gnoblin_services_impl"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["dbus"]
-# The clients of system services on D-Bus (UPower). Without it every service reads `available: false` with the reason `unsupported`.
+default = ["dbus", "pipewire"]
+# The clients of services on D-Bus (UPower, the session's privacy agent). Without it those services read `available: false` with the
+# reason `unsupported`.
 dbus = ["dep:zbus", "dep:futures-lite"]
+# The client of PipeWire (`audio`). Without it `audio` reads `available: false` with the reason `unsupported`.
+pipewire = ["dep:pipewire", "dep:serde_json"]
 
 [dependencies]
 # The object protocol: the server that gives this library its classes.
@@ -27,10 +30,14 @@ gnoblin-object = { path = "../gnoblin-object" }
 gnoblin-core = { path = "../gnoblin-core" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-services-abi = { path = "../gnoblin-services-abi" }
-# The client of UPower on the system bus, on one thread of the library's own.
+# The clients of UPower on the system bus and of the privacy agent on the session bus, each on a thread of the library's own.
 zbus = { workspace = true, optional = true }
-# The one blocking wait of that thread, and the streams it races.
+# The one blocking wait of those threads, and the streams they race.
 futures-lite = { workspace = true, optional = true }
+# The client of PipeWire's graph (the registry, nodes' `Props`, links, the `default` metadata), on a thread of the library's own.
+pipewire = { version = "0.10", features = ["v0_3_34"], optional = true }
+# The values of the `default` metadata are JSON (`{"name": "alsa_output..."}`).
+serde_json = { workspace = true, optional = true }
 
 [build-dependencies]
 gnoblin-services-abi = { path = "../gnoblin-services-abi" }

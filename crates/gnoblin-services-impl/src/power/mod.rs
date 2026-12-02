@@ -14,38 +14,9 @@ use std::sync::Once;
 
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
-use gnoblin_object::{Fail, Obj, Res, Val};
+use gnoblin_object::{Res, Val};
 
-use crate::backend::ServiceReading;
-
-/// Why the service does not read UPower, in the words of the catalog's `reason`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Reason {
-    /// It does: the readings are UPower's.
-    None,
-    /// The client has not had an answer yet.
-    Starting,
-    /// UPower is not on the system bus.
-    NotRunning,
-    /// The system bus cannot be reached, for the reason given.
-    NoBus(String),
-    /// The library was built without D-Bus.
-    #[cfg_attr(feature = "dbus", allow(dead_code))]
-    Unsupported,
-}
-
-impl Reason {
-    /// The text `reason` reads.
-    fn text(&self) -> String {
-        match self {
-            Reason::None => String::new(),
-            Reason::Starting => "starting".to_owned(),
-            Reason::NotRunning => "not-running".to_owned(),
-            Reason::NoBus(error) => format!("no-bus: {error}"),
-            Reason::Unsupported => "unsupported".to_owned(),
-        }
-    }
-}
+use crate::backend::{FlatReading, Reason, ServiceReading, ToldGenerations};
 
 /// A property value UPower sent, as the fold reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,8 +108,9 @@ impl Reading {
     fn available(&self) -> bool {
         self.reason == Reason::None
     }
+}
 
-    /// The names of the properties that read differently in `self` and `other`, in catalog order.
+impl FlatReading for Reading {
     fn differences(&self, other: &Reading) -> Vec<&'static str> {
         [
             ("available", self.available() != other.available()),
@@ -158,15 +130,9 @@ impl Reading {
 /// The process's reading of UPower, which every generation's service reads.
 static POWER: ServiceReading<Reading> = ServiceReading::new(Reading::STARTING, tell);
 
-/// What a generation's service last told: its object, and the reading its listeners know.
-struct PowerTold {
-    service: Obj,
-    reading: Reading,
-}
-
 thread_local! {
     /// The generations of this thread that have the service.
-    static TOLD: RefCell<BTreeMap<GnoblinCtx, PowerTold>> = const { RefCell::new(BTreeMap::new()) };
+    static TOLD: ToldGenerations<Reading> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// Starts the client, once for the process.
@@ -182,48 +148,19 @@ fn start_client() {
 
 /// The generation of `cx` got the service: it is told every later change, and the client runs.
 fn attach(cx: &Cx<'_>) -> Res<()> {
-    let ctx = cx.ctx();
-    let g = gnoblin_core::private::gnoblin_for(ctx).map_err(Fail::from)?;
-    POWER.subscribe(ctx, g.poster());
-    let told = PowerTold {
-        service: cx.me(),
-        reading: POWER.reading(),
-    };
-    TOLD.with(|generations| generations.borrow_mut().insert(ctx, told));
+    POWER.attach_flat(cx, &TOLD)?;
     start_client();
     Ok(())
 }
 
 /// The turn a change posted to generation `ctx`: tells what reads differently from what it last told.
 fn tell(ctx: GnoblinCtx) {
-    let now = POWER.reading();
-    let Some((service, changed)) = TOLD.with(|generations| {
-        let mut generations = generations.borrow_mut();
-        let told = generations.get_mut(&ctx)?;
-        let changed = told.reading.differences(&now);
-        told.reading = now;
-        Some((told.service, changed))
-    }) else {
-        return;
-    };
-    if changed.is_empty() {
-        return;
-    }
-    let _ = crate::object::with_lib(|lib| {
-        let _ = lib.with_cx(ctx, service, |cx| {
-            for name in &changed {
-                cx.changed(name);
-            }
-            cx.emit("changed", Vec::new());
-        });
-        lib.flush(ctx);
-    });
+    POWER.tell_flat(ctx, &TOLD);
 }
 
 /// Generation `ctx` ended: it is told nothing more.
 pub(crate) fn forget(ctx: GnoblinCtx) {
-    POWER.unsubscribe(ctx);
-    TOLD.with(|generations| generations.borrow_mut().remove(&ctx));
+    POWER.forget_flat(ctx, &TOLD);
 }
 
 pub(crate) fn register(builder: &mut Builder) {
@@ -249,15 +186,6 @@ mod tests {
 
     fn props(pairs: &[(&str, Prop)]) -> Props {
         pairs.iter().map(|(name, prop)| ((*name).to_owned(), *prop)).collect()
-    }
-
-    #[test]
-    fn each_reason_reads_as_the_catalog_spells_it() {
-        assert_eq!(Reason::None.text(), "");
-        assert_eq!(Reason::Starting.text(), "starting");
-        assert_eq!(Reason::NotRunning.text(), "not-running");
-        assert_eq!(Reason::NoBus("refused".to_owned()).text(), "no-bus: refused");
-        assert_eq!(Reason::Unsupported.text(), "unsupported");
     }
 
     #[test]

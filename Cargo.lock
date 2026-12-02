@@ -2244,6 +2244,8 @@ dependencies = [
  "gnoblin-object",
  "gnoblin-sdkgen",
  "gnoblin-services-abi",
+ "pipewire",
+ "serde_json",
  "zbus",
 ]
 
