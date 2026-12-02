@@ -26,10 +26,7 @@ use std::path::{Path, PathBuf};
 use gnoblin_config::{Config, Report, Value, kdl};
 use gnoblin_kdl::{Options, WatchSet};
 
-/// Whether `path` names a `config.kdl`.
-pub(crate) fn is_config_kdl(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| name == kdl::FILE_NAME)
-}
+use crate::startup::DocumentHome;
 
 /// The accepted contents of `config.kdl` and what the read had to say.
 #[derive(Debug)]
@@ -49,6 +46,8 @@ pub struct ConfigSource {
     accepted: Option<Value>,
     /// What the last read said a change to could change the document.
     watch: WatchSet,
+    /// Where the last accepted document is kept when there is no `config.kdl`.
+    shell_home: Option<DocumentHome>,
 }
 
 impl ConfigSource {
@@ -60,6 +59,7 @@ impl ConfigSource {
             options,
             accepted: None,
             watch: WatchSet::default(),
+            shell_home: None,
         }
     }
 
@@ -72,6 +72,28 @@ impl ConfigSource {
     /// The document the last read accepted, or `None` when it accepted none.
     pub(crate) fn accepted(&self) -> Option<&Value> {
         self.accepted.as_ref()
+    }
+
+    /// Whether the file is there now.
+    pub(crate) fn exists(&self) -> bool {
+        std::fs::metadata(&self.path).is_ok()
+    }
+
+    /// Where the last accepted document is kept when there is no `config.kdl`: what the shell that runs is filed under.
+    pub(crate) fn shell_home(&self) -> Option<&DocumentHome> {
+        self.shell_home.as_ref()
+    }
+
+    /// Forgets the accepted document: the file is gone.
+    pub(crate) fn forget(&mut self) {
+        self.accepted = None;
+    }
+
+    /// Says where the last accepted document is kept when there is no `config.kdl`, so that deleting the file puts it back.
+    #[must_use]
+    pub fn with_shell_home(mut self, home: Option<DocumentHome>) -> Self {
+        self.shell_home = home;
+        self
     }
 
     /// What a live reload watches.
@@ -152,12 +174,14 @@ impl ConfigSource {
         )
     }
 
-    /// The file and its directory are always watched, even when the read could not get as far as saying so.
+    /// The file and its directory are always watched, even when the read could not get as far as saying so. A directory that
+    /// does not exist yet is watched through the nearest one that does, so creating it, and then the file, is seen.
     fn watch_the_root(&self, watch: &mut WatchSet) {
         if !watch.files.contains(&self.path) {
             watch.files.push(self.path.clone());
         }
-        if let Some(directory) = self.path.parent()
+        let nearest = self.path.ancestors().skip(1).find(|directory| directory.is_dir());
+        if let Some(directory) = nearest
             && !watch.directories.iter().any(|known| known.path == directory)
         {
             watch.directories.push(gnoblin_kdl::WatchDirectory {
@@ -240,9 +264,80 @@ mod tests {
         assert!(layer(None, None).expect("valid").is_empty());
     }
 
+    /// A `config.kdl` holding `text` in a fresh directory, and the source that reads it.
+    fn source_of(text: &str) -> (tempfile::TempDir, ConfigSource) {
+        let directory = tempfile::tempdir().expect("a directory");
+        std::fs::write(directory.path().join("config.kdl"), text).expect("the file");
+        let options = Options {
+            home: Some(directory.path().to_path_buf()),
+            ..Options::default()
+        };
+        let source = ConfigSource::new(directory.path().join("config.kdl"), options);
+        (directory, source)
+    }
+
+    const BAD_MOUSE: &str =
+        "input {\n    mouse {\n        speed \"fast\"\n    }\n}\nkeyring {\n    enabled #false\n}\n";
+
     #[test]
-    fn only_a_file_named_config_kdl_is_one() {
-        assert!(is_config_kdl(Path::new("/home/k/.config/gnoblin/config.kdl")));
-        assert!(!is_config_kdl(Path::new("/home/k/.config/gnoblin/shell.ts")));
+    fn a_section_with_a_problem_is_dropped_at_login_and_the_rest_is_used() {
+        let (_directory, source) = source_of(BAD_MOUSE);
+        let (read, _) = source.read(None);
+        let reading = read.expect("a document");
+        let json = reading.config.document_json();
+        assert!(json.contains("keyring"), "{json}");
+        assert!(!json.contains("speed"), "{json}");
+        assert!(
+            reading.notes.iter().any(|note| note.contains("config.kdl:3:")),
+            "the problem names its place: {:?}",
+            reading.notes
+        );
+    }
+
+    #[test]
+    fn at_a_reload_the_section_with_a_problem_keeps_the_value_it_had() {
+        let (_directory, source) = source_of(BAD_MOUSE);
+        let previous = config(r#"{"input":{"mouse":{"speed":0.5}}}"#);
+        let (read, _) = source.read(Some(previous.document()));
+        let reading = read.expect("a document");
+        let json = reading.config.document_json();
+        assert!(json.contains(r#""speed":0.5"#), "{json}");
+        assert!(json.contains("keyring"), "{json}");
+        assert!(
+            reading.notes.iter().any(|note| note.contains("keeps the value")),
+            "{:?}",
+            reading.notes
+        );
+    }
+
+    #[test]
+    fn a_syntax_error_is_no_document_and_the_files_are_still_watched() {
+        let (directory, source) = source_of("include \"conf.d/*.kdl\"\ninput {\n");
+        let (read, watch) = source.read(None);
+        let message = read.expect_err("no document");
+        assert!(message.starts_with("error: config.kdl:"), "{message}");
+        assert!(watch.files.contains(&directory.path().join("config.kdl")));
+        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+    }
+
+    #[test]
+    fn a_missing_file_is_watched_for_its_creation() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let source = ConfigSource::new(directory.path().join("config.kdl"), Options::default());
+        assert!(!source.exists());
+        let (read, watch) = source.read(None);
+        assert!(read.is_err());
+        assert!(watch.files.contains(&directory.path().join("config.kdl")));
+        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+    }
+
+    #[test]
+    fn a_missing_directory_is_watched_through_the_nearest_one_that_exists() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let file = directory.path().join(".config/gnoblin/config.kdl");
+        let source = ConfigSource::new(file.clone(), Options::default());
+        let (_, watch) = source.read(None);
+        assert!(watch.files.contains(&file));
+        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
     }
 }

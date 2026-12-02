@@ -120,3 +120,34 @@ fn a_session_started_from_a_split_config_kdl_applies_included_files_and_live_edi
         document["cursor"]["size"] == 24
     });
 }
+
+#[test]
+fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_takes_its_settings_back() {
+    // No `config.kdl` when the session starts: the directory is watched anyway.
+    let home = Home::new();
+    home.copy(&shells().minimal, "config/gnoblin/shell.so");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    session.wait_serving();
+    assert!(accepted(&session)["document"]["cursor"].is_null());
+
+    // The file appears, split over an include like any other.
+    let dir = session.home().config();
+    fs::create_dir_all(dir.join("conf.d")).expect("the drop-in directory");
+    fs::write(dir.join("conf.d/10-cursor.kdl"), "cursor {\n    size 36\n}\n").expect("the included file");
+    fs::write(dir.join("config.kdl"), "include \"conf.d/*.kdl\"\n").expect("config.kdl");
+    wait_for_document(&session, "a cursor size of 36", |document| {
+        document["cursor"]["size"] == 36
+    });
+
+    // `config reload` is answered from the file from now on.
+    let (code, out, err) = ctl(&session, &["config", "reload"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+
+    // Deleting it takes its settings back, and creating it again applies it again.
+    fs::remove_file(dir.join("config.kdl")).expect("delete config.kdl");
+    wait_for_document(&session, "no cursor section", |document| document["cursor"].is_null());
+    fs::write(dir.join("config.kdl"), "include \"conf.d/*.kdl\"\n").expect("config.kdl again");
+    wait_for_document(&session, "a cursor size of 36 again", |document| {
+        document["cursor"]["size"] == 36
+    });
+}

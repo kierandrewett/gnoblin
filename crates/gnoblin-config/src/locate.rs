@@ -140,6 +140,17 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
             warnings: Vec::new(),
         });
     }
+    locate_shell(environment)
+}
+
+/// The file the last accepted document is kept for when there is no `config.kdl`: the shell that discovery selects, or the file a
+/// new user is told to create. A session that has a `config.kdl` uses this to know where its document goes back to when the file
+/// is deleted.
+///
+/// # Errors
+///
+/// [`LocateError`] when discovery refuses, or when there is no home to build the first-login path from.
+pub fn locate_shell(environment: &Environment) -> Result<ConfigPath, LocateError> {
     match discover(environment, &Request::Discover) {
         Ok(selection) => {
             let language = match &selection.language {

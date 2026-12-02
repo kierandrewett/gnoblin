@@ -28,6 +28,8 @@ const TOUCHPAD: DeviceId = DeviceId::new(22);
 struct Files {
     config: tempfile::TempDir,
     state: tempfile::TempDir,
+    /// Where `config.kdl` is, relative to the configuration directory.
+    file: &'static str,
 }
 
 impl Files {
@@ -35,7 +37,13 @@ impl Files {
         Files {
             config: tempfile::tempdir().expect("a configuration directory"),
             state: tempfile::tempdir().expect("a state directory"),
+            file: "config.kdl",
         }
+    }
+
+    /// Files whose `config.kdl` is `file`, in directories that do not exist yet.
+    fn at(file: &'static str) -> Files {
+        Files { file, ..Files::new() }
     }
 
     fn path(&self, relative: &str) -> PathBuf {
@@ -59,7 +67,7 @@ impl Files {
 
     fn source(&self) -> ConfigSource {
         ConfigSource::new(
-            self.path("config.kdl"),
+            self.path(self.file),
             gnoblin_kdl::Options {
                 home: Some(self.config.path().to_path_buf()),
                 ..gnoblin_kdl::Options::default()
@@ -68,7 +76,7 @@ impl Files {
     }
 
     fn home(&self) -> DocumentHome {
-        DocumentHome::new(Store::new(self.state.path()), self.path("config.kdl"))
+        DocumentHome::new(Store::new(self.state.path()), self.path(self.file))
     }
 
     /// Configures a session to start from `config.kdl`, as the process does, on the headless backend.
@@ -373,4 +381,71 @@ fn an_output_section_applies_to_its_connector_and_its_removal_puts_the_connector
     wait_for("the default scale again", || {
         ((number(&session, id, "scale") - before).abs() < f64::EPSILON).then_some(())
     });
+}
+
+/// The runtime's document in `files`' session, committed as the shell would: a touchpad setting and a keyring one.
+const SHELL_DOCUMENT: &[u8] = br#"{"input":{"touchpad":{"tap-to-click":true}},"keyring":{"enabled":false}}"#;
+
+#[test]
+fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_goes_back_to_the_shells_document() {
+    let files = Files::new();
+    let tap = OutputTap::new();
+    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let mut runtime = runtime(&mut ends);
+    add_devices(&tap);
+    // No file yet: the session's configuration is what the shell commits.
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+    wait_for_settings(&tap, MOUSE, &[]);
+
+    // The file appears: it is read and applied, and it is laid over the shell's document from then on.
+    files.write("config.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    wait_for_settings(&tap, TOUCHPAD, &[]);
+    let document = document_of(&mut runtime);
+    assert!(document.contains(r#""keyring":{"enabled":false}"#), "{document}");
+    // `config.reload` is answered from the file now, with no one to ask.
+    let reload = Command::run(session.socket(), &["config", "reload"]);
+    assert_eq!(reload.code, 0, "{}", reload.err);
+    // What the shell commits goes under the file.
+    runtime
+        .commit_config(SHELL_DOCUMENT)
+        .expect("the runtime commits again");
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    wait_for_settings(&tap, TOUCHPAD, &[]);
+
+    // The file is deleted: the shell's document is the configuration again, and the directory is still watched.
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+    wait_for_settings(&tap, MOUSE, &[]);
+    files.write("config.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+}
+
+#[test]
+fn a_config_kdl_in_a_directory_that_does_not_exist_yet_is_picked_up_when_the_directory_and_file_appear() {
+    // `gnoblin/` is not there when the session starts, as on a first login.
+    let files = Files::at("gnoblin/config.kdl");
+    let (_session, tap) = files.start();
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[]);
+
+    files.write("gnoblin/config.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+}
+
+#[test]
+fn a_config_kdl_that_appears_broken_is_refused_and_a_repaired_one_applies() {
+    let files = Files::new();
+    let (session, tap) = files.start();
+    add_devices(&tap);
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let refused = wait_for("a reload names the syntax error", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (reload.code != 0).then_some(reload)
+    });
+    assert!(refused.err.contains("config.kdl:"), "{}", refused.err);
+    wait_for_settings(&tap, MOUSE, &[]);
+    files.save("config.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 }
