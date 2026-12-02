@@ -1,7 +1,8 @@
 //! The services half of the Rust SDK for Gnoblin shells: the optional library of desktop services.
 //!
 //! `gnoblin-core` is the compositor's machinery and `gnoblin-std` the desktop built on it; `gnoblin-services` is what a bar reads from
-//! the rest of the system: the battery today, as [`Power`](power::Power). Its classes are the ones the TypeScript and Python SDKs have,
+//! the rest of the system: the battery as [`Power`](power::Power), sound devices and their volumes as [`Audio`](audio::Audio), and
+//! the microphone and camera indicator as [`Privacy`](privacy::Privacy). Its classes are the ones the TypeScript and Python SDKs have,
 //! generated from the same catalog. A shell does not name this crate: it depends on `gnoblin` with the feature `services`, which
 //! re-exports it as `gnoblin::services`, one module per service (`gnoblin::services::power`). The library depends on the core only, so a
 //! shell that uses the core alone can read the battery without loading std.

@@ -6,16 +6,13 @@
 //! generation reads the battery at once, as the library's client still has it (no `starting`, so no new connection), and is told the
 //! next change.
 
-use std::fs;
-use std::path::Path;
-
 use futures_lite::future::block_on;
 use gnoblin_service_testkit::Bus;
 use zbus::Connection;
 use zbus::connection::Builder;
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, Start, services_shell, staged_library_path, start_script};
-use crate::{copy_example, serving};
+use crate::support::native_shell::{Gnoblin, Home, Launch, services_shells, staged_library_path};
+use crate::{first_after, save_again, services_script};
 
 const MANAGER_PATH: &str = "/org/freedesktop/UPower";
 const DEVICE_PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
@@ -100,11 +97,6 @@ fn reading(percentage: u32) -> String {
     format!("available=true reason= on_battery=true percentage={percentage} state=discharging time_left=3600")
 }
 
-/// How many lines the session logged that contain `text`.
-fn count(session: &Gnoblin, text: &str) -> usize {
-    session.log().iter().filter(|line| line.text.contains(text)).count()
-}
-
 /// The shell read the fake, was told a change, and, after `reload` (if any), was read again by a new generation that knew the battery
 /// at once; then the fake left and the shell was told.
 #[track_caller]
@@ -117,21 +109,10 @@ fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: C
         line.contains("battery changed:") && line.contains(&reading(40))
     });
     if let Some(reload) = reload {
-        let reads = count(session, "battery read:");
-        reload();
-        session.wait_for("the new generation read the battery", |session| {
-            count(session, "battery read:") > reads
-        });
-        let first = session
-            .log()
-            .into_iter()
-            .filter(|line| line.text.contains("battery read:"))
-            .nth(reads)
-            .expect("the new generation's read");
+        let first = first_after(session, "battery read:", reload);
         assert!(
-            first.text.contains(&reading(40)),
-            "a reload keeps the library's client, so the new generation reads the battery at once: {}",
-            first.text
+            first.contains(&reading(40)),
+            "a reload keeps the library's client, so the new generation reads the battery at once: {first}"
         );
         set_percentage(&upower, 30.0);
         session.wait_log("the new generation was told the next change", |line| {
@@ -150,7 +131,7 @@ fn example_40_a_rust_shell_reads_the_battery_is_told_a_change_and_hears_upower_l
     let bus = Bus::start();
     let upower = fake_upower(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_shell())
+        .with_arg(services_shells().battery.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SYSTEM_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);
@@ -158,39 +139,29 @@ fn example_40_a_rust_shell_reads_the_battery_is_told_a_change_and_hears_upower_l
     assert_the_battery_is_read_followed_and_lost(&mut session, upower, None);
 }
 
-/// A script shell of example 40 in a copy of its directory, and a reload of it: a save of its file.
-fn script_session(file: &str, bus: &Bus) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example("40-services-battery");
-    let mut session = start_script(
-        Start::Compositor,
-        &dir.path().join(file),
-        &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())],
-    );
-    serving(&mut session);
-    (dir, session)
-}
-
-fn touch(path: &Path, comment: &str) {
-    let mut text = fs::read_to_string(path).expect("the shell's file");
-    text.push_str(comment);
-    fs::write(path, text).expect("the shell's file is saved");
-}
-
 #[test]
 fn example_40_a_typescript_shell_reads_the_battery_keeps_it_across_a_reload_and_hears_upower_leave() {
     let bus = Bus::start();
     let upower = fake_upower(&bus);
-    let (dir, mut session) = script_session("shell.ts", &bus);
+    let (dir, mut session) = services_script(
+        "40-services-battery",
+        "shell.ts",
+        &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())],
+    );
     let file = dir.path().join("shell.ts");
-    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| touch(&file, "\n// saved again\n")));
+    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| save_again(&file)));
 }
 
 #[test]
 fn example_40_a_python_shell_reads_the_battery_keeps_it_across_a_reload_and_hears_upower_leave() {
     let bus = Bus::start();
     let upower = fake_upower(&bus);
-    let (dir, mut session) = script_session("shell.py", &bus);
+    let (dir, mut session) = services_script(
+        "40-services-battery",
+        "shell.py",
+        &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())],
+    );
     let file = dir.path().join("shell.py");
-    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| touch(&file, "\n# saved again\n")));
+    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| save_again(&file)));
     assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

@@ -93,8 +93,11 @@ struct HeldMetadata {
 
 /// What a sync the client sent waits to do when the core answers it.
 enum Waiting {
-    /// The first sync: the graph read so far is the graph.
+    /// The first sync: every global there at the start has been announced, and the client has bound the ones it follows.
     Start,
+    /// The second sync, sent once the first was answered: the `Props` and info of the nodes bound at the start have arrived, so the
+    /// graph read so far is the graph, volumes included.
+    Ready,
     /// The write numbered `serial` of node `id` was taken.
     Write { id: u32, serial: u64 },
     /// A `set_default` was taken.
@@ -136,6 +139,11 @@ impl Session {
     fn answer(&self, waiting: Waiting, taken: bool) {
         match waiting {
             Waiting::Start => {
+                if taken {
+                    self.sync(Waiting::Ready);
+                }
+            }
+            Waiting::Ready => {
                 if taken {
                     self.graph.borrow_mut().synced();
                     self.publish();

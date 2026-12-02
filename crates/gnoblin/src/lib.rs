@@ -38,7 +38,8 @@
 //!   `use gnoblin::std::prelude::*;` brings the root's classes, the std library's classes and the members the std library adds
 //!   to the core's classes into scope. Never write `use gnoblin::std;`: it shadows Rust's own `std`.
 //! - [`services`] (the feature `services`): the desktop services, one module per service: the battery as
-//!   [`services::power::Power`]. `use gnoblin::services::prelude::*;` brings the root's classes and
+//!   [`services::power::Power`], audio as [`services::audio::Audio`] and the privacy indicator as [`services::privacy::Privacy`].
+//!   `use gnoblin::services::prelude::*;` brings the root's classes and
 //!   `g.objects()?.services()?`, the handle a service is got from, into scope.
 //!
 //! A shell that wants none of the desktop builds with `gnoblin = { version = "0.2", default-features = false }`: it links the

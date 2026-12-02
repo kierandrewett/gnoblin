@@ -16,7 +16,7 @@ Three layers, the dependency arrow always pointing down; the services library si
 myshell.so / shell.py / shell.ts      the user's shell
         |
 libgnoblin-std.so.1                   optional: clients, workspaces, layouts, bindings, animation, style
-libgnoblin-services.so.1              optional, beside std: desktop services (the battery)
+libgnoblin-services.so.1              optional, beside std: desktop services (battery, audio, privacy indicator)
         |
 libgnoblin-core.so.1                  required: Wayland server, backends, renderers, the tree, the shell host
         |
@@ -36,9 +36,12 @@ A shell that uses only the core never maps the std library, and one that reads n
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
   providers (window manager, portal dialogs, motion defaults) when a shell first uses it, and keeps everything it holds
   for one generation in that generation's record (`generation/`), which ends it in one retire order.
-- `crates/gnoblin-services-impl`: `libgnoblin-services.so.1`, the desktop services a shell reads (the battery from UPower),
-  served as the classes of `gnoblin.services`. It registers nothing with the core; its clients of system services run on one
-  thread of its own for the whole process (`backend.rs`), and each generation is posted one turn per change.
+- `crates/gnoblin-services-impl`: `libgnoblin-services.so.1`, the desktop services a shell reads: the battery from UPower,
+  audio from PipeWire's graph (`audio/`: a pure fold in `graph.rs`, the client thread in `pipewire.rs`) and the privacy
+  indicator from the session's `org.gnoblin.Privacy`, served as the classes of `gnoblin.services`. It registers nothing with
+  the core; each client runs on a thread of its own for the whole process (`backend.rs`, `dbus.rs`), and each generation is
+  posted one turn per change. A call that changes something returns the core's `operation`, made and settled through the
+  core's guest functions (`operation_begin`, `operation_finish`).
 - `crates/gnoblin-core-abi`, `crates/gnoblin-std-abi`, `crates/gnoblin-services-abi`: the C ABI of each library: `repr(C)`
   types, error codes, the versioned function table, the export list and the `abi.lock` that CI checks. The services table has
   one function, `object_api`.

@@ -122,7 +122,7 @@ fn a_std_shell_runs_from_a_prefix_the_loader_does_not_search_on_the_std_beside_t
 #[test]
 fn a_services_shell_runs_from_a_prefix_the_loader_does_not_search_on_the_services_library_beside_the_core() {
     let install = Install::with_libraries(&["libgnoblin-services.so.1"]);
-    let mut session = install.start(services_shell());
+    let mut session = install.start(&services_shells().battery);
     wait_serving_shell(&mut session);
 
     let mapped = ours(&session);

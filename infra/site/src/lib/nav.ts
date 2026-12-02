@@ -51,6 +51,7 @@ export const NAV: NavSection[] = [
             { label: "Animations", slug: "guides/animations" },
             { label: "Appearance", slug: "guides/appearance" },
             { label: "Show the battery in your shell", slug: "guides/battery" },
+            { label: "Control the volume from your shell", slug: "guides/audio" },
             { label: "Monitors", slug: "guides/monitors" },
             { label: "Input devices", slug: "guides/input-devices" },
             { label: "Workspaces", slug: "guides/workspaces" },

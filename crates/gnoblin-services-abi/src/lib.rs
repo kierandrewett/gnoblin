@@ -1,9 +1,10 @@
 //! The C ABI between a shell and `libgnoblin-services`.
 //!
-//! `libgnoblin-services.so.1` is the optional library of desktop services: the battery today, and in later versions audio, media
-//! players, notifications and the tray. It sits beside std, not above it: it depends on the core only, so a shell that uses only the
-//! core can read the battery without mapping std, and attaching it registers nothing with the core. Its clients of system services
-//! (UPower on the system bus) run inside the library, at process scope, so their connections outlive shell generations.
+//! `libgnoblin-services.so.1` is the optional library of desktop services: the battery, audio and the privacy indicator, and in later
+//! versions media players, notifications and the tray. It sits beside std, not above it: it depends on the core only, so a shell that
+//! uses only the core can read them without mapping std, and attaching it registers nothing with the core. Its clients of system
+//! services (UPower on the system bus, PipeWire, the session's privacy agent) run inside the library, at process scope, so their
+//! connections outlive shell generations.
 //!
 //! It is reached the way std is, through one versioned table behind a few exported symbols (`exports.txt`). The table has one function
 //! past its header, `object_api`: every service is a class of the catalog of `gnoblin.services` (`schema/`, one file per module) served

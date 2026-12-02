@@ -1582,6 +1582,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-example-services-audio"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-services-battery"
 version = "0.2.0-alpha.0"
 dependencies = [

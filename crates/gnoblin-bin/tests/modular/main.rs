@@ -45,7 +45,9 @@ mod no_std;
 mod no_workspaces;
 mod script_binding;
 mod script_reload;
+mod services_audio;
 mod services_battery;
+mod services_privacy;
 mod shader_filter;
 mod single_core;
 mod std_layouts;
@@ -57,7 +59,7 @@ mod workspace_reload;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use support::native_shell::{Gnoblin, screen_size};
+use support::native_shell::{Gnoblin, Start, screen_size, start_script};
 
 /// The repository's root.
 pub fn repo_root() -> PathBuf {
@@ -107,6 +109,44 @@ pub fn save(path: &Path, text: &str) {
     let staged = path.with_extension("part");
     fs::write(&staged, text).expect("the staged file");
     fs::rename(&staged, path).expect("the file replaced");
+}
+
+/// Saves a script shell's file again with a comment at its end (`#` for Python, `//` otherwise): the reload a save is.
+pub fn save_again(path: &Path) {
+    let mut text = fs::read_to_string(path).expect("the shell's file");
+    let comment = if path.extension().is_some_and(|extension| extension == "py") {
+        "#"
+    } else {
+        "//"
+    };
+    text.push_str(&format!("\n{comment} saved again\n"));
+    save(path, &text);
+}
+
+/// A script shell `file` of the services example `example`, in a copy of its directory, started with `env` and serving.
+pub fn services_script(example: &str, file: &str, env: &[(&str, &str)]) -> (tempfile::TempDir, Gnoblin) {
+    let dir = copy_example(example);
+    let mut session = start_script(Start::Compositor, &dir.path().join(file), env);
+    serving(&mut session);
+    (dir, session)
+}
+
+/// The text of the first line containing `marker` that the session logs after `reload` ran: what a new generation read first.
+#[track_caller]
+pub fn first_after(session: &mut Gnoblin, marker: &str, reload: impl FnOnce()) -> String {
+    let logged = |session: &Gnoblin| session.log().iter().filter(|line| line.text.contains(marker)).count();
+    let before = logged(session);
+    reload();
+    session.wait_for("the new generation logged its first line", |session| {
+        logged(session) > before
+    });
+    session
+        .log()
+        .into_iter()
+        .filter(|line| line.text.contains(marker))
+        .nth(before)
+        .expect("the new generation's line")
+        .text
 }
 
 /// The files the process maps whose path says they are the runtime's private copy or the core: for the assertions about what a

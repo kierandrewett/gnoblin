@@ -146,6 +146,7 @@ members = [
     "examples/39-native-errors",
     "examples/32-native-policy",
     "examples/40-services-battery",
+    "examples/41-services-audio",
     "xtask",
 ]
 # `extensions/` packages are separate workspaces with their own lockfiles and target dirs (extensions/README.md).

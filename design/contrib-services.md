@@ -185,7 +185,10 @@ Clients inside the library work like this:
 - The backend lives at process scope. Objects a shell holds are per-generation handles over that model, and `id` stays
   stable across generations.
 - A call that changes something (set a volume, play) returns a core `operation`, which the catalog may name across
-  namespaces (`crates/gnoblin-sdkgen/src/objects.rs:58`).
+  namespaces (`crates/gnoblin-sdkgen/src/objects.rs:58`). Only the core makes and settles operations, so the library asks
+  it through two guest functions of the core's table, `operation_begin` and `operation_finish`
+  (`gnoblin_core::private`, `contributing/abi-compatibility.md`). An operation settles once. One the library has not
+  settled when its generation ends fails with `cancelled`, so a shell that waits for it is never left waiting.
 
 Daemons in the services role work like this:
 
@@ -402,6 +405,15 @@ Docs: `docs/guides/battery.md` ("Show the battery in your shell"); `ARCHITECTURE
 Size: plumbing 1,500 to 2,500; power 800 including tests.
 
 ### Phase 2: audio and the privacy indicator
+
+Status: built (lane ServicesP2). `audio` and `privacy` are in the catalog and the library, example 41 runs them in three
+languages, and `docs/guides/audio.md` teaches them. Two changes from the sketch below:
+
+- `default_changed` carries the direction that changed.
+- The change events of `volume`, `muted` and `channels` are the protocol's property events (`volumeChanged`), not signals of
+  their own.
+
+No session manager runs in the E2E test: the test writes `default.audio.sink` itself.
 
 ```text
 audio (service)                          gnoblin/services/audio

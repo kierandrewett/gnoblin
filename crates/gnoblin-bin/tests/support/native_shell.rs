@@ -407,10 +407,17 @@ fn build_std_shells() -> Result<StdShells, String> {
     })
 }
 
-/// Example 40's Rust shell (the core and the services library, no std), built into the shells' target directory once per test
-/// binary.
-pub fn services_shell() -> &'static Path {
-    static SHELL: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
+/// The Rust shells of the services library's examples (the core and the services library, no std).
+pub struct ServicesShells {
+    /// Example 40: the battery.
+    pub battery: PathBuf,
+    /// Example 41: volume keys and the audio and privacy indicators.
+    pub audio: PathBuf,
+}
+
+/// The services examples' Rust shells, built into the shells' target directory once per test binary.
+pub fn services_shells() -> &'static ServicesShells {
+    static SHELLS: LazyLock<Result<ServicesShells, String>> = LazyLock::new(|| {
         let root = repo_root();
         let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("native-shells");
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -418,20 +425,28 @@ pub fn services_shell() -> &'static Path {
             .current_dir(&root)
             .args(["build", "--locked", "--manifest-path"])
             .arg(root.join("Cargo.toml"))
-            .args(["-p", "gnoblin-example-services-battery"])
+            .args([
+                "-p",
+                "gnoblin-example-services-battery",
+                "-p",
+                "gnoblin-example-services-audio",
+            ])
             .env("CARGO_TARGET_DIR", &target)
             .output()
             .map_err(|error| format!("cannot run cargo: {error}"))?;
         if !output.status.success() {
             return Err(format!(
-                "cargo build of example 40 failed:\n{}",
+                "cargo build of examples 40 and 41 failed:\n{}",
                 String::from_utf8_lossy(&output.stderr)
             ));
         }
-        Ok(target.join("debug/libservices_battery.so"))
+        Ok(ServicesShells {
+            battery: target.join("debug/libservices_battery.so"),
+            audio: target.join("debug/libservices_audio.so"),
+        })
     });
-    match &*SHELL {
-        Ok(path) => path,
+    match &*SHELLS {
+        Ok(shells) => shells,
         Err(message) => panic!("{message}"),
     }
 }
