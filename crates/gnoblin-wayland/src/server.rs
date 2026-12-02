@@ -335,7 +335,12 @@ impl Default for Config {
 ///
 /// The session start and a live commit both run this, so a document committed after the
 /// compositor started takes the same path as one read before it.
-fn apply_global_scale(backend: &mut dyn Backend<State>, previous: Option<u32>, next: Option<u32>) -> bool {
+fn apply_global_scale(
+    backend: &mut dyn Backend<State>,
+    previous: Option<u32>,
+    next: Option<u32>,
+    pinned: &dyn Fn(&str) -> bool,
+) -> bool {
     if previous == next {
         return false;
     }
@@ -344,7 +349,7 @@ fn apply_global_scale(backend: &mut dyn Backend<State>, previous: Option<u32>, n
     let targets: Vec<_> = backend
         .outputs()
         .iter()
-        .filter(|output| output.scale == from)
+        .filter(|output| output.scale == from && !pinned(&output.connector))
         .map(|output| (output.id, output.mode, output.supersample))
         .collect();
     for (id, mode, supersample) in targets {
@@ -430,7 +435,7 @@ impl Server {
 
         let workspace_names = config.workspace_names;
         let global_scale = config.monitors.global_scale;
-        apply_global_scale(backend.as_mut(), None, global_scale);
+        apply_global_scale(backend.as_mut(), None, global_scale, &|_| false);
         // The devices the backend has, and the ones that arrive, take the document's settings from the first turn.
         if let Some(input) = &config.input {
             apply_input_settings(backend.as_mut(), input);
@@ -597,6 +602,7 @@ impl Server {
             screenshots: Screenshots::default(),
             global_scale: Mutex::new(None),
             input_settings: Mutex::new(None),
+            output_sections: Mutex::new(None),
             stopping: std::sync::atomic::AtomicBool::new(false),
             logout: std::sync::atomic::AtomicBool::new(false),
             backend_lost: std::sync::atomic::AtomicBool::new(false),
@@ -839,6 +845,8 @@ impl Server {
             // session can be ticked from the loop's own timeout.
             let handle = event_loop.handle();
             let mut turns = crate::clock::TurnClock::default();
+            // The document's `output` sections and what has been done about them.
+            let mut output_sections = crate::output_sections::OutputSections::default();
             // What the backend was last told the session's clients hold the pointer to.
             let mut last_constraint = gnoblin_backend::PointerConstraint::Free;
             let mut turn = |state: &mut State| {
@@ -849,12 +857,19 @@ impl Server {
                     state.tick_clock(milliseconds);
                     state.advance_motion(u32::try_from(milliseconds).unwrap_or(u32::MAX));
                 }
+                // The document's `output` sections are taken before the global scale moves the outputs, so a scale a
+                // section sets is already known to be the section's.
+                if let Some(request) = control.take_output_sections() {
+                    output_sections.accept(request);
+                }
                 // A global scale a control handle asked for since the last turn moves the
                 // outputs before this turn's dispatch, so the heads it publishes are the ones
                 // this turn reports.
                 let scale_changed = match control.take_global_scale() {
                     Some(next) => {
-                        let changed = apply_global_scale(backend.as_mut(), global_scale, next);
+                        let changed = apply_global_scale(backend.as_mut(), global_scale, next, &|connector| {
+                            output_sections.pins_scale(connector)
+                        });
                         global_scale = next;
                         changed
                     }
@@ -864,6 +879,9 @@ impl Server {
                 if let Some(input) = control.take_input_settings() {
                     apply_input_settings(backend.as_mut(), &input);
                 }
+                // The outputs that came or went since the last turn, and a new document, are settled here, after
+                // the global scale so a section's scale wins over it.
+                output_sections.step(state, backend.as_mut(), global_scale);
                 state.poll_liveness();
                 state.flush();
                 // A locker that dies sends no request, so the lock is told to look for
@@ -1305,6 +1323,24 @@ impl ControlHandle {
         self.control.request_input_settings(input);
     }
 
+    /// Hands the loop the `output` sections of an accepted document, from the next loop turn.
+    ///
+    /// `sections` is the document's `output` section as [`gnoblin_config::Config::output`] holds it, or [`None`] when
+    /// the document has none. The document is the whole truth: a section that was in the previous document and is not
+    /// in this one goes back to its defaults, and so does a setting a section no longer sets. An output the documents
+    /// never named keeps whatever a person set with `output apply`.
+    ///
+    /// Each section is applied to its connector through the engine a shell's `screen.apply` uses, so a section the
+    /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
+    /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
+    /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
+    /// transform, so a section with another transform is refused, as `output apply` refuses it.
+    ///
+    /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
+    pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
+        self.control.request_output_sections(sections);
+    }
+
     /// Sets a compositor setting from the next loop turn, as a committed document does ([`Setting`]). A change to
     /// the magnifier or the colour filter repaints every output, so the next frame shows it; a ring after a bell
     /// change flashes, or does not, by the new setting.
@@ -1689,6 +1725,10 @@ struct Control {
     /// The `input` section a control handle asked for and the loop has not given the backend yet. Like the scale,
     /// it waits for the loop because the backend is the loop's, and a newer section replaces an older one.
     input_settings: Mutex<Option<Box<gnoblin_config::Input>>>,
+    /// The `output` sections a control handle asked for and the loop has not applied yet. The outer [`Option`] is
+    /// whether there is a request; the inner one is the sections, where [`None`] is a document with none. A newer
+    /// request replaces an older one that was not applied.
+    output_sections: Mutex<Option<Option<Box<gnoblin_config::Outputs>>>>,
     /// Set when anything asked the loop to end. Nothing clears it: calloop's own stop flag is cleared as the loop is
     /// entered, which loses a request made before that, and this one is read by every turn of the loop, so a request
     /// is never lost and whoever made it can rely on the loop ending.
@@ -1738,6 +1778,18 @@ impl Control {
 
     fn request_input_settings(&self, input: gnoblin_config::Input) {
         *self.input_settings.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(input));
+        self.ping.ping();
+    }
+
+    fn take_output_sections(&self) -> Option<Option<Box<gnoblin_config::Outputs>>> {
+        self.output_sections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    fn request_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
+        *self.output_sections.lock().unwrap_or_else(PoisonError::into_inner) = Some(sections.map(Box::new));
         self.ping.ping();
     }
 

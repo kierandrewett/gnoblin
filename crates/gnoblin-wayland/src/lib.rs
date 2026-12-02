@@ -235,6 +235,7 @@ mod observation;
 mod output_config;
 mod output_control;
 mod output_policy;
+mod output_sections;
 mod pointer_chord;
 mod popup;
 mod presentation;
