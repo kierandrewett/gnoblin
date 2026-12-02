@@ -859,7 +859,9 @@ impl FileConfig {
             source,
             shell: None,
             watcher,
-            due: None,
+            // An edit made between the read the session started from and the watcher being in place was not seen, so the
+            // files are read once more as soon as the dispatcher runs; an unchanged document applies nothing.
+            due: Some(Instant::now()),
         }
     }
 }
@@ -1647,13 +1649,13 @@ impl Dispatcher {
                 text: note.clone(),
             })
             .collect();
-        for note in &reading.notes {
-            log::warn!(area = "config", note = %note, "configuration note");
-        }
         let unchanged = previous.as_ref() == Some(reading.config.document());
         if unchanged {
             let (revision, _) = self.requests.configuration();
             return Ok(Accepted { revision, notices });
+        }
+        for note in &reading.notes {
+            log::warn!(area = "config", note = %note, "configuration note");
         }
         let document = layered.document_json().into_bytes();
         let accepted = self.accept(Ok(layered), document)?;

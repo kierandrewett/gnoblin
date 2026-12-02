@@ -316,6 +316,30 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
     );
 }
 
+#[test]
+fn a_shell_named_in_an_included_config_file_is_the_default_the_list_marks() {
+    let prefix = Prefix::new();
+    let home = Home::new();
+    let installed = home.copy(&shells().minimal, "data/gnoblin/shells/lines.so");
+    // The settings are split over files: `config.kdl` only includes the drop-in directory, and the shell is named there.
+    home.write("config/gnoblin/config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("config/gnoblin/conf.d/10-shell.kdl", "plugins {\n    lines\n}\n");
+    let listing = home
+        .command(&prefix.binary())
+        .arg("--list-shells")
+        .output_copy()
+        .expect("the binary runs");
+    assert_eq!(listing.status.code(), Some(0), "{}", stderr(&listing));
+    assert_eq!(
+        stdout(&listing),
+        format!(
+            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\n\
+             lines  5     native    yes      {}\n",
+            installed.display()
+        )
+    );
+}
+
 // ---- example 16 ----------------------------------------------------------------------------------------------------------
 
 #[test]

@@ -358,7 +358,10 @@ fn an_output_section_applies_to_its_connector_and_its_removal_puts_the_connector
     let name = session.ctl(&["output", "get", &id.to_string(), "name"]).ok().out;
     let name = name.trim().trim_matches('"').to_owned();
     let before = number(&session, id, "scale");
-    assert!((before - 2.0).abs() > f64::EPSILON, "the output does not start at scale 2");
+    assert!(
+        (before - 2.0).abs() > f64::EPSILON,
+        "the output does not start at scale 2"
+    );
 
     files.save("config.kdl", &format!("output \"{name}\" {{\n    scale 2\n}}\n"));
     wait_for("the section's scale", || {
