@@ -14,7 +14,7 @@ use gnoblin::std::prelude::*;
 use gnoblin::std::{
     BlurFilter, Border, BrightnessFilter, Camera2D, Camera3D, ClientStyle, CornerRadius, Easing, Filter, GridLayout,
     MasterStackLayout, MasterStackLayoutOptions, Objects, Projection, SaturateFilter, Scene, ShaderFilter, Shadow,
-    StyleProperty, Transition, TransitionOptions, TransitionValue, View, Workspaces,
+    StyleProperty, Transition, TransitionOptions, TransitionValue, View, ViewOptions, Workspaces,
 };
 use gnoblin::{Client, ClientQuery, Gnoblin};
 
@@ -267,13 +267,19 @@ fn steps() -> Vec<(&'static str, Step)> {
         camera.set_near(0.2)?;
         scene.add(&camera.as_scene_node()?)?;
         let c40 = world.client(40)?;
-        let view = View::new(&world.objects)?;
-        view.set_camera(&camera)?;
-        // Metres: the camera's `metres` is the default 0.001, so this is a 400 x 300 unit View.
-        view.set_size(&gnoblin::std::SceneSize {
-            width: 0.4,
-            height: 0.3,
-        })?;
+        // The camera and the size go in the create call, as the TypeScript scenario's `new View({ camera, size })` does: a camera in the
+        // options is applied before `size`, so the size is in metres (the camera's `metres` is the default 0.001: a 400 x 300 unit View).
+        let view = View::new_with(
+            &world.objects,
+            ViewOptions {
+                camera: Some(camera.clone()),
+                size: Some(gnoblin::std::SceneSize {
+                    width: 0.4,
+                    height: 0.3,
+                }),
+                ..ViewOptions::default()
+            },
+        )?;
         view.show_client(&c40)?;
         scene.add(&view.as_scene_node()?)?;
         let flat = Camera2D::new(&world.objects)?;

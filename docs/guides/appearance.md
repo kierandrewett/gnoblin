@@ -31,11 +31,13 @@ The compositor publishes the section as one settings object. The Settings portal
 
 Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not change the preference. Gnoblin writes dconf instead:
 
-- When the session starts, the services role writes a dconf layer from the last configuration the compositor accepted, for the
-  apps that read GSettings, such as GTK 3 apps.
+- When the session starts, the services role writes a dconf layer from the settings object, for the apps that read GSettings,
+  such as GTK 3 apps.
 - Programs that Gnoblin starts read that layer before your own dconf database, so `gsettings get` there reports the
   configuration's value even after a `gsettings set`.
-- The layer is written once, so a change you make during the session reaches those apps at the next login.
+- The role writes the layer again each time the settings object changes, whether the configuration reloaded or a shell set
+  `gnoblin.appearance`. A program that starts after the change reads the new value. A running program sees it only if it
+  watches the key.
 
 GTK 3 apps commonly follow the GTK theme setting instead, such as Adwaita or Adwaita-dark.
 

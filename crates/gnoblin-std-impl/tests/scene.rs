@@ -1068,6 +1068,48 @@ fn cameras() {
     rig.finish();
 }
 
+/// A camera whose `metres` is 1.0 makes the view's size metres like any other camera: `1.4 x 2.6` is written as the whole units
+/// `1 x 3`, to the library's state and to the compositor's node. `metres_per_unit` answers `None` only for a view with no camera
+/// (`1.0` is a metre like any other, and no value of `metres` is a sentinel), and the pixels a view with no camera takes are whole
+/// too (the core rounds every width and height it writes), so the two views here hold the same numbers.
+#[test]
+fn a_view_through_a_one_metre_camera_writes_whole_units() {
+    let mut rig = Rig::scratch(1000.0, 800.0);
+    let unit = rig.make("camera3d", &[("id", t("unit")), ("metres", d(1.0))]);
+    let metric = rig.make(
+        "view",
+        &[("id", t("metric")), ("camera", unit.val()), ("size", size(1.4, 2.6))],
+    );
+    let pixels = rig.make("view", &[("id", t("pixels")), ("size", size(1.4, 2.6))]);
+    rig.settle();
+    assert_eq!(
+        metric.num("width"),
+        1.0,
+        "1.4 m through a camera of 1 m units is the whole unit 1"
+    );
+    assert_eq!(metric.num("height"), 3.0, "2.6 m rounds to the whole unit 3");
+    assert_eq!(
+        [
+            rig.comp.number(metric.node(), "width"),
+            rig.comp.number(metric.node(), "height")
+        ],
+        [1.0, 3.0],
+        "the compositor's node holds whole units"
+    );
+    let held = metric.get("size");
+    let held = held.record().expect("a size");
+    assert_eq!(
+        [held[0].double().expect("a width"), held[1].double().expect("a height")],
+        [1.0, 3.0],
+        "the size reads back as units times the camera's metres"
+    );
+    assert_eq!(
+        [pixels.num("width"), pixels.num("height")],
+        [1.0, 3.0],
+        "a view with no camera holds the same whole pixels"
+    );
+}
+
 // ---- the object model's side ----------------------------------------------------------------------------------------------------
 
 fn cmember(rig: &Rig, obj: Obj, kind: u32, name: &str) -> u32 {

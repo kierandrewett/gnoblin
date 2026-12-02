@@ -90,6 +90,8 @@ mod settings;
 pub use adapter::{Adapter, Call, Gate, Upstream};
 /// Watches the caller's identity so the gate can tell who is asking.
 pub use caller::CallerWatcher;
+/// The accent colour a configuration names and the sRGB bytes it is drawn in, for an adapter that rebuilds an accent from a colour.
+pub use gnoblin_config::appearance::{Accent, AccentRgb};
 /// Builds and reads the support matrix: which upstream members an adapter serves, and how faithfully.
 pub use matrix::{Builder, Interface, InterfaceBuilder, Kind, MatrixError, Member, Support, SupportMatrix};
 /// The mode gate: the operating mode, who is calling, and the allow or refuse decision.

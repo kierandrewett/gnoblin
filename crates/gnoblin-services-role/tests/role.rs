@@ -16,6 +16,9 @@
 //! 3. **The role never says who provides its slots.** The three the plan gives it a default
 //!    for are claimed on the connection, and published by the compositor:
 //!    `the_role_claims_the_slots_the_plan_gives_it`.
+//! 4. **A linked agent follows an object and never hears it change.** The role hands the agent
+//!    each change of the object graph the connection reads, after the agent subscribed:
+//!    `a_linked_agent_hears_the_changes_of_the_objects_it_subscribed_to`.
 
 use std::io::{BufReader, Write as _};
 use std::os::fd::IntoRawFd as _;
@@ -24,7 +27,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gnoblin_client::wire;
-use gnoblin_model::{RequestId, Tick};
+use gnoblin_model::{Fields, ObjectId, ObjectView, Observation, RequestId, Revision, Snapshot, Tick, TypeKey, Value};
 use gnoblin_proto::{Envelope, Handshake, HandshakeKind, read_frame, write_frame};
 use gnoblin_services_role::link::{Host, LinkedAgent, RequestOutcome};
 use gnoblin_services_role::{Buses, Role};
@@ -103,6 +106,16 @@ impl Running {
 
     /// A running role that links in a [`Probe`] reporting on `started`, when there is one.
     fn start_probed(number: i32, started: Option<std::sync::mpsc::Sender<()>>) -> Running {
+        Running::start_with(number, move || {
+            started
+                .map(|started| Box::new(Probe(started)) as Box<dyn LinkedAgent>)
+                .into_iter()
+                .collect()
+        })
+    }
+
+    /// A running role that links in the agents `agents` makes on the role's own thread.
+    fn start_with(number: i32, agents: impl FnOnce() -> Vec<Box<dyn LinkedAgent>> + Send + 'static) -> Running {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let role = Role {
@@ -113,10 +126,7 @@ impl Running {
         let thread = std::thread::Builder::new()
             .name("services-role".to_owned())
             .spawn(move || {
-                let linked = started
-                    .map(|started| Box::new(Probe(started)) as Box<dyn LinkedAgent>)
-                    .into_iter()
-                    .collect();
+                let linked = agents();
                 role.run(move || flag.load(Ordering::SeqCst), linked)
             })
             .expect("the role thread");
@@ -294,5 +304,60 @@ fn a_linked_agent_the_caller_passes_starts_when_the_built_in_buses_are_off() {
     started_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the linked agent was started");
+    running.finish().expect("the role ends cleanly");
+}
+
+/// An agent that follows the compositor's object graph: it subscribes when the role starts it and reports each change it is handed.
+struct Follower(std::sync::mpsc::Sender<Observation>);
+
+impl LinkedAgent for Follower {
+    fn start(&mut self, host: &Host, _deadline: Tick) -> bool {
+        host.snapshot().is_ok()
+    }
+
+    fn answer(&self, _request: RequestId, _outcome: &RequestOutcome) {}
+
+    fn observe(&mut self, observation: &Observation) {
+        let _ = self.0.send(observation.clone());
+    }
+}
+
+#[test]
+fn a_linked_agent_hears_the_changes_of_the_objects_it_subscribed_to() {
+    // The dconf layer follows the compositor's `settings` object this way: it subscribes when it starts, and the role hands it each
+    // change the connection reads. Before the role did, an agent could read the graph once and never hear a later change.
+    let (seen, seen_rx) = std::sync::mpsc::channel();
+    let (role_end, peer_end) = UnixStream::pair().expect("a socket pair");
+    let running = Running::start_with(role_end.into_raw_fd(), move || {
+        vec![Box::new(Follower(seen)) as Box<dyn LinkedAgent>]
+    });
+    let mut peer = Peer::accept(peer_end);
+    claims(&mut peer);
+
+    let subscribe = peer.next().expect("the agent's subscription");
+    assert_eq!(subscribe.member, wire::member::SUBSCRIBE, "{subscribe:?}");
+    let settings = ObjectView::new(
+        ObjectId::new(7),
+        TypeKey::gnoblin("settings"),
+        Fields::from([("color_scheme".to_owned(), Value::Uint(0))]),
+    );
+    peer.reply(
+        &subscribe,
+        wire::snapshot_payload(&Snapshot::new(Revision::new(1), vec![settings])),
+    );
+
+    let change = Observation::Changed {
+        object: ObjectId::new(7),
+        property: "color_scheme".to_owned(),
+        value: Value::Uint(1),
+        revision: Revision::new(2),
+    };
+    peer.send(&wire::observation(&change));
+    assert_eq!(
+        seen_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the agent heard the change"),
+        change
+    );
     running.finish().expect("the role ends cleanly");
 }
