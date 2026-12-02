@@ -3,8 +3,8 @@
 Gnoblin reads two kinds of file from the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
 variable is an absolute path:
 
-- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and the
-  list of plugins to load. It is data, written in [KDL](https://kdl.dev), and it can include other files.
+- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and one
+  section for each plugin. It is data, written in [KDL](https://kdl.dev), and it can include other files.
 - A shell file is a program. It runs from top to bottom against live objects such as `gnoblin.input`, `gnoblin.workspaces`
   and `gnoblin.clients`, and what it sets is what the desktop does.
 
@@ -44,7 +44,7 @@ output "DP-1" {
 ```
 
 A line starts a comment with `//`, and `/-` in front of a node turns the whole node off. Strings are written in double quotes
-and booleans as `#true` and `#false`.
+and booleans as `true` and `false`; any other word where a boolean belongs is an error that says `expected true or false`.
 
 Check a file without starting a session:
 
@@ -78,7 +78,7 @@ window-management {
 include "conf.d/*.kdl"
 
 // One file that may not exist on this machine. A missing file is a warning, not an error.
-include "~/.config/gnoblin/local.kdl" optional=#true
+include "~/.config/gnoblin/local.kdl" optional=true
 ```
 
 ```kdl
@@ -97,7 +97,7 @@ output "DP-1" {
 | Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                    |
 | Hidden files    | A glob never matches a name that starts with `.`, and never matches a directory.                     |
 | Empty glob      | Not an error.                                                                                        |
-| Missing file    | An error that names the `include` line. With `optional=#true` it is a warning.                       |
+| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                        |
 | Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8. |
 | Syntax error    | Always an error, in any file.                                                                        |
 | Nesting         | A file may include files. More than 16 levels deep is an error.                                      |
@@ -112,9 +112,10 @@ document.
 - **A block** (`input { ... }`) merges with an earlier block of the same name, setting by setting.
 - **A keyed block** (`output "DP-1" { ... }`) merges with the earlier block of the same name and key.
 - **A setting** (`scale 1.5`) replaces the earlier setting of that name whole.
-- **`reset=#true`** on a block drops everything earlier in it, then applies its own content.
-- **`remove=#true`** on a node deletes the earlier node of that name and key.
 - A merged node keeps the place where it first appeared.
+
+There is no way to delete an earlier node. A thing is turned off with its own setting, which a later file can set, as in
+`overview false` for a plugin.
 
 ```kdl
 // ~/.config/gnoblin/conf.d/90-laptop.kdl
@@ -123,19 +124,59 @@ output "DP-1" {
     scale 2
 }
 
-// Forget everything the files above said inside input, then set only this.
-input reset=#true {
-    keyboard {
-        delay 400
-    }
-}
-
-// This machine has no second monitor: drop that section.
-output "HDMI-A-1" remove=#true
+// A later file turns a plugin off.
+overview false
 ```
+
+A node that has a block takes no properties: `output "DP-1" scale=2 { }` is an error that says `properties are not allowed on a
+block`. Write them as settings inside the block. A node without a block may have them (`position x=0 y=0`).
 
 Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1`, `Mod4+Shift+1` and
 `Super+Shift+1` are one key.
+
+## Turn plugins on and off
+
+A plugin is set up in a top-level section named after it. Any top-level node that is not one of the compositor's own sections
+(`input`, `output`, `window-management` and so on) is a plugin section. There is no list of plugins to keep in step.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+
+// A bundled plugin is on until its section says otherwise. `overview false` is the short form of
+// `overview { enabled false }`.
+overview false
+
+// A section with settings. The plugin reads its own keys; the five below are Gnoblin's.
+dwindle {
+    ratio 0.6
+}
+
+// A plugin that is not bundled is on when its section exists.
+firefox-rules {
+    watch true          // reload it when its file changes
+}
+
+// A plugin Gnoblin has to be told where to find, or how to start.
+my-tiler {
+    path "~/dev/my-tiler/target/debug/libmy_tiler.so"
+    isolate true        // run it in a child process
+}
+clock-sync {
+    command "uv run clock_sync.py"
+}
+```
+
+| Key       | Value   | What it does                                                 |
+| --------- | ------- | ------------------------------------------------------------ |
+| `enabled` | boolean | `false` turns the plugin off, `true` turns it on             |
+| `path`    | string  | The file to load instead of searching for the plugin         |
+| `command` | string  | The program of a plugin that runs as one                     |
+| `isolate` | boolean | Run the plugin in a child process                            |
+| `watch`   | boolean | Reload the plugin when its file changes                      |
+
+Every other key in a plugin section belongs to the plugin. A section that names a plugin that is not installed is ignored,
+so turning a plugin off never breaks the file. A name one typing mistake away from one of the compositor's sections, such as
+`cursr`, is a warning that says what you probably meant.
 
 ### Reload
 
@@ -165,11 +206,12 @@ Gnoblin runs one shell, chosen at start. It takes the first of these that names 
 1. The command line: `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin --shell NAME`.
 2. The `GNOBLIN_SHELL` variable: a path when it has a `/`, else the name of an installed shell. A running compositor does
    not see a variable you set in a terminal.
-3. `plugins` in `config.kdl`: an entry that names an installed shell (`plugins { tiler }`) or `shell path="..."`.
-4. A shell file in the config directory.
-5. An installed shell in `~/.local/share/gnoblin/shells/`.
-6. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
-7. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
+3. A shell file in the config directory.
+4. An installed shell in `~/.local/share/gnoblin/shells/`.
+5. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
+6. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
+
+`config.kdl` takes no part in this choice. A shell that is a plugin is loaded from its own section, described above.
 
 With no user config, the session runs the stock config. `gnoblin --list-shells` prints the shells Gnoblin can see and the
 one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no system directory such

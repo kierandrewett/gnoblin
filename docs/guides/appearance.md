@@ -39,9 +39,9 @@ appearance {
     // A named accent, or a #rrggbb colour.
     accent "teal"
     // Suppress animations and tell applications to stop animating.
-    reduced-motion #false
+    reduced-motion false
     // Tell applications to use a high-contrast theme.
-    high-contrast #false
+    high-contrast false
 }
 ```
 

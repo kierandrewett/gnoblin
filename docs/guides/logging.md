@@ -61,7 +61,7 @@ Every record goes to `gnoblin.jsonl` in the log directory, one JSON object per l
 // ~/.config/gnoblin/config.kdl
 logging {
     // Stop writing the file. The console still prints.
-    file #false
+    file false
     // Keep the log somewhere else.
     dir "/var/tmp/gnoblin-log"
     // Rotate gnoblin.jsonl when it would pass 50 megabytes.
@@ -69,7 +69,7 @@ logging {
 }
 ```
 
-- `file #false` stops writing it. The console still prints.
+- `file false` stops writing it. The console still prints.
 - `dir` names another directory.
 - `max-size-mb` rotates the file when a batch would take it past that size. The default, 0, never rotates. A rotated file is kept as `gnoblin.jsonl.1` (the most recent rotation) to `gnoblin.jsonl.3`, and the older copies are deleted.
 
