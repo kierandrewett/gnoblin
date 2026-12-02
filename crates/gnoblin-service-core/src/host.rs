@@ -11,7 +11,7 @@ use std::time::Duration;
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::{Client, ClientError};
 
-use gnoblin_model::{Fields, Filter, OperationOutcome, RequestId, RequestOutcome, Snapshot, Tick};
+use gnoblin_model::{Fields, Filter, Observation, OperationOutcome, RequestId, RequestOutcome, Snapshot, Tick};
 use gnoblin_types::ObjectId;
 
 use crate::agent::{Offerer, Proposition, Refusal};
@@ -209,4 +209,9 @@ pub trait LinkedAgent {
     fn offer(&self, _host: &Host, _request: RequestId, _slot: &str, _subject: &[u8]) -> bool {
         false
     }
+
+    /// Take one change of the compositor's object graph, in the order the connection read them. The connection delivers changes only
+    /// once something has subscribed to the graph, so an agent that follows an object subscribes in [`LinkedAgent::start`] with
+    /// [`Host::snapshot`], which also returns the state the changes continue from. The default ignores the change.
+    fn observe(&mut self, _observation: &Observation) {}
 }

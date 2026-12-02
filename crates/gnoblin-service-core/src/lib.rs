@@ -55,8 +55,12 @@ pub mod slot;
 pub use agent::{Agent, Decision, Finished, Identity, Offerer, Pending, PolkitRequest, Proposition, Refusal};
 /// The wait until a served connection dispatches, re-exported from [`bus`].
 pub use bus::dispatching;
+/// The object graph's vocabulary a linked agent follows an object with, re-exported from `gnoblin-model`.
+pub use gnoblin_model::{Fields, ObjectView, Observation, Revision, Snapshot, TypeKey, Value};
 /// Request identity and outcome vocabulary, re-exported from `gnoblin-model`.
 pub use gnoblin_model::{RequestId, RequestOutcome, Tick};
+/// The identity of an object of the graph, re-exported from `gnoblin-types`.
+pub use gnoblin_types::ObjectId;
 /// The host connection and its failure type, re-exported from [`host`].
 pub use host::{Host, LinkedAgent, OfferFailure};
 /// Slot types, re-exported from [`slot`].

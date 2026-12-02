@@ -13,7 +13,9 @@
 //!    system bus, and each agent the caller links in — reporting a missing or refused
 //!    one and carrying on. A session with no polkitd still has a compositor.
 //! 4. Pump the privileged connection: offers that arrive for a slot this role provides,
-//!    the answers to its own offers, and the ends of both.
+//!    the answers to its own offers, the ends of both, and the changes of the compositor's
+//!    object graph, which each linked agent is handed in order (`LinkedAgent::observe`) once it
+//!    has subscribed in `start`. The dconf layer follows the `settings` object this way.
 //!
 //! # Nothing here is fatal except the connection
 //!
@@ -169,7 +171,7 @@ impl Role {
         // check its own signals in the same loop.
         host.set_read_timeout(Some(PUMP_TIMEOUT));
 
-        let agents = Agents::start(&host, self.deadline, self.buses, linked);
+        let mut agents = Agents::start(&host, self.deadline, self.buses, linked);
         reporter.ready(&[]);
         log::info!(slots = ?holding.iter().map(|slot| slot.name()).collect::<Vec<_>>(),
             polkit = agents.polkit.describe(),
@@ -236,15 +238,19 @@ impl Agents {
     }
 
     /// Deliver one event to whichever agent owns the request it names.
-    fn dispatch(&self, event: gnoblin_client::Event, host: &Host) {
+    fn dispatch(&mut self, event: gnoblin_client::Event, host: &Host) {
         match event {
             gnoblin_client::Event::Model(observation) => {
                 // The services role mirrors object state only for the agents that serve
-                // it: the idle object feeds SessionIdle.
+                // it: the idle object feeds SessionIdle, and every linked agent hears the
+                // change to follow an object of its own (the dconf layer follows `settings`).
                 if let Some(session_idle) = &self.session_idle
                     && let Some(activity) = session_idle.observe(&observation)
                 {
                     session_idle.publish(activity);
+                }
+                for agent in &mut self.linked {
+                    agent.observe(&observation);
                 }
             }
             gnoblin_client::Event::Lock(state) => {
