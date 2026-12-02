@@ -646,8 +646,9 @@ fn a_listener_that_never_returns_is_stopped_counts_a_strike_and_the_others_still
 #[test]
 fn the_replay_of_added_for_what_a_collection_holds_arrives_on_the_next_turn() {
     let comp = FakeCompositor::new();
-    comp.add_node(5, ROOT, "window", vec![("title", text("parent"))]);
-    comp.add_node(3, 5, "window", vec![("title", text("child"))]);
+    // Two windows side by side under the root: a window under a window is refused `window-nested`.
+    comp.add_node(5, ROOT, "window", vec![("title", text("first"))]);
+    comp.add_node(3, ROOT, "window", vec![("title", text("second"))]);
     let init = with_log(
         "class Lifecycle extends ClientCollectionListener {\n\
          \x20   onAdded(client: any) { log.push(`added:${client.id}`); }\n\
