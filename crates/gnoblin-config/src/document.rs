@@ -29,12 +29,12 @@ use std::collections::BTreeMap;
 use crate::engine::{Parser, removed, section_table, unknown_keys};
 use crate::generated::{
     Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Gesture, Input, InputSources,
-    KeyringConfig, LayerShell, Location, Logging, Monitors, Protocols, Shortcuts, VisualAccessibility,
+    KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Protocols, Shortcuts, VisualAccessibility,
     WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart, parse_capture_settings,
     parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input, parse_input_sources,
-    parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors, parse_protocols,
-    parse_shortcuts, parse_touchpad_gestures, parse_visual_accessibility, parse_window_management, parse_workspaces,
-    parse_xwayland,
+    parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors, parse_notifications,
+    parse_protocols, parse_shortcuts, parse_touchpad_gestures, parse_visual_accessibility, parse_window_management,
+    parse_workspaces, parse_xwayland,
 };
 use crate::model::Deprecation;
 use crate::path::Path;
@@ -77,6 +77,8 @@ pub struct Config {
     pub monitors: Option<Monitors>,
     /// `keyring`: whether Gnoblin runs its built-in keyring, the Secret Service and the Secret portal.
     pub keyring: Option<KeyringConfig>,
+    /// `notifications`: when Gnoblin claims the notification name.
+    pub notifications: Option<Notifications>,
     /// `compat`: which compatibility adapters Gnoblin serves.
     pub compat: Option<Compat>,
     /// `capture`: how captures treat secure layers.
@@ -214,6 +216,8 @@ impl Config {
                     .map(|table| parse_monitors(table, &root.key("monitors"), &mut out));
                 config.keyring = section_table(entries, "keyring", &root, &mut out)
                     .map(|table| parse_keyring_config(table, &root.key("keyring"), &mut out));
+                config.notifications = section_table(entries, "notifications", &root, &mut out)
+                    .map(|table| parse_notifications(table, &root.key("notifications"), &mut out));
                 config.compat = section_table(entries, "compat", &root, &mut out)
                     .map(|table| parse_compat(table, &root.key("compat"), &mut out));
                 config.capture = section_table(entries, "capture", &root, &mut out)
@@ -296,6 +300,7 @@ impl Config {
             location: None,
             monitors: None,
             keyring: None,
+            notifications: None,
             compat: None,
             capture: None,
             logging: None,

@@ -338,6 +338,16 @@ variants = [
 ]
 
 [[enum]]
+name = "NotificationServer"
+setting = "server"
+doc = "When Gnoblin claims the notification name org.freedesktop.Notifications."
+variants = [
+    { spelling = "auto", doc = "Claim the name when a shell calls gnoblin.services.notifications.serve, and not before. With no shell serving, the name stays free for Mako, dunst or any other daemon." },
+    { spelling = "on", doc = "Claim the name when the services role starts, without waiting for a shell. Notifications that arrive before a shell serves are kept and listed to it. A name another daemon holds is left to it, and the log says so." },
+    { spelling = "off", doc = "Never claim the name. A shell's serve call fails with denied, and another daemon keeps the name." },
+]
+
+[[enum]]
 name = "CompatCapture"
 setting = "capture"
 doc = "How much of the compatibility surface answers."
@@ -2033,6 +2043,20 @@ kind = "bool"
 accepted = "a boolean"
 default = { bool = true }
 doc = "Run Gnoblin's built-in keyring. Turn it off to use a keyring from another program, or none."
+since = "0.2.0"
+
+[[section]]
+key = "notifications"
+type = "Notifications"
+doc = "Whether Gnoblin is the session's notification daemon: the org.freedesktop.Notifications name."
+
+[[section.field]]
+key = "server"
+kind = "enum"
+enum = "NotificationServer"
+accepted = "one of auto, on, off"
+default = { enum = "auto" }
+doc = "Whether Gnoblin owns org.freedesktop.Notifications. A notification daemon draws nothing here: Gnoblin stores, expires and routes notifications, and the shell draws them through gnoblin.services.notifications. It never takes the name from another daemon. Read once, when the services role starts."
 since = "0.2.0"
 
 [[section]]

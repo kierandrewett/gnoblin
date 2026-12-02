@@ -112,6 +112,11 @@ const REWRITE_ONLY_KEYS: &[(&str, &str, &str)] = &[
         "the keyring section: whether the built-in keyring runs, read by the services role and the portal relay at start",
     ),
     (
+        "notifications",
+        "0.2.0",
+        "the notifications section: when the services role claims org.freedesktop.Notifications, read once at its start",
+    ),
+    (
         "capture",
         "0.2.0",
         "the capture section: whether captures mask or omit secure layers, read by the screencopy and portal paths",
