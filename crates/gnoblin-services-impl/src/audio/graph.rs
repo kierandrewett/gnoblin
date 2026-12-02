@@ -1,7 +1,7 @@
 //! The fold of PipeWire's registry into what the `audio` service reads.
 //!
-//! Nothing here touches PipeWire: the client (`pipewire.rs`) turns each registry, node, metadata and core event into a call on [`Graph`],
-//! and publishes [`Graph::reading`] after it. Keeping the fold apart is what lets each rule below be a unit test rather than a live graph:
+//! Nothing here touches PipeWire: the client (`pipewire.rs`) turns each registry, node, metadata and core event into a call on
+//! [`AudioGraph`], and publishes [`AudioGraph::reading`] after it. Keeping the fold apart is what lets each rule below be a unit test rather than a live graph:
 //!
 //! 1. **Which nodes count.** A node is a device when its `media.class` is `Audio/Sink` (an output) or `Audio/Source` or
 //!    `Audio/Source/Virtual` (an input), and a stream when it is `Stream/Output/Audio` or `Stream/Input/Audio`. A node that is a monitor
@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Device, Direction, Reading, Stream, cubic};
+use super::{DeviceReading, Flow, Reading, StreamReading, cubic};
 use crate::backend::Reason;
 
 /// The properties of a PipeWire object, by key.
@@ -24,23 +24,23 @@ pub(crate) type Props = BTreeMap<String, String>;
 
 /// What a node of the graph is to the service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Class {
-    Device(Direction),
-    Stream(Direction),
+pub(crate) enum NodeClass {
+    Device(Flow),
+    Stream(Flow),
 }
 
-impl Class {
+impl NodeClass {
     /// The class of a node with `props`, or none for a node the service leaves out.
-    pub(crate) fn of(props: &Props) -> Option<Class> {
+    pub(crate) fn of(props: &Props) -> Option<NodeClass> {
         let monitor = props.get("stream.monitor").is_some_and(|flag| flag == "true");
         if monitor {
             return None;
         }
         match props.get("media.class")?.as_str() {
-            "Audio/Sink" => Some(Class::Device(Direction::Output)),
-            "Audio/Source" | "Audio/Source/Virtual" => Some(Class::Device(Direction::Input)),
-            "Stream/Output/Audio" => Some(Class::Stream(Direction::Output)),
-            "Stream/Input/Audio" => Some(Class::Stream(Direction::Input)),
+            "Audio/Sink" => Some(NodeClass::Device(Flow::Output)),
+            "Audio/Source" | "Audio/Source/Virtual" => Some(NodeClass::Device(Flow::Input)),
+            "Stream/Output/Audio" => Some(NodeClass::Stream(Flow::Output)),
+            "Stream/Input/Audio" => Some(NodeClass::Stream(Flow::Input)),
             _ => None,
         }
     }
@@ -48,8 +48,8 @@ impl Class {
 
 /// One node the service follows.
 #[derive(Clone, Debug)]
-struct Node {
-    class: Class,
+struct GraphNode {
+    class: NodeClass,
     props: Props,
     /// The linear volume of each channel, from `Props`; empty until PipeWire told it.
     channels: Vec<f32>,
@@ -58,8 +58,8 @@ struct Node {
 
 /// The folded graph.
 #[derive(Debug, Default)]
-pub(crate) struct Graph {
-    nodes: BTreeMap<u32, Node>,
+pub(crate) struct AudioGraph {
+    nodes: BTreeMap<u32, GraphNode>,
     /// Each link's output node and input node.
     links: BTreeMap<u32, (u32, u32)>,
     /// The `node.name` of the default output and input, from the `default` metadata.
@@ -69,15 +69,15 @@ pub(crate) struct Graph {
     synced: bool,
 }
 
-impl Graph {
+impl AudioGraph {
     /// A node appeared with `props`: true when the service follows it, and the caller then reads its `Props`.
     pub(crate) fn node_added(&mut self, id: u32, props: Props) -> bool {
-        let Some(class) = Class::of(&props) else {
+        let Some(class) = NodeClass::of(&props) else {
             return false;
         };
         self.nodes.insert(
             id,
-            Node {
+            GraphNode {
                 class,
                 props,
                 channels: Vec::new(),
@@ -151,9 +151,9 @@ impl Graph {
     }
 
     /// The `node.name` and direction of device `id`.
-    pub(crate) fn device(&self, id: u32) -> Option<(&str, Direction)> {
+    pub(crate) fn device(&self, id: u32) -> Option<(&str, Flow)> {
         let node = self.nodes.get(&id)?;
-        let Class::Device(direction) = node.class else {
+        let NodeClass::Device(direction) = node.class else {
             return None;
         };
         Some((node.props.get("node.name").map_or("", String::as_str), direction))
@@ -184,10 +184,10 @@ impl Graph {
                     .unwrap_or_default()
             };
             match node.class {
-                Class::Device(direction) => {
+                NodeClass::Device(direction) => {
                     reading.devices.insert(
                         *id,
-                        Device {
+                        DeviceReading {
                             name: prop(&["node.name"]),
                             description: prop(&["node.description", "node.nick", "node.name"]),
                             direction,
@@ -197,10 +197,10 @@ impl Graph {
                         },
                     );
                 }
-                Class::Stream(direction) => {
+                NodeClass::Stream(direction) => {
                     reading.streams.insert(
                         *id,
-                        Stream {
+                        StreamReading {
                             app_name: prop(&["application.name", "node.name"]),
                             app_id: prop(&[
                                 "application.id",
@@ -217,7 +217,7 @@ impl Graph {
                 }
             }
         }
-        let default = |slot: usize, direction: Direction| {
+        let default = |slot: usize, direction: Flow| {
             let name = self.default_names[slot].as_deref()?;
             reading
                 .devices
@@ -225,20 +225,20 @@ impl Graph {
                 .find(|(_, device)| device.direction == direction && device.name == name)
                 .map(|(id, _)| *id)
         };
-        reading.default_output = default(0, Direction::Output);
-        reading.default_input = default(1, Direction::Input);
+        reading.default_output = default(0, Flow::Output);
+        reading.default_input = default(1, Flow::Input);
         reading
     }
 
     /// The device a link joins stream `id` to: the input of a link from a playback stream, the output of a link into a capture stream.
-    fn target_of(&self, id: u32, direction: Direction) -> Option<u32> {
+    fn target_of(&self, id: u32, direction: Flow) -> Option<u32> {
         self.links.values().find_map(|&(output, input)| {
             let other = match direction {
-                Direction::Output if output == id => input,
-                Direction::Input if input == id => output,
+                Flow::Output if output == id => input,
+                Flow::Input if input == id => output,
                 _ => return None,
             };
-            matches!(self.nodes.get(&other)?.class, Class::Device(_)).then_some(other)
+            matches!(self.nodes.get(&other)?.class, NodeClass::Device(_)).then_some(other)
         })
     }
 }
@@ -268,15 +268,15 @@ mod tests {
         ])
     }
 
-    fn synced() -> Graph {
-        let mut graph = Graph::default();
+    fn synced() -> AudioGraph {
+        let mut graph = AudioGraph::default();
         graph.synced();
         graph
     }
 
     #[test]
     fn nothing_reads_before_the_first_sync() {
-        let mut graph = Graph::default();
+        let mut graph = AudioGraph::default();
         assert!(graph.node_added(40, sink("sink-a")));
         assert_eq!(graph.reading(), Reading::without(Reason::Starting));
         graph.synced();
@@ -301,7 +301,7 @@ mod tests {
         assert!(!graph.node_added(45, props(&[("node.name", "no class")])));
         let reading = graph.reading();
         assert_eq!(reading.devices.keys().copied().collect::<Vec<_>>(), [40, 41]);
-        assert_eq!(reading.devices[&41].direction, Direction::Input);
+        assert_eq!(reading.devices[&41].direction, Flow::Input);
         assert_eq!(reading.devices[&40].description, "A sink");
         assert_eq!(
             reading.devices[&41].description, "mic",

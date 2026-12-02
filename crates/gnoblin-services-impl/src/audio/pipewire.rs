@@ -2,8 +2,8 @@
 //!
 //! It starts the first time a generation gets the `audio` service and runs for the rest of the process, so a reload keeps it and its
 //! connection. It binds every node the service follows (to hear its `Props` and its info), the links (for a stream's target) and the
-//! `default` metadata, feeds each event into the [`Graph`], and publishes the graph's reading after it ([`super::publish_raw`]). A shell's
-//! write arrives as a [`Command`] on a channel the loop reads; the client confirms it once PipeWire has taken it (a core sync after the
+//! `default` metadata, feeds each event into the [`AudioGraph`], and publishes the graph's reading after it ([`super::publish_raw`]). A
+//! shell's write arrives as an [`AudioCommand`] on a channel the loop reads; the client confirms it once PipeWire has taken it (a core sync after the
 //! write is answered), so the write's value stops overriding the graph's only when the graph has it.
 //!
 //! A connection that cannot be made or is lost publishes `not-running` and is tried again after [`RECONNECT_DELAY`]; the writes that wait
@@ -30,8 +30,8 @@ use pipewire::spa::pod::{Object, Pod, Property, PropertyFlags, Value, ValueArray
 use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 
-use super::graph::{Graph, Props};
-use super::{Command, Direction, Reading, Reply, Volumes, confirm_write, linear, publish_raw};
+use super::graph::{AudioGraph, Props};
+use super::{AudioCommand, Flow, Reading, Reply, Volumes, confirm_write, linear, publish_raw};
 use crate::backend::Reason;
 
 /// How long the client waits before it connects again after a failure.
@@ -41,14 +41,14 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 const CORE_ID: u32 = 0;
 
 /// The way into the loop of the connection there is now; none while there is none.
-static SENDER: Mutex<Option<pipewire::channel::Sender<Command>>> = Mutex::new(None);
+static SENDER: Mutex<Option<pipewire::channel::Sender<AudioCommand>>> = Mutex::new(None);
 
-fn sender() -> MutexGuard<'static, Option<pipewire::channel::Sender<Command>>> {
+fn sender() -> MutexGuard<'static, Option<pipewire::channel::Sender<AudioCommand>>> {
     SENDER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Sends `command` to the client's loop; gives it back when there is no connection.
-pub(super) fn send(command: Command) -> Result<(), Command> {
+pub(super) fn send(command: AudioCommand) -> Result<(), AudioCommand> {
     match sender().as_ref() {
         Some(sender) => sender.send(command),
         None => Err(command),
@@ -92,7 +92,7 @@ struct HeldMetadata {
 }
 
 /// What a sync the client sent waits to do when the core answers it.
-enum Waiting {
+enum SyncWait {
     /// The first sync: every global there at the start has been announced, and the client has bound the ones it follows.
     Start,
     /// The second sync, sent once the first was answered: the `Props` and info of the nodes bound at the start have arrived, so the
@@ -105,16 +105,16 @@ enum Waiting {
 }
 
 /// Everything the callbacks of one connection share.
-struct Session {
-    graph: RefCell<Graph>,
+struct PipewireClient {
+    graph: RefCell<AudioGraph>,
     nodes: RefCell<HashMap<u32, HeldNode>>,
     metadata: RefCell<Option<HeldMetadata>>,
-    waiting: RefCell<HashMap<i32, Waiting>>,
+    waiting: RefCell<HashMap<i32, SyncWait>>,
     core: CoreRc,
     mainloop: MainLoopRc,
 }
 
-impl Session {
+impl PipewireClient {
     /// Publishes what the graph reads now.
     fn publish(&self) {
         publish_raw(self.graph.borrow().reading());
@@ -126,7 +126,7 @@ impl Session {
     }
 
     /// Sends a sync and keeps what its answer does.
-    fn sync(&self, waiting: Waiting) {
+    fn sync(&self, waiting: SyncWait) {
         match self.core.sync(0) {
             Ok(seq) => {
                 self.waiting.borrow_mut().insert(seq.seq(), waiting);
@@ -136,21 +136,21 @@ impl Session {
     }
 
     /// Does what a sync waited for: `taken` when the core answered it, false when the connection went first.
-    fn answer(&self, waiting: Waiting, taken: bool) {
+    fn answer(&self, waiting: SyncWait, taken: bool) {
         match waiting {
-            Waiting::Start => {
+            SyncWait::Start => {
                 if taken {
-                    self.sync(Waiting::Ready);
+                    self.sync(SyncWait::Ready);
                 }
             }
-            Waiting::Ready => {
+            SyncWait::Ready => {
                 if taken {
                     self.graph.borrow_mut().synced();
                     self.publish();
                 }
             }
-            Waiting::Write { id, serial } => confirm_write(id, serial),
-            Waiting::Default(reply) => reply.settle(if taken {
+            SyncWait::Write { id, serial } => confirm_write(id, serial),
+            SyncWait::Default(reply) => reply.settle(if taken {
                 Ok(())
             } else {
                 Err((
@@ -162,9 +162,9 @@ impl Session {
     }
 
     /// A shell's write.
-    fn command(&self, command: Command) {
+    fn command(&self, command: AudioCommand) {
         match command {
-            Command::Props {
+            AudioCommand::Props {
                 id,
                 serial,
                 volumes,
@@ -183,13 +183,13 @@ impl Session {
                     })
                     .is_some();
                 if written {
-                    self.sync(Waiting::Write { id, serial });
+                    self.sync(SyncWait::Write { id, serial });
                 } else {
                     // The node went (or the write could not be put in a pod): the graph's value stands.
                     confirm_write(id, serial);
                 }
             }
-            Command::SetDefault { id, reply } => {
+            AudioCommand::SetDefault { id, reply } => {
                 let target = {
                     let graph = self.graph.borrow();
                     if !graph.has_metadata() {
@@ -209,15 +209,15 @@ impl Session {
                     Err(failure) => return reply.settle(Err(failure)),
                 };
                 let key = match direction {
-                    Direction::Output => "default.configured.audio.sink",
-                    Direction::Input => "default.configured.audio.source",
+                    Flow::Output => "default.configured.audio.sink",
+                    Flow::Input => "default.configured.audio.source",
                 };
                 let value = serde_json::json!({ "name": name }).to_string();
                 if let Some(held) = self.metadata.borrow().as_ref() {
                     held.metadata
                         .set_property(0, key, Some("Spa:String:JSON"), Some(&value));
                 }
-                self.sync(Waiting::Default(reply));
+                self.sync(SyncWait::Default(reply));
             }
         }
     }
@@ -296,8 +296,8 @@ fn run_once() -> Result<(), pipewire::Error> {
     let context = ContextRc::new(&mainloop, None)?;
     let core = context.connect_rc(None)?;
     let registry = core.get_registry_rc()?;
-    let session = Rc::new(Session {
-        graph: RefCell::new(Graph::default()),
+    let session = Rc::new(PipewireClient {
+        graph: RefCell::new(AudioGraph::default()),
         nodes: RefCell::new(HashMap::new()),
         metadata: RefCell::new(None),
         waiting: RefCell::new(HashMap::new()),
@@ -358,12 +358,12 @@ fn run_once() -> Result<(), pipewire::Error> {
         receiver.attach(mainloop.loop_(), move |command| session.command(command))
     };
     *sender() = Some(commands);
-    session.sync(Waiting::Start);
+    session.sync(SyncWait::Start);
 
     mainloop.run();
 
     *sender() = None;
-    let waiting: Vec<Waiting> = session
+    let waiting: Vec<SyncWait> = session
         .waiting
         .borrow_mut()
         .drain()
@@ -379,7 +379,7 @@ fn run_once() -> Result<(), pipewire::Error> {
 }
 
 /// Binds a global the service follows: a node of a class it reads, a link, the `default` metadata. Every other global is left alone.
-fn bind(session: &Rc<Session>, registry: &RegistryRc, global: &GlobalObject<&DictRef>) {
+fn bind(session: &Rc<PipewireClient>, registry: &RegistryRc, global: &GlobalObject<&DictRef>) {
     let Some(props) = global.props.map(props_of) else {
         return;
     };

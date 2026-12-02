@@ -153,13 +153,13 @@ pub(crate) trait FlatReading: Clone + PartialEq {
 }
 
 /// What a generation's service last told: its object, and the reading its listeners know.
-pub(crate) struct Told<R> {
+pub(crate) struct FlatTold<R> {
     service: Obj,
     reading: R,
 }
 
 /// The generations of a shell thread that have a flat service, by context.
-pub(crate) type ToldGenerations<R> = RefCell<BTreeMap<GnoblinCtx, Told<R>>>;
+pub(crate) type ToldGenerations<R> = RefCell<BTreeMap<GnoblinCtx, FlatTold<R>>>;
 
 impl<R: FlatReading> ServiceReading<R> {
     /// The generation of `cx` got the service: it is told every later change from what it reads now.
@@ -171,7 +171,7 @@ impl<R: FlatReading> ServiceReading<R> {
         told.with(|generations| {
             generations.borrow_mut().insert(
                 ctx,
-                Told {
+                FlatTold {
                     service: cx.me(),
                     reading,
                 },

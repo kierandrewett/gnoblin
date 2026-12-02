@@ -1,13 +1,13 @@
 //! `audio`: the sound devices and the applications' streams, from PipeWire.
 //!
 //! The client (`pipewire`, with the feature `pipewire`) runs on a thread of the library's own for the rest of the process once the first
-//! generation gets the service. It folds PipeWire's registry into a [`Graph`](graph::Graph) and publishes the [`Reading`] the graph makes
+//! generation gets the service. It folds PipeWire's registry into an [`AudioGraph`](graph::AudioGraph) and publishes the [`Reading`] the graph makes
 //! ([`publish_raw`]). A generation's objects read the published reading as it is; the turn a change posts compares it with what the
 //! generation last told and tells what differs: a device or a stream that came or went, the defaults, and each property of a device or a
 //! stream ([`tell`]).
 //!
-//! A write (a volume, a mute, a default) goes to the client's thread as a [`Command`]. A volume or a mute reads as written from the call on:
-//! the write is kept over the client's readings ([`Writes`]) until PipeWire has taken it, so a reading the client publishes in between
+//! A write (a volume, a mute, a default) goes to the client's thread as an [`AudioCommand`]. A volume or a mute reads as written from the
+//! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it, so a reading the client publishes in between
 //! does not flick it back. `set_default` hands the shell a core `operation` (`gnoblin_core::private::operation_begin`) that the client
 //! settles once PipeWire has taken the write.
 
@@ -35,26 +35,26 @@ const CORE: &str = "gnoblin.model";
 
 /// Which way sound goes through a device or a stream, as the catalog's `audio_direction` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Direction {
+pub(crate) enum Flow {
     Output,
     Input,
 }
 
-impl Direction {
+impl Flow {
     fn name(self) -> &'static str {
         match self {
-            Direction::Output => "output",
-            Direction::Input => "input",
+            Flow::Output => "output",
+            Flow::Input => "input",
         }
     }
 }
 
 /// One sound device: a sink or a source node.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Device {
+pub(crate) struct DeviceReading {
     pub(crate) name: String,
     pub(crate) description: String,
-    pub(crate) direction: Direction,
+    pub(crate) direction: Flow,
     /// 0 to 1.5, cubic, rounded to four places.
     pub(crate) volume: f64,
     pub(crate) muted: bool,
@@ -64,11 +64,11 @@ pub(crate) struct Device {
 
 /// One application's stream: a stream node.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Stream {
+pub(crate) struct StreamReading {
     pub(crate) app_name: String,
     pub(crate) app_id: String,
     pub(crate) icon_name: String,
-    pub(crate) direction: Direction,
+    pub(crate) direction: Flow,
     pub(crate) volume: f64,
     pub(crate) muted: bool,
     /// The node id of the device its links join it to.
@@ -81,9 +81,9 @@ pub(crate) struct Reading {
     /// Why the readings are not PipeWire's; [`Reason::None`] while they are.
     pub(crate) reason: Reason,
     /// By PipeWire node id.
-    pub(crate) devices: BTreeMap<u32, Device>,
+    pub(crate) devices: BTreeMap<u32, DeviceReading>,
     /// By PipeWire node id.
-    pub(crate) streams: BTreeMap<u32, Stream>,
+    pub(crate) streams: BTreeMap<u32, StreamReading>,
     pub(crate) default_output: Option<u32>,
     pub(crate) default_input: Option<u32>,
 }
@@ -107,10 +107,10 @@ impl Reading {
         self.reason == Reason::None
     }
 
-    fn default_of(&self, direction: Direction) -> Option<u32> {
+    fn default_of(&self, direction: Flow) -> Option<u32> {
         match direction {
-            Direction::Output => self.default_output,
-            Direction::Input => self.default_input,
+            Flow::Output => self.default_output,
+            Flow::Input => self.default_input,
         }
     }
 }
@@ -169,8 +169,8 @@ impl Reply {
 }
 
 /// What a shell asks of the client.
-pub(crate) enum Command {
-    /// Write the volume or the mute of node `id`: the write numbered `serial` ([`Writes`]).
+pub(crate) enum AudioCommand {
+    /// Write the volume or the mute of node `id`: the write numbered `serial` ([`WriteOverlay`]).
     Props {
         id: u32,
         serial: u64,
@@ -182,7 +182,7 @@ pub(crate) enum Command {
 }
 
 /// Sends `command` to the client; gives it back when the client is not connected.
-fn send(command: Command) -> Result<(), Command> {
+fn send(command: AudioCommand) -> Result<(), AudioCommand> {
     #[cfg(feature = "pipewire")]
     return pipewire::send(command);
     #[cfg(not(feature = "pipewire"))]
@@ -191,7 +191,7 @@ fn send(command: Command) -> Result<(), Command> {
 
 /// A write of a shell that PipeWire has not taken yet: the node reads as written until then.
 #[derive(Clone, Debug, Default)]
-struct Written {
+struct VolumeWrite {
     /// The number of the last write, which the client confirms.
     serial: u64,
     volumes: Option<Volumes>,
@@ -199,13 +199,13 @@ struct Written {
 }
 
 /// The client's last reading and the writes kept over it.
-struct Writes {
+struct WriteOverlay {
     raw: Reading,
-    written: BTreeMap<u32, Written>,
+    written: BTreeMap<u32, VolumeWrite>,
     serial: u64,
 }
 
-impl Writes {
+impl WriteOverlay {
     /// The client's reading with the writes it has not confirmed.
     fn applied(&self) -> Reading {
         let mut reading = self.raw.clone();
@@ -242,13 +242,13 @@ impl Writes {
 /// The process's reading of PipeWire, which every generation's objects read.
 static AUDIO: ServiceReading<Reading> = ServiceReading::new(Reading::STARTING, tell);
 
-static WRITES: Mutex<Writes> = Mutex::new(Writes {
+static WRITES: Mutex<WriteOverlay> = Mutex::new(WriteOverlay {
     raw: Reading::STARTING,
     written: BTreeMap::new(),
     serial: 0,
 });
 
-fn writes() -> MutexGuard<'static, Writes> {
+fn writes() -> MutexGuard<'static, WriteOverlay> {
     // A panic while the lock was held left whole values (each is replaced in one assignment), so they are still read.
     WRITES.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -291,7 +291,7 @@ pub(crate) fn confirm_write(id: u32, serial: u64) {
 
 /// What a generation's objects are: the service, and the handle of each device and stream it was given or told of, which the library
 /// holds while the node is in the graph, so the node is the same object each time.
-struct Generation {
+struct AudioGeneration {
     service: Obj,
     /// The reading its listeners know.
     told: Reading,
@@ -301,19 +301,19 @@ struct Generation {
 
 thread_local! {
     /// The generations of this thread that have the service.
-    static GENERATIONS: RefCell<BTreeMap<GnoblinCtx, Generation>> = const { RefCell::new(BTreeMap::new()) };
+    static GENERATIONS: RefCell<BTreeMap<GnoblinCtx, AudioGeneration>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// The state of an `audio_device`: its node, and the values it read when it was last told, which it keeps reading after the node went.
 struct DeviceState {
     id: u32,
-    last: Device,
+    last: DeviceReading,
 }
 
 /// The state of an `audio_stream`, as [`DeviceState`].
 struct StreamState {
     id: u32,
-    last: Stream,
+    last: StreamReading,
 }
 
 /// Starts the client, once for the process.
@@ -332,7 +332,7 @@ fn attach(cx: &Cx<'_>) -> Res<()> {
     let ctx = cx.ctx();
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(Fail::from)?;
     AUDIO.subscribe(ctx, g.poster());
-    let generation = Generation {
+    let generation = AudioGeneration {
         service: cx.me(),
         told: AUDIO.reading(),
         devices: BTreeMap::new(),
@@ -350,7 +350,7 @@ pub(crate) fn forget(ctx: GnoblinCtx) {
 }
 
 /// The handle of device `id` in the generation of `cx`, made and held the first time; `last` is what it reads once the device went.
-fn device_handle(cx: &Cx<'_>, id: u32, last: &Device) -> Res<Obj> {
+fn device_handle(cx: &Cx<'_>, id: u32, last: &DeviceReading) -> Res<Obj> {
     let ctx = cx.ctx();
     if let Some(obj) = GENERATIONS.with(|generations| generations.borrow().get(&ctx)?.devices.get(&id).copied()) {
         return Ok(obj);
@@ -366,7 +366,7 @@ fn device_handle(cx: &Cx<'_>, id: u32, last: &Device) -> Res<Obj> {
 }
 
 /// The handle of stream `id`, as [`device_handle`].
-fn stream_handle(cx: &Cx<'_>, id: u32, last: &Stream) -> Res<Obj> {
+fn stream_handle(cx: &Cx<'_>, id: u32, last: &StreamReading) -> Res<Obj> {
     let ctx = cx.ctx();
     if let Some(obj) = GENERATIONS.with(|generations| generations.borrow().get(&ctx)?.streams.get(&id).copied()) {
         return Ok(obj);
@@ -393,7 +393,7 @@ fn device_value(cx: &Cx<'_>, id: Option<u32>) -> Res<Val> {
 }
 
 /// The properties of a device that read differently in `old` and `new`, in catalog order.
-fn device_differences(old: &Device, new: &Device) -> Vec<&'static str> {
+fn device_differences(old: &DeviceReading, new: &DeviceReading) -> Vec<&'static str> {
     [
         ("name", old.name != new.name),
         ("description", old.description != new.description),
@@ -407,7 +407,7 @@ fn device_differences(old: &Device, new: &Device) -> Vec<&'static str> {
 }
 
 /// The properties of a stream that read differently in `old` and `new`, in catalog order.
-fn stream_differences(old: &Stream, new: &Stream) -> Vec<&'static str> {
+fn stream_differences(old: &StreamReading, new: &StreamReading) -> Vec<&'static str> {
     [
         ("app_name", old.app_name != new.app_name),
         ("app_id", old.app_id != new.app_id),
@@ -528,7 +528,7 @@ fn tell_changes(cx: &Cx<'_>, told: &Reading, now: &Reading) {
             cx.changed(name);
         }
     }
-    for direction in [Direction::Output, Direction::Input] {
+    for direction in [Flow::Output, Flow::Input] {
         if told.default_of(direction) != now.default_of(direction)
             && let Ok(value) = cx.enum_val("audio_direction", direction.name())
         {
@@ -563,7 +563,7 @@ fn write(ctx: GnoblinCtx, id: u32, volumes: Option<Volumes>, muted: Option<bool>
         ));
     }
     let serial = keep_write(id, volumes.clone(), muted);
-    let command = Command::Props {
+    let command = AudioCommand::Props {
         id,
         serial,
         volumes,
@@ -614,7 +614,7 @@ fn set_default(cx: &Cx<'_>, device: &Val) -> Res<Val> {
     let g = gnoblin_core::private::gnoblin_for(cx.ctx()).map_err(Fail::from)?;
     let op = gnoblin_core::private::operation_begin(&g).map_err(Fail::from)?;
     let reply = Reply { poster: g.poster(), op };
-    if let Err(Command::SetDefault { reply, .. }) = send(Command::SetDefault { id, reply }) {
+    if let Err(AudioCommand::SetDefault { reply, .. }) = send(AudioCommand::SetDefault { id, reply }) {
         reply.settle(Err((
             "unavailable",
             "the library is not connected to PipeWire".to_owned(),
@@ -628,12 +628,12 @@ fn set_default(cx: &Cx<'_>, device: &Val) -> Res<Val> {
 }
 
 /// The device a getter reads: the graph's while it is there, else the last it read.
-fn device_now<R>(state: &DeviceState, read: impl FnOnce(&Device) -> R) -> R {
+fn device_now<R>(state: &DeviceState, read: impl FnOnce(&DeviceReading) -> R) -> R {
     AUDIO.with_reading(|reading| read(reading.devices.get(&state.id).unwrap_or(&state.last)))
 }
 
 /// The stream a getter reads, as [`device_now`].
-fn stream_now<R>(state: &StreamState, read: impl FnOnce(&Stream) -> R) -> R {
+fn stream_now<R>(state: &StreamState, read: impl FnOnce(&StreamReading) -> R) -> R {
     AUDIO.with_reading(|reading| read(reading.streams.get(&state.id).unwrap_or(&state.last)))
 }
 
@@ -783,11 +783,11 @@ mod tests {
         assert_eq!(volume_of(&[1.0, 0.0]), 0.7937);
     }
 
-    fn device(volume: f64, channels: usize) -> Device {
-        Device {
+    fn device(volume: f64, channels: usize) -> DeviceReading {
+        DeviceReading {
             name: "sink-a".to_owned(),
             description: "Sink A".to_owned(),
-            direction: Direction::Output,
+            direction: Flow::Output,
             volume,
             muted: false,
             channels: vec![volume; channels],
@@ -798,14 +798,14 @@ mod tests {
     fn a_write_reads_over_the_clients_reading_until_it_is_confirmed() {
         let mut raw = Reading::without(Reason::None);
         raw.devices.insert(7, device(1.0, 2));
-        let mut writes = Writes {
+        let mut writes = WriteOverlay {
             raw,
             written: BTreeMap::new(),
             serial: 0,
         };
         writes.written.insert(
             7,
-            Written {
+            VolumeWrite {
                 serial: 1,
                 volumes: Some(Volumes::All(0.25)),
                 muted: Some(true),
@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(written.channels, [0.25, 0.25], "every channel takes the volume");
         writes.written.insert(
             7,
-            Written {
+            VolumeWrite {
                 serial: 2,
                 volumes: Some(Volumes::Each(vec![1.0, 0.0])),
                 muted: None,
