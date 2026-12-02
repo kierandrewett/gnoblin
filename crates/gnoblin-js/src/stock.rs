@@ -706,10 +706,19 @@ mod tests {
         // (`NATIVE`), which is not part of the TypeScript library.
         let (declarations, library): (Vec<_>, Vec<_>) =
             library.into_iter().partition(|(file, _)| file.ends_with(".d.ts"));
+        // One generated module for each service: the files of the services library's catalog.
+        let services = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../gnoblin-services-abi/schema"))
+            .expect("the services catalog reads")
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .is_ok_and(|entry| entry.path().extension().is_some_and(|extension| extension == "toml"))
+            })
+            .count();
         assert_eq!(
             declarations.len(),
-            5,
-            "object_base, the objects declarations of the three packages and the services package's `power`"
+            4 + services,
+            "object_base, the objects declarations of the three packages and one module for each service"
         );
         assert!(
             sources

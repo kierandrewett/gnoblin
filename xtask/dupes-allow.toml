@@ -1051,18 +1051,6 @@ kind = "same-shape"
 reason = "each compat adapter is a one-field agent holding its own mode gate; the shape is the frame's, the adapters are separate services"
 
 [[allow]]
-left = "gnoblin-compat-dbus-mutter-displayconfig::MutterDisplayConfig"
-right = "gnoblin-compat-gtk-dconf-settings::DconfLayer"
-kind = "same-shape"
-reason = "each compat adapter is a one-field agent holding its own mode gate; the shape is the frame's, the adapters are separate services"
-
-[[allow]]
-left = "gnoblin-compat-dbus-mutter-idlemonitor::MutterIdleMonitor"
-right = "gnoblin-compat-gtk-dconf-settings::DconfLayer"
-kind = "same-shape"
-reason = "each compat adapter is a one-field agent holding its own mode gate; the shape is the frame's, the adapters are separate services"
-
-[[allow]]
 left = "gnoblin-backend::Record"
 right = "gnoblinctl::Record"
 kind = "same-name"
