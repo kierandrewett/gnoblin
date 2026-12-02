@@ -26,7 +26,7 @@
     <section class="ref-pkg" id={pkg.id} aria-labelledby="{pkg.id}-h">
         <h2 id="{pkg.id}-h">{pkg.name}</h2>
         <p class="ref-note">{pkg.blurb}</p>
-        <ImportLine text={pkg.importText} />
+        <ImportLine text={pkg.importText} code={pkg.importCode} />
         {#each pkg.areas as area (area.id)}
             <section class="ref-area" id="{pkg.id}-{area.id}" aria-labelledby="{pkg.id}-{area.id}-h">
                 <h3 id="{pkg.id}-{area.id}-h">{area.title}<span class="cnt">{area.count}</span></h3>

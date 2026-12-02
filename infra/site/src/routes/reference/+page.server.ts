@@ -1,8 +1,8 @@
 import { indexPage } from "#lib/server/reference-pages.ts";
 import type { PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = () => {
-    const page = indexPage();
+export const load: PageServerLoad = async () => {
+    const page = await indexPage();
     return {
         page,
         crumbs: [{ html: "Reference" }],

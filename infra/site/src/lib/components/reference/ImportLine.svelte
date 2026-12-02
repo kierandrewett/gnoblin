@@ -1,9 +1,11 @@
 <script lang="ts">
-    // The import line of a class or a package, one for each language (shown by reference.css), and a Copy button that copies the shown one.
-    import { copyText, type LanguageId } from "#lib/state.svelte.ts";
+    // The import line of a class or a package, in the same code box as the docs' code blocks (content.css `.code`):
+    // a header with the language and Copy, and the line highlighted. Every language is in the page and reference.css
+    // shows the reader's one; Copy copies the shown one.
+    import { copyText, LANGUAGES, type LanguageId } from "#lib/state.svelte.ts";
     import Icon from "../ui/Icon.svelte";
 
-    let { text }: { text: Record<LanguageId, string> } = $props();
+    let { text, code }: { text: Record<LanguageId, string>; code: Record<LanguageId, string> } = $props();
     let done = $state(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -16,9 +18,14 @@
     }
 </script>
 
-<div class="ref-import">
-    {#each Object.entries(text) as [lang, line] (lang)}<pre data-only={lang}><code>{line}</code></pre>{/each}
-    <button type="button" class={["copy", done && "done"]} onclick={copy} aria-label="Copy the import line">
-        <Icon name={done ? "check" : "copy"} size={15} />{done ? "Copied" : "Copy"}
-    </button>
+<div class="code ref-import">
+    <div class="code-head">
+        {#each LANGUAGES as lang (lang.id)}<span class="lang" data-only={lang.id}>{lang.label}</span>{/each}
+        <button type="button" class={["copy", done && "done"]} onclick={copy} aria-label="Copy the import line">
+            <Icon name={done ? "check" : "copy"} size={15} /><span>{done ? "Copied" : "Copy"}</span>
+        </button>
+    </div>
+    {#each Object.entries(code) as [lang, html] (lang)}<pre data-only={lang} translate="no"><code
+                ><span class="line">{@html html}</span></code
+            ></pre>{/each}
 </div>

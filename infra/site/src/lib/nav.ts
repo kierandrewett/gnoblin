@@ -1,4 +1,4 @@
-// The documentation sidebar: four flat sections, no nesting. Order is the order shown. A label equals the page's h1 (the build checks it).
+// The documentation sidebar: five flat sections, no nesting. Order is the order shown. A label equals the page's h1 (the build checks it).
 // `slug` is the page's path under docs/ without `.md`. Every page in docs/ must appear here or in UNLISTED, otherwise the build fails
 // (see src/lib/server/docs.ts).
 
@@ -8,7 +8,7 @@ export interface NavItem {
 }
 
 export interface NavSection {
-    id: "install" | "start" | "guides" | "recipes";
+    id: "install" | "start" | "guides" | "services" | "recipes";
     label: string;
     items: NavItem[];
 }
@@ -27,7 +27,6 @@ export const NAV: NavSection[] = [
             { label: "Build from source", slug: "install-source" },
             { label: "Package repositories", slug: "package-repositories" },
             { label: "Optional packages", slug: "optional-packages" },
-            { label: "Platform support", slug: "platform-support" },
         ],
     },
     {
@@ -50,10 +49,6 @@ export const NAV: NavSection[] = [
             { label: "Window effects", slug: "guides/window-effects" },
             { label: "Animations", slug: "guides/animations" },
             { label: "Appearance", slug: "guides/appearance" },
-            { label: "Show the battery in your shell", slug: "guides/battery" },
-            { label: "Control the volume from your shell", slug: "guides/audio" },
-            { label: "Control media players from your shell", slug: "guides/media-players" },
-            { label: "Show notifications in your shell", slug: "guides/notifications" },
             { label: "Monitors", slug: "guides/monitors" },
             { label: "Input devices", slug: "guides/input-devices" },
             { label: "Workspaces", slug: "guides/workspaces" },
@@ -64,6 +59,18 @@ export const NAV: NavSection[] = [
             { label: "Desktop services", slug: "guides/desktop-services" },
             { label: "Logging", slug: "guides/logging" },
             { label: "XR", slug: "guides/xr" },
+        ],
+    },
+    {
+        id: "services",
+        label: "Services",
+        items: [
+            { label: "Services library", slug: "services/overview" },
+            { label: "Battery", slug: "services/battery" },
+            { label: "Audio", slug: "services/audio" },
+            { label: "Privacy indicator", slug: "services/privacy" },
+            { label: "Media players", slug: "services/media-players" },
+            { label: "Notifications", slug: "services/notifications" },
         ],
     },
     {

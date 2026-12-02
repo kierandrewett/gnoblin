@@ -74,9 +74,13 @@ events/session	/reference/core/session
 focus-transfer	/docs/shell-api/focus-activation
 gnome-apps	/docs/choose-a-shell
 gpu-memory	/docs/troubleshooting
+guides/audio	/docs/services/audio
+guides/battery	/docs/services/battery
 guides/cursors	/docs/guides/appearance
 guides/editor_support	/docs/write-your-first-shell
 guides/files_and_load_order	/docs/guides/configuration-files
+guides/media-players	/docs/services/media-players
+guides/notifications	/docs/services/notifications
 guides/replace-built-in-dialogs	/docs/guides/dialogs
 guides/session_settings	/docs/guides/configuration-files
 guides/stock-window-menu	/docs/guides/window-menu
@@ -100,6 +104,7 @@ js-ui	/reference/std/ui
 js-window-frame	/reference/std/window-frame
 js-window-policy	/reference/std/focus-policy
 launch-feedback	/docs/shell-api/launch-feedback
+platform-support	/docs/installation
 python-shell	/docs/write-your-first-shell
 real-hardware-verification	/docs
 recipes/add-a-shortcut	/docs/guides/shortcuts

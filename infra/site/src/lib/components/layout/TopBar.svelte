@@ -1,9 +1,10 @@
 <script lang="ts">
     // The site header, the same on every page: mark and name, Docs and Reference, search and the appearance toggle
-    // (Source, Issues and Releases are in the footer). From 1280 px it sits on the docs page grid (the mark over the navigation, the site links over the
-    // centred 720 px column, search and the toggle over the outline). It is the page colour
-    // until the page scrolls, then gains a rule and a blur (CSS scroll-driven; with reduced motion the rule is
-    // always there). Below 1100 px it shows the mark, search and a menu button that opens MenuSheet.
+    // (Source, Issues and Releases are in the footer). From 1100 px it sits on the page grid (tokens.css) the docs and
+    // the reference share, so the mark is over the navigation, the site links over the article and search over the
+    // outline on every page. It is the page colour until the page scrolls, then gains a rule and a blur (CSS
+    // scroll-driven; with reduced motion the rule is always there). Below 1100 px it shows the mark, search and a menu
+    // button that opens MenuSheet.
     import type { Snippet } from "svelte";
     import { SITE_NAV, type SiteArea } from "#lib/site.ts";
     import { search } from "#lib/state.svelte.ts";
@@ -143,22 +144,45 @@
         gap: var(--s-1);
     }
 
-    /* From 1280 px: the docs page's three columns. The side tracks are at least --nav-w (232 px) wide there, the
-       same as on the docs page, so nothing leaves the window. */
+    /* 1100 to 1279 px: the page's two columns (navigation and article, centred), with search at the article's end. */
+    @media (min-width: 1100px) and (max-width: 1279px) {
+        .inner {
+            display: grid;
+            grid-template-columns: var(--nav-w) minmax(0, var(--main-w));
+            justify-content: center;
+            column-gap: var(--s-6);
+            padding: 0 var(--page-pad);
+        }
+
+        .brand {
+            grid-area: 1 / 1;
+        }
+
+        .site {
+            grid-area: 1 / 2;
+            justify-self: start;
+        }
+
+        .tools {
+            grid-area: 1 / 2;
+            margin-left: 0;
+            justify-self: end;
+        }
+    }
+
+    /* From 1280 px: the page grid's three columns, the mark over the navigation, the links over the article and search
+       over the outline. */
     @media (min-width: 1280px) {
         .inner {
             display: grid;
-            grid-template-columns:
-                minmax(var(--nav-w), 1fr) min(var(--measure), 100% - 2 * var(--page-pad))
-                minmax(var(--toc-w), 1fr);
+            grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
+            justify-content: center;
             column-gap: var(--col-gap);
-            padding: 0;
+            padding: 0 var(--s-2);
         }
 
         .brand {
             grid-column: 1;
-            justify-self: end;
-            width: var(--nav-w);
         }
 
         .site {
@@ -172,23 +196,13 @@
             justify-self: start;
         }
 
-        /* Search and the toggle share a side track as narrow as 248 px: the field is 176 px, without the key hint. */
+        /* Search and the toggle share the 232 px outline track: the field is 176 px, without the key hint. */
         .tools > :global(.search-field) {
             width: 176px;
         }
 
         .tools > :global(.search-field .keys) {
             display: none;
-        }
-    }
-
-    @media (min-width: 1500px) {
-        .tools > :global(.search-field) {
-            width: 220px;
-        }
-
-        .tools > :global(.search-field .keys) {
-            display: flex;
         }
     }
 

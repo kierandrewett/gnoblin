@@ -64,8 +64,8 @@ export interface IndexPackage {
     id: PackageId;
     name: string;
     blurb: string;
-    /** The import line of one of its classes, for each language. */
-    importHtml: Html;
+    /** The import line of one of its classes, for each language, highlighted. */
+    importCode: Record<"typescript" | "python" | "rust", Html>;
     importText: Record<"typescript" | "python" | "rust", string>;
     areas: IndexArea[];
 }
@@ -169,8 +169,8 @@ export interface ClassPage {
     since: string;
     ledeHtml: Html;
     bodyHtml: Html;
-    /** `import { Client } from "gnoblin";` in each language. */
-    importHtml: Html;
+    /** `import { Client } from "gnoblin";` in each language, highlighted. */
+    importCode: Record<"typescript" | "python" | "rust", Html>;
     importText: Record<"typescript" | "python" | "rust", string>;
     extendsHtml: Html | null;
     /** How an object of the class comes to be, in a sentence; null when the schema does not say. */

@@ -3,6 +3,7 @@
     import "#lib/styles/base.css";
     import "#lib/styles/content.css";
     import type { Snippet } from "svelte";
+    import { onNavigate } from "$app/navigation";
     import { page } from "$app/state";
     import { FAVICON_URL } from "#lib/brand/index.ts";
     import Footer from "#lib/components/layout/Footer.svelte";
@@ -22,6 +23,19 @@
     const area = $derived.by((): SiteArea | null => {
         if (isReference) return "reference";
         return docsPage ? "docs" : null;
+    });
+
+    // Moving between pages cross-fades the article (the header and the sidebars hold still, base.css names them), with
+    // the View Transitions API where the browser has it and the reader has not asked for reduced motion.
+    onNavigate((navigation) => {
+        if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+        return new Promise((resolve) => {
+            document.startViewTransition(async () => {
+                resolve();
+                await navigation.complete;
+            });
+        });
     });
 </script>
 

@@ -71,13 +71,15 @@
 </div>
 
 <style>
+    /* The page grid (tokens.css), the same as the reference and the header: nothing moves between the two areas. */
     .docs {
         display: grid;
-        grid-template-columns:
-            minmax(var(--nav-w), 1fr) min(var(--measure), 100% - 2 * var(--page-pad))
-            minmax(var(--toc-w), 1fr);
+        grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
         column-gap: var(--col-gap);
+        justify-content: center;
         align-items: start;
+        /* Room for the sidebar's 4 px focus-ring margin when the grid is as wide as the window. */
+        padding-inline: var(--s-2);
     }
 
     /* Both side columns stretch to the article's height so their sticky children have room to stick. They start
@@ -89,29 +91,36 @@
     }
 
     .nav-col {
-        justify-self: end;
         width: var(--nav-w);
     }
 
     .toc-col {
-        justify-self: start;
         width: var(--toc-w);
     }
 
-    /* The 4 px of side padding (undone by the margin) keep the focus ring of the links inside the scroller. */
+    /* The 4 px of side padding (undone by the margin) keep the focus ring of the links inside the scroller; the
+       reserved gutter and the end padding keep its scrollbar off the chevrons and the longest labels. */
     .nav-sticky {
         position: sticky;
         top: calc(var(--topbar-h) + var(--s-6));
         max-height: calc(100vh - var(--topbar-h) - var(--s-6));
         margin-inline: -4px;
-        padding-inline: 4px;
+        padding-inline: 4px var(--s-4);
         overflow-y: auto;
         overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        scrollbar-width: thin;
     }
 
+    /* The article fills the page grid's article column, the same width as on the reference. Running text keeps to the
+       reading measure; code, tables, cards and pictures use the whole column. */
     .article {
         padding: var(--s-8) 0 var(--s-8);
         min-width: 0;
+    }
+
+    .article :global(.prose > :is(p, ul, ol, h1, h2, h3, h4, blockquote, dl, .lede)) {
+        max-width: var(--measure);
     }
 
     .m-toc {
@@ -137,7 +146,7 @@
 
     @media (max-width: 1279px) {
         .docs {
-            grid-template-columns: var(--nav-w) minmax(0, var(--measure));
+            grid-template-columns: var(--nav-w) minmax(0, var(--main-w));
             justify-content: center;
             column-gap: var(--s-6);
             padding: 0 var(--page-pad);
@@ -158,7 +167,7 @@
 
     @media (max-width: 1023px) {
         .docs {
-            grid-template-columns: minmax(0, var(--measure));
+            grid-template-columns: minmax(0, var(--main-w));
         }
 
         .nav-col {

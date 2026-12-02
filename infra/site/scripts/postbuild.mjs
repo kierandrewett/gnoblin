@@ -19,10 +19,12 @@ const docs = path.resolve(site, "../../docs");
 const out = path.join(site, "build");
 const OLD_REFERENCES = ["typescript", "python", "rust"];
 
+// Files under a folder, without `node_modules` or hidden folders: a checkout may have tooling there, never pages.
 function walk(dir) {
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
-    );
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        if (!entry.isDirectory()) return [path.join(dir, entry.name)];
+        return entry.name === "node_modules" || entry.name.startsWith(".") ? [] : walk(path.join(dir, entry.name));
+    });
 }
 
 function copy(from, to) {

@@ -17,6 +17,7 @@ import { createCssVariablesTheme } from "shiki/core";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import type { Heading } from "../docs.ts";
+import { LANGUAGE_MARKS } from "../reference/language-marks.ts";
 
 export interface RenderedPage {
     title: string;
@@ -93,6 +94,11 @@ function getHighlighter(): Promise<Highlighter> {
     return highlighter;
 }
 
+/** One line of code as highlighted spans (no <pre>), in the site's syntax colours. */
+export async function highlightInline(code: string, lang: string): Promise<string> {
+    return (await getHighlighter()).codeToHtml(code, { lang, theme: "gnoblin", structure: "inline" });
+}
+
 /** VitePress's heading slug: the same ids as the old site, so existing #anchors keep working. */
 export function slugify(text: string): string {
     return (
@@ -121,7 +127,6 @@ const SYSTEM_GLYPHS: Record<string, string> = {
     "install-arch": "archlinux",
     "install-alpine": "alpinelinux",
     "install-source": "code",
-    "platform-support": "monitor",
 };
 
 const icon = (name: string, size = 16): Element =>
@@ -473,7 +478,24 @@ function rehypeGnoblin(ctx: RenderContext) {
                             tabIndex: selected ? 0 : -1,
                             dataLang: lang,
                         },
-                        [text(LANG_LABELS[lang] ?? lang)],
+                        [
+                            // The language's mark beside its name, as on the reference's language picker.
+                            ...(lang in LANGUAGE_MARKS
+                                ? [
+                                      el(
+                                          "svg",
+                                          { viewBox: "0 0 24 24", ariaHidden: "true", className: ["lang-mark"] },
+                                          [
+                                              el("path", {
+                                                  fill: "currentColor",
+                                                  d: LANGUAGE_MARKS[lang as keyof typeof LANGUAGE_MARKS],
+                                              }),
+                                          ],
+                                      ),
+                                  ]
+                                : []),
+                            text(LANG_LABELS[lang] ?? lang),
+                        ],
                     ),
                 );
                 bodies.push(

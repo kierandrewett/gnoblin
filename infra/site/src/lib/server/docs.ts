@@ -11,7 +11,11 @@ function walk(root: string, dir: string): string[] {
     if (!existsSync(dir)) return [];
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) return entry.name === "public" ? [] : walk(root, full);
+        // `public` holds images; `node_modules` and hidden folders are tooling a checkout may have, never pages.
+        if (entry.isDirectory())
+            return entry.name === "public" || entry.name === "node_modules" || entry.name.startsWith(".")
+                ? []
+                : walk(root, full);
         return entry.name.endsWith(".md") ? [path.relative(root, full).split(path.sep).join("/")] : [];
     });
 }

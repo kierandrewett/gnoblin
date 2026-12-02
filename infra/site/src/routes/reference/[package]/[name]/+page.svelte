@@ -29,7 +29,7 @@
     </p>
     {#if c.ledeHtml}<p class="ref-lede">{@html c.ledeHtml}</p>{/if}
     {#if c.bodyHtml}<div class="ref-prose">{@html c.bodyHtml}</div>{/if}
-    <ImportLine text={c.importText} />
+    <ImportLine text={c.importText} code={c.importCode} />
 
     {#if c.createdBy || c.returnedBy.shown.length}
         <dl class="ref-facts">

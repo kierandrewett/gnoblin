@@ -33,7 +33,7 @@ import {
     type RawNamespace,
     type Signal,
 } from "../reference/types.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { highlightInline, renderMarkdown } from "./markdown.ts";
 import { referenceDocs } from "./reference-docs.ts";
 import {
     PKGS,
@@ -124,6 +124,13 @@ async function codeBlock(lang: LanguageId, source: string): Promise<string> {
         resolveLink: () => null,
     });
     return page.body;
+}
+
+/** An import line in each language, highlighted as code blocks are. */
+async function importLines(text: Record<LanguageId, string>): Promise<Record<LanguageId, string>> {
+    const out = {} as Record<LanguageId, string>;
+    for (const lang of LANGUAGE_IDS) out[lang] = await highlightInline(text[lang], lang);
+    return out;
 }
 
 /** An example in the languages that have one. */
@@ -464,19 +471,24 @@ function crumbs(pkg: Pkg, areaId: string, last: Crumb): Crumb[] {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The index
 
-export function indexPage(): IndexPage {
+export async function indexPage(): Promise<IndexPage> {
     const data = reference();
-    return {
-        errors: { codes: [...data.errorCodes.keys()].map((code) => ({ code })) },
-        packages: PKGS.map((pkg) => {
+    const packages = await Promise.all(
+        PKGS.map(async (pkg) => {
             const namespace = data.namespaces[pkg];
             const sample = namespace.classes.find((c) => c.kind === "handle") ?? namespace.classes[0]!;
+            return { pkg, namespace, sample, importCode: await importLines(sample.import) };
+        }),
+    );
+    return {
+        errors: { codes: [...data.errorCodes.keys()].map((code) => ({ code })) },
+        packages: packages.map(({ pkg, namespace, sample, importCode }) => {
             const link = (c: RawClass) => ({ html: spelled(c.names), href: data.entities.get(key(pkg, c.name))!.href });
             return {
                 id: pkg,
                 name: packageName(pkg),
                 blurb: BLURB[pkg],
-                importHtml: spelled(sample.import),
+                importCode,
                 importText: sample.import,
                 areas: namespace.areas.map((area) => {
                     const classes = area.classes.map((name) => data.classes.get(key(pkg, name))!);
@@ -771,7 +783,7 @@ export async function classPage(pkg: Pkg, c: RawClass): Promise<ClassPage> {
         since: c.since,
         ledeHtml: firstSentence(c.description),
         bodyHtml: afterFirstSentence(c.description),
-        importHtml: spelled(c.import),
+        importCode: await importLines(c.import),
         importText: c.import,
         createdBy: c.created_by ? CREATED_BY[c.created_by] : null,
         ctor,

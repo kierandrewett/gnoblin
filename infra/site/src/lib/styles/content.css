@@ -108,6 +108,11 @@
         padding: 0 8px;
         font-size: 13px;
     }
+
+    /* Three named tabs and the copy button only just fit at 320 px: the names stay, the icons go. */
+    .seg .lang-mark {
+        display: none;
+    }
 }
 
 /* Shiki's css-variables theme, mapped to the site's syntax colours. */
@@ -229,10 +234,10 @@
     color: var(--ink-2);
 }
 
-/* Tables: hairlines between rows only. Cells wrap, and identifiers in them break anywhere, so a table fits its
-   column; if it still does not, it scrolls inside its own box, with a shadow on the edge that has more. Below 734 px
-   a row becomes a block: the first cell is its title and each other cell carries its column heading
-   (data-label, written by src/lib/server/markdown.ts). */
+/* Tables: hairlines between rows only. Cells never wrap: a table keeps its natural width and scrolls sideways inside its
+   own box when it is wider than the column, with a shadow on the edge that has more. Below 734 px a row becomes a block:
+   the first cell is its title and each other cell carries its column heading (data-label, written by
+   src/lib/server/markdown.ts); the box still scrolls when a line is wider than the screen. */
 .tbl-wrap {
     overflow-x: auto;
     background:
@@ -269,20 +274,19 @@ table.tbl {
     border-top: 1px solid var(--line);
     vertical-align: top;
     color: var(--ink-2);
+    white-space: nowrap;
 }
 
 .tbl tr > :last-child {
     padding-right: 0;
 }
 
-.tbl td:first-child,
-.tbl code.inline {
-    overflow-wrap: anywhere;
+.tbl th {
+    white-space: nowrap;
 }
 
 @media (max-width: 733px) {
     .tbl-wrap {
-        overflow-x: visible;
         background: none;
     }
 
@@ -404,6 +408,9 @@ table.tbl {
 }
 
 .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     height: 30px;
     padding: 0 16px;
     border-radius: var(--r-pill);
@@ -413,6 +420,13 @@ table.tbl {
     transition:
         background var(--dur-2) var(--ease),
         color var(--dur-2) var(--ease);
+}
+
+/* The language's mark in a code tab, as on the reference's language picker. */
+.seg .lang-mark {
+    width: 12px;
+    height: 12px;
+    flex: none;
 }
 
 .seg button[aria-selected="true"] {
@@ -547,16 +561,24 @@ html[data-lang="rust"] .lang-tabs:has(> .lang-panel[data-lang="rust"]) .seg butt
     flex-direction: column;
     align-items: flex-start;
     gap: var(--s-1);
-    min-height: 156px;
-    padding: var(--s-4);
-    border-radius: var(--r-md);
+    min-height: 172px;
+    padding: var(--s-6);
+    border-radius: var(--r-lg);
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--line);
-    transition: box-shadow var(--dur-1) var(--ease);
+    transition:
+        box-shadow var(--dur-1) var(--ease),
+        transform var(--dur-2) cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .sys-card:hover {
     box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .sys-card:hover {
+        transform: translateY(-2px);
+    }
 }
 
 .sys-card.quiet {

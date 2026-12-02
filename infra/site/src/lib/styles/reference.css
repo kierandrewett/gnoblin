@@ -11,15 +11,15 @@ html[data-lang="rust"] [data-only]:not([data-only~="rust"]) {
     display: none !important;
 }
 
+/* The page grid (tokens.css): the same columns as the docs and the header, so nothing moves between the two areas. */
 .ref {
-    --ref-nav: 224px;
-    --ref-toc: 208px;
-    --ref-gap: 40px;
     display: grid;
-    grid-template-columns: var(--ref-nav) minmax(0, 816px) var(--ref-toc);
-    column-gap: var(--ref-gap);
+    grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
+    column-gap: var(--col-gap);
     justify-content: center;
     align-items: start;
+    /* Room for the sidebar's 4 px focus-ring margin when the grid is as wide as the window. */
+    padding-inline: var(--s-2);
 }
 
 .ref-navcol,
@@ -32,9 +32,14 @@ html[data-lang="rust"] [data-only]:not([data-only~="rust"]) {
     position: sticky;
     top: calc(var(--topbar-h) + var(--s-6));
     max-height: calc(100vh - var(--topbar-h) - var(--s-6));
-    padding-inline: 4px;
+    /* The padding keeps the links' focus rings inside the scroller; the margin undoes it, so the text starts at the
+       column's edge, under the header's mark. The gutter and end padding keep the scrollbar off the labels. */
+    margin-inline: -4px;
+    padding-inline: 4px var(--s-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
 }
 
 .ref-art {
@@ -297,51 +302,9 @@ a.ty:hover {
     text-decoration-color: var(--accent);
 }
 
-/* The import line: one box, Copy at the right. */
+/* The import line is a docs code box (content.css `.code`); only its spacing is the reference's. */
 .ref-import {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-3);
-    min-height: 44px;
-    padding: 0 var(--s-2) 0 20px;
-    border-radius: var(--r-md);
-    background: var(--code-bg);
-    box-shadow: inset 0 0 0 1px var(--code-line);
-    font: 13.5px/22px var(--font-mono);
-    color: var(--code-ink);
-}
-
-.ref-import pre {
-    flex: 1;
-    min-width: 0;
-    padding: 10px 0;
-    overflow-x: auto;
-    font: inherit;
-    white-space: pre;
-}
-
-.ref-import .copy {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: var(--r-sm);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--code-line);
-    font: 500 12px/1 var(--font-text);
-    color: var(--ink-2);
-    white-space: nowrap;
-}
-
-.ref-import .copy:hover {
-    color: var(--ink);
-}
-
-.ref-import .copy.done {
-    color: var(--tip);
+    margin: var(--s-5) 0;
 }
 
 /* Members at a glance. */
@@ -768,82 +731,6 @@ a.ty:hover {
     display: none;
 }
 
-/* The tree: the same as the docs tree, with the package names in monospace. */
-.ref-tree {
-    padding: 0 0 var(--s-8);
-}
-
-.ref-tree.sheet {
-    padding: var(--s-1) var(--s-4) var(--s-6);
-}
-
-.ref-tree .sec {
-    margin-bottom: var(--s-4);
-}
-
-.ref-tree .sec-h,
-.ref-tree .grp {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    text-align: left;
-}
-
-.ref-tree .sec-h {
-    min-height: 32px;
-    margin-bottom: 2px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-}
-
-.ref-tree .sec-h.mono {
-    font-family: var(--font-mono);
-}
-
-.ref-tree svg {
-    color: var(--ink-3);
-}
-
-.ref-tree a,
-.ref-tree .grp {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    width: 100%;
-    min-height: 30px;
-    padding: 5px 0;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--ink-2);
-    text-align: left;
-}
-
-.ref-tree a:hover,
-.ref-tree .grp:hover,
-.ref-tree .sec-h:hover svg {
-    color: var(--ink);
-}
-
-.ref-tree a[aria-current="page"] {
-    color: var(--accent);
-    font-weight: 600;
-}
-
-.ref-tree ul ul {
-    margin: 0 0 var(--s-2) 1px;
-    padding-left: var(--s-4);
-    box-shadow: inset 1px 0 0 var(--line);
-}
-
-.ref-tree.sheet a,
-.ref-tree.sheet .grp,
-.ref-tree.sheet .sec-h {
-    min-height: 40px;
-    font-size: 15px;
-}
-
 /* The outline. */
 .ref-toc .t {
     margin: 0 0 var(--s-3);
@@ -887,8 +774,7 @@ a.ty:hover {
 /* Below 1280 px the outline moves into the article, and below 1024 the tree into the menu sheet. */
 @media (max-width: 1279px) {
     .ref {
-        --ref-toc: 0px;
-        grid-template-columns: var(--ref-nav) minmax(0, 816px);
+        grid-template-columns: var(--nav-w) minmax(0, var(--main-w));
         column-gap: var(--s-6);
         padding: 0 var(--page-pad);
     }
@@ -904,7 +790,7 @@ a.ty:hover {
 
 @media (max-width: 1023px) {
     .ref {
-        grid-template-columns: minmax(0, 816px);
+        grid-template-columns: minmax(0, var(--main-w));
     }
 
     .ref-navcol {

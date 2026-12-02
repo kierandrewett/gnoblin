@@ -23,7 +23,6 @@ const arg = (name) => {
 
 const PAGES = [
     "/",
-    "/bingux",
     "/credits",
     "/docs",
     "/docs/install-fedora",
@@ -450,7 +449,7 @@ await inParallel(codeTasks);
 // starts to scroll, and stay there on a long page.
 {
     const page = await browser.newPage({ viewport: VIEWPORTS.desktop });
-    await page.goto(`${base}/docs/guides/logging`, { waitUntil: "networkidle" });
+    await page.goto(`${base}/docs/guides/shortcuts`, { waitUntil: "networkidle" });
     const tops = [];
     for (const y of [0, 80, 1500, 3000]) {
         const at = await page.evaluate((y) => {
@@ -482,7 +481,7 @@ await inParallel(codeTasks);
 // One header: at each width, its height and the x of the mark, the site links, search and the right-hand controls
 // are the same on every page.
 {
-    const routes = ["/", "/bingux", "/docs", "/docs/guides/logging", "/credits", "/this-page-does-not-exist"];
+    const routes = ["/", "/docs", "/docs/guides/logging", "/credits", "/this-page-does-not-exist"];
     for (const width of [1440, 1100, 900, 390]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         let reference = null;
@@ -525,7 +524,7 @@ await inParallel(codeTasks);
 // The header has the mark, Docs, Reference, search and the theme toggle, and nothing else; the docs sidebar is four flat sections;
 // the phone menu holds the same two links and the same sidebar.
 {
-    const SECTIONS = ["Install", "Start", "Guides", "Recipes"];
+    const SECTIONS = ["Install", "Start", "Guides", "Services", "Recipes"];
     for (const width of [1440, 900, 375]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         await page.goto(`${base}/docs/installation`, { waitUntil: "networkidle" });

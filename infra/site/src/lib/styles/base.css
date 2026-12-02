@@ -160,3 +160,48 @@ code.inline {
         transform: none;
     }
 }
+
+/* Page changes (the layout starts a view transition): the header and the sidebars hold still, and the rest of the page
+   fades across, the new page rising a few pixels. */
+.topbar {
+    view-transition-name: topbar;
+}
+
+.nav-sticky,
+.ref-sticky {
+    view-transition-name: sidebar;
+}
+
+::view-transition-old(root) {
+    animation: 120ms var(--ease) both page-out;
+}
+
+::view-transition-new(root) {
+    animation: 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both page-in;
+}
+
+/* The header and the sidebar swap at once: no movement, and no cross-fade of the old and new text over each other. */
+::view-transition-group(topbar),
+::view-transition-group(sidebar),
+::view-transition-new(topbar),
+::view-transition-new(sidebar) {
+    animation: none;
+}
+
+::view-transition-old(topbar),
+::view-transition-old(sidebar) {
+    display: none;
+}
+
+@keyframes page-out {
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes page-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
