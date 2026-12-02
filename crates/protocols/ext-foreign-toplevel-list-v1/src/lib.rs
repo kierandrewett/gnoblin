@@ -34,14 +34,10 @@ where
     ForeignToplevelListState::new_with_filter::<D>(registrar.display(), registrar.filter(Global::ForeignToplevelList))
 }
 
-/// The identifier a window is published under.
-///
-/// Derived from the window identity rather than random: a shell that reconnects sees
-/// the same key for the same window, which is what makes it useful as a map key, and
-/// a test can predict it. Sixteen hex digits keep it inside the protocol's 32-character
-/// printable-ascii limit.
+/// The identifier a window is published under: [`WindowId::toplevel_identifier`], which the tree's `window` node
+/// publishes as `toplevel_id` too, so a reader of the tree finds the window's handle on this list.
 fn identifier(window: WindowId) -> String {
-    format!("gnoblin-{:016x}", window.get())
+    window.toplevel_identifier()
 }
 
 /// Publishes a new window on the standardised list and returns its handle.

@@ -256,10 +256,13 @@ fn place_above_and_place_below_reorder_the_subsurfaces_and_damage_them() {
     let node = node_of(&composer, window);
     let blue_node = tree_node(&composer, window, 10);
     let green_node = tree_node(&composer, window, 11);
+    let toplevel = composer
+        .window_toplevel_node(window)
+        .expect("the window's toplevel surface node");
     assert_eq!(
         composer.scene.children(node),
-        Some(&[blue_node, green_node][..]),
-        "a surface behind its parent is the first child"
+        Some(&[blue_node, toplevel, green_node][..]),
+        "a surface behind its parent is the first child, before the node of the parent's own surface"
     );
     assert_eq!(composer.scene.behind(blue_node), Some(true));
     assert_eq!(composer.scene.behind(green_node), Some(false));
@@ -785,10 +788,13 @@ fn the_shells_own_children_of_a_window_keep_their_place_between_the_surfaces() {
 
     let behind = tree_node(&composer, window, 10);
     let above = tree_node(&composer, window, 11);
+    let toplevel = composer
+        .window_toplevel_node(window)
+        .expect("the window's toplevel surface node");
     assert_eq!(
         composer.scene.children(node),
-        Some(&[behind, titlebar, above][..]),
-        "a surface behind the window, then the shell's node, then the surfaces above"
+        Some(&[behind, toplevel, titlebar, above][..]),
+        "a surface behind the window, then the window's own surface, then the shell's node, then the surfaces above"
     );
 }
 

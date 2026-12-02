@@ -439,6 +439,7 @@ member | window.decoration | property string ro | 0.2.0
 member | window.decoration_wanted | property string ro | 0.2.0
 member | window.destroyed | signal () | 0.2.0
 member | window.effects | property list<object:effect> rw | 0.2.0
+member | window.extent | property list<double> ro | 0.2.0
 member | window.focus | method () | 0.2.0
 member | window.focused | property bool ro | 0.2.0
 member | window.frame_policy | property string rw | 0.2.0
@@ -465,6 +466,7 @@ member | window.skipped | property list<string> ro | 0.2.0
 member | window.tags | property list<string> rw | 0.2.0
 member | window.tiled | property bool rw | 0.2.0
 member | window.title | property string ro | 0.2.0
+member | window.toplevel_id | property string ro | 0.2.0
 member | window.unresponsive | property bool ro | 0.2.0
 member | window.visible | property bool rw | 0.2.0
 member | window.width | property double rw,animated | 0.2.0

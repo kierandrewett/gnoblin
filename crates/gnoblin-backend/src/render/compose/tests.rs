@@ -95,7 +95,11 @@ fn every_node_the_composer_creates_has_a_compositor_id() {
             .filter(|id| Some(*id) != root && Some(*id) != screen)
             .collect()
     });
-    assert_eq!(ids.len(), 3, "one node per window with content");
+    assert_eq!(
+        ids.len(),
+        6,
+        "a window node and its toplevel surface node for each window with content"
+    );
     for id in ids {
         assert!(
             id.get() >= gnoblin_render::scene_ids::COMPOSITOR_ID_BASE,
@@ -124,8 +128,8 @@ fn a_shell_node_on_the_composers_first_id_does_not_block_a_window() {
         assert!(scene.contains(shell), "the shell's node is untouched");
         assert_eq!(
             scene.node_ids().count(),
-            4,
-            "the shell, the root, the screen and the window each have a node"
+            5,
+            "the shell, the root, the screen, the window and the window's toplevel surface each have a node"
         );
     });
 }

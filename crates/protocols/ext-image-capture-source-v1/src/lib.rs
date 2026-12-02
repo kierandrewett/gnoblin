@@ -56,15 +56,13 @@ where
     }
 }
 
-/// The window a published toplevel identifier names.
+/// The window a published toplevel identifier names ([`WindowId::from_toplevel_identifier`]).
 ///
-/// The foreign-toplevel list publishes each window under `gnoblin-` followed by the window's sixteen hex
-/// digits; a handle that does not parse is one this session did not publish, which is refused rather than
-/// guessed at.
+/// The foreign-toplevel list publishes each window under its [`WindowId::toplevel_identifier`]; a handle that does
+/// not parse is one this session did not publish, which is refused rather than guessed at.
 #[must_use]
 pub fn window_of_identifier(identifier: &str) -> Option<WindowId> {
-    let digits = identifier.strip_prefix("gnoblin-")?;
-    u64::from_str_radix(digits, 16).ok().map(WindowId::new)
+    WindowId::from_toplevel_identifier(identifier)
 }
 
 #[cfg(test)]

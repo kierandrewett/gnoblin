@@ -105,6 +105,10 @@ pub mod window {
         REPORT_PRESENTED = "report_presented";
         /// When the frame that showed it reached the screen.
         PRESENTED = "presented";
+        /// The identifier it is published under on the foreign-toplevel list.
+        TOPLEVEL_ID = "toplevel_id";
+        /// The rectangle its subtree draws into.
+        EXTENT = "extent";
     }
 }
 
@@ -233,7 +237,7 @@ pub mod lock {
 /// The properties of `surface`.
 pub mod surface {
     names! {
-        /// `popup`, `subsurface` or `layer`.
+        /// `toplevel`, `popup`, `subsurface` or `layer`.
         ROLE = "role";
         /// Whether the surface is mapped.
         MAPPED = "mapped";

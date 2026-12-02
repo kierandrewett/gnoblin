@@ -116,3 +116,56 @@ impl DeviceId {
     /// numbers at one.
     pub const VIRTUAL: Self = Self::new(0);
 }
+
+impl WindowId {
+    /// The identifier a window is published under: the `ext_foreign_toplevel_list_v1` identifier and the tree's `window`
+    /// node's `toplevel_id`, `gnoblin-` and the window's sixteen hex digits.
+    ///
+    /// Derived from the window identity rather than random: a shell that reconnects sees the same key for the same window,
+    /// which is what makes it useful as a map key, and a test can predict it. Sixteen hex digits keep it inside the
+    /// protocol's 32-character printable-ascii limit.
+    #[must_use]
+    pub fn toplevel_identifier(self) -> String {
+        format!("gnoblin-{:016x}", self.get())
+    }
+
+    /// The window a published [`WindowId::toplevel_identifier`] names, or `None` for text this session did not publish:
+    /// the wrong prefix, or digits that are not hexadecimal.
+    #[must_use]
+    pub fn from_toplevel_identifier(identifier: &str) -> Option<Self> {
+        let digits = identifier.strip_prefix("gnoblin-")?;
+        u64::from_str_radix(digits, 16).ok().map(Self::new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WindowId;
+
+    #[test]
+    fn a_windows_identifier_is_sixteen_hex_digits_after_the_prefix() {
+        assert_eq!(WindowId::new(42).toplevel_identifier(), "gnoblin-000000000000002a");
+        assert_eq!(
+            WindowId::new(u64::MAX).toplevel_identifier(),
+            "gnoblin-ffffffffffffffff"
+        );
+    }
+
+    #[test]
+    fn an_identifier_names_the_window_it_was_made_from() {
+        for raw in [0, 1, 42, u64::MAX] {
+            let window = WindowId::new(raw);
+            assert_eq!(
+                WindowId::from_toplevel_identifier(&window.toplevel_identifier()),
+                Some(window)
+            );
+        }
+    }
+
+    #[test]
+    fn text_that_was_not_published_names_no_window() {
+        assert_eq!(WindowId::from_toplevel_identifier("other-000000000000002a"), None);
+        assert_eq!(WindowId::from_toplevel_identifier("gnoblin-not-hex"), None);
+        assert_eq!(WindowId::from_toplevel_identifier(""), None);
+    }
+}
