@@ -310,7 +310,10 @@ impl IpcServer {
         let version = prepared.version();
         // The Wayland server adopts the guardian's `view` handovers, which are not owner connections.
         let wayland = control.clone();
-        let started = config_source.is_some().then(|| started_with.clone());
+        let started = config_source
+            .as_ref()
+            .is_some_and(crate::ConfigSource::exists)
+            .then(|| started_with.clone());
         let mut dispatcher = Dispatcher {
             store,
             observation,
@@ -844,6 +847,9 @@ struct Dispatcher {
 struct FileConfig {
     /// The file, and the document it last had accepted.
     source: crate::ConfigSource,
+    /// Whether the session is a `config.kdl` session now: the file is there. A session starts as one when the file exists,
+    /// becomes one when it appears and stops being one when it is deleted. The directory is watched all the while.
+    active: bool,
     /// The document the runtime last committed. The file is laid over it, section by section.
     shell: Option<gnoblin_config::Value>,
     /// What tells the dispatcher a file changed; [`None`] when the operating system's watcher cannot be started.
@@ -856,6 +862,7 @@ impl FileConfig {
     fn start(source: crate::ConfigSource, events: &Sender<IpcEvent>) -> Self {
         let watcher = ConfigWatcher::start(events.clone(), source.watch());
         Self {
+            active: source.exists(),
             source,
             shell: None,
             watcher,
@@ -1486,6 +1493,9 @@ impl Dispatcher {
             return (decoded, document);
         };
         file.shell = Some(shell.document().clone());
+        if !file.active {
+            return (decoded, document);
+        }
         match layer(file.shell.as_ref(), file.source.accepted()) {
             Ok(layered) => {
                 let bytes = layered.document_json().into_bytes();
@@ -1615,12 +1625,17 @@ impl Dispatcher {
         }
     }
 
-    /// Reads `config.kdl` and everything it includes again and, when the document differs from the one in force, applies it.
-    /// What the runtime committed stays under it.
+    /// Reads `config.kdl` and everything it includes again and applies what it says.
+    ///
+    /// * The file is there and the session was not reading it: the session is a `config.kdl` session from now on, and the
+    ///   document is filed under the file.
+    /// * The file is gone and the session was reading it: the document goes back to what the runtime committed, and is filed
+    ///   under the shell again.
+    /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing applies nothing
+    ///   and gives no new revision.
     ///
     /// A problem that leaves no document (a syntax error, a missing include) keeps the running configuration and is the
-    /// answer. A section that does not validate keeps the value it had. An edit that changes nothing in the document applies
-    /// nothing and gives no new revision.
+    /// answer. A section that does not validate keeps the value it had.
     ///
     /// # Errors
     ///
@@ -1630,17 +1645,50 @@ impl Dispatcher {
             return Err("this session reads no config.kdl".to_owned());
         };
         file.due = None;
+        let exists = file.source.exists();
+        let was_active = file.active;
         let (read, watch) = file.source.read(file.source.accepted());
         if let Some(watcher) = &mut file.watcher {
             watcher.update(&watch);
         }
-        let previous = file.source.accepted().cloned();
         file.source.record(watch, None);
+        // The file may have come or gone between the read and the watcher following it.
+        if file.source.exists() != exists {
+            file.due = Some(Instant::now());
+        }
+        file.active = exists;
+        let path = file.source.path().to_path_buf();
+        if !exists {
+            if !was_active {
+                let (revision, _) = self.requests.configuration();
+                return Ok(Accepted {
+                    revision,
+                    notices: Vec::new(),
+                });
+            }
+            file.source.forget();
+            let shell = file.shell.clone();
+            if let Some(home) = file.source.shell_home().cloned() {
+                self.last_good = Some(home);
+            }
+            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the shell committed");
+            let config = layer(shell.as_ref(), None).map_err(|report| report.to_string())?;
+            return self.accept_if_changed(config);
+        }
+        if !was_active {
+            log::info!(area = "config", path = %path.display(), "config.kdl appeared; the configuration is read from it");
+            self.last_good = self.last_good.as_ref().map(|home| home.rekeyed(path.clone()));
+        }
         let reading = read.inspect_err(
-            |message| log::warn!(area = "config", path = %file.source.path().display(), %message, "the configuration cannot be read; the running one stays in force"),
+            |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
-        let layered =
-            layer(file.shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
+        let shell = self.file_config.as_ref().and_then(|file| file.shell.clone());
+        let layered = layer(shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
+        let before = self.requests.configuration().0;
+        let accepted = self.accept_if_changed(layered)?;
+        if let Some(file) = &mut self.file_config {
+            file.source.record(file.source.watch().clone(), Some(&reading.config));
+        }
         let mut notices: Vec<wire::ConfigNotice> = reading
             .notes
             .iter()
@@ -1649,24 +1697,29 @@ impl Dispatcher {
                 text: note.clone(),
             })
             .collect();
-        let unchanged = previous.as_ref() == Some(reading.config.document());
-        if unchanged {
-            let (revision, _) = self.requests.configuration();
-            return Ok(Accepted { revision, notices });
-        }
-        for note in &reading.notes {
-            log::warn!(area = "config", note = %note, "configuration note");
-        }
-        let document = layered.document_json().into_bytes();
-        let accepted = self.accept(Ok(layered), document)?;
-        if let Some(file) = &mut self.file_config {
-            file.source.record(file.source.watch().clone(), Some(&reading.config));
+        if accepted.revision != before {
+            for note in &reading.notes {
+                log::warn!(area = "config", note = %note, "configuration note");
+            }
         }
         notices.extend(accepted.notices);
         Ok(Accepted {
             revision: accepted.revision,
             notices,
         })
+    }
+
+    /// Accepts `config` unless it is the document in force: an edit that changes nothing gives no new revision.
+    fn accept_if_changed(&mut self, config: gnoblin_config::Config) -> Result<Accepted, String> {
+        let document = config.document_json().into_bytes();
+        let (revision, current) = self.requests.configuration();
+        if document == current {
+            return Ok(Accepted {
+                revision,
+                notices: Vec::new(),
+            });
+        }
+        self.accept(Ok(config), document)
     }
 
     /// Reads the files again when a change that was seen has been quiet for [`DEBOUNCE`].
@@ -1712,7 +1765,11 @@ impl Dispatcher {
     /// no runtime connected nothing can answer, so the request is refused now rather than
     /// held until its deadline.
     fn reload(&mut self, client: ClientId, envelope: &Envelope) {
-        if self.file_config.is_some() {
+        if self
+            .file_config
+            .as_ref()
+            .is_some_and(|file| file.active || file.source.exists())
+        {
             match self.reload_file() {
                 Ok(Accepted { revision, notices }) => {
                     if let Some(connection) = self.connections.get_mut(&client) {

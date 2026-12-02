@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_config::{Config, Environment, Store, StoreError};
 
-use crate::config_source::{ConfigSource, is_config_kdl};
+use crate::config_source::ConfigSource;
 
 use crate::backend_select::{self, BackendSettings, HostView, SelectError};
 use crate::{SessionConfig, cursor, monitors, renderer, session_tables, xwayland};
@@ -82,6 +82,15 @@ impl DocumentHome {
         }
     }
 
+    /// The same store, filing the document under `source`: a session that gains or loses its `config.kdl` changes the file its
+    /// document is kept for.
+    pub(crate) fn rekeyed(&self, source: PathBuf) -> Self {
+        Self {
+            store: self.store.clone(),
+            source,
+        }
+    }
+
     /// The configuration path the document is filed under.
     #[must_use]
     pub fn source(&self) -> &Path {
@@ -106,24 +115,46 @@ impl StartupDocument {
     /// The document this process's configuration is: the `config.kdl` it locates, or else the last accepted document this
     /// process's state directory keeps for the configuration it locates. The defaults when there is none, or when it cannot be
     /// read (see the module's failure modes).
+    ///
+    /// The session reads and watches `$XDG_CONFIG_HOME/gnoblin/config.kdl` whether or not the file exists yet.
     #[must_use]
     pub fn from_environment() -> Self {
-        DocumentHome::from_environment().map_or_else(Self::default, |home| {
-            if is_config_kdl(home.source()) {
-                let source = ConfigSource::new(home.source().to_path_buf(), gnoblin_kdl::Options::default());
-                Self::from_config_file(source, Some(home))
-            } else {
-                Self::load(home)
-            }
-        })
+        let environment = Environment::from_env();
+        let (Some(path), Some(store)) = (environment.config_file(), Store::from_env()) else {
+            return DocumentHome::from_environment().map_or_else(Self::default, Self::load);
+        };
+        // Where the document is kept while there is no `config.kdl`: under the shell that runs.
+        let shell_home = gnoblin_config::locate_shell(&environment)
+            .ok()
+            .map(|located| DocumentHome::new(store.clone(), located.path().to_path_buf()));
+        let source =
+            ConfigSource::new(path.clone(), gnoblin_kdl::Options::default()).with_shell_home(shell_home.clone());
+        let home = if source.exists() {
+            Some(DocumentHome::new(store, path))
+        } else {
+            shell_home
+        };
+        Self::from_config_file(source, home)
     }
 
     /// The document `source`'s `config.kdl` says, kept in `home` when there is one.
     ///
     /// A section that does not validate is dropped and the rest is used. A file that cannot be read at all starts from what
     /// `home` keeps, else the defaults. The files are watched either way.
+    ///
+    /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the document of the
+    /// shell it runs), and watches the directory the file will appear in. When it does, it is read and applied live.
     #[must_use]
     pub fn from_config_file(mut source: ConfigSource, home: Option<DocumentHome>) -> Self {
+        if !source.exists() {
+            let (_, watch) = source.read(None);
+            source.record(watch, None);
+            let source = source.with_shell_home(home.clone());
+            return Self {
+                source: Some(source),
+                ..home.map_or_else(Self::default, Self::load)
+            };
+        }
         let (read, watch) = source.read(None);
         match read {
             Ok(reading) => {
