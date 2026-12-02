@@ -5,25 +5,16 @@
 //! the name, creates no store file or directory, and serves nothing; another program keeps the name.
 //!
 //! The flag comes from the configuration the compositor has accepted in this session, not from the
-//! last accepted file. On a first boot that file does not exist until the runtime has evaluated
-//! the user's config and the compositor has committed it, which is after the services role starts.
-//! So the decision goes in this order:
+//! last accepted file; `setting` has the rule, and [`decide`] applies it to this flag. The user's `shell.ts` is not
+//! evaluated here: no object of the specification carries `keyring.enabled`, so a config has no say and the
+//! flag is on unless a configuration the compositor accepted, or the last accepted file, says off.
 //!
-//! 1. A configuration the compositor has already accepted in this session.
-//! 2. An accepted configuration, waited for at most [`CONFIGURATION_WAIT`].
-//! 3. The last accepted file, then the schema default.
-//!
-//! The user's `shell.ts` is not evaluated here: no object of the specification carries `keyring.enabled`, so a config
-//! has no say and the flag is on unless a configuration the compositor accepted, or the last accepted file, says off.
-//!
-//! [`decide`] is that rule. The agent runs it on its own thread, so starting the role never blocks
-//! on the compositor.
+//! The agent runs the decision on its own thread, so starting the role never blocks on the compositor.
 
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gnoblin_model::{CapabilitySlot, DeclineReason};
 use gnoblin_service_keyring::{
@@ -41,29 +32,7 @@ pub const CONFIGURATION_WAIT: Duration = Duration::from_secs(20);
 pub const CONFIGURATION_POLL: Duration = Duration::from_millis(100);
 
 /// Where the `keyring.enabled` flag the agent acted on came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyringSource {
-    /// The compositor accepted this configuration revision in this session.
-    Accepted {
-        /// The revision the compositor reported.
-        revision: u64,
-    },
-    /// No accepted configuration arrived in time, and the last accepted file decided.
-    LastAccepted,
-    /// No accepted configuration arrived and there is no readable last accepted file, so the schema
-    /// default decided.
-    Default,
-}
-
-impl fmt::Display for KeyringSource {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            KeyringSource::Accepted { revision } => write!(formatter, "accepted revision {revision}"),
-            KeyringSource::LastAccepted => formatter.write_str("last accepted file"),
-            KeyringSource::Default => formatter.write_str("schema default"),
-        }
-    }
-}
+pub use crate::setting::Source as KeyringSource;
 
 /// The outcome of [`decide`]: whether the keyring runs, where that came from, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,74 +45,25 @@ pub struct KeyringDecision {
     pub reason: String,
 }
 
-/// Decides `keyring.enabled` for this session.
-///
-/// `accepted` is asked for the compositor's accepted configuration on every poll, until it has one
-/// or `wait` has passed. An accepted document decides at once. A document that is not a readable
-/// configuration also decides at once, by falling back, because the compositor only accepts
-/// documents its runtime validated. A read error is kept as the reason, and polling continues.
-///
-/// `last_accepted` is read only when nothing else decided. It returns the flag of the last accepted
-/// file, or `None` when there is no such file.
+/// Decides `keyring.enabled` for this session: [`crate::setting::decide`] with the flag's own parse and default (on).
 pub fn decide(
-    mut accepted: impl FnMut() -> Result<Option<(u64, Vec<u8>)>, String>,
+    accepted: impl FnMut() -> Result<Option<(u64, Vec<u8>)>, String>,
     last_accepted: impl FnOnce() -> Result<Option<bool>, String>,
     wait: Duration,
     poll: Duration,
 ) -> KeyringDecision {
-    let started = Instant::now();
-    let mut last_problem = None;
-    loop {
-        match accepted() {
-            Ok(Some((revision, document))) => {
-                return match gnoblin_config::keyring_enabled_from_document(&document) {
-                    Ok(enabled) => KeyringDecision {
-                        enabled,
-                        source: KeyringSource::Accepted { revision },
-                        reason: format!("configuration revision {revision} was accepted this session"),
-                    },
-                    Err(problem) => fallback(
-                        last_accepted,
-                        format!("accepted configuration revision {revision} is unreadable: {problem}"),
-                    ),
-                };
-            }
-            Ok(None) => {}
-            Err(problem) => last_problem = Some(problem),
-        }
-        let elapsed = started.elapsed();
-        if elapsed >= wait {
-            break;
-        }
-        thread::sleep(poll.min(wait - elapsed));
-    }
-    let reason = match last_problem {
-        Some(problem) => format!("no accepted configuration within {wait:?} (last error: {problem})"),
-        None => format!("no accepted configuration within {wait:?}"),
-    };
-    fallback(last_accepted, reason)
-}
-
-/// The decision when no accepted configuration decided: the last accepted file, else the default.
-fn fallback(last_accepted: impl FnOnce() -> Result<Option<bool>, String>, reason: String) -> KeyringDecision {
-    match last_accepted() {
-        Ok(Some(enabled)) => KeyringDecision {
-            enabled,
-            source: KeyringSource::LastAccepted,
-            reason: format!("{reason}; the last accepted file decides"),
-        },
-        Ok(None) => KeyringDecision {
-            enabled: true,
-            source: KeyringSource::Default,
-            reason: format!("{reason}; there is no last accepted file, so the schema default decides"),
-        },
-        Err(problem) => KeyringDecision {
-            enabled: true,
-            source: KeyringSource::Default,
-            reason: format!(
-                "{reason}; the last accepted file is unreadable ({problem}), so the schema default decides"
-            ),
-        },
+    let decision = crate::setting::decide(
+        accepted,
+        gnoblin_config::keyring_enabled_from_document,
+        last_accepted,
+        true,
+        wait,
+        poll,
+    );
+    KeyringDecision {
+        enabled: decision.value,
+        source: decision.source,
+        reason: decision.reason,
     }
 }
 

@@ -4,7 +4,13 @@
 //! the process, and never on a shell's thread: a generation reads what the client last published. A client follows whether its service's
 //! name has an owner (`NameOwnerChanged`), so a service that starts after the shell, or restarts, is read from the moment it appears.
 
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_io::Timer;
 use futures_lite::StreamExt as _;
+use futures_lite::future::or;
 use zbus::Connection;
 use zbus::fdo::{self, NameOwnerChangedStream};
 use zbus::names::{BusName, WellKnownName};
@@ -138,5 +144,103 @@ impl NamespaceNames {
                 new: args.new_owner().as_ref().map(ToString::to_string),
             });
         }
+    }
+}
+
+/// How long a call on a service may take before it fails as a timeout.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Bounds a call on a service: it fails as a timeout when the service does not answer within [`CALL_TIMEOUT`].
+pub(crate) async fn within<T, E: Into<zbus::Error>>(call: impl Future<Output = Result<T, E>>) -> zbus::Result<T> {
+    or(async { call.await.map_err(Into::into) }, async {
+        Timer::after(CALL_TIMEOUT).await;
+        Err(zbus::Error::InputOutput(Arc::new(io::Error::from(
+            io::ErrorKind::TimedOut,
+        ))))
+    })
+    .await
+}
+
+/// The code an operation fails with for the D-Bus error named `name`: the bus's own errors, and the ones the services role's agents
+/// answer with (`org.gnoblin.Notifications1.Error.*`).
+pub(crate) fn code_of(name: &str) -> &'static str {
+    match name {
+        "org.freedesktop.DBus.Error.ServiceUnknown"
+        | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        | "org.freedesktop.DBus.Error.UnknownObject"
+        | "org.gnoblin.Notifications1.Error.NotFound" => "not_found",
+        "org.freedesktop.DBus.Error.UnknownMethod"
+        | "org.freedesktop.DBus.Error.NotSupported"
+        | "org.gnoblin.Notifications1.Error.Unsupported" => "unsupported",
+        "org.freedesktop.DBus.Error.InvalidArgs" | "org.gnoblin.Notifications1.Error.InvalidArgs" => "invalid_argument",
+        "org.freedesktop.DBus.Error.AccessDenied"
+        | "org.gnoblin.Notifications1.Error.AccessDenied"
+        | "org.gnoblin.Notifications1.Error.Disabled" => "denied",
+        "org.freedesktop.DBus.Error.NoReply"
+        | "org.freedesktop.DBus.Error.Timeout"
+        | "org.freedesktop.DBus.Error.TimedOut" => "timed_out",
+        "org.gnoblin.Notifications1.Error.Busy" => "busy",
+        "org.gnoblin.Notifications1.Error.NotServing" => "invalid_state",
+        _ => "unavailable",
+    }
+}
+
+/// How a call on `name` (a player, an agent) failed, as an operation's failure: the code, and words that name it and give its own error.
+pub(crate) fn failure(name: &str, error: &zbus::Error) -> (&'static str, String) {
+    match error {
+        zbus::Error::MethodError(error_name, description, _) => (
+            code_of(error_name.as_str()),
+            match description {
+                Some(description) => format!("{name} answered {error_name}: {description}"),
+                None => format!("{name} answered {error_name}"),
+            },
+        ),
+        zbus::Error::InputOutput(error) if error.kind() == io::ErrorKind::TimedOut => (
+            "timed_out",
+            format!("{name} did not answer within {} seconds", CALL_TIMEOUT.as_secs()),
+        ),
+        error => ("unavailable", format!("the call to {name} failed: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_dbus_error_a_service_answers_maps_to_the_code_the_catalog_documents() {
+        for (name, code) in [
+            ("org.freedesktop.DBus.Error.ServiceUnknown", "not_found"),
+            ("org.freedesktop.DBus.Error.NameHasNoOwner", "not_found"),
+            ("org.freedesktop.DBus.Error.UnknownObject", "not_found"),
+            ("org.freedesktop.DBus.Error.UnknownMethod", "unsupported"),
+            ("org.freedesktop.DBus.Error.InvalidArgs", "invalid_argument"),
+            ("org.freedesktop.DBus.Error.AccessDenied", "denied"),
+            ("org.freedesktop.DBus.Error.NoReply", "timed_out"),
+            ("org.gnoblin.Notifications1.Error.Busy", "busy"),
+            ("org.gnoblin.Notifications1.Error.Disabled", "denied"),
+            ("org.gnoblin.Notifications1.Error.AccessDenied", "denied"),
+            ("org.gnoblin.Notifications1.Error.NotServing", "invalid_state"),
+            ("org.gnoblin.Notifications1.Error.NotFound", "not_found"),
+            ("org.gnoblin.Notifications1.Error.InvalidArgs", "invalid_argument"),
+            ("org.gnoblin.Notifications1.Error.Unsupported", "unsupported"),
+            ("org.example.Error.Anything", "unavailable"),
+        ] {
+            assert_eq!(code_of(name), code, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_call_that_timed_out_fails_as_a_timeout_naming_the_service() {
+        let timed_out = zbus::Error::InputOutput(Arc::new(io::Error::from(io::ErrorKind::TimedOut)));
+        let (code, words) = failure("org.mpris.MediaPlayer2.vlc", &timed_out);
+        assert_eq!(code, "timed_out");
+        assert!(
+            words.contains("org.mpris.MediaPlayer2.vlc") && words.contains("3 seconds"),
+            "{words}"
+        );
+        let (code, words) = failure("p", &zbus::Error::Failure("boom".to_owned()));
+        assert_eq!(code, "unavailable");
+        assert!(words.contains("boom"), "{words}");
     }
 }

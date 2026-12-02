@@ -416,6 +416,10 @@ const RULES: &[Rule] = &[
         check: service_privacy_isolation,
     },
     Rule {
+        id: "service-notifications-isolation",
+        check: service_notifications_isolation,
+    },
+    Rule {
         id: "abi-leaf",
         check: abi_leaf,
     },
@@ -1194,6 +1198,23 @@ fn service_privacy_isolation(package: &Package, dep: &Dep) -> Option<String> {
 }
 
 const PRIVACY_CRATE: &str = "gnoblin-service-privacy";
+
+/// The notification agent keeps the store and the two interfaces itself, so it names no workspace crate but the log facade (and the
+/// test kit, for the private bus its tests start). The services role holds it, and a reverse edge would make the agent reach the role's
+/// other agents, the compositor's graph or the library that reads it.
+fn service_notifications_isolation(package: &Package, dep: &Dep) -> Option<String> {
+    let allowed = [LOG_CRATE, NOTIFICATIONS_TESTKIT];
+    if package.name != NOTIFICATIONS_CRATE || !is_workspace_crate(&dep.name) || allowed.contains(&dep.name.as_str()) {
+        return None;
+    }
+    Some(format!(
+        "`{NOTIFICATIONS_CRATE}` may depend only on `{LOG_CRATE}` and `{NOTIFICATIONS_TESTKIT}` among workspace crates, not `{}`",
+        dep.name
+    ))
+}
+
+const NOTIFICATIONS_CRATE: &str = "gnoblin-service-notifications";
+const NOTIFICATIONS_TESTKIT: &str = "gnoblin-service-testkit";
 
 const KEYRING_HANDOFF_CRATE: &str = "gnoblin-keyring-handoff";
 const PAM_KEYRING_CRATE: &str = "pam-gnoblin-keyring";
@@ -2149,6 +2170,30 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(
             found[0].starts_with("gnoblin-service-privacy -> gnoblin-service-core [service-privacy-isolation]: "),
+            "{found:?}"
+        );
+    }
+
+    /// The notification agent names only the log facade and the test kit among workspace crates: the services role holds it, and the
+    /// library that reads it is a client of its bus interface, never of its crate.
+    #[test]
+    fn the_notification_agent_names_only_the_log_facade_and_the_test_kit() {
+        assert_eq!(
+            violations(&[
+                (
+                    "gnoblin-service-notifications",
+                    &["futures-lite", "gnoblin-log", "gnoblin-service-testkit", "png", "zbus"]
+                ),
+                ("gnoblin-services-role", &["gnoblin-service-notifications"]),
+            ]),
+            Vec::<String>::new()
+        );
+        let found = violations(&[("gnoblin-service-notifications", &["gnoblin-service-core"])]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with(
+                "gnoblin-service-notifications -> gnoblin-service-core [service-notifications-isolation]: "
+            ),
             "{found:?}"
         );
     }
