@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! NAME     TIER  LANGUAGE  DEFAULT   LOCATION
-//! tiler    5     native    yes       /home/k/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
-//! lines    6     python              /usr/share/gnoblin/shells/lines.py
-//! default  7     ts                  /usr/share/gnoblin/default-shell/shell.ts  (packaged)
+//! tiler    4     native    yes       /home/k/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
+//! lines    5     python              /usr/share/gnoblin/shells/lines.py
+//! default  6     ts                  /usr/share/gnoblin/default-shell/shell.ts  (packaged)
 //! ```
 //!
 //! The same name in an earlier tier shadows a later one; the shadowed copy is listed and marked `shadowed`. The row
@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::candidate::{Candidate, PathOutcome, candidates_at, conventional_candidates};
-use crate::discover::{Context, Selection, Warning, discover, nameable_places, scan_place};
+use crate::discover::{Selection, Warning, discover, nameable_places, scan_place};
 use crate::environment::Environment;
 use crate::error::DiscoveryError;
 use crate::language::Language;
@@ -49,21 +49,19 @@ pub struct Listing {
     pub rows: Vec<Row>,
     /// What the lookup would select now, or why it would not. A listing is not an error when the lookup is.
     pub selected: Result<Selection, DiscoveryError>,
-    /// Things worth telling the user: what `config.kdl` warned about.
+    /// Things worth telling the user: what a launcher file warned about.
     pub warnings: Vec<Warning>,
 }
 
 /// Every shell of every tier, and the one the lookup would pick for `request`.
 pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
-    let context = Context::new(environment);
     let selected = discover(environment, request);
     let mut candidates: Vec<Candidate> = Vec::new();
 
-    // Tiers 1 to 3 name a path; a name resolves to a shell that tiers 5 to 7 list.
+    // Tiers 1 and 2 name a path; a name resolves to a shell that tiers 4 to 6 list.
     let mut explicit = |given: &Path, source: Source| {
-        if let Some(resolved) = context.resolve_path(given, &source)
-            && let PathOutcome::Found(found) = candidates_at(&resolved, source.tier(), environment)
-        {
+        let resolved = environment.absolute(given);
+        if let PathOutcome::Found(found) = candidates_at(&resolved, source.tier(), environment) {
             candidates.extend(found);
         }
     };
@@ -76,11 +74,6 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
         .filter(|value| value.as_encoded_bytes().contains(&b'/'))
     {
         explicit(Path::new(value), Source::Environment);
-    }
-    if let (Some(config), Some(config_path)) = (context.shell_config(), context.config_path())
-        && let Some(file) = &config.path
-    {
-        explicit(Path::new(file), Source::Config(config_path.to_path_buf()));
     }
 
     if let Some(directory) = environment.config_dir() {

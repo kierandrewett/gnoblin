@@ -50,7 +50,7 @@ fn the_shell_variable_wins_over_everything_else() {
     };
     let found = locate(&environment).expect("the variable is a path");
     assert_eq!(found.path(), chosen.as_path());
-    assert_eq!(found.tier(), Tier::Environment);
+    assert_eq!(found.tier(), Some(Tier::Environment));
     assert!(found.exists());
 }
 
@@ -78,7 +78,7 @@ fn the_xdg_config_home_is_preferred_over_the_home_directory() {
     };
     let found = locate(&environment).expect("a path");
     assert_eq!(found.path(), root.join("config").join("gnoblin").join("shell.ts"));
-    assert_eq!(found.tier(), Tier::UserConfig);
+    assert_eq!(found.tier(), Some(Tier::UserConfig));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn an_existing_file_is_reported_as_present() {
     assert_eq!(found.path(), config_dir(&root).join("shell.ts"));
     assert!(found.exists());
     assert_eq!(found.language(), Some(Language::TypeScript));
-    assert_eq!(found.tier(), Tier::UserConfig);
+    assert_eq!(found.tier(), Some(Tier::UserConfig));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn a_shell_in_another_language_names_the_file_the_accepted_document_is_kept_for(
     };
     let found = locate(&environment).expect("a Python shell is a file the document is kept for");
     assert_eq!(found.path(), python.as_path());
-    assert_eq!(found.tier(), Tier::Environment);
+    assert_eq!(found.tier(), Some(Tier::Environment));
     assert!(found.exists());
     assert_eq!(
         found.language(),
@@ -187,7 +187,7 @@ fn a_python_shell_in_the_config_directory_is_the_file_the_accepted_document_is_k
     let found = locate(&home_with(&root, &["shell.py"])).expect("a path for the document of a Python shell");
     assert_eq!(found.path(), config_dir(&root).join("shell.py"));
     assert!(found.exists());
-    assert_eq!(found.tier(), Tier::UserConfig);
+    assert_eq!(found.tier(), Some(Tier::UserConfig));
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn config_kdl_is_the_configuration_when_it_exists() {
     let environment = home_with(&root, &["config.kdl", "shell.ts"]);
     let found = locate(&environment).expect("a path");
     assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
-    assert_eq!(found.tier(), Tier::Config);
+    assert_eq!(found.tier(), None, "config.kdl is no tier of the shell lookup");
     assert!(found.exists());
     assert_eq!(found.language(), None, "no script is evaluated for config.kdl");
 }
@@ -227,7 +227,7 @@ fn config_kdl_is_the_file_whichever_shell_runs() {
     };
     let found = locate(&environment).expect("a path");
     assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
-    assert_eq!(found.tier(), Tier::Config);
+    assert_eq!(found.tier(), None);
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn config_kdl_is_the_file_even_when_discovery_would_refuse() {
 fn a_config_kdl_that_cannot_be_parsed_is_still_the_file() {
     let root = RuntimeDir::new("locate-config-kdl-broken").expect("temp dir");
     let environment = home_with(&root, &["shell.ts"]);
-    fs::write(config_dir(&root).join("config.kdl"), "plugins {\n").expect("write config.kdl");
+    fs::write(config_dir(&root).join("config.kdl"), "overview {\n").expect("write config.kdl");
     let found = locate(&environment).expect("a path");
     assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
     assert!(found.exists());

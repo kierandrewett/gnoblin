@@ -5,12 +5,12 @@
 //!
 //! | example | what is proved |
 //! | ------- | -------------- |
-//! | 13 | `gnoblin` with no arguments finds `shell.so` in the config directory (tier 4), runs it, and the log names the tier |
+//! | 13 | `gnoblin` with no arguments finds `shell.so` in the config directory (tier 3), runs it, and the log names the tier |
 //! | 14 | a launcher file in `$XDG_DATA_DIRS` is run by name (`--shell NAME`), its `module` key relative to the core's library directory; `--list-shells` prints its row |
-//! | 15 | two equal candidates are an error with the candidate list and the tiers, a shell named `default` wins, a `config.kdl` entry overrides, and the table is in tier order |
+//! | 15 | two equal candidates are an error with the candidate list and the tiers, a shell named `default` wins, a `config.kdl` does not choose a shell, and the table is in tier order |
 //! | 16 | nothing installed: exit 1, the exact text of design 7.4, and no compositor was started |
 //!
-//! The packaged default (tier 7) and `--isolate` are here too: an installed layout (`Prefix`) is the only way to show what the
+//! The packaged default (tier 6) and `--isolate` are here too: an installed layout (`Prefix`) is the only way to show what the
 //! launcher finds beside itself.
 
 use std::process::Output;
@@ -68,7 +68,7 @@ fn example_13_gnoblin_with_no_arguments_runs_the_shell_in_the_config_directory_a
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
     let chosen = started(&mut session);
     assert!(
-        chosen.contains("chosen by tier 4 (user-config)") && chosen.contains("shell.so"),
+        chosen.contains("chosen by tier 3 (user-config)") && chosen.contains("shell.so"),
         "the log names the tier that answered: {chosen}"
     );
     session.wait_log("the guardian heard the shell accepted", |line| {
@@ -133,7 +133,7 @@ fn example_14_a_system_installed_shell_is_run_by_name_and_listed_with_its_row() 
     assert_eq!(
         stdout(&listing),
         format!(
-            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\ntiler  6     native    yes      {} -> {}\n",
+            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\ntiler  5     native    yes      {} -> {}\n",
             launcher.display(),
             module.display()
         )
@@ -145,7 +145,7 @@ fn example_14_a_system_installed_shell_is_run_by_name_and_listed_with_its_row() 
     );
     let chosen = started(&mut session);
     assert!(
-        chosen.contains("chosen by tier 1 (command-line), found in tier 6"),
+        chosen.contains("chosen by tier 1 (command-line), found in tier 5"),
         "{chosen}"
     );
     // The tiler, not the compositor's own window management: one window fills the screen less the 10 pixel gaps.
@@ -179,28 +179,22 @@ fn a_name_that_is_not_installed_says_so_and_starts_nothing() {
 
 // ---- example 15 ----------------------------------------------------------------------------------------------------------
 
-/// The remedies of every failure that has no explicit request, with the config file of `home`.
-fn remedies(home: &Home) -> String {
-    format!(
-        "Run a shell directly:     gnoblin ./myshell.so\n\
-         Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)\n\
-         Set a default:            plugins {{ NAME }}  in {}",
-        home.config().join("config.kdl").display()
-    )
+/// The remedies of every failure that has no explicit request.
+fn remedies() -> &'static str {
+    "Run a shell directly:     gnoblin ./myshell.so\n\
+     Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)"
 }
 
-/// The "Looked in this order" block, with the lines a test changes given as `(tier 5, tier 7)` text.
-fn looked_in(home: &Home, prefix: &Prefix, config: &str, user: &str) -> String {
+/// The "Looked in this order" block, with the lines a test changes given as `(tier 4, tier 6)` text.
+fn looked_in(home: &Home, prefix: &Prefix, user: &str) -> String {
     format!(
         "Looked in this order:\n\
          \x20 1. command line            not given\n\
          \x20 2. GNOBLIN_SHELL           not set\n\
-         \x20 3. {config_toml}   {config}\n\
-         \x20 4. {config_dir}/shell.{{so,py,js,mjs,ts,mts}}   none present\n\
-         \x20 5. {user_dir}/  {user}\n\
-         \x20 6. {system}/  {system_state}\n\
-         \x20 7. {packaged}/shell.*   not installed",
-        config_toml = home.config().join("config.kdl").display(),
+         \x20 3. {config_dir}/shell.{{so,py,js,mjs,ts,mts}}   none present\n\
+         \x20 4. {user_dir}/  {user}\n\
+         \x20 5. {system}/  {system_state}\n\
+         \x20 6. {packaged}/shell.*   not installed",
         config_dir = home.config().display(),
         user_dir = home.user_shells().display(),
         system = home.system_shells().display(),
@@ -228,7 +222,7 @@ fn example_15_two_equal_candidates_are_an_error_that_lists_them_and_where_it_loo
          \x20 tiler  {}  (native)\n\n{}\n\n{}",
         lines.display(),
         tiler.display(),
-        looked_in(&home, &prefix, "missing", "2 shells")
+        looked_in(&home, &prefix, "2 shells")
             .replace(
                 &format!("{}/  missing", home.system_shells().display()),
                 &format!("{}/  not reached", home.system_shells().display())
@@ -237,13 +231,13 @@ fn example_15_two_equal_candidates_are_an_error_that_lists_them_and_where_it_loo
                 &format!("{}/shell.*   not installed", prefix.default_shell_dir().display()),
                 &format!("{}/shell.*   not reached", prefix.default_shell_dir().display())
             ),
-        remedies(&home),
+        remedies(),
     );
     assert_eq!(stderr(&output).trim_end(), expected);
 }
 
 #[test]
-fn example_15_a_shell_named_default_wins_and_a_config_default_overrides_it() {
+fn example_15_a_shell_named_default_wins_and_config_kdl_does_not_choose_a_shell() {
     let prefix = Prefix::new();
     let home = Home::new();
     home.copy(&shells().minimal, "data/gnoblin/shells/lines.so");
@@ -272,18 +266,14 @@ fn example_15_a_shell_named_default_wins_and_a_config_default_overrides_it() {
     });
     drop(session);
 
-    // A `config.kdl` names `lines`, which beats the name `default` in the directory: tier 3 comes before tier 5.
+    // A `config.kdl` beside them is no part of the lookup: the shell named `default` still runs.
     let home = Home::new();
     home.copy(&shells().minimal, "data/gnoblin/shells/lines.so");
     home.copy(&shells().tiler, "data/gnoblin/shells/default.so");
-    home.write("config/gnoblin/config.kdl", "plugins {\n    lines\n}\n");
+    home.write("config/gnoblin/config.kdl", "lines {\n    path \"/x/liblines.so\"\n}\n");
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     let chosen = started(&mut session);
-    assert!(
-        chosen.contains("chosen by tier 3 (config), found in tier 5"),
-        "{chosen}"
-    );
-    minimal_places_a_window(&mut session);
+    assert!(chosen.contains("chosen by tier 5"), "{chosen}");
 }
 
 #[test]
@@ -304,38 +294,14 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
         stdout(&listing),
         format!(
             "NAME     TIER  LANGUAGE  DEFAULT  LOCATION\n\
-             shell    4     native    yes      {}\n\
-             tiler    5     native             {}\n\
-             fault    6     native             {}\n\
-             default  7     native             {}  (packaged)\n",
+             shell    3     native    yes      {}\n\
+             tiler    4     native             {}\n\
+             fault    5     native             {}\n\
+             default  6     native             {}  (packaged)\n",
             user.display(),
             installed.display(),
             system.display(),
             packaged.display()
-        )
-    );
-}
-
-#[test]
-fn a_shell_named_in_an_included_config_file_is_the_default_the_list_marks() {
-    let prefix = Prefix::new();
-    let home = Home::new();
-    let installed = home.copy(&shells().minimal, "data/gnoblin/shells/lines.so");
-    // The settings are split over files: `config.kdl` only includes the drop-in directory, and the shell is named there.
-    home.write("config/gnoblin/config.kdl", "include \"conf.d/*.kdl\"\n");
-    home.write("config/gnoblin/conf.d/10-shell.kdl", "plugins {\n    lines\n}\n");
-    let listing = home
-        .command(&prefix.binary())
-        .arg("--list-shells")
-        .output_copy()
-        .expect("the binary runs");
-    assert_eq!(listing.status.code(), Some(0), "{}", stderr(&listing));
-    assert_eq!(
-        stdout(&listing),
-        format!(
-            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\n\
-             lines  5     native    yes      {}\n",
-            installed.display()
         )
     );
 }
@@ -351,8 +317,8 @@ fn example_16_with_no_shell_anywhere_gnoblin_says_where_it_looked_and_starts_no_
     assert_eq!(stdout(&output), "", "the failure is on standard error");
     let expected = format!(
         "gnoblin: no shell found.\n\n{}\n\n{}",
-        looked_in(&home, &prefix, "missing", "missing"),
-        remedies(&home)
+        looked_in(&home, &prefix, "missing"),
+        remedies()
     );
     assert_eq!(stderr(&output).trim_end(), expected);
     // Nothing was started: no socket, no Wayland display, no children.
@@ -380,7 +346,7 @@ fn a_bare_word_that_is_not_a_file_asks_whether_a_name_was_meant() {
     );
 }
 
-// ---- the packaged default (tier 7) -----------------------------------------------------------------------------------------
+// ---- the packaged default (tier 6) -----------------------------------------------------------------------------------------
 
 #[test]
 fn a_fresh_install_runs_the_packaged_default_found_beside_the_launcher() {
@@ -395,13 +361,13 @@ fn a_fresh_install_runs_the_packaged_default_found_beside_the_launcher() {
     assert_eq!(
         stdout(&listing),
         format!(
-            "NAME     TIER  LANGUAGE  DEFAULT  LOCATION\ndefault  7     native    yes      {}  (packaged)\n",
+            "NAME     TIER  LANGUAGE  DEFAULT  LOCATION\ndefault  6     native    yes      {}  (packaged)\n",
             packaged.display()
         )
     );
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     let chosen = started(&mut session);
-    assert!(chosen.contains("chosen by tier 7 (packaged)"), "{chosen}");
+    assert!(chosen.contains("chosen by tier 6 (packaged)"), "{chosen}");
     minimal_places_a_window(&mut session);
 
     // The same shell is a name: `--shell default` is what the packaged default is called.
@@ -434,23 +400,16 @@ fn an_explicit_path_and_a_discovered_shell_run_through_the_same_loader() {
 }
 
 #[test]
-fn an_unreadable_config_kdl_ends_the_start_when_it_decides_and_only_warns_when_a_higher_tier_does() {
+fn an_unreadable_config_kdl_is_not_part_of_the_lookup() {
     let prefix = Prefix::new();
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", "plugins {\n");
-    let output = home.command(&prefix.binary()).output_copy().expect("the binary runs");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("config.kdl"), "{}", stderr(&output));
-
+    home.write("config/gnoblin/config.kdl", "overview {\n");
     let shell = home.copy(&shells().minimal, "elsewhere/libminimal.so");
     let mut session = Gnoblin::launch(
         home,
         Launch::guardian(&[]).with_binary(prefix.binary()).with_arg(&shell),
     );
     started(&mut session);
-    session.wait_log("the unreadable file is a warning", |line| {
-        line.contains("config.kdl") && line.contains("ignored")
-    });
 }
 
 // ---- isolation -------------------------------------------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 //! `gnoblinctl shell list`: the discovery table of the installed shells, from the real binary.
 //!
-//! The shell sits in `$XDG_DATA_HOME/gnoblin/shells` (tier 5) and `plugins { demo }` in `config.kdl` names it, so the
-//! table must show it as native, tier 5, with the default marker and its file as the location. Only private temporary
-//! directories are used.
+//! The shell sits in `$XDG_DATA_HOME/gnoblin/shells` (tier 4), the only shell there is, so the table must show it as
+//! native, tier 4, with the default marker and its file as the location. A `config.kdl` beside it is no part of the
+//! lookup. Only private temporary directories are used.
 
 use std::fs;
 use std::process::Command;
@@ -17,7 +17,7 @@ fn shell_list_names_an_installed_shell_with_its_tier_loader_location_and_default
     fs::create_dir_all(config.join("gnoblin")).expect("the config directory");
     let shell = shells.join("demo.so");
     fs::write(&shell, b"").expect("the shell file");
-    fs::write(config.join("gnoblin/config.kdl"), "plugins {\n    demo\n}\n").expect("the config");
+    fs::write(config.join("gnoblin/config.kdl"), "overview false\n").expect("the config");
 
     let output = Command::new(env!("CARGO_BIN_EXE_gnoblinctl"))
         .args(["shell", "list"])
@@ -45,7 +45,7 @@ fn shell_list_names_an_installed_shell_with_its_tier_loader_location_and_default
         .collect();
     assert_eq!(
         row[1..4],
-        ["5", "native", "yes"],
+        ["4", "native", "yes"],
         "tier, loader and default marker: {stdout}"
     );
     assert_eq!(

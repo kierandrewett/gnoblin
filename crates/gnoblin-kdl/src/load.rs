@@ -3,20 +3,21 @@
 //! | Rule            | Behaviour                                                                                     |
 //! | --------------- | --------------------------------------------------------------------------------------------- |
 //! | Where           | Top level only. Elsewhere it is an error.                                                     |
-//! | Shape           | One path, and the property `optional`; no other argument, property or block.                   |
+//! | Shape           | One path, and the property `optional` (`true` or `false`); no other argument, property or block. |
 //! | Paths           | Relative to the including file's directory. `~/` expands. Absolute paths work. No `$VARS`.    |
 //! | Globs           | `*`, `?` and `[abc]` within one path segment. `**` matches any depth.                         |
 //! | Glob order      | Matches sorted by byte order of the path: `10-a.kdl` before `20-b.kdl`.                       |
 //! | Hidden files    | `*` does not match a leading `.`. Directories are never included.                             |
 //! | Empty glob      | Not an error. A drop-in directory may be empty or missing. A directory that exists and cannot be listed is an error. |
-//! | Missing file    | An error naming the include line. With `optional=#true`, a missing file is a warning. A dangling symlink is a missing file. |
-//! | Unreadable file | Always an error, even with `optional=#true`: permission denied, a directory, invalid UTF-8.   |
+//! | Missing file    | An error naming the include line. With `optional=true`, a missing file is a warning. A dangling symlink is a missing file. |
+//! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, invalid UTF-8.    |
 //! | Syntax error    | Always an error, in any file, optional or not.                                                |
 //! | Position        | The included nodes take the place of the `include` line.                                      |
 //! | Recursion       | Allowed. More than 16 levels deep is an error.                                                |
 //! | Identity        | Files are compared by canonical path, after symlinks are resolved.                            |
 //! | Cycles          | An error that prints the chain: `config.kdl → a.kdl → b.kdl → a.kdl`.                         |
 //! | Same file twice | The second include is skipped with a warning naming both lines.                               |
+//! | Properties      | A node with a block takes none (`file:line:column: properties are not allowed on a block`); a leaf may (`position x=0 y=0`). |
 
 use std::collections::HashMap;
 use std::fs;
@@ -27,8 +28,7 @@ use crate::ast::{self, Node, Scalar};
 use crate::chord;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::glob::{self, Glob};
-use crate::merge::{Merger, Removal};
-use crate::plugins::{self, Plugins};
+use crate::merge;
 use crate::source::{Sources, Span};
 
 /// How deep includes may nest: the main file is level 0, so level 17 is an error.
@@ -127,12 +127,8 @@ pub struct Loaded {
     pub sources: Sources,
     /// The merged top-level nodes, in order. Empty when [`Loaded::has_errors`].
     pub nodes: Vec<Node>,
-    /// The merged `plugins` block, when the file has one and it can be read.
-    pub plugins: Option<Plugins>,
     /// What was found: errors and warnings, in the order they were found.
     pub diagnostics: Vec<Diagnostic>,
-    /// Every node removed with `remove=#true`.
-    pub removed: Vec<Removal>,
     /// What a live reload watches.
     pub watch: WatchSet,
     /// The files read in order, main file first, as the paths they were opened by.
@@ -178,7 +174,6 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
         files: Vec::new(),
     };
     let expanded = loader.read_root(root);
-    let mut removed = Vec::new();
     let mut nodes = Vec::new();
     let mut found = Vec::new();
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
@@ -186,27 +181,16 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
         if options.canonicalise_chords {
             canonicalise_chords(&mut canonical, &mut found);
         }
-        let mut merger = Merger {
-            diagnostics: &mut found,
-            removed: &mut removed,
-        };
-        nodes = merger.merge_all(canonical);
+        nodes = merge::merge_all(canonical);
     }
     loader.diagnostics.extend(found);
-    let plugins = if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
-        None
-    } else {
-        plugins::read(&nodes, &mut loader.diagnostics)
-    };
     if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
         nodes.clear();
     }
     Loaded {
         sources: loader.sources,
         nodes,
-        plugins,
         diagnostics: loader.diagnostics,
-        removed,
         watch: loader.watch,
         files: loader.files,
     }
@@ -290,6 +274,7 @@ impl Loader<'_> {
         };
         let directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut out = Vec::with_capacity(nodes.len());
+        reject_block_properties(&nodes, &mut self.diagnostics);
         for node in nodes {
             if node.name == "include" && node.ty.is_none() {
                 self.include(&node, &directory, depth, &mut out);
@@ -318,14 +303,14 @@ impl Loader<'_> {
         let mut shape_ok = true;
         for prop in &node.props {
             match (prop.name.as_str(), &prop.value) {
-                ("optional", Scalar::Bool(flag)) => optional = *flag,
-                ("optional", other) => {
-                    shape_ok = false;
-                    self.diagnostics.push(Diagnostic::error(
-                        Some(prop.span),
-                        format!("`optional` must be #true or #false, not {}", other.kind()),
-                    ));
-                }
+                ("optional", value) => match value.flag() {
+                    Ok(flag) => optional = flag,
+                    Err(message) => {
+                        shape_ok = false;
+                        self.diagnostics
+                            .push(Diagnostic::error(Some(prop.span), format!("`optional`: {message}")));
+                    }
+                },
                 (name, _) => {
                     shape_ok = false;
                     self.diagnostics.push(Diagnostic::error(
@@ -517,7 +502,7 @@ impl Loader<'_> {
         } else {
             self.diagnostics.push(Diagnostic::error(
                 Some(span),
-                format!("cannot include `{shown}`: no such file; add `optional=#true` if it may be missing"),
+                format!("cannot include `{shown}`: no such file; add `optional=true` if it may be missing"),
             ));
         }
     }
@@ -571,5 +556,19 @@ fn canonicalise_node(node: &mut Node, diagnostics: &mut Vec<Diagnostic>) {
     }
     if let Some(children) = &mut node.children {
         canonicalise_chords(children, diagnostics);
+    }
+}
+
+/// Refuses a property on a node that has a block, at any depth: a block's settings are its children, so there is one way to
+/// write each thing. The error points at the first property of the node.
+fn reject_block_properties(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
+    for node in nodes {
+        if let (Some(_), Some(prop)) = (&node.children, node.props.first()) {
+            diagnostics.push(Diagnostic::error(
+                Some(prop.span),
+                "properties are not allowed on a block; write them as children".to_owned(),
+            ));
+        }
+        reject_block_properties(node.kids(), diagnostics);
     }
 }

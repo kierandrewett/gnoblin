@@ -14,7 +14,7 @@ const LABEL_WIDTH: usize = 21;
 pub struct TraceLine {
     /// The tier.
     pub tier: Tier,
-    /// Each place the tier looked, with what was found. Every tier has one place except tier 6, which has one for
+    /// Each place the tier looked, with what was found. Every tier has one place except tier 5, which has one for
     /// each `XDG_DATA_DIRS` entry.
     pub places: Vec<(String, String)>,
 }
@@ -22,7 +22,7 @@ pub struct TraceLine {
 /// Where the lookup looked, one line for each tier in precedence order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trace {
-    /// The seven tiers' lines.
+    /// The six tiers' lines.
     pub lines: Vec<TraceLine>,
 }
 
@@ -45,7 +45,6 @@ impl Trace {
             lines: vec![
                 places(Tier::CommandLine, vec!["command line".to_owned()]),
                 places(Tier::Environment, vec!["GNOBLIN_SHELL".to_owned()]),
-                places(Tier::Config, vec![format!("{config_dir_text}/config.kdl")]),
                 places(
                     Tier::UserConfig,
                     vec![format!("{config_dir_text}/{SHELL_STEM}.{{{extensions}}}")],
@@ -106,7 +105,7 @@ impl Trace {
                     let (label, status) = &places[0];
                     format!("{label:<LABEL_WIDTH$}   {status}")
                 }
-                Tier::Config | Tier::UserConfig | Tier::Packaged => {
+                Tier::UserConfig | Tier::Packaged => {
                     let (subject, status) = &places[0];
                     format!("{subject}   {status}")
                 }
@@ -144,7 +143,7 @@ mod tests {
     #[test]
     fn a_fresh_trace_has_every_tier_unreached() {
         let trace = Trace::new(&environment());
-        assert_eq!(trace.lines.len(), 7);
+        assert_eq!(trace.lines.len(), 6);
         assert!(
             trace
                 .lines
@@ -155,9 +154,9 @@ mod tests {
     }
 
     #[test]
-    fn tier_six_has_a_place_for_each_data_dir() {
+    fn tier_five_has_a_place_for_each_data_dir() {
         let trace = Trace::new(&environment());
-        assert_eq!(trace.lines[5].places.len(), 2);
+        assert_eq!(trace.lines[4].places.len(), 2);
     }
 
     #[test]
@@ -172,7 +171,7 @@ mod tests {
     fn without_a_home_the_trace_names_the_xdg_expressions() {
         let trace = Trace::new(&Environment::default());
         let text = trace.render();
-        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/config.kdl"), "{text}");
+        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/shell.{"), "{text}");
         assert!(text.contains("$XDG_DATA_HOME/gnoblin/shells/"), "{text}");
         assert!(text.contains("<prefix>/share/gnoblin/default-shell/shell.*"), "{text}");
     }

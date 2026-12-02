@@ -72,11 +72,10 @@ const AFTER_HELP: &str = "\
 Which shell runs, first match wins (a tier that names a shell that is not there is an error, never a fall-through):
   1. the command line: PATH, or --shell NAME
   2. GNOBLIN_SHELL: a path when it contains '/', else a name
-  3. `shell path=\"...\"` or an installed shell's name in `plugins { }` in $XDG_CONFIG_HOME/gnoblin/config.kdl
-  4. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}
-  5. $XDG_DATA_HOME/gnoblin/shells/
-  6. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
-  7. the packaged default shell, <prefix>/share/gnoblin/default-shell/
+  3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}
+  4. $XDG_DATA_HOME/gnoblin/shells/
+  5. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
+  6. the packaged default shell, <prefix>/share/gnoblin/default-shell/
 
 Several equally preferred shells in one tier are an error that lists them (a shell named `default` wins inside a shells/ \
 directory). `gnoblin --list-shells` prints every shell in every tier and marks the one that would run.
@@ -122,7 +121,7 @@ pub fn command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(
                     "Run the shell in a process of its own, connected to the compositor over its socket, so a crash in \
-                     shell code cannot take the compositor with it. `plugins isolate=#true { }` in config.kdl does the same.",
+                     shell code cannot take the compositor with it.",
                 ),
         )
         .arg(

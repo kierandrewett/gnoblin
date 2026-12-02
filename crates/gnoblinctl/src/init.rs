@@ -468,12 +468,7 @@ fn init_rust(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: &mut d
         format!("Open {} in your editor.", absolute(&source).display()),
         format!("Build it with `{build}`."),
         format!("Run it once, from a terminal, with `{run}`."),
-        format!(
-            "To run it at every start, copy the library into the config directory with `{install}`, or set \
-             `plugins {{ shell path=\"{}\" }}` in {}.",
-            library.display(),
-            config_dir.join("config.kdl").display()
-        ),
+        format!("To run it at every start, copy the library into the config directory with `{install}`."),
     ];
     let theme = js::theme(io::stdout().is_terminal());
     let lines = [&manifest_path, &absolute(&source)]

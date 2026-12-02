@@ -1,0 +1,143 @@
+//! A bare `true` or `false` as a value (the one deviation from KDL 2.0): where it is read, where it is left alone, and that every
+//! place a message names is a place in the file as written.
+
+mod common;
+
+use common::{Home, dump, errors};
+use gnoblin_kdl::{Loaded, Scalar};
+
+fn load(text: &str) -> (Home, Loaded) {
+    let home = Home::new();
+    home.write("config.kdl", text);
+    let loaded = home.load();
+    (home, loaded)
+}
+
+#[test]
+fn a_bare_true_and_false_are_read_as_arguments_and_property_values() {
+    let (_home, loaded) = load("a true\nb false\nc x=true y=false\nd 1 true {\n    e false\n}\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(
+        dump(&loaded.nodes),
+        "a \"true\"\nb \"false\"\nc x=\"true\" y=\"false\"\nd 1 \"true\" {\n  e \"false\"\n}\n"
+    );
+    assert_eq!(loaded.nodes[0].args[0].value.flag(), Ok(true));
+    assert_eq!(loaded.nodes[1].args[0].value.flag(), Ok(false));
+}
+
+#[test]
+fn hash_booleans_stay_booleans_and_both_spellings_are_flags() {
+    let (_home, loaded) = load("a #true\nb #false\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Bool(true));
+    assert_eq!(loaded.nodes[1].args[0].value.flag(), Ok(false));
+}
+
+#[test]
+fn any_other_word_is_not_a_flag_and_the_message_says_what_is_accepted() {
+    for (text, shown) in [
+        ("\"yes\"", "\"yes\""),
+        ("on", "\"on\""),
+        ("1", "1"),
+        ("#null", "`#null`"),
+        ("\"True\"", "\"True\""),
+    ] {
+        let (_home, loaded) = load(&format!("a {text}\n"));
+        assert_eq!(
+            loaded.nodes[0].args[0].value.flag(),
+            Err(format!("expected true or false, not {shown}"))
+        );
+    }
+}
+
+#[test]
+fn text_that_looks_like_a_flag_inside_a_string_is_left_alone() {
+    let (_home, loaded) = load(
+        "a \"x true y\"\nb #\"x true \" false\"#\nc \"\"\"\n    true\n    false\n    \"\"\"\nd \"say \\\" true\"\n",
+    );
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Str("x true y".to_owned()));
+    assert_eq!(loaded.nodes[1].args[0].value, Scalar::Str("x true \" false".to_owned()));
+    assert_eq!(loaded.nodes[2].args[0].value, Scalar::Str("true\nfalse".to_owned()));
+    assert_eq!(loaded.nodes[3].args[0].value, Scalar::Str("say \" true".to_owned()));
+}
+
+#[test]
+fn comments_are_left_alone_and_a_slashdashed_value_is_read_then_dropped_by_the_parser() {
+    let (_home, loaded) = load(
+        "a 1 // true\nb /* true */ 2 /* x /* false */ y */ 3\n/- c true\nd /- true false\ne /-x=true y=false\nf /- { g true }\nh true\n",
+    );
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(
+        dump(&loaded.nodes),
+        "a 1\nb 2 3\nd \"false\"\ne y=\"false\"\nf\nh \"true\"\n"
+    );
+}
+
+#[test]
+fn a_node_name_and_a_property_name_are_never_rewritten() {
+    // KDL 2.0 refuses a node called `true`; this crate does not change that.
+    let (_home, loaded) = load("true 1\n");
+    assert!(!errors(&loaded).is_empty(), "{:?}", errors(&loaded));
+    let (_home, loaded) = load("a true=1\n");
+    assert!(!errors(&loaded).is_empty(), "{:?}", errors(&loaded));
+    let (_home, loaded) = load("a true-ish falsey\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a \"true-ish\" \"falsey\"\n");
+}
+
+#[test]
+fn a_node_after_a_rewritten_value_keeps_its_line_and_column() {
+    let (_home, loaded) = load("a true false x=true\n  b true y=false\nc  true 7\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let at = |index: usize| loaded.sources.locate(loaded.nodes[index].span);
+    assert_eq!(at(0), "config.kdl:1:1");
+    assert_eq!(at(1), "config.kdl:2:3");
+    assert_eq!(at(2), "config.kdl:3:1");
+    let node = &loaded.nodes[2];
+    assert_eq!(loaded.sources.locate(node.args[0].span), "config.kdl:3:4");
+    assert_eq!(loaded.sources.locate(node.args[1].span), "config.kdl:3:9");
+    let first = &loaded.nodes[0];
+    assert_eq!(loaded.sources.locate(first.args[1].span), "config.kdl:1:8");
+    assert_eq!(loaded.sources.locate(first.props[0].span), "config.kdl:1:14");
+    // The spans cover the words as written, not as quoted.
+    assert_eq!(first.args[0].span.len, 4);
+    assert_eq!(first.args[1].span.len, 5);
+    assert_eq!(first.props[0].span.len, 6);
+}
+
+#[test]
+fn a_syntax_error_after_a_rewritten_value_points_at_the_file_as_written() {
+    let (_home, loaded) = load("a true false\nb true )\n");
+    let found = errors(&loaded);
+    assert!(!found.is_empty(), "{found:?}");
+    assert!(found.iter().all(|line| line.starts_with("config.kdl:2:")), "{found:?}");
+}
+
+#[test]
+fn an_error_on_the_line_after_a_rewritten_value_has_the_right_column() {
+    let home = Home::new();
+    home.write("config.kdl", "a true true true\ninclude 3\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:2:9: `include` takes a path as a string, not an integer"]
+    );
+    home.write(
+        "config.kdl",
+        "a true true true\nb { c true }\ninclude \"x.kdl\" optional=\"yes\"\n",
+    );
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:3:17: `optional`: expected true or false, not \"yes\""]
+    );
+}
+
+#[test]
+fn a_value_after_a_type_annotation_and_over_a_continued_line_is_rewritten() {
+    let (_home, loaded) = load("a (flag)true \\\n  false\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a \"true\" \"false\"\n");
+    assert_eq!(loaded.sources.locate(loaded.nodes[0].args[1].span), "config.kdl:2:3");
+}

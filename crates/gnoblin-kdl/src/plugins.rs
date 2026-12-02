@@ -1,283 +1,222 @@
-//! The `plugins` block: `stock` expands in place, and the merged block is read into its entries.
+//! Plugin sections: a plugin is enabled and located in the top-level block that carries its name.
 //!
 //! ```kdl
-//! plugins {
-//!     stock                         // expands to the stock entries, in their fixed order
-//!     overview remove=#true         // drop one stock plugin
-//!     firefox-rules                 // found on the plugin path
-//!     my-tiler path="~/dev/my-tiler/target/debug/libmy_tiler.so" watch=#true
-//!     clock-sync {
-//!         command "uv" "run" "clock_sync.py"
-//!     }
+//! // A bundled plugin is on until its section says otherwise.
+//! overview false
+//!
+//! // A section with settings. The plugin reads its own keys; the reserved ones below belong to the host.
+//! dwindle {
+//!     ratio 0.6
+//! }
+//!
+//! // A plugin that is not bundled is on when its section exists.
+//! firefox-rules {
+//!     watch true                // reload it when the file changes
+//! }
+//! clock-sync {
+//!     command "uv run clock_sync.py"
+//!     isolate true              // run it in a child process
+//! }
+//! my-tiler {
+//!     path "~/dev/my-tiler/target/debug/libmy_tiler.so"
 //! }
 //! ```
 //!
-//! Nothing here loads a plugin. The block is parsed, merged by the rules of [`crate::merge`] and checked, so a mistake in it
-//! is a message with a file and a line today, and the host that loads the plugins reads the same entries.
+//! Every top-level node that is not a core section is a plugin section named after its plugin. A section is a block, or a leaf
+//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, five keys are the host's and every other key
+//! is the plugin's:
+//!
+//! | Key       | Value  | Meaning                                                        |
+//! | --------- | ------ | -------------------------------------------------------------- |
+//! | `enabled` | bool   | `false` turns the plugin off, `true` turns it on               |
+//! | `path`    | string | the file to load instead of searching for the plugin           |
+//! | `command` | string | the program of a plugin that runs as one                       |
+//! | `isolate` | bool   | run the plugin in a child process                              |
+//! | `watch`   | bool   | reload the plugin when its artifact or a source file changes   |
+//!
+//! Whether a plugin is on: a [`BUNDLED`] plugin is on unless its section says `enabled false`; any other plugin is on when it
+//! has a section, unless that says `enabled false`. See [`is_enabled`].
+//!
+//! Nothing here loads a plugin. The sections are read and checked, so a mistake in one is a message with a file and a line, and
+//! the host that loads the plugins reads the same values. This crate knows no core section, so the caller passes their names.
 
-use crate::ast::{Node, Prop, Scalar};
+use crate::ast::{Node, Scalar};
 use crate::diagnostic::Diagnostic;
 use crate::source::Span;
 
-/// What `stock` stands for, in load order: the plugins of the stock set.
-pub const STOCK_PLUGINS: &[&str] = &[
-    "floating",
-    "master",
-    "grid",
-    "monocle",
-    "dwindle",
-    "scrolling",
-    "workspaces",
-    "window-policy",
-    "decorations",
-    "window-menu",
-    "alerts",
-    "animations",
-    "binds",
-    "window-rules",
-    "overview",
-];
+/// The plugins that ship with Gnoblin and are on without a section. Empty until the stock plugins are bundled.
+pub const BUNDLED: &[&str] = &[];
 
-/// When the host restarts a program plugin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Restart {
-    /// Whenever it exits.
-    Always,
-    /// When it exits with a failure. The default.
-    OnFailure,
-    /// Never.
-    Never,
-}
+/// The keys of a plugin section that the host reads. Every other key belongs to the plugin.
+pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate", "watch"];
 
-impl Restart {
-    /// The spelling in the file.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Restart::Always => "always",
-            Restart::OnFailure => "on-failure",
-            Restart::Never => "never",
-        }
-    }
-}
+/// The reserved keys whose value is a boolean.
+pub const FLAG_KEYS: &[&str] = &["enabled", "isolate", "watch"];
 
-/// One entry of the block.
+/// One plugin section, read.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PluginEntry {
-    /// The plugin's name.
+pub struct PluginSection {
+    /// The plugin's name: the name of the node.
     pub name: String,
-    /// Where the entry is written (the first place, when later files changed it).
+    /// Where the section is written (the first place, when later files added to it).
     pub span: Span,
-    /// `path=`: the file to use instead of searching, as written.
+    /// `enabled`.
+    pub enabled: Option<bool>,
+    /// `path`: the file to use instead of searching, as written.
     pub path: Option<String>,
-    /// `watch=`: reload when the artifact or a source file changes.
+    /// `command`: the program of a plugin that runs as one, as written.
+    pub command: Option<String>,
+    /// `isolate`: run it in a child process.
+    pub isolate: Option<bool>,
+    /// `watch`: reload when the artifact or a source file changes.
     pub watch: Option<bool>,
-    /// `isolate=`: run it in a child process.
-    pub isolate: Option<bool>,
-    /// `restart=`: when the host restarts a program plugin.
-    pub restart: Option<Restart>,
-    /// The `command` child: the exact argv of a program plugin.
-    pub command: Option<Vec<String>>,
 }
 
-/// The merged `plugins` block.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Plugins {
-    /// Where the block is written (the first place).
-    pub span: Span,
-    /// `isolate=` on the block: run every native plugin in a child process.
-    pub isolate: Option<bool>,
-    /// The entries, in load order.
-    pub entries: Vec<PluginEntry>,
-}
-
-/// Replaces each `stock` child by one leaf for every stock plugin, at its place. `stock remove=#true` removes them all.
-pub(crate) fn expand_stock(children: Vec<Node>, diagnostics: &mut Vec<Diagnostic>) -> Vec<Node> {
-    let mut expanded = Vec::with_capacity(children.len());
-    for child in children {
-        if child.name != "stock" {
-            expanded.push(child);
-            continue;
-        }
-        let others = child.props.iter().filter(|prop| prop.name != "remove").count();
-        if !child.args.is_empty() || others > 0 || child.children.is_some() {
-            diagnostics.push(Diagnostic::error(
-                Some(child.span),
-                "`stock` takes no arguments, properties or block; to drop one stock plugin, write it with `remove=#true`".to_owned(),
-            ));
-            continue;
-        }
-        for name in STOCK_PLUGINS {
-            expanded.push(Node {
-                name: (*name).to_owned(),
-                ty: None,
-                span: child.span,
-                args: Vec::new(),
-                props: child.props.clone(),
-                children: None,
-            });
-        }
+impl PluginSection {
+    /// Whether the section leaves the plugin on: it does unless it says `enabled false`.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.enabled != Some(false)
     }
-    expanded
 }
 
-/// Reads the merged top-level nodes' `plugins` block, or `None` when there is none.
-pub(crate) fn read(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) -> Option<Plugins> {
-    let block = nodes.iter().find(|node| node.name == "plugins")?;
-    if !block.args.is_empty() {
-        diagnostics.push(Diagnostic::error(
-            Some(block.span),
-            "`plugins` takes no argument; its entries go in the block".to_owned(),
-        ));
+/// Whether the plugin `name` is on, given the section that names it (if any) and the list of bundled plugins.
+///
+/// A bundled plugin is on unless its section says `enabled false`. A plugin that is not bundled is on when it has a section
+/// that does not say `enabled false`.
+#[must_use]
+pub fn is_enabled(name: &str, section: Option<&PluginSection>, bundled: &[&str]) -> bool {
+    if bundled.contains(&name) {
+        section.is_none_or(PluginSection::is_on)
+    } else {
+        section.is_some_and(PluginSection::is_on)
     }
-    let Some(children) = &block.children else {
-        diagnostics.push(Diagnostic::error(
-            Some(block.span),
-            "`plugins` is a block: write `plugins { stock }`".to_owned(),
-        ));
-        return None;
-    };
-    let mut isolate = None;
-    for prop in &block.props {
-        match (prop.name.as_str(), &prop.value) {
-            ("isolate", Scalar::Bool(flag)) => isolate = Some(*flag),
-            ("isolate", other) => diagnostics.push(Diagnostic::error(
-                Some(prop.span),
-                format!("`isolate` must be #true or #false, not {}", other.kind()),
-            )),
-            (name, _) => diagnostics.push(Diagnostic::error(
-                Some(prop.span),
-                format!("`plugins` has no property `{name}`; the only one is `isolate`"),
-            )),
-        }
-    }
-    let entries = children.iter().filter_map(|child| entry(child, diagnostics)).collect();
-    Some(Plugins {
-        span: block.span,
-        isolate,
-        entries,
-    })
 }
 
-fn valid_name(name: &str) -> bool {
+/// Whether `name` can be a plugin's: letters, digits, `-` and `_`.
+#[must_use]
+pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
 }
 
-fn entry(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<PluginEntry> {
-    let before = diagnostics.len();
-    let fail = |diagnostics: &mut Vec<Diagnostic>, span: Span, message: String| {
-        diagnostics.push(Diagnostic::error(Some(span), message));
-    };
+/// Reads every top-level node of the merged tree whose name is not in `core` as a plugin section, in the order they were first
+/// written. A problem is pushed to `diagnostics`; a section with a problem is left out.
+pub fn read_sections(nodes: &[Node], core: &[&str], diagnostics: &mut Vec<Diagnostic>) -> Vec<PluginSection> {
+    nodes
+        .iter()
+        .filter(|node| !core.contains(&node.name.as_str()))
+        .filter_map(|node| read_section(node, diagnostics))
+        .collect()
+}
+
+fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<PluginSection> {
+    let mut found: Vec<Diagnostic> = Vec::new();
+    let mut fail = |span: Span, message: String| found.push(Diagnostic::error(Some(span), message));
     if !valid_name(&node.name) {
         fail(
-            diagnostics,
             node.span,
-            format!("`{}` is not a plugin name: use letters, digits, `-` and `_`", node.name),
-        );
-    }
-    if let Some(arg) = node.args.first() {
-        fail(
-            diagnostics,
-            arg.span,
             format!(
-                "the plugin `{}` takes no argument; set `path=` or add a `command` child",
+                "`{}` is not a plugin name: a section that is not a core one is a plugin's, and a plugin name has letters, digits, `-` and `_`",
                 node.name
             ),
         );
     }
-    let mut entry = PluginEntry {
+    let mut section = PluginSection {
         name: node.name.clone(),
         span: node.span,
+        enabled: None,
         path: None,
-        watch: None,
-        isolate: None,
-        restart: None,
         command: None,
+        isolate: None,
+        watch: None,
     };
-    for Prop { name, value, span, .. } in &node.props {
-        match (name.as_str(), value) {
-            ("path", Scalar::Str(path)) if !path.is_empty() => entry.path = Some(path.clone()),
-            ("path", _) => fail(diagnostics, *span, "`path` must be a non-empty string".to_owned()),
-            ("watch", Scalar::Bool(flag)) => entry.watch = Some(*flag),
-            ("isolate", Scalar::Bool(flag)) => entry.isolate = Some(*flag),
-            ("watch" | "isolate", other) => fail(
-                diagnostics,
-                *span,
-                format!("`{name}` must be #true or #false, not {}", other.kind()),
-            ),
-            ("restart", Scalar::Str(text)) => match text.as_str() {
-                "always" => entry.restart = Some(Restart::Always),
-                "on-failure" => entry.restart = Some(Restart::OnFailure),
-                "never" => entry.restart = Some(Restart::Never),
-                _ => fail(
-                    diagnostics,
-                    *span,
-                    format!("`restart` is \"always\", \"on-failure\" or \"never\", not \"{text}\""),
-                ),
+    let Some(children) = &node.children else {
+        // The shorthand: `overview false`.
+        match (node.args.as_slice(), node.props.first()) {
+            ([arg], None) => match arg.value.flag() {
+                Ok(flag) => section.enabled = Some(flag),
+                Err(message) => fail(arg.span, message),
             },
-            ("restart", _) => fail(
-                diagnostics,
-                *span,
-                "`restart` must be \"always\", \"on-failure\" or \"never\"".to_owned(),
-            ),
             _ => fail(
-                diagnostics,
-                *span,
-                format!("a plugin entry has no property `{name}`; it has path, watch, isolate and restart"),
+                node.span,
+                format!(
+                    "the plugin section `{name}` is a block, or a single true or false: write `{name} {{ … }}`, `{name} true` or `{name} false`",
+                    name = node.name
+                ),
             ),
         }
-    }
-    for child in node.kids() {
-        if child.name != "command" {
-            fail(
-                diagnostics,
-                child.span,
-                format!(
-                    "a plugin entry has no child `{}`; its only child is `command`",
-                    child.name
-                ),
-            );
-            continue;
-        }
-        let mut argv = Vec::new();
-        for arg in &child.args {
-            match &arg.value {
-                Scalar::Str(word) => argv.push(word.clone()),
-                other => fail(
-                    diagnostics,
-                    arg.span,
-                    format!("`command` is a list of strings, not {}", other.kind()),
-                ),
-            }
-        }
-        if argv.is_empty() {
-            fail(
-                diagnostics,
-                child.span,
-                "`command` needs the program and its arguments, as strings".to_owned(),
-            );
-        }
-        if child.children.is_some() || !child.props.is_empty() {
-            fail(
-                diagnostics,
-                child.span,
-                "`command` is a list of strings and nothing else".to_owned(),
-            );
-        }
-        entry.command = Some(argv);
-    }
-    if node.children.is_some() && entry.command.is_none() && diagnostics.len() == before {
+        let ok = found.is_empty();
+        diagnostics.extend(found);
+        return ok.then_some(section);
+    };
+    if let Some(arg) = node.args.first() {
         fail(
-            diagnostics,
-            node.span,
+            arg.span,
             format!(
-                "the block of `{}` needs a `command` child; without one, write it with no block",
+                "the plugin section `{}` takes no key; its settings go in the block",
                 node.name
             ),
         );
     }
-    (diagnostics.len() == before).then_some(entry)
+    if let Some(prop) = node.props.first() {
+        fail(
+            prop.span,
+            "properties are not allowed on a block; write them as children".to_owned(),
+        );
+    }
+    for child in children
+        .iter()
+        .filter(|child| RESERVED_KEYS.contains(&child.name.as_str()))
+    {
+        let value = match (child.args.as_slice(), child.props.first(), &child.children) {
+            ([arg], None, None) => &arg.value,
+            _ => {
+                fail(
+                    child.span,
+                    format!(
+                        "`{name}` takes one value and nothing else, as in `{name} {example}`",
+                        name = child.name,
+                        example = example(&child.name)
+                    ),
+                );
+                continue;
+            }
+        };
+        let span = child.args[0].span;
+        match child.name.as_str() {
+            "enabled" => set_flag(&mut section.enabled, value, span, &mut fail),
+            "isolate" => set_flag(&mut section.isolate, value, span, &mut fail),
+            "watch" => set_flag(&mut section.watch, value, span, &mut fail),
+            "path" => set_text(&mut section.path, "path", value, span, &mut fail),
+            _ => set_text(&mut section.command, "command", value, span, &mut fail),
+        }
+    }
+    let ok = found.is_empty();
+    diagnostics.extend(found);
+    ok.then_some(section)
+}
+
+fn example(key: &str) -> &'static str {
+    match key {
+        "path" => "\"~/dev/my-plugin/libmy_plugin.so\"",
+        "command" => "\"uv run plugin.py\"",
+        _ => "true",
+    }
+}
+
+fn set_flag(slot: &mut Option<bool>, value: &Scalar, span: Span, fail: &mut impl FnMut(Span, String)) {
+    match value.flag() {
+        Ok(flag) => *slot = Some(flag),
+        Err(message) => fail(span, message),
+    }
+}
+
+fn set_text(slot: &mut Option<String>, key: &str, value: &Scalar, span: Span, fail: &mut impl FnMut(Span, String)) {
+    match value {
+        Scalar::Str(text) if !text.is_empty() => *slot = Some(text.clone()),
+        _ => fail(span, format!("`{key}` must be a non-empty string")),
+    }
 }

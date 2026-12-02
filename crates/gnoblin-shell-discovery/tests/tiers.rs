@@ -1,4 +1,4 @@
-//! Each tier of the lookup, the precedence between tiers, and the XDG rules that decide where tiers 3 to 6 look.
+//! Each tier of the lookup, the precedence between tiers, and the XDG rules that decide where tiers 3 to 5 look.
 
 mod support;
 
@@ -45,7 +45,7 @@ fn the_command_line_beats_every_other_tier() {
     sandbox.touch("work/mine.js");
     sandbox.touch("home/.config/gnoblin/shell.ts");
     sandbox.touch("elsewhere/env.py");
-    sandbox.write("home/.config/gnoblin/config.toml", "[shell]\ndefault = \"a\"\n");
+    sandbox.write("home/.config/gnoblin/config.kdl", "myshell {\n    path \"a.so\"\n}\n");
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
     sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.py").into_os_string());
     let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("mine.js"))).expect("found");
@@ -199,301 +199,42 @@ fn an_unresolvable_gnoblin_shell_is_an_error_and_does_not_fall_through() {
 }
 
 #[test]
-fn gnoblin_shell_beats_the_config_file_and_the_directories() {
+fn gnoblin_shell_beats_the_directories() {
     let mut sandbox = Sandbox::new();
-    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n    a\n}\n");
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
     sandbox.touch("elsewhere/env.py");
     sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.py").into_os_string());
     assert_eq!(chosen(&sandbox).chosen_by, Tier::Environment);
 }
 
-// Tier 3: config.kdl.
+// `config.kdl` is no tier: a shell is a plugin now, and a plugin is loaded from its own section.
 
 #[test]
-fn a_plugins_entry_names_an_installed_shell() {
-    let sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    stock\n    tiler\n}\n",
-    );
-    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    let selection = chosen(&sandbox);
-    assert_eq!(selection.name, "tiler");
-    assert_eq!(selection.chosen_by, Tier::Config);
-    assert_eq!(selection.found_in, Tier::SystemShells);
-}
-
-#[test]
-fn the_first_entry_that_names_an_installed_shell_wins() {
-    let sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    firefox-rules\n    lines\n    tiler\n}\n",
-    );
-    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
-    sandbox.touch("usr/share/gnoblin/shells/lines.py");
-    assert_eq!(chosen(&sandbox).name, "lines");
-}
-
-#[test]
-fn a_stock_plugin_is_not_a_shell_even_when_a_shell_has_its_name() {
-    let sandbox = Sandbox::new();
-    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n    stock\n}\n");
-    sandbox.touch("usr/share/gnoblin/shells/floating.so");
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
-}
-
-#[test]
-fn an_entry_that_names_no_installed_shell_is_a_plugin_and_the_lookup_goes_on() {
-    let sandbox = Sandbox::new();
-    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n    firefox-rules\n}\n");
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
-}
-
-#[test]
-fn a_plugin_with_a_path_or_a_command_is_not_a_shell_name() {
-    let sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    tiler path=\"/x/libtiler.so\"\n}\n",
-    );
-    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
-}
-
-#[test]
-fn the_shell_entry_path_may_be_absolute() {
-    let sandbox = Sandbox::new();
-    let file = sandbox.touch("opt/tiler/shell.py");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        &format!("plugins {{\n    shell path=\"{}\"\n}}\n", file.display()),
-    );
-    let selection = chosen(&sandbox);
-    assert_eq!(selection.path, file);
-    assert_eq!(selection.chosen_by, Tier::Config);
-    assert_eq!(selection.found_in, Tier::Config);
-}
-
-#[test]
-fn the_shell_entry_path_is_relative_to_the_directory_holding_config_kdl() {
-    let mut sandbox = Sandbox::new();
-    let file = sandbox.touch("home/.config/gnoblin/shells/mine.js");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    shell path=\"shells/mine.js\"\n}\n",
-    );
-    // The working directory is somewhere else entirely.
-    sandbox.environment.working_dir = Some(sandbox.at("work"));
-    assert_eq!(chosen(&sandbox).path, file);
-}
-
-#[test]
-fn the_shell_entry_path_expands_a_leading_tilde() {
-    let sandbox = Sandbox::new();
-    let file = sandbox.touch("home/dev/mine.py");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    shell path=\"~/dev/mine.py\"\n}\n",
-    );
-    assert_eq!(chosen(&sandbox).path, file);
-}
-
-#[test]
-fn the_shell_entry_path_with_a_tilde_and_no_home_is_an_error() {
-    let mut sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    shell path=\"~/dev/mine.py\"\n}\n",
-    );
-    sandbox.environment.xdg_config_home = Some(sandbox.at("home/.config"));
-    sandbox.environment.home = None;
-    let error = run(&sandbox).expect_err("no home");
-    assert!(
-        matches!(
-            error,
-            DiscoveryError::PathUnusable {
-                source: Source::Config(_),
-                ..
-            }
-        ),
-        "{error}"
-    );
-}
-
-#[test]
-fn the_shell_entry_wins_over_an_entry_naming_an_installed_shell() {
-    let sandbox = Sandbox::new();
-    let file = sandbox.touch("opt/tiler/shell.py");
-    sandbox.touch("home/.local/share/gnoblin/shells/a.so");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        &format!("plugins {{\n    a\n    shell path=\"{}\"\n}}\n", file.display()),
-    );
-    assert_eq!(chosen(&sandbox).path, file);
-}
-
-#[test]
-fn a_missing_shell_entry_path_is_an_error_and_does_not_fall_through() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins {\n    shell path=\"ghost.so\"\n}\n",
-    );
-    let error = run(&sandbox).expect_err("no such file");
-    assert!(
-        matches!(
-            error,
-            DiscoveryError::PathMissing {
-                source: Source::Config(_),
-                ..
-            }
-        ),
-        "{error}"
-    );
-}
-
-#[test]
-fn the_shell_is_found_through_includes() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
-    sandbox.write("home/.config/gnoblin/config.kdl", "include \"conf.d/*.kdl\"\n");
-    sandbox.write("home/.config/gnoblin/conf.d/10-shell.kdl", "plugins {\n    tiler\n}\n");
-    assert_eq!(chosen(&sandbox).name, "tiler");
-}
-
-#[test]
-fn a_config_without_a_shell_is_skipped_and_still_supplies_isolate() {
+fn config_kdl_does_not_take_part_in_the_lookup() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/shell.js");
+    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
     sandbox.write(
         "home/.config/gnoblin/config.kdl",
-        "plugins isolate=#true {\n    stock\n}\n",
+        "tiler {\n    path \"/x/libtiler.so\"\n    isolate true\n}\nghost {\n    path \"ghost.so\"\n}\n",
     );
     let selection = chosen(&sandbox);
     assert_eq!(selection.chosen_by, Tier::UserConfig);
-    assert_eq!(selection.isolate, Some(true));
+    assert_eq!(selection.name, "shell");
+    assert!(selection.warnings.is_empty(), "{:?}", selection.warnings);
 }
 
 #[test]
-fn isolate_on_the_shell_entry_beats_isolate_on_the_block() {
-    let sandbox = Sandbox::new();
-    let file = sandbox.touch("opt/tiler/shell.py");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        &format!(
-            "plugins isolate=#true {{\n    shell path=\"{}\" isolate=#false\n}}\n",
-            file.display()
-        ),
-    );
-    assert_eq!(chosen(&sandbox).isolate, Some(false));
-}
-
-#[test]
-fn isolate_is_read_whichever_tier_chose_the_shell() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("work/mine.js");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins isolate=#false {\n    stock\n}\n",
-    );
-    let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("mine.js"))).expect("found");
-    assert_eq!(selection.isolate, Some(false));
-}
-
-#[test]
-fn isolate_is_absent_without_a_config() {
+fn a_config_kdl_that_cannot_be_read_does_not_stop_the_lookup() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/shell.js");
-    assert_eq!(chosen(&sandbox).isolate, None);
-}
-
-#[test]
-fn a_bad_key_chord_elsewhere_in_the_file_does_not_stop_the_lookup() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("usr/share/gnoblin/shells/tiler.so");
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "binds {\n    Super+NoSuchKey { spawn \"x\"; }\n}\nplugins {\n    tiler\n}\n",
-    );
-    assert_eq!(chosen(&sandbox).name, "tiler");
-}
-
-#[test]
-fn what_config_kdl_warns_about_is_a_warning_naming_its_file_and_place() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    let config = sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "include \"missing.kdl\" optional=#true\n",
-    );
+    sandbox.write("home/.config/gnoblin/config.kdl", "overview {\n");
     let selection = chosen(&sandbox);
-    assert_eq!(selection.warnings.len(), 1, "{:?}", selection.warnings);
-    assert_eq!(selection.warnings[0].source, config);
-    assert!(
-        selection.warnings[0].message.starts_with("1:1: "),
-        "{}",
-        selection.warnings[0]
-    );
+    assert_eq!(selection.chosen_by, Tier::UserConfig);
+    assert!(selection.warnings.is_empty(), "{:?}", selection.warnings);
 }
 
-#[test]
-fn a_broken_config_is_an_error_when_the_lookup_reaches_it() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    let config = sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n");
-    match run(&sandbox).expect_err("not KDL") {
-        DiscoveryError::Config(error) => {
-            assert_eq!(error.path, config);
-            assert!(
-                error.message.starts_with(&format!("{}:", config.display())),
-                "{}",
-                error.message
-            );
-        }
-        other => panic!("expected a config error, got {other}"),
-    }
-}
-
-#[test]
-fn a_broken_config_only_warns_when_a_higher_tier_chose_the_shell() {
-    let mut sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
-    let config = sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n");
-    sandbox.environment.gnoblin_shell = Some(sandbox.touch("elsewhere/env.py").into_os_string());
-    let selection = chosen(&sandbox);
-    assert_eq!(selection.chosen_by, Tier::Environment);
-    assert_eq!(selection.isolate, None);
-    assert_eq!(selection.warnings.len(), 1);
-    assert_eq!(selection.warnings[0].source, config);
-    assert!(
-        selection.warnings[0].message.starts_with("ignored: "),
-        "{}",
-        selection.warnings[0]
-    );
-}
-
-#[test]
-fn a_plugins_block_of_the_wrong_types_is_an_error() {
-    let sandbox = Sandbox::new();
-    sandbox.write(
-        "home/.config/gnoblin/config.kdl",
-        "plugins isolate=\"yes\" {\n    stock\n}\n",
-    );
-    let error = run(&sandbox).expect_err("a string is not a boolean");
-    assert!(
-        error.to_string().contains("`isolate` must be #true or #false"),
-        "{error}"
-    );
-}
-
-// Tier 4: the conventional user shells.
+// Tier 3: the conventional user shells.
 
 #[test]
 fn each_conventional_extension_is_found_with_its_language() {
@@ -560,7 +301,7 @@ fn a_directory_named_shell_is_not_a_conventional_shell() {
     assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
 }
 
-// Tier 5: the user's installed shells.
+// Tier 4: the user's installed shells.
 
 #[test]
 fn the_only_user_shell_is_chosen() {
@@ -650,7 +391,7 @@ fn user_shells_beat_system_shells() {
     assert_eq!(chosen(&sandbox).name, "mine");
 }
 
-// Tier 6: the system directories.
+// Tier 5: the system directories.
 
 #[test]
 fn the_first_data_directory_with_any_shell_decides() {
@@ -703,7 +444,7 @@ fn a_relative_xdg_data_dirs_entry_is_ignored() {
     assert_eq!(chosen(&sandbox).name, "absolute");
 }
 
-// Tier 7: the packaged default.
+// Tier 6: the packaged default.
 
 #[test]
 fn the_packaged_default_runs_on_a_fresh_install() {

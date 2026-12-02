@@ -4,6 +4,7 @@
 use kdl::{KdlDocument, KdlNode, KdlValue};
 
 use crate::diagnostic::Diagnostic;
+use crate::flags::{self, Rewritten};
 use crate::source::{FileId, Span};
 
 /// A KDL value.
@@ -61,6 +62,32 @@ impl Scalar {
         match self {
             Scalar::Bool(flag) => Some(*flag),
             _ => None,
+        }
+    }
+
+    /// The boolean this value is where a boolean is expected: `#true` or `#false`, or the bare words `true` and `false`,
+    /// which KDL 2.0 parses as strings. Anything else is an error that names what is accepted.
+    ///
+    /// # Errors
+    ///
+    /// A message of the form `expected true or false, not "yes"`.
+    pub fn flag(&self) -> Result<bool, String> {
+        match self {
+            Scalar::Bool(flag) => Ok(*flag),
+            Scalar::Str(text) if text == "true" => Ok(true),
+            Scalar::Str(text) if text == "false" => Ok(false),
+            other => Err(format!("expected true or false, not {}", other.quoted())),
+        }
+    }
+
+    /// The value as a message writes it.
+    fn quoted(&self) -> String {
+        match self {
+            Scalar::Null => "`#null`".to_owned(),
+            Scalar::Bool(flag) => format!("`#{flag}`"),
+            Scalar::Int(number) => number.to_string(),
+            Scalar::Float(number) => number.to_string(),
+            Scalar::Str(text) => format!("\"{text}\""),
         }
     }
 }
@@ -127,15 +154,22 @@ impl Node {
 }
 
 /// Converts a parsed document of `file` into nodes.
-pub(crate) fn convert(document: &KdlDocument, file: FileId) -> Vec<Node> {
-    document.nodes().iter().map(|node| convert_node(node, file)).collect()
+fn convert(document: &KdlDocument, file: FileId, map: &Rewritten) -> Vec<Node> {
+    document
+        .nodes()
+        .iter()
+        .map(|node| convert_node(node, file, map))
+        .collect()
 }
 
-fn span_of(file: FileId, offset: usize, len: usize) -> Span {
+/// The span of the `len` bytes at `offset` of the parsed text, as the file wrote them.
+fn span_of(file: FileId, map: &Rewritten, offset: usize, len: usize) -> Span {
+    let start = map.original(offset);
+    let end = map.original(offset + len);
     Span {
         file,
-        start: offset,
-        len,
+        start,
+        len: end.saturating_sub(start),
     }
 }
 
@@ -149,12 +183,12 @@ fn scalar(value: &KdlValue) -> Scalar {
     }
 }
 
-fn convert_node(node: &KdlNode, file: FileId) -> Node {
+fn convert_node(node: &KdlNode, file: FileId, map: &Rewritten) -> Node {
     let mut args = Vec::new();
     let mut props: Vec<Prop> = Vec::new();
     for entry in node.entries() {
         let ty = entry.ty().map(|ty| ty.value().to_owned());
-        let span = span_of(file, entry.span().offset(), entry.span().len());
+        let span = span_of(file, map, entry.span().offset(), entry.span().len());
         match entry.name() {
             None => args.push(Arg {
                 value: scalar(entry.value()),
@@ -179,17 +213,18 @@ fn convert_node(node: &KdlNode, file: FileId) -> Node {
     Node {
         name: node.name().value().to_owned(),
         ty: node.ty().map(|ty| ty.value().to_owned()),
-        span: span_of(file, node.span().offset(), node.span().len()),
+        span: span_of(file, map, node.span().offset(), node.span().len()),
         args,
         props,
-        children: node.children().map(|children| convert(children, file)),
+        children: node.children().map(|children| convert(children, file, map)),
     }
 }
 
 /// Parses `text` (the content of `file`) into nodes, or one error for each problem the parser found.
 pub(crate) fn parse(text: &str, file: FileId) -> Result<Vec<Node>, Vec<Diagnostic>> {
-    match text.parse::<KdlDocument>() {
-        Ok(document) => Ok(convert(&document, file)),
+    let map = flags::rewrite(text);
+    match map.text.parse::<KdlDocument>() {
+        Ok(document) => Ok(convert(&document, file, &map)),
         Err(error) => {
             let mut found: Vec<Diagnostic> = error
                 .diagnostics
@@ -205,7 +240,7 @@ pub(crate) fn parse(text: &str, file: FileId) -> Result<Vec<Node>, Vec<Diagnosti
                         message.push_str(&format!(". {help}"));
                     }
                     Diagnostic::error(
-                        Some(span_of(file, diagnostic.span.offset(), diagnostic.span.len())),
+                        Some(span_of(file, &map, diagnostic.span.offset(), diagnostic.span.len())),
                         message,
                     )
                 })

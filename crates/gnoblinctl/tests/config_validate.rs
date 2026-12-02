@@ -41,7 +41,7 @@ fn with_no_file_the_users_config_kdl_is_checked_with_everything_it_includes() {
         "monitors {\n    global-scale 2\n}\ninclude \"conf.d/*.kdl\"\n",
         &[
             ("conf.d/10-output.kdl", "output \"DP-1\" {\n    scale 1.5\n}\n"),
-            ("conf.d/20-compositor.kdl", "compositor {\n    debug #true\n}\n"),
+            ("conf.d/20-compositor.kdl", "compositor {\n    debug true\n}\n"),
         ],
     );
     let run = validate(root.path(), &[]);
@@ -54,7 +54,7 @@ fn a_problem_in_an_included_file_names_that_file_line_and_column_and_exits_1() {
     let root = config_home(
         "include \"conf.d/*.kdl\"\n",
         &[
-            ("conf.d/10-fine.kdl", "compositor {\n    debug #true\n}\n"),
+            ("conf.d/10-fine.kdl", "compositor {\n    debug true\n}\n"),
             ("conf.d/20-bad.kdl", "\noutput \"DP-1\" {\n    scale 9\n}\n"),
         ],
     );

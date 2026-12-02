@@ -50,7 +50,7 @@ impl Language {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigPath {
     path: PathBuf,
-    tier: Tier,
+    tier: Option<Tier>,
     exists: bool,
     language: Option<Language>,
     warnings: Vec<String>,
@@ -62,9 +62,10 @@ impl ConfigPath {
         &self.path
     }
 
-    /// The tier of the lookup that chose the file; for a first login it is [`Tier::UserConfig`], the tier the new
-    /// file would be found in.
-    pub fn tier(&self) -> Tier {
+    /// The discovery tier that chose the file; for a first login it is [`Tier::UserConfig`], the tier the new file
+    /// would be found in. `None` for `config.kdl`, which is the configuration whichever shell runs and is no tier of the
+    /// shell lookup.
+    pub fn tier(&self) -> Option<Tier> {
         self.tier
     }
 
@@ -134,7 +135,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
     {
         return Ok(ConfigPath {
             path: file,
-            tier: Tier::Config,
+            tier: None,
             exists: true,
             language: None,
             warnings: Vec::new(),
@@ -148,7 +149,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
                 _ => None,
             };
             Ok(ConfigPath {
-                tier: selection.chosen_by,
+                tier: Some(selection.chosen_by),
                 path: selection.path,
                 exists: true,
                 language,
@@ -161,7 +162,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
                 .ok_or(LocateError::NoHome)?;
             Ok(ConfigPath {
                 path,
-                tier: Tier::UserConfig,
+                tier: Some(Tier::UserConfig),
                 exists: false,
                 language: Some(Language::TypeScript),
                 warnings: Vec::new(),
@@ -192,7 +193,7 @@ mod tests {
     fn a_relative_config_home_is_ignored() {
         let found = locate(&environment(Some("/home/user"), Some("relative/config"))).expect("home fallback");
         assert_eq!(found.path(), Path::new("/home/user/.config/gnoblin/shell.ts"));
-        assert_eq!(found.tier(), Tier::UserConfig);
+        assert_eq!(found.tier(), Some(Tier::UserConfig));
         assert!(!found.exists());
     }
 

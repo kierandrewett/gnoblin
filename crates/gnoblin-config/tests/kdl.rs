@@ -1,5 +1,5 @@
-//! `config.kdl` end to end in the document layer: the lowering table, the schema's collections, the `output` section, plugin
-//! sections, the `plugins` block in the document, and a message for every problem that names file, line and column.
+//! `config.kdl` end to end in the document layer: the lowering table, the schema's collections, booleans written `true` and
+//! `false`, the `output` section, plugin sections, and a message for every problem that names file, line and column.
 
 use std::fs;
 use std::path::PathBuf;
@@ -83,7 +83,7 @@ fn warnings(document: &Document) -> Vec<String> {
 
 #[test]
 fn a_leaf_with_one_argument_is_the_scalar() {
-    let document = document("cursor {\n    size 32\n    theme \"Adwaita\"\n}\ncompositor {\n    debug #true\n}\n");
+    let document = document("cursor {\n    size 32\n    theme \"Adwaita\"\n}\ncompositor {\n    debug true\n}\n");
     let value = &document.value;
     assert_eq!(value_at(value, &["cursor", "size"]), &Value::Integer(32));
     assert_eq!(value_at(value, &["cursor", "theme"]), &Value::string("Adwaita"));
@@ -152,8 +152,8 @@ fn a_leaf_with_properties_only_is_a_table_and_with_arguments_as_well_it_has_args
 }
 
 #[test]
-fn a_block_is_a_table_of_its_children_and_its_properties() {
-    let document = document("my-plugin colour=\"red\" {\n    size 3\n}\n");
+fn a_block_is_a_table_of_its_children() {
+    let document = document("my-plugin {\n    colour \"red\"\n    size 3\n}\n");
     assert_eq!(
         value_at(&document.value, &["plugin-sections", "my-plugin"]),
         &Value::table([("colour", Value::string("red")), ("size", Value::Integer(3))])
@@ -161,11 +161,11 @@ fn a_block_is_a_table_of_its_children_and_its_properties() {
 }
 
 #[test]
-fn a_property_and_a_child_of_one_name_is_an_error_with_a_place() {
+fn a_property_on_a_block_is_refused_with_its_place_and_nothing_is_lowered() {
     let document = document("my-plugin size=1 {\n    size 3\n}\n");
     assert_eq!(
         errors(&document),
-        vec!["config.kdl:2:5: `size` is written both as a property and as a child"]
+        vec!["config.kdl:1:11: properties are not allowed on a block; write them as children"]
     );
 }
 
@@ -273,8 +273,8 @@ fn a_one_item_command_is_a_list_of_one() {
 #[test]
 fn gestures_are_a_list_with_the_key_as_the_name_and_a_path_of_points() {
     let config = config(
-        // The points of a path repeat, so each needs a key, and a node with a key is a block: `point 1 x=0 y=0 {}`.
-        "touchpad-gestures {\n    gesture \"three-right\" {\n        gesture \"swipe\"\n        fingers 3\n        path {\n            point 1 x=0 y=0 {}\n            point 2 x=0.5 y=0 {}\n        }\n        command \"foot\"\n    }\n}\n",
+        // The points of a path repeat, so each needs a key, and a node with a key is a block: `point 1 { x 0; y 0 }`.
+        "touchpad-gestures {\n    gesture \"three-right\" {\n        gesture \"swipe\"\n        fingers 3\n        path {\n            point 1 {\n                x 0\n                y 0\n            }\n            point 2 {\n                x 0.5\n                y 0\n            }\n        }\n        command \"foot\"\n    }\n}\n",
     );
     assert_eq!(config.touchpad_gestures.len(), 1);
     assert_eq!(config.touchpad_gestures[0].name.as_deref(), Some("three-right"));
@@ -294,7 +294,7 @@ fn a_map_entry_with_no_key_is_an_error() {
     let fine = document("output {\n}\noutput \"A\" {\n    scale 1\n}\nautostart \"x\" {\n    command \"y\"\n}\n");
     assert!(errors(&fine).is_empty(), "{:?}", fine.messages());
     // `tablet` inside `input` feeds the `tablets` map, and an entry of a map needs a key.
-    let document = document("input {\n    tablet {\n        left-handed #true\n    }\n}\n");
+    let document = document("input {\n    tablet {\n        left-handed true\n    }\n}\n");
     let found = errors(&document);
     assert!(
         found
@@ -345,7 +345,7 @@ fn every_collection_of_the_schema_has_a_shape_the_front_end_reads() {
 #[test]
 fn an_output_section_reads_every_setting() {
     let config = config(
-        "output \"DP-2\" {\n    mode \"2560x1440@144\"\n    scale 1.25\n    supersample 2\n    transform \"rotate-90\"\n    position x=0 y=0\n    enabled #false\n    mirror-of \"DP-1\"\n}\n",
+        "output \"DP-2\" {\n    mode \"2560x1440@144\"\n    scale 1.25\n    supersample 2\n    transform \"rotate-90\"\n    position x=0 y=0\n    enabled false\n    mirror-of \"DP-1\"\n}\n",
     );
     let outputs = &config.output.expect("outputs").output;
     let output = &outputs["DP-2"];
@@ -439,10 +439,10 @@ fn an_output_mistake_is_an_error_with_its_place() {
         (
             "output \"A\" {\n    enabled 1\n}\n",
             "config.kdl:2:13",
-            "output.A.enabled",
+            "output.A.enabled: expected true or false, not 1",
         ),
         (
-            "output \"A\" {\n    primary #true\n}\n",
+            "output \"A\" {\n    primary true\n}\n",
             "config.kdl:2:5",
             "output.A.primary",
         ),
@@ -543,16 +543,114 @@ fn the_span_table_is_keyed_by_path_so_a_dot_in_a_key_is_not_a_separator() {
     assert!(document.spans.get(&other).is_none());
 }
 
-// --- Plugin sections and the plugins block --------------------------------------------------------------------------
+// --- Booleans ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_boolean_setting_is_true_or_false_written_bare_or_with_a_hash() {
+    for (written, expect) in [("true", true), ("#true", true), ("false", false), ("#false", false)] {
+        let document = document(&format!("compositor {{\n    debug {written}\n}}\n"));
+        assert!(document.accepted().is_some(), "{written}: {:?}", document.messages());
+        assert_eq!(
+            value_at(&document.value, &["compositor", "debug"]),
+            &Value::Bool(expect),
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn a_word_that_is_not_true_or_false_is_refused_where_the_schema_wants_a_boolean() {
+    for (written, shown) in [
+        ("\"yes\"", "\"yes\""),
+        ("yes", "\"yes\""),
+        ("on", "\"on\""),
+        ("\"True\"", "\"True\""),
+        ("1", "1"),
+        ("0.5", "0.5"),
+    ] {
+        let document = document(&format!("compositor {{\n    debug {written}\n}}\n"));
+        assert_eq!(
+            errors(&document),
+            vec![format!(
+                "config.kdl:2:11: compositor.debug: expected true or false, not {shown}"
+            )],
+            "{written}"
+        );
+        assert!(document.config.is_none(), "an error stops validation");
+    }
+}
+
+#[test]
+fn a_boolean_setting_with_no_value_is_refused_and_says_how_to_write_it() {
+    let document = document("compositor {\n    debug\n}\n");
+    assert_eq!(
+        errors(&document),
+        vec!["config.kdl:2:5: `debug` needs a value: write `debug true` or `debug false`"]
+    );
+}
+
+#[test]
+fn booleans_are_read_in_records_collections_and_maps_of_booleans() {
+    let config = config(
+        "output \"DP-2\" {\n    enabled false\n}\nprotocols {\n    wlr-layer-shell false\n}\ninput {\n    keyboard {\n        accessibility {\n            bounce-keys {\n                enabled true\n            }\n        }\n    }\n}\n",
+    );
+    assert_eq!(
+        value_at(config.document(), &["output", "DP-2", "enabled"]),
+        &Value::Bool(false)
+    );
+    assert_eq!(
+        value_at(config.document(), &["protocols", "wlr-layer-shell"]),
+        &Value::Bool(false)
+    );
+    assert_eq!(
+        value_at(
+            config.document(),
+            &["input", "keyboard", "accessibility", "bounce-keys", "enabled"]
+        ),
+        &Value::Bool(true)
+    );
+}
+
+#[test]
+fn a_boolean_that_also_takes_inherit_keeps_that_word_and_names_all_three_when_it_refuses() {
+    let inherit = config(
+        "input {\n    keyboard {\n        accessibility {\n            bounce-keys {\n                enabled inherit\n            }\n        }\n    }\n}\n",
+    );
+    assert_eq!(
+        value_at(
+            inherit.document(),
+            &["input", "keyboard", "accessibility", "bounce-keys", "enabled"]
+        ),
+        &Value::string("inherit")
+    );
+    let refused = document(
+        "input {\n    keyboard {\n        accessibility {\n            bounce-keys {\n                enabled \"maybe\"\n            }\n        }\n    }\n}\n",
+    );
+    assert_eq!(
+        errors(&refused),
+        vec![
+            "config.kdl:5:25: input.keyboard.accessibility.bounce-keys.enabled: expected true, false or \"inherit\", not \"maybe\""
+        ]
+    );
+}
+
+#[test]
+fn a_value_that_is_not_a_boolean_setting_is_not_cast() {
+    // `theme` takes a string: the word `true` is the string `true`, and is the schema's to judge.
+    let document = document("cursor {\n    theme true\n}\n");
+    assert_eq!(value_at(&document.value, &["cursor", "theme"]), &Value::string("true"));
+}
+
+// --- Plugin sections --------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() {
     let document = document(
-        "plugins {\n    stock\n    focus-dim\n}\nmaster {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n}\n",
+        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    watch true\n}\nclock-sync {\n    command \"uv run clock_sync.py\"\n    isolate true\n}\ncursor {\n    size 24\n}\n",
     );
     assert!(document.accepted().is_some(), "{:?}", document.messages());
     assert_eq!(
-        value_at(&document.value, &["plugin-sections", "master", "ratio"]),
+        value_at(&document.value, &["plugin-sections", "dwindle", "ratio"]),
         &Value::Float(0.6)
     );
     assert_eq!(
@@ -560,122 +658,106 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
         &Value::string("mpv"),
         "a plugin's schema is the plugin's: the core lowers a one-argument leaf to the scalar"
     );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "focus-dim", "watch"]),
+        &Value::Bool(true),
+        "a reserved key is a boolean"
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "clock-sync"]),
+        &Value::table([
+            ("command", Value::string("uv run clock_sync.py")),
+            ("isolate", Value::Bool(true))
+        ])
+    );
     assert_eq!(warnings(&document), Vec::<String>::new());
 }
 
 #[test]
-fn a_section_of_a_removed_plugin_is_a_warning_that_says_where_it_was_removed() {
-    let home = Home::new();
-    home.write(
-        "config.kdl",
-        "plugins {\n    stock\n    focus-dim\n}\nfocus-dim {\n    opacity 0.8\n}\ninclude \"conf.d/*.kdl\"\n",
-    );
-    home.write(
-        "conf.d/90-laptop.kdl",
-        "plugins {\n    other\n    focus-dim remove=#true\n}\n",
-    );
-    let document = home.read();
+fn a_leaf_with_a_boolean_is_a_plugin_section_that_sets_enabled() {
+    let document = document("overview false\nfirefox-rules true\ndwindle {\n    enabled false\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
     assert_eq!(
-        warnings(&document),
-        vec![
-            "config.kdl:5:1: `focus-dim` names no enabled plugin (removed at conf.d/90-laptop.kdl:3:5), so the section is unused"
-        ]
+        value_at(&document.value, &["plugin-sections", "overview"]),
+        &Value::table([("enabled", Value::Bool(false))])
     );
-    assert!(document.accepted().is_some());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "firefox-rules"]),
+        &Value::table([("enabled", Value::Bool(true))])
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "dwindle"]),
+        value_at(&document.value, &["plugin-sections", "overview"]),
+        "`overview false` is `overview {{ enabled false }}`"
+    );
+    let names: Vec<(&str, Option<bool>)> = document
+        .plugins
+        .iter()
+        .map(|section| (section.name.as_str(), section.enabled))
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("overview", Some(false)),
+            ("firefox-rules", Some(true)),
+            ("dwindle", Some(false))
+        ],
+        "in the order the sections were first written"
+    );
 }
 
 #[test]
-fn a_misspelt_section_is_a_warning_with_a_suggestion_and_is_not_an_error() {
-    let document = document("plugins {\n    stock\n}\ndwindel {\n    ratio 0.5\n}\n");
+fn a_reserved_key_that_is_not_what_it_has_to_be_is_an_error_with_its_place_and_no_document() {
+    let document = document("p {\n    enabled \"yes\"\n    path \"\"\n}\nq 3\ncursor {\n    size 24\n}\n");
+    assert!(document.config.is_none());
+    assert_eq!(
+        errors(&document),
+        vec![
+            "config.kdl:2:13: expected true or false, not \"yes\"",
+            "config.kdl:3:10: `path` must be a non-empty string",
+            "config.kdl:5:3: expected true or false, not 3",
+        ]
+    );
+}
+
+#[test]
+fn a_name_one_typing_mistake_from_a_core_section_is_a_warning_with_a_suggestion_and_is_kept() {
+    let document = document("cursr {\n    size 24\n}\n");
     assert_eq!(
         warnings(&document),
-        vec!["config.kdl:4:1: `dwindel` belongs to no plugin; did you mean `dwindle`?"]
+        vec!["config.kdl:1:1: `cursr` is no core section and no bundled plugin has that name; did you mean `cursor`?"]
     );
     assert!(document.accepted().is_some());
     assert!(
         value_at(&document.value, &["plugin-sections"])
             .as_table()
             .expect("a table")
-            .contains_key("dwindel")
+            .contains_key("cursr")
     );
 }
 
 #[test]
-fn a_section_of_nothing_known_is_a_warning_and_is_kept() {
-    let document = document("plugins {\n    stock\n}\nunheard-of {\n    x 1\n}\n");
-    assert_eq!(
-        warnings(&document),
-        vec!["config.kdl:4:1: `unheard-of` is no core section and names no enabled plugin, so the section is unused"]
-    );
+fn any_other_section_may_be_an_installed_plugin_and_is_accepted_without_a_warning() {
+    let document = document("unheard-of {\n    x 1\n}\nfocus-dim false\n");
+    assert_eq!(warnings(&document), Vec::<String>::new());
+    assert!(document.accepted().is_some());
 }
 
 #[test]
-fn with_no_plugins_block_the_stock_set_owns_its_sections() {
-    let document = document("master {\n    ratio 0.5\n}\nbinds {\n}\nfocus-dim {\n    x 1\n}\n");
-    assert_eq!(
-        warnings(&document),
-        vec!["config.kdl:6:1: `focus-dim` is no core section and names no enabled plugin, so the section is unused"]
-    );
-}
-
-#[test]
-fn a_plugin_may_not_take_the_name_of_a_core_section() {
-    let document = document("plugins {\n    cursor\n    workspaces\n}\n");
+fn plugins_is_not_a_section() {
+    let document = document("plugins {\n    stock\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].starts_with("config.kdl:2:5: the plugin `cursor` has the name of a core section"),
+        found[0].starts_with("config.kdl:1:1: `plugins` is not a section"),
         "{found:?}"
     );
 }
 
 #[test]
-fn the_plugins_block_is_in_the_document_in_load_order() {
+fn plugin_sections_are_stored_and_come_back_from_the_last_good_store() {
     let document = document(
-        "plugins isolate=#true {\n    first path=\"~/a.so\" watch=#true\n    second {\n        command \"uv\" \"run\" \"x.py\"\n    }\n    third restart=\"never\"\n}\n",
-    );
-    assert!(document.accepted().is_some(), "{:?}", document.messages());
-    let plugins = value_at(&document.value, &["plugins"]);
-    assert_eq!(value_at(plugins, &["isolate"]), &Value::Bool(true));
-    let entries = value_at(plugins, &["entries"]).as_list().expect("a list");
-    let names: Vec<&str> = entries
-        .iter()
-        .filter_map(|entry| {
-            entry
-                .as_table()
-                .and_then(|table| table.get("name"))
-                .and_then(Value::as_str)
-        })
-        .collect();
-    assert_eq!(
-        names,
-        vec!["first", "second", "third"],
-        "load order, which a table would sort"
-    );
-    assert_eq!(value_at(&entries[0], &["path"]), &Value::string("~/a.so"));
-    assert_eq!(
-        value_at(&entries[1], &["command"]),
-        &Value::List(vec![Value::string("uv"), Value::string("run"), Value::string("x.py")])
-    );
-    assert_eq!(value_at(&entries[2], &["restart"]), &Value::string("never"));
-}
-
-#[test]
-fn a_mistake_in_the_plugins_block_is_an_error_naming_its_place_and_no_document() {
-    let document = document("plugins {\n    p restart=\"sometimes\"\n}\ncursor {\n    size 24\n}\n");
-    assert!(document.config.is_none());
-    let found = errors(&document);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].starts_with("config.kdl:2:7: `restart` is \"always\""),
-        "{found:?}"
-    );
-}
-
-#[test]
-fn plugin_sections_and_plugins_are_stored_and_come_back_from_the_last_good_store() {
-    let document = document(
-        "plugins {\n    stock\n    mine\n}\nmine {\n    rule \"a\" {\n        x 1\n    }\n}\ncursor {\n    size 30\n}\n",
+        "mine {\n    rule \"a\" {\n        x 1\n    }\n    watch true\n}\noverview false\ncursor {\n    size 30\n}\n",
     );
     let config = document.accepted().expect("an accepted document").clone();
     let state = tempfile::tempdir().expect("a state directory");
@@ -687,10 +769,9 @@ fn plugin_sections_and_plugins_are_stored_and_come_back_from_the_last_good_store
     assert_eq!(back.cursor.as_ref().and_then(|cursor| cursor.size), Some(30));
     let sections = value_at(back.document(), &["plugin-sections", "mine", "rule"]);
     assert_eq!(sections.as_list().map(<[Value]>::len), Some(1));
-    assert!(
-        value_at(back.document(), &["plugins", "entries"])
-            .as_list()
-            .is_some_and(|list| list.len() > 2)
+    assert_eq!(
+        value_at(back.document(), &["plugin-sections", "overview", "enabled"]),
+        &Value::Bool(false)
     );
 }
 
@@ -706,17 +787,127 @@ fn the_name_the_document_keeps_plugin_sections_under_is_reserved() {
 }
 
 #[test]
-fn the_dx_example_core_part_is_accepted() {
-    // The first example of PluginDX.md, with what is still a core section here: input, input-sources, output, plugins.
-    let text = "include optional=#true \"colours.kdl\"\n\
-input {\n    keyboard {\n        delay 250               // ms before a held key repeats\n        repeat-interval 33\n    }\n    touchpad {\n        tap-to-click #true\n        natural-scroll #true\n    }\n}\n\
+fn the_dx_example_is_accepted() {
+    // The first example of PluginDX.md: core sections, a bundled plugin turned off, and plugins with settings.
+    let text = "include \"colours.kdl\" optional=true\n\
+input {\n    keyboard {\n        delay 250               // ms before a held key repeats\n        repeat-interval 33\n    }\n    touchpad {\n        tap-to-click true\n        natural-scroll true\n    }\n}\n\
 input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n    source \"us\" {\n        type \"xkb\"\n    }\n}\n\
 output \"DP-2\" {\n    mode \"2560x1440@144\"\n    position x=0 y=0\n}\n\
-plugins {\n    stock\n    overview remove=#true\n    focus-dim\n}\n\
-master {\n    ratio 0.55\n}\n\
+overview false\n\
+focus-dim {\n    opacity 0.8\n}\n\
+dwindle {\n    ratio 0.55\n}\n\
 include \"conf.d/*.kdl\"\n";
     let document = document(text);
     assert!(document.accepted().is_some(), "{:#?}", document.messages());
+}
+
+// --- The approved sample ------------------------------------------------------------------------------------------------
+
+/// Kieran's approved `config.kdl`: two files, an include of a drop-in directory, an optional include that is missing, core
+/// sections, and plugin sections. It is read exactly as written.
+fn approved() -> Home {
+    let home = Home::new();
+    home.write("config.kdl", include_str!("fixtures/approved/config.kdl"));
+    home.write(
+        "conf.d/90-laptop.kdl",
+        include_str!("fixtures/approved/conf.d/90-laptop.kdl"),
+    );
+    home
+}
+
+#[test]
+fn the_approved_sample_is_accepted_and_merges_the_drop_in_into_the_output() {
+    let document = approved().read();
+    assert!(document.accepted().is_some(), "{:#?}", document.messages());
+    assert_eq!(
+        warnings(&document),
+        vec!["config.kdl:2:1: the optional file `local.kdl` does not exist, so nothing is included"],
+        "the one thing to say is that the optional include is missing"
+    );
+    let config = document.accepted().expect("accepted");
+    let outputs = &config.output.as_ref().expect("outputs").output;
+    let dp2 = &outputs["DP-2"];
+    assert_eq!(dp2.mode.as_deref(), Some("2560x1440@144"));
+    assert_eq!(dp2.scale, Some(1.25), "the drop-in's scale");
+    assert_eq!(
+        dp2.position.as_ref().map(|position| (position.x, position.y)),
+        Some((Some(0), Some(0)))
+    );
+    assert_eq!(outputs["eDP-1"].scale, Some(1.5));
+    assert_eq!(
+        value_at(config.document(), &["input", "keyboard", "delay"]),
+        &Value::Integer(250)
+    );
+    assert_eq!(
+        value_at(config.document(), &["input", "keyboard", "repeat-interval"]),
+        &Value::Integer(33)
+    );
+    assert_eq!(
+        value_at(config.document(), &["input", "touchpad", "tap-to-click"]),
+        &Value::Bool(true)
+    );
+    assert_eq!(
+        value_at(config.document(), &["window-management", "focus-mode"]),
+        &Value::string("hover")
+    );
+}
+
+#[test]
+fn the_approved_sample_has_four_plugin_sections_and_the_load_keys_are_typed() {
+    let document = approved().read();
+    let plugins: Vec<_> = document
+        .plugins
+        .iter()
+        .map(|section| {
+            (
+                section.name.as_str(),
+                section.enabled,
+                section.path.as_deref(),
+                section.watch,
+            )
+        })
+        .collect();
+    assert_eq!(
+        plugins,
+        vec![
+            ("myshell", None, Some("~/.local/lib/gnoblin/myshell.so"), None),
+            ("overview", Some(false), None, None),
+            ("dwindle", None, None, None),
+            ("firefox-rules", None, None, Some(true)),
+        ]
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "overview"]),
+        &Value::table([("enabled", Value::Bool(false))])
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "dwindle", "ratio"]),
+        &Value::Float(0.6)
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "firefox-rules", "watch"]),
+        &Value::Bool(true)
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "myshell", "path"]),
+        &Value::string("~/.local/lib/gnoblin/myshell.so")
+    );
+}
+
+#[test]
+fn the_approved_sample_with_an_empty_drop_in_directory_is_the_main_file_alone() {
+    let home = Home::new();
+    home.write("config.kdl", include_str!("fixtures/approved/config.kdl"));
+    fs::create_dir_all(home.dir.path().join("conf.d")).expect("an empty conf.d");
+    let document = home.read();
+    assert!(document.accepted().is_some(), "{:#?}", document.messages());
+    let config = document.accepted().expect("accepted");
+    assert_eq!(
+        config.output.as_ref().expect("outputs").output["DP-2"].scale,
+        None,
+        "no drop-in, no scale"
+    );
+    assert_eq!(warnings(&document).len(), 1, "{:?}", warnings(&document));
 }
 
 #[test]

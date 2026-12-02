@@ -511,7 +511,7 @@ mod tests {
             "monitors {\n    global-scale 2\n}\ninclude \"conf.d/*.kdl\"\n",
         )
         .expect("config");
-        std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug #true\n}\n").expect("a valid include");
+        std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug true\n}\n").expect("a valid include");
         std::fs::write(dir.join("conf.d/20-bad.kdl"), "\nmonitors {\n    global-scale 9\n}\n").expect("a bad include");
         let mut out = Vec::new();
         let result = validate(Some(&dir.join("config.kdl")), false, &mut out);

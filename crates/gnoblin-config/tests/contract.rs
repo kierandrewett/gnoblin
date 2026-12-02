@@ -117,14 +117,9 @@ const REWRITE_ONLY_KEYS: &[(&str, &str, &str)] = &[
         "the per-output settings of config.kdl, keyed by connector name and applied by the compositor when the connector appears and when the section changes",
     ),
     (
-        "plugins",
-        "0.2.0",
-        "the plugins block of config.kdl: which plugins load and in what order, carried and checked, loaded by the plugin host",
-    ),
-    (
         "plugin-sections",
         "0.2.0",
-        "the sections of config.kdl that belong to plugins, carried whole for the plugin that owns each",
+        "the sections of config.kdl that belong to plugins, by plugin name: the host's keys (enabled, path, command, isolate, watch) and the plugin's own, carried for the plugin that owns each",
     ),
     (
         "notifications",

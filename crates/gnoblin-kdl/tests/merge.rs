@@ -1,4 +1,4 @@
-//! The merge rules, each by its syntax alone: blocks, keyed blocks, leaves, `reset`, `remove`, position, chords, spans.
+//! The merge rules, each by its syntax alone: blocks, keyed blocks, leaves, position, chords, spans.
 
 mod common;
 
@@ -30,13 +30,13 @@ fn blocks_merge_through_several_levels() {
         "input {\n    keyboard {\n        delay 250\n    }\n}\ninclude \"more.kdl\"\n",
         &[(
             "more.kdl",
-            "input {\n    keyboard {\n        repeat-interval 33\n    }\n    touchpad {\n        tap #true\n    }\n}\n",
+            "input {\n    keyboard {\n        repeat-interval 33\n    }\n    touchpad {\n        tap true\n    }\n}\n",
         )],
     );
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(
         tree,
-        "input {\n  keyboard {\n    delay 250\n    repeat-interval 33\n  }\n  touchpad {\n    tap #true\n  }\n}\n"
+        "input {\n  keyboard {\n    delay 250\n    repeat-interval 33\n  }\n  touchpad {\n    tap \"true\"\n  }\n}\n"
     );
 }
 
@@ -75,120 +75,17 @@ fn a_merged_node_keeps_the_position_where_it_first_appeared() {
 }
 
 #[test]
-fn reset_drops_what_an_earlier_block_held_and_keeps_its_position() {
-    let (tree, errs, _) = merged(
-        "a 1\nmaster {\n    ratio 0.5\n    count 3\n}\nb 2\nmaster reset=#true {\n    ratio 0.7\n}\n",
-        &[],
-    );
+fn a_leaf_with_properties_replaces_an_earlier_leaf_whole() {
+    let (tree, errs, _) = merged("position x=0 y=0\nposition x=3\nsize w=1 h=2\n", &[]);
     assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(tree, "a 1\nmaster {\n  ratio 0.7\n}\nb 2\n");
+    assert_eq!(tree, "position x=3\nsize w=1 h=2\n");
 }
 
 #[test]
-fn reset_on_a_keyed_block_resets_only_that_key() {
-    let (tree, _, _) = merged(
-        "output \"A\" {\n    scale 1\n    mode \"x\"\n}\noutput \"B\" {\n    scale 2\n}\noutput \"A\" reset=#true {\n    scale 3\n}\n",
-        &[],
-    );
-    assert_eq!(tree, "output \"A\" {\n  scale 3\n}\noutput \"B\" {\n  scale 2\n}\n");
-}
-
-#[test]
-fn reset_with_nothing_earlier_is_the_block_itself() {
-    let (tree, errs, _) = merged("master reset=#true {\n    ratio 0.7\n}\n", &[]);
+fn reset_and_remove_are_ordinary_node_names_and_delete_nothing() {
+    let (tree, errs, _) = merged("a 1\nb 2\nremove \"a\"\nreset \"b\"\n", &[]);
     assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(tree, "master {\n  ratio 0.7\n}\n");
-}
-
-#[test]
-fn reset_false_is_read_and_dropped() {
-    let (tree, errs, _) = merged("m {\n    a 1\n}\nm reset=#false {\n    b 2\n}\n", &[]);
-    assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(tree, "m {\n  a 1\n  b 2\n}\n");
-}
-
-#[test]
-fn reset_on_a_leaf_is_an_error() {
-    let (_, errs, _) = merged("ratio 0.5\nratio 0.6 reset=#true\n", &[]);
-    assert_eq!(
-        errs,
-        vec!["config.kdl:2:1: `reset=#true` applies to a block, and `ratio` has none"]
-    );
-}
-
-#[test]
-fn reset_and_remove_must_be_booleans() {
-    let (_, errs, _) = merged("m reset=\"yes\" {\n}\nn remove=1\n", &[]);
-    assert_eq!(
-        errs,
-        vec![
-            "config.kdl:1:3: `reset` must be #true or #false, not a string",
-            "config.kdl:3:3: `remove` must be #true or #false, not an integer",
-        ]
-    );
-}
-
-#[test]
-fn remove_deletes_the_earlier_node_of_that_name() {
-    let (tree, errs, _) = merged("a 1\nb 2\na remove=#true\nc 3\n", &[]);
-    assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(tree, "b 2\nc 3\n");
-}
-
-#[test]
-fn remove_of_a_keyed_block_deletes_that_key_only() {
-    let (tree, errs, _) = merged(
-        "rule \"web\" {\n    a 1\n}\nrule \"mixer\" {\n    b 2\n}\nrule \"web\" remove=#true\n",
-        &[],
-    );
-    assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(tree, "rule \"mixer\" {\n  b 2\n}\n");
-}
-
-#[test]
-fn a_node_after_a_remove_comes_back_at_the_end() {
-    let (tree, _, _) = merged("a 1\nb 2\na remove=#true\na 3\n", &[]);
-    assert_eq!(tree, "b 2\na 3\n");
-}
-
-#[test]
-fn remove_of_a_node_that_is_not_there_does_nothing() {
-    let (tree, errs, warns) = merged("a 1\nghost remove=#true\nrule \"nope\" remove=#true\n", &[]);
-    assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(warns, Vec::<String>::new());
-    assert_eq!(tree, "a 1\n");
-}
-
-#[test]
-fn remove_false_keeps_the_node_as_an_ordinary_one() {
-    let (tree, _, _) = merged("a 1\na 2 remove=#false\n", &[]);
-    assert_eq!(tree, "a 2\n");
-}
-
-#[test]
-fn remove_works_at_any_depth() {
-    let (tree, _, _) = merged(
-        "d {\n    buttons \"x\"\n    height 3\n}\nd {\n    buttons remove=#true\n}\n",
-        &[],
-    );
-    assert_eq!(tree, "d {\n  height 3\n}\n");
-}
-
-#[test]
-fn remove_that_says_more_than_a_name_and_a_key_is_an_error() {
-    for text in [
-        "a 1\na remove=#true other=1\n",
-        "a 1\na remove=#true {\n    x 1\n}\n",
-        "a 1\na \"x\" \"y\" remove=#true\n",
-        "a 1\na 5 6 remove=#true\n",
-    ] {
-        let (_, errs, _) = merged(text, &[]);
-        assert!(
-            errs.iter()
-                .any(|line| line.contains("`remove=#true` takes nothing else")),
-            "{text:?} gave {errs:?}"
-        );
-    }
+    assert_eq!(tree, "a 1\nb 2\nremove \"a\"\nreset \"b\"\n");
 }
 
 #[test]
@@ -205,9 +102,9 @@ fn a_keyed_block_and_an_unkeyed_block_of_one_name_are_two_nodes() {
 }
 
 #[test]
-fn a_key_written_twice_inside_one_new_block_is_one_node_and_control_properties_are_read() {
+fn a_key_written_twice_inside_one_new_block_is_one_node() {
     let (tree, errs, _) = merged(
-        "w {\n    rule \"a\" {\n        x 1\n    }\n    rule \"a\" {\n        y 2\n    }\n    gone 1\n    gone remove=#true\n}\n",
+        "w {\n    rule \"a\" {\n        x 1\n    }\n    rule \"a\" {\n        y 2\n    }\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
@@ -215,9 +112,15 @@ fn a_key_written_twice_inside_one_new_block_is_one_node_and_control_properties_a
 }
 
 #[test]
-fn properties_on_a_block_merge_by_name_and_the_later_wins() {
-    let (tree, _, _) = merged("m a=1 b=2 {\n    x 1\n}\nm b=3 {\n    y 2\n}\n", &[]);
-    assert_eq!(tree, "m a=1 b=3 {\n  x 1\n  y 2\n}\n");
+fn a_property_on_a_block_is_refused_with_its_place_and_the_tree_is_empty() {
+    let home = Home::new();
+    home.write("config.kdl", "m {\n    x 1\n}\nn a=1 {\n    y 2\n}\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:4:3: properties are not allowed on a block; write them as children"]
+    );
+    assert!(loaded.nodes.is_empty());
 }
 
 #[test]
