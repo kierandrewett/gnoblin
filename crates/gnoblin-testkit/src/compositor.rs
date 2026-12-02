@@ -1078,9 +1078,46 @@ impl FakeCompositor {
         c.write(node, key, value);
     }
 
-    /// The compositor writes a property of its own, by its write rule (see [`Compositor::write`]), and publishes it.
+    /// The compositor writes a property of its own, by its write rule (see [`Compositor::write`]), and publishes it. It writes the one
+    /// property and nothing that goes with it: to move the keyboard focus, which a seat's `focus` and the windows' `focused` flags say
+    /// together, use [`Self::focus`].
     pub fn external_set(&self, node: u64, key: &str, value: MirrorValue) {
         self.external_sets(node, vec![(key, value)]);
+    }
+
+    /// The compositor gives the keyboard focus to the window `node`. The focus is one fact that a real session states twice, as the first
+    /// seat's `focus` and as each window's own `focused`, so both are written, in one published batch: the seat names `node`, `node` is
+    /// focused and every other window is not. A test that wrote only a window's flag with [`Self::external_set`] would leave the seat
+    /// naming the window that had the focus before, and the two readings of "the focused window" would disagree.
+    ///
+    /// # Panics
+    ///
+    /// `node` is not a window of the tree, or the tree has no seat.
+    pub fn focus(&self, node: u64) {
+        let mut c = self.0.borrow_mut();
+        assert!(
+            c.nodes.get(&node).is_some_and(|entry| entry.class == "window"),
+            "node {node} is a window of the tree"
+        );
+        let seat = c
+            .nodes
+            .iter()
+            .find(|(_, entry)| entry.class == "seat")
+            .map(|(id, _)| *id)
+            .expect("the tree has a seat to hold the focus");
+        let mut writes = vec![(seat, "focus", MirrorValue::Node(node))];
+        for (id, entry) in &c.nodes {
+            let held = matches!(entry.props.get("focused"), Some(MirrorValue::Bool(true)));
+            if entry.class == "window" && held != (*id == node) {
+                writes.push((*id, "focused", MirrorValue::Bool(*id == node)));
+            }
+        }
+        let mut changes = Vec::with_capacity(writes.len());
+        for (id, key, value) in writes {
+            c.write(id, key, value.clone());
+            changes.push(set_change(id, key, value));
+        }
+        c.publish(changes);
     }
 
     /// The compositor destroys a window, and its canvases with it.

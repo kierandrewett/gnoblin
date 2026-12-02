@@ -194,7 +194,9 @@ pub(crate) fn minimal(shell: &Path) -> i32 {
     press(&comp, &module, "<Super>Return");
     out!("terminal_started={}", terminal_started());
 
-    comp.external_set(SECOND, "focused", MirrorValue::Bool(true));
+    // The compositor gives the second window the keyboard: the seat's focus and the windows' own `focused` move together, so the
+    // shell reads the same window whichever of the two it asks.
+    comp.focus(SECOND);
     pump(&module);
     press(&comp, &module, "<Super>q");
     for (node, method) in comp.calls() {
