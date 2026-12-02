@@ -26,6 +26,10 @@
 //! - `media`: the media players of the session, from MPRIS on the session bus (`media/mpris.rs`, with the feature `dbus`). A player's
 //!   position is a clock the client sets from `Position` and `Seeked`, and a control returns a core `operation` the client settles when
 //!   the player's D-Bus method returned.
+//! - `notifications`: the session's notification daemon, read through the services role's agent (`org.gnoblin.Notifications1` on the
+//!   session bus, `notifications/client.rs` with the feature `dbus`). The agent owns `org.freedesktop.Notifications` and keeps the
+//!   notifications, so a reload of the shell loses neither; the client folds the agent's signals into a log of events each
+//!   generation is told from, and `serve`, `invoke`, `dismiss` and `reply` return core `operation`s.
 //!
 //! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the generation
 //! that the shell does (`gnoblin_core::private::gnoblin_for`). It names nothing of std. Nothing outside this crate's own tests may depend
@@ -38,6 +42,7 @@ mod dbus;
 mod error;
 mod exports;
 mod media;
+mod notifications;
 mod object;
 mod power;
 mod privacy;

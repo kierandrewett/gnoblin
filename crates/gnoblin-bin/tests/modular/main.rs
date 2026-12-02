@@ -48,6 +48,7 @@ mod script_reload;
 mod services_audio;
 mod services_battery;
 mod services_media;
+mod services_notifications;
 mod services_privacy;
 mod shader_filter;
 mod single_core;

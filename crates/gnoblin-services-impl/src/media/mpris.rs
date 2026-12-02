@@ -9,8 +9,7 @@
 //!
 //! A player that owns its name before it serves its objects cannot be read yet: it is tried again once a second, five times.
 
-use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_io::Timer;
@@ -25,7 +24,7 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use super::{MEDIA, MediaCommand, Playback, PlayerCall, PlayerReading, Prop, Props, Raw, Reading, Write, stamp};
 use crate::backend::Reason;
-use crate::dbus::{NameChange, NamespaceNames};
+use crate::dbus::{NameChange, NamespaceNames, failure, within};
 
 /// The namespace of a player's bus name, and the name of its root interface (`Raise`, `Identity`, ...).
 const NAMESPACE: &str = "org.mpris.MediaPlayer2";
@@ -35,9 +34,6 @@ const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
 /// Where every player serves both.
 const PATH: &str = "/org/mpris/MediaPlayer2";
-
-/// How long a call on a player may take before the operation fails with `timed_out`, and a read before it is given up.
-const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How long a player that cannot be read yet waits for its next try, and how many tries it has.
 const RETRY: Duration = Duration::from_secs(1);
@@ -303,17 +299,6 @@ async fn commanded(connection: &Connection, players: &Players, command: MediaCom
     }
 }
 
-/// Bounds a call on a player: it fails as a timeout when the player does not answer.
-async fn within<T, E: Into<zbus::Error>>(call: impl Future<Output = Result<T, E>>) -> zbus::Result<T> {
-    or(async { call.await.map_err(Into::into) }, async {
-        Timer::after(CALL_TIMEOUT).await;
-        Err(zbus::Error::InputOutput(Arc::new(io::Error::from(
-            io::ErrorKind::TimedOut,
-        ))))
-    })
-    .await
-}
-
 /// The proxy of a player's properties.
 async fn properties(connection: &Connection, owner: &str) -> zbus::Result<PropertiesProxy<'static>> {
     PropertiesProxy::builder(connection)
@@ -453,40 +438,6 @@ async fn set(connection: &Connection, tracked: &FollowedPlayer, write: Write) ->
     within(proxy.set(InterfaceName::from_static_str_unchecked(PLAYER), name, &value)).await
 }
 
-/// The code an operation fails with for the D-Bus error named `name`.
-fn code_of(name: &str) -> &'static str {
-    match name {
-        "org.freedesktop.DBus.Error.ServiceUnknown"
-        | "org.freedesktop.DBus.Error.NameHasNoOwner"
-        | "org.freedesktop.DBus.Error.UnknownObject" => "not_found",
-        "org.freedesktop.DBus.Error.UnknownMethod" | "org.freedesktop.DBus.Error.NotSupported" => "unsupported",
-        "org.freedesktop.DBus.Error.InvalidArgs" => "invalid_argument",
-        "org.freedesktop.DBus.Error.AccessDenied" => "denied",
-        "org.freedesktop.DBus.Error.NoReply"
-        | "org.freedesktop.DBus.Error.Timeout"
-        | "org.freedesktop.DBus.Error.TimedOut" => "timed_out",
-        _ => "unavailable",
-    }
-}
-
-/// How a call on the player `name` failed, as an operation's failure: the code, and words that name the player and give its own error.
-fn failure(name: &str, error: &zbus::Error) -> (&'static str, String) {
-    match error {
-        zbus::Error::MethodError(error_name, description, _) => (
-            code_of(error_name.as_str()),
-            match description {
-                Some(description) => format!("{name} answered {error_name}: {description}"),
-                None => format!("{name} answered {error_name}"),
-            },
-        ),
-        zbus::Error::InputOutput(error) if error.kind() == io::ErrorKind::TimedOut => (
-            "timed_out",
-            format!("{name} did not answer within {} seconds", CALL_TIMEOUT.as_secs()),
-        ),
-        error => ("unavailable", format!("the call to {name} failed: {error}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -557,35 +508,5 @@ mod tests {
             metadata_of(&Variant::Bool(true)).is_empty(),
             "a metadata that is no dictionary has no entries"
         );
-    }
-
-    #[test]
-    fn each_dbus_error_a_player_answers_maps_to_the_code_the_catalog_documents() {
-        for (name, code) in [
-            ("org.freedesktop.DBus.Error.ServiceUnknown", "not_found"),
-            ("org.freedesktop.DBus.Error.NameHasNoOwner", "not_found"),
-            ("org.freedesktop.DBus.Error.UnknownObject", "not_found"),
-            ("org.freedesktop.DBus.Error.UnknownMethod", "unsupported"),
-            ("org.freedesktop.DBus.Error.InvalidArgs", "invalid_argument"),
-            ("org.freedesktop.DBus.Error.AccessDenied", "denied"),
-            ("org.freedesktop.DBus.Error.NoReply", "timed_out"),
-            ("org.example.Error.Anything", "unavailable"),
-        ] {
-            assert_eq!(code_of(name), code, "{name}");
-        }
-    }
-
-    #[test]
-    fn a_call_that_timed_out_fails_as_a_timeout_naming_the_player() {
-        let timed_out = zbus::Error::InputOutput(Arc::new(io::Error::from(io::ErrorKind::TimedOut)));
-        let (code, words) = failure("org.mpris.MediaPlayer2.vlc", &timed_out);
-        assert_eq!(code, "timed_out");
-        assert!(
-            words.contains("org.mpris.MediaPlayer2.vlc") && words.contains("3 seconds"),
-            "{words}"
-        );
-        let (code, words) = failure("p", &zbus::Error::Failure("boom".to_owned()));
-        assert_eq!(code, "unavailable");
-        assert!(words.contains("boom"), "{words}");
     }
 }

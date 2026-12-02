@@ -270,6 +270,12 @@ pub const RULES: &[ApplyRule] = &[
         StartProcess::Services,
         "the services role decides whether to serve the Secret Service when it starts",
     ),
+    restart(
+        "notifications",
+        "server",
+        StartProcess::Services,
+        "the services role decides when to claim org.freedesktop.Notifications when it starts",
+    ),
     unused("auth", "polkit-agent", "nothing reads it yet"),
     restart(
         "location",

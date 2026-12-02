@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-services-impl"
-description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
+description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator, media players, notifications) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,9 +15,9 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["dbus", "pipewire"]
-# The clients of services on D-Bus (UPower, the session's privacy agent, the media players). Without it those services read
-# `available: false` with the reason `unsupported`.
-dbus = ["dep:zbus", "dep:futures-lite", "dep:futures-channel", "dep:async-io"]
+# The clients of services on D-Bus (UPower, the session's privacy agent, the media players, the notification agent). Without it those
+# services read `available: false` with the reason `unsupported`.
+dbus = ["dep:zbus", "dep:futures-lite", "dep:futures-channel", "dep:async-io", "dep:serde"]
 # The client of PipeWire (`audio`). Without it `audio` reads `available: false` with the reason `unsupported`.
 pipewire = ["dep:pipewire", "dep:serde_json"]
 
@@ -41,6 +41,8 @@ async-io = { workspace = true, optional = true }
 pipewire = { version = "0.10", features = ["v0_3_34"], optional = true }
 # The values of the `default` metadata are JSON (`{"name": "alsa_output..."}`).
 serde_json = { workspace = true, optional = true }
+# The notification agent's entries are read as the structs they are on the bus.
+serde = { workspace = true, optional = true }
 
 [build-dependencies]
 gnoblin-services-abi = { path = "../gnoblin-services-abi" }

@@ -1,0 +1,31 @@
+[package]
+name = "gnoblin-service-notifications"
+description = "The notification daemon: org.freedesktop.Notifications (Desktop Notifications Specification 1.2) and the private org.gnoblin.Notifications1 a shell's library reads it through."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Both interfaces are objects on the session bus, served through zbus.
+zbus.workspace = true
+# One blocking wait for the bus setup, and the race between a command, a change of owner and a deadline in the agent's loop.
+futures-lite.workspace = true
+# The commands the interfaces send the agent and the answers it gives, and the deadline timer.
+futures-channel.workspace = true
+async-io.workspace = true
+# The record of a notification on the private interface.
+serde.workspace = true
+# `image-data` arrives as raw pixels; the shell is handed a PNG.
+png.workspace = true
+# Every refused emit and every name that could not be claimed is logged once.
+gnoblin-log = { path = "../gnoblin-log" }
+
+[dev-dependencies]
+# Every bus test runs on its own private bus.
+gnoblin-service-testkit = { path = "../gnoblin-service-testkit" }
+tempfile.workspace = true
+
+[lints]
+workspace = true

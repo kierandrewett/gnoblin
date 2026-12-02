@@ -77,6 +77,8 @@ mod logging;
 pub mod merge;
 /// Shared shapes that the generated and hand-written code both name.
 pub mod model;
+/// The `notifications` section: when Gnoblin claims the notification name.
+pub mod notifications;
 /// The compositor settings a configuration observer sets by key: every key, its value kind, default and encoding.
 pub mod observer;
 /// A shell that owns some keys of the document: laying them over the document in force and taking back what an earlier commit set.
@@ -105,11 +107,11 @@ pub use generated::{
     CompatCapture, Compositor, Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont,
     DialogsStyle, ENUM_SPECS, FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint,
     Handedness, Input, InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location,
-    LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NestedDecorations, PadButton, PadButtonAction,
-    PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, Shortcut, ShortcutTrigger, Shortcuts, SlowKeys,
-    StickyKeys, Stylus, StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction,
-    ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType, WindowManagement, Workspace, Xwayland,
-    XwaylandExtension,
+    LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NestedDecorations, NotificationServer,
+    Notifications, PadButton, PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod,
+    Shortcut, ShortcutTrigger, Shortcuts, SlowKeys, StickyKeys, Stylus, StylusAction, StylusEraserMode, Tablet,
+    TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType,
+    WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
 /// The built-in keyring rule: from the environment, from a document, or from the last accepted file.
 pub use keyring::{
@@ -126,6 +128,8 @@ pub use logging::logging_from_environment;
 pub use merge::{merge, merge_layers};
 /// Shared model types: deprecations, enum parsing, settings and their kinds.
 pub use model::{Default, Deprecation, EnumParse, EnumSpec, Inherit, Kind, Setting, SettingEnum};
+/// `notifications.server`: from a document, or from the last accepted file.
+pub use notifications::{last_good_notification_server_from_environment, notification_server_from_document};
 /// Dotted path and segment types used in diagnostics.
 pub use path::{Path, Segment};
 /// Validation problems, their fault class and the report that holds them.
