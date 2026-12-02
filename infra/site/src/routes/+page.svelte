@@ -4,7 +4,7 @@
     import Screenshot from "#lib/components/content/Screenshot.svelte";
     import Mark from "#lib/components/ui/Mark.svelte";
     import { docsHref } from "#lib/nav.ts";
-    import { PROJECT_LINKS } from "#lib/site.ts";
+    import { BINGUX_REPO, PROJECT_LINKS } from "#lib/site.ts";
 
     const GUIDES = [
         {
@@ -49,7 +49,7 @@
         <div class="mark"><Mark height={48} /></div>
         <h1>Gnoblin is a Wayland window manager for Linux.</h1>
         <p class="lede">
-            Use <a href="/bingux">Bingux</a> for a complete desktop, or build your own from tools such as Waybar and Fuzzel.
+            Use <a href={BINGUX_REPO}>Bingux</a> for a complete desktop, or build your own from tools such as Waybar and Fuzzel.
         </p>
         <p class="cta">
             <a class="btn primary" href={docsHref("installation")}>Install</a>
@@ -117,7 +117,7 @@
     <ul>
         <li><a href={PROJECT_LINKS[0]!.href}>Source code</a></li>
         {#each PROJECT_LINKS.slice(1) as link (link.label)}<li><a href={link.href}>{link.label}</a></li>{/each}
-        <li><a href="/bingux">Bingux</a></li>
+        <li><a href={BINGUX_REPO}>Bingux</a></li>
     </ul>
 </div>
 

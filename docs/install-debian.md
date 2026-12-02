@@ -1,6 +1,6 @@
 # Debian
 
-Install Gnoblin on Debian from the Gnoblin package repository. See [platform support](platform-support.md) for the supported releases and architectures. Where there is no package, use
+Install Gnoblin on Debian from the Gnoblin package repository. Where there is no package for your release, use
 [Build from source](install-source.md).
 
 ## Install

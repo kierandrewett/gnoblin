@@ -24,7 +24,6 @@ The guide for your system has the same steps by hand.
 - [Arch Linux](install-arch.md): pacman, also CachyOS
 - [Alpine](install-alpine.md): apk
 - [Build from source](install-source.md): any other system
-- [Platform support](platform-support.md): releases and architectures
 
 :::
 

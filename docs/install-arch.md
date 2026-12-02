@@ -1,6 +1,6 @@
 # Arch Linux
 
-Install Gnoblin on Arch Linux or CachyOS from the Gnoblin package repository. See [platform support](platform-support.md) for the supported releases and architectures.
+Install Gnoblin on Arch Linux or CachyOS from the Gnoblin package repository.
 
 ## Install
 

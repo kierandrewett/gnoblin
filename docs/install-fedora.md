@@ -1,6 +1,6 @@
 # Fedora
 
-Install Gnoblin on Fedora from the Gnoblin package repository. See [platform support](platform-support.md) for the supported releases and architectures.
+Install Gnoblin on Fedora from the Gnoblin package repository.
 
 ## Install
 
