@@ -6,8 +6,9 @@
 // scripts/simple-icons.json.
 //
 // The sprite and the licence are committed, so a site build never needs the Bingux sources. Re-run this script after
-// changing the lists below, with BINGUX_ICONS set to the crates/ui/icons directory of a Bingux checkout:
-// `BINGUX_ICONS=~/dev/bingux-main/crates/ui/icons yarn icons`.
+// changing the lists below, with BINGUX_ICONS set to the crates/ui/icons directory of a Bingux checkout that has the
+// shape-named set (branch feat/icon-names until it reaches Bingux main):
+// `BINGUX_ICONS=<checkout>/crates/ui/icons yarn icons`.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
