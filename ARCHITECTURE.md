@@ -144,6 +144,11 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   reload keeps the running shell. Compositor-owned state (clients, surfaces, outputs) never lived in the shell and is
   untouched. Std's transition stage belongs to the generation (`animation/transaction.rs`): the two generations open
   during a reload never stage each other's writes, and one that retires while staging has its stage closed.
+- **Window sizes are whole pixels.** The compositor refuses a node's `width` or `height` that is not a whole number
+  (`bad-value`), and a shell works in doubles (`1000 / 3`). The core rounds every such write to the nearest whole number,
+  and a negative one to 0, where it builds the write of the tree (`TxBuilder::set_animated` in `gnoblin-tree-client`), so
+  no language and no setter rounds for itself. A position is not rounded. `gnoblin-std` still rounds each edge of a
+  layout rectangle (`floating::whole_pixels`), because rounding edges and not sizes keeps two windows that meet meeting.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
 - **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin-bin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.
