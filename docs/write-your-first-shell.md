@@ -111,7 +111,7 @@ With only the core, windows open at the top-left corner and nothing arranges the
 alone for a window manager with its own rules, such as a tiler. Add std for workspaces and ready-made layouts.
 
 Add services for what a bar shows about the machine. The services library needs only the core, so a tiler can read the
-battery without std. [Show the battery in your shell](/guides/battery) has a complete example.
+battery without std. [Battery](/services/battery) has a complete example, and the [services library](/services/overview) covers what every service shares.
 
 Each language names the libraries in its own way:
 

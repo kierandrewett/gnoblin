@@ -155,7 +155,7 @@ The `org.freedesktop.appearance` values are the `appearance` section of the conf
 
 Gnoblin owns `org.freedesktop.Notifications` for the session only when a shell asks. The daemon stores notifications,
 expires them and routes the user's choices back to the application; the shell draws them. See
-[Show notifications in your shell](/guides/notifications).
+[Notifications](/services/notifications).
 
 The `server` key of the `notifications` section of your configuration says when Gnoblin claims the name. The services role
 reads it once, when it starts, so a change takes effect at the next session.
