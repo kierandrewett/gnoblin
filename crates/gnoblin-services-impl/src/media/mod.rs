@@ -10,9 +10,9 @@
 //! the last `Seeked`) and runs at the player's `Rate` while it plays, so a getter computes the position from the time it is asked and
 //! nothing polls.
 //!
-//! A control (`play`, `seek`, `raise`, ...) is a core `operation` ([`Reply`]): the call goes to the client's thread as a [`Command`], and the
+//! A control (`play`, `seek`, `raise`, ...) is a core `operation` ([`Reply`]): the call goes to the client's thread as a [`MediaCommand`], and the
 //! client settles the operation once the player's D-Bus method has returned. A write of the player's own `volume`, `loop_state` or
-//! `shuffle` reads as written from the call on, and goes to the client as a [`Command::Set`]; a player that refuses it is read again.
+//! `shuffle` reads as written from the call on, and goes to the client as a [`MediaCommand::Set`]; a player that refuses it is read again.
 
 #[cfg(feature = "dbus")]
 mod mpris;
@@ -433,7 +433,7 @@ impl Reading {
 
 /// A call of a control the client makes on a player.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Call {
+pub(crate) enum PlayerCall {
     Play,
     Pause,
     PlayPause,
@@ -460,15 +460,19 @@ pub(crate) enum Write {
 }
 
 /// What a shell asks of the client.
-pub(crate) enum Command {
+pub(crate) enum MediaCommand {
     /// Make `call` on the player `instance` and settle `reply` with how it went.
-    Call { instance: u64, call: Call, reply: Reply },
+    Call {
+        instance: u64,
+        call: PlayerCall,
+        reply: Reply,
+    },
     /// Write a property of the player `instance`.
     Set { instance: u64, write: Write },
 }
 
 /// Sends `command` to the client; gives it back when the client is not connected.
-fn send(command: Command) -> Result<(), Command> {
+fn send(command: MediaCommand) -> Result<(), MediaCommand> {
     #[cfg(feature = "dbus")]
     return mpris::send(command);
     #[cfg(not(feature = "dbus"))]
@@ -663,7 +667,7 @@ fn cannot(player: &PlayerReading, what: &str) -> (&'static str, String) {
 fn control(
     cx: &Cx<'_>,
     instance: u64,
-    pick: impl FnOnce(&PlayerReading) -> Result<Call, (&'static str, String)>,
+    pick: impl FnOnce(&PlayerReading) -> Result<PlayerCall, (&'static str, String)>,
 ) -> Res<Val> {
     let reply = Reply::begin(cx.ctx())?;
     let handle = reply.handle();
@@ -674,7 +678,7 @@ fn control(
     match picked {
         Err(failure) => reply.settle(Err(failure)),
         Ok(call) => {
-            if let Err(Command::Call { reply, .. }) = send(Command::Call { instance, call, reply }) {
+            if let Err(MediaCommand::Call { reply, .. }) = send(MediaCommand::Call { instance, call, reply }) {
                 reply.settle(Err((
                     "unavailable",
                     "the library is not connected to the session bus".to_owned(),
@@ -726,7 +730,7 @@ fn write(ctx: GnoblinCtx, instance: u64, write: Write) -> Res<()> {
     if let Some(failure) = failure {
         return Err(failure);
     }
-    if send(Command::Set { instance, write }).is_err() {
+    if send(MediaCommand::Set { instance, write }).is_err() {
         return Err(Fail::refused(
             ErrorCode::Unavailable,
             "the library is not connected to the session bus",
@@ -863,7 +867,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("play", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_play {
-                    Ok(Call::Play)
+                    Ok(PlayerCall::Play)
                 } else {
                     Err(cannot(player, "play"))
                 }
@@ -872,7 +876,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("pause", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_pause {
-                    Ok(Call::Pause)
+                    Ok(PlayerCall::Pause)
                 } else {
                     Err(cannot(player, "pause"))
                 }
@@ -881,7 +885,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("toggle", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_play || player.can_pause {
-                    Ok(Call::PlayPause)
+                    Ok(PlayerCall::PlayPause)
                 } else {
                     Err(cannot(player, "play or pause"))
                 }
@@ -890,7 +894,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("stop", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_play || player.can_pause {
-                    Ok(Call::Stop)
+                    Ok(PlayerCall::Stop)
                 } else {
                     Err(cannot(player, "stop"))
                 }
@@ -899,7 +903,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("next", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_go_next {
-                    Ok(Call::Next)
+                    Ok(PlayerCall::Next)
                 } else {
                     Err(cannot(player, "go to the next track"))
                 }
@@ -908,7 +912,7 @@ pub(crate) fn register(builder: &mut Builder) {
         .method_ref("previous", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_go_previous {
-                    Ok(Call::Previous)
+                    Ok(PlayerCall::Previous)
                 } else {
                     Err(cannot(player, "go to the previous track"))
                 }
@@ -919,7 +923,7 @@ pub(crate) fn register(builder: &mut Builder) {
             control(cx, state.instance, |player| {
                 let micros = micros(offset)?;
                 if player.can_seek {
-                    Ok(Call::Seek(micros))
+                    Ok(PlayerCall::Seek(micros))
                 } else {
                     Err(cannot(player, "seek"))
                 }
@@ -944,13 +948,13 @@ pub(crate) fn register(builder: &mut Builder) {
                         format!("{} names no track to set a position in", player.identity),
                     )
                 })?;
-                Ok(Call::SetPosition { track, micros })
+                Ok(PlayerCall::SetPosition { track, micros })
             })
         })
         .method_ref("raise", |state, cx, _| {
             control(cx, state.instance, |player| {
                 if player.can_raise {
-                    Ok(Call::Raise)
+                    Ok(PlayerCall::Raise)
                 } else {
                     Err(cannot(player, "raise its window"))
                 }

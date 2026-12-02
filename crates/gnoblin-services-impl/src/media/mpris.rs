@@ -23,7 +23,7 @@ use zbus::names::InterfaceName;
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
-use super::{Call, Command, MEDIA, Playback, PlayerReading, Prop, Props, Raw, Reading, Write, stamp};
+use super::{MEDIA, MediaCommand, Playback, PlayerCall, PlayerReading, Prop, Props, Raw, Reading, Write, stamp};
 use crate::backend::Reason;
 use crate::dbus::{NameChange, NamespaceNames};
 
@@ -44,15 +44,15 @@ const RETRY: Duration = Duration::from_secs(1);
 const RETRIES: u32 = 5;
 
 /// What the shell's commands arrive on: set while the client is connected.
-static SENDER: Mutex<Option<UnboundedSender<Command>>> = Mutex::new(None);
+static SENDER: Mutex<Option<UnboundedSender<MediaCommand>>> = Mutex::new(None);
 
-fn sender() -> MutexGuard<'static, Option<UnboundedSender<Command>>> {
+fn sender() -> MutexGuard<'static, Option<UnboundedSender<MediaCommand>>> {
     // A panic while the lock was held left a sender that is whole (it is replaced in one assignment), so it is still used.
     SENDER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Sends `command` to the client; gives it back when the client is not connected.
-pub(super) fn send(command: Command) -> Result<(), Command> {
+pub(super) fn send(command: MediaCommand) -> Result<(), MediaCommand> {
     match &*sender() {
         Some(sender) => sender.unbounded_send(command).map_err(|error| error.into_inner()),
         None => Err(command),
@@ -75,7 +75,7 @@ async fn follow() {
 
 /// A player the client follows: its instance, the bus name a shell knows it by and the connection that owns the name.
 #[derive(Clone)]
-struct Tracked {
+struct FollowedPlayer {
     instance: u64,
     name: String,
     owner: String,
@@ -87,9 +87,9 @@ struct Tracked {
 #[derive(Default)]
 struct Players {
     /// Read at least once: in the reading.
-    live: Vec<Tracked>,
+    live: Vec<FollowedPlayer>,
     /// Not readable yet.
-    pending: Vec<Tracked>,
+    pending: Vec<FollowedPlayer>,
 }
 
 impl Players {
@@ -103,7 +103,7 @@ impl Players {
         {
             return;
         }
-        let tracked = Tracked {
+        let tracked = FollowedPlayer {
             instance: stamp(),
             name,
             owner,
@@ -117,7 +117,7 @@ impl Players {
     async fn first(&mut self, connection: &Connection, owned: Vec<(String, String)>) {
         let mut read_all = Vec::new();
         for (name, owner) in owned {
-            let mut tracked = Tracked {
+            let mut tracked = FollowedPlayer {
                 instance: stamp(),
                 name,
                 owner,
@@ -141,7 +141,7 @@ impl Players {
         self.live.extend(read_all.into_iter().map(|(tracked, _)| tracked));
     }
 
-    async fn add(&mut self, connection: &Connection, mut tracked: Tracked) {
+    async fn add(&mut self, connection: &Connection, mut tracked: FollowedPlayer) {
         match refresh(connection, &tracked).await {
             Ok(()) => self.live.push(tracked),
             Err(_) if tracked.tries < RETRIES => {
@@ -175,23 +175,23 @@ impl Players {
         }
     }
 
-    fn owned_by(&self, owner: &str) -> Option<Tracked> {
+    fn owned_by(&self, owner: &str) -> Option<FollowedPlayer> {
         self.live.iter().find(|tracked| tracked.owner == owner).cloned()
     }
 
-    fn instance(&self, instance: u64) -> Option<Tracked> {
+    fn instance(&self, instance: u64) -> Option<FollowedPlayer> {
         self.live.iter().find(|tracked| tracked.instance == instance).cloned()
     }
 }
 
 /// What the loop waits for.
-enum Event {
+enum MprisEvent {
     /// A name of the namespace changed hands.
     Name(NameChange),
     /// A player signalled.
     Signal(zbus::Message),
     /// The shell asked for something.
-    Command(Command),
+    Command(MediaCommand),
     /// A player that could not be read is due to be tried again.
     Retry,
     /// A stream ended: the connection is gone.
@@ -202,24 +202,24 @@ enum Event {
 async fn next_event(
     names: &mut NamespaceNames,
     signals: &mut MessageStream,
-    commands: &mut UnboundedReceiver<Command>,
+    commands: &mut UnboundedReceiver<MediaCommand>,
     retrying: bool,
-) -> Event {
-    let name = async { names.next().await.map_or(Event::Ended, Event::Name) };
+) -> MprisEvent {
+    let name = async { names.next().await.map_or(MprisEvent::Ended, MprisEvent::Name) };
     let signal = async {
         loop {
             match signals.next().await {
-                Some(Ok(message)) => return Event::Signal(message),
+                Some(Ok(message)) => return MprisEvent::Signal(message),
                 Some(Err(_)) => {}
-                None => return Event::Ended,
+                None => return MprisEvent::Ended,
             }
         }
     };
-    let command = async { commands.next().await.map_or(Event::Ended, Event::Command) };
+    let command = async { commands.next().await.map_or(MprisEvent::Ended, MprisEvent::Command) };
     let retry = async {
         if retrying {
             Timer::after(RETRY).await;
-            Event::Retry
+            MprisEvent::Retry
         } else {
             std::future::pending().await
         }
@@ -239,7 +239,7 @@ async fn watch() -> zbus::Result<()> {
     *sender() = Some(commands_in);
     loop {
         match next_event(&mut names, &mut signals, &mut commands, !players.pending.is_empty()).await {
-            Event::Name(change) => {
+            MprisEvent::Name(change) => {
                 if change.old.is_some() {
                     players.lost(&change.name);
                 }
@@ -247,10 +247,10 @@ async fn watch() -> zbus::Result<()> {
                     players.found(&connection, change.name, owner).await;
                 }
             }
-            Event::Signal(message) => signalled(&connection, &players, &message).await,
-            Event::Command(command) => commanded(&connection, &players, command).await,
-            Event::Retry => players.retry(&connection).await,
-            Event::Ended => return Ok(()),
+            MprisEvent::Signal(message) => signalled(&connection, &players, &message).await,
+            MprisEvent::Command(command) => commanded(&connection, &players, command).await,
+            MprisEvent::Retry => players.retry(&connection).await,
+            MprisEvent::Ended => return Ok(()),
         }
     }
 }
@@ -281,9 +281,9 @@ async fn signalled(connection: &Connection, players: &Players, message: &zbus::M
 }
 
 /// The shell asked for a control or a write.
-async fn commanded(connection: &Connection, players: &Players, command: Command) {
+async fn commanded(connection: &Connection, players: &Players, command: MediaCommand) {
     match command {
-        Command::Call { instance, call, reply } => {
+        MediaCommand::Call { instance, call, reply } => {
             let outcome = match players.instance(instance) {
                 None => Err(("not_found", "the player has left the session bus".to_owned())),
                 Some(tracked) => match perform(connection, &tracked, &call).await {
@@ -293,7 +293,7 @@ async fn commanded(connection: &Connection, players: &Players, command: Command)
             };
             reply.settle(outcome);
         }
-        Command::Set { instance, write } => {
+        MediaCommand::Set { instance, write } => {
             if let Some(tracked) = players.instance(instance) {
                 let _ = set(connection, &tracked, write).await;
                 // Whether the player took the write or ignored it, the reading is what the player says.
@@ -324,7 +324,7 @@ async fn properties(connection: &Connection, owner: &str) -> zbus::Result<Proper
 }
 
 /// Reads the player and puts what it says in the reading.
-async fn refresh(connection: &Connection, tracked: &Tracked) -> zbus::Result<()> {
+async fn refresh(connection: &Connection, tracked: &FollowedPlayer) -> zbus::Result<()> {
     let (raw, position) = read(connection, &tracked.owner).await?;
     let now = Instant::now();
     MEDIA.modify(|reading| fold_into(reading, tracked, &raw, position, now));
@@ -332,7 +332,7 @@ async fn refresh(connection: &Connection, tracked: &Tracked) -> zbus::Result<()>
 }
 
 /// Puts what a read of `tracked` says in `reading`.
-fn fold_into(reading: &mut Reading, tracked: &Tracked, raw: &Raw, position: Option<f64>, now: Instant) {
+fn fold_into(reading: &mut Reading, tracked: &FollowedPlayer, raw: &Raw, position: Option<f64>, now: Instant) {
     let mut player = PlayerReading::fold(
         &tracked.name,
         raw,
@@ -419,22 +419,22 @@ fn prop_of(value: &Variant<'_>) -> Option<Prop> {
 }
 
 /// Makes `call` on the player: its D-Bus method returned, or the error it answered with.
-async fn perform(connection: &Connection, tracked: &Tracked, call: &Call) -> zbus::Result<()> {
+async fn perform(connection: &Connection, tracked: &FollowedPlayer, call: &PlayerCall) -> zbus::Result<()> {
     let (interface, member) = match call {
-        Call::Raise => (NAMESPACE, "Raise"),
-        Call::Play => (PLAYER, "Play"),
-        Call::Pause => (PLAYER, "Pause"),
-        Call::PlayPause => (PLAYER, "PlayPause"),
-        Call::Stop => (PLAYER, "Stop"),
-        Call::Next => (PLAYER, "Next"),
-        Call::Previous => (PLAYER, "Previous"),
-        Call::Seek(_) => (PLAYER, "Seek"),
-        Call::SetPosition { .. } => (PLAYER, "SetPosition"),
+        PlayerCall::Raise => (NAMESPACE, "Raise"),
+        PlayerCall::Play => (PLAYER, "Play"),
+        PlayerCall::Pause => (PLAYER, "Pause"),
+        PlayerCall::PlayPause => (PLAYER, "PlayPause"),
+        PlayerCall::Stop => (PLAYER, "Stop"),
+        PlayerCall::Next => (PLAYER, "Next"),
+        PlayerCall::Previous => (PLAYER, "Previous"),
+        PlayerCall::Seek(_) => (PLAYER, "Seek"),
+        PlayerCall::SetPosition { .. } => (PLAYER, "SetPosition"),
     };
     let proxy = Proxy::new(connection, tracked.owner.as_str(), PATH, interface).await?;
     match call {
-        Call::Seek(micros) => within(proxy.call::<_, _, ()>(member, &(*micros,))).await,
-        Call::SetPosition { track, micros } => {
+        PlayerCall::Seek(micros) => within(proxy.call::<_, _, ()>(member, &(*micros,))).await,
+        PlayerCall::SetPosition { track, micros } => {
             let track = ObjectPath::try_from(track.as_str())?;
             within(proxy.call::<_, _, ()>(member, &(track, *micros))).await
         }
@@ -443,7 +443,7 @@ async fn perform(connection: &Connection, tracked: &Tracked, call: &Call) -> zbu
 }
 
 /// Writes a property of the player.
-async fn set(connection: &Connection, tracked: &Tracked, write: Write) -> zbus::Result<()> {
+async fn set(connection: &Connection, tracked: &FollowedPlayer, write: Write) -> zbus::Result<()> {
     let (name, value) = match write {
         Write::Volume(volume) => ("Volume", Variant::F64(volume)),
         Write::Loop(state) => ("LoopStatus", Variant::from(state.status())),
