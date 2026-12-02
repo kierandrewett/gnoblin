@@ -63,6 +63,7 @@ members = [
     "crates/gnoblin-input",
     "crates/gnoblin-input-eis",
     "crates/gnoblin-js-types",
+    "crates/gnoblin-kdl",
     "crates/gnoblin-keyring-store",
     "crates/gnoblin-keyring-handoff",
     "crates/pam-gnoblin-keyring",

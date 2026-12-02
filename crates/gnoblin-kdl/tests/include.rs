@@ -1,0 +1,504 @@
+//! One test for each row of the design's Include table, and the shapes of an `include` line.
+
+mod common;
+
+use common::{Home, dump, errors, warnings};
+
+#[test]
+fn an_include_is_replaced_by_the_nodes_of_its_file_at_its_place() {
+    let home = Home::new();
+    home.write("config.kdl", "a 1\ninclude \"mid.kdl\"\nc 3\n");
+    home.write("mid.kdl", "b 2\n");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nb 2\nc 3\n");
+}
+
+#[test]
+fn a_later_file_overrides_an_earlier_one_by_its_place() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include \"defaults.kdl\"\nratio 0.6\ninclude \"overrides.kdl\"\n",
+    );
+    home.write("defaults.kdl", "ratio 0.5\ncount 1\n");
+    home.write("overrides.kdl", "count 2\n");
+    let loaded = home.load();
+    assert_eq!(dump(&loaded.nodes), "ratio 0.6\ncount 2\n");
+}
+
+#[test]
+fn include_is_refused_below_the_top_level() {
+    let home = Home::new();
+    home.write("config.kdl", "master {\n    include \"x.kdl\"\n}\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:2:5: `include` is only allowed at the top level of a file"]
+    );
+    assert!(loaded.nodes.is_empty(), "a document with an error has no tree");
+}
+
+#[test]
+fn a_nested_include_in_an_included_file_is_refused_with_that_files_place() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/a.kdl\"\n");
+    home.write("conf.d/a.kdl", "x {\n  y {\n    include \"z.kdl\"\n  }\n}\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["conf.d/a.kdl:3:5: `include` is only allowed at the top level of a file"]
+    );
+}
+
+#[test]
+fn a_relative_path_is_relative_to_the_including_files_directory() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/a.kdl\"\n");
+    home.write("conf.d/a.kdl", "include \"b.kdl\"\n");
+    home.write("conf.d/b.kdl", "from-b 1\n");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "from-b 1\n");
+}
+
+#[test]
+fn a_tilde_expands_to_home_and_an_absolute_path_works() {
+    let home = Home::new();
+    home.write("home/extra.kdl", "from-home 1\n");
+    let absolute = home.write("elsewhere/abs.kdl", "from-abs 2\n");
+    home.write(
+        "config.kdl",
+        &format!("include \"~/extra.kdl\"\ninclude \"{}\"\n", absolute.display()),
+    );
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "from-home 1\nfrom-abs 2\n");
+}
+
+#[test]
+fn a_variable_is_not_expanded() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"$HOME/x.kdl\"\n");
+    let loaded = home.load();
+    let found = errors(&loaded);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("config.kdl:1:1: cannot include `$HOME/x.kdl`: no such file"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_tilde_with_no_home_is_an_error() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"~/x.kdl\"\n");
+    let loaded = gnoblin_kdl::load(
+        &home.path("config.kdl"),
+        &gnoblin_kdl::Options {
+            home: None,
+            ..gnoblin_kdl::Options::default()
+        },
+    );
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:1:1: cannot expand `~` in `~/x.kdl`: no home directory is set"]
+    );
+}
+
+#[test]
+fn a_glob_includes_in_byte_order_and_not_hidden_files_or_directories() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("conf.d/20-b.kdl", "b 2\n");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    home.write("conf.d/.hidden.kdl", "hidden 1\n");
+    home.write("conf.d/Z.kdl", "z 1\n");
+    home.write("conf.d/sub.kdl/inner.kdl", "inner 1\n");
+    home.write("conf.d/note.txt", "not kdl");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    // Byte order: `Z` (0x5a) sorts before the digits' successors `a`..., and `1` before `2`.
+    assert_eq!(dump(&loaded.nodes), "a 1\nb 2\nz 1\n");
+}
+
+#[test]
+fn byte_order_puts_capitals_before_lower_case() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"d/*.kdl\"\n");
+    home.write("d/b.kdl", "second 1\n");
+    home.write("d/B.kdl", "first 1\n");
+    let loaded = home.load();
+    assert_eq!(dump(&loaded.nodes), "first 1\nsecond 1\n");
+}
+
+#[test]
+fn a_question_mark_and_a_class_match_one_character() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"d/?[ab].kdl\"\n");
+    home.write("d/xa.kdl", "xa 1\n");
+    home.write("d/xb.kdl", "xb 1\n");
+    home.write("d/xc.kdl", "xc 1\n");
+    home.write("d/yyb.kdl", "yyb 1\n");
+    let loaded = home.load();
+    assert_eq!(dump(&loaded.nodes), "xa 1\nxb 1\n");
+}
+
+#[test]
+fn a_double_star_matches_any_depth_but_not_hidden_directories() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/**/*.kdl\"\n");
+    home.write("conf.d/a.kdl", "a 1\n");
+    home.write("conf.d/x/b.kdl", "b 1\n");
+    home.write("conf.d/x/y/c.kdl", "c 1\n");
+    home.write("conf.d/.git/d.kdl", "d 1\n");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nb 1\nc 1\n");
+}
+
+#[test]
+fn an_empty_or_missing_glob_directory_is_not_an_error() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include \"conf.d/*.kdl\"\ninclude \"none/*.kdl\"\nkept 1\n",
+    );
+    home.write("conf.d/.keep", "");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(warnings(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "kept 1\n");
+}
+
+#[test]
+fn a_missing_file_is_an_error_naming_the_include_line() {
+    let home = Home::new();
+    home.write("config.kdl", "a 1\n\ninclude \"gone.kdl\"\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:3:1: cannot include `gone.kdl`: no such file; add `optional=#true` if it may be missing"]
+    );
+}
+
+#[test]
+fn an_optional_missing_file_is_a_warning_and_the_rest_loads() {
+    let home = Home::new();
+    home.write("config.kdl", "include optional=#true \"local.kdl\"\nkept 1\n");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(
+        warnings(&loaded),
+        vec!["config.kdl:1:1: the optional file `local.kdl` does not exist, so nothing is included"]
+    );
+    assert_eq!(dump(&loaded.nodes), "kept 1\n");
+}
+
+#[test]
+fn a_dangling_symlink_is_a_missing_file() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include optional=#true \"link.kdl\"\ninclude \"link2.kdl\"\n",
+    );
+    std::os::unix::fs::symlink(home.path("nowhere.kdl"), home.path("link.kdl")).expect("a symlink");
+    std::os::unix::fs::symlink(home.path("nowhere.kdl"), home.path("link2.kdl")).expect("a symlink");
+    let loaded = home.load();
+    assert_eq!(warnings(&loaded).len(), 1);
+    assert_eq!(errors(&loaded).len(), 1);
+    assert!(errors(&loaded)[0].contains("no such file"));
+}
+
+#[test]
+fn a_directory_is_unreadable_even_when_optional() {
+    let home = Home::new();
+    home.write("config.kdl", "include optional=#true \"a-directory\"\n");
+    std::fs::create_dir(home.path("a-directory")).expect("a directory");
+    let loaded = home.load();
+    let found = errors(&loaded);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("config.kdl:1:1: cannot read `a-directory`: is a directory"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn invalid_utf8_is_unreadable_even_when_optional() {
+    let home = Home::new();
+    home.write("config.kdl", "include optional=#true \"bad.kdl\"\n");
+    std::fs::write(home.path("bad.kdl"), [0x61, 0x20, 0xff, 0xfe, 0x0a]).expect("bytes");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:1:1: cannot read `bad.kdl`: it is not valid UTF-8"]
+    );
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_an_error_even_when_optional() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.write("config.kdl", "include optional=#true \"locked.kdl\"\n");
+    let locked = home.write("locked.kdl", "a 1\n");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("permissions");
+    if std::fs::read(&locked).is_ok() {
+        // Running as root: permissions do not stop the read, so there is nothing to check.
+        return;
+    }
+    let loaded = home.load();
+    let found = errors(&loaded);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("cannot read `locked.kdl`: permission denied"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_directory_under_a_glob_that_cannot_be_listed_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/**/*.kdl\"\n");
+    home.write("conf.d/open/a.kdl", "a 1\n");
+    home.write("conf.d/shut/b.kdl", "b 1\n");
+    let shut = home.path("conf.d/shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).expect("permissions");
+    if std::fs::read_dir(&shut).is_ok() {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).expect("permissions");
+        return;
+    }
+    let loaded = home.load();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).expect("permissions");
+    let found = errors(&loaded);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("cannot list") && found[0].contains("shut"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_syntax_error_is_an_error_in_any_file_and_names_its_place() {
+    let home = Home::new();
+    home.write("config.kdl", "include optional=#true \"bad.kdl\"\nok 1\n");
+    home.write("bad.kdl", "fine 1\nbroken {\n");
+    let loaded = home.load();
+    let found = errors(&loaded);
+    assert!(!found.is_empty());
+    assert!(found[0].starts_with("bad.kdl:"), "{found:?}");
+    assert!(loaded.nodes.is_empty());
+}
+
+#[test]
+fn every_syntax_error_in_every_file_is_reported_not_only_the_first() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\"\ninclude \"b.kdl\"\n");
+    home.write("a.kdl", "broken {\n");
+    home.write("b.kdl", "also broken }\n");
+    let found = errors(&home.load());
+    assert!(found.iter().any(|line| line.starts_with("a.kdl:")), "{found:?}");
+    assert!(found.iter().any(|line| line.starts_with("b.kdl:")), "{found:?}");
+}
+
+#[test]
+fn recursion_is_allowed_to_sixteen_levels_and_an_error_beyond() {
+    let home = Home::new();
+    // config.kdl is level 0; 16 includes below it is the deepest allowed.
+    home.write("config.kdl", "include \"l1.kdl\"\n");
+    for level in 1..=17 {
+        let next = format!("l{}.kdl", level + 1);
+        let text = if level < 17 {
+            format!("include \"{next}\"\nat{level} 1\n")
+        } else {
+            "at17 1\n".to_owned()
+        };
+        home.write(&format!("l{level}.kdl"), &text);
+    }
+    let loaded = home.load();
+    let found = errors(&loaded);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("l16.kdl:1:1: includes are nested more than 16 levels deep"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn sixteen_levels_are_accepted() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"l1.kdl\"\n");
+    for level in 1..=16 {
+        let text = if level < 16 {
+            format!("include \"l{}.kdl\"\nat{level} 1\n", level + 1)
+        } else {
+            "at16 1\n".to_owned()
+        };
+        home.write(&format!("l{level}.kdl"), &text);
+    }
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert!(dump(&loaded.nodes).contains("at16 1"));
+}
+
+#[test]
+fn a_cycle_is_an_error_that_prints_the_chain() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\"\n");
+    home.write("a.kdl", "include \"b.kdl\"\n");
+    home.write("b.kdl", "include \"a.kdl\"\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["b.kdl:1:1: includes form a cycle: config.kdl → a.kdl → b.kdl → a.kdl"]
+    );
+}
+
+#[test]
+fn a_file_that_includes_the_main_file_is_a_cycle_through_it() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\"\n");
+    home.write("a.kdl", "include \"config.kdl\"\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["a.kdl:1:1: includes form a cycle: config.kdl → a.kdl → config.kdl"]
+    );
+}
+
+#[test]
+fn a_file_that_includes_itself_is_a_cycle() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"self.kdl\"\n");
+    home.write("self.kdl", "include \"self.kdl\"\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["self.kdl:1:1: includes form a cycle: config.kdl → self.kdl → self.kdl"]
+    );
+}
+
+#[test]
+fn identity_is_the_canonical_path_so_a_symlink_is_the_same_file() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"real.kdl\"\ninclude \"link.kdl\"\n");
+    home.write("real.kdl", "x 1\n");
+    std::os::unix::fs::symlink(home.path("real.kdl"), home.path("link.kdl")).expect("a symlink");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "x 1\n");
+    assert_eq!(
+        warnings(&loaded),
+        vec!["config.kdl:2:1: `link.kdl` is already included at config.kdl:1:1; this include is skipped"]
+    );
+}
+
+#[test]
+fn a_symlink_back_to_an_including_file_is_a_cycle() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\"\n");
+    home.write("a.kdl", "include \"back.kdl\"\n");
+    std::os::unix::fs::symlink(home.path("a.kdl"), home.path("back.kdl")).expect("a symlink");
+    let found = errors(&home.load());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("includes form a cycle: config.kdl → a.kdl → back.kdl"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_same_file_twice_is_skipped_with_a_warning_naming_both_lines() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"a.kdl\"\nmid 1\ninclude \"a.kdl\"\n");
+    home.write("a.kdl", "a 1\n");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nmid 1\n");
+    assert_eq!(
+        warnings(&loaded),
+        vec!["config.kdl:3:1: `a.kdl` is already included at config.kdl:1:1; this include is skipped"]
+    );
+}
+
+#[test]
+fn a_glob_that_matches_a_file_already_included_skips_it_with_a_warning() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/20-b.kdl\"\ninclude \"conf.d/*.kdl\"\n");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    home.write("conf.d/20-b.kdl", "b 1\n");
+    let loaded = home.load();
+    assert_eq!(dump(&loaded.nodes), "b 1\na 1\n");
+    assert_eq!(warnings(&loaded).len(), 1);
+}
+
+#[test]
+fn an_include_line_with_the_wrong_shape_is_an_error() {
+    for (text, expect) in [
+        ("include\n", "takes one path, and this one has 0"),
+        ("include \"a.kdl\" \"b.kdl\"\n", "takes one path, and this one has 2"),
+        ("include 3\n", "takes a path as a string, not an integer"),
+        (
+            "include \"a.kdl\" optional=\"yes\"\n",
+            "`optional` must be #true or #false, not a string",
+        ),
+        ("include \"a.kdl\" mode=1\n", "`include` has no property `mode`"),
+        (
+            "include \"a.kdl\" {\n    x 1\n}\n",
+            "`include` takes a path and no block",
+        ),
+    ] {
+        let home = Home::new();
+        home.write("config.kdl", text);
+        home.write("a.kdl", "a 1\n");
+        let found = errors(&home.load());
+        assert!(
+            found.iter().any(|line| line.contains(expect)),
+            "{text:?} gave {found:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unclosed_class_in_a_glob_is_an_error_at_the_include() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/[ab.kdl\"\n");
+    let found = errors(&home.load());
+    assert_eq!(found, vec!["config.kdl:1:1: the `[` in `[ab.kdl` has no closing `]`"]);
+}
+
+#[test]
+fn a_missing_main_file_is_an_error_with_no_place() {
+    let home = Home::new();
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), vec!["config.kdl: no such file"]);
+}
+
+#[test]
+fn the_watch_set_names_files_directories_and_the_nearest_directory_of_a_missing_glob() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include \"conf.d/*.kdl\"\ninclude \"sub/x.kdl\"\ninclude optional=#true \"later.kdl\"\n",
+    );
+    home.write("sub/x.kdl", "x 1\n");
+    let loaded = home.load();
+    let watch = &loaded.watch;
+    let root = home.dir.path();
+    assert!(watch.files.contains(&root.join("config.kdl")));
+    assert!(watch.files.contains(&root.join("sub/x.kdl")));
+    assert!(
+        watch.files.contains(&root.join("later.kdl")),
+        "a missing file is watched for its creation"
+    );
+    assert!(watch.directories.iter().any(|dir| dir.path == root.join("sub")));
+    // `conf.d` does not exist, so the nearest parent that does is watched.
+    assert!(watch.directories.iter().any(|dir| dir.path == root));
+    assert!(
+        watch.concerns(&root.join("conf.d/new.kdl")),
+        "a file created in a glob directory counts"
+    );
+    assert!(!watch.concerns(&root.join("conf.d/new.txt")));
+    assert!(!watch.concerns(&root.join("unrelated.kdl")));
+}
