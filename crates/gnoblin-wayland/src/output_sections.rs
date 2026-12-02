@@ -1,0 +1,487 @@
+//! The `output` sections of the configuration: what the document says about each connector, applied and kept.
+//!
+//! [`ControlHandle::set_output_sections`](crate::ControlHandle::set_output_sections) hands the loop the `output` sections
+//! of an accepted document. The accepted document is the whole truth, so every turn that finds a new request (or an
+//! output that was connected or removed) runs one step here:
+//!
+//! * A section for a connected output is laid over the output's profile as `key=value` text and goes through
+//!   [`State::apply_output_changes`], the engine a shell's `screen.apply` uses, so a section is refused by name and
+//!   nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next to
+//!   each other overlap while only one of them has moved; when that transaction is refused each section is tried alone,
+//!   so one bad section does not hold back the rest.
+//! * A section for an output that is not connected is written into the profile store, which applies it the moment that
+//!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
+//!   resolved without the output; it is applied on the connect step that follows.
+//! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
+//!   default; an output the document never mentioned keeps whatever a person set with `output apply`.
+//! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
+//!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it.
+//!
+//! A scale in a section wins over `monitors.global-scale`: [`OutputSections::pins_scale`] tells the global scale to leave
+//! that output alone.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use gnoblin_backend::{Backend, Output};
+use gnoblin_config::{Output as Section, OutputTransform, Outputs};
+use gnoblin_output::{DisplayMode, ProfileChange};
+use gnoblin_types::OutputId;
+
+use crate::{State, log};
+
+/// The sections the document holds, and what has been done about them.
+#[derive(Default)]
+pub(crate) struct OutputSections {
+    /// The sections of the accepted document, by connector.
+    wanted: BTreeMap<String, Section>,
+    /// What is in force for each connector: applied to the output, or written into its parked profile. A section that
+    /// was refused is not here, so the next edit is measured from what the output really has.
+    done: BTreeMap<String, Section>,
+    /// The outputs the last step saw, so a connect or a removal runs a step.
+    seen: Vec<OutputId>,
+    /// A new document arrived and has not been applied yet.
+    dirty: bool,
+}
+
+/// One section ready to apply to a connected output.
+struct Planned {
+    id: OutputId,
+    connector: String,
+    change: ProfileChange,
+    section: Option<Section>,
+    scale_reset: bool,
+}
+
+fn transform_text(transform: OutputTransform) -> &'static str {
+    match transform {
+        OutputTransform::Normal => "normal",
+        OutputTransform::Rotate90 => "90",
+        OutputTransform::Rotate180 => "180",
+        OutputTransform::Rotate270 => "270",
+        OutputTransform::Flipped => "flipped",
+        OutputTransform::Flipped90 => "flipped-90",
+        OutputTransform::Flipped180 => "flipped-180",
+        OutputTransform::Flipped270 => "flipped-270",
+    }
+}
+
+fn mode_text(mode: DisplayMode) -> String {
+    format!(
+        "{}x{}@{}",
+        mode.width,
+        mode.height,
+        f64::from(mode.refresh_mhz) / 1000.0
+    )
+}
+
+/// The mode an output is asked for, written as the engine reads it.
+///
+/// `preferred` is the monitor's first listed mode, and a size with no rate takes the highest rate the output lists at
+/// that size. A size the output does not list takes the preferred mode's rate, so the engine refuses it by name when the
+/// backend cannot drive it, and a backend that lists only the mode it is in (a virtual output) can still be asked for
+/// any size. `None` for the mode list of an output that is not connected, where only a complete mode can be written.
+fn resolve_mode(spelling: &str, modes: Option<&[DisplayMode]>, connector: &str) -> Result<Option<String>, String> {
+    if spelling.contains('@') {
+        return Ok(Some(spelling.to_owned()));
+    }
+    let Some(modes) = modes else {
+        return Ok(None);
+    };
+    if spelling == "preferred" {
+        return modes
+            .first()
+            .map(|mode| Some(mode_text(*mode)))
+            .ok_or_else(|| format!("mode: {connector} lists no mode"));
+    }
+    let (width, height) = spelling
+        .split_once('x')
+        .and_then(|(width, height)| Some((width.parse::<u32>().ok()?, height.parse::<u32>().ok()?)))
+        .ok_or_else(|| format!("mode: `{spelling}` is not `preferred` or `WIDTHxHEIGHT`"))?;
+    let rate = modes
+        .iter()
+        .filter(|mode| mode.width == width && mode.height == height)
+        .map(|mode| mode.refresh_mhz)
+        .max()
+        .or_else(|| modes.first().map(|mode| mode.refresh_mhz))
+        .ok_or_else(|| format!("mode: {connector} lists no mode"))?;
+    Ok(Some(mode_text(DisplayMode::new(width, height, rate))))
+}
+
+/// The `key=value` lines that take an output from `before` to `after`, and the section that is in force once they are
+/// applied.
+///
+/// A setting `after` leaves out and `before` had goes back to its default. `modes` is the output's mode list, or
+/// `None` when it is not connected.
+fn lines(
+    connector: &str,
+    before: Option<&Section>,
+    after: Option<&Section>,
+    modes: Option<&[DisplayMode]>,
+    global_scale: Option<u32>,
+) -> Result<(Vec<String>, Section, bool), String> {
+    let empty = Section::default();
+    let (old, new) = (before.unwrap_or(&empty), after.unwrap_or(&empty));
+    let mut out = Vec::new();
+    let mut in_force = new.clone();
+    let mut scale_reset = false;
+
+    if new.mode != old.mode {
+        match new.mode.as_deref() {
+            Some(spelling) => match resolve_mode(spelling, modes, connector)? {
+                Some(text) => out.push(format!("mode={text}")),
+                None => in_force.mode.clone_from(&old.mode),
+            },
+            None => match modes {
+                Some(_) => out.push(format!(
+                    "mode={}",
+                    resolve_mode("preferred", modes, connector)?.unwrap_or_default()
+                )),
+                None => out.push("mode=preferred".to_owned()),
+            },
+        }
+    }
+    if new.scale != old.scale {
+        match new.scale {
+            Some(scale) => out.push(format!("scale={scale}")),
+            // The engine reads "default" as "leave as it is", so a scale that left the document is put back to the
+            // one the output would have without a section, which is the global scale.
+            None => {
+                out.push(format!("scale={}", global_scale.unwrap_or(1)));
+                scale_reset = true;
+            }
+        }
+    }
+    if new.supersample != old.supersample {
+        out.push(format!("supersample={}", new.supersample.unwrap_or(1)));
+    }
+    if new.transform != old.transform {
+        out.push(format!(
+            "transform={}",
+            transform_text(new.transform.unwrap_or(OutputTransform::Normal))
+        ));
+    }
+    if new.position != old.position {
+        match &new.position {
+            Some(position) => match (position.x, position.y) {
+                (Some(x), Some(y)) => out.push(format!("position={x},{y}")),
+                _ => return Err("position: needs both x and y".to_owned()),
+            },
+            None => out.push("position=auto".to_owned()),
+        }
+    }
+    if new.enabled != old.enabled {
+        out.push(format!("enabled={}", new.enabled.unwrap_or(true)));
+    }
+    if new.mirror_of != old.mirror_of {
+        out.push(format!("mirror_of={}", new.mirror_of.as_deref().unwrap_or("")));
+    }
+    Ok((out, in_force, scale_reset))
+}
+
+impl OutputSections {
+    /// Whether the document gives `connector` its own scale, which `monitors.global-scale` must then leave alone.
+    pub(crate) fn pins_scale(&self, connector: &str) -> bool {
+        self.wanted
+            .get(connector)
+            .is_some_and(|section| section.scale.is_some())
+    }
+
+    /// Takes a new document, so a global scale in the same turn already leaves the outputs it names alone.
+    pub(crate) fn accept(&mut self, request: Option<Box<Outputs>>) {
+        self.wanted = request.map(|outputs| outputs.output).unwrap_or_default();
+        self.dirty = true;
+    }
+
+    /// Runs one step: applies what differs from the document for the outputs as they stand.
+    pub(crate) fn step(&mut self, state: &mut State, backend: &mut dyn Backend<State>, global_scale: Option<u32>) {
+        let unchanged = backend
+            .outputs()
+            .iter()
+            .map(|output| output.id)
+            .eq(self.seen.iter().copied());
+        if !self.dirty && unchanged {
+            return;
+        }
+        self.dirty = false;
+        self.seen = backend.outputs().iter().map(|output| output.id).collect();
+        if self.wanted.is_empty() && self.done.is_empty() {
+            return;
+        }
+        let outputs: Vec<Output> = backend.outputs().to_vec();
+        let names: BTreeSet<String> = self.wanted.keys().chain(self.done.keys()).cloned().collect();
+        let mut planned: Vec<Planned> = Vec::new();
+        for name in names {
+            let after = self.wanted.get(&name);
+            let before = self.done.get(&name);
+            match outputs.iter().find(|output| output.connector == name) {
+                Some(output) => {
+                    if before == after {
+                        continue;
+                    }
+                    let modes = backend.output_modes(output.id);
+                    match lines(&name, before, after, Some(&modes), global_scale) {
+                        Ok((text, _, scale_reset)) => match ProfileChange::parse(&text.join("\n")) {
+                            Ok(change) => planned.push(Planned {
+                                id: output.id,
+                                connector: name,
+                                change,
+                                section: after.cloned(),
+                                scale_reset,
+                            }),
+                            Err(error) => refused(&name, &error.to_string()),
+                        },
+                        Err(reason) => refused(&name, &reason),
+                    }
+                }
+                None => self.park(state, &name, global_scale),
+            }
+        }
+        if planned.is_empty() {
+            return;
+        }
+        let batch: Vec<(OutputId, ProfileChange)> =
+            planned.iter().map(|entry| (entry.id, entry.change.clone())).collect();
+        if state.apply_output_changes(backend, &batch, false).is_ok() {
+            for entry in planned {
+                self.settle(state, entry);
+            }
+            return;
+        }
+        for entry in planned {
+            match state.apply_output_changes(backend, &[(entry.id, entry.change.clone())], false) {
+                Ok(()) => self.settle(state, entry),
+                Err(reason) => refused(&entry.connector, &reason),
+            }
+        }
+    }
+
+    /// Records an applied section, and makes the profile forget a scale that went back to its default.
+    fn settle(&mut self, state: &mut State, entry: Planned) {
+        if entry.scale_reset {
+            state.forget_profile_scale(&entry.connector);
+        }
+        match entry.section {
+            Some(section) => {
+                self.done.insert(entry.connector, section);
+            }
+            None => {
+                self.done.remove(&entry.connector);
+            }
+        }
+    }
+
+    /// Writes the section of an output that is not connected into the profile store, which applies it on connect.
+    fn park(&mut self, state: &mut State, name: &str, global_scale: Option<u32>) {
+        let after = self.wanted.get(name);
+        let before = self.done.get(name);
+        if before == after {
+            return;
+        }
+        if after
+            .and_then(|section| section.transform)
+            .is_some_and(|transform| transform != OutputTransform::Normal)
+        {
+            refused(name, "transform: this compositor draws only `normal`");
+            return;
+        }
+        let parked = lines(name, before, after, None, global_scale).and_then(|(text, in_force, scale_reset)| {
+            let change = ProfileChange::parse(&text.join("\n")).map_err(|error| error.to_string())?;
+            Ok((change, in_force, scale_reset))
+        });
+        match parked {
+            Ok((change, in_force, scale_reset)) => {
+                state.park_output_profile(name, &change);
+                if scale_reset {
+                    state.forget_profile_scale(name);
+                }
+                if after.is_some() {
+                    self.done.insert(name.to_owned(), in_force);
+                } else {
+                    self.done.remove(name);
+                }
+            }
+            Err(reason) => refused(name, &reason),
+        }
+    }
+}
+
+fn refused(connector: &str, reason: &str) {
+    log::warn!(
+        area = "output",
+        connector = %connector,
+        %reason,
+        "the configuration's output section was refused; the output keeps what it has"
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gnoblin_config::OutputPosition;
+
+    fn section() -> Section {
+        Section::default()
+    }
+
+    fn modes() -> Vec<DisplayMode> {
+        vec![
+            DisplayMode::new(2560, 1440, 144_000),
+            DisplayMode::new(2560, 1440, 60_000),
+            DisplayMode::new(1920, 1080, 60_000),
+        ]
+    }
+
+    #[test]
+    fn a_new_section_writes_every_setting_it_sets() {
+        let new = Section {
+            mode: Some("1920x1080@60".to_owned()),
+            scale: Some(1.5),
+            supersample: Some(2),
+            position: Some(OutputPosition {
+                x: Some(10),
+                y: Some(-20),
+            }),
+            enabled: Some(false),
+            mirror_of: Some("DP-1".to_owned()),
+            ..section()
+        };
+        let (text, in_force, _) = lines("DP-2", None, Some(&new), Some(&modes()), None).expect("lines");
+        assert_eq!(
+            text,
+            [
+                "mode=1920x1080@60",
+                "scale=1.5",
+                "supersample=2",
+                "position=10,-20",
+                "enabled=false",
+                "mirror_of=DP-1"
+            ]
+        );
+        assert_eq!(in_force, new);
+    }
+
+    #[test]
+    fn only_what_changed_is_written() {
+        let old = Section {
+            scale: Some(1.5),
+            enabled: Some(true),
+            ..section()
+        };
+        let new = Section {
+            scale: Some(2.0),
+            enabled: Some(true),
+            ..section()
+        };
+        let (text, _, _) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None).expect("lines");
+        assert_eq!(text, ["scale=2"]);
+        let (none, _, _) = lines("DP-2", Some(&new), Some(&new), Some(&modes()), None).expect("lines");
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn a_setting_that_left_the_document_goes_back_to_its_default() {
+        let old = Section {
+            mode: Some("1920x1080".to_owned()),
+            scale: Some(1.5),
+            supersample: Some(2),
+            transform: Some(OutputTransform::Rotate90),
+            position: Some(OutputPosition { x: Some(0), y: Some(0) }),
+            enabled: Some(false),
+            mirror_of: Some("DP-1".to_owned()),
+        };
+        let (text, _, scale_reset) = lines("DP-2", Some(&old), None, Some(&modes()), Some(2)).expect("lines");
+        assert_eq!(
+            text,
+            [
+                "mode=2560x1440@144",
+                "scale=2",
+                "supersample=1",
+                "transform=normal",
+                "position=auto",
+                "enabled=true",
+                "mirror_of="
+            ]
+        );
+        assert!(scale_reset);
+    }
+
+    #[test]
+    fn a_size_with_no_rate_takes_the_highest_rate_at_that_size() {
+        assert_eq!(
+            resolve_mode("2560x1440", Some(&modes()), "DP-1").expect("mode"),
+            Some("2560x1440@144".to_owned())
+        );
+        assert_eq!(
+            resolve_mode("preferred", Some(&modes()), "DP-1").expect("mode"),
+            Some("2560x1440@144".to_owned())
+        );
+        // A size the output does not list takes the preferred rate; the engine refuses it by name if it cannot be driven.
+        assert_eq!(
+            resolve_mode("800x600", Some(&modes()), "DP-1").expect("mode"),
+            Some("800x600@144".to_owned())
+        );
+        assert_eq!(
+            resolve_mode("800x600", Some(&[]), "DP-1").expect_err("no mode at all"),
+            "mode: DP-1 lists no mode"
+        );
+    }
+
+    #[test]
+    fn an_output_that_is_not_connected_takes_only_a_complete_mode() {
+        let new = Section {
+            mode: Some("2560x1440".to_owned()),
+            scale: Some(2.0),
+            ..section()
+        };
+        let (text, in_force, _) = lines("DP-2", None, Some(&new), None, None).expect("lines");
+        assert_eq!(text, ["scale=2"]);
+        assert_eq!(
+            in_force.mode, None,
+            "the mode waits for the output, so the connect step applies it"
+        );
+        let rated = Section {
+            mode: Some("1920x1080@59.94".to_owned()),
+            ..section()
+        };
+        let (text, _, _) = lines("DP-2", None, Some(&rated), None, None).expect("lines");
+        assert_eq!(text, ["mode=1920x1080@59.94"]);
+    }
+
+    #[test]
+    fn a_position_with_one_coordinate_is_refused() {
+        let new = Section {
+            position: Some(OutputPosition { x: Some(5), y: None }),
+            ..section()
+        };
+        let refusal = lines("DP-2", None, Some(&new), None, None).expect_err("half a position");
+        assert_eq!(refusal, "position: needs both x and y");
+    }
+
+    #[test]
+    fn a_transform_is_written_in_the_engines_spelling_and_the_engine_refuses_all_but_normal() {
+        let new = Section {
+            transform: Some(OutputTransform::Flipped270),
+            ..section()
+        };
+        let (text, _, _) = lines("DP-2", None, Some(&new), None, None).expect("lines");
+        assert_eq!(text, ["transform=flipped-270"]);
+        let change = ProfileChange::parse(&text.join("\n")).expect("the engine reads it");
+        assert_ne!(change.orientation, Some(gnoblin_types::Orientation::Normal));
+    }
+
+    #[test]
+    fn a_section_with_a_scale_pins_it_against_the_global_scale() {
+        let mut sections = OutputSections::default();
+        sections.wanted.insert(
+            "DP-1".to_owned(),
+            Section {
+                scale: Some(1.5),
+                ..section()
+            },
+        );
+        sections.wanted.insert("DP-2".to_owned(), section());
+        assert!(sections.pins_scale("DP-1"));
+        assert!(!sections.pins_scale("DP-2"));
+        assert!(!sections.pins_scale("HDMI-A-1"));
+    }
+}
