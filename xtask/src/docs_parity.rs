@@ -1,10 +1,11 @@
 //! The docs-parity gate: a name that a reference page documents must be implemented.
 //!
-//! The implemented surface is what a script imports: the native library, which a bare `import ... from "gnoblin"` /
-//! `"gnoblin/std"` runs on. It is the declarations of its generated classes (the `object-types` target of `gnoblin-sdkgen`, the
-//! files `crates/gnoblin-js/build.rs` embeds and `gnoblinctl types init` hands an editor), rendered here because no generated
-//! file is committed. The members `gnoblin/std` adds to the core's classes are `declare module` augmentations in them. The
-//! TypeScript library under `data/js` is not read: a page that documents a name only it has fails.
+//! The implemented surface is what a script imports: the native libraries, which a bare `import ... from "gnoblin"` /
+//! `"gnoblin/std"` and the services' `"gnoblin/services/<service>"` run on. It is the declarations of their generated classes (the
+//! `object-types` target of `gnoblin-sdkgen`, the files `crates/gnoblin-js/build.rs` embeds and `gnoblinctl types init` hands an
+//! editor), rendered here because no generated file is committed. The members `gnoblin/std` adds to the core's classes are
+//! `declare module` augmentations in them. The TypeScript library under `data/js` is not read: a page that documents a name only it
+//! has fails.
 //!
 //! Plus the schema's signals. A dotted `gnoblin.` name is followed member by member from the `Gnoblin` class through the types it
 //! names. A `gnoblin.<object>.<signal>` event is a signal of the schema. A `.method(` call is matched by name across every
@@ -24,8 +25,8 @@ use std::process::ExitCode;
 use gnoblin_schema::{Catalog, proto};
 use serde::Deserialize;
 
-/// The packages of the native library the surface is read from.
-const PACKAGES: &[&str] = &["gnoblin-core", "gnoblin-std"];
+/// The packages of the native libraries the surface is read from: the core, std and the services library.
+const PACKAGES: &[&str] = &["gnoblin-core", "gnoblin-std", "gnoblin-services"];
 const ALLOW: &str = "xtask/docs-parity-allow.toml";
 /// The guides and recipes: the pages that teach the API by example.
 const DOC_DIRS: &[&str] = &["docs/guides", "docs/recipes"];
@@ -509,8 +510,9 @@ fn scan_paths(doc: &str, line: &str, line_number: usize, mentions: &mut Vec<Ment
     while let Some(found) = line[search..].find("gnoblin.") {
         let start = search + found;
         search = start + "gnoblin.".len();
-        // A name inside a longer identifier, path or URL is not a name we check.
-        let preceded = start > 0 && (is_name_char(bytes[start - 1]) || bytes[start - 1] == b'/');
+        // A name inside a longer identifier, path, URL or dotted name (the D-Bus name `org.gnoblin.Privacy`) is not a name we check.
+        let preceded =
+            start > 0 && (is_name_char(bytes[start - 1]) || bytes[start - 1] == b'/' || bytes[start - 1] == b'.');
         if preceded {
             continue;
         }
@@ -688,7 +690,8 @@ fn load_docs(root: &Path) -> Result<Vec<Mention>, String> {
 /// The declarations of the native library: what `gnoblin-sdkgen` renders for the `object-types` target, rendered here the way
 /// `crates/gnoblin-js/build.rs` renders them (`gnoblin_sdkgen::emit_for_build`) and `gnoblinctl types init` hands them to an
 /// editor. A bare `import ... from "gnoblin"` or `"gnoblin/std"` runs on the classes these declare
-/// (`js/gnoblin-core/generated/{object_base,objects}.d.ts`, `js/gnoblin-std/generated/objects.d.ts`), whose JavaScript is the
+/// (`js/gnoblin-core/generated/{object_base,objects}.d.ts`, `js/gnoblin-std/generated/objects.d.ts`), and
+/// `"gnoblin/services/<service>"` on the classes of `js/gnoblin-services/generated/<service>.d.ts`, whose JavaScript is the
 /// `object-js` target of the same catalog. The members `gnoblin/std` adds to the core's classes (`gnoblin.workspaces`) are
 /// declared in `declare module` blocks of the std file.
 fn native_surface(root: &Path) -> Result<String, String> {
@@ -1196,5 +1199,26 @@ declare module "gnoblin/generated/objects" {
             assert!(native.provides(name), "{name} is not in the native surface");
         }
         assert!(!native.provides("gnoblin.workspaces.no_such_member"));
+    }
+
+    #[test]
+    fn the_native_surface_holds_the_services_librarys_classes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the xtask lives in the repository");
+        let native = parse_declarations(&native_surface(root).expect("the library reads"));
+        // A guide calls `audio.setDefault(device)` in TypeScript and `audio.set_default(device)` in Python and Rust.
+        for name in [".setDefault", ".set_default", ".setChannels"] {
+            assert!(native.provides(name), "{name} is not in the native surface");
+        }
+    }
+
+    #[test]
+    fn a_dbus_name_that_holds_gnoblin_is_not_a_dotted_gnoblin_name() {
+        let mentions = scan_doc(
+            "docs/guides/x.md",
+            "The agent `org.gnoblin.Privacy` is read, and `gnoblin.window.created` is told.\n",
+        );
+        assert_eq!(names(&mentions), ["gnoblin.window.created"], "{mentions:?}");
     }
 }
