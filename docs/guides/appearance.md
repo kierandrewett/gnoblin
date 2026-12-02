@@ -64,21 +64,21 @@ Gnoblin draws the pointer from an installed cursor theme. The `cursor` section c
 theme = "Adwaita"   # the name of an installed theme
 size = 32           # logical pixels, from 1 to 256
 # Which kinds of theme to look for, in order. The built-in arrow is the last resort.
-providers = ["hyprcursor", "kde-gnome-svg", "xcursor"]
+providers = ["kde-gnome-svg", "hyprcursor", "xcursor"]
 ```
 
 | Setting     | Accepts                                            | Default                  | Effect                                               |
 | ----------- | -------------------------------------------------- | ------------------------ | ---------------------------------------------------- |
 | `theme`     | A theme name                                       | `default`                | The cursor theme, which is the system's by default.  |
 | `size`      | A whole number from 1 to 256                       | `24`                     | The pointer size in logical pixels.                  |
-| `providers` | A list of `hyprcursor`, `kde-gnome-svg`, `xcursor` | All three, in that order | Which theme formats are searched, and in what order. |
+| `providers` | A list of `kde-gnome-svg`, `hyprcursor`, `xcursor` | All three, in that order | Which theme formats are searched, and in what order. |
 
 The providers:
 
+- `kde-gnome-svg` reads scalable SVG themes that have `cursors_scalable` and a `metadata.json`.
 - `hyprcursor` reads compiled Hyprcursor themes. Install one in `~/.local/share/icons/<theme>/` or `~/.icons/<theme>/` and
   select it by its installed name. The upstream [theme guide](https://github.com/hyprwm/hyprcursor/blob/main/docs/MAKING_THEMES.md)
   describes the files.
-- `kde-gnome-svg` reads scalable SVG themes that have `cursors_scalable` and a `metadata.json`.
 - `xcursor` reads Xcursor themes, including the themes they inherit from through `index.theme`.
 
 If the named theme is not installed, Gnoblin draws the `default` theme. The theme and size apply to compositor cursors and to

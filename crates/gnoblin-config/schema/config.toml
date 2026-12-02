@@ -1821,7 +1821,7 @@ key = "providers"
 kind = "enum-list"
 enum = "CursorProvider"
 accepted = "a list of cursor providers"
-default = { list = ["hyprcursor", "kde-gnome-svg", "xcursor"] }
+default = { list = ["kde-gnome-svg", "hyprcursor", "xcursor"] }
 doc = "The cursor image providers, searched in order. The built-in arrow is always the last resort."
 since = "0.2.0"
 

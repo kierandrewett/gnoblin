@@ -122,7 +122,7 @@ pub enum ProviderKind {
 
 impl ProviderKind {
     /// Every provider this build has, in the default order.
-    pub const DEFAULT_ORDER: [Self; 3] = [Self::Hyprcursor, Self::KdeGnomeSvg, Self::Xcursor];
+    pub const DEFAULT_ORDER: [Self; 3] = [Self::KdeGnomeSvg, Self::Hyprcursor, Self::Xcursor];
 
     /// The configuration name of this provider.
     #[must_use]
