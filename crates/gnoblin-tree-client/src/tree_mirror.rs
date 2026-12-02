@@ -8,6 +8,9 @@
 //! transaction the compositor applies changes the mirror, through the change batch it
 //! publishes; a refused transaction therefore leaves the mirror exactly as it was.
 //!
+//! The tree holds a node's `width` and `height` in whole pixels, and the compositor refuses any other number, so
+//! [`TxBuilder::set_animated`], which every write of a size passes through, rounds the size a shell gives.
+//!
 //! This module is pure Rust and knows nothing of any script runtime. The `core` table of a shell runtime is built
 //! on it in `tree_core`.
 
@@ -1100,7 +1103,8 @@ impl TxBuilder {
     }
 
     /// Set a property as `animation` says: a duration and a curve, and optionally a delay and the `tween` node that
-    /// drives the track once it plays.
+    /// drives the track once it plays. A `width` or a `height` is whole pixels ([`whole_size`]): the compositor refuses a
+    /// fraction, so the value that is sent, and that later reads of this tick see, is the rounded one.
     pub fn set_animated(
         &mut self,
         base: &TreeMirror,
@@ -1109,6 +1113,7 @@ impl TxBuilder {
         value: MirrorValue,
         animation: TxAnimation,
     ) -> Result<(), TxError> {
+        let value = whole_size(key, value);
         let record = self.touch(base, node).ok_or(TxError::UnknownNode(node))?;
         record.props.insert(key.to_owned(), value.clone());
         self.ops.push(TxOp::Set {
@@ -1268,6 +1273,20 @@ impl TxBuilder {
             serial,
             ops: self.ops,
         }
+    }
+}
+
+/// The value a write of `key` goes as. The compositor takes a node's `width` and `height` as whole, non-negative numbers and
+/// refuses a transaction that carries any other (`bad-value`), and a shell works in doubles (`1000 / 3`), so the one place that
+/// builds the write rounds a size to the nearest whole number (a half goes up, as `Math.round` does) and a negative one to 0. A
+/// position is left as written, because the compositor takes a fraction there, and a number that is not finite is left for the
+/// compositor to refuse as it does.
+fn whole_size(key: &str, value: MirrorValue) -> MirrorValue {
+    match value {
+        MirrorValue::Double(amount) if matches!(key, "width" | "height") && amount.is_finite() => {
+            MirrorValue::Double((amount + 0.5).floor().max(0.0))
+        }
+        other => other,
     }
 }
 

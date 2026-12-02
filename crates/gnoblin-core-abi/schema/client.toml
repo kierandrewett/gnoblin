@@ -484,7 +484,8 @@ animated = true
 raises = ["not_found", "invalid_argument"]
 unit = "px"
 
-# Width in logical pixels.
+# Width in logical pixels. The compositor takes whole pixels, so a write is rounded to the nearest whole number (a half goes up) and a
+# negative one becomes 0; reading it back gives the rounded value. `x` and `y` are not rounded.
 [[object.property]]
 name = "width"
 type = "double"
@@ -493,7 +494,7 @@ animated = true
 raises = ["not_found", "invalid_argument"]
 unit = "px"
 
-# Height in logical pixels.
+# Height in logical pixels. Rounded to whole pixels as `width` is.
 [[object.property]]
 name = "height"
 type = "double"
@@ -502,7 +503,7 @@ animated = true
 raises = ["not_found", "invalid_argument"]
 unit = "px"
 
-# The layout geometry. Assigning writes all four values.
+# The layout geometry. Assigning writes all four values; `width` and `height` are rounded to whole pixels as the properties are.
 [[object.property]]
 name = "bounds"
 type = "object:rect"

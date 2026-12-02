@@ -146,9 +146,14 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   during a reload never stage each other's writes, and one that retires while staging has its stage closed.
 - **The tree's write rules.** One validator in `gnoblin-render` judges every transaction a shell sends, in the compositor and
   in the test kit's fake compositor alike. It refuses the whole transaction when a node's `width` or `height` is not a whole,
-  non-negative number of pixels (`bad-value`) or when it holds more than 4096 ops (`too-large`). So std places windows at whole
-  pixels, the tree client splits a larger update into transactions of at most 4096 ops, and a View with a camera takes its
-  `size` in metres and writes whole scene units.
+  non-negative number of pixels (`bad-value`) or when it holds more than 4096 ops (`too-large`). The tree client splits a
+  larger update into transactions of at most 4096 ops, and a View with a camera takes its `size` in metres and writes whole
+  scene units.
+- **Window sizes are whole pixels.** A shell works in doubles (`1000 / 3`), so the core rounds every `width` or `height`
+  write to the nearest whole number, and a negative one to 0, where it builds the write of the tree
+  (`TxBuilder::set_animated` in `gnoblin-tree-client`); no language and no setter rounds for itself. A position is not
+  rounded. `gnoblin-std` still rounds each edge of a layout rectangle (`floating::whole_pixels`), because rounding edges and
+  not sizes keeps two windows that meet meeting.
 - **Logging.** Every crate logs through `gnoblin-log`; `cargo xtask logging` rejects other logging.
 - **Testing.** Unit tests sit beside the code. Real-session tests start the compositor headless (`crates/gnoblin-bin/tests`,
   the `modular` target runs every example). `CONTRIBUTING.md` lists the gates.

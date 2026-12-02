@@ -449,8 +449,7 @@ def place():
     screen = next(node for node in gnoblin.root.children() if isinstance(node, Screen))
     windows = gnoblin.windows
     gap = 24
-    # A size is whole pixels: the compositor refuses a fraction (`bad-value`).
-    height = (screen.screen_height - gap * (len(windows) - 1)) // len(windows)
+    height = (screen.screen_height - gap * (len(windows) - 1)) / len(windows)
     for at, window in enumerate(windows):
         window.x = screen.screen_x
         window.y = screen.screen_y + at * (height + gap)
@@ -533,10 +532,11 @@ fn example_11_editing_the_shell_and_a_module_it_imports_reloads_it_in_place_with
     assert_eq!(run.window(&two, 40), (0.0, 0.0, 1000.0, 388.0), "{}", run.dump());
     assert_eq!(run.window(&two, 50), (0.0, 412.0, 1000.0, 388.0), "{}", run.dump());
     assert!(run.stdout.contains("first_window_destroys=0"), "{}", run.dump());
-    // A window that opens after the reload is placed by the new code (three rows: (800 - 48) / 3, whole pixels: 250).
+    // A window that opens after the reload is placed by the new code (three rows: (800 - 48) / 3 = 250.67, which the core
+    // writes to the tree as the whole 251).
     let three = run.section("three");
     let third = run.window(&three, 51);
-    assert!(third.3 == 250.0 && third.0 == 0.0, "{}", run.dump());
+    assert!(third.3 == 251.0 && third.0 == 0.0, "{}", run.dump());
     // No listener twice: the old generation's listener ran for the window it was told of (50) and never again; the new one ran for 51
     // alone. Each shell recorded the windows already open when it started: 40 and 50 for the second.
     let lines = marker_lines(&marker, 5);
