@@ -6,6 +6,20 @@
 
 use std::fmt::Write as _;
 
+/// Whether a property of a handle or a service may read as absent: an object the library may not have (unless the catalog says it
+/// `always` has one), or a number, a boolean, a text or an enum the catalog marks `optional`. Lists, bytes and closures are never absent.
+pub(crate) fn reads_absent(property: &gnoblin_schema::Property) -> bool {
+    use gnoblin_schema::Type;
+    if property.always {
+        return false;
+    }
+    match property.ty {
+        Type::ObjectRef(_) => true,
+        Type::List(_) | Type::Bytes | Type::Callback(_) => false,
+        _ => property.optional,
+    }
+}
+
 /// `portal_ui` and `portal-ui` as `PortalUi`.
 pub fn pascal(name: &str) -> String {
     let mut out = String::new();

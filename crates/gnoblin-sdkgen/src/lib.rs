@@ -470,6 +470,56 @@ mod tests {
         );
     }
 
+    /// The lines of `text` that declare `member` (a getter, a property or an event), each of which a test then reads.
+    fn declaring<'a>(text: &'a str, member: &str) -> Vec<&'a str> {
+        let lines: Vec<&str> = text.lines().filter(|line| line.contains(member)).collect();
+        assert!(!lines.is_empty(), "{member} is declared");
+        lines
+    }
+
+    #[test]
+    fn rust_reads_an_optional_scalar_property_as_an_option_and_its_change_event_with_it() {
+        // `Process.exit_code` is absent while the process runs, and `Keyboard.repeat_rate` is none for the system's: a getter typed
+        // `i64` or `f64` could only fail on them.
+        let rust = generated("object-api", "rust-objects/model_api.rs");
+        for line in declaring(&rust, "pub fn exit_code(&self)") {
+            assert!(line.contains("Res<Option<i64>>"), "{line}");
+        }
+        for line in declaring(&rust, "pub fn repeat_rate(&self)") {
+            assert!(line.contains("Res<Option<f64>>"), "{line}");
+        }
+        for line in declaring(&rust, "pub fn on_exit_code_changed(") {
+            assert!(line.contains(", Option<i64>)"), "{line}");
+        }
+    }
+
+    #[test]
+    fn typescript_reads_an_optional_scalar_property_as_possibly_undefined() {
+        let ts = generated("object-types", "js/gnoblin-core/generated/objects.d.ts");
+        for line in declaring(&ts, "readonly exitCode:") {
+            assert!(line.contains("number | undefined"), "{line}");
+        }
+        for line in declaring(&ts, "exitCodeChanged: [") {
+            assert!(line.contains("number | undefined"), "{line}");
+        }
+        for line in declaring(&ts, "repeatRate:") {
+            if !line.contains("Changed") && !line.contains("?:") {
+                assert!(line.contains("number | undefined"), "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn python_reads_an_optional_scalar_property_as_possibly_none() {
+        let py = generated("object-types", "python/gnoblin/objects/model.pyi");
+        for line in declaring(&py, "def exit_code(self) ->") {
+            assert!(line.contains("-> int | None"), "{line}");
+        }
+        for line in declaring(&py, "def repeat_rate(self) ->") {
+            assert!(line.contains("-> float | None"), "{line}");
+        }
+    }
+
     #[test]
     fn a_rust_change_event_of_an_optional_property_hands_the_closure_an_option() {
         // `Audio.default_output` is an optional object: a reader of the property gets an `Option`, and the closure of its change event

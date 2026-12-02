@@ -463,11 +463,12 @@ impl<'a> Renderer<'a> {
         })
     }
 
-    /// A property read back from the library: an object may be absent, unless the catalog says the library `always` has one.
+    /// A property read back from the library: an object may be absent, unless the catalog says the library `always` has one, and so
+    /// may a number, a boolean, a text or an enum the catalog marks `optional` (`reads_absent`).
     fn getter_type(&self, property: &Property) -> Result<String, String> {
         let ty = &property.ty;
         let owned = self.owned(ty)?;
-        Ok(if matches!(ty, Type::ObjectRef(_)) && !property.always {
+        Ok(if super::text::reads_absent(property) {
             format!("Option<{owned}>")
         } else {
             owned

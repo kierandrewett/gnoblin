@@ -218,6 +218,17 @@ impl<'a> Py<'a> {
         })
     }
 
+    /// The type `property` is read as: `T | None` when `reads_absent` says it may be, unless `always` (the property's own or an
+    /// augment's).
+    fn ty_read_property(&self, property: &Property, always: bool) -> Result<String, String> {
+        let text = self.ty(&property.ty, false)?;
+        Ok(if !always && crate::text::reads_absent(property) {
+            format!("{text} | None")
+        } else {
+            text
+        })
+    }
+
     fn enc(&self, ty: &Type, e: &str) -> Result<String, String> {
         Ok(match ty {
             Type::Bool | Type::Int | Type::Uint | Type::Double | Type::Text | Type::Bytes | Type::Any => e.to_owned(),
@@ -928,7 +939,7 @@ impl<'a> Py<'a> {
                     decoders: vec![self.decoder(&property.ty, true)?],
                     params: vec![(
                         member_name(&property.name, &None),
-                        self.ty_read(&property.ty, property.always || object.augment_of.is_some())?,
+                        self.ty_read_property(property, property.always || object.augment_of.is_some())?,
                     )],
                     doc: format!("The property `{}` changed.", property.name),
                     schema: format!("{}#changed", property.name),
@@ -1301,7 +1312,7 @@ impl<'a> Py<'a> {
         }
         // The member an augment adds to a class of another library is read as the object, as in TypeScript and Rust: it is the augmenting
         // library's own, and `T | None` is for what the library the object belongs to may not have.
-        let read = self.ty_read(&property.ty, property.always || object.augment_of.is_some())?;
+        let read = self.ty_read_property(property, property.always || object.augment_of.is_some())?;
         self.view
             .declared(&object.name, &property.name, format!("def {ident}(self) -> {read}"));
         c.line("@builtins.property");
@@ -1842,7 +1853,7 @@ pub(super) mod spelling {
     use crate::object_script::ScriptView;
 
     pub(crate) fn property(view: &ScriptView<'_>, object: &ObjectType, property: &Property) -> Result<String, String> {
-        Py { view, stub: true }.ty_read(&property.ty, property.always || object.augment_of.is_some())
+        Py { view, stub: true }.ty_read_property(property, property.always || object.augment_of.is_some())
     }
 
     pub(crate) fn input(view: &ScriptView<'_>, field: &Field) -> Result<String, String> {

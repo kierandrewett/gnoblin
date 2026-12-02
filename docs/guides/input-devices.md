@@ -114,6 +114,9 @@ Every setting defaults to the system's value. The first name is the TypeScript p
 - `acceleration` is a string in TypeScript, `AccelerationProfile.FLAT` in Python (a plain string works too) and
   `AccelerationProfile::Flat` in Rust.
 - `reset(name)` takes the name in snake case, such as `"tap_to_click"`, and refuses any other name.
+- A setting that is left to the system reads as absent: `undefined` in TypeScript, `None` in Python and `Option::None` in
+  Rust (`repeat_rate()` returns `Result<Option<f64>>`). Once you write a value it reads that value, and `reset` leaves it to
+  the system again.
 
 A `Mouse` stands for every pointer that is not a touchpad: a mouse, a trackball or a pointing stick.
 

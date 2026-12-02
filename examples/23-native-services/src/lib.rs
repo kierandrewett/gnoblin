@@ -38,7 +38,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             let exit = process.exit().ok().flatten();
             g.log(&format!(
                 "services: the process ended with code {} and printed {:?}",
-                process.exit_code().ok().unwrap_or(-1),
+                process.exit_code().ok().flatten().unwrap_or(-1),
                 exit.and_then(|exit| exit.stdout).unwrap_or_default()
             ));
         })?

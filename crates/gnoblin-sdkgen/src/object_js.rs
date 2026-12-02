@@ -1517,13 +1517,14 @@ impl Js<'_> {
         })
     }
 
-    /// The type `property` is read as: an object may be absent unless the catalog says the library `always` has one.
+    /// The type `property` is read as: absent (`T | undefined`) when `reads_absent` says it may be.
     fn ts_read_property(&self, property: &Property) -> Result<String, String> {
-        if property.always {
-            self.ts(&property.ty, false)
+        let text = self.ts(&property.ty, false)?;
+        Ok(if crate::text::reads_absent(property) {
+            format!("{text} | undefined")
         } else {
-            self.ts_read(&property.ty)
-        }
+            text
+        })
     }
 
     /// The type a property is read as: an object or a record may be absent.
