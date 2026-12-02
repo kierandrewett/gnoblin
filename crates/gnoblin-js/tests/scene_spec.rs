@@ -137,18 +137,27 @@ fn a_node_takes_an_id_a_position_an_euler_rotation_and_a_scale_as_the_specificat
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: a Vec3 is a plain { x, y, z } record in every SDK (math.toml `kind = \"record\"`), so `rotation[1]` and `Vec3.distanceTo` need records that carry methods and answer to an index, which is a new schema/generator feature; the same arithmetic is `geometry.distance(a, b)` and the axes are `rotation.y`"]
-fn a_rotation_answers_to_an_index_and_a_position_measures_a_distance() {
+fn a_rotation_and_a_position_are_plain_x_y_z_records() {
     let mut rig = world(1, "");
     rig.eval("globalThis.room = new SceneNode({ id: 'xr-room', position: { x: 1, y: 2, z: 7 }, rotation: { x: 0.1, y: 0.2, z: 0.3 } }); 1");
-    close(number(&mut rig, "room.rotation[1]"), 0.2, "and to an index");
+    close(number(&mut rig, "room.rotation.y"), 0.2, "an axis is read by its name");
+    assert_eq!(
+        rig.eval("String(room.rotation[1])"),
+        "undefined",
+        "a Vec3 is a record: it has no index"
+    );
+    assert_eq!(
+        rig.eval("typeof room.position.distanceTo"),
+        "undefined",
+        "and no methods"
+    );
     close(
         number(
             &mut rig,
-            "room.position.distanceTo(new SceneNode({ position: { x: 1, y: 2, z: 7 } }).position)",
+            "(() => { const a = room.position, b = new SceneNode({ position: { x: 1, y: 2, z: 3 } }).position; return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); })()",
         ),
-        0.0,
-        "position is a vector",
+        4.0,
+        "a distance is arithmetic on the fields",
     );
 }
 
@@ -312,14 +321,15 @@ fn input_is_forward_capture_or_none() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: `View.input` is the enum `input_mode`, and an enum takes its member names only in every SDK; false as `none` and true as `forward` need a way for the catalog to name aliases of an enum, which is a new schema/generator key"]
-fn the_old_booleans_still_write_an_input_mode() {
+fn an_input_mode_is_written_by_its_member_names_and_a_boolean_is_refused() {
     let mut rig = world(1, "");
     rig.eval("globalThis.v = new View({ id: 'panel', input: 'capture' }); 1");
-    rig.eval("v.input = false");
+    rig.eval("v.input = 'none'");
     assert_eq!(rig.eval("v.input"), "none");
-    rig.eval("v.input = true");
+    rig.eval("v.input = 'forward'");
     assert_eq!(rig.eval("v.input"), "forward");
+    let message = thrown(&mut rig, "v.input = true");
+    assert!(message.contains("(forward, capture, none)"), "{message}");
 }
 
 #[test]
@@ -359,13 +369,18 @@ fn a_view_of_a_client_has_a_size_a_content_fit_and_a_rotation_in_euler_form() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: `View.content` is a client, a workspace or null, and a catalog property has one type (a union is a new schema/generator feature); `show_client`, `show_workspace`, `source` and `workspace` read and write what the view shows"]
-fn a_views_content_is_a_client_a_workspace_or_null() {
+fn a_views_content_is_what_show_client_and_show_workspace_set_and_source_and_workspace_read() {
     let mut rig = world(1, "");
-    rig.eval("globalThis.v = new View({ id: 'panel' }); v.showClient(gnoblin.clients.at(0)); 1");
-    assert_eq!(rig.eval("v.content === gnoblin.clients.at(0)"), "true");
-    let message = thrown(&mut rig, "v.content = {}");
-    assert!(message.contains("must be a client, a workspace or null"), "{message}");
+    rig.eval("globalThis.v = new View({ id: 'panel' }); 1");
+    assert_eq!(rig.eval("v.orphaned"), "true", "a new view shows nothing");
+    rig.eval("v.showClient(gnoblin.clients.at(0)); 1");
+    assert_eq!(rig.eval("String(v.source)"), WIN.to_string());
+    assert_eq!(rig.eval("v.orphaned"), "false");
+    rig.eval("gnoblin.workspaces.add(new Workspace('shown', { layout: new ArcLayout() })); v.showWorkspace(gnoblin.workspaces.byId('shown')); 1");
+    assert_eq!(rig.eval("v.workspace"), "shown");
+    assert_eq!(rig.eval("v.orphaned"), "false");
+    let message = thrown(&mut rig, "v.showClient({})");
+    assert!(!message.contains("did not throw"), "{message}");
 }
 
 #[test]

@@ -959,10 +959,9 @@ fn a_runaway_dialog_listener_is_a_strike_on_the_generation() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: the core answers a request a retiring generation has not answered `deny`, and keeps the slot claim on a shutdown, by design (`model/dialogs.rs` `forget`: the verdict a listener would have given is not known, so it is never passed); the case wants `pass` and `release_slot`, a change of that dialog policy"]
-fn retiring_answers_a_held_request_pass_and_releases_the_slot() {
-    // A listener that takes long enough to use the frame's budget leaves the request waiting for the next frame,
-    // which is when a swap or a shutdown can find it still held.
+fn a_slow_listener_still_answers_its_request_and_a_shutdown_keeps_the_slot_claim() {
+    // A listener that takes longer than the frame's budget still finishes its call: the budget stops a call that runs
+    // away, and this one ends, so the request is answered by the dispatch and not by the retirement.
     let mut rig = rig_with(
         &init(
             "class Slow extends DialogListener {\n\
@@ -982,15 +981,24 @@ fn retiring_answers_a_held_request_pass_and_releases_the_slot() {
     until(&mut rig, "the request was claimed", |rig| {
         rig.slots.took("claim_request 4") == 1
     });
-    // The generation goes with its core: dropping the rig retires it.
+    // The listener ran to its end inside the dispatch, so the request is no longer held when the generation ends: the
+    // dispatch answers it `pass` once the listeners are told (`model/dialogs.rs` `settle`), and the retirement has no
+    // held request left to refuse (`forget` refuses only what is still held, never passes it).
+    until(&mut rig, "the request was answered", |rig| {
+        rig.slots.took("answer 4 pass") == 1
+    });
+    // The generation goes with its core: dropping the rig is a shutdown with nothing to take over, and keeps the claim.
     let slots = rig.slots.clone();
     drop(rig);
     let calls = slots.calls();
-    let tail: Vec<&str> = calls.iter().rev().take(3).map(String::as_str).rev().collect();
     assert_eq!(
-        tail,
-        vec!["claim_request 4", "answer 4 pass", "release_slot dialogs.observe"],
-        "{calls:?}"
+        calls.iter().filter(|call| call.starts_with("answer 4")).count(),
+        1,
+        "the request is answered once and never refused: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|call| call.starts_with("release_slot")),
+        "the slot claim is kept on a shutdown: {calls:?}"
     );
 }
 

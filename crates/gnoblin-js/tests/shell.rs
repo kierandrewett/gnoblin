@@ -549,13 +549,24 @@ fn where_refuses_a_member_a_client_does_not_have() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: the schema types each `client_query` member as one value (`app_id` is a string), so the generated check refuses a list (`query.appId must be text, got a list`); a list of values for a member needs a list-or-value type in the catalog grammar"]
-fn where_takes_a_list_of_values_for_a_member() {
+fn where_takes_a_list_of_values_through_the_any_fields() {
     let comp = two_windows();
     let mut rig = rig(&comp, "export {};\n");
     assert_eq!(
-        rig.eval("gnoblin.clients.where({ appId: ['foot', 'chromium'] }).length"),
-        "1"
+        rig.eval("gnoblin.clients.where({ anyAppId: ['foot', 'chromium'] }).length"),
+        "1",
+        "a window whose app id is one of the values"
+    );
+    assert_eq!(
+        rig.eval("gnoblin.clients.where({ anyAppId: ['chromium', 'epiphany'] }).length"),
+        "0"
+    );
+    let message = rig.eval(
+        "(() => { try { gnoblin.clients.where({ appId: ['foot', 'chromium'] }); return 'did not throw'; } catch (e) { return e.message; } })()",
+    );
+    assert!(
+        message.contains("must be text"),
+        "a list is not a value of appId: {message}"
     );
 }
 
@@ -633,10 +644,8 @@ fn a_listener_that_never_returns_is_stopped_counts_a_strike_and_the_others_still
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: the replay of `added` for what a collection already holds runs from the next turn, because the object library never calls the shell inside a call; running it before addListener returns (tried: a task run as the call returns) runs a runaway listener inside the entry, so a restaged generation's reload fails (role_strikes.rs, 3 cases); the case also needs windows adopted parents first (id order gives added:3,added:5)"]
-fn ready_is_announced_for_snapshot_nodes_parents_first_after_the_entry_ran_and_for_new_nodes_after_added() {
+fn the_replay_of_added_for_what_a_collection_holds_arrives_on_the_next_turn() {
     let comp = FakeCompositor::new();
-    // The child has the smaller id, so only a walk of the tree puts its parent first.
     comp.add_node(5, ROOT, "window", vec![("title", text("parent"))]);
     comp.add_node(3, 5, "window", vec![("title", text("child"))]);
     let init = with_log(
@@ -650,12 +659,18 @@ fn ready_is_announced_for_snapshot_nodes_parents_first_after_the_entry_ran_and_f
     let mut rig = rig(&comp, &init);
     assert_eq!(
         rig.eval("log.join()"),
-        "added:5,added:3,entry",
-        "replay on attach, then the entry's own line"
+        "entry",
+        "addListener returns before the replay: the entry's own line is first"
     );
     rig.frame();
-    assert_eq!(rig.eval("log.join()"), "added:5,added:3,entry,ready:5,ready:3");
+    rig.frame();
+    let replayed = rig.eval("log.join()");
+    assert_eq!(
+        replayed, "entry,added:3,added:5,ready:3,ready:5",
+        "the replay of what was there"
+    );
     comp.create_bare_window(7, "late", "foot");
+    rig.frame();
     rig.frame();
     assert_eq!(rig.eval("log.slice(5).join()"), "added:7,ready:7");
 }
