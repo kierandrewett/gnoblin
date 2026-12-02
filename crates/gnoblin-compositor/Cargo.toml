@@ -78,6 +78,10 @@ zeroize.workspace = true
 # The accepted configuration document and its last-good store: the compositor reads the
 # settings it applies at start from it before the session starts.
 gnoblin-config = { path = "../gnoblin-config" }
+# The files `config.kdl` includes, and the set of them a live reload watches.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
+# The file watcher behind live reload of `config.kdl`: inotify on Linux.
+notify.workspace = true
 # The backend selection's error type.
 thiserror.workspace = true
 # `[tag]` log lines, the same crate the Wayland engine logs through.

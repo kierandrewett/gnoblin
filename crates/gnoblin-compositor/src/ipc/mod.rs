@@ -25,6 +25,7 @@
 //! real socket.
 
 mod applied;
+mod config_watch;
 mod consent;
 mod localtime;
 mod lock_card;

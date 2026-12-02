@@ -45,7 +45,7 @@ impl Trace {
             lines: vec![
                 places(Tier::CommandLine, vec!["command line".to_owned()]),
                 places(Tier::Environment, vec!["GNOBLIN_SHELL".to_owned()]),
-                places(Tier::Config, vec![format!("{config_dir_text}/config.toml")]),
+                places(Tier::Config, vec![format!("{config_dir_text}/config.kdl")]),
                 places(
                     Tier::UserConfig,
                     vec![format!("{config_dir_text}/{SHELL_STEM}.{{{extensions}}}")],
@@ -172,7 +172,7 @@ mod tests {
     fn without_a_home_the_trace_names_the_xdg_expressions() {
         let trace = Trace::new(&Environment::default());
         let text = trace.render();
-        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/config.toml"), "{text}");
+        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/config.kdl"), "{text}");
         assert!(text.contains("$XDG_DATA_HOME/gnoblin/shells/"), "{text}");
         assert!(text.contains("<prefix>/share/gnoblin/default-shell/shell.*"), "{text}");
     }

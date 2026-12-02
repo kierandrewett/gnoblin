@@ -8,7 +8,7 @@
 //! | ---- | ------ |
 //! | 1 | the command line: a `PATH`, or `--shell NAME` ([`Request`]) |
 //! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/config.toml`: `[shell] default = "name"` or `[shell] path = "..."` |
+//! | 3 | `$XDG_CONFIG_HOME/gnoblin/config.kdl`: a `shell path="..."` entry in `plugins`, or an entry that names an installed shell |
 //! | 4 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
 //! | 5 | `$XDG_DATA_HOME/gnoblin/shells/` |
 //! | 6 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |

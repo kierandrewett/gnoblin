@@ -28,7 +28,7 @@ fn rows_come_in_precedence_order_with_the_selected_one_marked() {
         "home/.local/share/gnoblin/shells/tiler.toml",
         &format!("path = \"{}\"\n", module.display()),
     );
-    sandbox.write("home/.config/gnoblin/config.toml", "[shell]\ndefault = \"tiler\"\n");
+    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n    tiler\n}\n");
     sandbox.touch("usr/share/gnoblin/shells/lines.py");
     sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
     let expected = "NAME     TIER  LANGUAGE  DEFAULT  LOCATION
@@ -137,12 +137,12 @@ fn explicit_requests_are_listed_first_and_win_the_marker() {
 }
 
 #[test]
-fn a_config_path_is_listed_under_tier_three() {
+fn a_shell_entry_path_is_listed_under_tier_three() {
     let sandbox = Sandbox::new();
     let script = sandbox.touch("opt/tiler/shell.py");
     sandbox.write(
-        "home/.config/gnoblin/config.toml",
-        &format!("[shell]\npath = \"{}\"\n", script.display()),
+        "home/.config/gnoblin/config.kdl",
+        &format!("plugins {{\n    shell path=\"{}\"\n}}\n", script.display()),
     );
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.rows.len(), 1);
@@ -168,17 +168,24 @@ fn a_named_request_marks_the_installed_shell_it_resolved_to() {
 fn config_warnings_travel_with_the_listing() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/shell.js");
-    sandbox.write("home/.config/gnoblin/config.toml", "[shell]\ncolour = 1\n");
+    sandbox.write(
+        "home/.config/gnoblin/config.kdl",
+        "include \"missing.kdl\" optional=#true\n",
+    );
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.warnings.len(), 1);
-    assert_eq!(listing.warnings[0].message, "unknown key `shell.colour`");
+    assert!(
+        listing.warnings[0].message.starts_with("1:1: "),
+        "{}",
+        listing.warnings[0]
+    );
 }
 
 #[test]
 fn a_broken_config_does_not_stop_the_listing() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
-    sandbox.write("home/.config/gnoblin/config.toml", "[shell\n");
+    sandbox.write("home/.config/gnoblin/config.kdl", "plugins {\n");
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.rows.len(), 1);
     assert!(matches!(listing.selected, Err(DiscoveryError::Config(_))));

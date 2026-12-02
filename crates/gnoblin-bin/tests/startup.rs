@@ -7,7 +7,7 @@
 //! | ------- | -------------- |
 //! | 13 | `gnoblin` with no arguments finds `shell.so` in the config directory (tier 4), runs it, and the log names the tier |
 //! | 14 | a launcher file in `$XDG_DATA_DIRS` is run by name (`--shell NAME`), its `module` key relative to the core's library directory; `--list-shells` prints its row |
-//! | 15 | two equal candidates are an error with the candidate list and the tiers, a shell named `default` wins, a `config.toml` default overrides, and the table is in tier order |
+//! | 15 | two equal candidates are an error with the candidate list and the tiers, a shell named `default` wins, a `config.kdl` entry overrides, and the table is in tier order |
 //! | 16 | nothing installed: exit 1, the exact text of design 7.4, and no compositor was started |
 //!
 //! The packaged default (tier 7) and `--isolate` are here too: an installed layout (`Prefix`) is the only way to show what the
@@ -184,8 +184,8 @@ fn remedies(home: &Home) -> String {
     format!(
         "Run a shell directly:     gnoblin ./myshell.so\n\
          Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)\n\
-         Set a default:            [shell] default = \"NAME\"  in {}",
-        home.config().join("config.toml").display()
+         Set a default:            plugins {{ NAME }}  in {}",
+        home.config().join("config.kdl").display()
     )
 }
 
@@ -200,7 +200,7 @@ fn looked_in(home: &Home, prefix: &Prefix, config: &str, user: &str) -> String {
          \x20 5. {user_dir}/  {user}\n\
          \x20 6. {system}/  {system_state}\n\
          \x20 7. {packaged}/shell.*   not installed",
-        config_toml = home.config().join("config.toml").display(),
+        config_toml = home.config().join("config.kdl").display(),
         config_dir = home.config().display(),
         user_dir = home.user_shells().display(),
         system = home.system_shells().display(),
@@ -272,11 +272,11 @@ fn example_15_a_shell_named_default_wins_and_a_config_default_overrides_it() {
     });
     drop(session);
 
-    // A `config.toml` names `lines`, which beats the name `default` in the directory: tier 3 comes before tier 5.
+    // A `config.kdl` names `lines`, which beats the name `default` in the directory: tier 3 comes before tier 5.
     let home = Home::new();
     home.copy(&shells().minimal, "data/gnoblin/shells/lines.so");
     home.copy(&shells().tiler, "data/gnoblin/shells/default.so");
-    home.write("config/gnoblin/config.toml", "[shell]\ndefault = \"lines\"\n");
+    home.write("config/gnoblin/config.kdl", "plugins {\n    lines\n}\n");
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     let chosen = started(&mut session);
     assert!(
@@ -410,13 +410,13 @@ fn an_explicit_path_and_a_discovered_shell_run_through_the_same_loader() {
 }
 
 #[test]
-fn an_unreadable_config_toml_ends_the_start_when_it_decides_and_only_warns_when_a_higher_tier_does() {
+fn an_unreadable_config_kdl_ends_the_start_when_it_decides_and_only_warns_when_a_higher_tier_does() {
     let prefix = Prefix::new();
     let home = Home::new();
-    home.write("config/gnoblin/config.toml", "[shell\n");
+    home.write("config/gnoblin/config.kdl", "plugins {\n");
     let output = home.command(&prefix.binary()).output_copy().expect("the binary runs");
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("config.toml"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("config.kdl"), "{}", stderr(&output));
 
     let shell = home.copy(&shells().minimal, "elsewhere/libminimal.so");
     let mut session = Gnoblin::launch(
@@ -425,7 +425,7 @@ fn an_unreadable_config_toml_ends_the_start_when_it_decides_and_only_warns_when_
     );
     started(&mut session);
     session.wait_log("the unreadable file is a warning", |line| {
-        line.contains("config.toml") && line.contains("ignored")
+        line.contains("config.kdl") && line.contains("ignored")
     });
 }
 

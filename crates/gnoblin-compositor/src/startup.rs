@@ -1,25 +1,33 @@
-//! The document a session starts from: the last accepted configuration, read once when the session starts, and the
-//! settings only a start reads applied from it.
+//! The document a session starts from: the configuration, read once when the session starts, and the settings only a start
+//! reads applied from it.
 //!
 //! A session takes its start-up settings (the cursor, the session tables, the monitors, the X11 session, the renderer and
-//! the backend) from the last accepted document the last-good store keeps for the configuration the session runs.
-//! [`StartupDocument::from_environment`] finds that store and that configuration path and reads the document once, so
+//! the backend) from one document. When the configuration `gnoblin_config::locate` names is a `config.kdl`, the document is
+//! that file read with its includes ([`ConfigSource`]), and the session keeps the source so that it can apply the document
+//! live, watch the files and reload them. Otherwise it is the last accepted document the last-good store keeps for the
+//! configuration the session runs.
+//! [`StartupDocument::from_environment`] finds the store and the configuration path and reads the document once, so
 //! every section comes from the same version of the file. [`StartupDocument::apply`] then gives each section to its
 //! module's applier, a pure function of the document. A test configures a session from a [`Config`] value with
 //! [`StartupDocument::from_config`], and needs no state directory.
 //!
-//! The same [`DocumentHome`] is where the running session saves each document the runtime commits, so a commit is kept
-//! for the configuration the session started from.
+//! The same [`DocumentHome`] is where the running session saves each document it accepts, so a document is kept for the
+//! configuration the session started from.
 //!
 //! # Failure modes first
 //!
 //! 1. **No state directory, or no configuration path.** Nothing is kept, so the session starts from the defaults and
-//!    keeps nothing it commits. Said at debug, with the reason.
+//!    keeps nothing it accepts. Said at debug, with the reason.
 //! 2. **No stored document, or one kept for another configuration.** A first login, or a session that changed shell: the
 //!    defaults, said at debug.
 //! 3. **A stored document that cannot be read** (not private to this user, torn, refused by this version's schema). The
 //!    defaults, with a warning that names the error, the store's file, the configuration path and the settings that use
 //!    their defaults: `an_unreadable_document_starts_from_the_defaults_and_keeps_its_home`.
+//! 4. **A `config.kdl` section that does not validate.** The section is dropped and the rest is used, with a warning that
+//!    names each problem and where it was written: `a_config_kdl_section_with_a_problem_is_dropped_and_the_rest_is_used`.
+//! 5. **A `config.kdl` that cannot be read at all** (a syntax error, a missing include). The last accepted document the
+//!    store keeps for it, else the defaults, with a warning that names each error; the files are still watched, so repairing
+//!    the file applies it: `a_config_kdl_that_cannot_be_read_starts_from_the_last_accepted_document`.
 //!
 //! In every case the backend is still decided: the `GNOBLIN_BACKEND` override and the host apply with the defaults, and a
 //! refusal of them ends the start.
@@ -28,6 +36,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use gnoblin_config::{Config, Environment, Store, StoreError};
+
+use crate::config_source::{ConfigSource, is_config_kdl};
 
 use crate::backend_select::{self, BackendSettings, HostView, SelectError};
 use crate::{SessionConfig, cursor, monitors, renderer, session_tables, xwayland};
@@ -89,14 +99,59 @@ impl DocumentHome {
 pub struct StartupDocument {
     home: Option<DocumentHome>,
     config: Option<Config>,
+    source: Option<ConfigSource>,
 }
 
 impl StartupDocument {
-    /// The document this process's state directory keeps for the configuration it locates: the defaults when there is
-    /// none, or when it cannot be read (see the module's failure modes).
+    /// The document this process's configuration is: the `config.kdl` it locates, or else the last accepted document this
+    /// process's state directory keeps for the configuration it locates. The defaults when there is none, or when it cannot be
+    /// read (see the module's failure modes).
     #[must_use]
     pub fn from_environment() -> Self {
-        DocumentHome::from_environment().map_or_else(Self::default, Self::load)
+        DocumentHome::from_environment().map_or_else(Self::default, |home| {
+            if is_config_kdl(home.source()) {
+                let source = ConfigSource::new(home.source().to_path_buf(), gnoblin_kdl::Options::default());
+                Self::from_config_file(source, Some(home))
+            } else {
+                Self::load(home)
+            }
+        })
+    }
+
+    /// The document `source`'s `config.kdl` says, kept in `home` when there is one.
+    ///
+    /// A section that does not validate is dropped and the rest is used. A file that cannot be read at all starts from what
+    /// `home` keeps, else the defaults. The files are watched either way.
+    #[must_use]
+    pub fn from_config_file(mut source: ConfigSource, home: Option<DocumentHome>) -> Self {
+        let (read, watch) = source.read(None);
+        match read {
+            Ok(reading) => {
+                for note in &reading.notes {
+                    log::warn!(area = "startup", path = %source.path().display(), note = %note, "configuration note");
+                }
+                source.record(watch, Some(&reading.config));
+                Self {
+                    home,
+                    config: Some(reading.config),
+                    source: Some(source),
+                }
+            }
+            Err(message) => {
+                log::warn!(
+                    area = "startup",
+                    path = %source.path().display(),
+                    %message,
+                    "the configuration cannot be used; the last accepted document is used, else the defaults"
+                );
+                source.record(watch, None);
+                let fallback = home.map_or_else(Self::default, Self::load);
+                Self {
+                    source: Some(source),
+                    ..fallback
+                }
+            }
+        }
     }
 
     /// Reads the document `home` keeps. An absent document, or one kept for another configuration, is the defaults; one
@@ -125,6 +180,7 @@ impl StartupDocument {
         Self {
             home: Some(home),
             config,
+            source: None,
         }
     }
 
@@ -134,6 +190,7 @@ impl StartupDocument {
         Self {
             home: None,
             config: Some(config),
+            source: None,
         }
     }
 
@@ -167,15 +224,20 @@ impl StartupDocument {
         )
     }
 
-    /// [`apply`](Self::apply) with the override, the host and the X11 search path given.
-    fn apply_with(
+    /// [`apply`](Self::apply) with the override, the host and the X11 search path given, instead of read from the process. A test
+    /// that starts a session from a document names the backend it wants here.
+    ///
+    /// # Errors
+    ///
+    /// [`SelectError`] for an override no backend has, and for `nested` with no reachable host.
+    pub fn apply_with(
         self,
         session: &mut SessionConfig,
         requested: Option<&str>,
         host: &HostView,
         path: Option<&OsStr>,
     ) -> Result<(), SelectError> {
-        let Self { home, config } = self;
+        let Self { home, config, source } = self;
         if let Some(document) = &config {
             cursor::apply(session, document);
             session_tables::apply(session, document);
@@ -196,6 +258,7 @@ impl StartupDocument {
             .unwrap_or_default();
         session.started_with = config;
         session.last_good = home;
+        session.config_source = source;
         backend_select::apply(session, &backend, requested, host)
     }
 }

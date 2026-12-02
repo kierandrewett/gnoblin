@@ -90,6 +90,7 @@ use gnoblin_wayland::{
 };
 
 use super::applied::StartedDocuments;
+use super::config_watch::{ConfigWatcher, DEBOUNCE};
 use super::consent::Consent;
 use super::lock_card::LockCardService;
 use super::outbox::{Dropped, Outbox};
@@ -102,6 +103,7 @@ use super::tree::{AttachMode, TreeReply};
 use super::tree_host::{self, TreeDelivery, TreeHostHandle, TreeMessage};
 use super::{IpcError, Privileged, SessionSync, SocketPath};
 
+use crate::config_source::layer;
 use crate::log;
 
 /// How long a new connection gets to send its handshake.
@@ -150,6 +152,8 @@ pub(crate) enum IpcEvent {
         /// What the frame says.
         delivery: TreeDelivery,
     },
+    /// A file the configuration reads may have changed. The dispatcher reads the files again once they are quiet.
+    ConfigChanged,
     /// Stop serving.
     Shutdown,
 }
@@ -226,6 +230,8 @@ pub(crate) struct Services {
     pub(crate) power: Option<Box<dyn gnoblin_model::PowerBackend>>,
     /// The accepted document the session started with.
     pub(crate) started_with: gnoblin_config::Config,
+    /// The `config.kdl` the session reads its configuration from, or [`None`] for a session with none.
+    pub(crate) config_source: Option<crate::ConfigSource>,
     /// Where each committed document is kept as the last accepted one, or [`None`] to keep nothing.
     pub(crate) last_good: Option<crate::DocumentHome>,
     /// The polkit helper the passphrase dialog runs, or [`None`] to look in the usual install paths.
@@ -286,6 +292,7 @@ impl IpcServer {
             power,
             started_with,
             last_good,
+            config_source,
             polkit_helper,
             shell,
             providers,
@@ -303,7 +310,8 @@ impl IpcServer {
         let version = prepared.version();
         // The Wayland server adopts the guardian's `view` handovers, which are not owner connections.
         let wayland = control.clone();
-        let dispatcher = Dispatcher {
+        let started = config_source.is_some().then(|| started_with.clone());
+        let mut dispatcher = Dispatcher {
             store,
             observation,
             control,
@@ -324,7 +332,11 @@ impl IpcServer {
             power,
             consent: Consent::new(eis),
             shell,
+            file_config: config_source.map(|source| FileConfig::start(source, &events)),
         };
+        if let Some(started) = started {
+            dispatcher.apply_started(started);
+        }
         let dispatcher = spawn("gnoblin-ipc-dispatch", move || dispatcher.run(received), &path)?;
         // The guardian hands each privileged child's stream over the control socket, one
         // handover per spawn. Each role's identity is fixed here, before the dispatcher serves
@@ -824,6 +836,38 @@ struct Dispatcher {
     power: Option<Box<dyn gnoblin_model::PowerBackend>>,
     /// What the portal told the compositor the user answered, and what each answer unlocked.
     consent: Consent,
+    /// The `config.kdl` the session reads its configuration from, when it has one.
+    file_config: Option<FileConfig>,
+}
+
+/// A session's `config.kdl`: where it is, what is laid under it, and what watches it.
+struct FileConfig {
+    /// The file, and the document it last had accepted.
+    source: crate::ConfigSource,
+    /// The document the runtime last committed. The file is laid over it, section by section.
+    shell: Option<gnoblin_config::Value>,
+    /// What tells the dispatcher a file changed; [`None`] when the operating system's watcher cannot be started.
+    watcher: Option<ConfigWatcher>,
+    /// When a change that was seen is read: [`DEBOUNCE`] after the latest one.
+    due: Option<Instant>,
+}
+
+impl FileConfig {
+    fn start(source: crate::ConfigSource, events: &Sender<IpcEvent>) -> Self {
+        let watcher = ConfigWatcher::start(events.clone(), source.watch());
+        Self {
+            source,
+            shell: None,
+            watcher,
+            due: None,
+        }
+    }
+}
+
+/// What accepting a document came to: the revision it was given and the settings it accepted without applying.
+struct Accepted {
+    revision: u64,
+    notices: Vec<wire::ConfigNotice>,
 }
 
 impl Dispatcher {
@@ -833,7 +877,12 @@ impl Dispatcher {
         loop {
             // The sweep is driven by the clock, not by a quiet queue: a client that keeps the
             // loop busy must not postpone every deadline it is owed.
-            let event = match events.recv_timeout(clock.wait(Instant::now())) {
+            let wait = clock.wait(Instant::now());
+            let wait = match self.file_config.as_ref().and_then(|file| file.due) {
+                Some(due) => wait.min(due.saturating_duration_since(Instant::now())),
+                None => wait,
+            };
+            let event = match events.recv_timeout(wait) {
                 Ok(event) => Some(event),
                 Err(RecvTimeoutError::Timeout) => None,
                 // Every sender is gone: nothing can ask for anything any more.
@@ -842,6 +891,7 @@ impl Dispatcher {
             if clock.due(Instant::now()) {
                 self.sweep_deadlines();
             }
+            self.reload_changed_files();
             let Some(event) = event else { continue };
             match event {
                 IpcEvent::Accepted { client, writer, owner } => {
@@ -858,6 +908,11 @@ impl Dispatcher {
                 IpcEvent::Changed => {
                     self.pending.store(false, Ordering::Release);
                     self.sync();
+                }
+                IpcEvent::ConfigChanged => {
+                    if let Some(file) = &mut self.file_config {
+                        file.due = Some(Instant::now() + DEBOUNCE);
+                    }
                 }
                 IpcEvent::Shutdown => break,
             }
@@ -1393,17 +1448,74 @@ impl Dispatcher {
                 return;
             }
         };
-        let config = gnoblin_config::Config::from_json_bytes(&document);
+        let decoded = gnoblin_config::Config::from_json_bytes(&document);
+        let (config, document) = self.layered(decoded, document);
+        match self.accept(config, document) {
+            Ok(Accepted { revision, notices }) => {
+                if let Some(connection) = self.connections.get_mut(&client) {
+                    connection.send(&Envelope::reply(
+                        wire::NAMESPACE,
+                        wire::member::CONFIG_COMMIT,
+                        envelope.request_id,
+                        wire::committed_payload(revision, &notices),
+                    ));
+                }
+                // A commit made while a reload waits is the runtime's answer to that reload.
+                let answers = self.reload.finish(&ReloadVerdict::Accepted { revision, notices });
+                self.deliver_replies(answers);
+            }
+            Err(message) => {
+                self.refuse(client, envelope, wire::code::CONFIG_REJECTED, &message);
+                let answers = self.reload.finish(&ReloadVerdict::Rejected { message });
+                self.deliver_replies(answers);
+            }
+        }
+    }
+
+    /// The document the session applies for what the runtime committed. A session with a `config.kdl` lays each section of the
+    /// file over the runtime's document, so a setting the file names is the file's whatever the shell's script computed; a
+    /// document that did not decode is passed on as it is, to be recorded and reported as before.
+    fn layered(
+        &mut self,
+        decoded: Result<gnoblin_config::Config, String>,
+        document: Vec<u8>,
+    ) -> (Result<gnoblin_config::Config, String>, Vec<u8>) {
+        let (Some(file), Ok(shell)) = (&mut self.file_config, &decoded) else {
+            return (decoded, document);
+        };
+        file.shell = Some(shell.document().clone());
+        match layer(file.shell.as_ref(), file.source.accepted()) {
+            Ok(layered) => {
+                let bytes = layered.document_json().into_bytes();
+                (Ok(layered), bytes)
+            }
+            Err(report) => (Err(report.to_string()), document),
+        }
+    }
+
+    /// Accepts `config`, which `document` is the JSON of: records it under the next revision, saves it as the last accepted
+    /// document, and applies every setting a running compositor can apply. Both the runtime's commits and a `config.kdl` read
+    /// go through here, so the two cannot apply different things.
+    ///
+    /// A document that did not decode is recorded, so the revision counts every commit the runtime made, and applies nothing:
+    /// the settings keep their last values.
+    ///
+    /// # Errors
+    ///
+    /// The reason, when the document asks for something this process cannot run (an X11 session it cannot start): nothing is
+    /// recorded or applied, and the last accepted document stays in force.
+    fn accept(
+        &mut self,
+        config: Result<gnoblin_config::Config, String>,
+        document: Vec<u8>,
+    ) -> Result<Accepted, String> {
         // The X11 session the document asks for is worked out before the document is recorded, so
         // settings this process cannot run are refused and the last accepted document stays in force.
         let xwayland = match config.as_ref().map(|config| self.xwayland.desired(config)) {
             Ok(Ok(desired)) => Some(desired),
             Ok(Err(message)) => {
-                log::warn!(area = "ipc", %message, "the committed xwayland settings were refused; the last accepted document stays in force");
-                self.refuse(client, envelope, wire::code::CONFIG_REJECTED, &message);
-                let answers = self.reload.finish(&ReloadVerdict::Rejected { message });
-                self.deliver_replies(answers);
-                return;
+                log::warn!(area = "ipc", %message, "the xwayland settings of the document were refused; the last accepted document stays in force");
+                return Err(message);
             }
             // A document that did not decode keeps the X11 session already in force.
             Err(_) => None,
@@ -1438,6 +1550,9 @@ impl Dispatcher {
                 // the configuration after the session started takes effect on this commit.
                 self.control
                     .set_global_scale(crate::monitors::settings_of(&config).global_scale);
+                // The `output` sections are the whole truth of the accepted document: a connector whose section is gone goes
+                // back to its defaults, and a section for a connector that is not there yet waits for it.
+                self.control.set_output_sections(config.output.clone());
                 // The configuration observer a provider registered (std's) reads the sections it owns (window management,
                 // accessibility, the visual bell) from the accepted document, so a reload applies them without a restart.
                 self.providers.commit_document(config.document_json());
@@ -1477,26 +1592,98 @@ impl Dispatcher {
                 ));
             }
             Err(reason) => {
-                log::warn!(area = "ipc", revision, %reason, "the committed configuration did not decode; the settings object keeps its last values");
+                log::warn!(area = "ipc", revision, %reason, "the configuration did not decode; the settings object keeps its last values");
                 self.xwayland.report(revision);
             }
         }
         log::info!(
             area = "ipc",
             revision,
-            "the runtime committed a configuration document; it stays in force until the next one"
+            "a configuration document was accepted; it stays in force until the next one"
         );
-        if let Some(connection) = self.connections.get_mut(&client) {
-            connection.send(&Envelope::reply(
-                wire::NAMESPACE,
-                wire::member::CONFIG_COMMIT,
-                envelope.request_id,
-                wire::committed_payload(revision, &notices),
-            ));
+        Ok(Accepted { revision, notices })
+    }
+
+    /// Applies the document a session with a `config.kdl` started with, as an accepted document, so every setting a running
+    /// compositor applies live is in force before the runtime has committed anything.
+    fn apply_started(&mut self, started: gnoblin_config::Config) {
+        let document = started.document_json().into_bytes();
+        if let Err(message) = self.accept(Ok(started), document) {
+            log::warn!(area = "ipc", %message, "the document the session started with was not applied");
         }
-        // A commit made while a reload waits is the runtime's answer to that reload.
-        let answers = self.reload.finish(&ReloadVerdict::Accepted { revision, notices });
-        self.deliver_replies(answers);
+    }
+
+    /// Reads `config.kdl` and everything it includes again and, when the document differs from the one in force, applies it.
+    /// What the runtime committed stays under it.
+    ///
+    /// A problem that leaves no document (a syntax error, a missing include) keeps the running configuration and is the
+    /// answer. A section that does not validate keeps the value it had. An edit that changes nothing in the document applies
+    /// nothing and gives no new revision.
+    ///
+    /// # Errors
+    ///
+    /// The errors, one per line, when the files leave no document or the document asks for something this process cannot run.
+    fn reload_file(&mut self) -> Result<Accepted, String> {
+        let Some(file) = &mut self.file_config else {
+            return Err("this session reads no config.kdl".to_owned());
+        };
+        file.due = None;
+        let (read, watch) = file.source.read(file.source.accepted());
+        if let Some(watcher) = &mut file.watcher {
+            watcher.update(&watch);
+        }
+        let previous = file.source.accepted().cloned();
+        file.source.record(watch, None);
+        let reading = read.inspect_err(
+            |message| log::warn!(area = "config", path = %file.source.path().display(), %message, "the configuration cannot be read; the running one stays in force"),
+        )?;
+        let layered =
+            layer(file.shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
+        let mut notices: Vec<wire::ConfigNotice> = reading
+            .notes
+            .iter()
+            .map(|note| wire::ConfigNotice {
+                kind: wire::NoticeKind::NoEffect,
+                text: note.clone(),
+            })
+            .collect();
+        for note in &reading.notes {
+            log::warn!(area = "config", note = %note, "configuration note");
+        }
+        let unchanged = previous.as_ref() == Some(reading.config.document());
+        if unchanged {
+            let (revision, _) = self.requests.configuration();
+            return Ok(Accepted { revision, notices });
+        }
+        let document = layered.document_json().into_bytes();
+        let accepted = self.accept(Ok(layered), document)?;
+        if let Some(file) = &mut self.file_config {
+            file.source.record(file.source.watch().clone(), Some(&reading.config));
+        }
+        notices.extend(accepted.notices);
+        Ok(Accepted {
+            revision: accepted.revision,
+            notices,
+        })
+    }
+
+    /// Reads the files again when a change that was seen has been quiet for [`DEBOUNCE`].
+    fn reload_changed_files(&mut self) {
+        let due = self.file_config.as_ref().and_then(|file| file.due);
+        if due.is_none_or(|due| Instant::now() < due) {
+            return;
+        }
+        match self.reload_file() {
+            Ok(accepted) => log::info!(
+                area = "config",
+                revision = accepted.revision,
+                "config.kdl changed on disk; the configuration was reloaded"
+            ),
+            Err(message) => {
+                log::warn!(area = "config", %message, "config.kdl changed on disk and was not applied; the running configuration stays in force")
+            }
+        }
+        self.flush();
     }
 
     /// Save the accepted document where the services role reads it at start. The services role
@@ -1513,13 +1700,32 @@ impl Dispatcher {
         }
     }
 
-    /// `config.reload`: a privileged caller asks the runtime to re-read its document.
+    /// `config.reload`: a privileged caller asks for the configuration to be read again.
     ///
-    /// The compositor does not parse the document, so the answer waits on the runtime,
-    /// which replies with `config.commit` or `config.reject` on its own connection. With
+    /// A session with a `config.kdl` answers itself: it reads the files, applies what changed and replies with the revision
+    /// and the settings that wait for a restart, or with the errors that kept the running configuration in force.
+    ///
+    /// Any other session leaves it to the runtime. The compositor does not parse the runtime's document, so the answer waits
+    /// on the runtime, which replies with `config.commit` or `config.reject` on its own connection. With
     /// no runtime connected nothing can answer, so the request is refused now rather than
     /// held until its deadline.
     fn reload(&mut self, client: ClientId, envelope: &Envelope) {
+        if self.file_config.is_some() {
+            match self.reload_file() {
+                Ok(Accepted { revision, notices }) => {
+                    if let Some(connection) = self.connections.get_mut(&client) {
+                        connection.send(&Envelope::reply(
+                            wire::NAMESPACE,
+                            wire::member::CONFIG_RELOAD,
+                            envelope.request_id,
+                            wire::committed_payload(revision, &notices),
+                        ));
+                    }
+                }
+                Err(message) => self.refuse(client, envelope, wire::code::CONFIG_REJECTED, &message),
+            }
+            return;
+        }
         let runtime_connected = self
             .connections
             .iter()

@@ -49,7 +49,7 @@ pub struct Listing {
     pub rows: Vec<Row>,
     /// What the lookup would select now, or why it would not. A listing is not an error when the lookup is.
     pub selected: Result<Selection, DiscoveryError>,
-    /// Things worth telling the user: `config.toml` keys that are not known.
+    /// Things worth telling the user: what `config.kdl` warned about.
     pub warnings: Vec<Warning>,
 }
 

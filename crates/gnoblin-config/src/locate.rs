@@ -1,21 +1,16 @@
 //! The one place that decides which file is the configuration.
 //!
-//! The configuration document is what the shell commits: the runtime of a TypeScript or JavaScript shell commits the document its script
-//! builds, and the core commits what a Python or a native shell wrote to the settings. The file that holds it is the
-//! shell that discovery selects (`gnoblin-shell-discovery`, which owns the tiers and the error text):
-//!
-//! 1. `GNOBLIN_SHELL`, a path (when it contains `/`) or the name of an installed shell. A test and a nested session
-//!    use it to point at a shell without touching the user's own.
-//! 2. `[shell] default` or `[shell] path` in `$XDG_CONFIG_HOME/gnoblin/config.toml`.
-//! 3. `$XDG_CONFIG_HOME/gnoblin/shell.ts`, `shell.js`, `shell.mts`, `shell.mjs` and the native and Python
-//!    names, then the installed shells and the packaged default.
-//!
-//! This module adds the two things that are about the configuration and not about shells. A selected shell in another language (Python, a
-//! native module) is the file the last accepted document is kept for as well, and has no script this runtime evaluates, so its
-//! [`ConfigPath::language`] is none. When discovery finds no shell at all (a first login before the packaged default is
-//! installed), the answer is the file a new user is told to create, `$XDG_CONFIG_HOME/gnoblin/shell.ts`, and
-//! [`ConfigPath::exists`] is false: the session starts from the built-in configuration and `gnoblinctl config init`
-//! can write a copy there.
+//! 1. `$XDG_CONFIG_HOME/gnoblin/config.kdl`, when it exists. It is the configuration, and the file the last accepted document is
+//!    kept for (the last-good store is keyed by its path). It has no [`ConfigPath::language`]: no script is evaluated for it. The
+//!    answer does not depend on which shell runs, and a `config.kdl` that cannot be read is still the answer: the loader says
+//!    what is wrong with it.
+//! 2. Without one, the shell that discovery selects (`gnoblin-shell-discovery`, which owns the tiers and the error text). The
+//!    runtime of a TypeScript or JavaScript shell commits the document its script builds, and the core commits what a Python or a
+//!    native shell wrote to the settings; the file the document is kept for is that shell. A selected shell in another
+//!    language (Python, a native module) has no script this runtime evaluates, so its [`ConfigPath::language`] is none.
+//! 3. When discovery finds no shell at all (a first login before the packaged default is installed), the answer is the file a
+//!    new user is told to create, `$XDG_CONFIG_HOME/gnoblin/shell.ts`, and [`ConfigPath::exists`] is false: the session starts
+//!    from the built-in configuration and `gnoblinctl config init` can write a copy there.
 //!
 //! The environment is passed in rather than read from the process: `set_var` is unsafe in edition 2024 and this
 //! workspace forbids unsafe, so a test supplies an [`Environment`] instead of mutating the test runner's environment.
@@ -131,8 +126,20 @@ impl std::error::Error for LocateError {}
 ///
 /// # Errors
 ///
-/// [`LocateError`] when discovery refuses, or when there is no home to build the first-login path from.
+/// [`LocateError`] when there is no `config.kdl` and discovery refuses, or when there is no home to build the first-login path
+/// from.
 pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
+    if let Some(file) = environment.config_file()
+        && std::fs::metadata(&file).is_ok()
+    {
+        return Ok(ConfigPath {
+            path: file,
+            tier: Tier::Config,
+            exists: true,
+            language: None,
+            warnings: Vec::new(),
+        });
+    }
     match discover(environment, &Request::Discover) {
         Ok(selection) => {
             let language = match &selection.language {

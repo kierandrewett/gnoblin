@@ -8,8 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# `config.toml` and the launcher files are TOML.
+# The launcher files are TOML.
 toml.workspace = true
+# `config.kdl`: the `plugins` block is read through the loader the compositor uses, so includes and globs behave alike.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
 
 [dev-dependencies]
 tempfile.workspace = true
