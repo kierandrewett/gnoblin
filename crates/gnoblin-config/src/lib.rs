@@ -65,6 +65,8 @@ pub mod document;
 pub mod engine;
 /// Cross-field rules that the schema cannot declare.
 pub mod hooks;
+/// `config.kdl`: the KDL front end's tree lowered to the document, with the place every value was written.
+pub mod kdl;
 /// The `keyring` section: whether Gnoblin runs its built-in keyring.
 pub mod keyring;
 /// The last-good store: the last accepted document, kept on disk.
@@ -113,6 +115,8 @@ pub use generated::{
     TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType,
     WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
+/// The output section, and every collection of the document by path.
+pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};
 /// The built-in keyring rule: from the environment, from a document, or from the last accepted file.
 pub use keyring::{
     keyring_enabled_from_document, keyring_enabled_from_environment, keyring_enabled_from_store,
@@ -127,7 +131,7 @@ pub use logging::logging_from_environment;
 /// Merges layered documents into one, last layer wins.
 pub use merge::{merge, merge_layers};
 /// Shared model types: deprecations, enum parsing, settings and their kinds.
-pub use model::{Default, Deprecation, EnumParse, EnumSpec, Inherit, Kind, Setting, SettingEnum};
+pub use model::{Default, Deprecation, EnumParse, EnumSpec, Inherit, Kind, Setting, SettingEnum, Shape, ShapeKind};
 /// `notifications.server`: from a document, or from the last accepted file.
 pub use notifications::{last_good_notification_server_from_environment, notification_server_from_document};
 /// Dotted path and segment types used in diagnostics.

@@ -245,6 +245,28 @@ pub enum Default {
     List(&'static [&'static str]),
 }
 
+/// What a collection of the document holds, for the KDL front end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// A list of scalars: a list of strings, numbers or names. One argument is a list of one.
+    Scalars,
+    /// A list of tables, in the order they were written.
+    RecordList,
+    /// A table of tables, by key.
+    RecordMap,
+}
+
+/// One collection of the document: the path to it, with `*` for a map entry or a list item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    /// The path, such as `workspaces` or `input.tablets.*.pad-buttons`.
+    pub path: &'static str,
+    /// What it holds.
+    pub kind: ShapeKind,
+    /// For a list of tables: the field that the key of an item (`workspace "main" { ... }`) fills.
+    pub key_field: Option<&'static str>,
+}
+
 /// One declared setting.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setting {

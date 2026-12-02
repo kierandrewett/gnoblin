@@ -1,0 +1,22 @@
+[package]
+name = "gnoblin-kdl"
+description = "The KDL front end of config.kdl: parse with spans, include files and globs, syntax-driven merge, key chords and the plugins block."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# KDL 2.0, with the span feature: every node, argument and property keeps its byte range, so a problem found long after
+# the parse can still name a file, a line and a column. The serde feature is not wanted (nothing here deserialises).
+kdl = { version = "6.7.1", default-features = false, features = ["span"] }
+# The chord grammar `bind` uses, so a key written in config.kdl is the same key to the matcher. The crate holds the grammar
+# and the router over `gnoblin-types` alone.
+gnoblin-input = { path = "../gnoblin-input" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

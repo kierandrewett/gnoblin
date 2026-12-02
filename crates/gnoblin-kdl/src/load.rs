@@ -1,0 +1,568 @@
+//! Reading `config.kdl` and everything it includes.
+//!
+//! | Rule            | Behaviour                                                                                     |
+//! | --------------- | --------------------------------------------------------------------------------------------- |
+//! | Where           | Top level only. Elsewhere it is an error.                                                     |
+//! | Shape           | One path, and the property `optional`; no other argument, property or block.                   |
+//! | Paths           | Relative to the including file's directory. `~/` expands. Absolute paths work. No `$VARS`.    |
+//! | Globs           | `*`, `?` and `[abc]` within one path segment. `**` matches any depth.                         |
+//! | Glob order      | Matches sorted by byte order of the path: `10-a.kdl` before `20-b.kdl`.                       |
+//! | Hidden files    | `*` does not match a leading `.`. Directories are never included.                             |
+//! | Empty glob      | Not an error. A drop-in directory may be empty or missing. A directory that exists and cannot be listed is an error. |
+//! | Missing file    | An error naming the include line. With `optional=#true`, a missing file is a warning. A dangling symlink is a missing file. |
+//! | Unreadable file | Always an error, even with `optional=#true`: permission denied, a directory, invalid UTF-8.   |
+//! | Syntax error    | Always an error, in any file, optional or not.                                                |
+//! | Position        | The included nodes take the place of the `include` line.                                      |
+//! | Recursion       | Allowed. More than 16 levels deep is an error.                                                |
+//! | Identity        | Files are compared by canonical path, after symlinks are resolved.                            |
+//! | Cycles          | An error that prints the chain: `config.kdl → a.kdl → b.kdl → a.kdl`.                         |
+//! | Same file twice | The second include is skipped with a warning naming both lines.                               |
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::ast::{self, Node, Scalar};
+use crate::chord;
+use crate::diagnostic::{Diagnostic, Severity};
+use crate::glob::{self, Glob};
+use crate::merge::{Merger, Removal};
+use crate::plugins::{self, Plugins};
+use crate::source::{Sources, Span};
+
+/// How deep includes may nest: the main file is level 0, so level 17 is an error.
+pub const MAX_INCLUDE_DEPTH: usize = 16;
+
+/// What a read needs from its surroundings.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The home directory, which `~/` in an include path expands to.
+    pub home: Option<PathBuf>,
+    /// How deep includes may nest. [`MAX_INCLUDE_DEPTH`] unless a test says otherwise.
+    pub max_depth: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            home: std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(PathBuf::from),
+            max_depth: MAX_INCLUDE_DEPTH,
+        }
+    }
+}
+
+/// What a live reload watches: every file read, the place of every file that was asked for and is not there, and the
+/// directory each glob reads.
+#[derive(Clone, Debug, Default)]
+pub struct WatchSet {
+    /// Every file named by an include, read or not, and its canonical path when that differs.
+    pub files: Vec<PathBuf>,
+    /// The glob of every include that has one.
+    pub globs: Vec<Glob>,
+    /// The directories to watch: the parent of every file and the nearest existing directory of every glob, so an atomic
+    /// save (a rename over the file) and the creation of a missing drop-in directory are both seen.
+    pub directories: Vec<WatchDirectory>,
+}
+
+/// A directory a live reload watches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WatchDirectory {
+    /// The directory.
+    pub path: PathBuf,
+    /// Whether files at any depth below it count (a `**` glob).
+    pub recursive: bool,
+}
+
+impl WatchSet {
+    /// Whether a change at `path` can change the document.
+    #[must_use]
+    pub fn concerns(&self, path: &Path) -> bool {
+        self.files.iter().any(|file| file == path) || self.globs.iter().any(|glob| glob.matches(path))
+    }
+
+    fn add_directory(&mut self, path: PathBuf, recursive: bool) {
+        if let Some(existing) = self.directories.iter_mut().find(|known| known.path == path) {
+            existing.recursive |= recursive;
+        } else {
+            self.directories.push(WatchDirectory { path, recursive });
+        }
+    }
+
+    fn add_file(&mut self, path: &Path) {
+        if !self.files.iter().any(|known| known == path) {
+            self.files.push(path.to_path_buf());
+        }
+        if let Some(parent) = path.parent() {
+            self.add_directory(nearest_existing(parent), false);
+        }
+    }
+}
+
+/// The directory itself, or the nearest parent that exists.
+fn nearest_existing(path: &Path) -> PathBuf {
+    let mut current = path;
+    loop {
+        if current.is_dir() {
+            return current.to_path_buf();
+        }
+        match current.parent() {
+            Some(parent) => current = parent,
+            None => return current.to_path_buf(),
+        }
+    }
+}
+
+/// The result of reading `config.kdl` and what it includes.
+#[derive(Debug)]
+pub struct Loaded {
+    /// Every file read, for turning spans into places.
+    pub sources: Sources,
+    /// The merged top-level nodes, in order. Empty when [`Loaded::has_errors`].
+    pub nodes: Vec<Node>,
+    /// The merged `plugins` block, when the file has one and it can be read.
+    pub plugins: Option<Plugins>,
+    /// What was found: errors and warnings, in the order they were found.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Every node removed with `remove=#true`.
+    pub removed: Vec<Removal>,
+    /// What a live reload watches.
+    pub watch: WatchSet,
+    /// The files read in order, main file first, as the paths they were opened by.
+    pub files: Vec<PathBuf>,
+}
+
+impl Loaded {
+    /// Whether anything stops the document being used.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(|found| found.severity == Severity::Error)
+    }
+
+    /// The warnings.
+    pub fn warnings(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|found| found.severity == Severity::Warning)
+    }
+
+    /// The errors.
+    pub fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|found| found.severity == Severity::Error)
+    }
+}
+
+/// Reads the file at `root`, its includes and their includes, and merges them into one tree.
+///
+/// A problem is in [`Loaded::diagnostics`]; the tree is left empty when there is an error, because a document with an error
+/// in any file is not used.
+#[must_use]
+pub fn load(root: &Path, options: &Options) -> Loaded {
+    let base = root.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut loader = Loader {
+        options,
+        sources: Sources::with_base(base),
+        diagnostics: Vec::new(),
+        seen: HashMap::new(),
+        chain: Vec::new(),
+        watch: WatchSet::default(),
+        files: Vec::new(),
+    };
+    let expanded = loader.read_root(root);
+    let mut removed = Vec::new();
+    let mut nodes = Vec::new();
+    let mut found = Vec::new();
+    if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        let mut canonical = expanded;
+        canonicalise_chords(&mut canonical, &mut found);
+        let mut merger = Merger {
+            diagnostics: &mut found,
+            removed: &mut removed,
+        };
+        nodes = merger.merge_all(canonical);
+    }
+    loader.diagnostics.extend(found);
+    let plugins = if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        None
+    } else {
+        plugins::read(&nodes, &mut loader.diagnostics)
+    };
+    if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        nodes.clear();
+    }
+    Loaded {
+        sources: loader.sources,
+        nodes,
+        plugins,
+        diagnostics: loader.diagnostics,
+        removed,
+        watch: loader.watch,
+        files: loader.files,
+    }
+}
+
+struct Loader<'a> {
+    options: &'a Options,
+    sources: Sources,
+    diagnostics: Vec<Diagnostic>,
+    /// Canonical path of every file read, and the include that read it first (`None` for the main file).
+    seen: HashMap<PathBuf, Option<Span>>,
+    /// The files being read right now, outermost first: canonical path and the path it was opened by.
+    chain: Vec<(PathBuf, PathBuf)>,
+    watch: WatchSet,
+    files: Vec<PathBuf>,
+}
+
+/// Why a file could not be read.
+enum Unreadable {
+    Missing,
+    Other(String),
+}
+
+fn describe(error: &io::Error) -> String {
+    let text = error.to_string();
+    match text.rfind(" (os error") {
+        Some(end) => text[..end].to_lowercase(),
+        None => text,
+    }
+}
+
+fn read_text(path: &Path) -> Result<String, Unreadable> {
+    match fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| Unreadable::Other("it is not valid UTF-8".to_owned())),
+        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            Err(Unreadable::Missing)
+        }
+        Err(error) => Err(Unreadable::Other(describe(&error))),
+    }
+}
+
+impl Loader<'_> {
+    fn read_root(&mut self, root: &Path) -> Vec<Node> {
+        let text = match read_text(root) {
+            Ok(text) => text,
+            Err(Unreadable::Missing) => {
+                self.diagnostics
+                    .push(Diagnostic::file_error(root.to_path_buf(), "no such file".to_owned()));
+                return Vec::new();
+            }
+            Err(Unreadable::Other(reason)) => {
+                self.diagnostics.push(Diagnostic::file_error(
+                    root.to_path_buf(),
+                    format!("cannot read it: {reason}"),
+                ));
+                return Vec::new();
+            }
+        };
+        let canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        self.seen.insert(canonical.clone(), None);
+        self.chain.push((canonical.clone(), root.to_path_buf()));
+        self.watch.add_file(root);
+        if canonical != root {
+            self.watch.add_file(&canonical);
+        }
+        let nodes = self.parse_and_expand(root, text, 0);
+        self.chain.pop();
+        nodes
+    }
+
+    /// Parses one file and replaces its `include` nodes by what they include.
+    fn parse_and_expand(&mut self, path: &Path, text: String, depth: usize) -> Vec<Node> {
+        self.files.push(path.to_path_buf());
+        let file = self.sources.add(path.to_path_buf(), text);
+        let nodes = match ast::parse(self.sources.text(file), file) {
+            Ok(nodes) => nodes,
+            Err(found) => {
+                self.diagnostics.extend(found);
+                return Vec::new();
+            }
+        };
+        let directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut out = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            if node.name == "include" && node.ty.is_none() {
+                self.include(&node, &directory, depth, &mut out);
+            } else {
+                self.reject_nested_includes(&node);
+                out.push(node);
+            }
+        }
+        out
+    }
+
+    fn reject_nested_includes(&mut self, node: &Node) {
+        for child in node.kids() {
+            if child.name == "include" {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(child.span),
+                    "`include` is only allowed at the top level of a file".to_owned(),
+                ));
+            }
+            self.reject_nested_includes(child);
+        }
+    }
+
+    fn include(&mut self, node: &Node, directory: &Path, depth: usize, out: &mut Vec<Node>) {
+        let mut optional = false;
+        let mut shape_ok = true;
+        for prop in &node.props {
+            match (prop.name.as_str(), &prop.value) {
+                ("optional", Scalar::Bool(flag)) => optional = *flag,
+                ("optional", other) => {
+                    shape_ok = false;
+                    self.diagnostics.push(Diagnostic::error(
+                        Some(prop.span),
+                        format!("`optional` must be #true or #false, not {}", other.kind()),
+                    ));
+                }
+                (name, _) => {
+                    shape_ok = false;
+                    self.diagnostics.push(Diagnostic::error(
+                        Some(prop.span),
+                        format!("`include` has no property `{name}`; the only one is `optional`"),
+                    ));
+                }
+            }
+        }
+        if node.children.is_some() {
+            shape_ok = false;
+            self.diagnostics.push(Diagnostic::error(
+                Some(node.span),
+                "`include` takes a path and no block".to_owned(),
+            ));
+        }
+        let pattern = match node.args.as_slice() {
+            [arg] => match &arg.value {
+                Scalar::Str(text) if !text.is_empty() => text.clone(),
+                other => {
+                    self.diagnostics.push(Diagnostic::error(
+                        Some(arg.span),
+                        format!("`include` takes a path as a string, not {}", other.kind()),
+                    ));
+                    return;
+                }
+            },
+            args => {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(node.span),
+                    format!(
+                        "`include` takes one path, and this one has {}; write one `include` for each file or use a glob",
+                        args.len()
+                    ),
+                ));
+                return;
+            }
+        };
+        if !shape_ok {
+            return;
+        }
+        let Some(resolved) = self.resolve(&pattern, directory, node.span) else {
+            return;
+        };
+        if glob::has_meta(&pattern) {
+            self.include_glob(&resolved, node.span, depth, out);
+        } else {
+            self.include_file(&resolved, node.span, optional, depth, out);
+        }
+    }
+
+    /// `~/` expanded, and a relative path joined to the including file's directory.
+    fn resolve(&mut self, pattern: &str, directory: &Path, span: Span) -> Option<PathBuf> {
+        let expanded = if pattern == "~" || pattern.starts_with("~/") {
+            let Some(home) = &self.options.home else {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(span),
+                    format!("cannot expand `~` in `{pattern}`: no home directory is set"),
+                ));
+                return None;
+            };
+            home.join(pattern.trim_start_matches('~').trim_start_matches('/'))
+        } else {
+            PathBuf::from(pattern)
+        };
+        let joined = if expanded.is_absolute() {
+            expanded
+        } else {
+            directory.join(expanded)
+        };
+        // `a/./b` is `a/b`; `..` is left alone, because it depends on symlinks.
+        Some(joined.components().collect())
+    }
+
+    fn include_glob(&mut self, pattern: &Path, span: Span, depth: usize, out: &mut Vec<Node>) {
+        let parsed = match Glob::parse(pattern) {
+            Ok(parsed) => parsed,
+            Err(message) => {
+                self.diagnostics.push(Diagnostic::error(Some(span), message));
+                return;
+            }
+        };
+        self.watch
+            .add_directory(nearest_existing(&parsed.base()), parsed.is_deep());
+        let matches = match parsed.expand() {
+            Ok(matches) => matches,
+            Err(error) => {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(span),
+                    format!(
+                        "cannot list `{}`: {}",
+                        error.directory.display(),
+                        describe(&error.error)
+                    ),
+                ));
+                self.watch.globs.push(parsed);
+                return;
+            }
+        };
+        self.watch.globs.push(parsed);
+        for path in matches {
+            self.include_file(&path, span, false, depth, out);
+        }
+    }
+
+    fn include_file(&mut self, path: &Path, span: Span, optional: bool, depth: usize, out: &mut Vec<Node>) {
+        let shown = self.sources.display_path(path);
+        if depth + 1 > self.options.max_depth {
+            self.diagnostics.push(Diagnostic::error(
+                Some(span),
+                format!(
+                    "includes are nested more than {} levels deep; `{shown}` is one level too many",
+                    self.options.max_depth
+                ),
+            ));
+            return;
+        }
+        let canonical = match fs::canonicalize(path) {
+            Ok(canonical) => canonical,
+            Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+                self.missing(path, &shown, span, optional);
+                return;
+            }
+            Err(error) => {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(span),
+                    format!("cannot read `{shown}`: {}", describe(&error)),
+                ));
+                return;
+            }
+        };
+        if self.chain.iter().any(|(known, _)| *known == canonical) {
+            let mut names: Vec<String> = self
+                .chain
+                .iter()
+                .map(|(_, opened)| self.sources.display_path(opened))
+                .collect();
+            names.push(shown);
+            self.diagnostics.push(Diagnostic::error(
+                Some(span),
+                format!("includes form a cycle: {}", names.join(" → ")),
+            ));
+            return;
+        }
+        if let Some(first) = self.seen.get(&canonical).copied() {
+            let first_at = match first {
+                Some(first) => self.sources.locate(first),
+                None => "the start of the document".to_owned(),
+            };
+            self.diagnostics.push(Diagnostic::warning(
+                Some(span),
+                format!("`{shown}` is already included at {first_at}; this include is skipped"),
+            ));
+            return;
+        }
+        let text = match read_text(path) {
+            Ok(text) => text,
+            Err(Unreadable::Missing) => {
+                self.missing(path, &shown, span, optional);
+                return;
+            }
+            Err(Unreadable::Other(reason)) => {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(span),
+                    format!("cannot read `{shown}`: {reason}"),
+                ));
+                self.watch.add_file(path);
+                return;
+            }
+        };
+        self.seen.insert(canonical.clone(), Some(span));
+        self.watch.add_file(path);
+        if canonical != path {
+            self.watch.add_file(&canonical);
+        }
+        self.chain.push((canonical, path.to_path_buf()));
+        let nodes = self.parse_and_expand(path, text, depth + 1);
+        self.chain.pop();
+        out.extend(nodes);
+    }
+
+    fn missing(&mut self, path: &Path, shown: &str, span: Span, optional: bool) {
+        self.watch.add_file(path);
+        if optional {
+            self.diagnostics.push(Diagnostic::warning(
+                Some(span),
+                format!("the optional file `{shown}` does not exist, so nothing is included"),
+            ));
+        } else {
+            self.diagnostics.push(Diagnostic::error(
+                Some(span),
+                format!("cannot include `{shown}`: no such file; add `optional=#true` if it may be missing"),
+            ));
+        }
+    }
+}
+
+/// Puts every key chord in node names and key arguments into its canonical form.
+fn canonicalise_chords(nodes: &mut [Node], diagnostics: &mut Vec<Diagnostic>) {
+    for node in nodes {
+        canonicalise_node(node, diagnostics);
+    }
+}
+
+fn canonicalise_node(node: &mut Node, diagnostics: &mut Vec<Diagnostic>) {
+    let annotated = node.ty.as_deref() == Some("chord");
+    if annotated || chord::looks_like_chord(&node.name) {
+        match chord::canonical(&node.name) {
+            Ok(text) => {
+                node.name = text;
+                if annotated {
+                    node.ty = None;
+                }
+            }
+            Err(message) => diagnostics.push(Diagnostic::error(Some(node.span), message)),
+        }
+    }
+    let keyed = node.children.is_some();
+    for (index, arg) in node.args.iter_mut().enumerate() {
+        let annotated = arg.ty.as_deref() == Some("chord");
+        let candidate = match &arg.value {
+            Scalar::Str(text) => annotated || (keyed && index == 0 && chord::looks_like_chord(text)),
+            _ => false,
+        };
+        if annotated && !matches!(arg.value, Scalar::Str(_)) {
+            diagnostics.push(Diagnostic::error(
+                Some(arg.span),
+                format!("a `(chord)` is written as a string, not {}", arg.value.kind()),
+            ));
+            continue;
+        }
+        if let (true, Scalar::Str(text)) = (candidate, &arg.value) {
+            match chord::canonical(text) {
+                Ok(canonical) => {
+                    arg.value = Scalar::Str(canonical);
+                    if annotated {
+                        arg.ty = None;
+                    }
+                }
+                Err(message) => diagnostics.push(Diagnostic::error(Some(arg.span), message)),
+            }
+        }
+    }
+    if let Some(children) = &mut node.children {
+        canonicalise_chords(children, diagnostics);
+    }
+}

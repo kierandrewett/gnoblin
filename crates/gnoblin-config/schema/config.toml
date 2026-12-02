@@ -385,6 +385,21 @@ variants = [
     { spelling = "off", doc = "Print nothing; the database still records events." },
 ]
 
+[[enum]]
+name = "OutputTransform"
+setting = "transform"
+doc = "How an output's picture is rotated and flipped."
+variants = [
+    { spelling = "normal", doc = "No rotation and no flip." },
+    { spelling = "rotate-90", doc = "Rotated 90 degrees counter-clockwise." },
+    { spelling = "rotate-180", doc = "Rotated 180 degrees." },
+    { spelling = "rotate-270", doc = "Rotated 270 degrees counter-clockwise." },
+    { spelling = "flipped", doc = "Flipped around the vertical axis." },
+    { spelling = "flipped-90", doc = "Flipped, then rotated 90 degrees counter-clockwise." },
+    { spelling = "flipped-180", doc = "Flipped, then rotated 180 degrees." },
+    { spelling = "flipped-270", doc = "Flipped, then rotated 270 degrees counter-clockwise." },
+]
+
 # --- Deprecated spellings ----------------------------------------------------
 # One table, accepted until `removed_in`. A spelling must not also be a current
 # variant: the generator refuses that, because an alias that is already current
@@ -1491,6 +1506,91 @@ accepted = "a nonempty layout or engine id"
 doc = "The layout or engine id."
 since = "0.2.0"
 
+[[record]]
+name = "OutputPosition"
+doc = "Where an output's top-left corner is in the layout, in layout pixels."
+
+[[record.field]]
+key = "x"
+kind = "int"
+min = -1000000
+max = 1000000
+required = "an x coordinate"
+accepted = "a whole number from -1000000 to 1000000"
+doc = "The horizontal coordinate."
+since = "0.2.0"
+
+[[record.field]]
+key = "y"
+kind = "int"
+min = -1000000
+max = 1000000
+required = "a y coordinate"
+accepted = "a whole number from -1000000 to 1000000"
+doc = "The vertical coordinate."
+since = "0.2.0"
+
+[[record]]
+name = "Output"
+doc = "The settings of one output. A setting left out keeps the output's own value."
+hook = "output"
+
+[[record.field]]
+key = "mode"
+kind = "text"
+nonempty = true
+accepted = "preferred, or WIDTHxHEIGHT, or WIDTHxHEIGHT@HERTZ such as 2560x1440@144"
+doc = "The video mode. WIDTHxHEIGHT alone takes the backend's refresh rate for that size."
+since = "0.2.0"
+
+[[record.field]]
+key = "scale"
+kind = "float"
+min = 0.5
+max = 4.0
+accepted = "a scale from 0.5 to 4"
+doc = "The output scale. It wins over monitors.global-scale for this output."
+since = "0.2.0"
+
+[[record.field]]
+key = "supersample"
+kind = "int"
+min = 1
+max = 16
+accepted = "an integer from 1 to 16; 1, 2 and 4 are recommended"
+doc = "Render at this many times the resolution and scale down."
+since = "0.2.0"
+
+[[record.field]]
+key = "transform"
+kind = "enum"
+enum = "OutputTransform"
+accepted = "one of normal, rotate-90, rotate-180, rotate-270, flipped, flipped-90, flipped-180, flipped-270"
+doc = "How the picture is rotated and flipped."
+since = "0.2.0"
+
+[[record.field]]
+key = "position"
+kind = "record"
+record = "OutputPosition"
+accepted = "a table with x and y"
+doc = "Where the output sits in the layout. Without it the output follows the row of outputs."
+since = "0.2.0"
+
+[[record.field]]
+key = "enabled"
+kind = "bool"
+accepted = "a boolean"
+doc = "Whether the output is on."
+since = "0.2.0"
+
+[[record.field]]
+key = "mirror-of"
+kind = "text"
+accepted = "another connector name, or an empty string to stop mirroring"
+doc = "Show the picture of another output."
+since = "0.2.0"
+
 # --- Sections ---------------------------------------------------------------
 # A section is a top-level document key. `spread` means the section's own keys
 # are the map (`protocols`) rather than settings.
@@ -2145,6 +2245,29 @@ inherit = true
 accepted = "an integer from 0 through 4"
 doc = "Scale every output by this integer step, or follow the system setting."
 since = "0.2.0"
+
+[[section]]
+key = "output"
+type = "Outputs"
+doc = "Per-output settings, keyed by the connector name. The core applies a section when that connector appears, and again when the section changes."
+
+[section.spread]
+field = "output"
+kind = "record-map"
+record = "Output"
+id = "any"
+accepted = "a table of output tables, keyed by a connector name such as DP-1"
+doc = "Each output, in connector name order."
+
+[[section]]
+key = "plugins"
+doc = "The plugins to load, in load order: `stock`, and entries with `path`, `watch`, `isolate`, `restart` and `command`. The block is read, merged and checked; nothing loads a plugin yet."
+carried = true
+
+[[section]]
+key = "plugin-sections"
+doc = "The sections that belong to plugins, by section name, as the files wrote them. The core does not read them; a plugin reads the one with its own name."
+carried = true
 
 [[section]]
 key = "xwayland"

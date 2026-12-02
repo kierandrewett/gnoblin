@@ -53,6 +53,15 @@ impl Path {
         Path { segments }
     }
 
+    /// The path one segment up, or `None` for the root.
+    #[must_use]
+    pub fn parent(&self) -> Option<Path> {
+        let (_, rest) = self.segments.split_last()?;
+        Some(Path {
+            segments: rest.to_vec(),
+        })
+    }
+
     /// Whether this names the whole document.
     pub fn is_root(&self) -> bool {
         self.segments.is_empty()

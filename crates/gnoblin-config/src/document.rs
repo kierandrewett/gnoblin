@@ -29,12 +29,12 @@ use std::collections::BTreeMap;
 use crate::engine::{Parser, removed, section_table, unknown_keys};
 use crate::generated::{
     Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Gesture, Input, InputSources,
-    KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Protocols, Shortcuts, VisualAccessibility,
-    WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart, parse_capture_settings,
-    parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input, parse_input_sources,
-    parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors, parse_notifications,
-    parse_protocols, parse_shortcuts, parse_touchpad_gestures, parse_visual_accessibility, parse_window_management,
-    parse_workspaces, parse_xwayland,
+    KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, Shortcuts,
+    VisualAccessibility, WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart,
+    parse_capture_settings, parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input,
+    parse_input_sources, parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors,
+    parse_notifications, parse_outputs, parse_protocols, parse_shortcuts, parse_touchpad_gestures,
+    parse_visual_accessibility, parse_window_management, parse_workspaces, parse_xwayland,
 };
 use crate::model::Deprecation;
 use crate::path::Path;
@@ -75,6 +75,8 @@ pub struct Config {
     pub location: Option<Location>,
     /// `monitors`: preferences that apply to connected monitors.
     pub monitors: Option<Monitors>,
+    /// `output`: the settings of each output, by connector name.
+    pub output: Option<Outputs>,
     /// `keyring`: whether Gnoblin runs its built-in keyring, the Secret Service and the Secret portal.
     pub keyring: Option<KeyringConfig>,
     /// `notifications`: when Gnoblin claims the notification name.
@@ -214,6 +216,8 @@ impl Config {
                     .map(|table| parse_location(table, &root.key("location"), &mut out));
                 config.monitors = section_table(entries, "monitors", &root, &mut out)
                     .map(|table| parse_monitors(table, &root.key("monitors"), &mut out));
+                config.output = section_table(entries, "output", &root, &mut out)
+                    .map(|table| parse_outputs(table, &root.key("output"), &mut out));
                 config.keyring = section_table(entries, "keyring", &root, &mut out)
                     .map(|table| parse_keyring_config(table, &root.key("keyring"), &mut out));
                 config.notifications = section_table(entries, "notifications", &root, &mut out)
@@ -299,6 +303,7 @@ impl Config {
             layer_shell: None,
             location: None,
             monitors: None,
+            output: None,
             keyring: None,
             notifications: None,
             compat: None,

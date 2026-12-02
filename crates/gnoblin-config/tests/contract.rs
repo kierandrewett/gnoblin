@@ -112,6 +112,21 @@ const REWRITE_ONLY_KEYS: &[(&str, &str, &str)] = &[
         "the keyring section: whether the built-in keyring runs, read by the services role and the portal relay at start",
     ),
     (
+        "output",
+        "0.2.0",
+        "the per-output settings of config.kdl, keyed by connector name and applied by the compositor when the connector appears and when the section changes",
+    ),
+    (
+        "plugins",
+        "0.2.0",
+        "the plugins block of config.kdl: which plugins load and in what order, carried and checked, loaded by the plugin host",
+    ),
+    (
+        "plugin-sections",
+        "0.2.0",
+        "the sections of config.kdl that belong to plugins, carried whole for the plugin that owns each",
+    ),
+    (
         "notifications",
         "0.2.0",
         "the notifications section: when the services role claims org.freedesktop.Notifications, read once at its start",
