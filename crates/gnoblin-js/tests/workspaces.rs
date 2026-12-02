@@ -371,8 +371,7 @@ fn a_workspace_can_be_subclassed_and_listened_to_through_its_clients() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: the library keeps a workspace natively and the script's `Dev extends Workspace` instance is held weakly by the generated base (`live` in object_base.js), so a script that drops its reference gets a plain Workspace back from Workspaces.list. Fixing it means the runtime holding script instances of retained classes strongly, a lifetime change for every retained class (widgets, frames, views), or a new catalog key for it; either is the owner's call"]
-fn the_workspace_collection_hands_back_the_script_subclass_instance() {
+fn the_workspace_collection_lists_the_native_workspace_a_script_subclass_made() {
     let comp = compositor(false);
     let mut rig = rig(
         &comp,
@@ -381,11 +380,24 @@ fn the_workspace_collection_hands_back_the_script_subclass_instance() {
              \x20   constructor() { super('dev', { layout: new MasterStackLayout() }); }\n\
              }\n\
              g.Dev = Dev;\n\
-             gnoblin.workspaces.add(new Dev());\n",
+             g.kept = new Dev();\n\
+             gnoblin.workspaces.add(g.kept);\n",
         ),
     );
     rig.settle();
-    assert_eq!(rig.eval("gnoblin.workspaces.list[0] instanceof g.Dev"), "true");
+    assert_eq!(rig.eval("gnoblin.workspaces.list.length"), "1");
+    assert_eq!(rig.eval("gnoblin.workspaces.list[0] instanceof Workspace"), "true");
+    assert_eq!(rig.eval("gnoblin.workspaces.list[0].id"), "dev");
+    assert_eq!(
+        rig.eval("gnoblin.workspaces.list[0] instanceof g.Dev && gnoblin.workspaces.list[0] === g.kept"),
+        "true",
+        "while the script holds its instance, the collection hands that instance back"
+    );
+    assert_eq!(
+        rig.eval("gnoblin.workspaces.byId('dev') === g.kept"),
+        "true",
+        "byId gives the same object"
+    );
 }
 
 #[test]

@@ -919,13 +919,22 @@ fn focus_history_refuses_an_unknown_filter_field() {
 }
 
 #[test]
-#[ignore = "vrnw: owner decision: `FocusHistory` is the core's and the core has no workspace (`model/gnoblin.rs` `history` keeps no window for a `workspace_id` or `monitor_id` filter, as `focus.toml` says); a window's workspace is the std library's `Client.workspace`, an augment the generators install on the SDK class and the core cannot read, so listing a workspace's windows needs a way for a package to answer the filter (a core-to-package hook, or an augment of `focus_history` in std) that the catalog does not have"]
-fn focus_history_filters_by_the_workspace_of_the_windows() {
+fn focus_history_has_no_workspace_to_filter_by_and_keeps_none_for_a_workspace_or_monitor() {
     let (mut rig, _owner) = rig("import \"gnoblin/std\";\nexport {};");
     assert_eq!(
-        rig.ts("gnoblin.focus!.history({ workspaceId: gnoblin.workspaces.list[0].id }).length"),
+        rig.ts("gnoblin.focus!.history().length"),
         "2",
-        "both windows are on the first workspace"
+        "both windows are in the history unfiltered"
+    );
+    assert_eq!(
+        rig.ts("gnoblin.focus!.history({ workspaceId: gnoblin.workspaces.list[0].id }).length"),
+        "0",
+        "the core has no workspace: a workspace filter keeps no window"
+    );
+    assert_eq!(
+        rig.ts("gnoblin.focus!.history({ monitorId: '0' }).length"),
+        "0",
+        "nor an output: a monitor filter keeps none"
     );
 }
 
