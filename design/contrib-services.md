@@ -491,6 +491,22 @@ media_player (handle)
 
 ### Phase 4: notifications
 
+Status: built (lane ServicesP4). The agent is `crates/gnoblin-service-notifications`, the library is `notifications/` in
+`gnoblin-services-impl`, example 43 runs it in three languages, and `docs/guides/notifications.md` teaches it. Changes from
+the sketch below:
+
+- `image()` returns the bytes at once (a PNG for `image-data`, the file for `image-path`), not an operation: a guest library's
+  core operation carries no value, so the client fetches the image when the notification arrives.
+- The private interface also has `State()` and `StateChanged(serving, owner)`, which the library reads `serving` and `owner`
+  from, and the specification's interface also sends `NotificationReplied`, which `reply` needs.
+- The service has `available` and `reason` as the other services do, and `serve` takes its options as an optional record.
+- The agent starts with the services role in every mode and holds the private name; the configuration is read on a thread
+  and applied later (`on` claims the name, `off` gives it back), so `serve` works before the configuration is accepted.
+- **ActivationToken: not minted.** `from_launcher` of the window node is set only for tokens the privileged launcher asked
+  for, and a shell's `launches` tokens are its own keys. No channel lets a shell obtain an `xdg_activation_v1` token the
+  compositor accepts for the invoking click, so `invoke` sends an empty token and the agent forwards a non-empty one when
+  given. A new channel (a privileged `request` for a token) would close the gap; none was invented.
+
 Services role:
 
 - A new agent crate, `gnoblin-service-notifications`, implementing the [Desktop Notifications

@@ -1,6 +1,6 @@
 # Desktop services
 
-Gnoblin runs a keyring, a portal backend and a location agent for your session. This page says what each does and how to
+Gnoblin runs a keyring, a portal backend, a location agent and a notification daemon for your session. This page says what each does and how to
 change what answers an app's request. None of them has a setting in your shell file, except the appearance values the
 Settings portal publishes: [Appearance](/guides/appearance) sets those.
 
@@ -150,6 +150,30 @@ bridge to read these values.
 The `org.freedesktop.appearance` values are the `appearance` section of the configuration. Your shell sets them with
 `gnoblin.appearance`, and a running app is told when one changes; see
 [Where the preference comes from](/guides/appearance#where-the-preference-comes-from).
+
+## Notifications
+
+Gnoblin owns `org.freedesktop.Notifications` for the session only when a shell asks. The daemon stores notifications,
+expires them and routes the user's choices back to the application; the shell draws them. See
+[Show notifications in your shell](/guides/notifications).
+
+The `server` key of the `notifications` section of your configuration says when Gnoblin claims the name. The services role
+reads it once, when it starts, so a change takes effect at the next session.
+
+| Value  | Meaning                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `auto` | The default. Gnoblin claims the name when a shell calls `serve`, and not before. Until then Mako or dunst keep the name. |
+| `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.        |
+| `off`  | Gnoblin never claims the name. A shell's `serve` fails with `denied`.                                                    |
+
+```toml
+[notifications]
+server = "auto"
+```
+
+Gnoblin never takes the name from another daemon. If Mako or dunst holds it, `serve` fails with `busy` and names the
+holder, and with `on` the log says the name could not be claimed. Stop the other daemon, or set `server = "off"` to keep it.
+The private interface the shell reaches the daemon through refuses callers in a sandbox.
 
 ## Location
 
