@@ -98,6 +98,9 @@ const BUILTIN_RECEIVERS: &[&str] = &[
 const FILE_SUFFIXES: &[&str] = &[".ts", ".js", ".md", ".toml", ".json", ".jsonl", ".conf"];
 /// The Python modules of the two libraries, which a page names when it says what a Python shell imports.
 const PYTHON_MODULES: &[&str] = &["gnoblin.core", "gnoblin.std"];
+/// The schema of the services library: one file for each service, and each file is the module a shell imports it from
+/// (`power.toml` is the Python module `gnoblin.services.power`), which a page names and which is not a member of the root.
+const SERVICES_SCHEMA: &str = "crates/gnoblin-services-abi/schema";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -724,6 +727,22 @@ fn schema_signals(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(signals)
 }
 
+/// The Python modules of the services library, `gnoblin.services.<service>`, one for each file of its schema.
+fn services_modules(root: &Path) -> Result<BTreeSet<String>, String> {
+    let dir = root.join(SERVICES_SCHEMA);
+    let entries = fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut modules = BTreeSet::new();
+    for entry in entries {
+        let path = entry.map_err(|error| format!("{}: {error}", dir.display()))?.path();
+        if path.extension().is_some_and(|extension| extension == "toml")
+            && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            modules.insert(format!("gnoblin.services.{stem}"));
+        }
+    }
+    Ok(modules)
+}
+
 /// Run the gate from the repository root. Prints one line per failure and exits non-zero on any.
 pub fn run() -> ExitCode {
     let root = Path::new(".");
@@ -731,7 +750,10 @@ pub fn run() -> ExitCode {
         let mut implemented = parse_declarations(&native_surface(root)?);
         implemented.events.extend(schema_signals(root)?);
         let allow = load_allow(root)?;
-        Ok(reconcile(&load_docs(root)?, &implemented, &allow))
+        let modules = services_modules(root)?;
+        let mut mentions = load_docs(root)?;
+        mentions.retain(|mention| !modules.contains(&mention.name));
+        Ok(reconcile(&mentions, &implemented, &allow))
     })();
     let report = match outcome {
         Ok(report) => report,
@@ -955,6 +977,14 @@ declare module "gnoblin" {
         let mentions = scan_doc("docs/events/a.md", "Use `gnoblin.session.no-such-event`.\n");
         let report = reconcile(&mentions, &implemented(), &[]);
         assert_eq!(report.unlisted.len(), 1, "{report:?}");
+    }
+
+    #[test]
+    fn the_services_modules_are_the_files_of_its_schema() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let modules = services_modules(root).unwrap();
+        assert!(modules.contains("gnoblin.services.power"), "{modules:?}");
+        assert!(!modules.contains("gnoblin.services.no_such_service"), "{modules:?}");
     }
 
     #[test]
