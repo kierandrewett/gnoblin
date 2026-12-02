@@ -4,4 +4,3 @@ node_modules/
 .svelte-kit/
 build/
 test-results/
-.generated/

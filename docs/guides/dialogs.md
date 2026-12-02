@@ -9,95 +9,52 @@ Gnoblin draws its own dialogs:
 The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
 dialog. The compositor draws the question over everything, grabs the pointer and keyboard while it is open, and focuses Deny.
 
-You have two ways to change what happens, and the built-in dialog stays as the fallback in both, so a request is never left
-without a way to ask you:
+You have two ways to change them, and the built-in dialog stays as the fallback in both, so a request is never left without a
+way to ask you:
 
-- Your shell file can look at each request and refuse it.
-- A program of your own can replace the consent and passphrase dialogs.
+- Change how the built-in dialogs look, in `config.toml`.
+- Replace the consent and passphrase dialogs with a program of your own.
 
-The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a script may only watch and
-refuse requests. See [Authentication](/reference/core/authentication).
+The polkit prompt is not replaceable: the compositor draws it and checks the password itself.
 
-## Refuse a request from your shell
+## Change how the dialogs look
 
-A script can look at each request before its dialog opens and refuse it. This is policy only: a script cannot allow a request,
-answer for you, or see a passphrase.
+The `dialogs.style` table of your [config.toml](/guides/configuration-files) sets the radius, the accent, the font, the button
+layout and the scale. Run `gnoblinctl config reload`: the next dialog uses the new look, and a dialog that is already open
+keeps the look it opened with.
 
-::: tabs
+```toml
+# ~/.config/gnoblin/config.toml
 
-```typescript
-import { DialogListener } from "gnoblin";
-import type { DialogRequest } from "gnoblin";
+[dialogs.style]
+radius = 12                 # rounder corners
+accent = "teal"             # the colour of the primary button and of a selection
+button-layout = "stacked"   # Deny above Allow, each the full width of the row
+scale = 1.25                # a larger dialog
 
-class NoScreenshots extends DialogListener {
-    onConsentRequest(request: DialogRequest) {
-        if (request.subject === "Screenshot" && request.appId !== "org.gnome.Shell") {
-            request.decline("screenshots are off");
-        }
-    }
-}
-
-gnoblin.dialogs.addListener(new NoScreenshots());
+[dialogs.style.font]
+family = "monospace"
+size = 16
 ```
 
-```python
-from gnoblin import DialogListener, DialogRequest, Gnoblin
+| Setting         | Accepts                                | Effect                                                                                                 |
+| --------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `radius`        | 0 to 1000                              | The corner radius in points. A dialog is never rounder than 24.                                        |
+| `accent`        | A named accent, `#rgb` or `#rrggbb`    | The accent of the primary button. Too close to the dialog's colour, it is moved toward white or black. |
+| `font.family`   | A name of up to 64 characters          | `monospace` or `mono` selects the monospace face. Any other name is drawn in the proportional face.    |
+| `font.size`     | 1 to 1000                              | The size in points. A dialog never draws text smaller than 12 or larger than 32.                       |
+| `button-layout` | `start`, `end`, `stretch` or `stacked` | Where the Deny and Allow buttons sit. See below.                                                       |
+| `scale`         | 0.1 to 100                             | The scale of the dialog. A dialog is never smaller than stock or larger than 3 times.                  |
 
-gnoblin = Gnoblin.get()
+The button layouts:
 
+- `start`: Deny and Allow side by side at the start of the row.
+- `end`: side by side at the end of the row.
+- `stretch`: side by side, each taking half the row.
+- `stacked`: one above the other, each the full width of the row.
 
-class NoScreenshots(DialogListener):
-    def on_consent_request(self, request: DialogRequest) -> None:
-        if request.subject == "Screenshot" and request.app_id != "org.gnome.Shell":
-            request.decline("screenshots are off")
-
-
-gnoblin.dialogs.add_listener(NoScreenshots())
-```
-
-```rust
-use gnoblin::{DialogListenerHandlers, Gnoblin};
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    let dialogs = g.dialogs()?;
-    let listener = DialogListenerHandlers {
-        on_consent_request: Some(Box::new(|_, request| {
-            if request.subject()? == "Screenshot" && request.app_id()? != "org.gnome.Shell" {
-                request.decline_with("screenshots are off")?;
-            }
-            Ok(())
-        })),
-        ..Default::default()
-    }
-    .implement(&objects)?;
-    dialogs.add_listener(&listener)?;
-    Ok(())
-}
-```
-
-:::
-
-The compositor shows each consent and passphrase request to the shell for 250 ms before the dialog opens. `decline(reason)`
-refuses it: the requester is told it was cancelled and no dialog opens. In Rust the reason is an `Option`, so pass `Some("...")`
-or `None`.
-
-A listener that does nothing, throws or runs past its time budget leaves the request to the built-in dialog. A listener that
-throws is logged once, and the next listener still runs.
-
-A request has:
-
-- `kind`: `consent` or `secret`. TypeScript uses the strings, Python `DialogKind.CONSENT` and `DialogKind.SECRET`, and Rust
-  `DialogKind::Consent` and `DialogKind::Secret`.
-- `appId` (`app_id` in Python and Rust): the app the compositor verified.
-- `subject`: the portal interface of a consent request, or the app's own prompt text of a passphrase request, which is not to
-  be trusted as identity.
-- `deadline`: when the compositor takes the request back, in milliseconds on its own clock.
-
-Nothing a script does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
-nothing hides or shortens the 500 ms delay before Allow works, the name of the app that asks, or the lock icon on the
-passphrase prompt. See [Dialogs](/reference/core/dialogs) and [DialogRequest](/reference/core/dialog-request).
+Deny is first in every layout, holds the initial focus and is never smaller than Allow. A dialog cannot be made to hide who
+is asking: it always shows the app's name, the lock icon on the passphrase prompt and the delay before Allow works.
 
 ## Replace the dialogs with your own program
 
@@ -114,7 +71,7 @@ The program gets half of the time the requester will wait, and the built-in dial
 ### Claim the slot
 
 Only the session owner's connection can claim a slot, and any program that connects to the IPC socket as your user is that
-connection. Start the program with the session, as [Autostart](/guides/autostart) describes, for example from a systemd user unit.
+connection. Start the program with the session, as [Autostart](/guides/autostart) describes.
 
 The program finds the socket through `$GNOBLIN_IPC_SOCKET`, or at `$XDG_RUNTIME_DIR/gnoblin/ipc.sock` when that is unset, and
 claims the slot with the `gnoblin-client` crate. This Rust program denies every request:
@@ -140,7 +97,7 @@ loop {
 Replace the version with the one your Gnoblin build serves, the `ipc` line of `gnoblinctl version`. A compositor refuses a
 client whose version it cannot serve, and the refusal names both versions.
 
-Only the `gnoblin-client` crate wraps slot claims; the TypeScript and Python SDKs do not. A second program that claims
+A second program that claims
 `portal.ui` while one holds it is refused. Only the holder gives the slot back with `release_slot`, and a holder that
 disconnects gives it back too.
 

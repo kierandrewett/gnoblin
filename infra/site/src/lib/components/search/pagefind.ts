@@ -2,21 +2,13 @@
 // instance is shared by the page: `warm()` loads its script, its WebAssembly and its metadata, and `find()` runs a
 // query against it. Result data (the page title, trail and excerpts) is fetched only for the pages that are shown.
 import { parseExcerpt, stripLead, type Group, type Row } from "./hit.ts";
-import {
-    isReferenceRecord,
-    REFERENCE_LIMIT,
-    REFERENCE_ONLY,
-    referenceRow,
-    WITHOUT_REFERENCE,
-    type RecordData,
-} from "./reference.ts";
-
 interface RawSub {
     title: string;
     url: string;
     excerpt: string;
 }
-interface RawData extends RecordData {
+interface RawData {
+    url: string;
     excerpt: string;
     meta: Record<string, string | undefined>;
     sub_results: RawSub[];
@@ -27,7 +19,7 @@ interface RawResult {
 interface PagefindModule {
     options(options: Record<string, unknown>): Promise<void>;
     init(): Promise<void>;
-    search(query: string, options?: { filters?: Record<string, unknown> }): Promise<{ results: RawResult[] } | null>;
+    search(query: string): Promise<{ results: RawResult[] } | null>;
 }
 
 /** Words in an excerpt. */
@@ -65,10 +57,6 @@ const clean = (url: string) => url.replace(/(\/index)?\.html(?=$|#)/, "").replac
 
 function toGroup(data: RawData): Group {
     const url = clean(data.url);
-    if (isReferenceRecord(data)) {
-        const row = referenceRow(data, url);
-        return { url, title: row.title, rows: [row], section: "reference" };
-    }
     const title = data.meta.title ?? url;
     const trail = data.meta.trail ?? "";
     // The first match without an anchor is in the page's own text; the others are under headings.
@@ -88,7 +76,7 @@ function toGroup(data: RawData): Group {
             excerpt: stripLead(parseExcerpt(sub.excerpt), sub.title),
         });
     }
-    return { url, title, rows, section: "pages" };
+    return { url, title, rows };
 }
 
 export interface Found {
@@ -104,20 +92,13 @@ export interface Found {
 export async function find(query: string): Promise<Found | null> {
     const module = await warm();
     if (!module) return null;
-    // The API reference first, then the pages.
-    const [api, pages] = await Promise.all([
-        module.search(query, { filters: REFERENCE_ONLY }),
-        module.search(query, { filters: WITHOUT_REFERENCE }),
-    ]);
-    const reference = (api?.results ?? []).slice(0, REFERENCE_LIMIT);
-    const results = [...reference, ...(pages?.results ?? [])];
+    const search = await module.search(query);
+    const results = search?.results ?? [];
     const found: Found = {
         total: results.length,
         loaded: 0,
         async more(count) {
-            // The first screen has the reference rows and then the usual number of pages, so a common word still shows its pages.
-            const take = found.loaded === 0 ? reference.length + count : count;
-            const slice = results.slice(found.loaded, found.loaded + take);
+            const slice = results.slice(found.loaded, found.loaded + count);
             found.loaded += slice.length;
             return (await Promise.all(slice.map((result) => result.data()))).map(toGroup);
         },

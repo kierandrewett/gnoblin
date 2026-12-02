@@ -14,12 +14,11 @@ export const PROJECT_LINKS = [
     { label: "Releases", href: `${REPO}/releases` },
 ];
 
-/** The header's areas: the docs (the sidebar's sections) and the API reference. */
-export type SiteArea = "docs" | "reference";
+/** The header's areas: the docs. */
+export type SiteArea = "docs";
 
 export const SITE_NAV: { label: string; href: string; area: SiteArea }[] = [
     { label: "Docs", href: docsHref("starting-gnoblin"), area: "docs" },
-    { label: "Reference", href: "/reference", area: "reference" },
 ];
 
 export const BUILD = {

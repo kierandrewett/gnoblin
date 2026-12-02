@@ -1,17 +1,17 @@
 # Choose a shell
 
-Gnoblin looks after your windows. The bar, the dock, the launcher and the notifications come from a shell, and you have three
-ways to get one:
+Gnoblin looks after your windows. The bar, the dock, the launcher, the wallpaper and the notifications come from ordinary
+programs that you run alongside it, and you have three ways to get them:
 
 | If you want                                     | Use                                                |
 | ----------------------------------------------- | -------------------------------------------------- |
 | A finished desktop that works after one install | [Bingux](#bingux)                                  |
 | Tools you already know, each configured its way | [Waybar, Fuzzel and Mako](#waybar-fuzzel-and-mako) |
 | Your own bar or dock, drawn the way you like    | [Quickshell](#quickshell)                          |
-| Full control of windows and keys in your code   | [Your own shell](#your-own-shell)                  |
+| A program of your own                           | [Your own shell](#your-own-shell)                  |
 
-If you pick nothing, Gnoblin runs its packaged default: titlebars, workspaces, keys and a launcher, but no bar and no
-wallpaper. [Start Gnoblin](/starting-gnoblin#the-packaged-default) shows what it looks like.
+With none of them, the session shows your windows on a black background. Open a terminal with a
+[shortcut](/guides/shortcuts) to get started.
 
 ## Bingux
 
@@ -39,64 +39,35 @@ every Bingux UI component. Bingux updates with the rest of your system, and remo
 ## Waybar, Fuzzel and Mako
 
 Install [Waybar](https://github.com/Alexays/Waybar), [Fuzzel](https://codeberg.org/dnkl/fuzzel) and
-[Mako](https://github.com/emersion/mako) with your package manager, then start them from your shell (`shell.ts`,
-`shell.py`, or `src/lib.rs` for a Rust shell):
+[Mako](https://github.com/emersion/mako) with your package manager, then add them to `~/.config/gnoblin/config.toml`:
 
-::: tabs
-
-```typescript
-// The bar and the notification popups run for the whole session.
-gnoblin.spawn(["waybar"]);
-gnoblin.spawn(["mako"]);
-
-// Super+D opens the launcher whenever you want it.
-gnoblin.input.primary.bind("Super+d", () => {
-    gnoblin.spawn(["fuzzel"]);
-});
-```
-
-```python
-from gnoblin import gnoblin
+```toml
+# ~/.config/gnoblin/config.toml
 
 # The bar and the notification popups run for the whole session.
-gnoblin.spawn(["waybar"])
-gnoblin.spawn(["mako"])
+[autostart.waybar]
+command = ["waybar"]
 
+[autostart.mako]
+command = ["mako"]
 
 # Super+D opens the launcher whenever you want it.
-@gnoblin.bind("<Super>d")
-def launcher():
-    gnoblin.spawn(["fuzzel"])
+[shortcuts.launcher]
+binding = "<Super>d"
+command = ["fuzzel"]
 ```
 
-```rust
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    // The bar and the notification popups run for the whole session.
-    g.spawn(["waybar"])?;
-    g.spawn(["mako"])?;
-
-    // Super+D opens the launcher whenever you want it.
-    g.bind("<Super>d", |g| g.spawn(["fuzzel"]))?;
-    Ok(())
-}
-```
-
-:::
-
-Save the file and the shell reloads. Waybar and Mako start, and Super+D opens Fuzzel. Saving again does not start a second
-Waybar; taking a line out stops that program. [Autostart](/guides/autostart) is the other way to start programs with the
-session.
+Run `gnoblinctl config reload`. Waybar and Mako start, and Super+D opens Fuzzel. Reloading again does not start a second Waybar,
+and removing an entry from the file stops that program. [Autostart](/guides/autostart) and [Shortcuts](/guides/shortcuts) have
+every setting.
 
 Each tool keeps its own config files. Waybar's clock, tray and system modules work as usual, but its Sway and Hyprland
 modules talk to those compositors and do nothing here.
 
 ![Firefox showing GNOME Help below Waybar in a Gnoblin session](images/gnoblin-waybar-firefox.png)
 
-Run only one notification daemon. Gnoblin has one built in, but it draws nothing and only takes the name when your shell
-asks it to (see [Notifications](/services/notifications)), so Mako works without any changes.
+Run only one notification daemon. Gnoblin draws no notifications, so Mako, dunst or the notification daemon of your desktop
+shows them.
 
 ## Quickshell
 
@@ -120,21 +91,52 @@ PanelWindow {
 }
 ```
 
+Save it as `~/.config/quickshell/shell.qml` and start Quickshell with the session:
+
+```toml
+# ~/.config/gnoblin/config.toml
+
+# Quickshell loads ~/.config/quickshell/shell.qml.
+[autostart.quickshell]
+command = ["quickshell"]
+```
+
 ![GNOME Files beneath Waybar and a Quickshell dock](images/gnoblin-waybar-quickshell-dock.png)
 
 ## Your own shell
 
-Your shell runs inside Gnoblin and reloads when you save it, and your windows stay open while it does. Write it in
-TypeScript, Python or Rust. [Write your first shell](/write-your-first-shell) gets one running in a few minutes, and
-[Start Gnoblin](/starting-gnoblin) says where Gnoblin looks for it.
+A shell is any program that uses the Wayland protocols Gnoblin offers. Write it in any language that has a Wayland client
+library, and start it with the session as an [autostart](/guides/autostart) entry. The protocols a shell needs are these:
 
-You can mix the two approaches: write the window rules and keys yourself, and still start Waybar for the bar. Each part
-needs exactly one owner:
+| Part of a shell            | Protocol                                                           | What the program gets                                     |
+| -------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| Bars, docks and overlays   | `zwlr_layer_shell_v1`                                              | Surfaces pinned to an edge, with reserved space.          |
+| Window lists and switchers | `zwlr_foreign_toplevel_manager_v1`, `ext_foreign_toplevel_list_v1` | Each window's title and app ID, and control of its state. |
+| Workspace indicators       | `ext_workspace_manager_v1`                                         | The list of workspaces.                                   |
+| Lock screens               | `ext_session_lock_manager_v1`                                      | Locking: see [Lock screen](/guides/lock-screen).          |
+| Screen layout tools        | `zwlr_output_manager_v1`                                           | Read the outputs and apply a new layout.                  |
+| Idle daemons               | `ext_idle_notifier_v1`                                             | A callback after the session has been idle.               |
+
+The [Wayland protocols](/wayland-protocols) page lists every interface with its version, and says which of them Gnoblin offers
+only to the session's own programs. Layer-shell and the window-management protocols are among those: a bar must be one of
+the programs Gnoblin starts, so run it from [Autostart](/guides/autostart).
+
+This `config.toml` runs a program of your own as the session's bar. Put the program on `PATH` or use its full path:
+
+```toml
+# ~/.config/gnoblin/config.toml
+
+# Starts my-bar with the session.
+[autostart.my-bar]
+command = ["/home/me/.local/bin/my-bar", "--top"]
+```
+
+You can mix the approaches: write your own bar and still start Mako for notifications. Each part needs exactly one owner:
 
 | Part             | Gnoblin does                                          | You choose                                       |
 | ---------------- | ----------------------------------------------------- | ------------------------------------------------ |
-| Windows          | Focus, moving, resizing, workspaces, rules, titlebars | Dock grouping, the switcher and menus            |
-| Input            | Key bindings and the keyboard layout                  | The launcher, search and any popups              |
+| Windows          | Focus, moving, resizing and workspaces                | Dock grouping, the switcher and menus            |
+| Input            | Shortcuts that start programs and the keyboard layout | The launcher, search and any popups              |
 | Bars and docks   | Placement, reserved space and effects                 | The bar, the dock, the wallpaper and overlays    |
 | Desktop services | Portals, the keyring and other background services    | Which notification daemon and portal backend run |
 
@@ -167,8 +169,6 @@ clears it.
 - While a panel slides in or out, Gnoblin moves what is on screen without asking the panel to resize. Its reserved space and
   monitor stay the same.
 - When a panel changes size, Gnoblin keeps the old picture pinned to its edge until the new one arrives.
-- If your panel animates itself, turn Gnoblin's animation off for it with a namespace rule and `animation = "none"` (see
-  [Animations](/guides/animations)).
 
 ### Window lists
 
@@ -177,11 +177,11 @@ clears it.
 | `ext_foreign_toplevel_list_v1`     | A read-only list of windows | Title, app ID and an identifier that lasts while the window is shown. No state and no control.      |
 | `zwlr_foreign_toplevel_manager_v1` | A taskbar or switcher       | Title, app ID and state, plus activate, close, minimise, maximise and fullscreen. No output events. |
 
-[Wayland protocols](/reference/wayland-protocols) lists every protocol Gnoblin offers.
+[Wayland protocols](/wayland-protocols) lists every protocol Gnoblin offers.
 
 ### Global shortcuts
 
-Apps ask for global shortcuts through the portal, and Gnoblin leaves the approving to your shell. To take part, own the
+Apps ask for global shortcuts through the portal, and Gnoblin leaves the approving to your desktop. To take part, own the
 session bus name `org.gnoblin.Shell.GlobalShortcutsProvider` and export the interface of the same name at
 `/org/gnoblin/Shell/GlobalShortcutsProvider`:
 

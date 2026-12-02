@@ -13,15 +13,6 @@
     text-wrap: balance;
 }
 
-/* API reference titles such as gnoblin.configure.input.mouse. */
-.prose h1.ident {
-    font-family: var(--font-mono);
-    font-size: 34px;
-    line-height: 42px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-}
-
 .prose .lede {
     font-size: var(--t-lead-size);
     line-height: var(--t-lead-lh);
@@ -148,7 +139,6 @@
 .prose .code,
 .prose .callout,
 .prose .tbl-wrap,
-.prose .tabs,
 .prose .details {
     margin: var(--s-5) 0;
 }
@@ -161,12 +151,5 @@
 @media (max-width: 1023px) {
     .prose .anchor {
         display: none;
-    }
-}
-
-@media (max-width: 733px) {
-    .prose h1.ident {
-        font-size: 22px;
-        line-height: 30px;
     }
 }

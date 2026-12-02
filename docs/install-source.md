@@ -39,7 +39,7 @@ GNOBLIN_BACKEND=nested target/release/gnoblin
 ```
 
 A Gnoblin window opens on your desktop. Close it to end the session. See [Start Gnoblin](/starting-gnoblin#in-a-window) for the nested
-backend and its settings, and for which shell runs.
+backend and its settings.
 
 ## 3. Install and add a login session {#login-session}
 
@@ -96,4 +96,4 @@ See [source development](https://github.com/kierandrewett/gnoblin/blob/main/cont
 ## Next: Start Gnoblin
 
 Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
-[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).
+[choose a shell](/choose-a-shell).

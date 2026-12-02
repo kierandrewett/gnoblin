@@ -3,7 +3,6 @@
     // page's centred 720 px column, with the navigation and the sticky outline in the side margins. The outline
     // moves into the article below 1280 px, and the navigation into the menu sheet below 1024 px.
     import { codeBlocks } from "#lib/actions/code-blocks.ts";
-    import { langTabs } from "#lib/actions/lang-tabs.ts";
     import Details from "#lib/components/content/Details.svelte";
     import Breadcrumbs from "#lib/components/layout/Breadcrumbs.svelte";
     import EditLink from "#lib/components/layout/EditLink.svelte";
@@ -15,8 +14,6 @@
 
     let { data }: PageProps = $props();
     const doc = $derived(data.page);
-    // API reference titles (gnoblin.configure.input.mouse) are set in monospace.
-    const ident = $derived(/^[\w-]+(\.[\w-]+)+$/.test(doc.title));
     // Shown under each search result.
     const trail = $derived(doc.trail.map((t) => t.label).join(" › "));
 
@@ -44,8 +41,8 @@
     </div>
     <article class="article" data-pagefind-body data-pagefind-meta="trail:{trail}">
         <div data-pagefind-ignore><Breadcrumbs trail={doc.trail} title={doc.title} /></div>
-        <div class="prose" use:codeBlocks={doc.body} use:langTabs={doc.body}>
-            <h1 class:ident data-pagefind-meta="title">{doc.title}</h1>
+        <div class="prose" use:codeBlocks={doc.body}>
+            <h1 data-pagefind-meta="title">{doc.title}</h1>
             {#if doc.lede}<p class="lede">{@html doc.lede}</p>{/if}
             {#if doc.headings.length}
                 <div class="m-toc" data-pagefind-ignore>
@@ -71,7 +68,7 @@
 </div>
 
 <style>
-    /* The page grid (tokens.css), the same as the reference and the header: nothing moves between the two areas. */
+    /* The page grid (tokens.css), the same as the header over it. */
     .docs {
         display: grid;
         grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--toc-w);
@@ -112,7 +109,7 @@
         scrollbar-width: thin;
     }
 
-    /* The article fills the page grid's article column, the same width as on the reference. Running text keeps to the
+    /* The article fills the page grid's article column. Running text keeps to the
        reading measure; code, tables, cards and pictures use the whole column. */
     .article {
         padding: var(--s-8) 0 var(--s-8);

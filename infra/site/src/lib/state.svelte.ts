@@ -6,7 +6,7 @@ export const announcer = $state({ message: "" });
 
 const NAV_OPEN_KEY = "gnoblin-nav-open";
 
-/** The sidebar sections the reader has open, as `docs:<section>` and `reference:<group>` ids. Kept in storage, so a
+/** The sidebar sections the reader has open, as `docs:<section>` ids. Kept in storage, so a
  *  section stays open across pages and visits, and shared, so the sidebar and the menu sheet agree. `restored` is false
  *  until the stored ids are read, which a prerendered page cannot do. */
 export const navOpen = $state({ ids: [] as string[], restored: false });
@@ -35,29 +35,6 @@ export function setNavOpen(id: string, open: boolean) {
     } catch {
         // Storage is off: the choice lasts until the page is closed.
     }
-}
-
-/** The languages of the SDKs, in the order of every `::: tabs` group. */
-export const LANGUAGES = [
-    { id: "typescript", label: "TypeScript" },
-    { id: "python", label: "Python" },
-    { id: "rust", label: "Rust" },
-] as const;
-export type LanguageId = (typeof LANGUAGES)[number]["id"];
-
-export const LANGUAGE_KEY = "gnoblin-language";
-/** Fired on `window` when the reader picks a language; the tab groups of the page follow. */
-export const LANGUAGE_EVENT = "gnoblin-language";
-
-/** Picks a language for the whole site: every tab group follows, and the choice is kept for the next page. */
-export function setLanguage(lang: LanguageId) {
-    document.documentElement.dataset.lang = lang;
-    try {
-        localStorage.setItem(LANGUAGE_KEY, lang);
-    } catch {
-        // Storage is off: the choice lasts until the page is closed.
-    }
-    window.dispatchEvent(new CustomEvent(LANGUAGE_EVENT, { detail: lang }));
 }
 
 /** Copies text and announces it in the live region (the layout renders `announcer.message`). */

@@ -1,7 +1,7 @@
 # Welcome to Gnoblin
 
-Gnoblin is a Wayland window manager for Linux. A shell, which you choose or write in TypeScript, Python or Rust, provides
-the bar, dock and launcher. Start with Install, then Start.
+Gnoblin is a Wayland window manager for Linux. It places and focuses your windows and handles input and screens. The bar,
+launcher and wallpaper come from programs you choose, and settings live in one `config.toml`. Start with Install, then Start.
 
 ## Install
 
@@ -11,14 +11,10 @@ the bar, dock and launcher. Start with Install, then Start.
 
 ## Start
 
-[Start Gnoblin](/starting-gnoblin), [choose a shell](/choose-a-shell), [write your first shell](/write-your-first-shell) and
-fix problems with [Troubleshooting](/troubleshooting).
+[Start Gnoblin](/starting-gnoblin), [choose a shell](/choose-a-shell) and fix problems with
+[Troubleshooting](/troubleshooting). The [Wayland protocols](/wayland-protocols) page lists every interface a session offers.
 
 ## Guides
 
 One task each: [Configuration files](/guides/configuration-files), [Shortcuts](/guides/shortcuts),
-[Window rules](/guides/window-rules), [Appearance](/guides/appearance), [Autostart](/guides/autostart) and more.
-
-## Recipes
-
-[Complete shells and rules](/recipes/) you can copy.
+[Window behaviour](/guides/window-behaviour), [Appearance](/guides/appearance), [Autostart](/guides/autostart) and more.

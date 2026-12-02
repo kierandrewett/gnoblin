@@ -1,236 +1,201 @@
 # Input devices
 
-Input settings are properties of the device objects in `gnoblin.input.devices`. A device is a `Keyboard`, a `Mouse`, a `Touchpad`,
-a `Touchscreen` or a `Tablet`.
-
-Tell them apart by type (`instanceof` in TypeScript, `isinstance` in Python), set a property, and call `reset(name)` to take a
-setting back to the system's value. Put the code in your [shell file](/guides/configuration-files).
+Settings for keyboards, mice, trackballs, touchpads and pointing sticks go in the `[input]` section of your
+[config.toml](/guides/configuration-files). Each kind of device has its own table, such as `[input.touchpad]`, and a setting
+applies to every device of that kind, including one you plug in later. A setting you leave out keeps the system's value.
 
 ## Set up a keyboard, mouse and touchpad
 
 This repeats a held key 40 times a second after 250 ms, slows the mouse a little and turns on tap to click and natural
 scrolling:
 
-::: tabs
+```toml
+# ~/.config/gnoblin/config.toml
 
-```typescript
-import { gnoblin, Keyboard, Mouse, Touchpad } from "gnoblin";
+[input.keyboard]
+delay = 250              # milliseconds a key is held before it repeats
+repeat-interval = 25     # milliseconds between repeats: 40 a second
 
-for (const device of gnoblin.input.devices) {
-    if (device instanceof Keyboard) {
-        device.repeatRate = 40;
-        device.repeatDelay = 250;
-    }
-    if (device instanceof Mouse) {
-        device.sensitivity = 0.5;
-        device.acceleration = "flat";
-    }
-    if (device instanceof Touchpad) {
-        device.naturalScroll = true;
-        device.tapToClick = true;
-    }
-}
+[input.mouse]
+speed = -0.2             # -1 is the slowest pointer, 1 the fastest
+accel-profile = "flat"   # no acceleration: the pointer moves as far as the mouse does
+
+[input.touchpad]
+tap-to-click = true      # a tap is a click
+natural-scroll = true    # content follows the fingers
 ```
 
-```python
-from gnoblin import Gnoblin, Keyboard, Mouse, Touchpad
+Run `gnoblinctl config reload` to apply it. Input settings are live. A hardware session gives them to every device of the kind
+at start, when you plug one in and after every reload. A nested session leaves its host's devices alone, because the host
+applies its own settings.
 
-gnoblin = Gnoblin.get()
+Where a table below lists `"inherit"`, that value follows the system's own setting.
 
-for device in gnoblin.input.devices:
-    if isinstance(device, Keyboard):
-        device.repeat_rate = 40
-        device.repeat_delay = 250
-    if isinstance(device, Mouse):
-        device.sensitivity = 0.5
-        device.acceleration = "flat"
-    if isinstance(device, Touchpad):
-        device.natural_scroll = True
-        device.tap_to_click = True
+## Keyboard
+
+Table: `[input.keyboard]`.
+
+| Setting                  | Accepts                      | Effect                                                      |
+| ------------------------ | ---------------------------- | ----------------------------------------------------------- |
+| `repeat`                 | `true`, `false`, `"inherit"` | Whether a held key repeats.                                 |
+| `delay`                  | 1 to 10000                   | Milliseconds a key is held before it repeats.               |
+| `repeat-interval`        | 1 to 10000                   | Milliseconds between repeated presses.                      |
+| `numlock-state`          | `true`, `false`, `"inherit"` | Sets Num Lock on or off while this file is active.          |
+| `remember-numlock-state` | `true`, `false`, `"inherit"` | Keeps the Num Lock state between sessions.                  |
+| `xkb-options`            | A list of XKB option strings | Replaces the active XKB options, such as `["caps:escape"]`. |
+
+### Layouts
+
+The layouts you switch between are the `sources` of `[input-sources]`. Each source is an XKB layout or an IBus engine, and
+the order is the switching order:
+
+```toml
+# Remember a different source for each window.
+[input-sources]
+per-window = true
+
+# United Kingdom layout first, then German, then a Japanese IBus engine.
+[[input-sources.sources]]
+type = "xkb"      # an XKB keyboard layout
+id = "gb"
+
+[[input-sources.sources]]
+type = "xkb"
+id = "de"
+
+[[input-sources.sources]]
+type = "ibus"     # an IBus input method engine
+id = "mozc-jp"
 ```
 
-```rust
-use gnoblin::Gnoblin;
-use gnoblin::{
-    AccelerationProfile, Keyboard, KeyboardOptions, Mouse, MouseOptions, Touchpad, TouchpadOptions,
-};
+`type` is `xkb` or `ibus`. `id` is the layout or engine id: run `localectl list-x11-keymap-layouts` for XKB layouts and
+`ibus list-engine` for IBus engines. `per-window` defaults to `false`.
 
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    let objects = g.objects()?;
-    // The compositor keeps one setting for each kind of device, so one handle of a kind sets every device of it.
-    let _keyboard = Keyboard::new_with(
-        &objects,
-        KeyboardOptions {
-            repeat_rate: Some(40.0),
-            repeat_delay: Some(250),
-            ..KeyboardOptions::default()
-        },
-    )?;
-    let _mouse = Mouse::new_with(
-        &objects,
-        MouseOptions {
-            sensitivity: Some(0.5),
-            acceleration: Some(AccelerationProfile::Flat),
-            ..MouseOptions::default()
-        },
-    )?;
-    let _touchpad = Touchpad::new_with(
-        &objects,
-        TouchpadOptions {
-            natural_scroll: Some(true),
-            tap_to_click: Some(true),
-            ..TouchpadOptions::default()
-        },
-    )?;
-    Ok(())
-}
+### Keyboard accessibility
+
+`[input.keyboard.accessibility]` turns on the accessibility features of the keyboard. Each feature is its own table with
+`enabled`, and these settings:
+
+| Table         | Settings besides `enabled`                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `bounce-keys` | `delay-ms` (0 to 10000): the shortest gap between accepted presses. `beep-on-reject`.                 |
+| `slow-keys`   | `delay-ms` (0 to 10000): how long a key is held. `beep-on-press`, `beep-on-accept`, `beep-on-reject`. |
+| `sticky-keys` | `two-key-off`: two keys pressed together turn it off. `beep-on-modifier`.                             |
+| `mouse-keys`  | `max-speed` (pixels a second), `acceleration-time-ms`, `initial-delay-ms`.                            |
+| `toggle-keys` | None: only `enabled`.                                                                                 |
+
+`shortcuts-enabled` on `[input.keyboard.accessibility]` allows the keyboard shortcuts that switch these features on and off,
+and `beep-on-feature-state-change` beeps when a feature changes.
+
+```toml
+# Ignore a key pressed again within 300 ms, which helps with a tremor.
+[input.keyboard.accessibility.bounce-keys]
+enabled = true
+delay-ms = 300
 ```
 
-:::
+## Mouse
 
-The compositor keeps one value for each kind of device, so a write on one mouse is the setting of every mouse, and a device you
-plug in later reads the same value. A setting you leave out keeps the system's value.
+Table: `[input.mouse]`. It applies to every pointer that is not a touchpad.
 
-A value outside its range is refused, and the error names the device and the property. In Rust a handle made with `new_with` sets
-the value for every device of its kind.
+| Setting                  | Accepts                       | Effect                                           |
+| ------------------------ | ----------------------------- | ------------------------------------------------ |
+| `speed`                  | -1 to 1                       | Pointer speed, from -1 (slowest) to 1 (fastest). |
+| `left-handed`            | `true`, `false`, `"inherit"`  | Swaps the primary buttons.                       |
+| `natural-scroll`         | `true`, `false`, `"inherit"`  | Reverses the scroll direction.                   |
+| `middle-click-emulation` | `true`, `false`, `"inherit"`  | Pressing both buttons gives a middle click.      |
+| `accel-profile`          | `default`, `flat`, `adaptive` | How pointer speed follows device speed.          |
 
-The hardware backend gives the settings to every device of the kind when the session starts, when you plug one in and after
-every reload. A nested session leaves its host's devices alone.
+The acceleration profiles, which the touchpad, trackball and pointing stick use too:
 
-| Device   | Setting                                        | Accepts                         | Effect                                        |
-| -------- | ---------------------------------------------- | ------------------------------- | --------------------------------------------- |
-| Keyboard | `repeatRate` / `repeat_rate`                   | A number from 0.1 to 1000       | Key repeats per second.                       |
-| Keyboard | `repeatDelay` / `repeat_delay`                 | A whole number from 1 to 10000  | Milliseconds a key is held before it repeats. |
-| Mouse    | `sensitivity`                                  | A number from -1 (slowest) to 1 | Pointer speed.                                |
-| Mouse    | `acceleration`                                 | `default`, `flat` or `adaptive` | The acceleration curve.                       |
-| Mouse    | `naturalScroll` / `natural_scroll`             | `true` or `false`               | Reverses the scroll direction.                |
-| Touchpad | `sensitivity`, `acceleration`, `naturalScroll` | As for the mouse                | The same three settings, for touchpads.       |
-| Touchpad | `tapToClick` / `tap_to_click`                  | `true` or `false`               | Treats a tap as a click.                      |
+- `default` leaves the choice to the system.
+- `flat` gives no acceleration: the pointer moves in proportion to the device.
+- `adaptive` speeds the pointer up as the device moves faster.
 
-Every setting defaults to the system's value. The first name is the TypeScript property and the second the Python and Rust name.
+## Trackball
 
-- Rust sets a property with `set_` in front of the name.
-- `acceleration` is a string in TypeScript, `AccelerationProfile.FLAT` in Python (a plain string works too) and
-  `AccelerationProfile::Flat` in Rust.
-- `reset(name)` takes the name in snake case, such as `"tap_to_click"`, and refuses any other name.
-- A setting that is left to the system reads as absent: `undefined` in TypeScript, `None` in Python and `Option::None` in
-  Rust (`repeat_rate()` returns `Result<Option<f64>>`). Once you write a value it reads that value, and `reset` leaves it to
-  the system again.
+Table: `[input.trackball]`. It applies to every device the system marks as a trackball.
 
-A `Mouse` stands for every pointer that is not a touchpad: a mouse, a trackball or a pointing stick.
+| Setting                              | Accepts                       | Effect                                                                               |
+| ------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------ |
+| `accel-profile`                      | `default`, `flat`, `adaptive` | The acceleration profile, as for the mouse.                                          |
+| `middle-click-emulation`             | `true`, `false`, `"inherit"`  | Pressing both buttons gives a middle click.                                          |
+| `scroll-wheel-emulation-button`      | 0 to 24                       | The button that scrolls while held, numbered as toolkits do: 2 is the middle button. |
+| `scroll-wheel-emulation-button-lock` | `true`, `false`, `"inherit"`  | Pressing that button once keeps scrolling until pressed again.                       |
 
-A `Touchscreen` and a `Tablet` have no settings of their own, only `enabled`, `context` and `binding_only`, which every
-device has. Keyboard layouts and XKB options, and the other touchpad settings such as disable while typing, are not settings
-of the shell API. The reference lists each device: [Keyboard](/reference/core/keyboard), [Mouse](/reference/core/mouse),
-[Touchpad](/reference/core/touchpad) and [Device](/reference/core/device).
+## Touchpad
 
-For a laptop, the loop above covers the devices present when the file loads. Save the file again after plugging one in if the
-settings do not reach it.
+Table: `[input.touchpad]`. It takes `speed`, `natural-scroll`, `middle-click-emulation` and `accel-profile` as the mouse does,
+and these settings:
+
+| Setting                        | Accepts                                             | Effect                                            |
+| ------------------------------ | --------------------------------------------------- | ------------------------------------------------- |
+| `scroll-speed`                 | 0 to 2                                              | Scroll distance multiplier.                       |
+| `left-handed`                  | `right`, `left`, `follow-mouse`                     | Which hand the touchpad is set up for.            |
+| `tap-to-click`                 | `true`, `false`, `"inherit"`                        | A tap is a click.                                 |
+| `tap-button-map`               | `default`, `left-right-middle`, `left-middle-right` | Which button each tap gives. See below.           |
+| `tap-and-drag`                 | `true`, `false`, `"inherit"`                        | Tap, then move to drag.                           |
+| `tap-and-drag-lock`            | `true`, `false`, `"inherit"`                        | The drag continues until the next tap.            |
+| `disable-while-typing`         | `true`, `false`, `"inherit"`                        | Ignore the touchpad while you type.               |
+| `edge-scrolling-enabled`       | `true`, `false`, `"inherit"`                        | Scroll along the edge of the touchpad.            |
+| `two-finger-scrolling-enabled` | `true`, `false`, `"inherit"`                        | Scroll with two fingers.                          |
+| `click-method`                 | `default`, `none`, `areas`, `fingers`               | How a physical click maps to a button. See below. |
+
+The values that need explaining:
+
+- `left-handed`: `right` and `left` fix the hand, and `follow-mouse` follows the mouse's `left-handed` setting.
+- `tap-button-map`: `left-right-middle` makes a one, two and three finger tap a left, right and middle click.
+  `left-middle-right` makes the two finger tap a middle click and the three finger tap a right click. `default` leaves it
+  to the system.
+- `click-method = "areas"` gives the bottom left and right of the pad the left and right button.
+- `click-method = "fingers"` picks the button by how many fingers touch the pad.
+- `click-method = "none"` turns off physical clicks, and `default` leaves it to the system.
+
+## Pointing stick
+
+Table: `[input.pointing-stick]`.
+
+| Setting         | Accepts                             | Effect                                             |
+| --------------- | ----------------------------------- | -------------------------------------------------- |
+| `speed`         | -1 to 1                             | Pointer speed.                                     |
+| `accel-profile` | `default`, `flat`, `adaptive`       | The acceleration profile, as for the mouse.        |
+| `scroll-method` | `default`, `none`, `on-button-down` | `on-button-down` scrolls while its button is held. |
 
 ## Touchpad gestures
 
-A gesture is a swipe or a pinch with a finger count, such as `Swipe3` or `Pinch2In`. It is a binding like a key: see
-[Shortcuts](/guides/shortcuts#trigger-syntax). A swipe action runs a named action, or a function, once when the fingers
-lift, for the direction the gesture went. A cancelled gesture runs nothing.
+A touchpad gesture starts a program when you swipe or pinch with 2 to 5 fingers. Each gesture is a `[[touchpad-gestures]]`
+table. Gestures are live.
 
-::: tabs
+This opens a terminal on a three-finger swipe to the right and a launcher on a four-finger pinch inward:
 
-```typescript
-import { PinchActionBinding, SwipeActionBinding } from "gnoblin/std";
+```toml
+# A swipe follows a path of points. Each point is x and y from -1 to 1, and the path starts at 0, 0.
+[[touchpad-gestures]]
+name = "terminal"
+gesture = "swipe"
+fingers = 3
+command = ["foot"]
+path = [{ x = 0.0, y = 0.0 }, { x = 1.0, y = 0.0 }]   # to the right
 
-const swipe = new SwipeActionBinding({ trigger: "Swipe4" });
-swipe.setAction("up", "window.toggle-maximise");
-swipe.setAction("left", "workspace.next");
-swipe.setAction("right", "workspace.previous");
-swipe.install();
-
-const pinch = new PinchActionBinding({ trigger: "Pinch3" });
-pinch.setAction("in", "window.minimise");
-pinch.setFunction("out", (event) => console.log(event.scale));
-pinch.install();
+# A pinch has a direction instead of a path.
+[[touchpad-gestures]]
+name = "launcher"
+gesture = "pinch"
+fingers = 4
+direction = "in"
+command = ["fuzzel"]
 ```
 
-```python
-from gnoblin.std import GestureEvent, PinchActionBinding, PinchWay, SwipeActionBinding, SwipeWay
+| Setting     | Accepts                           | Effect                                                                        |
+| ----------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `name`      | 1 to 64 letters, digits, `_`, `-` | Identifies the gesture in messages. Required, and unique.                     |
+| `gesture`   | `swipe` or `pinch`                | Which kind of gesture it is. Required.                                        |
+| `fingers`   | 2 to 5                            | How many fingers the gesture needs. Required.                                 |
+| `command`   | A list of strings                 | The program and its arguments. Required.                                      |
+| `path`      | 2 to 16 points                    | A swipe only. The shape the fingers trace: `x` right, `y` down.               |
+| `direction` | `in` or `out`                     | A pinch only. `in` brings the fingers together.                               |
+| `threshold` | 16 to 240                         | A swipe only. How far the fingers move before the path can match. Default 48. |
+| `tolerance` | 0.05 to 0.5                       | A swipe only. How closely the movement must follow the path. Default 0.22.    |
 
-swipe = SwipeActionBinding(trigger="Swipe4")
-swipe.set_action(SwipeWay.UP, "window.toggle-maximise")
-swipe.set_action(SwipeWay.LEFT, "workspace.next")
-swipe.set_action(SwipeWay.RIGHT, "workspace.previous")
-swipe.install()
-
-
-def zoomed(event: GestureEvent) -> None:
-    print(event.scale)
-
-
-pinch = PinchActionBinding(trigger="Pinch3")
-pinch.set_action(PinchWay.IN, "window.minimise")
-pinch.set_function(PinchWay.OUT, zoomed)
-pinch.install()
-```
-
-```rust
-use gnoblin::std::{
-    PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,
-};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-
-    let swipe = SwipeActionBinding::new_with(
-        &objects,
-        SwipeActionBindingOptions {
-            trigger: Some("Swipe4".to_owned()),
-            ..SwipeActionBindingOptions::default()
-        },
-    )?;
-    swipe.set_action(SwipeWay::Up, "window.toggle-maximise")?;
-    swipe.set_action(SwipeWay::Left, "workspace.next")?;
-    swipe.set_action(SwipeWay::Right, "workspace.previous")?;
-    swipe.install()?;
-
-    let pinch = PinchActionBinding::new_with(
-        &objects,
-        PinchActionBindingOptions {
-            trigger: Some("Pinch3".to_owned()),
-            ..PinchActionBindingOptions::default()
-        },
-    )?;
-    pinch.set_action(PinchWay::In, "window.minimise")?;
-    pinch.set_function(PinchWay::Out, |_, event| {
-        println!("{}", event.scale);
-        Ok(())
-    })?;
-    pinch.install()?;
-    Ok(())
-}
-```
-
-:::
-
-- The named actions are `workspace.next`, `workspace.previous`, `window.close`, `window.minimise` and
-  `window.toggle-maximise`. `Gestures.get().actionNames` lists them (`action_names` in Python and Rust), and
-  `Gestures.get().run(name)` runs one now.
-- `setAction(way, name)` gives a way a named action, `setFunction(way, fn)` gives it a function, and `clear(way)` takes it
-  away. A swipe has the ways `up`, `down`, `left` and `right`, and a pinch has `in` and `out`. Python and Rust take the
-  enums `SwipeWay` and `PinchWay`.
-- `threshold` is how far the gesture must go before it counts. The event carries the raw `dx`, `dy`, `scale` and `rotation`
-  beside `progress`.
-- The stock three-finger slide between workspaces holds `Swipe3`. A gesture bound on `Swipe3` is refused while it does, so
-  delete the starter's `Swipe3` line first, or change the slide's trigger with
-  [WorkspaceSlideBinding](/reference/std/workspace-slide-binding) (`trigger`, `travel`, `commit` and `duration`). The slide
-  follows the fingers and commits when they lift past `commit`, a fraction from 0 to 1 that defaults to 0.25.
-- To follow a gesture as it runs, bind an object with `onBegin` (required), `onUpdate`, `onEnd` and `onCancel` through
-  `bindGesture` (`bind_gesture` in Python and Rust). See [GestureBinding](/reference/core/types/input#gesture_binding).
-
-## Bind keys to one device
-
-`device.bind(trigger, action, { only: true })` makes the device binding-only: its keys reach no client and fire only the bindings
-made for it or for every device. That suits a macro pad. `device.bindingOnly = false` gives the claim up.
-
-An action of `false` claims the trigger and does nothing with it. A function that returns `false` declines and lets the next
-binding have the trigger. The [Keyboard](/reference/core/keyboard) page has an example.
+A swipe path starts at `x = 0, y = 0`, and each point differs from the one before it. Two gestures that claim the same
+movement conflict: the second is refused, and the report names both.

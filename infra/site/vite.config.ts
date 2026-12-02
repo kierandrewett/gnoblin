@@ -9,9 +9,6 @@ import { defineConfig, type Plugin } from "vite";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The pages are read from the repository's docs folder at build time; nothing is copied into this folder.
 const docsDir = path.resolve(here, "../../docs");
-// The reference of the object model, written here by `scripts/reference.mjs` (`yarn reference`, which `yarn build` runs first). The reference
-// pages (src/routes/reference) are built from it. It is ignored by Git.
-const referenceJson = path.resolve(here, ".generated/reference.json");
 
 // The commit and time of this build, shown in the footer. CI sets GITHUB_SHA; a local build asks Git.
 const buildSha =
@@ -62,7 +59,6 @@ export default defineConfig({
         __BUILD_SHA__: JSON.stringify(buildSha),
         __BUILT_AT__: JSON.stringify(builtAt),
         __DOCS_DIR__: JSON.stringify(docsDir),
-        __REFERENCE_JSON__: JSON.stringify(referenceJson),
     },
     server: { fs: { allow: [docsDir] } },
     plugins: [

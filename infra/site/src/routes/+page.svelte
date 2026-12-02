@@ -13,9 +13,9 @@
             text: "Where the files live, how they load and how to reload them.",
         },
         {
-            title: "Animations",
-            href: docsHref("guides/animations"),
-            text: "What moves on its own, how to turn it off and how to animate a window yourself.",
+            title: "Window behaviour",
+            href: docsHref("guides/window-behaviour"),
+            text: "When focus follows the pointer, what raises a window and what a titlebar click does.",
         },
         { title: "Shortcuts", href: docsHref("guides/shortcuts"), text: "Bind any command to a key." },
         {
@@ -40,7 +40,7 @@
     <title>Gnoblin</title>
     <meta
         name="description"
-        content="Gnoblin runs the windows and apps on your Linux desktop. Choose your own desktop and set it up in one file."
+        content="Gnoblin runs the windows and apps on your Linux desktop. Pair it with a bar and launcher you choose and set it up in one TOML file."
     />
 </svelte:head>
 
@@ -75,11 +75,11 @@
             <p>Keyboards, mice, touchpads, tablets and pens, plus the screens you connect.</p>
         </li>
         <li>
-            <p class="t">One file in the language you choose</p>
+            <p class="t">One settings file</p>
             <p>
-                Write TypeScript, Python or Rust. Settings live in
-                <code class="inline">~/.config/gnoblin/shell.ts</code>, <code class="inline">shell.py</code> or a Rust library,
-                and apply without logging out.
+                Shortcuts, workspaces, input and appearance live in
+                <code class="inline">~/.config/gnoblin/config.toml</code>, and a reload applies them without logging
+                out.
             </p>
         </li>
     </ul>
@@ -88,7 +88,6 @@
     <ul>
         <li><a href={docsHref("installation")}>Install</a></li>
         <li><a href={docsHref("choose-a-shell")}>Choose a shell</a></li>
-        <li><a href={docsHref("write-your-first-shell")}>Write your first shell</a></li>
         <li><a href={docsHref("guides/configuration-files")}>Configure</a></li>
         <li><a href={docsHref("troubleshooting")}>Troubleshooting</a></li>
     </ul>
@@ -106,10 +105,12 @@
     <h2>Shell development</h2>
     <ul>
         <li>
-            <a href={docsHref("write-your-first-shell")}>Write your first shell</a> in TypeScript, Python or Rust: the same
-            objects in each language.
+            <a href={docsHref("choose-a-shell")}>Choose a shell</a>: a bar, a launcher and a wallpaper are ordinary
+            Wayland programs.
         </li>
-        <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
+        <li>
+            <a href={docsHref("wayland-protocols")}>Wayland protocols</a>: every interface a Gnoblin session advertises.
+        </li>
         <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
     </ul>
 

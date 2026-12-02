@@ -30,8 +30,7 @@ export const codeBlocks: Action<HTMLElement, unknown> = (node) => {
     const onClick = async (event: MouseEvent) => {
         if (!(event.target instanceof Element)) return;
         const button = event.target.closest<HTMLButtonElement>("button[data-copy]");
-        // A tab group has one pre per language; the shown one is the one with a box.
-        const pre = [...(button?.closest(".code")?.querySelectorAll("pre") ?? [])].find((p) => p.clientWidth > 0);
+        const pre = button?.closest(".code")?.querySelector("pre");
         if (!button || !pre || !node.contains(button)) return;
         if (!(await copyText(pre.textContent ?? ""))) return;
         setCopied(button, true);

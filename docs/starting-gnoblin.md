@@ -1,39 +1,16 @@
 # Start Gnoblin
 
-`gnoblin` starts the session: the compositor and the shell. At the login screen, choose **Gnoblin** in the session menu. From
-a terminal, run:
+`gnoblin` starts the session: the compositor, the keyring and the other background services. At the login screen, choose
+**Gnoblin** in the session menu. From a terminal, run:
 
 ```sh
-gnoblin                          # the shell Gnoblin finds
-gnoblin ./libmyshell.so          # this file
-gnoblin --shell tiler            # the installed shell called tiler
-gnoblin --list-shells            # every shell Gnoblin can see, and the one that would run
+gnoblin                          # start a session on the backend Gnoblin picks
+gnoblin --help                   # list the options
+gnoblin --version                # print the version and exit
 ```
 
-Gnoblin picks the shell once, before anything starts, from a fixed list of places. A session never starts without a shell: if
-there is none, or the choice is not clear, `gnoblin` says why and exits before the compositor opens a blank screen.
-
-## The command line
-
-```text
-gnoblin [--shell NAME] [--watch] [--isolate] [--list-shells] [PATH]
-```
-
-- `PATH` is a file or a directory, always written as a path: `./myshell.so` and `shell.py` both work. It is a native
-  library (`libmyshell.so`), a Python, JavaScript or TypeScript file, a directory that holds a `shell.<ext>`, or a launcher
-  file (`tiler.toml`, see [Installed shells](#installed-shells)).
-- `--shell NAME` is always a name: an installed shell. A path and a name together are a usage error (exit 2).
-- `--watch` reloads the shell when it changes. With no `PATH` it watches the shell Gnoblin finds.
-- `--isolate` runs the shell in a process of its own. See [Isolate the shell](#isolate-the-shell).
-- `--list-shells` prints the table under [See what Gnoblin sees](#see-what-gnoblin-sees) and exits 0. It cannot be combined
-  with `--watch` or `--isolate`.
-
-A word with no `/` that is not a file is an error that asks whether you meant `--shell`:
-
-```text
-gnoblin: tiler: no such file (from the command line).
-Did you mean --shell tiler?    (a path needs a `/`, as in ./tiler)
-```
+A bar, a launcher and a wallpaper are not part of Gnoblin: they are ordinary programs that you start with the session.
+[Choose a shell](/choose-a-shell) lists the programs to pick from, and [Autostart](/guides/autostart) starts them.
 
 ## Run in a window or on hardware
 
@@ -115,211 +92,38 @@ CPU cannot scan out.
 - Changing a monitor's mode is refused until the session starts with `GNOBLIN_DRM_MODESET=1`: a mode change blanks a real
   display and has only been tested without one. Changing only the scale needs no switch.
 
-## Where the shell comes from
+## Settings and autostart
 
-The first place in this list that gives exactly one shell wins.
+Gnoblin reads `config.toml` from `$XDG_CONFIG_HOME/gnoblin`, or from `~/.config/gnoblin` when that variable is not an
+absolute path. With no file, the session runs on the defaults. [Configuration files](/guides/configuration-files) says how the
+file is read, checked and reloaded.
 
-| Tier | Source                                                                                             | What it names                                                     |
-| ---- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1    | The command line: `PATH`, or `--shell NAME`                                                        | The path as given, or the installed shell of that name.           |
-| 2    | `GNOBLIN_SHELL`                                                                                    | A path when the value has a `/`, else a name. Empty is ignored.   |
-| 3    | `[shell]` in `$XDG_CONFIG_HOME/gnoblin/config.toml`                                                | `default = "name"`, or `path = "..."`. Both together is an error. |
-| 4    | `shell.so`, `shell.py`, `shell.js`, `shell.mjs`, `shell.ts` or `shell.mts` in the config directory | The file that is there.                                           |
-| 5    | `$XDG_DATA_HOME/gnoblin/shells/`                                                                   | An [installed shell](#installed-shells).                          |
-| 6    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry                                                   | An installed shell. The first directory that has one decides.     |
-| 7    | `<prefix>/share/gnoblin/default-shell/`                                                            | The shell a fresh install runs.                                   |
-
-The config directory is `$XDG_CONFIG_HOME/gnoblin` when that is an absolute path, else `~/.config/gnoblin`. Without the XDG
-variables, tier 5 is `~/.local/share/gnoblin/shells/`, and tier 6 is `/usr/local/share/gnoblin/shells/` then
-`/usr/share/gnoblin/shells/`. A relative entry in any of the variables is ignored.
-
-- **A request that cannot be met is an error, never a fall-through.** If tier 1, 2 or 3 names a shell that is not there,
-  Gnoblin stops.
-- **A tier with nothing in it is skipped.**
-- **Equals are not ranked.** Two shells in one tier are an error that lists them. Inside a `shells/` directory (tiers 5 to 7)
-  a shell named `default` wins over the others.
-
-A name is looked up in tiers 5, 6 and 7, in that order. To pick one, use whichever place suits you:
-
-```sh
-GNOBLIN_SHELL=$HOME/dev/tiler/shell.py gnoblin          # tier 2: a path, with a /
-GNOBLIN_SHELL=tiler gnoblin                              # tier 2: a name
-cp tiler.py ~/.config/gnoblin/shell.py                   # tier 4: a file in the config directory
-cp tiler.ts ~/.local/share/gnoblin/shells/tiler.ts       # tier 5: installed for your user
-gnoblin --shell tiler
-```
-
-`/usr/share/gnoblin/shells/` or any other `$XDG_DATA_DIRS` entry holds a system-wide shell (tier 6); a package ships its shell
-there. Tier 7 is the packaged default, described under [The packaged default](#the-packaged-default).
-
-### config.toml
-
-Set a default once:
+This `config.toml` starts a terminal shortcut and a bar with the session:
 
 ```toml
 # ~/.config/gnoblin/config.toml
-[shell]
-default = "tiler"        # the name of an installed shell, or
-# path = "~/dev/tiler/shell.ts"   # absolute, ~/..., or relative to this file
-# language = "ts"        # only to override how the file is detected
-# isolate = true         # run the shell in its own process, whichever tier chose it
+
+# Super+Return opens a terminal.
+[shortcuts.terminal]
+binding = "<Super>Return"
+command = ["foot"]
+
+# Waybar starts when you log in.
+[autostart.waybar]
+command = ["waybar"]
 ```
 
-| Key        | Accepted values                                           | Default                | Effect                             |
-| ---------- | --------------------------------------------------------- | ---------------------- | ---------------------------------- |
-| `default`  | An installed shell's name                                 | none                   | Names the shell to run. Tier 3.    |
-| `path`     | An absolute path, `~/...`, or a path relative to the file | none                   | The shell to run. Tier 3.          |
-| `language` | `native`, `python`, `js`, `ts`, or a runtime's name       | detected from the file | How to load the file.              |
-| `isolate`  | `true` or `false`                                         | `false`                | Runs the shell in its own process. |
+Save the file and run `gnoblinctl config reload`. The shortcut works at once. The autostart entry starts Waybar with
+the next session.
 
-`default` and `path` together are an error. An unknown key is a warning. `isolate` is read whichever tier chose the shell; the
-other keys are read when the lookup reaches tier 3. A `config.toml` that cannot be read ends the start only when the lookup
-reaches it, and is a warning when a higher tier chose the shell.
+## Background
 
-### Installed shells
+Gnoblin paints a solid black background behind desktop surfaces so areas uncovered while windows move are repainted. It is
+not a wallpaper client: run `swaybg` or another wallpaper program, whose layer surface sits above the black. See
+[Appearance](/guides/appearance#wallpaper).
 
-In a `shells/` directory a shell is one of:
+## If nothing appears
 
-- a module file: `tiler.so`, `tiler.py`, `tiler.js`, `tiler.mjs`, `tiler.ts` or `tiler.mts`;
-- a directory `tiler/` that holds a `shell.<ext>`, for a shell of several files;
-- a link to either;
-- a launcher file, `tiler.toml`: a few lines that point at a shell without copying it.
-
-A launcher file sets exactly one of `module` and `path`:
-
-| Key           | Accepted values                                               | Effect                                                                 |
-| ------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `module`      | A path relative to `<libdir>/gnoblin/shells/`                 | A native shell library. Correct on every architecture.                 |
-| `path`        | An absolute path, `~/...`, or a path relative to the launcher | A script or a library anywhere on disk.                                |
-| `language`    | `native`, `python`, `js`, `ts`, or a runtime's name           | Overrides detection. A file that begins with the ELF header is native. |
-| `description` | Any text                                                      | A note for people reading the file.                                    |
-
-```toml
-# /usr/share/gnoblin/shells/tiler.toml
-module = "libtiler.so"
-description = "A tiling shell"
-```
-
-The name is the file name without its extension, the directory's name, or the link's own name. The same name in an earlier
-tier hides a later one.
-
-## See what Gnoblin sees
-
-```sh
-gnoblin --list-shells
-```
-
-```text
-NAME     TIER  LANGUAGE  DEFAULT  LOCATION
-tiler    5     native    yes      /home/me/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
-lines    6     python             /usr/share/gnoblin/shells/lines.py
-default  7     ts                 /usr/share/gnoblin/default-shell/shell.ts  (packaged)
-```
-
-One row for each shell in every place, in the order Gnoblin looks:
-
-- `yes` in the `DEFAULT` column marks the shell that would run now. `shadowed` marks one that an earlier tier hides.
-- A launcher shows its target after `->`. One that cannot be used ends in `[unusable: ...]` with the reason, and is refused if
-  you choose it.
-
-`gnoblinctl shell list` prints the same table and needs no session.
-
-## When Gnoblin cannot choose
-
-With nothing installed and no packaged default, Gnoblin says where it looked and what to do, exits 1 and starts nothing:
-
-```text
-gnoblin: no shell found.
-
-Looked in this order:
-  1. command line            not given
-  2. GNOBLIN_SHELL           not set
-  3. /home/me/.config/gnoblin/config.toml   missing
-  4. /home/me/.config/gnoblin/shell.{so,py,js,mjs,ts,mts}   none present
-  5. /home/me/.local/share/gnoblin/shells/  missing
-  6. /usr/local/share/gnoblin/shells/  missing;  /usr/share/gnoblin/shells/  missing
-  7. /usr/share/gnoblin/default-shell/shell.*   not installed
-
-Run a shell directly:     gnoblin ./myshell.so
-Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)
-Set a default:            [shell] default = "NAME"  in /home/me/.config/gnoblin/config.toml
-```
-
-Several equal shells in one tier, such as a `shell.py` and a `shell.ts` in the config directory, print the same block under
-`gnoblin: several shells are equally preferred:` with each candidate and its language. The tier that holds them says how
-many, and later tiers say `not reached`.
-
-Choose one of three remedies: run one by path, pick one by name, or name a default in `config.toml`.
-
-A name that is not installed says so, offers the nearest installed name when one is within two edits, and lists what is
-installed and where Gnoblin looked. The first line ends with where the name came from: `(from the command line)`,
-`(from GNOBLIN_SHELL)` or `(from [shell] in /home/me/.config/gnoblin/config.toml)`. A path that does not exist is its own
-error (`gnoblin: ./nothere.so: no such file (from the command line).`).
-
-A shell that is found and cannot load prints the loader's own reason: the `dlopen` message for a missing library, both
-versions for a different ABI, `file:line:column` for a script that throws. The session then runs on with the compositor's own
-window management, and the failure is neither quiet nor final: see
-[Troubleshooting](/troubleshooting#the-shell-failed-to-start-or-to-reload).
-
-## Reload and isolate
-
-A shell is replaced while it runs. Windows stay open, and a shell's kept state and running programs carry over. A reload that
-cannot take over leaves the running shell serving.
-
-- A script reloads when you save it or a file it imports.
-- A native library reloads with `gnoblin --watch`.
-- Any shell reloads on request with `gnoblinctl shell reload`.
-
-See [Write your first shell](/write-your-first-shell#reload-while-it-runs) for what a reload keeps.
-
-`gnoblinctl shell watch [PATH]` reloads the running shell each time `PATH` (default: the shell Gnoblin finds) is rebuilt, until
-you interrupt it; `--once` exits after the first reload. From a Gnoblin checkout, `cargo xtask watch-shell PROJECT` rebuilds a
-Rust project on each source change, so `--watch` reloads it.
-
-### Isolate the shell
-
-By default the shell runs in the compositor's process, on a thread of its own. A shell that misbehaves cannot stall the
-compositor: a callback that never returns costs the shell its own events, and the lock screen falls back to the compositor's
-built-in card. A crash in native shell code, though, takes the process with it.
-
-`gnoblin --isolate` (or `[shell] isolate = true`) runs the shell as a child of the session instead, over the compositor's
-socket. The guardian restarts it with a back-off if it dies, and a segfault in shell code is the shell's alone. `gnoblinctl
-shell reload` reaches only a shell in the compositor's process; an isolated shell reloads with `--watch`.
-
-## The packaged default
-
-A fresh install runs `<prefix>/share/gnoblin/default-shell/shell.ts`, the stock desktop as a shell you can read. It is only the
-last tier: any shell of your own runs instead. `gnoblinctl config init` writes it as your own file (see
-[Write your first shell](/write-your-first-shell#start-from-the-full-default)). It is not a bare shell:
-
-- four floating workspaces, `1` to `4`, shown with `Super+1` to `Super+9` (a slide of a quarter of a second; a key with no
-  workspace does nothing), and `Super+Left` and `Super+Right` to move between the columns of a strip workspace;
-- `Super` and a left drag moves a window, and `Super` and a right drag resizes it from the nearest corner;
-- a three-finger swipe slides between workspaces;
-- the volume, microphone and media keys, through `wpctl` and `playerctl`;
-- a titlebar on every window, with a window menu on a right click or `Alt+Space`;
-- an alert with Wait and Force quit for a window that stops answering;
-- a window that asks to be maximised, minimised or made fullscreen gets it;
-- the keyboard focus follows a click, the pointer or a new window, as the seat's focus settings say;
-- `Super+space` opens a launcher entry that starts what you type.
-
-It has no wallpaper and no bar. A shell file replaces it entirely: what the file leaves out is gone.
-
-## If the shell does not appear
-
-After startup, Gnoblin waits briefly for shell activity. A mapped top or overlay layer surface counts; a bottom-layer wallpaper
-does not. If none appears while the session is unlocked, a recovery panel offers to:
-
-- open your shell file in `~/.config/gnoblin/` (`shell.ts`, `shell.py` or the Rust library);
-- launch a terminal, if one is installed;
-- open this documentation.
-
-If no configuration exists, the panel writes the starter configuration to that path and never replaces an existing file.
-Press Escape or choose Dismiss to hide it. It returns if shell readiness changes and the shell later disappears, and stays
-hidden while the session is locked.
-
-If the panel does not appear, switch to another session or a text console and read the logs. See
+With no bar, launcher or wallpaper started, the session shows a black screen and any windows you open. Open a terminal with
+a shortcut from `config.toml`, or switch to a text console and read the logs. See
 [Troubleshooting](/troubleshooting#no-bar-dock-or-launcher).
-
-Gnoblin paints a solid black background behind desktop surfaces so areas uncovered while windows move are repainted. It is not a
-wallpaper client: use `swaybg` or the wallpaper client your shell manages, whose layer surface sits above the black.

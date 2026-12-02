@@ -1,13 +1,13 @@
 // Markdown to HTML for the docs pages, at build time. Supports what the pages in docs/ use, the way VitePress read
 // them: GitHub-flavoured Markdown (tables), `::: details Title` and the callout containers (`::: tip` and so on),
-// `{#id}` after a heading, VitePress heading ids, fenced code highlighted with Shiki (not with `plain` after the language), `::: tabs` (one fenced example
-// for each SDK language, shown as tabs), images from docs/ and links between pages written as `page.md`,
+// `{#id}` after a heading, VitePress heading ids, fenced code highlighted with Shiki (not with `plain` after the language),
+// images from docs/ and links between pages written as `page.md`,
 // `../page.md#anchor` or `/path#anchor`.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Element, ElementContent, Root as HastRoot, Text } from "hast";
 import { toString as hastToString } from "hast-util-to-string";
-import type { Code, Paragraph, Root as MdastRoot, RootContent } from "mdast";
+import type { Paragraph, Root as MdastRoot, RootContent } from "mdast";
 import rehypeStringify from "rehype-stringify";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -17,7 +17,6 @@ import { createCssVariablesTheme } from "shiki/core";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import type { Heading } from "../docs.ts";
-import { LANGUAGE_MARKS } from "../reference/language-marks.ts";
 
 export interface RenderedPage {
     title: string;
@@ -70,10 +69,6 @@ const CALLOUTS: Record<string, { icon: string; title: string }> = {
     warning: { icon: "warning", title: "Warning" },
     danger: { icon: "danger", title: "Danger" },
 };
-
-/** The languages of a `::: tabs` group, in the order the tabs are written. `cargo xtask docs-examples` checks each example in its
- *  own language and reads the same grammar (xtask/src/docs_tabs.rs): change them together. */
-const TAB_LANGS = ["typescript", "python", "rust"] as const;
 
 let highlighter: Promise<Highlighter> | undefined;
 function getHighlighter(): Promise<Highlighter> {
@@ -170,40 +165,8 @@ function container(hName: string, hProperties: Record<string, string>, children:
     return { type: "paragraph", children: blockChildren, data: { hName, hProperties } };
 }
 
-/** The blocks of a `::: tabs` group: one fenced block each of the TAB_LANGS in their order, and nothing else. A fence may say
- *  `client` (TypeScript only: a program outside a shell) and then `skip="reason"`. A mistake is an error that names the page and the line. */
-function checkTabs(children: RootContent[], ctx: RenderContext, at: number | undefined): RootContent[] {
-    const problem = (node: RootContent | undefined, message: string) =>
-        ctx.errors.push(`${ctx.file}:${node?.position?.start.line ?? at ?? 0}: ${message}`);
-    const blocks: Code[] = [];
-    for (const child of children) {
-        if (child.type !== "code") {
-            problem(child, "a ::: tabs group holds fenced code blocks and nothing else");
-            continue;
-        }
-        blocks.push(child);
-        const options = (child.meta ?? "").trim();
-        const client = /^client(?:\s+|$)/.exec(options);
-        const rest = client ? options.slice(client[0].length).trim() : options;
-        if (client && child.lang !== "typescript") {
-            problem(child, "`client` marks a TypeScript program, and this fence is not TypeScript");
-        }
-        if (rest && !/^skip="[^"]*\S[^"]*"$/.test(rest)) {
-            problem(
-                child,
-                `the fence says "${options}", and the only options are client (TypeScript) and skip="reason"`,
-            );
-        }
-    }
-    const order = blocks.map((block) => block.lang ?? "");
-    if (order.join() !== TAB_LANGS.join()) {
-        problem(children[0], `a ::: tabs group holds one block each of ${TAB_LANGS.join(", ")}, in that order`);
-    }
-    return children;
-}
-
 /** Turns `::: details Title`, `::: tip` and friends into details and callout nodes. */
-function remarkContainers(ctx: RenderContext) {
+function remarkContainers() {
     return (tree: MdastRoot) => {
         const build = (nodes: RootContent[]): RootContent[] => {
             const out: RootContent[] = [];
@@ -232,8 +195,6 @@ function remarkContainers(ctx: RenderContext) {
                     out.push(container("details-container", { title: title || "Details" }, children));
                 } else if (kind === "systems") {
                     out.push(container("systems-container", {}, children));
-                } else if (kind === "tabs") {
-                    out.push(container("tabs-container", {}, checkTabs(children, ctx, node.position?.start.line)));
                 } else if (CALLOUTS[kind]) {
                     out.push(container("callout-container", { kind, title }, children));
                 } else {
@@ -260,8 +221,6 @@ interface RenderContext {
     errors: string[];
     headings: Heading[];
     highlighter: Highlighter;
-    /** Tab groups made so far, for the ids that tie a tab to its panel. */
-    tabGroups: number;
 }
 
 function rehypeGnoblin(ctx: RenderContext) {
@@ -448,81 +407,6 @@ function rehypeGnoblin(ctx: RenderContext) {
             }
             return;
         });
-
-        // Tab groups last, once their code blocks are highlighted: each block becomes a panel, and a button of the tab list
-        // names it. Every panel but the first is hidden by CSS (not by the `hidden` attribute, so Pagefind indexes all of
-        // them), and content.css shows the reader's language from <html data-lang>; with none, the first language is the page.
-        visit(tree, "element", (node, index, parent) => {
-            if (node.tagName !== "tabs-container" || !parent || index === undefined) return;
-            const group = ++ctx.tabGroups;
-            const panels = node.children.filter(
-                (child): child is Element =>
-                    child.type === "element" &&
-                    ((child.properties.className as string[] | undefined) ?? []).includes("code"),
-            );
-            const buttons: Element[] = [];
-            const bodies: Element[] = [];
-            panels.forEach((panel, i) => {
-                const lang = String(panel.properties.dataLang);
-                const id = `tabs-${group}-${lang}`;
-                const selected = i === 0;
-                buttons.push(
-                    el(
-                        "button",
-                        {
-                            type: "button",
-                            role: "tab",
-                            id,
-                            ariaSelected: String(selected),
-                            ariaControls: [`${id}-panel`],
-                            tabIndex: selected ? 0 : -1,
-                            dataLang: lang,
-                        },
-                        [
-                            // The language's mark beside its name, as on the reference's language picker.
-                            ...(lang in LANGUAGE_MARKS
-                                ? [
-                                      el(
-                                          "svg",
-                                          { viewBox: "0 0 24 24", ariaHidden: "true", className: ["lang-mark"] },
-                                          [
-                                              el("path", {
-                                                  fill: "currentColor",
-                                                  d: LANGUAGE_MARKS[lang as keyof typeof LANGUAGE_MARKS],
-                                              }),
-                                          ],
-                                      ),
-                                  ]
-                                : []),
-                            text(LANG_LABELS[lang] ?? lang),
-                        ],
-                    ),
-                );
-                bodies.push(
-                    el(
-                        "div",
-                        {
-                            role: "tabpanel",
-                            className: selected ? ["lang-panel", "first"] : ["lang-panel"],
-                            id: `${id}-panel`,
-                            ariaLabelledBy: [id],
-                            dataLang: lang,
-                        },
-                        // The panel keeps only its code: the group has one header, with the tabs and Copy.
-                        [panel.children[1] as Element],
-                    ),
-                );
-            });
-            const copy = ((panels[0]?.children[0] as Element).children[1] as Element) ?? undefined;
-            parent.children[index] = el("div", { className: ["lang-tabs", "code"], dataLangTabs: "" }, [
-                el("div", { className: ["code-head"] }, [
-                    el("div", { className: ["seg"], role: "tablist", ariaLabel: "Language" }, buttons),
-                    copy,
-                ]),
-                ...bodies,
-            ]);
-            return "skip";
-        });
     };
 }
 
@@ -535,12 +419,11 @@ export async function renderMarkdown(
         errors: [],
         headings: [],
         highlighter: await getHighlighter(),
-        tabGroups: 0,
     };
     const processor = unified()
         .use(remarkParse)
         .use(remarkGfm)
-        .use(remarkContainers, ctx)
+        .use(remarkContainers)
         .use(remarkRehype)
         .use(rehypeGnoblin, ctx);
     const tree = (await processor.run(processor.parse(separateContainerMarkers(source)))) as HastRoot;

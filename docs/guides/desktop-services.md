@@ -1,8 +1,8 @@
 # Desktop services
 
-Gnoblin runs a keyring, a portal backend, a location agent and a notification daemon for your session. This page says what each does and how to
-change what answers an app's request. None of them has a setting in your shell file, except the appearance values the
-Settings portal publishes: [Appearance](/guides/appearance) sets those.
+Gnoblin runs a keyring, a portal backend and a location agent for your session. This page says what each does and how to
+change what answers an app's request. The appearance values the Settings portal publishes are set in
+[Appearance](/guides/appearance).
 
 ## Keyring
 
@@ -11,8 +11,8 @@ passwords there. The keyring is on by default.
 
 The store is `$XDG_DATA_HOME/gnoblin/keyring.db`, or under `$HOME/.local/share/gnoblin/` when `XDG_DATA_HOME` is unset. It
 stays locked until your login password reaches it. When the login session has no password, the keyring asks for one through
-a passphrase request. Your shell file may refuse that request (see [Dialogs](/guides/dialogs)); with no script answering it,
-the compositor draws its own passphrase dialog.
+a passphrase request, and the compositor draws its own passphrase dialog. [Dialogs](/guides/dialogs) says how to change its
+look or replace it.
 
 While the store is locked, an app that saves a new password makes the keyring ask for the password first, and the save
 finishes after you answer. If the request is dismissed or answered wrongly, nothing is saved. Searching and reading return
@@ -55,10 +55,20 @@ systemctl --user mask gnome-keyring-daemon.service gnome-keyring-daemon.socket
 Gnoblin's autostart check reads each word of an entry's command, so a shell string that starts gnome-keyring inside one
 word, such as `sh -c "gnome-keyring-daemon --start"`, is not caught. Pass the program as its own word, or remove the entry.
 
+To use another keyring, or none, turn the built-in one off. The setting is read when the session starts, so it takes effect in
+the next session:
+
+```toml
+# ~/.config/gnoblin/config.toml
+
+[keyring]
+enabled = false   # true (the default) runs Gnoblin's keyring
+```
+
 ## Portals
 
 Gnoblin's portal backend answers some XDG Desktop Portal interfaces for apps in the session. It routes interfaces only: the
-backend that answers decides what each app may do, and the Gnoblin backend shows its normal consent dialogs. A shell can ship
+backend that answers decides what each app may do, and the Gnoblin backend shows its normal consent dialogs. A desktop can ship
 its own backend and route interfaces to it, as Bingux does.
 
 Consent is per request:
@@ -123,8 +133,7 @@ the file when it starts, so restart it for the change to take effect:
 systemctl --user restart xdg-desktop-portal
 ```
 
-To refuse a consent request from a script, see [Dialogs](/guides/dialogs). With the keyring on, the Secret portal is routed to
-`gnoblin`. If you turn the keyring off, add this line under `[preferred]` in your own `portals.conf` to give the Secret portal
+With the keyring on, the Secret portal is routed to `gnoblin`. If you turn the keyring off, add this line under `[preferred]` in your own `portals.conf` to give the Secret portal
 a provider again:
 
 ```ini
@@ -147,40 +156,30 @@ An accent colour that is not set is published as the sentinel the Settings porta
 range. A key Gnoblin does not publish is absent. Qt and KDE settings are not published, so a Qt or KDE toolkit needs its own
 bridge to read these values.
 
-The `org.freedesktop.appearance` values are the `appearance` section of the configuration. Your shell sets them with
-`gnoblin.appearance`, and a running app is told when one changes; see
-[Where the preference comes from](/guides/appearance#where-the-preference-comes-from).
+The `org.freedesktop.appearance` values are the `appearance` section of `config.toml`, and a running app is told when one
+changes; see [Where the preference comes from](/guides/appearance#where-the-preference-comes-from).
 
 ## Notifications
 
-Gnoblin owns `org.freedesktop.Notifications` for the session only when a shell asks. The daemon stores notifications,
-expires them and routes the user's choices back to the application; the shell draws them. See
-[Notifications](/services/notifications).
-
-The `server` key of the `notifications` section of your configuration says when Gnoblin claims the name. The services role
-reads it once, when it starts, so a change takes effect at the next session.
-
-| Value  | Meaning                                                                                                                  |
-| ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `auto` | The default. Gnoblin claims the name when a shell calls `serve`, and not before. Until then Mako or dunst keep the name. |
-| `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.         |
-| `off`  | Gnoblin never claims the name. A shell's `serve` fails with `denied`.                                                    |
-
-```toml
-[notifications]
-server = "auto"
-```
-
-Gnoblin never takes the name from another daemon. If Mako or dunst holds it, `serve` fails with `busy` and names the
-holder, and with `on` the log says the name could not be claimed. Stop the other daemon, or set `server = "off"` to keep it.
-The private interface the shell reaches the daemon through refuses callers in a sandbox.
+Gnoblin does not draw notifications. Run a notification daemon such as Mako or dunst with the session: see
+[Choose a shell](/choose-a-shell#waybar-fuzzel-and-mako).
 
 ## Location
 
 Gnoblin registers as the session's GeoClue agent. The agent holds the global location policy: whether location requests may
-be approved and the maximum precision an approved request gets. It follows the system's `org.gnome.system.location` settings.
-The [schema](https://github.com/GNOME/gsettings-desktop-schemas/blob/main/schemas/org.gnome.system.location.gschema.xml.in)
-names them.
+be approved and the maximum precision an approved request gets.
+
+It follows the system's `org.gnome.system.location` settings. The [schema](https://github.com/GNOME/gsettings-desktop-schemas/blob/main/schemas/org.gnome.system.location.gschema.xml.in)
+names them. The `location` section of your [config.toml](/guides/configuration-files) sets the policy instead. It is read when
+the session starts, so a change takes effect in the next session:
+
+```toml
+[location]
+enabled = true            # false refuses every location request; "inherit" follows the system
+max-accuracy = "city"     # the most precise answer an approved request may get
+```
+
+`max-accuracy` is one of `country`, `city`, `neighborhood`, `street` or `exact`, from the least to the most precise.
 
 The agent does not approve individual apps. GeoClue asks it only about an app it can identify as a sandboxed Flatpak app, from the
 app's systemd scope (`app-flatpak-ID-N.scope`).

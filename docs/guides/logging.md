@@ -1,7 +1,7 @@
 # Logging
 
-Gnoblin writes its log to the journal and, by default, to a file. Your shell's `console.log`, `print` and `g.log` lines go
-there too, along with anything the compositor and the portals print.
+Gnoblin writes its log to the journal and, by default, to a file. The compositor, the portals and the other background
+services all write to it.
 
 ## Console format
 
@@ -28,8 +28,29 @@ component that has no entry of its own.
 GNOBLIN_LOG=wayland:debug,compositor:info,*:warn
 ```
 
-A bad entry is refused with a named error and the default applies. The `[logging]` section of `config.toml` sets the same levels,
-and `GNOBLIN_LOG` overrides it.
+A bad entry is refused with a named error and the default applies. The `[logging]` section of `config.toml` sets the same
+levels, and `GNOBLIN_LOG` overrides it.
+
+```toml
+# ~/.config/gnoblin/config.toml
+
+[logging]
+# Record events whose target is gnoblin at debug level, and everything else at warn.
+level = "gnoblin=debug,warn"
+# Keep the log file, rotate it at 50 MB and keep three older copies.
+file = true
+max-size-mb = 50
+```
+
+| Setting       | Accepts                               | Default | Effect                                                                    |
+| ------------- | ------------------------------------- | ------- | ------------------------------------------------------------------------- |
+| `console`     | `auto`, `pretty` or `off`             | `auto`  | What is printed on standard error. `auto` uses the journal under systemd. |
+| `level`       | A filter such as `gnoblin=debug,warn` | `info`  | Which events are recorded, by level and by target.                        |
+| `file`        | `true` or `false`                     | `true`  | Whether events are appended to `gnoblin.jsonl`.                           |
+| `dir`         | A directory path                      | empty   | The log directory. Empty means the state directory's `gnoblin/log`.       |
+| `max-size-mb` | A whole number from 0 to 1048576      | `0`     | Rotate the file past this size. 0 never rotates.                          |
+
+Each process reads the `[logging]` section once, when it starts, so a change takes effect in the next session.
 
 Libraries such as Smithay log through `tracing`, not through a component, so they follow the default level. `GNOBLIN_LOG=debug`
 turns their debug lines on as well. A value in `tracing`'s own syntax, such as `smithay=debug,warn`, is accepted too: it filters
