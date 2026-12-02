@@ -164,9 +164,9 @@ The rules a shell and a library keep, which the table's documentation states in 
 
 - `cargo xtask gen-sdks --check` proves the catalogs of the three libraries and their locks.
 - The golden shells prove the tables did not move what they were built against. B1 appended `object_api` to `GnoblinApi` and
-  `GnoblinStdApi`. `set_write_stage`, `node_effects_serial`, `take_notices` and `next_timer` were appended to `GnoblinApi` later, and
-  `begin_desktop` to `GnoblinStdApi`. Later changes appended fields to `GnoblinObjectApi` (`track` in B1.1, then `last_error_code` and
-  `retain`), and no function was moved.
+  `GnoblinStdApi`. `set_write_stage`, `node_effects_serial`, `take_notices`, `next_timer`, `operation_begin` and `operation_finish` were
+  appended to `GnoblinApi` later, and `begin_desktop` to `GnoblinStdApi`. Later changes appended fields to `GnoblinObjectApi` (`track` in
+  B1.1, then `last_error_code` and `retain`), and no function was moved.
 
 ### The effects serial field
 
@@ -206,6 +206,25 @@ a frame is due has no descriptor to read, and asks here. The JavaScript runtime'
   `u64::MAX` when none waits. The timers are the ones scripts and libraries made, on the clock the core was given.
 - A context that is not live fails with `E_STALE` or `E_RETIRED`.
 - A client asks `table_has` before it calls the function. A core built before it cannot say, and the shell relies on `wake_fd`.
+
+### The guest operation functions
+
+`GnoblinApi` has two functions, `operation_begin(ctx, out)` and `operation_finish(ctx, op, code, words)`, appended after `next_timer` within
+ABI 1.0. The table grew from 504 to 520 bytes.
+
+A library that is the core's guest in the shell's process (libgnoblin-services) hands a shell an `operation` of `gnoblin.model` from a
+method of its own, such as `audio.set_default`. Only the core makes and settles those objects, so the guest asks it to. The Rust surface is
+`gnoblin_core::private::{operation_begin, operation_finish}`; no shell SDK and no catalog names the functions.
+
+- `operation_begin` writes a pending operation's handle to `out`, with one reference the caller owns. The caller hands that reference to
+  the shell as an object of `gnoblin.model` or releases it. The core holds the operation until it settles.
+- `operation_finish` settles it once. An empty `code` means it succeeded with no value. Any other code means it failed with that code and
+  `words`. A second settle is refused with `E_REFUSED` and changes nothing. That covers an operation the shell cancelled first, and one that
+  ended with its generation. An object `operation_begin` did not make is refused with `E_TYPE`, and one that is gone with `E_STALE`.
+- When the generation ends, every operation a guest began and did not settle fails with `cancelled`. It fails in the generation's shutdown,
+  while the shell's code is still mapped, and its `catch` functions run then. A shell that waits for one is never left waiting.
+- Both run on the shell thread. A context that is not live fails with `E_STALE` or `E_RETIRED`.
+- A client asks `table_has` before it calls them. On a core built before them, `gnoblin_core::private` answers `Unsupported`.
 
 ### The begin-desktop function
 

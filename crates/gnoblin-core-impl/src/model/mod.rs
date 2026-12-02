@@ -51,6 +51,8 @@ mod world;
 
 use world::{PumpBatch, World};
 
+pub(crate) use operation::{guest_begin, guest_finish};
+
 thread_local! {
     /// The model of each generation that uses it: one per generation, on the shell thread.
     static WORLDS: RefCell<HashMap<GnoblinCtx, World>> = RefCell::new(HashMap::new());
@@ -156,9 +158,11 @@ fn pumped_world(ctx: GnoblinCtx, events: &[ShellEvent]) {
     }
 }
 
-/// The generation is ending, and the shell's code is still mapped: what its bindings began and did not finish ends, and the hooks hear it.
+/// The generation is ending, and the shell's code is still mapped: what its bindings began and did not finish ends, and so does every
+/// operation a guest library began and did not settle; the hooks and the operations' listeners hear it.
 pub(crate) fn end_inflight(ctx: GnoblinCtx) {
     input::end_inflight(ctx);
+    operation::end_guests(ctx);
 }
 
 /// The revision of what the shell of the generation `ctx` wrote to its settings, zero while it wrote nothing: the cheap question, asked
@@ -185,6 +189,7 @@ pub(crate) fn forget(ctx: GnoblinCtx) {
     input::forget(ctx);
     dialogs::forget(ctx);
     lock::forget(ctx);
+    operation::forget_guests(ctx);
 }
 
 /// The object of `obj` as a value for the shell, with a reference it must release.

@@ -1527,6 +1527,23 @@ abi_structs! {
         /// live. A table too short to hold this field (`table_has`) belongs to a core built before it, which cannot say. Shell thread.
         pub next_timer: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut u64) -> i32,
 
+        /// Begins an `operation` of `gnoblin.model` for a library that is the core's guest in the shell's process (libgnoblin-services):
+        /// a request that library answers later, which a method of its own classes hands to the shell. The handle is written to `out`
+        /// with one reference the caller owns; it gives that reference to the shell or lets it go with the object table's `release`. The
+        /// core holds the operation until it settles, whatever happens to the references. The caller settles it once with
+        /// `operation_finish`; a shell may settle it first with `cancel`. One still pending when its generation ends settles failed with
+        /// the code `cancelled` while the shell's code is still mapped, and its `catch` functions run then, so a shell that waits for it
+        /// is never left waiting. `E_STALE` or `E_RETIRED` for a context that is not live. A table too short to hold this field
+        /// (`table_has`) belongs to a core built before it, which cannot begin one. Shell thread.
+        pub operation_begin: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinObj) -> i32,
+        /// Settles an operation `operation_begin` began: it succeeded with no value when `code` is empty, and failed with `code` (a
+        /// snake_case word: `unavailable`, `not_found`, `denied`, ...) and `words` otherwise. Its listeners are told from the next turn.
+        /// It settles once: an operation that settled already (finished before, cancelled by the shell, or ended with its generation)
+        /// is refused with `E_REFUSED` and changes nothing. `E_TYPE` for an object `operation_begin` did not make, `E_STALE` for one
+        /// that is gone, `E_ERR` for text that is not UTF-8, and `E_STALE` or `E_RETIRED` for a context that is not live. A table too
+        /// short to hold this field (`table_has`) belongs to a core built before it. Shell thread.
+        pub operation_finish: unsafe extern "C" fn(ctx: GnoblinCtx, op: GnoblinObj, code: GnoblinStr, words: GnoblinStr) -> i32,
+
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

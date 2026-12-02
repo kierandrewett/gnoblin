@@ -8,8 +8,15 @@
 //! `cancel` settles a pending operation as `cancelled`. The request behind it is not undone, because most requests cannot be: a result
 //! that comes later settles nothing, as the operation settled already. An owner of a request it can drop registers the way with
 //! [`on_cancel`], which runs once when the operation is cancelled and never when it settles by itself (`timeout` ends its timer so).
+//!
+//! A library that is the core's guest in the shell's process (libgnoblin-services) begins and settles operations of its own through two
+//! functions of the core's table, `operation_begin` and `operation_finish` ([`guest_begin`], [`guest_finish`]), so a method of its classes
+//! hands the shell the same `operation` the core's methods do. Such an operation settles once, and one its library has not settled when
+//! the generation ends settles failed with `cancelled` then ([`end_guests`]), while the shell's code is mapped, so nothing waits on it
+//! for ever.
 #![allow(unsafe_code)]
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -59,6 +66,8 @@ pub(super) struct OperationState {
     on_cancel: Option<Hook>,
     /// The library holds the operation until it settles ([`begin`]), whatever the shell does with the value it got.
     held: bool,
+    /// A guest library began it ([`guest_begin`]) and settles it ([`guest_finish`]).
+    guest: bool,
     /// The output an `output_operation` is for.
     output: Option<Obj>,
 }
@@ -75,6 +84,7 @@ impl OperationState {
             followers: Vec::new(),
             on_cancel: None,
             held,
+            guest: false,
             output,
         }
     }
@@ -236,6 +246,106 @@ pub(super) fn failed(cx: &Cx<'_>, code: &str, message: &str) -> Res<Val> {
     let op = begin(cx)?;
     finish(cx, op, Err((code, message)));
     cx.handout(op)
+}
+
+thread_local! {
+    /// The operations a guest library began in each generation and has not finished: the generation's end settles those still pending.
+    static GUESTS: RefCell<HashMap<abi::GnoblinCtx, Vec<Obj>>> = RefCell::new(HashMap::new());
+}
+
+/// `operation_begin`: a pending operation of the generation `ctx` for a guest library, held until it settles, with one reference for the
+/// caller.
+///
+/// # Errors
+///
+/// The generation holds no objects any more, or the library could not make one.
+pub(crate) fn guest_begin(ctx: abi::GnoblinCtx) -> Res<Obj> {
+    // A call of the model needs an object of the generation to run about: the `timers` service, made on first use and kept by the model.
+    let timers = crate::object::with_lib(|lib| {
+        let class = lib.class_id("timers")?;
+        lib.create(ctx, class, Vec::new())
+    })?;
+    let made = crate::object::run_in(ctx, timers, |cx| -> Res<Obj> {
+        let op = cx.spawn(
+            "operation",
+            OperationState {
+                guest: true,
+                ..OperationState::new(true, None)
+            },
+        )?;
+        cx.hold(op)?;
+        // The caller's reference.
+        cx.handout(op)?;
+        Ok(op)
+    });
+    let _ = crate::object::with_lib(|lib| lib.release(ctx, timers));
+    let op = made??;
+    GUESTS.with(|guests| guests.borrow_mut().entry(ctx).or_default().push(op));
+    Ok(op)
+}
+
+/// `operation_finish`: settles the operation `op` that [`guest_begin`] made, once.
+///
+/// # Errors
+///
+/// The object is gone (`E_STALE`), is not an operation a guest began (`E_TYPE`), or settled already (`E_REFUSED`, `invalid_state`).
+pub(crate) fn guest_finish(ctx: abi::GnoblinCtx, op: Obj, outcome: Result<(), (&str, &str)>) -> Res<()> {
+    crate::object::run_in(ctx, op, |cx| {
+        let told = cx
+            .with_state::<OperationState, _>(op, |state| {
+                if !state.guest {
+                    return Err(Fail::type_error(
+                        "the operation was not begun by `operation_begin`, so a guest library cannot settle it",
+                    ));
+                }
+                settle_in(state, outcome.map(|()| Val::None)).ok_or_else(|| {
+                    Fail::refused(
+                        ErrorCode::InvalidState,
+                        "the operation settled already: it settles once",
+                    )
+                })
+            })
+            .map_err(|fail| {
+                if fail.code == abi::E_TYPE {
+                    Fail::type_error("the object is not an operation")
+                } else {
+                    fail
+                }
+            })??;
+        GUESTS.with(|guests| {
+            if let Some(ops) = guests.borrow_mut().get_mut(&ctx) {
+                ops.retain(|pending| *pending != op);
+            }
+        });
+        announce(cx, op, told);
+        Ok(())
+    })?
+}
+
+/// The generation `ctx` is ending while the shell's code is mapped: every operation a guest library began and has not settled fails with
+/// `cancelled`, and its listeners are told now, as this generation has no next turn.
+pub(super) fn end_guests(ctx: abi::GnoblinCtx) {
+    let Some(ops) = GUESTS.with(|guests| guests.borrow_mut().remove(&ctx)) else {
+        return;
+    };
+    for op in ops {
+        let _ = crate::object::run_in(ctx, op, |cx| {
+            settle_with(
+                cx,
+                op,
+                Err((
+                    "cancelled",
+                    "the generation ended before the library that began the operation settled it",
+                )),
+            );
+        });
+    }
+    crate::object::with_lib(|lib| lib.flush(ctx));
+}
+
+/// The generation `ctx` ended: what it kept of the operations guest libraries began goes.
+pub(super) fn forget_guests(ctx: abi::GnoblinCtx) {
+    GUESTS.with(|guests| guests.borrow_mut().remove(&ctx));
 }
 
 fn drop_all(closures: Vec<Rc<dyn Callable>>) {

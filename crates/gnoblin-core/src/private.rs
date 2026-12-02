@@ -74,6 +74,57 @@ pub fn gnoblin_for(ctx: GnoblinCtx) -> crate::host::Result<Host> {
     Ok(Host::new(api, ctx))
 }
 
+/// Whether the installed core whose table `g` holds has the guest operations (`operation_begin`, `operation_finish`): the table ends after
+/// the second.
+fn has_guest_operations(g: &Host) -> bool {
+    abi::table_has(
+        g.api().size,
+        core::mem::offset_of!(GnoblinApi, operation_finish) + size_of::<usize>(),
+    )
+}
+
+/// Begins an `operation` of the core (`gnoblin.model`) for a library that is the core's guest in the shell's process (libgnoblin-services),
+/// which a method of its classes hands to the shell. The handle carries one reference the caller owns: it hands it to the shell as an
+/// object of `gnoblin.model`, or lets it go with that namespace's `release`. The core holds the operation until it settles. The caller
+/// settles it once with [`operation_finish`]; one it has not settled when the generation ends fails with `cancelled` then. Shell thread.
+///
+/// # Errors
+///
+/// The installed core predates the function (`Unsupported`), or the generation is not live.
+pub fn operation_begin(g: &Host) -> crate::host::Result<abi::GnoblinObj> {
+    if !has_guest_operations(g) {
+        return Err(crate::host::CoreError::new(
+            crate::host::ErrorKind::Unsupported,
+            "the installed core predates operations of a guest library",
+        ));
+    }
+    let mut op: abi::GnoblinObj = 0;
+    // SAFETY: `operation_begin` is a function of the table the size check found, and `op` is a live local it writes.
+    crate::error::check(unsafe { (g.api().operation_begin)(g.ctx(), &raw mut op) })?;
+    Ok(op)
+}
+
+/// Settles the operation `op` that [`operation_begin`] began: succeeded with no value for `Ok`, failed with the code (`unavailable`,
+/// `not_found`, ...) and the words for `Err`. Its listeners are told from the next turn. Shell thread.
+///
+/// # Errors
+///
+/// The operation settled already (`Refused`: it settles once, and a shell may have cancelled it), `op` is not an operation this function
+/// may settle (`Type`) or is gone (`Stale`), the generation is not live, or the installed core predates the function (`Unsupported`).
+pub fn operation_finish(g: &Host, op: abi::GnoblinObj, outcome: Result<(), (&str, &str)>) -> crate::host::Result<()> {
+    if !has_guest_operations(g) {
+        return Err(crate::host::CoreError::new(
+            crate::host::ErrorKind::Unsupported,
+            "the installed core predates operations of a guest library",
+        ));
+    }
+    let (code, words) = outcome.err().unwrap_or(("", ""));
+    // SAFETY: `operation_finish` is a function of the table the size check found; both strings are borrowed for the call.
+    crate::error::check(unsafe {
+        (g.api().operation_finish)(g.ctx(), op, GnoblinStr::borrowed(code), GnoblinStr::borrowed(words))
+    })
+}
+
 /// The root of the object model for the entry function: [`root_of`](crate::objects::root_of) of the generation, the one root every
 /// callback of the generation is handed, made once and leaked like the host handle.
 pub fn root(host: &'static Host) -> Result<&'static crate::Gnoblin, String> {

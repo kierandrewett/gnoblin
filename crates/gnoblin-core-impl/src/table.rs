@@ -91,6 +91,8 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     node_effects_serial: api_node_effects_serial,
     take_notices: api_take_notices,
     next_timer: api_next_timer,
+    operation_begin: api_operation_begin,
+    operation_finish: api_operation_finish,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -857,6 +859,57 @@ unsafe extern "C" fn api_next_timer(ctx: GnoblinCtx, out: *mut u64) -> i32 {
             )
         },
         Err(code) => code,
+    })
+}
+
+/// The code a failed guest-operation call returns, with its text recorded as the last error.
+fn guest_fail(what: &str, fail: &gnoblin_object::Fail) -> i32 {
+    set_code_error(fail.code, format!("{what}: {}", fail.full_text()));
+    fail.code
+}
+
+unsafe extern "C" fn api_operation_begin(ctx: GnoblinCtx, out: *mut gnoblin_core_abi::GnoblinObj) -> i32 {
+    guard(abi::E_PANIC, "operation_begin", || {
+        if let Err(code) = registry::check_ctx(ctx, "operation_begin", true) {
+            return code;
+        }
+        if out.is_null() {
+            set_code_error(abi::E_ERR, "operation_begin: a null output pointer");
+            return abi::E_ERR;
+        }
+        match crate::model::guest_begin(ctx) {
+            // SAFETY: the table's contract passes `out` as a writable handle.
+            Ok(op) => unsafe { put(out, op, "operation_begin") },
+            Err(fail) => guest_fail("operation_begin", &fail),
+        }
+    })
+}
+
+unsafe extern "C" fn api_operation_finish(
+    ctx: GnoblinCtx,
+    op: gnoblin_core_abi::GnoblinObj,
+    code: GnoblinStr,
+    words: GnoblinStr,
+) -> i32 {
+    guard(abi::E_PANIC, "operation_finish", || {
+        if let Err(code) = registry::check_ctx(ctx, "operation_finish", true) {
+            return code;
+        }
+        // SAFETY: the table's contract passes both strings as readable text for the call.
+        let (code, words) = match unsafe {
+            (
+                text(code.ptr, code.len, "operation_finish"),
+                text(words.ptr, words.len, "operation_finish"),
+            )
+        } {
+            (Ok(code), Ok(words)) => (code, words),
+            (Err(rc), _) | (_, Err(rc)) => return rc,
+        };
+        let outcome = if code.is_empty() { Ok(()) } else { Err((code, words)) };
+        match crate::model::guest_finish(ctx, op, outcome) {
+            Ok(()) => abi::E_OK,
+            Err(fail) => guest_fail("operation_finish", &fail),
+        }
     })
 }
 

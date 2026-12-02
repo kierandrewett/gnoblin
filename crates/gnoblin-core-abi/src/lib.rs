@@ -218,10 +218,10 @@ mod tests {
     #[test]
     fn the_next_minor_table_is_one_function_longer() {
         let table = size_of::<GnoblinApi>();
-        // `next_timer` is the last function of the ABI 1.0 table (`wake_fd`, `call`, `subscribe`, `object_api`, `set_write_stage`,
-        // `node_effects_serial`, `take_notices` and `next_timer` were appended after `report_config_rejected`; the ABI is unstable until
-        // 0.2.0 ships, so 1.0 may still grow).
-        let base = offset_of!(GnoblinApi, next_timer) + size_of::<unsafe extern "C" fn()>();
+        // `operation_finish` is the last function of the ABI 1.0 table (`wake_fd`, `call`, `subscribe`, `object_api`, `set_write_stage`,
+        // `node_effects_serial`, `take_notices`, `next_timer`, `operation_begin` and `operation_finish` were appended after
+        // `report_config_rejected`; the ABI is unstable until 0.2.0 ships, so 1.0 may still grow).
+        let base = offset_of!(GnoblinApi, operation_finish) + size_of::<unsafe extern "C" fn()>();
         if cfg!(feature = "next-minor") {
             assert_eq!(ABI_MINOR, 1);
             assert_eq!(table, base + size_of::<usize>());
