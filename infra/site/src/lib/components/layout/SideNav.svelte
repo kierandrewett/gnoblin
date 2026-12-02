@@ -1,5 +1,6 @@
 <script lang="ts">
-    // The docs navigation: the sections of src/lib/nav.ts in the sidebar (SideTree).
+    // The docs navigation: the four sections of src/lib/nav.ts in the shared sidebar (SideTree), the same component
+    // the reference uses.
     import { docsHref, NAV } from "#lib/nav.ts";
     import SideTree, { type TreeSection } from "./SideTree.svelte";
 

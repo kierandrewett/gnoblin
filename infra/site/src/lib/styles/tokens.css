@@ -89,7 +89,7 @@
 
     --page-max: 1080px;
     --page-pad: 22px;
-    /* One page grid for the docs and the header over them: navigation, article, outline. The article
+    /* One page grid for the docs, the reference and the header over them: navigation, article, outline. The article
        column is --main-w at most and shrinks first; prose inside it keeps to --measure, so lines stay readable while
        tables and code may use the full column. */
     --measure: 720px;

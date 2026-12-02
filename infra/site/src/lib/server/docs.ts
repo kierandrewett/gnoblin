@@ -4,6 +4,7 @@ import path from "node:path";
 import type { DocsPage } from "../docs.ts";
 import { docsHref, NAV_ORDER, UNLISTED, type NavEntry } from "../nav.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { referencePaths } from "./reference-pages.ts";
 
 export const DOCS_DIR = __DOCS_DIR__;
 function walk(root: string, dir: string): string[] {
@@ -83,6 +84,14 @@ export function resolveDocsLink(target: string, fromFile: string): string | null
         .replace(/(^|\/)index$/, "")
         .replace(/^\.$/, "");
     if (docsPages().has(slug)) return docsHref(slug) + hash;
+
+    // The API reference is not made of docs pages: its routes are /reference, /reference/core/<class>, /reference/std/<class>,
+    // /reference/services/<class>, /reference/<core|std|services>/types/<area> and /reference/errors (src/routes/reference). A link
+    // names one of them.
+    if (rel === "reference" || rel.startsWith("reference/")) {
+        const path = `/${rel.replace(/\/$/, "")}`;
+        return referencePaths().has(path) ? path + hash : null;
+    }
 
     // Files other than pages: docs/public is served at the site root, anything else under /docs/.
     const clean = rel.replace(/\/$/, "");

@@ -1,61 +1,52 @@
 # Autostart
 
-Declare each program that should start with your session as a table named `autostart.NAME` in your
-[config.toml](/guides/configuration-files). Use it for a bar, a notification daemon, a wallpaper or a tray applet.
+A spawn call at the top level of your [shell file](/guides/configuration-files) (`shell.ts`, `shell.py`, or the `main` of a Rust shell) starts its program when the shell loads the file. A reload does not start
+a second copy: the program that is running stays, and one you take out of the file is stopped (see
+[Processes](/reference/core/processes)).
 
-## Start a program with the session
-
-This starts Waybar and Mako, and a wallpaper with a solid colour:
-
-```toml
-# ~/.config/gnoblin/config.toml
-
-# The bar.
-[autostart.waybar]
-command = ["waybar"]
-
-# Notification popups.
-[autostart.mako]
-command = ["mako"]
-
-# A solid grey wallpaper. Each argument is its own string.
-[autostart.wallpaper]
-command = ["swaybg", "-c", "#242424"]
-```
-
-Install the programs first, save the file and run `gnoblinctl config reload`. Gnoblin starts the entries you added and leaves
-unchanged ones running. Log out and in again to see them start from a fresh session.
-
-## Autostart settings
-
-The table name, such as `waybar`, is 1 to 64 letters, digits, underscores or dashes. It identifies the entry, so renaming
-an entry makes a new one. Each entry has these settings:
-
-| Setting   | Accepts                      | Default    | Effect                                                   |
-| --------- | ---------------------------- | ---------- | -------------------------------------------------------- |
-| `command` | A list of strings (required) |            | The program, then each argument as its own string.       |
-| `when`    | `on_login`                   | `on_login` | When the program starts. `on_login` is the only value.   |
-| `enable`  | `true` or `false`            | `true`     | `false` keeps the entry in the file but does not run it. |
-
-`autostart` settings are live: a reload starts new entries, keeps unchanged ones running and asks removed ones to exit.
-
-## Commands and shell syntax
-
-Gnoblin runs a command directly, without shell expansion. Pass the program and then each argument as a separate string. If
-you need pipes, redirection or `$HOME`, run a shell yourself:
-
-```toml
-# `sh -c` is a shell, so the pipe works inside the string.
-[autostart.clock-log]
-command = ["sh", "-c", "while sleep 60; do date; done >> \"$HOME/clock.log\""]
-```
-
-## Other ways to start programs
+The programs end with the shell, so this is not a startup list for the login session. For that, use one of these:
 
 - A systemd user unit, enabled with `systemctl --user enable --now waybar.service`, for a program that should run for the
-  whole login session whether or not Gnoblin starts it.
-- A shortcut that starts the program on demand: see [Shortcuts](/guides/shortcuts).
+  whole login session.
+- The session's own startup, such as the `exec` lines of your compositor wrapper or a Bingux module, which starts its shell
+  and layer clients when the session begins.
+- A key that starts the program on demand, which is a `bind` call:
 
-Gnoblin does not read XDG autostart `.desktop` files. While the built-in keyring is on, an entry that starts
-`gnome-keyring-daemon` is refused, because a second keyring would take `org.freedesktop.secrets` from Gnoblin's: see
-[Desktop services](/guides/desktop-services#apps-reach-gnome-keyring-instead).
+::: tabs
+
+```typescript
+import { gnoblin } from "gnoblin";
+
+gnoblin.input.primary.bind("Super+b", () => {
+    gnoblin.spawn(["waybar"]);
+});
+```
+
+```python
+from gnoblin import gnoblin
+
+
+@gnoblin.bind("Super+b")
+def start_waybar(event):
+    gnoblin.spawn(["waybar"])
+```
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    g.bind("Super+b", |g| g.spawn(["waybar"]))?;
+    Ok(())
+}
+```
+
+:::
+
+Gnoblin runs a command directly, without shell expansion. Pass the program and then each argument as a separate string.
+If you need pipes or redirection, explicitly run a shell. See [command syntax](/guides/shortcuts#commands-and-shell-syntax).
+
+Gnoblin does not read XDG autostart `.desktop` files. A program that starts gnome-keyring takes `org.freedesktop.secrets`
+from Gnoblin's keyring; see [Desktop services](/guides/desktop-services#apps-reach-gnome-keyring-instead).
+
+See [Configuration files](/guides/configuration-files#check-and-reload) for how a reload runs your files.

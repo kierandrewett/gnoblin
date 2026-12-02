@@ -9,7 +9,9 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build && node scripts/postbuild.mjs",
+    "reference": "node scripts/reference.mjs",
+    "examples": "node scripts/examples.mjs",
+    "build": "node scripts/reference.mjs && node scripts/examples.mjs && vite build && node scripts/postbuild.mjs",
     "preview": "node scripts/serve.mjs",
     "prepare": "svelte-kit sync || echo \"\"",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",

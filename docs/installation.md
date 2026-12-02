@@ -41,4 +41,4 @@ Gnoblin has optional packages for a portal backend. See
 
 ## Next: Start Gnoblin
 
-[Start Gnoblin](/starting-gnoblin), then [choose a shell](/choose-a-shell).
+[Start Gnoblin](/starting-gnoblin), then [choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).

@@ -1,78 +1,224 @@
 # Configuration files
 
-Gnoblin reads one settings file, `config.toml`, from the config directory: `$XDG_CONFIG_HOME/gnoblin` when that variable is
-an absolute path, and `~/.config/gnoblin` otherwise. With no file the session runs on the defaults, so you only write the
-settings you want to change.
+Your configuration is one shell file in the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
+variable is an absolute path. The file is a program: it runs from top to bottom against live objects such as `gnoblin.input`,
+`gnoblin.workspaces` and `gnoblin.clients`, and what it sets is what the desktop does. Nothing is layered under it.
 
-The file is [TOML](https://toml.io/). Each top-level table is one section, and each guide on this site names the section it
-covers. This example sets a shortcut, starts a bar with the session and turns on the dark colour scheme:
+## Choose the file
 
-```toml
-# ~/.config/gnoblin/config.toml
+The file name sets the language:
 
-# A shortcut: Super+Return starts a terminal.
-[shortcuts.terminal]
-binding = "<Super>Return"
-command = ["foot"]
+| File       | Language                                            |
+| ---------- | --------------------------------------------------- |
+| `shell.ts` | TypeScript                                          |
+| `shell.py` | Python                                              |
+| `shell.so` | A Rust shell library built from your Cargo project. |
 
-# A program that starts with the session.
-[autostart.waybar]
-command = ["waybar"]
+`shell.js`, `shell.mjs` and `shell.mts` are accepted too. Two shell files in the config directory are an error, because
+nothing says which to run. The start stops and names both.
 
-# A setting of a section: applications are told you prefer dark.
-[appearance]
-color-scheme = "prefer-dark"
+Gnoblin runs one shell, chosen at start. It takes the first of these that names exactly one shell:
+
+1. The command line: `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin --shell NAME`.
+2. The `GNOBLIN_SHELL` variable: a path when it has a `/`, else the name of an installed shell. A running compositor does
+   not see a variable you set in a terminal.
+3. `[shell]` in `config.toml`: `default = "NAME"` or `path = "..."`.
+4. A shell file in the config directory.
+5. An installed shell in `~/.local/share/gnoblin/shells/`.
+6. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
+7. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
+
+With no user config, the session runs the stock config. `gnoblin --list-shells` prints the shells Gnoblin can see and the
+one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no drop-in
+directories such as `/etc/gnoblin/conf.d`, so a setting a package suggests goes in your shell file.
+
+## Write a starter
+
+```sh
+gnoblinctl config init                        # TypeScript: shell.ts and the editor files
+gnoblinctl config init --language python      # Python: shell.py
+gnoblinctl config init --language rust        # Rust: a Cargo project in ~/.config/gnoblin/rust-shell
 ```
 
-## Sections
+`--language` takes `typescript` (the default), `python` or `rust`. The starter is the stock desktop as statements, with a comment
+on each group.
 
-| Section                                 | What it sets                                     | Guide                                                             |
-| --------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
-| `shortcuts`                             | Keys that start a program                        | [Shortcuts](/guides/shortcuts)                                    |
-| `window-management`                     | Focus, raising and titlebar clicks               | [Window behaviour](/guides/window-behaviour)                      |
-| `xwayland`                              | The X11 server and what it may do                | [Window behaviour](/guides/window-behaviour#x11-apps)             |
-| `appearance`, `cursor`, `accessibility` | Colour scheme, accent, pointer theme, magnifier  | [Appearance](/guides/appearance)                                  |
-| `monitors`                              | Scale applied to every monitor                   | [Monitors](/guides/monitors)                                      |
-| `input`, `input-sources`                | Keyboard, mouse, touchpad and layouts            | [Input devices](/guides/input-devices)                            |
-| `touchpad-gestures`                     | Touchpad swipes and pinches that start a program | [Input devices](/guides/input-devices#touchpad-gestures)          |
-| `workspaces`                            | The declared workspaces                          | [Workspaces](/guides/workspaces)                                  |
-| `autostart`                             | Programs that start with the session             | [Autostart](/guides/autostart)                                    |
-| `dialogs`                               | The look of the built-in dialogs                 | [Dialogs](/guides/dialogs)                                        |
-| `keyring`, `location`                   | The built-in keyring and the location policy     | [Desktop services](/guides/desktop-services)                      |
-| `protocols`                             | Wayland interfaces to stop advertising           | [Wayland protocols](/wayland-protocols)                           |
-| `compositor`                            | Backend, renderer and memory limits              | [Start Gnoblin](/starting-gnoblin#run-in-a-window-or-on-hardware) |
-| `logging`                               | What is logged and where                         | [Logging](/guides/logging)                                        |
+`config init` never replaces a config. Add `--force` to write over an existing `shell.ts`. A Rust starter is built first, and the
+command prints the `cargo build` line and how to make `gnoblin` find the library.
 
 ## Check and reload
 
-Edit the file, then check it and apply it from a terminal:
-
 ```sh
-gnoblinctl config validate ~/.config/gnoblin/config.toml   # check the file; no session needed
-gnoblinctl config reload                                    # apply it to the running session
-gnoblinctl config get                                       # print the settings the session last accepted
+gnoblinctl check shell.ts       # run a .ts, .py or .js file without a session
+gnoblinctl config get           # print what the compositor last accepted
+gnoblinctl config reload        # reload now
 ```
 
-- `validate` prints `valid` and exits 0, or names each problem with its place in the file and the values that setting
-  accepts. It needs no running session.
-- `reload` applies every setting that can change live and prints a line for each accepted setting that did not apply:
-  `restart required` means the program that reads it does so once, at start, so the change takes effect in the next session.
-- Each guide says whether a setting is live or read at start.
+- Saving the file reloads a running TypeScript or Python shell. The shell watches the config directory, so a change to
+  any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
+  watched.
+- A Rust shell reloads when you rebuild its library or run `gnoblinctl shell reload`.
+- A reload commits the whole document your files describe, so a statement you delete is back to its default.
+- A failed reload keeps the running config, and `gnoblinctl config reload` prints the error with its file, line and column.
 
-## When a setting is wrong
+## Replace the stock setup
 
-A mistake in one section never costs you the others:
+Your shell file replaces the stock setup as a whole. A stock key or workspace you want is a line you keep, and a line you delete
+is gone. Later statements run later, so a style set again on the same scope overwrites the earlier one.
 
-- The section that holds the problem is dropped, and every valid section is kept. The report lists every problem, each
-  with the setting's path, such as `input.touchpad.speed`, and the values it accepts.
-- A reload that is refused leaves the running settings in place, and `gnoblinctl config reload` prints what to fix.
-- Gnoblin keeps the last accepted settings, so a broken edit made while the session was closed cannot leave you without them.
+A trigger is bound once. A second `bind` of a bound trigger is refused, so bind each key from one file.
 
-A setting whose value is a boolean or a number can also take the string `"inherit"` where its guide says so: the setting
-then follows the system's own value instead of one you chose.
+Collections accumulate across files. `gnoblin.workspaces.add` and `gnoblin.clients.on("added", ...)` add to what the other
+files added.
 
-```toml
-# Follow the system's tap-to-click setting rather than forcing one.
-[input.touchpad]
-tap-to-click = "inherit"
+## Split a config into files
+
+Start with one file. Split it into modules when it is easier to read that way: a module is an ordinary file of the same language
+that the shell file imports.
+
+Group statements by the kind of change: `appearance` for styles, `keys` for bindings and `windows` for placement. Put each group
+in a function that does its calls, and call the functions from the shell file in the order you want them to run.
+
+::: tabs
+
+```typescript
+// keys.ts
+export function bindKeys(input: typeof gnoblin.input.primary): void {
+    input.bind("Super+Return", () => {
+        gnoblin.spawn(["foot"]);
+    });
+    input.bind("Super+d", () => {
+        gnoblin.spawn(["fuzzel"]);
+    });
+}
 ```
+
+```python
+# keys.py
+from gnoblin import gnoblin
+
+
+def bind_keys():
+    @gnoblin.bind("Super+Return")
+    def terminal():
+        gnoblin.spawn(["foot"])
+
+    @gnoblin.bind("Super+d")
+    def launcher():
+        gnoblin.spawn(["fuzzel"])
+```
+
+```rust
+// keys.rs
+use gnoblin::Gnoblin;
+
+pub fn bind_keys(g: &Gnoblin) -> gnoblin::Res<()> {
+    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
+    g.bind("Super+d", |g| g.spawn(["fuzzel"]))?;
+    Ok(())
+}
+```
+
+:::
+
+An `appearance` module that styles windows needs the `gnoblin/std` library, which a TypeScript file loads with
+`import "gnoblin/std";`:
+
+::: tabs
+
+```typescript
+// appearance.ts
+import "gnoblin/std";
+
+export function styleWindows(): void {
+    gnoblin.clients.style.cornerRadius = 12;
+}
+```
+
+```python
+# appearance.py
+from gnoblin import gnoblin
+from gnoblin.std import ClientStyle, CornerRadius
+
+
+def style_windows():
+    style = ClientStyle.of_clients()
+    style.corner_radius = CornerRadius(all=12.0)
+```
+
+```rust
+// appearance.rs
+use gnoblin::std::{ClientStyle, CornerRadius};
+use gnoblin::std::prelude::*;
+
+pub fn style_windows(g: &Gnoblin) -> gnoblin::Result<()> {
+    let objects = g.objects()?.std()?;
+    let style = ClientStyle::of_clients(&objects)?;
+    style.set_corner_radius(&CornerRadius {
+        all: Some(12.0),
+        ..CornerRadius::default()
+    })?;
+    Ok(())
+}
+```
+
+:::
+
+The shell file imports the modules and calls them:
+
+::: tabs
+
+```typescript skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
+// shell.ts
+import { styleWindows } from "./appearance.ts";
+import { bindKeys } from "./keys.ts";
+
+styleWindows();
+bindKeys(gnoblin.input.primary);
+```
+
+```python skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
+# shell.py
+from gnoblin import gnoblin
+from appearance import style_windows
+from keys import bind_keys
+
+style_windows()
+bind_keys()
+```
+
+```rust skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
+// lib.rs
+use gnoblin::Gnoblin;
+
+mod appearance;
+mod keys;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    appearance::style_windows(g)?;
+    keys::bind_keys(g)?;
+    Ok(())
+}
+```
+
+:::
+
+- A TypeScript path starts with `./` or `../` and names the file with its extension. It resolves under the config
+  directory, and a path outside it is refused.
+- A Python module in the config directory is imported by its file name, as in `from keys import bind_keys`.
+- A Rust module is declared with `mod keys;` and lives in its own file in the crate's `src` directory. A change to any of
+  them needs a rebuild before the reload.
+- There is no glob. List each file you import.
+- A module imported twice runs once.
+- An import that does not resolve, a syntax error or a throw in any file fails the load at the line you wrote, in that
+  file's own coordinates. The running config stays.
+
+## What a config file can do
+
+A shell file and its modules can use their language's own features and the `gnoblin` object. Three limits apply:
+
+- They cannot read files or run programs while loading. Start a program from a key, or call `spawn` from a function that
+  runs after the load.
+- The whole load runs inside one time budget, and an endless loop is cut off.
+- Each reload evaluates the files again, so a variable does not survive it.

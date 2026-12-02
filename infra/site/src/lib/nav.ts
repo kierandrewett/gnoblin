@@ -1,4 +1,4 @@
-// The documentation sidebar: three flat sections, no nesting. Order is the order shown. A label equals the page's h1 (the build checks it).
+// The documentation sidebar: five flat sections, no nesting. Order is the order shown. A label equals the page's h1 (the build checks it).
 // `slug` is the page's path under docs/ without `.md`. Every page in docs/ must appear here or in UNLISTED, otherwise the build fails
 // (see src/lib/server/docs.ts).
 
@@ -8,7 +8,7 @@ export interface NavItem {
 }
 
 export interface NavSection {
-    id: "install" | "start" | "guides";
+    id: "install" | "start" | "guides" | "services" | "recipes";
     label: string;
     items: NavItem[];
 }
@@ -35,7 +35,7 @@ export const NAV: NavSection[] = [
         items: [
             { label: "Start Gnoblin", slug: "starting-gnoblin" },
             { label: "Choose a shell", slug: "choose-a-shell" },
-            { label: "Wayland protocols", slug: "wayland-protocols" },
+            { label: "Write your first shell", slug: "write-your-first-shell" },
             { label: "Troubleshooting", slug: "troubleshooting" },
         ],
     },
@@ -45,24 +45,53 @@ export const NAV: NavSection[] = [
         items: [
             { label: "Configuration files", slug: "guides/configuration-files" },
             { label: "Shortcuts", slug: "guides/shortcuts" },
-            { label: "Window behaviour", slug: "guides/window-behaviour" },
+            { label: "Window rules", slug: "guides/window-rules" },
+            { label: "Window effects", slug: "guides/window-effects" },
+            { label: "Animations", slug: "guides/animations" },
             { label: "Appearance", slug: "guides/appearance" },
             { label: "Monitors", slug: "guides/monitors" },
             { label: "Input devices", slug: "guides/input-devices" },
             { label: "Workspaces", slug: "guides/workspaces" },
             { label: "Autostart", slug: "guides/autostart" },
             { label: "Dialogs", slug: "guides/dialogs" },
+            { label: "Window menu", slug: "guides/window-menu" },
             { label: "Lock screen", slug: "guides/lock-screen" },
             { label: "Desktop services", slug: "guides/desktop-services" },
             { label: "Logging", slug: "guides/logging" },
+            { label: "XR", slug: "guides/xr" },
+        ],
+    },
+    {
+        id: "services",
+        label: "Services",
+        items: [
+            { label: "Services library", slug: "services/overview" },
+            { label: "Battery", slug: "services/battery" },
+            { label: "Audio", slug: "services/audio" },
+            { label: "Privacy indicator", slug: "services/privacy" },
+            { label: "Media players", slug: "services/media-players" },
+            { label: "Notifications", slug: "services/notifications" },
+        ],
+    },
+    {
+        id: "recipes",
+        label: "Recipes",
+        items: [
+            { label: "Complete starter config", slug: "recipes/complete-starter-config" },
+            { label: "Dim unfocused windows", slug: "recipes/dim-unfocused-windows" },
+            { label: "Dwindle like Hyprland", slug: "recipes/dwindle-like-hyprland" },
+            { label: "Named workspaces", slug: "recipes/named-workspaces" },
+            { label: "Build a small desktop", slug: "recipes/small-desktop" },
+            { label: "Fill a window frame with your own parts", slug: "recipes/window-frame" },
         ],
     },
 ];
 
 /** Pages that exist in docs/ on purpose without a sidebar entry. They are built and linked from other pages. */
 export const UNLISTED: string[] = [
-    // The welcome page and gnoblinctl are reached from links in other pages.
+    // The welcome page, the recipes overview and gnoblinctl are reached from links in other pages.
     "",
+    "recipes",
     "gnoblinctl",
 ];
 

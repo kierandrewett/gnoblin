@@ -1,151 +1,227 @@
 # Appearance
 
-This page covers the light or dark preference, the accent colour, the pointer, the wallpaper, blur behind panels and the
-screen magnifier. Put the settings in your [config.toml](/guides/configuration-files).
+This page covers the light or dark preference, the wallpaper and the pointer. For how windows look, see
+[Window effects](/guides/window-effects).
 
 ## Light and dark
 
 A Gnoblin session tells applications which colour scheme you prefer. GTK 4 and libadwaita apps, Qt 6.5 and later, Chromium and
 Firefox read it from the Settings portal and choose their light or dark appearance.
 
-```toml
-# ~/.config/gnoblin/config.toml
+| Value          | Meaning                                      | A style query sees it as |
+| -------------- | -------------------------------------------- | ------------------------ |
+| `default`      | Leave each application to its own choice.    | `light`                  |
+| `prefer-dark`  | The user prefers dark application surfaces.  | `dark`                   |
+| `prefer-light` | The user prefers light application surfaces. | `light`                  |
 
-[appearance]
-color-scheme = "prefer-dark"   # applications are told you prefer dark
-accent = "#3584e4"             # the accent colour, as a name or a hex colour
-```
-
-Run `gnoblinctl config reload`. The settings are live: running applications are told when one changes.
-
-| Setting          | Accepts                                    | Default   | Effect                                              |
-| ---------------- | ------------------------------------------ | --------- | --------------------------------------------------- |
-| `color-scheme`   | `default`, `prefer-dark` or `prefer-light` | `default` | Which appearance applications should use.           |
-| `accent`         | A named accent, `#rgb` or `#rrggbb`        | none      | The accent colour that applications use.            |
-| `reduced-motion` | `true` or `false`                          | `false`   | Turns off animations. See [below](#reduced-motion). |
-| `high-contrast`  | `true` or `false`                          | `false`   | Tells applications you prefer high contrast.        |
-
-The colour schemes:
-
-- `default` states no preference: each application keeps its own choice, and a style query in the application sees `light`.
-- `prefer-dark` says you prefer dark application surfaces.
-- `prefer-light` says you prefer light application surfaces.
-
-The named accents are `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple` and `slate`. GTK takes only these
-names, so a hex colour is published as the nearest named accent.
-
-The preference does not force every application to change: some apps use their own theme controls, and GTK 3 apps often
-follow the GTK theme setting, such as Adwaita or Adwaita-dark. Gnoblin does not pick an application theme. It publishes
-your preference.
+The preference does not force every application to change: some apps use their own theme controls. Gnoblin does not pick an
+application theme. It publishes your preference.
 
 ### Where the preference comes from
 
-The `appearance` section is the only source. The compositor publishes it, and the Settings portal serves it to applications as
-`org.freedesktop.appearance`.
+The `appearance` section of Gnoblin's configuration is the only source. It sets four things:
 
-Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not change the preference. Gnoblin writes dconf
-instead: when the session starts and each time the settings change, it writes a dconf layer for the apps that read GSettings,
-such as GTK 3 apps.
+- the colour scheme,
+- the accent colour,
+- high contrast,
+- reduced motion.
 
-A program that starts after a change reads the new value, and a running program sees it only if it watches the key.
-[Desktop services](/guides/desktop-services#settings-the-portal-publishes) lists the keys the portal publishes.
+The compositor publishes the section as one settings object. The Settings portal serves that object to applications as
+`org.freedesktop.appearance`, and a change reaches the applications that are already running.
 
-### Reduced motion
+Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not change the preference. Gnoblin writes dconf instead:
 
-`reduced-motion = true` makes every animation instant and tells applications to stop animating: a window change lands at
-once, and the Settings portal publishes the preference.
+- When the session starts, the services role writes a dconf layer from the settings object, for the apps that read GSettings,
+  such as GTK 3 apps.
+- Programs that Gnoblin starts read that layer before your own dconf database, so `gsettings get` there reports the
+  configuration's value even after a `gsettings set`.
+- The role writes the layer again each time the settings object changes, whether the configuration reloaded or a shell set
+  `gnoblin.appearance`. A program that starts after the change reads the new value. A running program sees it only if it
+  watches the key.
 
-## Pointer
+GTK 3 apps commonly follow the GTK theme setting instead, such as Adwaita or Adwaita-dark.
 
-Gnoblin draws the pointer from an installed cursor theme. The `cursor` section chooses the theme and its size:
+### Set the preference
 
-```toml
-[cursor]
-theme = "Adwaita"   # the name of an installed theme
-size = 32           # logical pixels, from 1 to 256
-# Which kinds of theme to look for, in order. The built-in arrow is the last resort.
-providers = ["kde-gnome-svg", "hyprcursor", "xcursor"]
+Set it from your shell file with `gnoblin.appearance`:
+
+::: tabs
+
+```typescript
+import { gnoblin } from "gnoblin";
+
+gnoblin.appearance.colorScheme = "prefer-dark";
+gnoblin.appearance.accent = "#3584e4";
 ```
 
-| Setting     | Accepts                                            | Default                  | Effect                                               |
-| ----------- | -------------------------------------------------- | ------------------------ | ---------------------------------------------------- |
-| `theme`     | A theme name                                       | `default`                | The cursor theme, which is the system's by default.  |
-| `size`      | A whole number from 1 to 256                       | `24`                     | The pointer size in logical pixels.                  |
-| `providers` | A list of `kde-gnome-svg`, `hyprcursor`, `xcursor` | All three, in that order | Which theme formats are searched, and in what order. |
+```python
+from gnoblin import ColorScheme, Gnoblin
 
-The providers:
+appearance = Gnoblin.get().appearance
+appearance.color_scheme = ColorScheme.PREFER_DARK
+appearance.accent = "#3584e4"
+```
 
-- `kde-gnome-svg` reads scalable SVG themes that have `cursors_scalable` and a `metadata.json`.
-- `hyprcursor` reads compiled Hyprcursor themes. Install one in `~/.local/share/icons/<theme>/` or `~/.icons/<theme>/` and
-  select it by its installed name. The upstream [theme guide](https://github.com/hyprwm/hyprcursor/blob/main/docs/MAKING_THEMES.md)
-  describes the files.
-- `xcursor` reads Xcursor themes, including the themes they inherit from through `index.theme`.
+```rust
+use gnoblin::{ColorScheme, Gnoblin};
 
-If the named theme is not installed, Gnoblin draws the `default` theme. The theme and size apply to compositor cursors and to
-the cursor shown while an app launches, and animated frames keep their hotspots and timing. An application that supplies its
-own cursor surface keeps drawing it.
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let appearance = g.appearance()?;
+    appearance.set_color_scheme(ColorScheme::PreferDark)?;
+    appearance.set_accent("#3584e4")?;
+    Ok(())
+}
+```
 
-![The pointer visible while Fuzzel searches for Firefox](../images/gnoblin-waybar-launcher.png)
+:::
+
+| Property        | Accepts                                    | Default                           |
+| --------------- | ------------------------------------------ | --------------------------------- |
+| `colorScheme`   | `default`, `prefer-dark` or `prefer-light` | `default`                         |
+| `accent`        | A named accent, `#rgb` or `#rrggbb`        | None: applications keep their own |
+| `contrast`      | `normal` or `high`                         | `normal`                          |
+| `reducedMotion` | `true` or `false`                          | `false`                           |
+
+The named accents are `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple` and `slate`. A colour that is exactly a
+named accent reads back as its name.
+
+Python spells the names `color_scheme` and `reduced_motion`, and Rust has a getter and a `set_` method for each. A property reads
+the value applications are told.
+
+A write is your shell's override of the `appearance` section:
+
+- Gnoblin commits it with the rest of your shell's settings, and the compositor applies it at once.
+- The override lasts while your shell holds it. A reload runs the file again, and a setting the file stops writing goes back to
+  the configuration's.
+- `gnoblin.appearance.reset("color_scheme")` takes one override back without a reload.
+
+A key binding can write the same property, so a dark mode switch is a function that flips `colorScheme`.
+
+### React to a change
+
+A shell hears a change of any property as the event `<property>Changed`, with the new value. A value the compositor publishes is
+told once for each change, and so is every write your own shell makes:
+
+::: tabs
+
+```typescript
+import { gnoblin } from "gnoblin";
+
+gnoblin.appearance.on("colorSchemeChanged", (colorScheme) => {
+    gnoblin.spawn(["notify-send", `Colour scheme: ${colorScheme}`]);
+});
+```
+
+```python
+from gnoblin import Gnoblin
+
+gnoblin = Gnoblin.get()
+
+
+def on_scheme(color_scheme):
+    gnoblin.spawn(["notify-send", f"Colour scheme: {color_scheme}"])
+
+
+gnoblin.appearance.on("color_scheme_changed", on_scheme)
+```
+
+```rust
+use gnoblin::Gnoblin;
+
+fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.appearance()?
+        .on_color_scheme_changed(|g, scheme| g.log(&format!("Colour scheme: {scheme:?}")))?
+        .keep();
+    Ok(())
+}
+```
+
+:::
+
+### Style windows by the scheme
+
+A style can select on the scheme, so it restyles itself when the preference changes and no code of yours runs. A style query
+takes `scheme`, `dark` or `light`. This gives windows a light shadow, and a deeper one while the session prefers dark:
+
+::: tabs
+
+```typescript
+import { ClientStyle } from "gnoblin/std";
+
+const clients = ClientStyle.ofClients();
+clients.shadows = [{ y: 8, blur: 24, color: "#00000033" }];
+clients.where({ scheme: "dark" }).shadows = [{ y: 8, blur: 24, color: "#000000aa" }];
+```
+
+```python
+from gnoblin.std import ClientStyle, Shadow, StyleQuery
+
+clients = ClientStyle.of_clients()
+clients.shadows = [Shadow(y=8, blur=24, color="#00000033")]
+clients.where(StyleQuery(scheme="dark")).shadows = [Shadow(y=8, blur=24, color="#000000aa")]
+```
+
+```rust
+use gnoblin::std::prelude::*;
+use gnoblin::std::{ClientStyle, Shadow, StyleQuery};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let objects = g.objects()?.std()?;
+    let clients = ClientStyle::of_clients(&objects)?;
+    clients.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#00000033".to_owned(),
+        ..Shadow::default()
+    }])?;
+    let dark = StyleQuery {
+        scheme: Some("dark".to_owned()),
+        ..StyleQuery::default()
+    };
+    clients.where_(&dark)?.set_shadows(&[Shadow {
+        y: 8.0,
+        blur: 24.0,
+        color: "#000000aa".to_owned(),
+        ..Shadow::default()
+    }])?;
+    Ok(())
+}
+```
+
+:::
+
+`default` and `prefer-light` are both `light`, because `default` states no preference and an application with none to follow
+draws light. The scheme belongs to the session, not to a window, so every window matches the same value. Another value is
+refused. Gnoblin follows the preference from the first style that names `scheme`.
 
 ## Wallpaper
 
-Gnoblin paints a solid black background behind desktop surfaces and is not a wallpaper client. Run one wallpaper program, so
-that separate background surfaces do not cover each other, and configure it with that project's instructions.
+Gnoblin paints a solid black background behind desktop surfaces and is not a wallpaper client. The shell you run owns
+wallpaper surfaces, so configure its wallpaper client with that project's instructions. Run one wallpaper client, so that
+separate background surfaces do not cover each other.
 
-To start `swaybg` with a solid colour when the session starts, add an [autostart](/guides/autostart) entry:
-
-```toml
-# A solid grey wallpaper. Install swaybg first.
-[autostart.wallpaper]
-command = ["swaybg", "-c", "#242424"]
-```
+To start a separate wallpaper client with the session, start it as [Autostart](/guides/autostart) describes. A systemd user
+unit whose `ExecStart` is `swaybg -c "#242424"` starts `swaybg` with a solid colour. Install the command first.
 
 When an app asks to set a wallpaper, the portal backend can show a confirmation preview. After you approve, it copies the
-image to `$XDG_CONFIG_HOME/background` and updates `org.gnome.desktop.background`. Your wallpaper program still has to read
-those settings and show the image.
+image to `$XDG_CONFIG_HOME/background` and updates `org.gnome.desktop.background`. Your shell still has to read those
+settings and show the image.
 
-## Blur behind a panel or popup
+## Pointer
 
-A bar, launcher or popup that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and
-its `blur` capability. Blur follows the surface's alpha, so transparent margins and shadows stay sharp. The panel's author
-sets this up: see the program's own documentation.
+Gnoblin draws the pointer from an installed cursor theme: a scalable SVG theme (`cursors_scalable` with a `metadata.json`),
+a compiled Hyprcursor theme or an Xcursor theme, looked for in that order. The theme name defaults to `default`, the system
+cursor theme, and the size to 24 logical pixels (1 to 256). If the named theme is not installed, Gnoblin shows the default
+cursor.
 
-For a program you write, the client side is:
+Install a compiled Hyprcursor theme in `~/.local/share/icons/<theme>/` or `~/.icons/<theme>/` and select it by its installed
+name. The upstream [theme guide](https://github.com/hyprwm/hyprcursor/blob/main/docs/MAKING_THEMES.md) describes the theme
+files.
 
-1. Create a `wl_region` in surface-local coordinates.
-2. Set it as the effect's blur region.
-3. Commit the surface with the matching buffer.
+The theme and size apply to compositor cursors and to the cursor shown while an app launches, and animated frames keep their
+hotspots and timing. If a shape is missing from one kind of theme, Gnoblin tries the next. An application that supplies its
+own cursor surface keeps drawing it.
 
-The compositor copies the region, keeps holes and disjoint rectangles, and clips it to the surface. A null or empty region
-removes blur on the next commit.
-
-The protocol sends a shape and no strength: every request gets a radius of 24. The blur fades with the surface's own alpha,
-so a panel's fade-in and fade-out need no help from the client. Layer surfaces in the same stack layer share one backdrop
-captured before the layer paints, so adjacent panels do not sample each other's tint.
-
-To turn the protocol off, set `protocols.ext-background-effect-v1 = false`: see [Wayland protocols](/wayland-protocols).
-
-## Magnifier and colour filter
-
-The `accessibility` section turns on a screen magnifier and a colour filter. Both apply to every output and are off by default.
-
-```toml
-[accessibility]
-magnifier = true        # a magnified view centred on the pointer
-magnifier-zoom = 3.0    # from 1 (no zoom) to 32
-colour-filter = "greyscale"
-```
-
-| Setting          | Accepts               | Default | Effect                                                         |
-| ---------------- | --------------------- | ------- | -------------------------------------------------------------- |
-| `magnifier`      | `true` or `false`     | `false` | Shows a magnified view of each output, centred on the pointer. |
-| `magnifier-zoom` | A number from 1 to 32 | `2.0`   | The magnification factor.                                      |
-| `colour-filter`  | See below             | `none`  | A colour transform applied to every output.                    |
-
-The colour filters:
-
-- `none` leaves colours unchanged.
-- `invert` inverts each colour channel and keeps alpha.
-- `greyscale` replaces each colour with its luma.
-- `protanopia`, `deuteranopia` and `tritanopia` simulate how a viewer with that deficiency sees the screen: no working red,
-  green or blue cones. They do not correct the colours.
+![The pointer visible while Fuzzel searches for Firefox](../images/gnoblin-waybar-launcher.png)

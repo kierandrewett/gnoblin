@@ -1,22 +1,31 @@
 <script lang="ts" module>
-    /** A link of the tree. */
+    /** A link of the tree. `html` is set when the label carries markup (reference class names). */
     export interface TreeLink {
         href: string;
         label: string;
+        html?: string;
     }
-    /** A section of the tree: a heading that opens and closes its links. */
+    /** A group of links inside a section, opened and closed on its own (a reference area). */
+    export interface TreeGroup {
+        id: string;
+        label: string;
+        links: TreeLink[];
+    }
+    /** A section of the tree. `fixed` sections are always open and have no toggle; `mono` sets the label as code. */
     export interface TreeSection {
         id: string;
         label: string;
-        items: TreeLink[];
+        fixed?: boolean;
+        mono?: boolean;
+        items: (TreeLink | TreeGroup)[];
     }
 </script>
 
 <script lang="ts">
-    // The sidebar of the docs: sections of links. A section the reader opens stays open on every page and the next
-    // visit (src/lib/state.svelte.ts keeps the ids, under `scope`); the one that holds the current page is always
-    // opened. Sections slide open and shut and the chevron turns, unless the reader asks for reduced motion. The
-    // current page has aria-current="page".
+    // The sidebar of the docs and of the reference: sections of links, optionally with groups inside. A section or
+    // group the reader opens stays open on every page and the next visit (src/lib/state.svelte.ts keeps the ids, under
+    // `scope`); the one that holds the current page is always opened. Sections slide open and shut and the chevron
+    // turns, unless the reader asks for reduced motion. The current page has aria-current="page".
     import { onMount, untrack } from "svelte";
     import { cubicOut } from "svelte/easing";
     import { slide } from "svelte/transition";
@@ -31,10 +40,20 @@
         sheet = false,
     }: { sections: TreeSection[]; current: string; scope: string; label: string; sheet?: boolean } = $props();
 
+    const isGroup = (item: TreeLink | TreeGroup): item is TreeGroup => "links" in item;
     const key = (id: string) => `${scope}:${id}`;
 
-    // The section ids that hold the current page.
-    const here = $derived(sections.filter((s) => s.items.some((l) => l.href === current)).map((s) => s.id));
+    // The section and group ids that hold the current page.
+    const here = $derived.by(() => {
+        for (const section of sections) {
+            for (const item of section.items) {
+                if (isGroup(item)) {
+                    if (item.links.some((l) => l.href === current)) return [section.id, `${section.id}/${item.id}`];
+                } else if (item.href === current) return [section.id];
+            }
+        }
+        return [] as string[];
+    });
 
     // Before the stored ids are read (the prerendered page), only what holds the current page is open.
     const isOpen = (id: string) => navOpen.ids.includes(key(id)) || (!navOpen.restored && here.includes(id));
@@ -64,22 +83,51 @@
 {#snippet link(l: TreeLink)}
     <li>
         <a href={l.href} aria-current={l.href === current ? "page" : undefined} data-sveltekit-preload-data="hover"
-            >{l.label}</a
+            >{#if l.html}{@html l.html}{:else}{l.label}{/if}</a
         >
     </li>
 {/snippet}
 
 <nav class={["tree", sheet && "sheet"]} aria-label={label}>
     {#each sections as section (section.id)}
-        {@const open = isOpen(section.id)}
+        {@const open = section.fixed || isOpen(section.id)}
         <div class="sec">
-            <button type="button" class="sec-h" aria-expanded={open} onclick={() => toggle(section.id)}>
-                {section.label}
-                <span class="chev" class:open><Icon name="chevron-right" size={12} /></span>
-            </button>
+            {#if section.fixed}
+                <p class={["sec-h", section.mono && "mono"]}>{section.label}</p>
+            {:else}
+                <button
+                    type="button"
+                    class={["sec-h", section.mono && "mono"]}
+                    aria-expanded={open}
+                    onclick={() => toggle(section.id)}
+                >
+                    {section.label}
+                    <span class="chev" class:open><Icon name="chevron-right" size={12} /></span>
+                </button>
+            {/if}
             {#if open}
                 <ul role="list" transition:slide={motion}>
-                    {#each section.items as item (item.href)}{@render link(item)}{/each}
+                    {#each section.items as item (isGroup(item) ? item.id : item.href)}
+                        {#if isGroup(item)}
+                            {@const id = `${section.id}/${item.id}`}
+                            {@const groupOpen = isOpen(id)}
+                            <li>
+                                <button type="button" class="grp" aria-expanded={groupOpen} onclick={() => toggle(id)}>
+                                    {item.label}
+                                    <span class="chev" class:open={groupOpen}
+                                        ><Icon name="chevron-right" size={12} /></span
+                                    >
+                                </button>
+                                {#if groupOpen}
+                                    <ul role="list" class="sub" transition:slide={motion}>
+                                        {#each item.links as l (l.href)}{@render link(l)}{/each}
+                                    </ul>
+                                {/if}
+                            </li>
+                        {:else}
+                            {@render link(item)}
+                        {/if}
+                    {/each}
                 </ul>
             {/if}
         </div>
@@ -99,7 +147,8 @@
         margin-bottom: var(--s-4);
     }
 
-    .sec-h {
+    .sec-h,
+    .grp {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -114,6 +163,10 @@
         font-size: 13px;
         font-weight: 600;
         color: var(--ink);
+    }
+
+    .sec-h.mono {
+        font-family: var(--font-mono);
     }
 
     .chev {
@@ -132,7 +185,8 @@
         }
     }
 
-    a {
+    a,
+    .grp {
         display: flex;
         align-items: center;
         gap: var(--s-2);
@@ -147,7 +201,9 @@
 
     /* No hover or current-page boxes: colour alone shows them. */
     a:hover,
-    .sec-h:hover .chev {
+    .grp:hover,
+    .sec-h:hover .chev,
+    .grp:hover .chev {
         color: var(--ink);
     }
 
@@ -156,7 +212,14 @@
         font-weight: 600;
     }
 
+    .sub {
+        margin: 0 0 var(--s-2) 1px;
+        padding-left: var(--s-4);
+        box-shadow: inset 1px 0 0 var(--line);
+    }
+
     .sheet a,
+    .sheet .grp,
     .sheet .sec-h {
         min-height: 40px;
         font-size: 15px;
