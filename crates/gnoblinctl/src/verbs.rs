@@ -295,7 +295,7 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
 }
 
 /// `config validate [FILE]`: read a `config.kdl` and everything it includes, and check it the way the session does.
-/// Deprecated spellings and settings a plugin does not own are reported as warnings; they do not fail it.
+/// Settings a plugin does not own and `output` sections the compositor refuses are reported as warnings; they do not fail it.
 ///
 /// With no `FILE` the user's `config.kdl` in the config directory is checked. That one may be absent: the session then
 /// starts from the built-in configuration, which is valid. A file named on the command line must be there.
@@ -476,12 +476,13 @@ mod tests {
     }
 
     #[test]
-    fn a_deprecated_spelling_warns_with_its_place_but_still_validates() {
-        let (result, out) = validate_text("deprecated", "window-management {\n    focus-mode \"sloppy\"\n}\n");
-        assert_eq!(result.expect("a deprecated spelling is not a failure"), 0);
-        assert!(out.starts_with("valid\nwarning: "), "{out}");
-        assert!(out.contains("config.kdl:2:"), "the warning names the line: {out}");
-        assert!(out.contains("window-management.focus-mode"), "{out}");
+    fn an_old_spelling_is_refused_like_any_other_wrong_value() {
+        let (result, _) = validate_text("old-spelling", "window-management {\n    focus-mode \"sloppy\"\n}\n");
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "invalid-config");
+        assert!(message.contains("config.kdl:2:"), "the error names the line: {message}");
+        assert!(message.contains("window-management.focus-mode"), "{message}");
+        assert!(message.contains("one of click, hover, hover-strict"), "{message}");
     }
 
     #[test]

@@ -7,7 +7,7 @@
 
 mod support;
 
-use gnoblin_config::{Blur, Config, Fault, FocusMode, Inherit, MAX_DEPTH, TapButtonMap, Value};
+use gnoblin_config::{Blur, Config, Fault, Inherit, MAX_DEPTH, Value};
 
 use support::{flag, int, kitchen_sink, list, number, table, text};
 
@@ -30,7 +30,6 @@ fn accepted_keys(problem: &(String, Fault)) -> Option<&'static [&'static str]> {
 #[test]
 fn a_complete_document_is_accepted() {
     let config = Config::from_value(kitchen_sink()).expect("the reference document validates");
-    assert!(config.deprecations().is_empty(), "no deprecated spelling is used");
     assert_eq!(config.document(), &kitchen_sink(), "the accepted document is the input");
 }
 
@@ -288,55 +287,24 @@ fn the_window_frame_protocol_toggle_is_refused_with_the_migration_rather_than_a_
 }
 
 #[test]
-fn a_deprecated_spelling_is_accepted_canonicalised_and_reported() {
-    let document = table([("window-management", table([("focus-mode", text("sloppy"))]))]);
-    let config = Config::from_value(document).expect("a deprecated spelling is accepted");
-    assert_eq!(
-        config.window_management.as_ref().expect("window-management").focus_mode,
-        Some(FocusMode::Hover)
-    );
-    let deprecations = config.deprecations();
-    assert_eq!(deprecations.len(), 1);
-    assert_eq!(deprecations[0].path.to_string(), "window-management.focus-mode");
-    assert_eq!(deprecations[0].spelling, "sloppy");
-    assert_eq!(deprecations[0].canonical, "hover");
-}
-
-#[test]
-fn a_deprecated_spelling_never_reaches_the_accepted_document() {
-    let document = table([("input", table([("touchpad", table([("tap-button-map", text("lrm"))]))]))]);
-    let config = Config::from_value(document).expect("valid");
-    assert_eq!(
-        config
-            .input
-            .as_ref()
-            .and_then(|input| input.touchpad.as_ref())
-            .and_then(|touchpad| touchpad.tap_button_map),
-        Some(Inherit::Value(TapButtonMap::LeftRightMiddle))
-    );
-    let stored = config
-        .document()
-        .as_table()
-        .and_then(|root| root.get("input"))
-        .and_then(Value::as_table)
-        .and_then(|input| input.get("touchpad"))
-        .and_then(Value::as_table)
-        .and_then(|touchpad| touchpad.get("tap-button-map"))
-        .cloned();
-    assert_eq!(
-        stored,
-        Some(text("left-right-middle")),
-        "the document holds the current spelling"
-    );
-}
-
-#[test]
-fn a_deprecated_spelling_belongs_only_to_its_own_setting() {
-    // "mouse" is a deprecated focus-mode and left-handed spelling, and it is not
-    // a location accuracy.
-    let document = table([("location", table([("max-accuracy", text("mouse"))]))]);
-    let problems = problems(document);
-    assert!(matches!(problems[0].1, Fault::UnsupportedValue { .. }));
+fn a_spelling_an_older_release_accepted_is_refused_like_any_other_wrong_value() {
+    // `sloppy` and `lrm` were once accepted as other spellings of `hover` and `left-right-middle`. There is one spelling for
+    // each value now, and the error lists them.
+    let found = problems(table([("window-management", table([("focus-mode", text("sloppy"))]))]));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "window-management.focus-mode");
+    match &found[0].1 {
+        Fault::UnsupportedValue { expected } => {
+            assert_eq!(expected, "one of click, hover, hover-strict");
+        }
+        other => panic!("expected an unsupported value, got {other:?}"),
+    }
+    let found = problems(table([(
+        "input",
+        table([("touchpad", table([("tap-button-map", text("lrm"))]))]),
+    )]));
+    assert_eq!(found[0].0, "input.touchpad.tap-button-map");
+    assert!(matches!(found[0].1, Fault::UnsupportedValue { .. }));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Generate the configuration document from `schema/config.toml`.
 //!
 //! The document is generated rather than hand-kept so a setting's type, range,
-//! default, accepted-values text, `since` release and deprecated spellings are
+//! default, accepted-values text and `since` release are
 //! declared once, in one file, and every surface that has to agree about them
 //! (the structs, the validators, the reference tables and the
 //! settings catalogue) is produced from that file. Nothing generated is

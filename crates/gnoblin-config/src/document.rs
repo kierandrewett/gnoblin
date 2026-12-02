@@ -3,7 +3,7 @@
 //! The shell evaluates the user's config, layers the files it loaded, and hands the
 //! result here as a [`Value`]. This crate never evaluates a script and never reads the
 //! config file: it owns what a setting *means*, so a misspelled key, an
-//! out-of-range number or a deprecated spelling is caught once, with a path and
+//! out-of-range number or an unknown spelling is caught once, with a path and
 //! an accepted-values hint, before any subsystem acts on it.
 //!
 //! Two properties are deliberate.
@@ -11,12 +11,6 @@
 //! *All problems at once.* [`Config::from_value`] collects every problem and
 //! returns them in one [`Report`]; a user fixes a document, not a document per
 //! reload.
-//!
-//! *One stored spelling.* Parsing rewrites a deprecated spelling to its current
-//! one in the tree it was given, so [`Config::document`] is the canonical
-//! accepted document. The last-good store writes that tree, which is why a
-//! document saved by this version never needs the "an older Gnoblin wrote this"
-//! check the C core performs on load.
 //!
 //! Three sections are *carried*: `keybindings`, `portals` and `animations`. Their values
 //! are callbacks and declarations the shell and the window-management crate own; this
@@ -36,7 +30,6 @@ use crate::generated::{
     parse_notifications, parse_outputs, parse_protocols, parse_shortcuts, parse_touchpad_gestures,
     parse_visual_accessibility, parse_window_management, parse_workspaces, parse_xwayland,
 };
-use crate::model::Deprecation;
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
 use crate::value::Value;
@@ -103,10 +96,8 @@ pub struct Config {
     pub workspaces: Vec<Workspace>,
     /// `xwayland`: how the X11 server behaves.
     pub xwayland: Option<Xwayland>,
-    /// The accepted document, with deprecated spellings already resolved.
+    /// The accepted document.
     document: Value,
-    /// The deprecated spellings this document used, in the order they appeared.
-    deprecations: Vec<Deprecation>,
 }
 
 impl Config {
@@ -127,9 +118,7 @@ impl Config {
 
     /// Validate a document tree, reporting every problem at once.
     ///
-    /// The tree is taken by value and rewritten in place where a deprecated
-    /// spelling is accepted, so the config that comes back carries the canonical
-    /// spellings and [`Config::document`] can be stored as-is.
+    /// The tree is taken by value, and the accepted tree is kept so [`Config::document`] can be stored as-is.
     pub fn from_value(mut document: Value) -> Result<Config, Report> {
         // A tree with a non-finite number or a branch past the depth limit is
         // unusable before any section is read, and reading the sections first
@@ -257,17 +246,16 @@ impl Config {
                 },
             ),
         }
-        let (problems, deprecations) = out.finish();
+        let problems = out.finish();
         if problems.is_empty() {
             config.document = document;
-            config.deprecations = deprecations;
             Ok(config)
         } else {
             Err(Report::new(problems))
         }
     }
 
-    /// The accepted document, with deprecated spellings resolved.
+    /// The accepted document.
     ///
     /// This is what the object model publishes and what the last-good store
     /// writes, so a caller never has to reconstruct the document from the typed
@@ -279,14 +267,6 @@ impl Config {
     /// The accepted document as JSON text: what a provider that reads its own sections is handed.
     pub fn document_json(&self) -> String {
         self.document.to_json().to_string()
-    }
-
-    /// The deprecated spellings this document used.
-    ///
-    /// Empty for a document read back from the last-good store, because storing
-    /// resolves them.
-    pub fn deprecations(&self) -> &[Deprecation] {
-        &self.deprecations
     }
 
     /// The configuration with no sections set, used as the starting point while
@@ -318,7 +298,6 @@ impl Config {
             workspaces: Vec::new(),
             xwayland: None,
             document: Value::Map(BTreeMap::new()),
-            deprecations: Vec::new(),
         }
     }
 
@@ -408,7 +387,6 @@ mod tests {
     fn an_empty_document_is_valid_and_empty() {
         let config = Config::from_value(Value::Map(BTreeMap::new())).expect("empty document");
         assert!(config.is_empty());
-        assert!(config.deprecations().is_empty());
     }
 
     #[test]

@@ -4,51 +4,34 @@
 //! Every setting is read the same way: look the key up, check its shape, check
 //! its value, and report a [`Problem`] at the setting's path when either check
 //! fails. The helpers exist so that `input.touchpad.tap-button-map` and
-//! `window-management.focus-mode` cannot disagree about what a wrong type or a
-//! deprecated spelling does: there is one implementation of each.
-//!
-//! Reading rewrites a deprecated spelling to its current one in the tree it is
-//! given, so the document that survives validation is already canonical and the
-//! stored last-good file never holds a spelling that a later release refuses.
+//! `window-management.focus-mode` cannot disagree about what a wrong type or an
+//! unknown spelling does: there is one implementation of each.
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
-use crate::model::{self, EnumParse, Inherit, SettingEnum};
+use crate::model::{Inherit, SettingEnum};
 use crate::path::Path;
 use crate::problem::{Fault, Problem};
 use crate::value::Value;
 
 /// What one validation pass has found so far.
 ///
-/// Problems and deprecations are collected, never raised: a validator that
+/// Problems are collected, never raised: a validator that
 /// stopped at the first fault would turn a three-typo config into three reloads.
 pub(crate) struct Parser {
     problems: Vec<Problem>,
-    deprecations: Vec<model::Deprecation>,
 }
 
 impl Parser {
     /// An empty parser.
     pub(crate) fn new() -> Parser {
-        Parser {
-            problems: Vec::new(),
-            deprecations: Vec::new(),
-        }
+        Parser { problems: Vec::new() }
     }
 
     /// Record a problem.
     pub(crate) fn problem(&mut self, path: &Path, fault: Fault) {
         self.problems.push(Problem::new(path.clone(), fault));
-    }
-
-    /// Record that a deprecated spelling was accepted and rewritten.
-    pub(crate) fn deprecation(&mut self, path: &Path, spelling: &'static str, canonical: &'static str) {
-        self.deprecations.push(model::Deprecation {
-            path: path.clone(),
-            spelling,
-            canonical,
-        });
     }
 
     /// Whether a problem has already been reported at this exact path.
@@ -60,9 +43,9 @@ impl Parser {
         self.problems.iter().any(|problem| &problem.path == path)
     }
 
-    /// The problems and deprecations found so far.
-    pub(crate) fn finish(self) -> (Vec<Problem>, Vec<model::Deprecation>) {
-        (self.problems, self.deprecations)
+    /// The problems found so far.
+    pub(crate) fn finish(self) -> Vec<Problem> {
+        self.problems
     }
 }
 
@@ -317,17 +300,15 @@ pub(crate) fn number(
     Some(number)
 }
 
-/// The enumerated value at `key`, resolving a deprecated spelling in place.
+/// The enumerated value at `key`.
 pub(crate) fn setting<T: SettingEnum>(
     map: &mut BTreeMap<String, Value>,
     key: &str,
-    setting: &str,
     path: &Path,
     out: &mut Parser,
 ) -> Option<T> {
-    let slot = map.get_mut(key)?;
-    let written = match &*slot {
-        Value::String(text) => text.clone(),
+    let written = match map.get(key)? {
+        Value::String(text) => text,
         other => {
             out.problem(
                 &path.key(key),
@@ -339,23 +320,16 @@ pub(crate) fn setting<T: SettingEnum>(
             return None;
         }
     };
-    match model::parse::<T>(setting, &written) {
-        EnumParse::Current(value) => Some(value),
-        EnumParse::Deprecated { value, spelling } => {
-            *slot = Value::string(value.as_text());
-            out.deprecation(&path.key(key), spelling, value.as_text());
-            Some(value)
-        }
-        EnumParse::Unsupported => {
-            out.problem(
-                &path.key(key),
-                Fault::UnsupportedValue {
-                    expected: T::spec().expected(),
-                },
-            );
-            None
-        }
+    let parsed = T::from_text(written);
+    if parsed.is_none() {
+        out.problem(
+            &path.key(key),
+            Fault::UnsupportedValue {
+                expected: T::spec().expected(),
+            },
+        );
     }
+    parsed
 }
 
 /// The list of strings at `key`.
@@ -410,35 +384,26 @@ pub(crate) fn nonempty_argv(
 pub(crate) fn settings<T: SettingEnum>(
     map: &mut BTreeMap<String, Value>,
     key: &str,
-    setting: &str,
     path: &Path,
     out: &mut Parser,
 ) -> Option<Vec<T>> {
     let entry_path = path.key(key);
     let items = list(map, key, path, out, "a list of names")?;
     let mut values: Vec<T> = Vec::with_capacity(items.len());
-    for (index, item) in items.iter_mut().enumerate() {
-        let written = match &*item {
-            Value::String(text) => text.clone(),
-            other => {
-                out.problem(
-                    &entry_path.entry(index),
-                    Fault::WrongType {
-                        expected: "a name",
-                        found: other.kind(),
-                    },
-                );
-                continue;
-            }
+    for (index, item) in items.iter().enumerate() {
+        let Value::String(written) = item else {
+            out.problem(
+                &entry_path.entry(index),
+                Fault::WrongType {
+                    expected: "a name",
+                    found: item.kind(),
+                },
+            );
+            continue;
         };
-        match model::parse::<T>(setting, &written) {
-            EnumParse::Current(value) => values.push(value),
-            EnumParse::Deprecated { value, spelling } => {
-                *item = Value::string(value.as_text());
-                out.deprecation(&entry_path.entry(index), spelling, value.as_text());
-                values.push(value);
-            }
-            EnumParse::Unsupported => out.problem(
+        match T::from_text(written) {
+            Some(value) => values.push(value),
+            None => out.problem(
                 &entry_path.entry(index),
                 Fault::UnsupportedValue {
                     expected: T::spec().expected(),
@@ -497,14 +462,13 @@ pub(crate) fn inherit_integer<T: TryFrom<i64>>(
 pub(crate) fn inherit_setting<T: SettingEnum>(
     map: &mut BTreeMap<String, Value>,
     key: &str,
-    setting_key: &str,
     path: &Path,
     out: &mut Parser,
 ) -> Option<Inherit<T>> {
     if is_inherit(map.get(key)?) {
         return Some(Inherit::Inherit);
     }
-    setting::<T>(map, key, setting_key, path, out).map(Inherit::Value)
+    setting::<T>(map, key, path, out).map(Inherit::Value)
 }
 
 /// The shape a record map's keys must have.

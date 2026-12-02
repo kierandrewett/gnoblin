@@ -14,7 +14,7 @@ use gnoblin_config::{Config, Fault, Resolution, Status, Store, StoreError};
 use gnoblin_testkit::RuntimeDir;
 use serde_json::json;
 
-use support::{flag, int, number, table, text};
+use support::{flag, int, number, table};
 
 fn config(document: gnoblin_config::Value) -> Config {
     Config::from_value(document).expect("the test document is valid")
@@ -71,28 +71,6 @@ fn the_stored_document_is_private_and_leaves_no_temporary_file() {
         .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, vec!["last-good-config.json".to_owned()]);
-}
-
-#[test]
-fn a_stored_document_holds_no_deprecated_spelling() {
-    let root = RuntimeDir::new("last-good-alias").expect("temp dir");
-    let store = Store::new(root.path());
-    let with_alias = config(table([("window-management", table([("focus-mode", text("sloppy"))]))]));
-    assert_eq!(
-        with_alias.deprecations().len(),
-        1,
-        "the document used a deprecated spelling"
-    );
-    store.save(&source(&root), &with_alias).expect("save");
-
-    let stored = fs::read_to_string(store.path()).expect("read the stored document");
-    assert!(stored.contains("hover"), "the current spelling is stored");
-    assert!(!stored.contains("sloppy"), "the deprecated spelling is not stored");
-    let loaded = store.load(&source(&root)).expect("load");
-    assert!(
-        loaded.config.deprecations().is_empty(),
-        "a stored document needs no rewrite"
-    );
 }
 
 #[test]

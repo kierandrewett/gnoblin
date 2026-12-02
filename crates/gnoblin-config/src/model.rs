@@ -1,8 +1,8 @@
 //! The shared shapes of the configuration document.
 //!
 //! These are the few types that both the generated code and the hand-written
-//! engine have to name: how an enumerated setting parses, what a deprecated
-//! spelling is, how a setting's value kind and default are described, and the
+//! engine have to name: how an enumerated setting is spelled, how a setting's value kind and default are described,
+//! and the
 //! `"inherit"` marker. Everything that only exists to describe the document
 //! lives here so the generated module can import it and stay a list of
 //! declarations.
@@ -12,8 +12,6 @@
 //! emit its own vocabulary, and a schema cannot describe how a schema is read.
 
 use std::fmt;
-
-use crate::path::Path;
 
 /// A setting that accepts a value or the word `"inherit"`.
 ///
@@ -53,7 +51,7 @@ pub trait SettingEnum: Copy + fmt::Debug + PartialEq + Eq {
     /// The stored spelling of a variant.
     fn as_text(self) -> &'static str;
 
-    /// This setting's identity, for the alias table and the reference.
+    /// This setting's identity, for the reference.
     fn spec() -> EnumSpec;
 }
 
@@ -71,8 +69,7 @@ pub struct EnumSpec {
 }
 
 impl EnumSpec {
-    /// The accepted values, spelled for a reader, including the deprecated
-    /// spellings that still parse.
+    /// The accepted values, spelled for a reader.
     pub fn expected(&self) -> String {
         let mut expected = String::from("one of ");
         for (position, variant) in self.variants.iter().enumerate() {
@@ -81,90 +78,7 @@ impl EnumSpec {
             }
             expected.push_str(variant);
         }
-        let deprecated: Vec<&str> = crate::generated::ALIASES
-            .iter()
-            .filter(|alias| alias.setting == self.setting)
-            .map(|alias| alias.spelling)
-            .collect();
-        if !deprecated.is_empty() {
-            expected.push_str("; deprecated spellings still accepted: ");
-            for (position, spelling) in deprecated.iter().enumerate() {
-                if position > 0 {
-                    expected.push_str(", ");
-                }
-                expected.push_str(spelling);
-            }
-        }
         expected
-    }
-}
-
-/// A deprecated spelling and the current one it stands for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Alias {
-    /// The document key the spelling is written under.
-    pub setting: &'static str,
-    /// The spelling that is going away.
-    pub spelling: &'static str,
-    /// The current spelling it means.
-    pub canonical: &'static str,
-    /// The release that stops accepting the spelling.
-    pub removed_in: &'static str,
-}
-
-/// The outcome of parsing one enum value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnumParse<T> {
-    /// A current spelling.
-    Current(T),
-    /// A deprecated spelling, and the variant it means.
-    Deprecated {
-        /// The variant the spelling means.
-        value: T,
-        /// The spelling that was written.
-        spelling: &'static str,
-    },
-    /// Not a spelling of this setting at all.
-    Unsupported,
-}
-
-/// Parse `text` as `T`, accepting the deprecated spellings listed for `setting`.
-pub fn parse<T: SettingEnum>(setting: &str, text: &str) -> EnumParse<T> {
-    if let Some(value) = T::from_text(text) {
-        return EnumParse::Current(value);
-    }
-    for alias in crate::generated::ALIASES {
-        if alias.setting == setting
-            && alias.spelling == text
-            && let Some(value) = T::from_text(alias.canonical)
-        {
-            return EnumParse::Deprecated {
-                value,
-                spelling: alias.spelling,
-            };
-        }
-    }
-    EnumParse::Unsupported
-}
-
-/// A value written with a deprecated spelling, resolved to its current one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Deprecation {
-    /// Where the deprecated spelling was written.
-    pub path: Path,
-    /// The spelling that was written.
-    pub spelling: &'static str,
-    /// The spelling that replaces it.
-    pub canonical: &'static str,
-}
-
-impl fmt::Display for Deprecation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}: deprecated spelling \"{}\"; use \"{}\"",
-            self.path, self.spelling, self.canonical
-        )
     }
 }
 
