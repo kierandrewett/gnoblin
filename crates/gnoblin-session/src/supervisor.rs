@@ -9,7 +9,7 @@
 //!
 //! # What a child gets
 //!
-//! `gnoblin --role <role>` (the compositor with the shell's flags and path, or the isolated shell with them), in a process group of its own so a stop
+//! `gnoblin --role <role>` for the compositor and the services; the shell is the program discovery resolved, run as it is. Each runs in a process group of its own so a stop
 //! reaches its helpers, with the environment [`Effect::Spawn`] names. Descriptors beyond the
 //! standard three, when the child has a use for them:
 //!
@@ -113,48 +113,23 @@ const XR_PROGRAM: &str = "gnoblin-xr";
 /// handed its `view` connection this way and has no other way to reach the compositor's display.
 const WAYLAND_SOCKET: &str = "WAYLAND_SOCKET";
 
-/// The shell the session runs: what the launcher's discovery resolved before anything started, and how.
+/// The shell the session runs: what the launcher's discovery resolved before anything started.
 ///
-/// The guardian resolves the shell once and passes it down, so a session never starts
-/// a compositor it cannot give a shell to, and the compositor (or, isolated, the shell's own process) does not discover
-/// again: it loads exactly this file.
+/// The guardian resolves the shell once and passes it down, so a session never starts a compositor it cannot give a shell
+/// to. A shell is an ordinary program: the guardian starts it as the plan's `shell` child, with the privileged IPC stream
+/// and the report descriptor described in the module documentation, and the shell draws its own interface as a Wayland
+/// client and drives window management over the compositor's socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellPlan {
-    /// The module file to load, absolute.
+    /// The program to run, absolute.
     pub path: PathBuf,
-    /// The language discovery named for it (`native`, `python`, `js`, `ts` or another), so a launcher file's `language =` is
-    /// honoured; `None` lets the loader detect it.
-    pub language: Option<String>,
-    /// Reload the shell when its files change (`--watch`).
-    pub watch: bool,
-    /// Run the shell in a process of its own instead of the compositor's (`--isolate` or `[shell] isolate`).
-    pub isolate: bool,
 }
 
 impl ShellPlan {
-    /// A shell to run in the compositor's process, detected by the loader and not watched.
+    /// The shell that runs the program at `path`.
     #[must_use]
-    pub fn in_process(path: PathBuf) -> Self {
-        Self {
-            path,
-            language: None,
-            watch: false,
-            isolate: false,
-        }
-    }
-
-    /// The words that follow `--role compositor` or `--role shell`: the flags of this plan and then the path.
-    fn arguments(&self) -> Vec<std::ffi::OsString> {
-        let mut words: Vec<std::ffi::OsString> = Vec::new();
-        if self.watch {
-            words.push("--watch".into());
-        }
-        if let Some(language) = &self.language {
-            words.push("--language".into());
-            words.push(language.into());
-        }
-        words.push(self.path.clone().into());
-        words
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
     }
 }
 
@@ -167,8 +142,7 @@ pub struct SupervisorConfig {
     /// The XR extension binary, when the user opted in with [`XR_VARIABLE`] and it was found.
     /// Without it the plan has no `xr` child.
     pub xr_program: Option<PathBuf>,
-    /// The shell the session runs. In process, the compositor child is started with it and the plan has no shell child;
-    /// isolated, the compositor is started alone and the plan's `shell` child is started with it.
+    /// The shell the session runs: the plan's `shell` child starts it.
     pub shell: ShellPlan,
     /// The children to supervise.
     pub plan: Plan,
@@ -190,8 +164,7 @@ impl SupervisorConfig {
     /// The configuration the process finds: the standard plan, the C supervisor's numbers and
     /// the recovery state under `$XDG_STATE_HOME/gnoblin`.
     ///
-    /// An in-process `shell` is loaded by the compositor and the plan has no shell child; an isolated one is the plan's `shell`
-    /// child.
+    /// The `shell` is the plan's `shell` child: a program of its own, which the guardian starts after the services.
     ///
     /// # Errors
     ///
@@ -234,9 +207,6 @@ impl SupervisorConfig {
         };
         let mut plan = Plan::standard(false, portal_program.is_some(), xr_program.is_some(), Vec::new())
             .map_err(SupervisorError::Plan)?;
-        if !shell.isolate {
-            plan = plan.without_shell();
-        }
         let mut rules = Rules::standard(&inherited);
         let mut tick = Duration::from_millis(200);
         if std::env::var_os(TEST_FAST_VARIABLE).is_some() {
@@ -618,20 +588,11 @@ impl Supervisor {
                     .expect("the xr child is planned only when its binary was found");
                 Command::new(program)
             }
-            ChildKind::Compositor | ChildKind::Shell | ChildKind::Services | ChildKind::Front => {
+            ChildKind::Shell => Command::new(&self.config.shell.path),
+            ChildKind::Compositor | ChildKind::Services | ChildKind::Front => {
                 let mut command = Command::new(&self.config.program);
                 let role = self.role_name(spec).unwrap_or_else(|| "guardian".to_owned());
                 command.arg("--role").arg(role);
-                // The shell is loaded by the compositor, in its process, unless it is isolated; then the shell's own process
-                // is the one that is told which.
-                let loads_shell = match spec.kind {
-                    ChildKind::Compositor => !self.config.shell.isolate,
-                    ChildKind::Shell => true,
-                    _ => false,
-                };
-                if loads_shell {
-                    command.args(self.config.shell.arguments());
-                }
                 command
             }
         }
@@ -1222,7 +1183,7 @@ mod xr_tests {
             program: PathBuf::from("/nonexistent/gnoblin"),
             portal_program: None,
             xr_program: Some(program),
-            shell: ShellPlan::in_process(PathBuf::from("/nonexistent/shell.so")),
+            shell: ShellPlan::new(PathBuf::from("/nonexistent/shell")),
             plan,
             rules: Rules::standard(&inherited),
             recovery: Recovery::default(),
@@ -1256,50 +1217,7 @@ mod xr_tests {
     }
 
     #[test]
-    fn the_compositor_is_started_with_the_shell_and_no_other_role_is() {
-        let (mut supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
-        let arguments = |supervisor: &Supervisor, kind: ChildKind| -> Vec<String> {
-            let spec = supervisor
-                .guardian
-                .plan()
-                .children()
-                .iter()
-                .find(|child| child.kind == kind)
-                .expect("the plan has the child")
-                .clone();
-            supervisor
-                .command(&spec)
-                .get_args()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect()
-        };
-        supervisor.config.shell = ShellPlan::in_process(PathBuf::from("/shells/libshell.so"));
-        assert_eq!(
-            arguments(&supervisor, ChildKind::Compositor),
-            ["--role", "compositor", "/shells/libshell.so"]
-        );
-        supervisor.config.shell = ShellPlan {
-            path: PathBuf::from("/shells/shell.py"),
-            language: Some("python".to_owned()),
-            watch: true,
-            isolate: false,
-        };
-        assert_eq!(
-            arguments(&supervisor, ChildKind::Compositor),
-            [
-                "--role",
-                "compositor",
-                "--watch",
-                "--language",
-                "python",
-                "/shells/shell.py"
-            ],
-            "the flags come before the path"
-        );
-    }
-
-    #[test]
-    fn an_isolated_shell_is_the_shell_childs_and_the_compositor_starts_alone() {
+    fn the_compositor_is_started_as_a_role_and_the_shell_as_its_own_program() {
         let inherited = InheritedEnvironment {
             prefix: "/usr",
             path: "/usr/bin:/bin",
@@ -1315,22 +1233,17 @@ mod xr_tests {
             program: PathBuf::from("/nonexistent/gnoblin"),
             portal_program: None,
             xr_program: None,
-            shell: ShellPlan {
-                path: PathBuf::from("/shells/libshell.so"),
-                language: None,
-                watch: false,
-                isolate: true,
-            },
+            shell: ShellPlan::new(PathBuf::from("/shells/panel")),
             plan,
             rules: Rules::standard(&inherited),
             recovery: Recovery::default(),
-            recovery_path: std::env::temp_dir().join(format!("gnoblin-iso-recovery-{}", std::process::id())),
+            recovery_path: std::env::temp_dir().join(format!("gnoblin-shell-recovery-{}", std::process::id())),
             tick: Duration::from_millis(10),
             raw_services: false,
         };
         let (sink, _lines, _dropped) = raw::RawSink::channel();
         let supervisor = Supervisor::new(config, sink);
-        let command = |kind: ChildKind| -> Vec<String> {
+        let command = |kind: ChildKind| -> (std::ffi::OsString, Vec<String>) {
             let spec = supervisor
                 .guardian
                 .plan()
@@ -1339,14 +1252,27 @@ mod xr_tests {
                 .find(|child| child.kind == kind)
                 .expect("the plan has the child")
                 .clone();
-            supervisor
-                .command(&spec)
-                .get_args()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect()
+            let command = supervisor.command(&spec);
+            (
+                command.get_program().to_owned(),
+                command
+                    .get_args()
+                    .map(|argument| argument.to_string_lossy().into_owned())
+                    .collect(),
+            )
         };
-        assert_eq!(command(ChildKind::Compositor), ["--role", "compositor"]);
-        assert_eq!(command(ChildKind::Shell), ["--role", "shell", "/shells/libshell.so"]);
+        assert_eq!(
+            command(ChildKind::Compositor),
+            (
+                std::ffi::OsString::from("/nonexistent/gnoblin"),
+                vec!["--role".to_owned(), "compositor".to_owned()]
+            )
+        );
+        assert_eq!(
+            command(ChildKind::Shell),
+            (std::ffi::OsString::from("/shells/panel"), Vec::<String>::new()),
+            "the shell is the program discovery resolved, run with no role and no arguments"
+        );
     }
 
     #[test]

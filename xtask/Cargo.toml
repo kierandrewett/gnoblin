@@ -12,17 +12,6 @@ publish.workspace = true
 # files. Neither dependency is linked into a shipped binary.
 serde_json.workspace = true
 gnoblin-schema = { path = "../crates/gnoblin-schema" }
-# `abi-check` and `abi-header` read the ABI crate's own declarations (layouts, constants, exports), so the lock and
-# the C header are computed from what the compiler saw. `dist-check` and the dist tests also build its link stub.
-gnoblin-core-abi = { path = "../crates/gnoblin-core-abi", features = ["build-support"] }
-# The std library's ABI is read the same way: its lock, its header and its link stub (`gnoblin-std-abi`).
-gnoblin-std-abi = { path = "../crates/gnoblin-std-abi", features = ["build-support"] }
-# And the services library's (`gnoblin-services-abi`).
-gnoblin-services-abi = { path = "../crates/gnoblin-services-abi", features = ["build-support"] }
-# The generator of every language SDK: `dist` installs its editor files and `docs-parity` reads its TypeScript surface.
-gnoblin-sdkgen = { path = "../crates/gnoblin-sdkgen" }
-# The declarations a prefix installs (`share/gnoblin/types/`): the globals and the tsconfig, from the crate `gnoblinctl types init` writes them with.
-gnoblin-js-types = { path = "../crates/gnoblin-js-types" }
 
 # The duplicate-type report parses every crate's Rust source, so it needs the
 # parser rather than a pattern match. These are build-tool dependencies only:
@@ -38,8 +27,6 @@ serde.workspace = true
 toml.workspace = true
 # The install manifest records a sha256 for every file the install writes.
 sha2.workspace = true
-# `watch-shell` rebuilds a native shell with the shell host's build step and watches its source with the host's file watcher.
-gnoblin-shell-host = { path = "../crates/gnoblin-shell-host" }
 
 [dev-dependencies]
 tempfile = "3.23.0"

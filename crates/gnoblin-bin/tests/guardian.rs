@@ -11,12 +11,11 @@
 //! has. Both are the shipped interfaces: a line this file looks for is a line an operator
 //! sees.
 //!
-//! # The shell is an isolated child
+//! # The shell is a child program
 //!
-//! Every session here runs its shell with `--isolate`: the shell is then a child of the guardian (`gnoblin --role shell`) with a
-//! privileged connection and a report descriptor of its own, which is the supervision these tests are about. A shell in the
-//! compositor's process is `tests/native_shell.rs`'s. The shell is a native example module, so a session needs no runtime
-//! library and no configuration directory.
+//! The shell is an ordinary program, a child of the guardian with a privileged connection and a report descriptor of its
+//! own, which is the supervision these tests are about. The tests' shell is a shell script that reports ready and waits, so a
+//! session needs no runtime library and no configuration directory.
 //!
 //! # Why every test sets `GNOBLIN_TEST_FAST`
 //!
@@ -37,8 +36,15 @@ use gnoblinctl::SocketConnection;
 use rustix::process::{Pid, Signal};
 use tempfile::TempDir;
 
-mod support;
-use support::native_shell::shells;
+/// A shell that does what the guardian asks of one: it reports ready and that it accepted its (empty) configuration on the
+/// report descriptor, then stays up like a shell that serves a desktop.
+const MINIMAL_SHELL: &str = "#!/bin/sh\n\
+     printf 'ready\\n\\n' >&\"$GNOBLIN_READY_FD\"\n\
+     printf 'config-accepted 0\\n' >&\"$GNOBLIN_READY_FD\"\n\
+     exec sleep 3600\n";
+
+/// A shell that exits at once on every start.
+const CRASHING_SHELL: &str = "#!/bin/sh\nexit 1\n";
 
 /// The binary under test, built by cargo for this test.
 const BIN: &str = env!("CARGO_BIN_EXE_gnoblin");
@@ -107,20 +113,22 @@ impl Session {
 
     /// Start a session with extra environment for the guardian and its children.
     fn start_with(extra: &[(&str, &str)]) -> Session {
-        Session::start_shell(&shells().minimal, extra)
+        Session::start_shell(MINIMAL_SHELL, extra)
     }
 
-    /// Start a session whose isolated shell is `shell`, with extra environment for the guardian and its children.
-    fn start_shell(shell: &std::path::Path, extra: &[(&str, &str)]) -> Session {
+    /// Start a session whose shell is the program `script`, with extra environment for the guardian and its children.
+    fn start_shell(script: &str, extra: &[(&str, &str)]) -> Session {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
         let log = directory.path().join("session.log");
         let file = std::fs::File::create(&log).expect("the log file");
         let bus = Bus::start();
+        let shell = directory.path().join("shell");
+        std::fs::write(&shell, script).expect("the shell program");
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).expect("executable");
         let mut command = Command::new(BIN);
         command
-            .arg("--isolate")
-            .arg(shell)
+            .arg(&shell)
             .env("XDG_RUNTIME_DIR", directory.path())
             // The portal child owns a name on the session bus, so the session gets a bus of its own: the
             // ambient one is another session's (or, on a build machine, there is none at all).
@@ -551,14 +559,9 @@ fn a_killed_shell_restarts_and_reports_again() {
 
 #[test]
 fn a_crash_looping_shell_is_cut_off_and_reported() {
-    // The shell exits at once on every start (the fault fixture fails its `init` when told to), which is the crash loop the
-    // circuit breaker exists for. With the fast ladder it is three restarts and then a stop.
-    let fixture = tempfile::tempdir().expect("a fixture directory");
-    std::fs::write(fixture.path().join("fail-init"), "").expect("the command file");
-    let session = Session::start_shell(
-        &shells().fault,
-        &[("GNOBLIN_FIXTURE_DIR", fixture.path().to_str().expect("a path"))],
-    );
+    // The shell exits at once on every start, which is the crash loop the circuit breaker exists for. With the fast ladder
+    // it is three restarts and then a stop.
+    let session = Session::start_shell(CRASHING_SHELL, &[]);
     let log = session.wait_for("the session is degraded");
     assert!(
         log.contains("failed after 3 restarts"),
@@ -719,7 +722,7 @@ fn a_crash_looping_xr_extension_is_dropped_and_the_session_carries_on() {
 
 #[test]
 fn the_guardian_refuses_to_start_without_a_runtime_directory() {
-    let shell = &shells().minimal;
+    let shell = "/bin/true";
     // A guardian with nowhere to put a socket is a session manager's configuration error, and
     // it says so instead of starting children that cannot connect.
     let output = Command::new(BIN)

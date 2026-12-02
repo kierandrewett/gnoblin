@@ -1,8 +1,7 @@
 //! A locked session and the peers that drive it: a tree connection that holds the tree or observes it, the keyboard a
 //! test types a password on, and the lock taken the way the screensaver service takes it.
 //!
-//! `lock_card.rs` proves the built-in card against a shell that holds the tree over the socket; `inproc_shell.rs` proves it
-//! against a shell that runs in the compositor process. Both read the lock the same way, so the code is one.
+//! `lock_card.rs` proves the built-in card against a shell that holds the tree over the socket.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

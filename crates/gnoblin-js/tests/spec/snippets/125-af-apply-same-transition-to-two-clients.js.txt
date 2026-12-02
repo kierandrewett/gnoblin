@@ -1,4 +1,0 @@
-gnoblin.requestTransition(() => {
-  firefox.style.opacity = 1;
-  terminal.style.opacity = 0.5;
-}, { duration: 220 });
