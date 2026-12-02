@@ -135,14 +135,14 @@ compositor {
 
 The first place in this list that gives exactly one shell wins.
 
-| Tier | Source                                                                                             | What it names                                                     |
-| ---- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1    | The command line: `PATH`, or `--shell NAME`                                                        | The path as given, or the installed shell of that name.           |
-| 2    | `GNOBLIN_SHELL`                                                                                    | A path when the value has a `/`, else a name. Empty is ignored.   |
-| 3    | `shell.so`, `shell.py`, `shell.js`, `shell.mjs`, `shell.ts` or `shell.mts` in the config directory | The file that is there.                                           |
-| 4    | `$XDG_DATA_HOME/gnoblin/shells/`                                                                   | An [installed shell](#installed-shells).                          |
-| 5    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry                                                   | An installed shell. The first directory that has one decides.     |
-| 6    | `<prefix>/share/gnoblin/default-shell/`                                                            | The shell a fresh install runs.                                   |
+| Tier | Source                                                                                             | What it names                                                   |
+| ---- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1    | The command line: `PATH`, or `--shell NAME`                                                        | The path as given, or the installed shell of that name.         |
+| 2    | `GNOBLIN_SHELL`                                                                                    | A path when the value has a `/`, else a name. Empty is ignored. |
+| 3    | `shell.so`, `shell.py`, `shell.js`, `shell.mjs`, `shell.ts` or `shell.mts` in the config directory | The file that is there.                                         |
+| 4    | `$XDG_DATA_HOME/gnoblin/shells/`                                                                   | An [installed shell](#installed-shells).                        |
+| 5    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry                                                   | An installed shell. The first directory that has one decides.   |
+| 6    | `<prefix>/share/gnoblin/default-shell/`                                                            | The shell a fresh install runs.                                 |
 
 The config directory is `$XDG_CONFIG_HOME/gnoblin` when that is an absolute path, else `~/.config/gnoblin`. Without the XDG
 variables, tier 4 is `~/.local/share/gnoblin/shells/`, and tier 5 is `/usr/local/share/gnoblin/shells/` then

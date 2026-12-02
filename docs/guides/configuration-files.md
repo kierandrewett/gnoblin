@@ -89,20 +89,20 @@ output "DP-1" {
 }
 ```
 
-| Rule            | Behaviour                                                                                            |
-| --------------- | ---------------------------------------------------------------------------------------------------- |
-| Where           | At the top level only. An `include` inside a section is an error.                                    |
+| Rule            | Behaviour                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Where           | At the top level only. An `include` inside a section is an error.                                         |
 | Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`. |
-| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                   |
-| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                    |
-| Hidden files    | A glob never matches a name that starts with `.`, and never matches a directory.                     |
-| Empty glob      | Not an error.                                                                                        |
-| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                        |
-| Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8. |
-| Syntax error    | Always an error, in any file.                                                                        |
-| Nesting         | A file may include files. More than 16 levels deep is an error.                                      |
-| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                        |
-| The same file   | A second include of a file is skipped with a warning that names both lines.                          |
+| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                        |
+| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                         |
+| Hidden files    | A glob never matches a name that starts with `.`, and never matches a directory.                          |
+| Empty glob      | Not an error.                                                                                             |
+| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                             |
+| Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8.      |
+| Syntax error    | Always an error, in any file.                                                                             |
+| Nesting         | A file may include files. More than 16 levels deep is an error.                                           |
+| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                             |
+| The same file   | A second include of a file is skipped with a warning that names both lines.                               |
 
 ### How sections merge
 
@@ -166,19 +166,19 @@ clock-sync {
 }
 ```
 
-| Key       | Value   | What it does                                                 |
-| --------- | ------- | ------------------------------------------------------------ |
-| `enabled` | boolean | `false` turns the plugin off, `true` turns it on             |
-| `path`    | string  | The file to load instead of searching for the plugin         |
-| `command` | string  | The program of a plugin that runs as one                     |
-| `isolate` | boolean | Run the plugin in a child process                            |
-| `watch`   | boolean | Reload the plugin when its file changes                      |
+| Key       | Value   | What it does                                         |
+| --------- | ------- | ---------------------------------------------------- |
+| `enabled` | boolean | `false` turns the plugin off, `true` turns it on     |
+| `path`    | string  | The file to load instead of searching for the plugin |
+| `command` | string  | The program of a plugin that runs as one             |
+| `isolate` | boolean | Run the plugin in a child process                    |
+| `watch`   | boolean | Reload the plugin when its file changes              |
 
 Every other key in a plugin section belongs to the plugin. A section that names a plugin that is not installed is ignored,
 so turning a plugin off never breaks the file. A name one typing mistake away from one of the compositor's sections, such as
 `cursr`, is a warning that says what you probably meant.
 
-### Reload
+## Reload config.kdl
 
 A running session watches `config.kdl`, every file it includes and the directory each glob reads. Saving any of them, an editor's
 save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
