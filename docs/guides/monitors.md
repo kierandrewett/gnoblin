@@ -1,10 +1,63 @@
 # Monitors
 
-A monitor's mode, scale, rotation, position and power are the settings of an output profile. A profile selects the hardware
-with a match, and the shell applies it whenever that monitor is connected, so it survives unplugging and hotplug. Put the
-profiles in your [shell file](/guides/configuration-files).
+A monitor's mode, scale, rotation, position and power are the settings of an output. There are two places to set them. An
+`output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector. An output
+profile in your [shell file](/guides/configuration-files) is code: it selects the hardware with a match, and it can place one
+monitor against another. Either way the settings apply whenever the monitor is connected, so they survive unplugging and
+hotplug. Use one of the two for a given monitor.
 
-## Set up a monitor
+## Set a monitor in config.kdl
+
+This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, and a second monitor to its right:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+
+// One section for each connector. `gnoblinctl output list` prints the names.
+output "DP-1" {
+    // The video mode: preferred, WIDTHxHEIGHT, or WIDTHxHEIGHT@HERTZ.
+    mode "3440x1440@144"
+    // 0.5 to 4. It wins over monitors.global-scale for this output.
+    scale 1.25
+    // Both x and y, in logical pixels. Leave it out and the output follows the row of outputs.
+    position x=0 y=0
+}
+
+output "HDMI-A-1" {
+    // The monitor's own preferred mode.
+    mode "preferred"
+    // 3440 / 1.25 = 2752 logical pixels from the left, which is the right edge of DP-1.
+    position x=2752 y=0
+}
+
+// Every output that has no scale of its own starts at this integer scale.
+monitors {
+    global-scale 2
+}
+```
+
+| Setting       | Values                                                                       | Default                 |
+| ------------- | ---------------------------------------------------------------------------- | ----------------------- |
+| `mode`        | `preferred`, `WIDTHxHEIGHT`, or `WIDTHxHEIGHT@HERTZ` such as `3440x1440@144` | the monitor's preferred |
+| `scale`       | 0.5 to 4                                                                     | the backend's           |
+| `supersample` | 1 to 16; 1, 2 and 4 are recommended                                          | 1                       |
+| `transform`   | `normal` is the only one drawn; the other seven names are refused, see below | `normal`                |
+| `position`    | `x=` and `y=`, whole numbers; give both or neither                           | follows the row         |
+| `enabled`     | `#true`, `#false`                                                            | `#true`                 |
+| `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
+
+- **When it applies.** A section applies when its connector appears and again when the section changes. A section for a
+  monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no rate takes the highest rate the monitor lists at
+  that size.
+- **All or nothing.** The sections of one document apply as one transaction. If the compositor refuses a mode or a layout, every
+  output keeps what it had and the refusal is written to the log with the connector and the setting. When a transaction is
+  refused, each section is then tried on its own.
+- **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An
+  output the file never names keeps what you set with `gnoblinctl output call ID apply`.
+- **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
+  whole, scale and position included, and `gnoblinctl config validate` warns at the line that wrote it.
+
+## Set up a monitor in the shell
 
 This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, and a second monitor to its right, aligned at
 the top:

@@ -29,6 +29,22 @@ The `appearance` section of Gnoblin's configuration is the only source. It sets 
 The compositor publishes the section as one settings object. The Settings portal serves that object to applications as
 `org.freedesktop.appearance`, and a change reaches the applications that are already running.
 
+Write the section in [config.kdl](/guides/configuration-files):
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+appearance {
+    // default, prefer-dark or prefer-light.
+    color-scheme "prefer-dark"
+    // A named accent, or a #rrggbb colour.
+    accent "teal"
+    // Suppress animations and tell applications to stop animating.
+    reduced-motion #false
+    // Tell applications to use a high-contrast theme.
+    high-contrast #false
+}
+```
+
 Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not change the preference. Gnoblin writes dconf instead:
 
 - When the session starts, the services role writes a dconf layer from the settings object, for the apps that read GSettings,

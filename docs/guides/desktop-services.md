@@ -166,13 +166,16 @@ reads it once, when it starts, so a change takes effect at the next session.
 | `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.         |
 | `off`  | Gnoblin never claims the name. A shell's `serve` fails with `denied`.                                                    |
 
-```toml
-[notifications]
-server = "auto"
+```kdl
+// ~/.config/gnoblin/config.kdl
+notifications {
+    // auto, on or off, from the table above.
+    server "auto"
+}
 ```
 
 Gnoblin never takes the name from another daemon. If Mako or dunst holds it, `serve` fails with `busy` and names the
-holder, and with `on` the log says the name could not be claimed. Stop the other daemon, or set `server = "off"` to keep it.
+holder, and with `on` the log says the name could not be claimed. Stop the other daemon, or set `server "off"` to keep it.
 The private interface the shell reaches the daemon through refuses callers in a sandbox.
 
 ## Location

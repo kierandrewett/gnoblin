@@ -61,7 +61,7 @@ To diagnose it:
 
 These commands do not connect to a session, and work before Gnoblin is running:
 
-- `gnoblinctl config validate FILE` and `gnoblinctl config init`.
+- `gnoblinctl config validate [FILE]` and `gnoblinctl config init`.
 - `gnoblinctl check FILE` and `gnoblinctl types init`.
 
 `gnoblinctl console` does not use the compositor's socket either: it connects to the JavaScript shell's console (see
@@ -193,24 +193,34 @@ gnoblinctl output call 6 apply supersample=2
 - `gnoblinctl config get` prints the configuration the compositor last accepted.
 - `gnoblinctl config reload` asks the runtime to re-read its configuration. When the runtime runs a shell file (see
   [Start Gnoblin](/starting-gnoblin)), the request reloads that shell file as well.
-- `gnoblinctl config validate FILE` checks a file with the runtime's parser. It
-  needs no session.
+- `gnoblinctl config validate [FILE]` checks a `config.kdl`, and every file it includes, with the runtime's own reader. With
+  no `FILE` it checks the `config.kdl` in your config directory. It needs no session.
 - `gnoblinctl config init [DIR] [--language typescript|python|rust] [--force] [--sdk PATH]` writes a starter shell in the
   language you choose: TypeScript, Python or Rust (see [Write your first shell](/write-your-first-shell)). It needs
   no session.
 
 ```sh
-gnoblinctl config validate FILE
+gnoblinctl config validate                 # ~/.config/gnoblin/config.kdl
+gnoblinctl config validate ./other.kdl     # a file you name
 ```
 
 ```text
 valid
 ```
 
+A file with a problem exits 1 with `invalid-config`, and every message names the file, line and column of the setting it
+is about, with a path relative to the config directory for a file it included:
+
+```text
+gnoblinctl: invalid-config: error: conf.d/20-bad.kdl:3:18: monitors.global-scale: expected an integer from 0 through 4
+```
+
+A deprecated spelling, a section no plugin owns and an `output` section the compositor will refuse (a `transform` other than
+`normal`) are warnings: they print after `valid`, and the exit code stays 0. A `config.kdl` that is not there is valid when
+you did not name it, and prints a `note:` that the session starts from the built-in configuration; a file you name must exist.
+
 A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it, so a syntax error exits 1 with the
 `error: file:line:column` block shown under [What a module check finds](#what-a-module-check-finds).
-
-A JSON document that does not parse exits 1 with `invalid-config`.
 
 `config reload` with a shell file reloads the shell first and then the configuration document, and the reply is
 one answer for both:
@@ -352,11 +362,11 @@ Next:
   1. Open /home/me/.config/gnoblin/rust-shell/src/lib.rs in your editor.
   2. Build it with `cargo build --manifest-path /home/me/.config/gnoblin/rust-shell/Cargo.toml`.
   3. Run it once, from a terminal, with `gnoblin /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so`.
-  4. To run it at every start, copy the library into the config directory with `cp /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so /home/me/.config/gnoblin/shell.so`, or set `[shell] path = "/home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so"` in /home/me/.config/gnoblin/config.toml.
+  4. To run it at every start, copy the library into the config directory with `cp /home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so /home/me/.config/gnoblin/shell.so`, or set `plugins { shell path="/home/me/.config/gnoblin/rust-shell/target/debug/libmyshell.so" }` in /home/me/.config/gnoblin/config.kdl.
 ```
 
 A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 4; the
-`[shell] path` setting is tier 3. Rebuild with the same `cargo build` line, and a running shell reloads the library.
+`shell path` entry of `plugins` is tier 3. Rebuild with the same `cargo build` line, and a running shell reloads the library.
 
 #### Refusals and `--force`
 

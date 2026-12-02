@@ -74,8 +74,16 @@ They are read at start, so a change needs a new session.
 The session asks the host to draw each window's frame and follows the answer. A host that draws its own frame gets none from
 Gnoblin. Otherwise Gnoblin draws a small one with a title, minimise, maximise and close buttons, and a border to resize from.
 
-Set `compositor.nested-decorations = "off"` to draw none. Sway answers server-side; GNOME offers no `xdg-decoration`, so
-Gnoblin draws its own there.
+To draw none, set `nested-decorations` in the `compositor` section of [config.kdl](/guides/configuration-files). Sway answers
+server-side; GNOME offers no `xdg-decoration`, so Gnoblin draws its own there.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+compositor {
+    // Never draw a frame of our own around a nested window.
+    nested-decorations "off"
+}
+```
 
 A nested session shares the host's input, size, scale and clipboard, and nothing more:
 
@@ -108,8 +116,16 @@ missing, the start stops with the failed step:
 | `the seat refused the GPU node`                    | Make the session the active one on its seat, and check that you may open the device.         |
 | `the GPU cannot give the renderer ...`             | Name the other renderer in `compositor.renderer`, or use `nested` or `headless`.             |
 
-It draws with OpenGL ES, or with Vulkan when `compositor.renderer = "vulkan"`. The software renderer is refused, because the
-CPU cannot scan out.
+It draws with OpenGL ES, or with Vulkan when the `compositor` section of `config.kdl` sets `renderer "vulkan"`. The software
+renderer is refused, because the CPU cannot scan out.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+compositor {
+    // gles is the default; vulkan is the other renderer that can scan out.
+    renderer "vulkan"
+}
+```
 
 - To drive a GPU other than the default, set `GNOBLIN_DRM_DEVICE=/dev/dri/cardN`.
 - Changing a monitor's mode is refused until the session starts with `GNOBLIN_DRM_MODESET=1`: a mode change blanks a real
@@ -123,7 +139,7 @@ The first place in this list that gives exactly one shell wins.
 | ---- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | 1    | The command line: `PATH`, or `--shell NAME`                                                        | The path as given, or the installed shell of that name.           |
 | 2    | `GNOBLIN_SHELL`                                                                                    | A path when the value has a `/`, else a name. Empty is ignored.   |
-| 3    | `[shell]` in `$XDG_CONFIG_HOME/gnoblin/config.toml`                                                | `default = "name"`, or `path = "..."`. Both together is an error. |
+| 3    | `plugins` in `$XDG_CONFIG_HOME/gnoblin/config.kdl`                                                 | An entry that names an installed shell, or `shell path="..."`.    |
 | 4    | `shell.so`, `shell.py`, `shell.js`, `shell.mjs`, `shell.ts` or `shell.mts` in the config directory | The file that is there.                                           |
 | 5    | `$XDG_DATA_HOME/gnoblin/shells/`                                                                   | An [installed shell](#installed-shells).                          |
 | 6    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry                                                   | An installed shell. The first directory that has one decides.     |
@@ -152,29 +168,44 @@ gnoblin --shell tiler
 `/usr/share/gnoblin/shells/` or any other `$XDG_DATA_DIRS` entry holds a system-wide shell (tier 6); a package ships its shell
 there. Tier 7 is the packaged default, described under [The packaged default](#the-packaged-default).
 
-### config.toml
+### config.kdl
 
-Set a default once:
+Set a default once, in the `plugins` block of [config.kdl](/guides/configuration-files):
 
-```toml
-# ~/.config/gnoblin/config.toml
-[shell]
-default = "tiler"        # the name of an installed shell, or
-# path = "~/dev/tiler/shell.ts"   # absolute, ~/..., or relative to this file
-# language = "ts"        # only to override how the file is detected
-# isolate = true         # run the shell in its own process, whichever tier chose it
+```kdl
+// ~/.config/gnoblin/config.kdl
+plugins {
+    // An entry that names an installed shell makes that shell the default.
+    tiler
+}
 ```
 
-| Key        | Accepted values                                           | Default                | Effect                             |
-| ---------- | --------------------------------------------------------- | ---------------------- | ---------------------------------- |
-| `default`  | An installed shell's name                                 | none                   | Names the shell to run. Tier 3.    |
-| `path`     | An absolute path, `~/...`, or a path relative to the file | none                   | The shell to run. Tier 3.          |
-| `language` | `native`, `python`, `js`, `ts`, or a runtime's name       | detected from the file | How to load the file.              |
-| `isolate`  | `true` or `false`                                         | `false`                | Runs the shell in its own process. |
+Or point at a shell file instead of naming one:
 
-`default` and `path` together are an error. An unknown key is a warning. `isolate` is read whichever tier chose the shell; the
-other keys are read when the lookup reaches tier 3. A `config.toml` that cannot be read ends the start only when the lookup
-reaches it, and is a warning when a higher tier chose the shell.
+```kdl
+// ~/.config/gnoblin/config.kdl
+// Run the shell in its own process, whichever tier chose it.
+plugins isolate=#true {
+    // The path is absolute, ~/..., or relative to the directory of this file.
+    // It wins over a name.
+    shell path="~/dev/tiler/shell.ts"
+}
+```
+
+| Entry                  | Accepted values                                           | Effect                                                          |
+| ---------------------- | --------------------------------------------------------- | --------------------------------------------------------------- |
+| `NAME`                 | The name of an installed shell                            | Names the shell to run. Tier 3.                                 |
+| `shell path="..."`     | An absolute path, `~/...`, or a path relative to the file | The shell to run. Tier 3. It wins over a name.                  |
+| `isolate=#true`        | `#true` or `#false`, on the `plugins` block               | Runs the shell in its own process, whichever tier chose it.     |
+| `shell isolate=#false` | `#true` or `#false`, on the `shell` entry                 | Overrides the block's `isolate` for the shell.                  |
+
+The first entry, in load order, that names an installed shell is the default. An entry that is a stock plugin's name, or has
+its own `path` or `command`, is an ordinary plugin and never the shell. An entry that names no installed shell is an ordinary
+plugin too, not an error. The language of a shell file is detected from its extension.
+
+`include` lines and globs work here as in the rest of the file. A `config.kdl` that does not parse, or a bad `plugins` block,
+ends the start when the lookup reaches tier 3, with `file:line:column: message` lines. It is only a warning when a higher tier
+chose the shell.
 
 ### Installed shells
 
@@ -234,7 +265,7 @@ gnoblin: no shell found.
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. /home/me/.config/gnoblin/config.toml   missing
+  3. /home/me/.config/gnoblin/config.kdl   missing
   4. /home/me/.config/gnoblin/shell.{so,py,js,mjs,ts,mts}   none present
   5. /home/me/.local/share/gnoblin/shells/  missing
   6. /usr/local/share/gnoblin/shells/  missing;  /usr/share/gnoblin/shells/  missing
@@ -242,18 +273,18 @@ Looked in this order:
 
 Run a shell directly:     gnoblin ./myshell.so
 Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)
-Set a default:            [shell] default = "NAME"  in /home/me/.config/gnoblin/config.toml
+Set a default:            plugins { NAME }  in /home/me/.config/gnoblin/config.kdl
 ```
 
 Several equal shells in one tier, such as a `shell.py` and a `shell.ts` in the config directory, print the same block under
 `gnoblin: several shells are equally preferred:` with each candidate and its language. The tier that holds them says how
 many, and later tiers say `not reached`.
 
-Choose one of three remedies: run one by path, pick one by name, or name a default in `config.toml`.
+Choose one of three remedies: run one by path, pick one by name, or name a default in `config.kdl`.
 
 A name that is not installed says so, offers the nearest installed name when one is within two edits, and lists what is
 installed and where Gnoblin looked. The first line ends with where the name came from: `(from the command line)`,
-`(from GNOBLIN_SHELL)` or `(from [shell] in /home/me/.config/gnoblin/config.toml)`. A path that does not exist is its own
+`(from GNOBLIN_SHELL)` or ``(from `plugins` in /home/me/.config/gnoblin/config.kdl)``. A path that does not exist is its own
 error (`gnoblin: ./nothere.so: no such file (from the command line).`).
 
 A shell that is found and cannot load prints the loader's own reason: the `dlopen` message for a missing library, both
@@ -282,7 +313,8 @@ By default the shell runs in the compositor's process, on a thread of its own. A
 compositor: a callback that never returns costs the shell its own events, and the lock screen falls back to the compositor's
 built-in card. A crash in native shell code, though, takes the process with it.
 
-`gnoblin --isolate` (or `[shell] isolate = true`) runs the shell as a child of the session instead, over the compositor's
+`gnoblin --isolate` (or `isolate=#true` on the `plugins` block of `config.kdl`) runs the shell as a child of the session
+instead, over the compositor's
 socket. The guardian restarts it with a back-off if it dies, and a segfault in shell code is the shell's alone. `gnoblinctl
 shell reload` reaches only a shell in the compositor's process; an isolated shell reloads with `--watch`.
 

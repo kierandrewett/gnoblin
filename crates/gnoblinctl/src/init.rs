@@ -470,9 +470,9 @@ fn init_rust(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: &mut d
         format!("Run it once, from a terminal, with `{run}`."),
         format!(
             "To run it at every start, copy the library into the config directory with `{install}`, or set \
-             `[shell] path = \"{}\"` in {}.",
+             `plugins {{ shell path=\"{}\" }}` in {}.",
             library.display(),
-            config_dir.join("config.toml").display()
+            config_dir.join("config.kdl").display()
         ),
     ];
     let theme = js::theme(io::stdout().is_terminal());

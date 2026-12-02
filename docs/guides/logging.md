@@ -28,8 +28,16 @@ component that has no entry of its own.
 GNOBLIN_LOG=wayland:debug,compositor:info,*:warn
 ```
 
-A bad entry is refused with a named error and the default applies. The `[logging]` section of `config.toml` sets the same levels,
-and `GNOBLIN_LOG` overrides it.
+A bad entry is refused with a named error and the default applies. The `logging` section of
+[config.kdl](/guides/configuration-files) sets the same levels, and `GNOBLIN_LOG` overrides it:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+logging {
+    // Which events are recorded, by level and by target: debug for gnoblin's own targets, warnings from the rest.
+    level "gnoblin=debug,warn"
+}
+```
 
 Libraries such as Smithay log through `tracing`, not through a component, so they follow the default level. `GNOBLIN_LOG=debug`
 turns their debug lines on as well. A value in `tracing`'s own syntax, such as `smithay=debug,warn`, is accepted too: it filters
@@ -47,9 +55,21 @@ This follows warnings and errors from the compositor's `wayland` component. The 
 
 ## Reading the log file
 
-Every record goes to `gnoblin.jsonl` in the log directory, one JSON object per line. The directory is `$XDG_STATE_HOME/gnoblin/log` by default. Three settings in the `[logging]` section change the file:
+Every record goes to `gnoblin.jsonl` in the log directory, one JSON object per line. The directory is `$XDG_STATE_HOME/gnoblin/log` by default. Three settings in the `logging` section of `config.kdl` change the file:
 
-- `file = false` stops writing it. The console still prints.
+```kdl
+// ~/.config/gnoblin/config.kdl
+logging {
+    // Stop writing the file. The console still prints.
+    file #false
+    // Keep the log somewhere else.
+    dir "/var/tmp/gnoblin-log"
+    // Rotate gnoblin.jsonl when it would pass 50 megabytes.
+    max-size-mb 50
+}
+```
+
+- `file #false` stops writing it. The console still prints.
 - `dir` names another directory.
 - `max-size-mb` rotates the file when a batch would take it past that size. The default, 0, never rotates. A rotated file is kept as `gnoblin.jsonl.1` (the most recent rotation) to `gnoblin.jsonl.3`, and the older copies are deleted.
 
