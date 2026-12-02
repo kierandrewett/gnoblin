@@ -46,7 +46,7 @@ fn an_unknown_role_is_a_command_line_error() {
     let output = gnoblin(&["--role", "daemon"]);
     assert_eq!(code(&output), 2, "a bad command line is exit 2");
     let message = stderr(&output);
-    for role in ["guardian", "compositor", "shell", "services", "check"] {
+    for role in ["guardian", "compositor", "services"] {
         assert!(message.contains(role), "the refusal lists `{role}`: {message}");
     }
     assert!(
@@ -73,16 +73,7 @@ fn the_help_documents_only_the_flags_this_build_has() {
     flags.dedup();
     assert_eq!(
         flags,
-        [
-            "--help",
-            "--isolate",
-            "--language",
-            "--list-shells",
-            "--role",
-            "--shell",
-            "--version",
-            "--watch"
-        ],
+        ["--help", "--list-shells", "--role", "--shell", "--version"],
         "{help}"
     );
     // The help says where the shell comes from: the tiers, in order, and what to do about an ambiguity.
@@ -109,23 +100,34 @@ fn a_path_and_a_name_together_are_a_usage_error() {
 }
 
 #[test]
-fn listing_shells_takes_no_flag_that_runs_one() {
-    for flag in ["--watch", "--isolate"] {
-        let output = gnoblin(&["--list-shells", flag]);
+fn the_flags_of_the_in_process_shell_are_gone() {
+    for flag in ["--watch", "--isolate", "--language"] {
+        let output = gnoblin(&[flag]);
         assert_eq!(code(&output), 2, "{flag}: {}", stderr(&output));
+        assert!(
+            stderr(&output).contains("unexpected argument"),
+            "{flag}: {}",
+            stderr(&output)
+        );
+    }
+}
+
+#[test]
+fn the_roles_that_are_not_here_are_a_command_line_error() {
+    for role in ["shell", "check"] {
+        let output = gnoblin(&["--role", role]);
+        assert_eq!(code(&output), 2, "{role}: {}", stderr(&output));
+        assert!(stderr(&output).contains("invalid value"), "{role}: {}", stderr(&output));
     }
 }
 
 #[test]
 fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
     for arguments in [
-        &["--role", "compositor", "--isolate"][..],
         &["--role", "compositor", "--list-shells"][..],
         &["--role", "compositor", "--shell", "tiler"][..],
-        &["--role", "services", "./x.so"][..],
-        &["--role", "services", "--watch"][..],
-        &["--role", "services", "--language", "python"][..],
-        &["--role", "shell"][..],
+        &["--role", "compositor", "/nonexistent/myshell"][..],
+        &["--role", "services", "./x"][..],
     ] {
         let output = gnoblin(arguments);
         assert_eq!(code(&output), 2, "{arguments:?}: {}", stderr(&output));
@@ -135,17 +137,6 @@ fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
             stderr(&output)
         );
     }
-}
-
-#[test]
-fn a_shell_path_that_is_not_a_file_is_refused_before_the_compositor_starts() {
-    let output = gnoblin(&["--role", "compositor", "/nonexistent/libshell.so"]);
-    assert_eq!(code(&output), 1, "{}", stderr(&output));
-    assert!(
-        stderr(&output).contains("cannot find the shell module"),
-        "{}",
-        stderr(&output)
-    );
 }
 
 #[test]

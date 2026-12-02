@@ -38,14 +38,6 @@ says what each is for, so you can tell before you run it.
 | `real-host-conformance.sh`                                                                                      | Run the nested backend against a real host compositor, Sway or Weston                        | by hand                                  |
 | `xr-smoke.sh`                                                                                                   | Whole-stack XR smoke test with a simulated headset                                           | by hand                                  |
 
-## Shell checks
-
-| Script                                    | What it does                                            | Run by          |
-| ----------------------------------------- | ------------------------------------------------------- | --------------- |
-| `js-typecheck.sh`, `js-lint.sh`           | Type-check and lint the TypeScript shell sources        | `just js-check` |
-| `js-types-check.sh`, `js-types-check.mjs` | Prove the editor files `gnoblinctl types init` writes   | `just js-check` |
-| `js-shell-screenshots.sh`                 | Take pictures of the shipped shell on a real compositor | by hand         |
-
 ## Quality, issues and documentation
 
 | Script                          | What it does                                                    |

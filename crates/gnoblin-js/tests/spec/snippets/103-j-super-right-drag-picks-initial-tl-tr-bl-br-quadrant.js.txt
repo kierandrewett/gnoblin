@@ -1,4 +1,0 @@
-const layout = new FloatingLayout({
-  triggers: { resize: "Super+MouseRight+Drag" },
-});
-layout.bindings.get("resize").edges = "quadrant";

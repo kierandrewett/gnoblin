@@ -251,11 +251,8 @@ const SESSION_BINARY: &str = "gnoblin-bin";
 /// that may link the compat host, because the compositor role it serves is what wires the adapters in.
 const CORE_LIBRARY: &str = "gnoblin-core-impl";
 
-/// The composition root. The launcher does not link it: it is a dependency of [`CORE_LIBRARY`].
+/// The composition root: the session binary's compositor role runs it.
 const COMPOSITION_ROOT: &str = "gnoblin-compositor";
-
-/// The leaf ABI crate whose link stub `crates/gnoblin-bin/build.rs` uses; the session binary may name it as a build dependency.
-const CORE_ABI_CRATE: &str = "gnoblin-core-abi";
 
 /// The crate that wires the compat adapters into a process. It is a compat crate but not an
 /// adapter, and the session binary is the only process that links it.
@@ -276,20 +273,22 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 /// policy crate directly would be a second composition root: two places deciding which
 /// backend runs, which IPC server serves and how a snapshot becomes an object.
 ///
-/// The composition root is not among them any more: the compositor role is `libgnoblin-core.so.1`'s
-/// (`gnoblin_main`), reached only through the link stub and never as a Cargo edge ([`core_through_abi`]).
+/// The composition root is among them: the compositor role is this binary's, so `gnoblin-compositor` is a normal dependency.
 ///
-/// What remains are role entry points, named because the binary is what runs a role:
-/// `gnoblin-session` for the guardian, `gnoblin-js` (until the script runtime moves into the core's
-/// shell host) and `gnoblin-services-role` for the two roles the guardian starts, and
-/// `gnoblin-shell-discovery`, the pure rule that names the shell a start runs. Each is the top of its
-/// own process, so an edge to it decides nothing the composition root decides — the compositor, the
-/// engine and the policy crates stay out of reach either way.
+/// What else it names are role entry points, named because the binary is what runs a role:
+/// `gnoblin-session` for the guardian and `gnoblin-services-role` for the role the guardian starts, and
+/// `gnoblin-shell-discovery`, the pure rule that names the shell a start runs; and the stock desktop policy the compositor
+/// role puts in the compositor's provider slots (the window manager, the portal dialogs, the accessibility filters the
+/// configuration observer turns on and the window-manager contract). Each is the top of its own process or a provider the
+/// composition root takes, so an edge to it decides nothing the composition root decides.
 const BINARY_ROOTS: &[&str] = &[
     "gnoblin-session",
-    "gnoblin-js",
     "gnoblin-services-role",
     "gnoblin-shell-discovery",
+    "gnoblin-std-wm",
+    "gnoblin-std-portal",
+    "gnoblin-wm-api",
+    "gnoblin-a11y",
 ];
 
 /// Foundation crates the launcher names for itself: the `logging` section it reads before it installs the log of a role
@@ -374,10 +373,6 @@ const RULES: &[Rule] = &[
     Rule {
         id: "binary-roots",
         check: binary_roots,
-    },
-    Rule {
-        id: "core-through-abi",
-        check: core_through_abi,
     },
     Rule {
         id: "log-isolation",
@@ -959,14 +954,8 @@ fn binary_roots(package: &Package, dep: &Dep) -> Option<String> {
     if package.name != SESSION_BINARY || dep.kind == DepKind::Dev {
         return None;
     }
-    // `build.rs` links `libgnoblin-core.so.1` through the ABI crate's link stub. The crate is a leaf with no
-    // behaviour, and only a build dependency: the binary never calls the core through it.
-    if dep.kind == DepKind::Build && dep.name == CORE_ABI_CRATE {
-        return None;
-    }
-    // The composition root and the library that links it are reached through the ABI alone: `core_through_abi` says so with
-    // its own id, and this rule leaves the edge to it.
-    if dep.name == COMPOSITION_ROOT || dep.name == CORE_LIBRARY {
+    // The compositor role is what the binary runs: the composition root is a normal dependency of it.
+    if dep.name == COMPOSITION_ROOT {
         return None;
     }
     if BINARY_ROOTS.contains(&dep.name.as_str())
@@ -984,25 +973,6 @@ fn binary_roots(package: &Package, dep: &Dep) -> Option<String> {
     }
     Some(format!(
         "the session binary depends on the composition root, the guardian and a role entry crate, not on `{}`; a second composition root decides the same things twice",
-        dep.name
-    ))
-}
-
-/// The launcher reaches the compositor only through `libgnoblin-core.so.1`: the link stub of `build.rs` and the one call of
-/// `gnoblin_main`. A Cargo edge from the launcher to the composition root, or to the
-/// library that links it, would compile the compositor into the executable as well as into the library: two copies, and
-/// a launcher that is a second composition root again. A development dependency is exempt for the reason the other binary
-/// rules give: a test may build a session in its own process, and that edge cannot ship.
-fn core_through_abi(package: &Package, dep: &Dep) -> Option<String> {
-    if package.name != SESSION_BINARY || dep.kind == DepKind::Dev {
-        return None;
-    }
-    if dep.name != COMPOSITION_ROOT && dep.name != CORE_LIBRARY {
-        return None;
-    }
-    Some(format!(
-        "the launcher reaches the compositor only through `libgnoblin-core.so.1` (the link stub and `gnoblin_main`), not through a {} dependency on `{}`",
-        dep.kind.as_str(),
         dep.name
     ))
 }
@@ -1607,27 +1577,6 @@ mod tests {
     }
 
     #[test]
-    fn the_session_binary_reaches_the_compositor_only_through_the_core_library() {
-        for library in ["gnoblin-compositor", "gnoblin-core-impl"] {
-            let found: Vec<String> = violations(&[("gnoblin-bin", &[library])])
-                .into_iter()
-                .filter(|line| line.contains("[core-through-abi]"))
-                .collect();
-            assert_eq!(found.len(), 1, "{library}: {found:?}");
-            assert!(
-                found[0].starts_with(&format!("gnoblin-bin -> {library} [core-through-abi]")),
-                "{found:?}"
-            );
-            // A development dependency may: a test builds a session in its own process, and that edge cannot ship.
-            assert!(
-                !edge_violations("gnoblin-bin", library, "dev")
-                    .iter()
-                    .any(|line| line.contains("[core-through-abi]")),
-            );
-        }
-    }
-
-    #[test]
     fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_shell_discovery_rule() {
         assert_eq!(
             violations(&[(
@@ -1894,12 +1843,7 @@ mod tests {
         assert_eq!(
             violations(&[(
                 "gnoblin-bin",
-                &[
-                    "gnoblin-session",
-                    "gnoblin-js",
-                    "gnoblin-services-role",
-                    "gnoblin-shell-discovery",
-                ],
+                &["gnoblin-session", "gnoblin-services-role", "gnoblin-shell-discovery",],
             )]),
             Vec::<String>::new()
         );
@@ -1961,25 +1905,6 @@ mod tests {
             reported[0].starts_with("gnoblin-service-polkit -> gnoblin-wayland [client-side-isolation]"),
             "unexpected violation: {}",
             reported[0]
-        );
-    }
-
-    #[test]
-    fn the_session_binary_may_build_against_the_core_abi_crate_but_not_call_it() {
-        let build_edge = |kind: serde_json::Value| {
-            let document = serde_json::json!({ "packages": [
-                { "name": "gnoblin-bin", "dependencies": [{ "name": "gnoblin-core-abi", "kind": kind }] },
-                { "name": "gnoblin-core-abi", "dependencies": [] },
-            ] });
-            let graph = from_json(&document.to_string()).expect("the fixture parses");
-            check(&graph).iter().map(DepViolation::to_string).collect::<Vec<_>>()
-        };
-        assert_eq!(build_edge(serde_json::json!("build")), Vec::<String>::new());
-        let normal = build_edge(serde_json::Value::Null);
-        assert_eq!(normal.len(), 1, "{normal:?}");
-        assert!(
-            normal[0].starts_with("gnoblin-bin -> gnoblin-core-abi [binary-roots]"),
-            "{normal:?}"
         );
     }
 
