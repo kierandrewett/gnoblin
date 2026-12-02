@@ -1,5 +1,5 @@
 <script lang="ts">
-    // An icon from the sprite in static/icons.svg (scripts/build-icons.mjs). Decorative unless it has a label.
+    // An icon from the sprite in static/icons.svg. Decorative unless it has a label.
     let { name, size = 20, label = "" }: { name: string; size?: number; label?: string } = $props();
 </script>
 

@@ -101,13 +101,11 @@ Links between pages work as written in `docs/`: `install-fedora.md`, `../guides/
 | `src/lib/site.ts`         | Project links, the setup command and the systems with an install guide               |
 | `static/icons.svg`        | Icon sprite: Bingux icons (MIT, `static/icons.COPYING`) and Simple Icons marks (CC0) |
 | `static/shots/`           | Screenshots as WebP and PNG at 1x and 2x                                             |
-| `scripts/build-icons.mjs` | Rebuilds the icon sprite and copies the Bingux app icons: `yarn icons`               |
 | `scripts/build-shots.mjs` | Rebuilds the screenshots from the original captures: `yarn shots`                    |
 | `scripts/check-pages.mjs` | The headless Chrome check                                                            |
 
-The icon sprite and the screenshots are committed, so a build needs neither the Bingux sources nor the original
-captures. Run `yarn icons` or `yarn shots` only to change them; set `BINGUX_MAIN` or `SHOTS_DIR` if those sources are
-not in the default place.
+The screenshots are committed, so a build needs no original captures. Run `yarn shots` only to change them; set
+`SHOTS_DIR` if the captures are not in the default place.
 
 Appearance: the site follows the system's light or dark setting until the reader chooses one with the button in the
 header. The choice is stored in `localStorage` and applied in `src/app.html` before the page is drawn.

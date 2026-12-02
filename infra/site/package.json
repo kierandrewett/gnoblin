@@ -18,7 +18,6 @@
     "lint": "eslint . && prettier --plugin prettier-plugin-svelte --check .",
     "format": "prettier --plugin prettier-plugin-svelte --write .",
     "test:pages": "node scripts/check-pages.mjs",
-    "icons": "node scripts/build-icons.mjs",
     "shots": "node scripts/build-shots.mjs"
   },
   "imports": {
