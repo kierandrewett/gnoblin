@@ -18,7 +18,12 @@
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
 //!   resolved without the output; it is applied on the connect step that follows. A mode, scale or supersample factor
 //!   the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it holds back
-//!   no later transaction; the section stays recorded as in force, and the next edit of it is applied as usual.
+//!   no later transaction.
+//! * A monitor that appears on a connector (a new output, or the same output reporting another EDID identity) has had
+//!   nothing of its section applied by a transaction: what the profile store gave it at connect may be a setting short
+//!   (one it dropped), or nothing (a profile bound to the monitor that was there before). So the connect step applies
+//!   the whole section to it, and until a transaction has taken the section the connector stays marked, so every later
+//!   document (a re-save, `gnoblinctl config reload`) tries the whole section again.
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
 //!   default; an output the document never mentioned keeps whatever a person set with `output apply`.
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
@@ -49,10 +54,21 @@ pub(crate) struct OutputSections {
     /// What is in force for each connector: applied to the output, or written into its parked profile. A section that
     /// was refused is not here, so the next edit is measured from what the output really has.
     done: BTreeMap<String, Section>,
-    /// The outputs the last step saw, so a connect or a removal runs a step.
-    seen: Vec<OutputId>,
+    /// The connectors whose monitor appeared since a transaction last took their section: the next step writes every
+    /// setting their section names, not only what changed since `done`.
+    fresh: BTreeSet<String>,
+    /// The outputs the last step saw, with the EDID identity each reported, so a connect, a removal or another monitor
+    /// on an output runs a step.
+    seen: Vec<(OutputId, Option<String>)>,
     /// A new document arrived and has not been applied yet.
     dirty: bool,
+}
+
+/// Whether `output` is a monitor the step before did not see: a new output, or one that now reports another identity.
+fn arrived(seen: &[(OutputId, Option<String>)], output: &Output) -> bool {
+    !seen
+        .iter()
+        .any(|(id, identity)| *id == output.id && identity.as_deref() == output.identity.as_deref())
 }
 
 /// One section ready to apply to a connected output.
@@ -123,21 +139,24 @@ fn resolve_mode(spelling: &str, modes: Option<&[DisplayMode]>, connector: &str) 
 /// applied.
 ///
 /// A setting `after` leaves out and `before` had goes back to its default. `modes` is the output's mode list, or
-/// `None` when it is not connected.
+/// `None` when it is not connected. `fresh` is set for a monitor no transaction has applied the section to yet: every
+/// setting `after` names is written, whatever `before` holds.
 fn lines(
     connector: &str,
     before: Option<&Section>,
     after: Option<&Section>,
     modes: Option<&[DisplayMode]>,
     global_scale: Option<u32>,
+    fresh: bool,
 ) -> Result<(Vec<String>, Section, bool), String> {
     let empty = Section::default();
     let (old, new) = (before.unwrap_or(&empty), after.unwrap_or(&empty));
     let mut out = Vec::new();
     let mut in_force = new.clone();
     let mut scale_reset = false;
+    let write = |differs: bool, named: bool| differs || (fresh && named);
 
-    if new.mode != old.mode {
+    if write(new.mode != old.mode, new.mode.is_some()) {
         match new.mode.as_deref() {
             Some(spelling) => match resolve_mode(spelling, modes, connector)? {
                 Some(text) => out.push(format!("mode={text}")),
@@ -152,7 +171,7 @@ fn lines(
             },
         }
     }
-    if new.scale != old.scale {
+    if write(new.scale != old.scale, new.scale.is_some()) {
         match new.scale {
             Some(scale) => out.push(format!("scale={scale}")),
             // The engine reads "default" as "leave as it is", so a scale that left the document is put back to the
@@ -163,16 +182,16 @@ fn lines(
             }
         }
     }
-    if new.supersample != old.supersample {
+    if write(new.supersample != old.supersample, new.supersample.is_some()) {
         out.push(format!("supersample={}", new.supersample.unwrap_or(1)));
     }
-    if new.transform != old.transform {
+    if write(new.transform != old.transform, new.transform.is_some()) {
         out.push(format!(
             "transform={}",
             transform_text(new.transform.unwrap_or(OutputTransform::Normal))
         ));
     }
-    if new.position != old.position {
+    if write(new.position != old.position, new.position.is_some()) {
         match &new.position {
             Some(position) => match (position.x, position.y) {
                 (Some(x), Some(y)) => out.push(format!("position={x},{y}")),
@@ -181,10 +200,10 @@ fn lines(
             None => out.push("position=auto".to_owned()),
         }
     }
-    if new.enabled != old.enabled {
+    if write(new.enabled != old.enabled, new.enabled.is_some()) {
         out.push(format!("enabled={}", new.enabled.unwrap_or(true)));
     }
-    if new.mirror_of != old.mirror_of {
+    if write(new.mirror_of != old.mirror_of, new.mirror_of.is_some()) {
         out.push(format!("mirror_of={}", new.mirror_of.as_deref().unwrap_or("")));
     }
     Ok((out, in_force, scale_reset))
@@ -273,14 +292,23 @@ impl OutputSections {
         let unchanged = backend
             .outputs()
             .iter()
-            .map(|output| output.id)
-            .eq(self.seen.iter().copied());
+            .map(|output| (output.id, output.identity.as_deref()))
+            .eq(self.seen.iter().map(|(id, identity)| (*id, identity.as_deref())));
         if !self.dirty && unchanged && from == to {
             return false;
         }
         let planned = if self.dirty || !unchanged {
             self.dirty = false;
-            self.seen = backend.outputs().iter().map(|output| output.id).collect();
+            let outputs = backend.outputs();
+            for output in outputs.iter().filter(|output| arrived(&self.seen, output)) {
+                self.fresh.insert(output.connector.clone());
+            }
+            self.fresh
+                .retain(|connector| outputs.iter().any(|output| &output.connector == connector));
+            self.seen = outputs
+                .iter()
+                .map(|output| (output.id, output.identity.clone()))
+                .collect();
             self.plan(state, backend, to)
         } else {
             Vec::new()
@@ -360,11 +388,12 @@ impl OutputSections {
             let before = self.done.get(&name);
             match outputs.iter().find(|output| output.connector == name) {
                 Some(output) => {
-                    if before == after {
+                    let fresh = self.fresh.contains(&name);
+                    if before == after && !fresh {
                         continue;
                     }
                     let modes = backend.output_modes(output.id);
-                    match lines(&name, before, after, Some(&modes), global_scale) {
+                    match lines(&name, before, after, Some(&modes), global_scale, fresh) {
                         Ok((text, _, scale_reset)) => match ProfileChange::parse(&text.join("\n")) {
                             Ok(change) => planned.push(Planned {
                                 id: output.id,
@@ -389,6 +418,7 @@ impl OutputSections {
         if entry.scale_reset {
             state.forget_profile_scale(&entry.connector);
         }
+        self.fresh.remove(&entry.connector);
         match entry.section {
             Some(section) => {
                 self.done.insert(entry.connector, section);
@@ -413,7 +443,7 @@ impl OutputSections {
             refused(name, "transform: this compositor draws only `normal`");
             return;
         }
-        let parked = lines(name, before, after, None, global_scale).and_then(|(text, in_force, scale_reset)| {
+        let parked = lines(name, before, after, None, global_scale, false).and_then(|(text, in_force, scale_reset)| {
             let change = ProfileChange::parse(&text.join("\n")).map_err(|error| error.to_string())?;
             Ok((change, in_force, scale_reset))
         });
@@ -474,7 +504,7 @@ mod tests {
             mirror_of: Some("DP-1".to_owned()),
             ..section()
         };
-        let (text, in_force, _) = lines("DP-2", None, Some(&new), Some(&modes()), None).expect("lines");
+        let (text, in_force, _) = lines("DP-2", None, Some(&new), Some(&modes()), None, false).expect("lines");
         assert_eq!(
             text,
             [
@@ -501,9 +531,9 @@ mod tests {
             enabled: Some(true),
             ..section()
         };
-        let (text, _, _) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None).expect("lines");
+        let (text, _, _) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None, false).expect("lines");
         assert_eq!(text, ["scale=2"]);
-        let (none, _, _) = lines("DP-2", Some(&new), Some(&new), Some(&modes()), None).expect("lines");
+        let (none, _, _) = lines("DP-2", Some(&new), Some(&new), Some(&modes()), None, false).expect("lines");
         assert!(none.is_empty());
     }
 
@@ -518,7 +548,7 @@ mod tests {
             enabled: Some(false),
             mirror_of: Some("DP-1".to_owned()),
         };
-        let (text, _, scale_reset) = lines("DP-2", Some(&old), None, Some(&modes()), Some(2)).expect("lines");
+        let (text, _, scale_reset) = lines("DP-2", Some(&old), None, Some(&modes()), Some(2), false).expect("lines");
         assert_eq!(
             text,
             [
@@ -562,7 +592,7 @@ mod tests {
             scale: Some(2.0),
             ..section()
         };
-        let (text, in_force, _) = lines("DP-2", None, Some(&new), None, None).expect("lines");
+        let (text, in_force, _) = lines("DP-2", None, Some(&new), None, None, false).expect("lines");
         assert_eq!(text, ["scale=2"]);
         assert_eq!(
             in_force.mode, None,
@@ -572,7 +602,7 @@ mod tests {
             mode: Some("1920x1080@59.94".to_owned()),
             ..section()
         };
-        let (text, _, _) = lines("DP-2", None, Some(&rated), None, None).expect("lines");
+        let (text, _, _) = lines("DP-2", None, Some(&rated), None, None, false).expect("lines");
         assert_eq!(text, ["mode=1920x1080@59.94"]);
     }
 
@@ -582,7 +612,7 @@ mod tests {
             position: Some(OutputPosition { x: Some(5), y: None }),
             ..section()
         };
-        let refusal = lines("DP-2", None, Some(&new), None, None).expect_err("half a position");
+        let refusal = lines("DP-2", None, Some(&new), None, None, false).expect_err("half a position");
         assert_eq!(refusal, "position: needs both x and y");
     }
 
@@ -592,9 +622,48 @@ mod tests {
             transform: Some(OutputTransform::Flipped270),
             ..section()
         };
-        let (text, _, _) = lines("DP-2", None, Some(&new), None, None).expect("lines");
+        let (text, _, _) = lines("DP-2", None, Some(&new), None, None, false).expect("lines");
         assert_eq!(text, ["transform=flipped-270"]);
         let change = ProfileChange::parse(&text.join("\n")).expect("the engine reads it");
         assert_ne!(change.orientation, Some(gnoblin_types::Orientation::Normal));
+    }
+
+    #[test]
+    fn a_monitor_new_to_its_connector_is_given_every_setting_its_section_names() {
+        let old = Section {
+            scale: Some(2.0),
+            supersample: Some(16),
+            enabled: Some(true),
+            ..section()
+        };
+        let new = Section {
+            scale: Some(2.0),
+            supersample: Some(16),
+            ..section()
+        };
+        let (text, _, scale_reset) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None, true).expect("lines");
+        assert_eq!(
+            text,
+            ["scale=2", "supersample=16", "enabled=true"],
+            "what the section names is written whatever was done before, and what left it goes back to its default"
+        );
+        assert!(!scale_reset);
+    }
+
+    #[test]
+    fn another_monitor_on_an_output_the_last_step_saw_has_arrived() {
+        let id = OutputId::new(5);
+        let mode = DisplayMode::new(1920, 1080, 60_000);
+        let monitor = |identity: Option<&str>| {
+            Output::new(id, "DP-1", mode, gnoblin_types::Scale::integral(1)).with_identity(identity.map(str::to_owned))
+        };
+        let seen = [(id, Some("AAA:1:1".to_owned()))];
+        assert!(!arrived(&seen, &monitor(Some("AAA:1:1"))), "the same monitor");
+        assert!(
+            arrived(&seen, &monitor(Some("BBB:2:2"))),
+            "another monitor on the same output"
+        );
+        assert!(arrived(&seen, &monitor(None)), "a monitor that reports no identity");
+        assert!(arrived(&[], &monitor(Some("AAA:1:1"))), "a new output");
     }
 }
