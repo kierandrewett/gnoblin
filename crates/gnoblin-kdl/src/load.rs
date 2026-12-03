@@ -10,7 +10,7 @@
 //! | Hidden files    | No wildcard (`*`, `?`, `[...]`, `**`) matches a leading `.`; write it out. Directories are never included. |
 //! | Empty glob      | Not an error. A drop-in directory may be empty or missing. A directory that exists and cannot be listed is an error. |
 //! | Missing file    | An error naming the include line. With `optional=true`, a missing file is a warning. A dangling symlink is a missing file. |
-//! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, invalid UTF-8.    |
+//! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, a named pipe, a device or a socket, invalid UTF-8. A named pipe or a device is refused without waiting for it. |
 //! | Syntax error    | Always an error, in any file, optional or not.                                                |
 //! | Position        | The included nodes take the place of the `include` line.                                      |
 //! | Recursion       | Allowed. More than 16 levels deep is an error.                                                |
@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
 
 use crate::ast::{self, Node, Scalar};
@@ -247,6 +247,13 @@ impl Loaded {
 /// in any file is not used.
 #[must_use]
 pub fn load(root: &Path, options: &Options) -> Loaded {
+    load_opened(root, open(root).as_ref(), options)
+}
+
+/// [`load`], with `root` already opened by [`open`]: the main file is read through that descriptor, so the caller knows which
+/// file was read whatever happens to the name meanwhile. Includes are opened by their names.
+#[must_use]
+pub fn load_opened(root: &Path, opened: Result<&fs::File, &io::Error>, options: &Options) -> Loaded {
     let base = root.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut loader = Loader {
         options,
@@ -258,7 +265,7 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
         files: Vec::new(),
         includes: Vec::new(),
     };
-    let expanded = loader.read_root(root);
+    let expanded = loader.read_root(root, opened);
     let mut nodes = Vec::new();
     let mut found = Vec::new();
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
@@ -276,6 +283,49 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
         diagnostics: loader.diagnostics,
         watch: loader.watch,
         files: loader.files,
+    }
+}
+
+/// Opens the file at `path` to read it, without waiting: a named pipe with no writer, or a device, would hold the reader (and
+/// a session's IPC behind it) until something wrote to it. Only a regular file opens; anything else is refused by what it is.
+///
+/// # Errors
+///
+/// The error of the open, or one that says what the path is when it is not a regular file (`is a named pipe, not a regular
+/// file`).
+pub fn open(path: &Path) -> io::Result<fs::File> {
+    use rustix::fs::{Mode, OFlags};
+    let file = match rustix::fs::open(path, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()) {
+        Ok(descriptor) => fs::File::from(descriptor),
+        Err(errno) => {
+            // A socket cannot be opened at all: say what it is rather than the kernel's "no such device or address".
+            return Err(fs::metadata(path)
+                .ok()
+                .and_then(|metadata| not_a_file(metadata.file_type()))
+                .map_or_else(|| io::Error::from(errno), io::Error::other));
+        }
+    };
+    match not_a_file(file.metadata()?.file_type()) {
+        Some(kind) => Err(io::Error::other(kind)),
+        None => Ok(file),
+    }
+}
+
+/// What a path that is not a regular file is, as the reason it cannot be read; `None` for a regular file.
+fn not_a_file(kind: fs::FileType) -> Option<&'static str> {
+    use std::os::unix::fs::FileTypeExt as _;
+    if kind.is_file() {
+        None
+    } else if kind.is_dir() {
+        Some("is a directory")
+    } else if kind.is_fifo() {
+        Some("is a named pipe, not a regular file")
+    } else if kind.is_socket() {
+        Some("is a socket, not a regular file")
+    } else if kind.is_char_device() || kind.is_block_device() {
+        Some("is a device, not a regular file")
+    } else {
+        Some("is not a regular file")
     }
 }
 
@@ -307,19 +357,20 @@ fn describe(error: &io::Error) -> String {
     }
 }
 
-fn read_text(path: &Path) -> Result<String, Unreadable> {
-    match fs::read(path) {
-        Ok(bytes) => String::from_utf8(bytes).map_err(|_| Unreadable::Other("it is not valid UTF-8".to_owned())),
-        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
-            Err(Unreadable::Missing)
-        }
-        Err(error) => Err(Unreadable::Other(describe(&error))),
-    }
+fn read_text(opened: Result<&fs::File, &io::Error>) -> Result<String, Unreadable> {
+    let unreadable = |error: &io::Error| match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Unreadable::Missing,
+        _ => Unreadable::Other(describe(error)),
+    };
+    let mut file = opened.map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|error| unreadable(&error))?;
+    String::from_utf8(bytes).map_err(|_| Unreadable::Other("it is not valid UTF-8".to_owned()))
 }
 
 impl Loader<'_> {
-    fn read_root(&mut self, root: &Path) -> Vec<Node> {
-        let text = match read_text(root) {
+    fn read_root(&mut self, root: &Path, opened: Result<&fs::File, &io::Error>) -> Vec<Node> {
+        let text = match read_text(opened) {
             Ok(text) => text,
             Err(Unreadable::Missing) => {
                 self.diagnostics
@@ -585,7 +636,7 @@ impl Loader<'_> {
             ));
             return;
         }
-        let text = match read_text(path) {
+        let text = match read_text(open(path).as_ref()) {
             Ok(text) => text,
             Err(Unreadable::Missing) => {
                 self.missing(path, &shown, span, optional);

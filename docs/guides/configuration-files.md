@@ -110,7 +110,7 @@ output "DP-1" {
 | Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.  |
 | Empty glob      | Not an error.                                                                                             |
 | Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                             |
-| Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8.      |
+| Unreadable file | Always an error, even with `optional`: permission denied, a directory, a named pipe or device, not UTF-8. |
 | Syntax error    | Always an error, in any file.                                                                             |
 | Nesting         | A file may include files. More than 16 levels deep is an error.                                           |
 | Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                             |

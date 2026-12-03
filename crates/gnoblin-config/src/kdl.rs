@@ -781,12 +781,19 @@ pub struct Document {
 /// and core sections whatever `options` says.
 #[must_use]
 pub fn read(path: &FilePath, options: &Options) -> Document {
+    read_opened(path, gnoblin_kdl::open(path).as_ref(), options)
+}
+
+/// [`read`], with the file at `path` already opened by [`gnoblin_kdl::open`]: it is read through that descriptor, so the
+/// caller knows which file the document came from whatever happens to the name meanwhile.
+#[must_use]
+pub fn read_opened(path: &FilePath, opened: Result<&std::fs::File, &std::io::Error>, options: &Options) -> Document {
     let options = Options {
         collections: collection_of,
         core: TOP_LEVEL_KEYS,
         ..options.clone()
     };
-    let loaded = gnoblin_kdl::load(path, &options);
+    let loaded = gnoblin_kdl::load_opened(path, opened, &options);
     let mut diagnostics = loaded.diagnostics.clone();
     if loaded.has_errors() {
         return Document {

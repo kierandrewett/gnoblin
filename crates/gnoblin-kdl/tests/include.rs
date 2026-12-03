@@ -225,6 +225,40 @@ fn a_directory_is_unreadable_even_when_optional() {
 }
 
 #[test]
+fn a_named_pipe_is_refused_without_waiting_for_a_writer_as_an_include_or_as_the_main_file() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let home = Home::new();
+    home.write("config.kdl", "include optional=true \"pipe.kdl\"\n");
+    for pipe in ["pipe.kdl", "main.kdl"] {
+        let made = std::process::Command::new("mkfifo")
+            .arg(home.path(pipe))
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo {pipe}");
+    }
+    let (including, main) = (home.path("config.kdl"), home.path("main.kdl"));
+    let (sent, outcome) = mpsc::channel();
+    std::thread::spawn(move || {
+        let read = |path: &std::path::Path| errors(&gnoblin_kdl::load(path, &gnoblin_kdl::Options::default()));
+        let _ = sent.send((read(&including), read(&main)));
+    });
+    // Nothing ever writes to the pipes: a loader that opens one to read it waits for ever, so the test fails at the timeout.
+    let (included, root) = outcome
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the loader does not wait for a writer");
+    assert_eq!(
+        included,
+        vec!["config.kdl:1:1: cannot read `pipe.kdl`: is a named pipe, not a regular file"]
+    );
+    assert_eq!(root.len(), 1, "{root:?}");
+    assert!(
+        root[0].ends_with("cannot read it: is a named pipe, not a regular file"),
+        "{root:?}"
+    );
+}
+
+#[test]
 fn invalid_utf8_is_unreadable_even_when_optional() {
     let home = Home::new();
     home.write("config.kdl", "include optional=true \"bad.kdl\"\n");
