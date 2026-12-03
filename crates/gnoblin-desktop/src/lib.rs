@@ -19,6 +19,7 @@
 //! | Super+1 to 9 show a workspace; Super+Left and Right move focus between strip columns | `Workspaces`, `StripLayout` |
 //! | the volume, microphone and media player keys                     | `spawn` of `wpctl`, `playerctl` |
 //! | Super+Shift+H brings back the newest minimised window            | `Window` of the core            |
+//! | application notifications (`org.freedesktop.Notifications`), each shown in a toast | `Notifications.serve`, `Toast` |
 //!
 //! The focus policy is std's own and starts with std; the lock screen is the compositor's card.
 //!
@@ -27,10 +28,12 @@
 //! `config.kdl`.
 
 use gnoblin::Gnoblin;
+use gnoblin::services::notifications::{Notifications, ServerOptions};
+use gnoblin::services::prelude::ObjectsServicesExt as _;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
     Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, ResizeBinding,
-    ResizeBindingOptions, ShowOptions, StripLayout, WindowMenus, WindowState, Workspace, WorkspaceOptions,
+    ResizeBindingOptions, ShowOptions, StripLayout, Toast, WindowMenus, WindowState, Workspace, WorkspaceOptions,
     WorkspaceSlideBinding, WorkspaceSlideBindingOptions, Workspaces,
 };
 
@@ -258,5 +261,48 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         None,
     )?;
 
+    serve_notifications(g, &objects)?;
+
+    Ok(())
+}
+
+/// The text of the toast that shows a notification: who sent it, its summary and, when it has one, its body.
+fn toast_text(app: &str, summary: &str, body: &str) -> String {
+    let head = if app.is_empty() {
+        summary.to_owned()
+    } else {
+        format!("{app}: {summary}")
+    };
+    if body.is_empty() {
+        head
+    } else {
+        format!("{head} — {body}")
+    }
+}
+
+/// Serves `org.freedesktop.Notifications` (with `notifications.server "auto"`, the default, nothing else does) and shows each
+/// notification that comes in a toast. A refusal, such as another daemon already holding the name, is logged and leaves the
+/// desktop running.
+fn serve_notifications(g: &Gnoblin, objects: &gnoblin::std::Objects) -> gnoblin::Result<()> {
+    let notifications = Notifications::get(&g.objects()?.services()?)?;
+    let library = objects.clone();
+    notifications
+        .on_added(move |g, notification| {
+            let text = toast_text(
+                &notification.app_name().unwrap_or_default(),
+                &notification.summary().unwrap_or_default(),
+                &notification.body().unwrap_or_default(),
+            );
+            if let Err(error) = Toast::show(&library, &text) {
+                g.log(&format!("desktop: the notification's toast failed: {error}"));
+            }
+        })?
+        .keep();
+    notifications
+        .serve_with(&ServerOptions::default())?
+        .catch(|g, error, code| {
+            g.log(&format!("desktop: not serving notifications ({code}): {error}"));
+            Ok(())
+        })?;
     Ok(())
 }
