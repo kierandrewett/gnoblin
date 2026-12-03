@@ -74,9 +74,9 @@ impl ConfigSource {
         self.accepted.as_ref()
     }
 
-    /// Whether the file is there now.
+    /// Whether the file is there now. A symlink to nothing is the file: reading it says what is wrong.
     pub(crate) fn exists(&self) -> bool {
-        std::fs::metadata(&self.path).is_ok()
+        std::fs::symlink_metadata(&self.path).is_ok()
     }
 
     /// Where the last accepted document is kept when there is no `config.kdl`: what the shell that runs is filed under.
@@ -329,6 +329,18 @@ mod tests {
         assert!(read.is_err());
         assert!(watch.files.contains(&directory.path().join("config.kdl")));
         assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+    }
+
+    #[test]
+    fn a_dangling_symlink_is_the_file() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let path = directory.path().join("config.kdl");
+        std::os::unix::fs::symlink(directory.path().join("nowhere.kdl"), &path).expect("a dangling link");
+        let source = ConfigSource::new(path, Options::default());
+        assert!(
+            source.exists(),
+            "the loader says what is wrong with it; falling through to a shell would hide it"
+        );
     }
 
     #[test]

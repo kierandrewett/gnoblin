@@ -350,16 +350,10 @@ impl State {
         self.output_policy.profiles.keep(profile);
     }
 
-    /// Makes the stored profile of `connector` forget its scale, so the output follows the default again.
+    /// Makes the stored profiles of `connector` forget their scale, so the output follows the default again whichever
+    /// monitor is on it.
     pub(crate) fn forget_profile_scale(&mut self, connector: &str) {
-        let seen = OutputSighting {
-            connector,
-            identity: None,
-        };
-        if let Some(mut profile) = self.output_policy.profiles.find(seen).cloned() {
-            profile.scale = None;
-            self.output_policy.profiles.keep(profile);
-        }
+        self.output_policy.profiles.forget_scale(connector);
     }
 
     /// Applies changes to one or more outputs as one transaction, or only checks them when `test_only` is set.

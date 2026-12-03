@@ -56,7 +56,7 @@ pub struct Target {
 /// One shell a tier offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
-    /// The name `--shell NAME` and `[shell] default` use.
+    /// The name `--shell NAME` uses.
     pub name: String,
     /// The tier the candidate was found in.
     pub tier: Tier,
@@ -234,7 +234,7 @@ pub(crate) enum PathOutcome {
     Unusable(String),
 }
 
-/// Resolve a path from the command line, `GNOBLIN_SHELL` or `[shell] path`: a module or script, a launcher file, or a
+/// Resolve a path from the command line or `GNOBLIN_SHELL`: a module or script, a launcher file, or a
 /// directory holding `shell.<ext>`. Its name is the file stem or directory name.
 pub(crate) fn candidates_at(path: &Path, tier: Tier, environment: &Environment) -> PathOutcome {
     let metadata = match fs::metadata(path) {

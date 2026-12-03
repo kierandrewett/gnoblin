@@ -120,8 +120,12 @@ impl StartupDocument {
     #[must_use]
     pub fn from_environment() -> Self {
         let environment = Environment::from_env();
-        let (Some(path), Some(store)) = (environment.config_file(), Store::from_env()) else {
+        let Some(path) = environment.config_file() else {
             return DocumentHome::from_environment().map_or_else(Self::default, Self::load);
+        };
+        // With no state directory nothing is kept, but the file is still read and watched.
+        let Some(store) = Store::from_env() else {
+            return Self::from_config_file(ConfigSource::new(path, gnoblin_kdl::Options::default()), None);
         };
         // Where the document is kept while there is no `config.kdl`: under the shell that runs.
         let shell_home = gnoblin_config::locate_shell(&environment)
@@ -175,8 +179,10 @@ impl StartupDocument {
                     %message,
                     "the configuration cannot be used; the last accepted document is used, else the defaults"
                 );
-                source.record(watch, None);
                 let fallback = home.map_or_else(Self::default, Self::load);
+                // The document the file last came to stands for the file until it is repaired, so a shell commit made in
+                // the meantime is laid under it rather than replacing it (and the file's last-good with it).
+                source.record(watch, fallback.config.as_ref());
                 Self {
                     source: Some(source),
                     ..fallback
@@ -370,6 +376,31 @@ mod tests {
             loaded.home(),
             Some(&home),
             "the next commit still has somewhere to be kept"
+        );
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn a_broken_config_file_falls_back_to_its_last_good_and_that_is_what_the_file_stands_for() {
+        let state = tempfile::tempdir().expect("a temporary directory");
+        let directory = tempfile::tempdir().expect("a directory");
+        let path = directory.path().join("config.kdl");
+        std::fs::write(&path, "input {\n").expect("a broken file");
+        let home = DocumentHome::new(Store::new(state.path()), path.clone());
+        let kept = Config::from_json_bytes(br#"{"cursor":{"size":48}}"#).expect("valid");
+        home.save(&kept).expect("kept");
+        let source = ConfigSource::new(path, gnoblin_kdl::Options::default());
+        let startup = StartupDocument::from_config_file(source, Some(home));
+        assert_eq!(startup.config(), Some(&kept));
+        let source = startup.source.expect("the file is still watched");
+        assert_eq!(
+            source.accepted(),
+            Some(kept.document()),
+            "a shell commit must be laid under the last good document, not replace it"
         );
     }
 }

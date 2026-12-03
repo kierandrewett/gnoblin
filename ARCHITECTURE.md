@@ -49,7 +49,7 @@ A shell that uses only the core never maps the std library, and one that reads n
   one function, `object_api`.
 - `crates/gnoblin-shell-host`: the language-neutral shell host: generation contexts and the registrations they own, the
   dispatch loop, the native module loader and its retire list, reload staging and strikes.
-- `crates/gnoblin-shell-discovery`: which shell to run. The seven tiers, installed shell entries, `--list-shells` and
+- `crates/gnoblin-shell-discovery`: which shell to run. The six tiers, installed shell entries, `--list-shells` and
   the error text when nothing or too much is found.
 
 ### The SDKs and language runtimes

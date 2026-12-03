@@ -321,10 +321,20 @@ fn config_validate_of_a_missing_typescript_file_is_a_problem() {
 #[test]
 fn a_file_that_is_not_a_module_keeps_the_configuration_check() {
     let dir = Dir::new();
-    let config = dir.write("config.json", "{}");
+    let config = dir.write("settings.kdl", "monitors {\n    global-scale 2\n}\n");
     let (code, out, err) = check(&config, &[]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "valid\n");
+}
+
+#[test]
+fn a_shared_library_is_not_checked_as_a_module_and_is_refused_as_a_configuration_file() {
+    let dir = Dir::new();
+    let library = dir.path().join("libmyshell.so");
+    std::fs::write(&library, b"\x7fELF\xff\xfe\x00").expect("a file that is not UTF-8");
+    let (code, out, err) = check(&library, &[]);
+    assert_eq!(code, 1, "stdout: {out}\nstderr: {err}");
+    assert!(err.contains("cannot read"), "{err}");
 }
 
 #[test]

@@ -1677,11 +1677,19 @@ impl Dispatcher {
         }
         if !was_active {
             log::info!(area = "config", path = %path.display(), "config.kdl appeared; the configuration is read from it");
-            self.last_good = self.last_good.as_ref().map(|home| home.rekeyed(path.clone()));
         }
         let reading = read.inspect_err(
             |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
+        // The file's document is kept under the file once there is one (a file that appeared or was repaired after a broken
+        // first read); a file that appeared broken leaves the shell's document where it is.
+        self.last_good = self.last_good.as_ref().map(|home| {
+            if home.source() == path {
+                home.clone()
+            } else {
+                home.rekeyed(path.clone())
+            }
+        });
         let shell = self.file_config.as_ref().and_then(|file| file.shell.clone());
         let layered = layer(shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
         let before = self.requests.configuration().0;

@@ -105,11 +105,14 @@ named accent reads back as its name.
 Python spells the names `color_scheme` and `reduced_motion`, and Rust has a getter and a `set_` method for each. A property reads
 the value applications are told.
 
-A write is your shell's override of the `appearance` section:
+A write is part of the `appearance` section your shell commits:
 
 - Gnoblin commits it with the rest of your shell's settings, and the compositor applies it at once.
-- The override lasts while your shell holds it. A reload runs the file again, and a setting the file stops writing goes back to
+- The write lasts while your shell holds it. A reload runs the file again, and a setting the file stops writing goes back to
   the configuration's.
+- A session with a [`config.kdl`](/guides/configuration-files) that has an `appearance` section applies that section whole
+  and ignores the shell's `appearance`, so a write has no effect while the file names the section. Take the section out of
+  `config.kdl` to let the shell's writes through.
 - `gnoblin.appearance.reset("color_scheme")` takes one override back without a reload.
 
 A key binding can write the same property, so a dark mode switch is a function that flips `colorScheme`.

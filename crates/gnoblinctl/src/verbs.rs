@@ -323,7 +323,7 @@ fn validate_in(
                 });
             };
             let path = dir.join(gnoblin_config::kdl::FILE_NAME);
-            let note = (!path.exists()).then(|| {
+            let note = std::fs::symlink_metadata(&path).is_err().then(|| {
                 format!(
                     "there is no {}; the session starts from the built-in configuration",
                     path.display()
@@ -403,15 +403,6 @@ fn output_findings(document: &gnoblin_config::kdl::Document, config: &Config) ->
     let mut findings = Vec::new();
     for (connector, section) in &outputs.output {
         let base = Path::root().key("output").key(connector);
-        if let Some(position) = &section.position
-            && (position.x.is_none() || position.y.is_none())
-        {
-            let path = base.key("position");
-            findings.push(format!(
-                "error: {}output.{connector}.position: give both x and y, or neither to follow the row of outputs",
-                place(&path)
-            ));
-        }
         if section
             .transform
             .is_some_and(|transform| transform != OutputTransform::Normal)
@@ -580,6 +571,21 @@ mod tests {
         let mut out = Vec::new();
         let (code, _) = refusal_message(validate_in(None, None, false, &mut out));
         assert_eq!(code, "no-config-dir");
+    }
+
+    /// A `config.kdl` that is a symlink to nothing is the file, and is read (and refused) rather than reported absent.
+    #[test]
+    fn a_dangling_config_kdl_symlink_is_the_file_and_is_refused() {
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-dangling", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        std::os::unix::fs::symlink(dir.join("nowhere.kdl"), dir.join("config.kdl")).expect("a dangling link");
+        let mut out = Vec::new();
+        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let text = String::from_utf8(out).expect("UTF-8 output");
+        assert!(!text.contains("there is no"), "the link is the file: {text}");
+        assert!(result.is_err(), "the file cannot be read, which is an error: {text}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `validate` names the file the user gave; a missing one is refused, not reported valid.

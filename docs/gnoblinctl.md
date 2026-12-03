@@ -191,8 +191,9 @@ gnoblinctl output call 6 apply supersample=2
 ## Config
 
 - `gnoblinctl config get` prints the configuration the compositor last accepted.
-- `gnoblinctl config reload` asks the runtime to re-read its configuration. When the runtime runs a shell file (see
-  [Start Gnoblin](/starting-gnoblin)), the request reloads that shell file as well.
+- `gnoblinctl config reload` asks the session to re-read its configuration. With a `config.kdl` the compositor reads the
+  files itself and the shell is not reloaded. Without one, the runtime evaluates its shell file again (see
+  [Start Gnoblin](/starting-gnoblin)) and the request reloads that shell file as well.
 - `gnoblinctl config validate [FILE]` checks a `config.kdl`, and every file it includes, with the runtime's own reader. With
   no `FILE` it checks the `config.kdl` in your config directory. It needs no session.
 - `gnoblinctl config init [DIR] [--language typescript|python|rust] [--force] [--sdk PATH]` writes a starter shell in the
@@ -217,17 +218,19 @@ gnoblinctl: invalid-config: error: conf.d/20-bad.kdl:3:18: monitors.global-scale
 
 Some findings are warnings. They print after `valid`, and the exit code stays 0:
 
-- A section no plugin owns.
+- A top-level section whose name is within two typing mistakes of a compositor section (`cursr` for `cursor`). Any other
+  unknown section is taken to be a plugin's and is not reported.
 - An `output` section the compositor will refuse, such as a `transform` other than `normal`.
 
 A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the
 built-in configuration. A file you name must exist.
 
 A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it, so a syntax error exits 1 with the
-`error: file:line:column` block shown under [What a module check finds](#what-a-module-check-finds).
+`error: file:line:column` block shown under [What a module check finds](#what-a-module-check-finds). `check` does not take a
+Rust library: a `.so` is read as a configuration file and refused.
 
-`config reload` with a shell file reloads the shell first and then the configuration document, and the reply is
-one answer for both:
+With no `config.kdl`, `config reload` with a shell file reloads the shell first and then the configuration document, and the
+reply is one answer for both:
 
 ```sh
 gnoblinctl config reload
@@ -247,6 +250,11 @@ gnoblinctl: config-rejected: the shell's configuration was not reloaded, and the
 A document that is refused after the shell reloaded leaves the new shell config running: the two are separate files
 and the shell cannot take its swap back. A session with no shell file has nothing to reload on the shell side, and the
 request reloads the document alone.
+
+A session that has a `config.kdl` answers `config reload` itself and leaves the shell alone: it reads `config.kdl` and its
+includes again, applies what changed and replies with the revision. A syntax error or an unreadable include keeps the running
+configuration and exits 1 with the error. A section that does not validate keeps the value it had and is reported as a
+note, with exit 0. See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 
 ## Shell
 
