@@ -2153,9 +2153,9 @@ mod tests {
     #[test]
     fn a_shell_status_carries_the_failed_start() {
         let failed = ShellStatus {
-            failed: Some("shell.ts:3:26: unexpected token".to_owned()),
+            failed: Some("/x/libshell.so: undefined symbol: gnoblin_shell_v1".to_owned()),
             last: Some(Err(
-                "reload of /x/shell.ts failed, no generation is running: y".to_owned()
+                "reload of /x/libshell.so failed, no generation is running: y".to_owned()
             )),
             summary: "state: failed\n".to_owned(),
             ..ShellStatus::default()

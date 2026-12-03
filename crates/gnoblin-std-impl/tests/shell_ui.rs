@@ -1,8 +1,8 @@
 #![allow(unsafe_code)]
-//! The parts of the stock shell above the toolkit in `libgnoblin-std`, held to what the TypeScript parts did (`data/js/gnoblin-std/{alerts,
-//! launcher,overview,lock}.ts`).
+//! The parts of the stock shell above the toolkit in `libgnoblin-std`, held to what the alert, launcher, overview and lock screen of the
+//! removed TypeScript library did.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/parts.rs` as a shell written over the object protocol: the same windows,
+//! Each test replays a recorded `parts_*` scenario of the TypeScript library as a shell written over the object protocol: the same windows,
 //! the same actions of the compositor in the same order, the same steps. What the fixture recorded of the TypeScript run is what the native
 //! run must find at every step (`rig.rs` says what is compared): the log, the nodes the shell made whole, the snapshots of the trees and the
 //! bytes of every paint list.

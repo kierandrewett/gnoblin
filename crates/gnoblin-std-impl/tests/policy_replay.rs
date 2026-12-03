@@ -1,4 +1,4 @@
-//! The pointer drags and the touchpad gestures of the policy classes, held to what the TypeScript std did (`data/js/gnoblin-std`), which the
+//! The pointer drags and the touchpad gestures of the policy classes, held to what the removed TypeScript std did, which the
 //! recorded fixtures `tiling_*.json` keep: the nine that `tests/objects.rs` leaves out because their scripts drag with a pointer chord or make
 //! a gesture.
 //!

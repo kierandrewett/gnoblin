@@ -1,5 +1,5 @@
 //! `displays` and `output_profiles`: `gnoblin.displays` and `gnoblin.outputs.profiles` of the core's root, as the lists they are in the
-//! TypeScript library (`data/js/gnoblin-std/host/roots.ts`: `DisplayCollection`, and the profile collection `installRoots` makes).
+//! removed TypeScript library (its `DisplayCollection`, and the profile collection its roots made).
 //!
 //! Both are the lists the library keeps (`displays.rs`), the ones `display_manager` also serves: a service here has the list, its length,
 //! `add`, `remove`, `clear` and `by_id`, and `displays` has `replace`. The checks are the manager's, because the calls are.

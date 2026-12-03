@@ -4,7 +4,7 @@
 //!
 //! The compositor's owner connection and its dialog slot are fakes the test scripts: `FakeOwner` records the calls and requests a shell makes
 //! and holds the properties it publishes, and `FakeSlot` offers requests and records the verdicts. They stand for the connections the
-//! TypeScript tests (`gnoblin-js/tests/{host_api,host_idle,host_launches,lock,xr,error_codes}.rs`) faked with `JsSessionLink`, `JsIdleLink`
+//! removed TypeScript library's tests (`host_api`, `host_idle`, `host_launches`, `lock`, `xr`, `error_codes`) faked with `JsSessionLink`, `JsIdleLink`
 //! and `SlotLink`. Programs are real: a process test starts `/bin/sh`.
 
 use std::cell::RefCell;

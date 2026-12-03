@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 //! The window menu of `libgnoblin-std`, held to the recorded fixtures.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/menus.rs` as a shell written over the object protocol: the same
+//! Each test replays a recorded `menus_*` scenario of the TypeScript library as a shell written over the object protocol: the same
 //! windows, the same requests, keys and presses sent by the fake compositor, the same steps. What the fixture recorded of the TypeScript
 //! run is what the native run must find at every step (`ui/rig.rs` says what is compared).
 //!

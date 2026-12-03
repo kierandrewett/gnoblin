@@ -1,8 +1,8 @@
 #![allow(unsafe_code)]
-//! Output profiles, displays, viewports and the display manager of `libgnoblin-std`, held to what the TypeScript classes did
-//! (`data/js/gnoblin-std/display/*`, `display_manager/*`).
+//! Output profiles, displays, viewports and the display manager of `libgnoblin-std`, held to what the classes of the removed TypeScript
+//! library did.
 //!
-//! Each test replays a case of `crates/gnoblin-js/tests/displays.rs` as a shell written over the object protocol: the same screens, the same
+//! Each test replays a case of the TypeScript library's display tests as a shell written over the object protocol: the same screens, the same
 //! windows, the same steps, over the real core and the real library and the fake compositor. The TypeScript run asserted these; nothing was
 //! recorded as a fixture for displays (`tests/ORACLE.md`), so the expectations below are the ones of the TypeScript tests,
 //! with the words of the native checks.

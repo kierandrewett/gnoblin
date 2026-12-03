@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn a_kept_document_is_read_back_from_its_home() {
         let state = tempfile::tempdir().expect("a temporary directory");
-        let home = DocumentHome::new(Store::new(state.path()), state.path().join("shell.ts"));
+        let home = DocumentHome::new(Store::new(state.path()), state.path().join("shell.so"));
         home.save(&document()).expect("the document is kept");
         let loaded = StartupDocument::load(home.clone());
         assert_eq!(loaded.config(), Some(&document()));
@@ -380,7 +380,7 @@ mod tests {
     fn an_unreadable_document_starts_from_the_defaults_and_keeps_its_home() {
         let state = tempfile::tempdir().expect("a temporary directory");
         let store = Store::new(state.path());
-        let home = DocumentHome::new(store.clone(), state.path().join("shell.ts"));
+        let home = DocumentHome::new(store.clone(), state.path().join("shell.so"));
         home.save(&document()).expect("the document is kept");
         std::fs::write(store.path(), b"torn").expect("the kept file is overwritten");
         let loaded = StartupDocument::load(home.clone());

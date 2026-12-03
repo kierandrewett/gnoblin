@@ -21,7 +21,7 @@ fn config(document: gnoblin_config::Value) -> Config {
 }
 
 fn source(root: &RuntimeDir) -> PathBuf {
-    root.join("config").join("gnoblin").join("shell.ts")
+    root.join("config").join("gnoblin").join("config.kdl")
 }
 
 /// Write a raw envelope, with the modes the store expects.
@@ -77,7 +77,7 @@ fn the_stored_document_is_private_and_leaves_no_temporary_file() {
 fn a_truncated_document_is_refused() {
     let root = RuntimeDir::new("last-good-torn").expect("temp dir");
     let store = Store::new(root.path());
-    write_raw(&store, b"{\"format\":1,\"source\":\"/tmp/shell.ts\",\"docu");
+    write_raw(&store, b"{\"format\":1,\"source\":\"/tmp/config.kdl\",\"docu");
     match store.load(&source(&root)) {
         Err(StoreError::Malformed { .. }) => {}
         other => panic!("a torn write must be refused, got {other:?}"),
@@ -127,12 +127,12 @@ fn a_document_stored_for_another_path_is_refused() {
     let store = Store::new(root.path());
     store
         .save(
-            &root.join("one").join("shell.ts"),
+            &root.join("one").join("config.kdl"),
             &config(table([("keyring", table([("enabled", flag(true))]))])),
         )
         .expect("save");
-    match store.load(&root.join("two").join("shell.ts")) {
-        Err(StoreError::OtherSource { stored }) => assert_eq!(stored, root.join("one").join("shell.ts")),
+    match store.load(&root.join("two").join("config.kdl")) {
+        Err(StoreError::OtherSource { stored }) => assert_eq!(stored, root.join("one").join("config.kdl")),
         other => panic!("another path's document must be refused, got {other:?}"),
     }
 }

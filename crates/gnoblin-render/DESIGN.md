@@ -79,8 +79,8 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
 - Std places the window node itself under the root for stacking (std-impl/src/policy/stack.rs:66-116;
   frame/actions.rs:253-268). That stays legal.
 - No std or core code puts a window node under another window node (every `insert_into` in std-impl and core-impl was
-  read). Yet docs/guides/xr.md ("the dialog is a child of the parent window") and data/js/gnoblin-std/host/xr_bridge.ts:71-74
-  (`parentKind(client) === "window"`) assume it. A latent inconsistency.
+  read). Yet docs/guides/xr.md ("the dialog is a child of the parent window") and the removed TypeScript library's XR bridge
+  (`parentKind(client) === "window"`) assumed it. A latent inconsistency.
 
 ### 2.4 How compose.rs draws a window and a View
 
@@ -120,7 +120,7 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
   `ext_image_copy_capture_manager_v1` and `gnoblin_view_source_manager_v1` (crates/protocols/api/src/access.rs:226-249); the
   two ext capture-source managers are hidden from it on purpose (access.rs:222-228).
 - The stock shell's room holds one `View` per window with `source` = the window node, size = the window size, `input =
-"forward"` (data/js/gnoblin-std/extensions/xr/room.ts:108-119; docs/guides/xr.md). The program calls
+"forward"` (std-impl/src/xr/room.rs; docs/guides/xr.md). The program calls
   `gnoblin_view_source_manager_v1.create_source(node_hi, node_lo)` for each View (extensions/gnoblin-xr/crates/xr-capture/
   src/wayland.rs:338-343; protocols/gnoblin-view-source-v1.xml; gnoblin-wayland/src/protocols/gnoblin_view_source_v1.rs) and
   copies the View's picture: a geometry-cropped window (2.4).

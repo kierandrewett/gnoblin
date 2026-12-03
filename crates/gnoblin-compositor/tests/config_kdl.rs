@@ -519,7 +519,7 @@ fn a_shell_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_s
 #[test]
 fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_document() {
     let files = Files::new();
-    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.ts"));
+    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.so"));
     let tap = OutputTap::new();
     let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| {
         config.output_tap = Some(tap.clone());
@@ -542,7 +542,7 @@ fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_docu
         .expect("the runtime commits again");
     let store = Store::new(files.state.path());
     wait_for("the shell's last good is the second commit", || {
-        let kept = store.load(&files.path("shell.ts")).ok()?;
+        let kept = store.load(&files.path("shell.so")).ok()?;
         kept.config
             .keyring
             .and_then(|keyring| keyring.enabled)
@@ -559,7 +559,7 @@ fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_docu
 fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_shells_last_good_document() {
     let files = Files::new();
     let store = Store::new(files.state.path());
-    let shell = files.path("shell.ts");
+    let shell = files.path("shell.so");
     // The shell has a last good document; this `config.kdl` has never been read, and is broken from the start.
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
     store.save(&shell, &kept).expect("kept for the shell");
@@ -645,9 +645,9 @@ fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on
 /// The ends of a privileged session's connections.
 type Ends = Vec<(String, std::os::unix::net::UnixStream)>;
 
-/// A session over `files` whose shell's document is filed under `shell.ts`, filing the file's own document under `home`.
+/// A session over `files` whose shell's document is filed under `shell.so`, filing the file's own document under `home`.
 fn start_with_shell_home(files: &Files, tap: &OutputTap, home: Option<DocumentHome>) -> (Session, Ends) {
-    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.ts"));
+    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.so"));
     Session::start_privileged_configured(&["shell"], |config| {
         config.output_tap = Some(tap.clone());
         StartupDocument::from_config_file(files.source().with_shell_home(Some(shell_home.clone())), home.clone())
@@ -685,7 +685,7 @@ fn a_config_kdl_broken_at_the_first_start_leaves_an_empty_shell_store_empty() {
     assert_ne!(reload.code, 0, "the file is still broken");
     let store = Store::new(files.state.path());
     assert!(
-        store.load(&files.path("shell.ts")).is_err(),
+        store.load(&files.path("shell.so")).is_err(),
         "nothing is filed for the shell before it commits"
     );
     assert!(store.load(&files.path("config.kdl")).is_err());
@@ -695,14 +695,14 @@ fn a_config_kdl_broken_at_the_first_start_leaves_an_empty_shell_store_empty() {
 fn keep_for_the_shell(files: &Files) -> Store {
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
-    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
     store
 }
 
 /// The cursor size the store keeps for the shell.
 fn shell_cursor(files: &Files, store: &Store) -> Option<i64> {
     store
-        .load(&files.path("shell.ts"))
+        .load(&files.path("shell.so"))
         .ok()
         .and_then(|kept| kept.config.cursor)
         .and_then(|cursor| cursor.size)
@@ -726,7 +726,7 @@ fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_
     // The store keeps one document. The shell has committed nothing, so nothing is filed for it: the file's last accepted
     // document stays, and no empty document takes its place under the shell.
     assert!(
-        store.load(&files.path("shell.ts")).is_err(),
+        store.load(&files.path("shell.so")).is_err(),
         "no empty document is filed for the shell"
     );
     let kept = store
@@ -739,7 +739,7 @@ fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_
 fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_shells_last_good_document() {
     let files = Files::new();
     let store = keep_for_the_shell(&files);
-    let shell_home = DocumentHome::new(store.clone(), files.path("shell.ts"));
+    let shell_home = DocumentHome::new(store.clone(), files.path("shell.so"));
     let tap = OutputTap::new();
     // No file at the start: the session's document is filed under the shell.
     let (session, _ends) = start_with_shell_home(&files, &tap, Some(shell_home));
@@ -785,7 +785,7 @@ fn config_kdl_deleted_and_written_again_applies_the_new_file_and_files_it_under_
             .filter(|size| *size == 48)
     });
     assert!(
-        store.load(&files.path("shell.ts")).is_err(),
+        store.load(&files.path("shell.so")).is_err(),
         "the file was never gone for longer than a save, so nothing was filed for the shell in between"
     );
 }
@@ -795,7 +795,7 @@ fn the_shells_first_commit_after_a_config_kdl_broken_at_the_first_start_needs_no
     let files = Files::new();
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
-    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
     let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
@@ -852,7 +852,7 @@ fn a_config_kdl_deleted_when_it_says_what_the_shell_says_files_the_document_unde
     // no `config.kdl`, looks it up under the shell.
     fs::remove_file(files.path("config.kdl")).expect("delete the file");
     wait_for("the document is kept under the shell", || {
-        store.load(&files.path("shell.ts")).ok().map(|_| ())
+        store.load(&files.path("shell.so")).ok().map(|_| ())
     });
 }
 
@@ -861,7 +861,7 @@ fn deleting_a_config_kdl_broken_at_the_first_start_keeps_the_shells_last_good_do
     let files = Files::new();
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"input":{"mouse":{"speed":0.5}}}"#).expect("a document");
-    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
     let (_session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));

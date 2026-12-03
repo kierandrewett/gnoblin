@@ -1,8 +1,7 @@
 #![allow(unsafe_code)]
-//! The scene of `libgnoblin-std`, held to what the TypeScript scene did (`data/js/gnoblin-std/scene/*`, `scene.ts`, `scene_mirror.ts`,
-//! `display/camera2d.ts`, `data/js/gnoblin-core/math/*` and `properties.ts`).
+//! The scene of `libgnoblin-std`, held to what the scene, cameras, math and property bindings of the removed TypeScript library did.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/scene.rs` as a shell written over the object protocol, in the same
+//! Each test replays a recorded `scene_*` scenario of the TypeScript library as a shell written over the object protocol, in the same
 //! order, and `rig.rs` holds the native run against the fixture at every step: the log, and every node the shell made, whole. The math
 //! tables are rounded to ten decimals and compared within a tolerance, as the fixtures' README says.
 //!

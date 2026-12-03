@@ -1,6 +1,6 @@
 //! `display_manager`: `gnoblin.displays` and `gnoblin.outputs.profiles`, and what changes them.
 //!
-//! `data/js/gnoblin-std/display_manager/manager.ts` is the reference. The lists are the library's (`displays.rs`): this service hands out
+//! The display manager of the removed TypeScript library was the reference. The lists are the library's (`displays.rs`): this service hands out
 //! their objects and passes a shell's changes to them. The root lists `displays` and `output_profiles` (`lists.rs`) are the same lists seen
 //! as collections, and use the functions here.
 

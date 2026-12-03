@@ -381,9 +381,12 @@ mod tests {
     #[test]
     fn a_failed_start_is_the_status_until_a_generation_runs() {
         let controller = ReloadController::new();
-        controller.record_start_failed("shell.ts:3:26: unexpected token".to_owned());
+        controller.record_start_failed("/x/libshell.so: undefined symbol: gnoblin_shell_v1".to_owned());
         let status = controller.status();
-        assert_eq!(status.failed.as_deref(), Some("shell.ts:3:26: unexpected token"));
+        assert_eq!(
+            status.failed.as_deref(),
+            Some("/x/libshell.so: undefined symbol: gnoblin_shell_v1")
+        );
         assert_eq!(
             (status.reloads, status.failures),
             (0, 0),
@@ -392,7 +395,7 @@ mod tests {
         let text = status.to_string();
         assert!(text.contains("state: failed"), "{text}");
         assert!(
-            text.contains("the shell did not start: shell.ts:3:26: unexpected token"),
+            text.contains("the shell did not start: /x/libshell.so: undefined symbol: gnoblin_shell_v1"),
             "{text}"
         );
         assert!(text.contains("no generation is running"), "{text}");
@@ -400,7 +403,7 @@ mod tests {
         // A reload that fails too is the reason now, and counts as a failure.
         controller.record_failed(
             ReloadTrigger::User,
-            "reload of /x/shell.ts failed, no generation is running: still broken".to_owned(),
+            "reload of /x/libshell.so failed, no generation is running: still broken".to_owned(),
             RetainedStats::default(),
         );
         let status = controller.status();

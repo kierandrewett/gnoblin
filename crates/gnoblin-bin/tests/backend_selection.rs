@@ -269,7 +269,7 @@ fn the_document_names_the_backend_and_the_environment_beats_it() {
     // wrapper's.
     let directory = tempfile::tempdir().expect("a temporary directory");
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
-    let source = directory.path().join("shell.ts");
+    let source = directory.path().join("shell.so");
     // `GNOBLIN_SHELL` names a shell that has to exist: a path that is not there is an error, not a first login.
     std::fs::write(&source, "// the user's shell\n").expect("the shell file");
     let missing = directory.path().join("no-such-host.sock");
@@ -330,7 +330,7 @@ fn the_hardware_backend_refuses_a_renderer_it_cannot_scan_out_with() {
     // The renderer is a document setting, so the document carries it; the refusal comes before the seat is touched.
     let directory = tempfile::tempdir().expect("a temporary directory");
     std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
-    let source = directory.path().join("shell.ts");
+    let source = directory.path().join("shell.so");
     // `GNOBLIN_SHELL` names a shell that has to exist: a path that is not there is an error, not a first login.
     std::fs::write(&source, "// the user's shell\n").expect("the shell file");
     let document = Value::from_json(&serde_json::json!({

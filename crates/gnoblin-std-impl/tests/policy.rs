@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
-//! The window policy of the native std (`policy.toml`), held to the cases of the TypeScript library's tests (`stock_focus`, `window_policy`,
-//! `client_requests`, `reposition` and `input` of `crates/gnoblin-js/tests`) that this module answers.
+//! The window policy of the native std (`policy.toml`), held to the cases of the removed TypeScript library's tests (`stock_focus`,
+//! `window_policy`, `client_requests`, `reposition` and `input`) that this module answers.
 //!
 //! Each test makes the policy's services through the object protocol over the real core, the real `libgnoblin-std` and the fake compositor
 //! (`ui/rig.rs`), plays the same compositor events the TypeScript tests played (a pointer edge on a window, a request, a key, a gesture) and

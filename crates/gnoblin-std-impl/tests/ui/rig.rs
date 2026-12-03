@@ -2,7 +2,7 @@
 //! shell's side written as Rust over the object protocol (`Api`), and the recorder that turns what happened into the shape of an
 //! oracle fixture.
 //!
-//! A scenario of `crates/gnoblin-js/tests/oracle/ui.rs` is a TypeScript shell that the TypeScript toolkit ran; the replays here do what
+//! A recorded `ui_*` scenario is a TypeScript shell that the removed TypeScript toolkit ran; the replays here do what
 //! it did through the native classes and compare what they find with the fixture's:
 //!
 //! - each step's `log` (what the scenario recorded with `rec`) and the lines the toolkit reported (`diagnostics`);

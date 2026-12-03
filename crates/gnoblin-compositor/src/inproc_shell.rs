@@ -101,7 +101,7 @@ impl std::fmt::Display for ShellEnd {
 ///
 /// A shell in its own process reports over the descriptor the guardian gave it (`gnoblin_proto::report`); an in-process
 /// shell has no such process, so it calls this instead and the compositor, which holds the guardian's descriptor, writes
-/// the report. The four reports are the ones the script runtime sends (`gnoblin-js`'s runner): one `autostart` per
+/// the report. The four reports are the ones a shell in its own process sends: one `autostart` per
 /// enabled entry of a configuration revision, then `config-accepted` or `config-rejected`, and `ready` once the shell
 /// serves. This is the interface; the startup work decides what the guardian does with them and fills it in. Every
 /// method defaults to doing nothing, so a shell that is run without a guardian reports into the void, as a child with no

@@ -1,7 +1,7 @@
 //! Where a floating window first goes: free-space, centred and cascading placement.
 //!
-//! This is `data/js/gnoblin-std/layouts/floating.ts` in Rust, line for line, so the same windows land on the same rectangles in
-//! both libraries (`tests/parity.rs` holds them to it). The functions are pure: a rectangle, the area, the rectangles that are
+//! This is the floating layout of the removed TypeScript library in Rust, line for line, so the same windows land on the same rectangles
+//! (the recorded `examples_floating_placement` fixture holds it, `tests/examples.rs`). The functions are pure: a rectangle, the area, the rectangles that are
 //! taken, the cascade step.
 
 use gnoblin_core::host::Rect;

@@ -1,16 +1,9 @@
-//! Golden fixtures recorded from the TypeScript std, for the lanes of the native std port to match.
+//! Golden fixtures recorded from the former TypeScript std, which the native std and core are held to.
 //!
-//! The TypeScript library under `data/js` is the only specification of the desktop's toolkit, frame, menus, style and input
-//! behaviour. A test that runs it calls [`Fixtures::json`] or [`Fixtures::bytes`] with what the
-//! library did. In record mode the value is written to the fixture directory. In check mode (the default) it is compared with the
-//! committed file and the test fails on the first difference, so a change to the TypeScript that alters a fixture is seen, and so is a
-//! fixture that went stale.
-//!
-//! Which mode a test runs in is the `GNOBLIN_ORACLE` environment variable: `record`, or `check` (unset means `check`).
-//! `GNOBLIN_ORACLE_OUT` redirects what record mode writes to a scratch directory laid out like the workspace, which is how
-//! `cargo xtask oracle` proves a recording is stable and equal to the committed files without touching them.
-//!
-//! The native lanes read the same files back through [`Fixtures::read_json`] and [`Fixtures::read_bytes`].
+//! The fixtures were recorded from the TypeScript library before it was removed, and are frozen: nothing records them
+//! again, and a test never rewrites them. A test reads a committed file through [`Fixtures::read_json`] or
+//! [`Fixtures::read_bytes`] and compares what the native run did with it. [`Writes`] turns the ops a native shell sent
+//! into the JSON form the fixtures hold.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -18,38 +11,6 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxOp};
 pub use serde_json::{Map, Value, json};
-
-/// The environment variable that selects the mode.
-pub const MODE_VARIABLE: &str = "GNOBLIN_ORACLE";
-/// The environment variable that redirects record mode to a scratch directory.
-pub const OUT_VARIABLE: &str = "GNOBLIN_ORACLE_OUT";
-
-/// Whether fixtures are compared or written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OracleMode {
-    /// Compare with the committed file. The default.
-    Check,
-    /// Write the file.
-    Record,
-}
-
-/// The mode this process runs in.
-///
-/// # Panics
-///
-/// `GNOBLIN_ORACLE` holds something other than `record` or `check`.
-pub fn mode() -> OracleMode {
-    match std::env::var(MODE_VARIABLE).as_deref() {
-        Ok("record") => OracleMode::Record,
-        Ok("check" | "") | Err(_) => OracleMode::Check,
-        Ok(other) => panic!("{MODE_VARIABLE} is `{other}`; it is `record` or `check`"),
-    }
-}
-
-/// Whether this process records.
-pub fn recording() -> bool {
-    mode() == OracleMode::Record
-}
 
 /// The workspace root: the testkit sits at `crates/gnoblin-testkit`.
 pub fn workspace_root() -> PathBuf {
@@ -75,41 +36,6 @@ impl Fixtures {
         workspace_root().join(&self.relative)
     }
 
-    /// Where record mode writes: the committed directory, or its place under `GNOBLIN_ORACLE_OUT`.
-    fn target(&self) -> PathBuf {
-        match std::env::var_os(OUT_VARIABLE) {
-            Some(out) if !out.is_empty() => PathBuf::from(out).join(&self.relative),
-            _ => self.committed(),
-        }
-    }
-
-    /// The text of `value` as a fixture file holds it: two-space indented JSON and one final newline.
-    pub fn render(value: &Value) -> String {
-        let mut text = serde_json::to_string_pretty(value).expect("a serde_json::Value always serialises");
-        text.push('\n');
-        text
-    }
-
-    /// Records `value` as `<name>.json`, or checks it against the committed file.
-    ///
-    /// # Panics
-    ///
-    /// In check mode, the committed file is missing or differs.
-    #[track_caller]
-    pub fn json(&self, name: &str, value: &Value) {
-        self.settle(&format!("{name}.json"), Self::render(value).into_bytes());
-    }
-
-    /// Records `bytes` as `<name>.bin`, or checks them against the committed file.
-    ///
-    /// # Panics
-    ///
-    /// In check mode, the committed file is missing or differs.
-    #[track_caller]
-    pub fn bytes(&self, name: &str, bytes: &[u8]) {
-        self.settle(&format!("{name}.bin"), bytes.to_vec());
-    }
-
     /// The committed `<name>.json`.
     ///
     /// # Panics
@@ -130,120 +56,6 @@ impl Fixtures {
         let path = self.committed().join(format!("{name}.bin"));
         fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
     }
-
-    #[track_caller]
-    fn settle(&self, file: &str, actual: Vec<u8>) {
-        match mode() {
-            OracleMode::Record => {
-                let dir = self.target();
-                fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
-                let path = dir.join(file);
-                if fs::read(&path).ok().as_deref() != Some(actual.as_slice()) {
-                    fs::write(&path, &actual).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                }
-            }
-            OracleMode::Check => {
-                let path = self.committed().join(file);
-                let expected = fs::read(&path).unwrap_or_else(|error| {
-                    panic!(
-                        "fixture {} is missing ({error}); `cargo xtask oracle record` writes it",
-                        path.display()
-                    )
-                });
-                if expected != actual && !same_json_but_rounding(file, &expected, &actual) {
-                    panic!(
-                        "fixture {} differs from what the TypeScript std did:\n{}",
-                        path.display(),
-                        difference(&expected, &actual)
-                    );
-                }
-            }
-        }
-    }
-}
-
-/// The first lines where two files differ, for a failure message.
-fn difference(expected: &[u8], actual: &[u8]) -> String {
-    let (expected, actual) = (String::from_utf8_lossy(expected), String::from_utf8_lossy(actual));
-    let (left, right): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
-    let mut out = String::new();
-    let mut shown = 0;
-    for at in 0..left.len().max(right.len()) {
-        let (want, got) = (left.get(at), right.get(at));
-        if want != got {
-            let _ = writeln!(
-                out,
-                "line {}:\n  committed: {}\n  recorded:  {}",
-                at + 1,
-                want.map_or("(end of file)", |line| *line),
-                got.map_or("(end of file)", |line| *line)
-            );
-            shown += 1;
-            if shown == 5 {
-                out.push_str("  ...\n");
-                break;
-            }
-        }
-    }
-    if out.is_empty() {
-        out.push_str("the files differ in bytes that are not text lines\n");
-    }
-    out
-}
-
-/// Whether two JSON fixtures hold the same document, numbers equal to their last bits. The TypeScript std computes in
-/// floating point, and the same script gave `0.5` on the a37 box and `0.5000000000000001` on GitHub's runner (CI job
-/// 138939487689, `scene_nodes.json`). That difference is not behaviour, so a check accepts it; anything else differs.
-fn same_json_but_rounding(file: &str, expected: &[u8], actual: &[u8]) -> bool {
-    if !file.ends_with(".json") {
-        return false;
-    }
-    let (Ok(expected), Ok(actual)) = (
-        serde_json::from_slice::<Value>(expected),
-        serde_json::from_slice::<Value>(actual),
-    ) else {
-        return false;
-    };
-    nearly_equal(&expected, &actual)
-}
-
-/// [`same_json_but_rounding`] for one value: equal, with a floating-point number allowed to differ by at most four units
-/// in the last place (a relative bound, so `0.0` and `1e-13` still differ). An integer is compared exactly: two above
-/// 2^53 can be the same `f64` and still differ.
-fn nearly_equal(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Number(left_number), Value::Number(right_number)) => {
-            match (left_number.is_f64(), right_number.is_f64()) {
-                (true, true) => match (left_number.as_f64(), right_number.as_f64()) {
-                    (Some(l), Some(r)) => within_ulps(l, r, 4),
-                    _ => false,
-                },
-                _ => left_number == right_number,
-            }
-        }
-        (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len() && left.iter().zip(right).all(|(l, r)| nearly_equal(l, r))
-        }
-        (Value::Object(left), Value::Object(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .all(|(key, value)| right.get(key).is_some_and(|other| nearly_equal(value, other)))
-        }
-        _ => left == right,
-    }
-}
-
-/// Whether `left` and `right` are the same number or at most `ulps` representable doubles apart. Numbers of opposite sign
-/// are apart unless both are zero; a NaN is never within.
-fn within_ulps(left: f64, right: f64, ulps: u64) -> bool {
-    if left == right {
-        return true;
-    }
-    if left.is_nan() || right.is_nan() || left.is_sign_negative() != right.is_sign_negative() {
-        return false;
-    }
-    left.to_bits().abs_diff(right.to_bits()) <= ulps
 }
 
 // ---- writes, as JSON -----------------------------------------------------------------------------------------------
@@ -425,14 +237,5 @@ mod tests {
         assert_eq!(writes.value(&MirrorValue::Int(3)), json!({ "int": 3 }));
         assert_eq!(writes.value(&MirrorValue::List(vec![1.0, 0.5])), json!([1.0, 0.5]));
         assert_eq!(number(f64::NAN), json!("NaN"));
-    }
-
-    #[test]
-    fn a_difference_names_the_first_lines_that_differ() {
-        let text = difference(b"a\nb\nc\n", b"a\nx\nc\n");
-        assert!(
-            text.contains("line 2") && text.contains("committed: b") && text.contains("recorded:  x"),
-            "{text}"
-        );
     }
 }

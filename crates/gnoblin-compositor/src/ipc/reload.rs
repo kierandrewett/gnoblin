@@ -157,7 +157,7 @@ mod tests {
         let _ = reload.request(FIRST, 1, Tick::ZERO);
         let _ = reload.request(SECOND, 2, Tick::ZERO);
         let answers = reload.finish(&ReloadVerdict::Rejected {
-            message: "shell.ts:3: unexpected symbol".to_owned(),
+            message: "config.kdl:3:1: unknown node `bogus`".to_owned(),
         });
         assert_eq!(answers.len(), 2);
         for (_, envelope) in &answers {

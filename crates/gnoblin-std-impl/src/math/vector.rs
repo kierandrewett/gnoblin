@@ -1,4 +1,4 @@
-//! Points, directions, rays and planes: `data/js/gnoblin-core/math/vector.ts`, in the same arithmetic.
+//! Points, directions, rays and planes, in the arithmetic of the removed TypeScript library.
 
 /// A point or a direction in three dimensions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

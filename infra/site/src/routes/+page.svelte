@@ -75,11 +75,10 @@
             <p>Keyboards, mice, touchpads, tablets and pens, plus the screens you connect.</p>
         </li>
         <li>
-            <p class="t">One file in the language you choose</p>
+            <p class="t">One settings file, and your own shell in Rust</p>
             <p>
-                Write TypeScript, Python or Rust. Settings live in
-                <code class="inline">~/.config/gnoblin/shell.ts</code>, <code class="inline">shell.py</code> or a Rust library,
-                and apply without logging out.
+                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out.
+                A shell of your own is a Rust library.
             </p>
         </li>
     </ul>
