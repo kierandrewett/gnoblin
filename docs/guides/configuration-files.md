@@ -225,8 +225,8 @@ Saving a file, an editor's save-and-rename, adding a file to a glob's directory,
 glob reads applies the new document. A glob over a directory that does not exist yet watches the nearest directory above it,
 so creating `conf.d/` counts.
 
-A directory you can enter but not list, such as one with mode `0711`, cannot be watched. The session logs a warning, and a
-change below it applies at the next `gnoblinctl config reload` or the next change Gnoblin does see.
+A directory you can enter but not list, such as one of yours with mode `0311`, cannot be watched. The session logs a warning
+once, and a change below it applies at the next `gnoblinctl config reload` or the next change Gnoblin does see.
 
 Symlinks are followed, every one on the way:
 
