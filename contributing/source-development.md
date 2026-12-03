@@ -52,7 +52,7 @@ session can continue using GNOME's backend. To choose another backend for Gnobli
 just ci                 # the whole gate: the root workspace, the extension workspace and the core-only build
 just workspace-ci       # only the root workspace
 just script-tests       # the scripts' own tests (no build needed)
-cargo test -p gnoblin-js -p gnoblin-js-types -p gnoblinctl
+cargo test -p gnoblinctl
 ```
 
 [Testing](testing.md) says which check proves which part of the session. A successful build or test run does not verify

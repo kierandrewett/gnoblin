@@ -2,8 +2,7 @@
 //!
 //! The shell binds `Super+Up` and `Super+Down` to the default output's volume, `Super+m` to its mute and `Super+n` to the next output
 //! device as the default, and logs what the audio and privacy services read when it starts and when they change. It uses the core and
-//! the services library and no std. Every line it logs starts with `audio` or `privacy`, as the TypeScript and Python shells of the same
-//! example spell it.
+//! the services library and no std. Every line it logs starts with `audio` or `privacy`.
 
 use gnoblin::services::audio::{Audio, AudioDirection};
 use gnoblin::services::prelude::*;

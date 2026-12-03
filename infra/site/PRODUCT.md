@@ -6,7 +6,7 @@ product
 
 ## Users
 
-- Shell authors who write a desktop shell for Gnoblin in TypeScript, Python or Rust. They read a page with an editor
+- Shell authors who write a desktop shell module for Gnoblin in Rust. They read a page with an editor
   open, copy an example, change it and run it. They come back to the API reference many times a day.
 - People who install Gnoblin and use it as their desktop session. They follow the install page for their distribution,
   then look up one configuration setting or one troubleshooting step at a time.
@@ -16,11 +16,11 @@ it, in as few steps as possible.
 
 ## Product Purpose
 
-gnoblin.org is the documentation of Gnoblin: how to install it, configure it, write a shell for it, and use its
+gnoblin.org is the documentation of Gnoblin: how to install it, configure it, write a shell module for it, and use its
 public APIs. Every page helps a reader install, configure, use, troubleshoot, or integrate through a supported
 interface. Internal design notes, test plans and release evidence are not part of the site.
 
-Success looks like this: a new reader gets from the home page to a running shell in their language without a dead end;
+Success looks like this: a new reader gets from the home page to a running desktop without a dead end;
 a returning reader finds a member of the API by search or the sidebar in a few seconds; no page scrolls sideways on a
 phone.
 
@@ -35,26 +35,20 @@ way. Confidence comes from accurate, complete, runnable examples, not from decor
 - Decoration that stands in for content: ornamental callouts, oversized labels, staged terminal screenshots, captions
   that repeat what an image already shows.
 - Layouts that hide content: wide tables or code that scroll the whole page sideways, navigation that only works on
-  desktop, tabs that forget the reader's language on every page.
+  desktop.
 - Gratuitous comparison with other projects.
 
 ## Design Principles
 
 - Answer first: the task or the fact leads the page; context follows only as far as the reader needs it.
-- One language choice, everywhere: a reader who picks TypeScript, Python or Rust sees that language in every example
-  until they change it.
 - Navigation is content: the sidebar, page order, titles and URLs say the same thing, and every page links to the
   next step.
 - Show the real product: examples are complete and checked, screenshots show real Gnoblin states.
 - Nothing breaks on a small screen: content never overflows the viewport; wide tables and code scroll inside their own
   box.
 - Little prose, one reference: the written pages are install steps and guides only. Every class, member, event,
-  record and error is in one API reference generated from the schema, in the site's own design, with TypeScript,
-  Python and Rust spellings.
-- One path for every language: no page is written for one language. Where setup differs by language, the page shows
-  it in tabs.
-- Public entries only: examples import `gnoblin` and `gnoblin/std` (and their Python and Rust equivalents), never
-  generated or internal modules.
+  record and error is in one API reference generated from the schema, in the site's own design.
+- Public entries only: examples use `gnoblin` and `gnoblin::std`, never generated or internal modules.
 
 ## Accessibility & Inclusion
 

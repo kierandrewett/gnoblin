@@ -3,16 +3,10 @@
 Choose a check based on the code you changed. The workspace tests, the conformance suites, the nested session and a real
 login each verify a different part of the session. `justfile` lists every recipe CI runs.
 
-## Test the shell libraries
+## Test the shell modules
 
-The shells have tests in each language:
-
-- The TypeScript tests are in `crates/gnoblin-bin/tests/js_shell.rs` and `crates/gnoblin-runtime-js/tests/shells.rs`, and run
-  with `cargo test -p gnoblin-js -p gnoblin-js-types -p gnoblinctl`.
-- The Python tests in `crates/gnoblin-runtime-python/tests/shells.rs` run `.py` shells through the Python runtime, and the
-  `crates/gnoblin-bin/tests/modular/` sessions also start `shell.py` examples.
-- The Rust tests are in `crates/gnoblin-bin/tests/native_shell.rs` and `crates/gnoblin-bin/tests/modular/native_input.rs`, which
-  build a Rust shell library and reload it.
+The Rust shell tests are in `crates/gnoblin-bin/tests/native_shell.rs` and `crates/gnoblin-bin/tests/modular/`, which run the
+example shell modules and reload them.
 
 Each test runs its shell against a headless compositor in the test's own process, so they need no seat or display. A passing
 run proves the shell's behaviour over the compositor's own sockets; it does not prove a graphical login (see
@@ -27,11 +21,10 @@ run proves the shell's behaviour over the compositor's own sockets; it does not 
 | `just test`                        | Every crate's unit and integration tests                                                                                     | The same                                                     |
 | `just core-only`                   | The core links no std crate, places windows at the origin and refuses portal requests `no-ui`                                | The same                                                     |
 | `just renderer-test RENDERER`      | One renderer's tests and a session drawing with it; RENDERER is `software`, `gles` or `vulkan`, and a missing device fails   | Mesa's llvmpipe and lavapipe, which the install script lists |
-| `just modular`                     | The shipped binary with shells of every language, reload, the failure modes and the ABI upgrade tests                        | The same                                                     |
+| `just modular`                     | The shipped binary with the example shell modules, reload, the failure modes and the ABI upgrade tests                       | The same                                                     |
 | `just pipewire-test`               | The PipeWire export and the compositor's capture end-to-end tests                                                            | A `pipewire` daemon on `PATH`                                |
 | `just abi-check`                   | The C ABI lock files and the golden shells of `tests/modular/golden`                                                         | None                                                         |
 | `just dist-check`                  | How the session links, and what it installs, in three temporary prefixes                                                     | A C compiler and `pkg-config`                                |
-| `just js-check`                    | Type-checks and lints the TypeScript shell sources and checks formatting                                                     | Node.js                                                      |
 | `just script-tests`                | Syntax of the scripts, and the tests of `pkgrepo`, the RPM target probe and the contract recording                           | Python 3                                                     |
 | `scripts/wlcs.sh`                  | Canonical's Wayland Conformance Suite against the compositor; `tests/wlcs/expected.toml` lists what must pass                | `scripts/ci-install-system-libraries.sh wlcs`                |
 | `scripts/ci/distro-test.sh IMAGE`  | `just test` and `just modular` in a container of one distribution, as an ordinary user                                       | docker or podman                                             |
@@ -48,8 +41,7 @@ each distribution. A passing CI job does not prove behaviour on a real seat.
 ## Test a nested session
 
 `GNOBLIN_BACKEND=nested gnoblin` runs a whole session in a window of your desktop (see [Start Gnoblin](../docs/starting-gnoblin.md)), and
-`GNOBLIN_BACKEND=headless` runs it with no window, which is what the tests use. `scripts/js-shell-screenshots.sh` takes
-pictures of the shipped shell on a real compositor. These sessions are not a login or a sandbox.
+`GNOBLIN_BACKEND=headless` runs it with no window, which is what the tests use. These sessions are not a login or a sandbox.
 
 ## Test compositor changes
 

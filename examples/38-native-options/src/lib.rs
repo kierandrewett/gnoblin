@@ -8,7 +8,7 @@
 //! - output profiles with `new` and with the options `id` and `settings`, which the library sets as the object is made;
 //! - a workspace and two profiles with a value the library refuses, and reads the library's words and what the lists hold afterwards.
 //!
-//! Every line it logs starts with `ctoropts:`, and the TypeScript and Python shells of the same example log the same lines. Build it with
+//! Every line it logs starts with `ctoropts:`. Build it with
 //! `cargo build -p gnoblin-example-native-options` and run it with `gnoblin ./target/debug/libnative_options.so`.
 
 use gnoblin::Gnoblin;

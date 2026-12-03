@@ -5,8 +5,7 @@
 //! `Client`, which the core made, and not its node number as text: the library asks the core what the handle is before it uses it. A window
 //! that has closed is still a `Client` whose last values can be read, and the library says it is gone.
 //!
-//! The Rust types make the other two refusals a build error: text where a `Client` is taken, and an object of another class. The
-//! TypeScript and Python shells of the same example log those refusals at run time.
+//! The Rust types make the other two refusals a build error: text where a `Client` is taken, and an object of another class.
 //!
 //! For the first window it then reads the members the library adds to a window, an output and the root, through the extension traits
 //! `ClientStdExt`, `OutputStdExt` and `GnoblinStdExt` of the prelude: the window's `workspace`, `move_to_workspace`, `style`,

@@ -20,15 +20,14 @@ cargo xtask dist install --prefix PREFIX   # install a release build (just dist 
 The [scripts map](scripts/README.md) says what each script does and who runs it. The
 [testing guide](contributing/testing.md) records which checks need a real seat, hardware or a running private session.
 
-## TypeScript shell code
+## Website and Worker code
 
-Run `just js-check` to type-check shell sources and lint tracked JavaScript/TypeScript; it also checks TypeScript formatting.
-Use these commands when working on one file:
+The documentation site (`infra/site`) and the Workers (`infra/repo-index`, `infra/terraform/worker.js`) are JavaScript and
+TypeScript. Format and lint a file you change:
 
 ```sh
 npx --yes prettier@3.9.6 --write path/to/file.ts
 pre-commit run eslint --files path/to/file.ts
-scripts/js-typecheck.sh
 ```
 
 Start each module with a short file header, document public exports, and write comments to explain why a choice is needed rather

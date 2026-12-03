@@ -14,7 +14,7 @@
 //! - adds an output profile to the outputs' profiles, adds a display of its own over it, swaps it for another with `displays.replace`,
 //!   and tries to replace a display of the library's, which is refused.
 //!
-//! Every line it logs starts with `stdroot:`, and the TypeScript and Python shells of the same example log the same lines. Build it with
+//! Every line it logs starts with `stdroot:`. Build it with
 //! `cargo build -p gnoblin-example-native-std-root` and run it with `gnoblin ./target/debug/libnative_std_root.so`.
 
 use std::cell::Cell;

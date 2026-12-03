@@ -8,7 +8,7 @@
 //! - lists the kinds `find` knows, and finds the windows and the outputs (`find::<Client>`, `find::<Output>`);
 //! - when a window appears, finds the windows of its application, and reads `motion(200)` and the compositor's `user_shaders`.
 //!
-//! Every line it logs starts with `root:`, and the TypeScript and Python shells of the same example log the same lines. `find` takes the
+//! Every line it logs starts with `root:`. `find` takes the
 //! kind as a type here, so a kind the core does not list is refused when the shell is built: `find::<Workspace>` needs the std package.
 //! Build it with `cargo build -p gnoblin-example-native-root` and run it with `gnoblin ./target/debug/libnative_root.so`.
 

@@ -11,8 +11,8 @@ Owner decision (Doop choice 47, restated): shells must say exactly what a window
 Window/Client parent node, and this is what we use to determine what a window is. Anything inside that node means it's a
 window."
 
-Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`, and the object model (TypeScript `Client`,
-Python `Client`, Rust `objects::Client`) calls it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
+Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`, and the object model
+(`objects::Client`) calls it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
 crates/gnoblin-core-impl/src/model/client.rs:1). One node.
 
 ## 1. The model in one page
@@ -184,8 +184,8 @@ already makes the window node; after this change it also makes the client's node
 client picture) is complete, and capture and XR work with zero shell lines.
 
 A core-only shell that wants a frame makes one canvas and inserts it under the window node: `new canvas`, set `content`,
-the tree insert: Rust and Python `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248), TypeScript
-`window.add(node)` (as room.ts:112 adds a View to its parent). A sibling of the window under the root is not the
+the tree insert: `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248). A sibling of the window under
+the root is not the
 window, and the docs say so in one sentence.
 
 ### 3.5 Eye candy inside and outside the client rectangle
@@ -273,7 +273,7 @@ No private protocol.
   sessions are bound to the window, not to a shell node, so they continue.
 - A shell node inside a window follows the existing rule: a node a generation made persists; one found by `adopt_node` is
   the same node in the next generation; an `ephemeral` one it does not adopt is destroyed (core-impl/src/session.rs:745-822;
-  docs/write-your-first-shell.md). Membership is the parent link, so an adopted node is still inside its window with no
+  examples/10-hot-reload). Membership is the parent link, so an adopted node is still inside its window with no
   re-declaration. What the new generation does not recreate or adopt leaves the picture; the worst case is the bare client.
   The client is never hidden by a reload, which is the main reason for rejecting the explicit option.
 - std rebuilds frames from its own reconcile turn (frame/decorations.rs:1-8). No change.

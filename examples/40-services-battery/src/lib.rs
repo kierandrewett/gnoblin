@@ -1,8 +1,7 @@
 //! Example 40: the battery, from the services library (`libgnoblin-services`).
 //!
 //! The shell gets the `Power` service, logs what the battery reads, and logs it again each time it changes. It uses the core and the
-//! services library and no std. Every line it logs starts with `battery`, as the TypeScript and Python shells of the same example
-//! spell it.
+//! services library and no std. Every line it logs starts with `battery`.
 
 use gnoblin::services::power::Power;
 use gnoblin::services::prelude::*;

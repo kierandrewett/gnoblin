@@ -2,8 +2,7 @@
 //!
 //! The shell binds `Super+p` to play or pause the active player and `Super+Right` to seek it forward 10 seconds, and logs what the media
 //! service reads when it starts and what it is told after: players that come and go, the active player, and each player's track,
-//! playback and position. It uses the core and the services library and no std. Every line it logs starts with `media`, as the
-//! TypeScript and Python shells of the same example spell it.
+//! playback and position. It uses the core and the services library and no std. Every line it logs starts with `media`.
 
 use gnoblin::services::media::{Media, MediaPlayer};
 use gnoblin::services::prelude::*;
