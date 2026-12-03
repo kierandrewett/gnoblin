@@ -181,15 +181,16 @@ impl StartupDocument {
                     "the configuration cannot be used; the last accepted document is used, else the defaults"
                 );
                 let fallback = home.map_or_else(Self::default, Self::load);
-                // A file that was never read has no last good document of its own: the shell's stays where it is, is what
-                // the session starts from, and is not replaced by what the shell commits while the file is broken.
-                if fallback.config.is_none()
-                    && let Some(shell) = source.shell_home().cloned()
-                {
+                // A file that was never read has no last good document of its own: the session is a shell's until the file
+                // is repaired. It starts from the shell's last good document and files what the shell commits under the
+                // shell; with no shell home it starts from the defaults and files nothing, so a shell commit is never kept
+                // under `config.kdl`, where the next start would take it for the file's.
+                if fallback.config.is_none() {
                     source.record(watch, None);
+                    let shell = source.shell_home().cloned();
                     return Self {
                         source: Some(source),
-                        ..Self::load(shell)
+                        ..shell.map_or_else(Self::default, Self::load)
                     };
                 }
                 // The document the file last came to stands for the file until it is repaired, so a shell commit made in
