@@ -96,7 +96,8 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
   host. `input-sources` does not apply.
 - **Gamma and output power** are refused: they belong to the host's monitor.
 - **Portals.** Apps in the session use the host's portals (file pickers, screenshots, appearance) unless you start the
-  session with a D-Bus bus of its own, such as `dbus-run-session -- gnoblin`. Gnoblin never changes the host's bus.
+  session with a D-Bus bus of its own, such as `dbus-run-session -- gnoblin`. A nested session never changes the host's
+  bus.
 - **Clipboard and primary selection** are shared both ways only while the window has the host's keyboard. A copy made
   elsewhere never reaches the host. Nothing crosses while the session is locked.
     - Only `text/plain`, `UTF8_STRING`, `STRING`, `TEXT`, `text/html`, `image/png` and `image/jpeg` cross, at most 16 MiB a paste.
