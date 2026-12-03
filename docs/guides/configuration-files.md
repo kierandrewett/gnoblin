@@ -314,8 +314,8 @@ configuration file and refused.
 - Saving the file reloads a running TypeScript or Python shell. The shell watches the config directory, so a change to
   any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
   watched.
-- A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, on every rebuild while `gnoblinctl shell
-watch` runs, or on every rebuild in a session started with `gnoblin --watch`.
+- A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, on every rebuild while
+  `gnoblinctl shell watch` runs, or on every rebuild in a session started with `gnoblin --watch`.
 - `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
   reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
   `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it
