@@ -49,12 +49,13 @@ monitors {
 | `enabled`     | `true`, `false`                                                              | `true`                  |
 | `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
 
-- **When it applies.** A section applies when its connector appears and again when the section changes. A section for a
-  monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no rate takes the highest rate the monitor lists at
-  that size.
-- **A setting the monitor cannot take.** When the monitor connects, a mode, scale or supersample factor it cannot take is
-  dropped and logged, and the monitor keeps what it can drive. The rest of the section applies, and other sections are not
-  held back.
+- **When it applies.** A section applies when its connector appears, when another monitor is plugged into that connector,
+  and when the section changes. A section for a monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no
+  rate takes the highest rate the monitor lists at that size.
+- **A refused section.** A section the monitor refuses is logged, and is tried again at the next save of `config.kdl`, the
+  next `gnoblinctl config reload`, and the next time a monitor connects to that connector.
+- **Stored settings.** When a monitor connects, a stored mode, scale or supersample factor it cannot take is dropped and
+  logged. The monitor keeps what it can drive, and other sections are not held back.
 - **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction:
     - Outputs that swap places do not overlap on the way.
     - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
