@@ -510,6 +510,10 @@ pub struct App {
     pub pointer_buttons: Vec<(u32, bool)>,
     /// How many times the keyboard entered a surface of this client.
     pub keyboard_enters: u32,
+    /// Every keymap the keyboard was sent, as its `xkb_v1` text, in order: the last is the one its keys mean.
+    pub keymaps: Vec<String>,
+    /// Every `wl_keyboard.key` that arrived, as the protocol's key code and whether it went down, in order.
+    pub keys: Vec<(u32, bool)>,
     /// How many times the pointer entered a surface of this client.
     pub pointer_enters: u32,
     /// How many times the pointer left a surface of this client.
@@ -1030,9 +1034,31 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Enter { serial, .. } = event {
-            state.keyboard_enters += 1;
-            state.last_serial = serial;
+        match event {
+            wl_keyboard::Event::Enter { serial, .. } => {
+                state.keyboard_enters += 1;
+                state.last_serial = serial;
+            }
+            wl_keyboard::Event::Keymap { fd, size, .. } => {
+                // The descriptor may share its file position with the compositor's copy, so it is read from the start.
+                let mut file = std::fs::File::from(fd);
+                let mut bytes = vec![0; usize::try_from(size).unwrap_or(0)];
+                let read = std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))
+                    .and_then(|_| std::io::Read::read_exact(&mut file, &mut bytes));
+                if read.is_ok() {
+                    state
+                        .keymaps
+                        .push(String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned());
+                }
+            }
+            wl_keyboard::Event::Key {
+                key, state: pressed, ..
+            } => {
+                state
+                    .keys
+                    .push((key, pressed == WEnum::Value(wl_keyboard::KeyState::Pressed)));
+            }
+            _ => {}
         }
     }
 }

@@ -302,6 +302,26 @@ impl Seat {
         }
     }
 
+    /// The parent's keymap for the keyboard: the layout the codes [`Seat::key`] states mean. The parent sends it when the
+    /// keyboard is made and again when its layout changes.
+    pub fn keymap(&mut self, keymap: String) {
+        self.queue.push_back(InputEvent::Keymap {
+            device: self.keyboard,
+            keymap,
+        });
+    }
+
+    /// The parent's modifier and layout state for the keyboard, in the masks of its keymap.
+    pub fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+        self.queue.push_back(InputEvent::Modifiers {
+            device: self.keyboard,
+            depressed,
+            latched,
+            locked,
+            group,
+        });
+    }
+
     /// A smooth scroll for the current frame, in surface units.
     ///
     /// Superseded by an exact value for the same axis in the same frame: see
