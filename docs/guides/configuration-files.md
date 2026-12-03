@@ -212,10 +212,14 @@ probably meant. Any other name is accepted without a word, because it may be a p
 
 ## Reload config.kdl
 
-A running session watches `config.kdl`, every file it includes, every directory on the way to them and every directory a glob
-reads, each one by itself. Saving any of them, an editor's save-and-rename, adding a file to a glob's directory, or moving a
-directory of files in where a glob reads applies the new document. A glob over a directory that does not exist yet watches the
-nearest directory above it, so creating `conf.d/` counts.
+A running session watches each of these directories by itself:
+
+- the directory of `config.kdl` and of every file it includes, and every directory on the way to them
+- every directory a glob reads
+
+Saving a file, an editor's save-and-rename, adding a file to a glob's directory, or moving a directory of files in where a
+glob reads applies the new document. A glob over a directory that does not exist yet watches the nearest directory above it,
+so creating `conf.d/` counts.
 
 Symlinks are followed, every one on the way:
 
@@ -245,8 +249,9 @@ A reload applies the new document like this:
         - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
           `args` or `key` used beside what they stand for
     - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
-      `"true"`, a number such as `1`, a word such as `"yes"`), a boolean setting with no value, `#null`, a number too large
-      for a setting, a key chord that does not parse, or a key written both as a property and as a child
+      `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
+      word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
+      or a key written both as a property and as a child
     - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
       shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
       not `true` or `false`, or a `path` or `command` that is not a non-empty string
