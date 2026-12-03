@@ -63,8 +63,9 @@ monitors {
        together.
     3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
        before it is applied.
-    4. A section left out is tried once more on its own, at the scale each output really has. A global scale the monitor
-       refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position.
+    4. A section left out in step 3 is tried once more on its own, at the scale each output really has. A global scale the
+       monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position. A
+       section left out in step 1 stays out.
 
     Each section still left out is logged with the connector and the setting. If no section applies, the global scale is
     applied on its own.
