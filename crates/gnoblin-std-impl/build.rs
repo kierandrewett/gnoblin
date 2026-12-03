@@ -8,8 +8,9 @@
 //! The library needs the core, and says so the way every other consumer does: through the core SDK crate, whose build script links
 //! the core's stub, so `NEEDED libgnoblin-core.so.1` is recorded and nothing of the core's internals is linked.
 //!
-//! The build tree is staged too: `target/<profile>/libgnoblin-std.so.1` is made a link to the library Cargo uplifts as
-//! `libgnoblin_std_impl.so`, so a test or a shell run from the build tree finds the SONAME beside the other binaries.
+//! The build tree is staged too: `target/<profile>/libgnoblin-std.so.1` is made a link to the library Cargo writes as
+//! `deps/libgnoblin_std_impl.so` (there whenever the crate is built, unlike the uplifted copy, which a dependency build does not
+//! write), so a test or a shell run from the build tree finds the SONAME beside the other binaries.
 
 use std::env;
 use std::fs;
@@ -29,7 +30,7 @@ fn main() {
     stage_soname_link();
 }
 
-/// Links `libgnoblin-std.so.1` to `libgnoblin_std_impl.so` in the profile directory this build writes to. The link may dangle
+/// Links `libgnoblin-std.so.1` to `deps/libgnoblin_std_impl.so` in the profile directory this build writes to. The link may dangle
 /// until Cargo has linked the library. A layout other than `<target>/<profile>/build/<package>/out` is left alone, and a failure
 /// is a warning, never a failed build.
 fn stage_soname_link() {
@@ -45,8 +46,8 @@ fn stage_soname_link() {
     let link = profile_dir.join(gnoblin_std_abi::SONAME);
     let temporary = profile_dir.join(format!("{}.stage", gnoblin_std_abi::SONAME));
     let _ = fs::remove_file(&temporary);
-    let linked =
-        std::os::unix::fs::symlink("libgnoblin_std_impl.so", &temporary).and_then(|()| fs::rename(&temporary, &link));
+    let linked = std::os::unix::fs::symlink("deps/libgnoblin_std_impl.so", &temporary)
+        .and_then(|()| fs::rename(&temporary, &link));
     if let Err(error) = linked {
         println!(
             "cargo:warning=cannot stage {}: {error}; run `cargo xtask stage`",
