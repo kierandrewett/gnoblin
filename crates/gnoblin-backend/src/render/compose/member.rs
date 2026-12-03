@@ -221,8 +221,8 @@ pub mod seat {
         CURSOR_HOTSPOT_Y = "cursor_hotspot_y";
         /// Whether the shell hid the cursor.
         CURSOR_HIDDEN = "cursor_hidden";
-        /// The workspaces the shell has.
-        SHELL_WORKSPACES = "shell_workspaces";
+        /// The workspaces the desktop has.
+        DESKTOP_WORKSPACES = "desktop_workspaces";
     }
 }
 

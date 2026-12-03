@@ -285,6 +285,7 @@ member | seat.cursor_hotspot_y | property int rw | 0.2.0
 member | seat.cursor_image | property bytes rw | 0.2.0
 member | seat.cursor_shape | property string rw | 0.2.0
 member | seat.decorations_available | property bool rw | 0.2.0
+member | seat.desktop_workspaces | property list<string> rw | 0.2.0
 member | seat.destroyed | signal () | 0.2.0
 member | seat.device | property list<string> ro | 0.2.0
 member | seat.double_click | property string ro | 0.2.0
@@ -318,7 +319,6 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
-member | seat.shell_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0
 member | seat.unclaim | method (id:int) | 0.2.0

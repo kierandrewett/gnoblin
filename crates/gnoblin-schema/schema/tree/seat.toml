@@ -143,7 +143,7 @@ default = "menu"
 readonly = true
 
 # The workspaces the configuration declares, one `id:name` item each, in declaration order. An empty list means
-# none are declared and the shell chooses its own (and names them in `shell_workspaces`). Read-only: the configuration
+# none are declared and the desktop chooses its own (and names them in `desktop_workspaces`). Read-only: the configuration
 # sets it.
 [[object.property]]
 name = "workspaces"
@@ -196,7 +196,7 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# The id of the workspace the shell shows now, one of the ids the shell lists in `shell_workspaces` (or, while it lists
+# The id of the workspace the shell shows now, one of the ids listed in `desktop_workspaces` (or, while that lists
 # none, in `workspaces`; the part before the colon of an `id:name` item). The shell writes it when it switches workspace.
 # The compositor serves it to a client of `ext-workspace-v1` as that workspace's `active` state: a client sees the
 # workspace named here active and no other. An empty value says the shell has not named one: the compositor then reports
@@ -279,11 +279,12 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# The workspaces the shell has, one `id:name` item each, in its order. The shell writes it when its list changes. The
+# The workspaces the running desktop has, one `id:name` item each, in its order. The desktop (the module that holds the
+# tree) writes it when its list changes; the configuration owns `workspaces`, so the two never overwrite each other. The
 # compositor serves this list to a client of `ext-workspace-v1`; while it is empty the client is told the workspaces the
-# configuration declares (`workspaces`) instead. It is read only while a shell holds the tree, like `active_workspace`.
+# configuration declares (`workspaces`) instead. It is read only while a module holds the tree, like `active_workspace`.
 [[object.property]]
-name = "shell_workspaces"
+name = "desktop_workspaces"
 type = "list<string>"
 since = "0.2.0"
 

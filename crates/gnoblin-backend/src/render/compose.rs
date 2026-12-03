@@ -2285,17 +2285,17 @@ impl Composer {
         }
     }
 
-    /// The workspaces the shell that holds the tree has, one `id:name` item each, from the main seat's `shell_workspaces`.
-    /// Empty while no shell holds the tree or it has written none, so a stale list never outlives its writer.
+    /// The workspaces the desktop that holds the tree has, one `id:name` item each, from the main seat's `desktop_workspaces`.
+    /// Empty while nothing holds the tree or the holder has written none, so a stale list never outlives its writer.
     #[must_use]
-    pub fn shell_workspaces(&self) -> Vec<String> {
+    pub fn desktop_workspaces(&self) -> Vec<String> {
         if !self.scene.holder_attached() {
             return Vec::new();
         }
         let Some(seat) = self.main_seat else {
             return Vec::new();
         };
-        match self.scene.value(seat, member::seat::SHELL_WORKSPACES) {
+        match self.scene.value(seat, member::seat::DESKTOP_WORKSPACES) {
             Some(TreeValue::ListText(items)) => items.clone(),
             _ => Vec::new(),
         }

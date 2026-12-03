@@ -703,7 +703,7 @@ object seat since 0.2.0 secret false
   property cursor_hotspot_x type int since 0.2.0 secret false
   property cursor_hotspot_y type int since 0.2.0 secret false
   property cursor_hidden type bool since 0.2.0 secret false
-  property shell_workspaces type list<string> since 0.2.0 secret false
+  property desktop_workspaces type list<string> since 0.2.0 secret false
   method warp since 0.2.0 secret false function false
   method claim since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
@@ -2585,7 +2585,7 @@ message Seat {
     // since 0.2.0
     bool cursor_hidden = 49;
     // since 0.2.0; list
-    repeated string shell_workspaces = 50;
+    repeated string desktop_workspaces = 50;
   }
 
   // Method `warp`, since 0.2.0.
