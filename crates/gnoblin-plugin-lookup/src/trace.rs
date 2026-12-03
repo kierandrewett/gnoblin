@@ -22,7 +22,7 @@ pub struct TraceLine {
 /// Where the lookup looked, one line for each tier in precedence order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trace {
-    /// The six tiers' lines.
+    /// The five tiers' lines.
     pub lines: Vec<TraceLine>,
 }
 
@@ -64,13 +64,6 @@ impl Trace {
                         system.iter().map(|dir| format!("{}/", dir.display())).collect()
                     },
                 ),
-                places(
-                    Tier::Packaged,
-                    vec![match &environment.packaged_default_dir {
-                        Some(dir) => format!("{}/{SHELL_STEM}.*", dir.display()),
-                        None => format!("<prefix>/share/gnoblin/default-shell/{SHELL_STEM}.*"),
-                    }],
-                ),
             ],
         }
     }
@@ -105,7 +98,7 @@ impl Trace {
                     let (label, status) = &places[0];
                     format!("{label:<LABEL_WIDTH$}   {status}")
                 }
-                Tier::UserConfig | Tier::Packaged => {
+                Tier::UserConfig => {
                     let (subject, status) = &places[0];
                     format!("{subject}   {status}")
                 }
@@ -135,7 +128,6 @@ mod tests {
     fn environment() -> Environment {
         Environment {
             home: Some(PathBuf::from("/home/k")),
-            packaged_default_dir: Some(PathBuf::from("/usr/share/gnoblin/default-shell")),
             ..Environment::default()
         }
     }
@@ -143,7 +135,7 @@ mod tests {
     #[test]
     fn a_fresh_trace_has_every_tier_unreached() {
         let trace = Trace::new(&environment());
-        assert_eq!(trace.lines.len(), 6);
+        assert_eq!(trace.lines.len(), 5);
         assert!(
             trace
                 .lines
@@ -173,6 +165,5 @@ mod tests {
         let text = trace.render();
         assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/shell.{"), "{text}");
         assert!(text.contains("$XDG_DATA_HOME/gnoblin/shells/"), "{text}");
-        assert!(text.contains("<prefix>/share/gnoblin/default-shell/shell.*"), "{text}");
     }
 }

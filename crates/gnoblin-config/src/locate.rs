@@ -8,7 +8,7 @@
 //!    runtime of a TypeScript or JavaScript shell commits the document its script builds, and the core commits what a Python or a
 //!    native shell wrote to the settings; the file the document is kept for is that shell. A selected shell in another
 //!    language (Python, a native module) has no script this runtime evaluates, so its [`ConfigPath::language`] is none.
-//! 3. When discovery finds no shell at all (a first login before the packaged default is installed), the answer is the file a
+//! 3. When discovery finds no shell at all (the session runs its built-in desktop), the answer is the file a
 //!    new user is told to create, `$XDG_CONFIG_HOME/gnoblin/shell.ts`, and [`ConfigPath::exists`] is false: the session starts
 //!    from the built-in configuration and `gnoblinctl config init` can write a copy there.
 //!
@@ -153,7 +153,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
 /// [`LocateError`] when discovery refuses, or when there is no home to build the first-login path from.
 pub fn locate_shell(environment: &Environment) -> Result<ConfigPath, LocateError> {
     match discover(environment, &Request::Discover) {
-        Ok(selection) => {
+        Ok(Some(selection)) => {
             let language = match &selection.language {
                 ShellLanguage::TypeScript => Some(Language::TypeScript),
                 ShellLanguage::JavaScript => Some(Language::JavaScript),
@@ -167,7 +167,7 @@ pub fn locate_shell(environment: &Environment) -> Result<ConfigPath, LocateError
                 warnings: selection.warnings.iter().map(ToString::to_string).collect(),
             })
         }
-        Err(DiscoveryError::NoShell { .. }) => {
+        Ok(None) => {
             let path = environment
                 .user_shell_file(NEW_FILE_EXTENSION)
                 .ok_or(LocateError::NoHome)?;

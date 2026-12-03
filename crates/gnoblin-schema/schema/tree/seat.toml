@@ -143,7 +143,8 @@ default = "menu"
 readonly = true
 
 # The workspaces the configuration declares, one `id:name` item each, in declaration order. An empty list means
-# none are declared and the shell chooses its own. Read-only: the configuration sets it.
+# none are declared and the shell chooses its own (and names them in `shell_workspaces`). Read-only: the configuration
+# sets it.
 [[object.property]]
 name = "workspaces"
 type = "list<string>"
@@ -195,12 +196,13 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# The id of the workspace the shell shows now, one of the ids `workspaces` lists (the part before the colon of an
-# `id:name` item). The shell writes it when it switches workspace. The compositor serves it to a client of
-# `ext-workspace-v1` as that workspace's `active` state: a client sees the workspace named here active and no other. An
-# empty value says the shell has not named one: the compositor then reports a session with exactly one workspace as
-# active in it, and a session with several as having none active, because it does not know which. It is read only
-# while a shell holds the tree, so a shell that goes away leaves nothing stale behind.
+# The id of the workspace the shell shows now, one of the ids the shell lists in `shell_workspaces` (or, while it lists
+# none, in `workspaces`; the part before the colon of an `id:name` item). The shell writes it when it switches workspace.
+# The compositor serves it to a client of `ext-workspace-v1` as that workspace's `active` state: a client sees the
+# workspace named here active and no other. An empty value says the shell has not named one: the compositor then reports
+# a session with exactly one workspace as active in it, and a session with several as having none active, because it
+# does not know which. It is read only while a shell holds the tree, so a shell that goes away leaves nothing stale
+# behind.
 [[object.property]]
 name = "active_workspace"
 type = "string"
@@ -276,6 +278,14 @@ name = "cursor_hidden"
 type = "bool"
 since = "0.2.0"
 default = false
+
+# The workspaces the shell has, one `id:name` item each, in its order. The shell writes it when its list changes. The
+# compositor serves this list to a client of `ext-workspace-v1`; while it is empty the client is told the workspaces the
+# configuration declares (`workspaces`) instead. It is read only while a shell holds the tree, like `active_workspace`.
+[[object.property]]
+name = "shell_workspaces"
+type = "list<string>"
+since = "0.2.0"
 
 # Move the pointer.
 [[object.method]]

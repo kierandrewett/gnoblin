@@ -1411,6 +1411,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-desktop"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-hot-reload"
 version = "0.2.0-alpha.0"
 dependencies = [

@@ -15,6 +15,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod default_desktop;
 mod document;
 mod js_esm;
 mod motion;

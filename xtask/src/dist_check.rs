@@ -409,11 +409,13 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
             problems.push(format!("{dir}/ is missing"));
         }
     }
-    if !root.join("share/gnoblin/default-shell/shell.ts").is_file() {
-        problems.push(
-            "share/gnoblin/default-shell/shell.ts is missing: the starter is the packaged default shell (design section 7.2, tier 6)"
-                .to_owned(),
-        );
+    // The built-in desktop links std, so an install that carries std carries it, and gnoblin runs it when no tier has a shell.
+    if root.join(libdir).join(STD_SONAME).exists()
+        && !root.join(format!("{libdir}/gnoblin/libgnoblin-desktop.so")).is_file()
+    {
+        problems.push(format!(
+            "{libdir}/gnoblin/libgnoblin-desktop.so is missing: the built-in desktop is what gnoblin runs when no tier has a shell"
+        ));
     }
     for file in [
         "share/gnoblin/types/gnoblin.d.ts",
@@ -1186,6 +1188,19 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
         outcome.report(&format!("SONAME links in {}", libdir.display()), &problems);
     }
 
+    // The built-in desktop where the guardian of the tree looks for it: `<libdir>/gnoblin/` of an install, beside the core in a
+    // build tree.
+    let desktop_path = libdir
+        .as_ref()
+        .filter(|_| core_path.is_some())
+        .map(|libdir| libdir.join("gnoblin/libgnoblin-desktop.so"))
+        .filter(|path| path.exists())
+        .or_else(|| {
+            staged_dir
+                .as_ref()
+                .map(|dir| dir.join(crate::dist::DESKTOP_BUILT_NAME))
+                .filter(|path| path.exists())
+        });
     let launcher_path = options
         .launcher
         .clone()
@@ -1228,6 +1243,7 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
                 .iter()
                 .map(|shell| (shell, ShellKind::CoreOnly))
                 .chain(options.std_shells.iter().map(|shell| (shell, ShellKind::Std)))
+                .chain(desktop_path.iter().map(|desktop| (desktop, ShellKind::Std)))
             {
                 outcome.report(
                     &format!("{} loads {}", path.display(), shell.display()),
@@ -1336,6 +1352,15 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
                 outcome.report(&format!("installed shell {}", path.display()), &problems);
             }
         }
+    }
+    // The built-in desktop is a std shell like any other: it links the core and std and carries a copy of neither.
+    if let Some(path) = &desktop_path
+        && let Some(desktop) = read_elf(path, &mut outcome, &mut files)
+    {
+        outcome.report(
+            &format!("built-in desktop {}", path.display()),
+            &check_std_shell(&desktop),
+        );
     }
 
     // The language runtimes the install carries (`<libdir>/gnoblin/libgnoblin-runtime-*.so`) and the ones a build tree has staged
@@ -1950,12 +1975,16 @@ mod tests {
     #[test]
     fn the_layout_of_section_11_is_listed_when_missing() {
         let empty = scratch("layout-empty");
+        // A tree with std and nothing else: the built-in desktop goes with std.
+        fs::create_dir_all(empty.join("lib64")).unwrap();
+        fs::write(empty.join("lib64").join(STD_SONAME), b"x").unwrap();
         let problems = check_layout(&empty, "lib64");
         for expected in [
             "bin/gnoblin is missing",
             "include/gnoblin/core.h is missing",
             "lib64/gnoblin/shells/ is missing",
             "share/gnoblin/shells/ is missing",
+            "lib64/gnoblin/libgnoblin-desktop.so is missing",
             "share/gnoblin/js/gnoblin-core/index.ts is missing",
             "share/gnoblin/js/gnoblin-std/index.ts is missing",
             "share/gnoblin/js/gnoblin-core/generated/abi.ts is missing",

@@ -12,8 +12,8 @@ use gnoblin_plugin_lookup::Environment;
 use tempfile::TempDir;
 
 /// `<root>/home` is `$HOME`, `<root>/work` the working directory, `<root>/usr-local/share:<root>/usr/share` the data
-/// directories, `<root>/prefix/share/gnoblin/default-shell` the packaged default and `<root>/lib/gnoblin/shells`
-/// the library directory of launcher modules. Nothing exists until a test writes it.
+/// directories and `<root>/lib/gnoblin/shells` the library directory of launcher modules. Nothing exists until a test
+/// writes it.
 pub struct Sandbox {
     _directory: TempDir,
     pub root: PathBuf,
@@ -37,7 +37,6 @@ impl Sandbox {
             ))),
             gnoblin_shell: None,
             working_dir: Some(root.join("work")),
-            packaged_default_dir: Some(root.join("prefix/share/gnoblin/default-shell")),
             module_dir: Some(root.join("lib/gnoblin/shells")),
         };
         Sandbox {
@@ -101,10 +100,6 @@ impl Sandbox {
 
     pub fn system_shells(&self) -> PathBuf {
         self.at("usr/share/gnoblin/shells")
-    }
-
-    pub fn packaged(&self) -> PathBuf {
-        self.at("prefix/share/gnoblin/default-shell")
     }
 
     /// An error or a table with the root replaced by `<root>`, so a golden string does not carry a temporary name.

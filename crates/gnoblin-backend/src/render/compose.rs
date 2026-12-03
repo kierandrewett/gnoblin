@@ -2284,6 +2284,22 @@ impl Composer {
         }
     }
 
+    /// The workspaces the shell that holds the tree has, one `id:name` item each, from the main seat's `shell_workspaces`.
+    /// Empty while no shell holds the tree or it has written none, so a stale list never outlives its writer.
+    #[must_use]
+    pub fn shell_workspaces(&self) -> Vec<String> {
+        if !self.scene.holder_attached() {
+            return Vec::new();
+        }
+        let Some(seat) = self.main_seat else {
+            return Vec::new();
+        };
+        match self.scene.value(seat, member::seat::SHELL_WORKSPACES) {
+            Some(TreeValue::ListText(items)) => items.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Clears the main seat's `decorations_available`: the shell that wrote it no longer holds the tree, so nothing
     /// draws decorations. Published like any other change, so the next shell starts from a seat nobody declared on.
     pub fn release_decorations_declared(&mut self) {

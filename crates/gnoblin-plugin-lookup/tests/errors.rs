@@ -1,5 +1,6 @@
 //! The error text, word for word. The launcher prints it after `gnoblin: ` and exits 1 without starting a
-//! compositor, so these are the sentences a person reads when a login has no shell.
+//! compositor, so these are the sentences a person reads when the shell they asked for cannot run. Finding no shell at
+//! all is not an error: the session runs its built-in desktop.
 
 mod support;
 
@@ -19,72 +20,31 @@ const REMEDIES: &str = "Run a shell directly:     gnoblin ./myshell.so
 Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)";
 
 #[test]
-fn no_shell_found_lists_every_place_and_the_two_remedies() {
+fn finding_no_shell_is_not_an_error_and_selects_nothing() {
     let sandbox = Sandbox::new();
-    let expected = format!(
-        "no shell found.
-
-Looked in this order:
-  1. command line            not given
-  2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
-  4. <root>/home/.local/share/gnoblin/shells/  missing
-  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
-  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
-
-{REMEDIES}"
+    let selected = discover(&sandbox.environment, &Request::Discover).expect("finding nothing is not an error");
+    assert_eq!(
+        selected, None,
+        "nothing installed selects nothing: the built-in desktop runs"
     );
-    assert_eq!(failure(&sandbox, &Request::Discover), expected);
 }
 
 #[test]
-fn the_launcher_prints_the_error_after_its_own_name() {
-    let sandbox = Sandbox::new();
-    let error = discover(&sandbox.environment, &Request::Discover).expect_err("nothing installed");
-    assert!(format!("gnoblin: {error}").starts_with("gnoblin: no shell found.\n\nLooked in this order:\n  1. "));
-}
-
-#[test]
-fn empty_places_say_empty_and_a_config_kdl_is_not_looked_at() {
+fn empty_places_and_a_config_kdl_select_nothing() {
     let sandbox = Sandbox::new();
     sandbox.write("home/.config/gnoblin/config.kdl", "dwindle {\n    ratio 0.6\n}\n");
     sandbox.dir("home/.local/share/gnoblin/shells");
     sandbox.dir("usr/share/gnoblin/shells");
-    sandbox.dir("prefix/share/gnoblin/default-shell");
-    let expected = format!(
-        "no shell found.
-
-Looked in this order:
-  1. command line            not given
-  2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
-  4. <root>/home/.local/share/gnoblin/shells/  empty
-  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  empty
-  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not installed
-
-{REMEDIES}"
-    );
-    assert_eq!(failure(&sandbox, &Request::Discover), expected);
+    let selected = discover(&sandbox.environment, &Request::Discover).expect("finding nothing is not an error");
+    assert_eq!(selected, None, "a config.kdl is not a shell");
 }
 
 #[test]
-fn without_a_home_the_error_names_the_xdg_expressions_instead() {
+fn without_a_home_nothing_is_selected() {
     let mut sandbox = Sandbox::new();
     sandbox.environment.home = None;
-    sandbox.environment.packaged_default_dir = None;
-    let expected = "no shell found.
-
-Looked in this order:
-  1. command line            not given
-  2. GNOBLIN_SHELL           not set
-  3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}   no home directory
-  4. $XDG_DATA_HOME/gnoblin/shells/  no home directory
-  5. <root>/usr-local/share/gnoblin/shells/  missing;  <root>/usr/share/gnoblin/shells/  missing
-  6. <prefix>/share/gnoblin/default-shell/shell.*   location unknown
-
-Run a shell directly:     gnoblin ./myshell.so
-Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)";
-    assert_eq!(failure(&sandbox, &Request::Discover), expected);
+    let selected = discover(&sandbox.environment, &Request::Discover).expect("finding nothing is not an error");
+    assert_eq!(selected, None);
 }
 
 #[test]
@@ -107,7 +67,6 @@ Looked in this order:
   3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
   4. <root>/home/.local/share/gnoblin/shells/  2 shells
   5. <root>/usr-local/share/gnoblin/shells/  not reached;  <root>/usr/share/gnoblin/shells/  not reached
-  6. <root>/prefix/share/gnoblin/default-shell/shell.*   not reached
 
 {REMEDIES}"
     );
@@ -167,8 +126,7 @@ Installed shells:
 Looked in:
   <root>/home/.local/share/gnoblin/shells/
   <root>/usr-local/share/gnoblin/shells/  (missing)
-  <root>/usr/share/gnoblin/shells/  (missing)
-  <root>/prefix/share/gnoblin/default-shell/  (missing)";
+  <root>/usr/share/gnoblin/shells/  (missing)";
     assert_eq!(failure(&sandbox, &Request::Name("tilr".to_owned())), expected);
 }
 
@@ -182,8 +140,7 @@ No shells are installed.
 Looked in:
   <root>/home/.local/share/gnoblin/shells/  (missing)
   <root>/usr-local/share/gnoblin/shells/  (missing)
-  <root>/usr/share/gnoblin/shells/  (missing)
-  <root>/prefix/share/gnoblin/default-shell/  (missing)";
+  <root>/usr/share/gnoblin/shells/  (missing)";
     assert_eq!(failure(&sandbox, &Request::Name("tiler".to_owned())), expected);
 }
 

@@ -141,7 +141,7 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Heard {
 }
 
 /// A client that binds the workspace manager on the session's privileged socket and keeps what it is told.
-struct Panel {
+pub(crate) struct Panel {
     _connection: Connection,
     queue: EventQueue<Heard>,
     heard: Heard,
@@ -151,8 +151,17 @@ struct Panel {
 /// The `active` bit of a workspace's state.
 const ACTIVE: u32 = 1;
 
+/// The name a workspace is listed under: its id, or its name when it has no id.
+fn listed(seen: &Seen) -> String {
+    if seen.id.is_empty() {
+        seen.name.clone()
+    } else {
+        seen.id.clone()
+    }
+}
+
 impl Panel {
-    fn connect(socket: &Path) -> Panel {
+    pub(crate) fn connect(socket: &Path) -> Panel {
         let stream = UnixStream::connect(socket).expect("the session is listening");
         let connection = Connection::from_socket(stream).expect("a client connection");
         let (globals, queue) = registry_queue_init::<Heard>(&connection).expect("the global list");
@@ -168,20 +177,20 @@ impl Panel {
     }
 
     /// The names of the workspaces the manager says are active, after what it has said so far.
-    fn active(&mut self) -> Vec<String> {
+    pub(crate) fn active(&mut self) -> Vec<String> {
         self.queue.roundtrip(&mut self.heard).expect("the events are read");
         self.heard
             .workspaces
             .values()
             .filter(|seen| seen.state & ACTIVE != 0)
-            .map(|seen| {
-                if seen.id.is_empty() {
-                    seen.name.clone()
-                } else {
-                    seen.id.clone()
-                }
-            })
+            .map(listed)
             .collect()
+    }
+
+    /// The ids of every workspace the manager lists, in the order it announced them, after what it has said so far.
+    pub(crate) fn workspaces(&mut self) -> Vec<String> {
+        self.queue.roundtrip(&mut self.heard).expect("the events are read");
+        self.heard.workspaces.values().map(listed).collect()
     }
 }
 

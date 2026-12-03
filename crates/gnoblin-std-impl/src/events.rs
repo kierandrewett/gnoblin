@@ -76,6 +76,7 @@ impl State {
             policy: Policy::default(),
             last_focus: None,
             active_written: None,
+            list_written: None,
             publish_active: false,
             counters: Counters::default(),
             placements_written: false,

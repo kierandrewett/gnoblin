@@ -19,7 +19,7 @@ use rustix::process::{Pid, Signal};
 use tempfile::TempDir;
 
 mod support;
-use support::native_shell::{BIN, Prefix, RunCopy as _, script_environment};
+use support::native_shell::{BIN, RunCopy as _, script_environment};
 use support::{Mapper, ids, scene, spots};
 
 /// How long a test waits for a state before it fails.
@@ -76,7 +76,7 @@ impl Session {
         Self::start_binary(Path::new(BIN), files, env)
     }
 
-    /// [`Session::start_with`] with the launcher at `binary` (an installed prefix's, to see its packaged default).
+    /// [`Session::start_with`] with the launcher at `binary`.
     fn start_binary(binary: &Path, files: &[(&str, &str)], env: &[(&str, &str)]) -> Self {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
@@ -361,26 +361,6 @@ fn the_default_session_runs_shell_ts_in_the_compositor_and_commits_its_document(
     assert_eq!(shaders_of(&document), &serde_json::json!(false), "{document}");
     let log = session.log();
     assert!(log.contains("serves in process"), "{log}");
-}
-
-#[test]
-fn a_session_with_no_shell_of_the_users_runs_the_packaged_starter_and_commits_its_document() {
-    // First login: no `shell.ts` yet. The packaged default is the starter, which the launcher finds in the prefix it is installed
-    // in; its document is committed, so the guardian has a revision and the session comes up.
-    let prefix = Prefix::new();
-    std::fs::create_dir_all(prefix.default_shell_dir()).expect("the default shell's directory");
-    std::fs::copy(
-        support::native_shell::repo_root().join("shells/default/shell.ts"),
-        prefix.default_shell_dir().join("shell.ts"),
-    )
-    .expect("the starter, installed");
-    let session = Session::start_binary(&prefix.binary(), &[], &[("GNOBLIN_JS_WATCH", "0")]);
-    let (revision, _) = {
-        session.wait_for_log("configuration revision 1 accepted");
-        committed(&session)
-    };
-    assert_eq!(revision, 1);
-    session.wait_for_log("[guardian] session ready");
 }
 
 #[test]

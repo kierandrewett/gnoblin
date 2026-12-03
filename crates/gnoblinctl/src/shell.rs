@@ -148,12 +148,17 @@ fn report_reload(status: &ShellStatus, json: bool, out: &mut dyn Write) -> Resul
 /// The file `shell watch` watches: the one named, or the module the launcher's discovery selects.
 fn watched_file(path: Option<&Path>) -> Result<PathBuf, Failure> {
     let request = path.map_or(Request::Discover, |path| Request::Path(path.to_path_buf()));
-    discover(&discovery_environment(), &request)
-        .map(|selection| selection.path)
-        .map_err(|error| Failure::Refusal {
-            code: "no-shell".to_owned(),
-            message: error.to_string(),
-        })
+    let refusal = |message: String| Failure::Refusal {
+        code: "no-shell".to_owned(),
+        message,
+    };
+    match discover(&discovery_environment(), &request) {
+        Ok(Some(selection)) => Ok(selection.path),
+        Ok(None) => Err(refusal(
+            "no shell found in any tier: the session runs its built-in desktop; name the module to watch".to_owned(),
+        )),
+        Err(error) => Err(refusal(error.to_string())),
+    }
 }
 
 /// When the file was last written, or `None` when it is not there (a build that has not finished leaves none).
