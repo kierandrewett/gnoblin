@@ -217,6 +217,24 @@ fn null_and_a_number_too_big_for_a_setting_are_errors_with_a_place() {
     );
 }
 
+#[test]
+fn nan_and_infinity_are_errors_with_the_place_they_were_written() {
+    let document = document(
+        "input {\n    mouse {\n        speed #nan\n    }\n    touchpad {\n        speed #inf\n    }\n}\ncursor {\n    size #-inf\n}\n",
+    );
+    let mut found = errors(&document);
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            "config.kdl:10:10: cursor.size: expected a finite number",
+            "config.kdl:3:15: input.mouse.speed: expected a finite number",
+            "config.kdl:6:15: input.touchpad.speed: expected a finite number",
+        ]
+    );
+    assert!(document.accepted().is_none());
+}
+
 // --- Collections the schema declares ---------------------------------------------------------------------------------
 
 #[test]
