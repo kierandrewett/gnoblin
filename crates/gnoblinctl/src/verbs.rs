@@ -36,7 +36,7 @@ pub(crate) enum Verb {
     Version,
     /// The configuration document the compositor last accepted.
     ConfigGet,
-    /// Ask the runtime to re-read the configuration in place.
+    /// Read the configuration again: `config.kdl` and its includes when the session has one, else the shell's document.
     ConfigReload,
     /// Check a configuration file on disk, without connecting: the user's `config.kdl` when no path is named.
     ConfigValidate { path: Option<PathBuf> },
@@ -245,9 +245,9 @@ fn config_get<T: Transport>(client: &mut Client<T>, json: bool, out: &mut dyn Wr
     Ok(0)
 }
 
-/// `config reload`: ask the runtime to re-read the document in place. A document it
-/// refuses leaves the last accepted one in force, and the refusal comes back as the
-/// compositor's `CONFIG_REJECTED` error with the diagnostic, so it reaches
+/// `config reload`: read the configuration again. A session with a `config.kdl` reads it and its includes itself; any other
+/// session asks the runtime to evaluate the shell again. A document that is refused leaves the last accepted one in force,
+/// and the refusal comes back as the compositor's `CONFIG_REJECTED` error with the diagnostic, so it reaches
 /// [`Failure::report`] like any other refused request.
 ///
 /// An accepted document can still contain settings the running session does not apply: ones a

@@ -12,7 +12,7 @@
 //! case-sensitive (`q` and `Q` are two keys) and which the configuration crates do not link, so this module accepts any
 //! name made of letters, digits and underscores and leaves it alone. A name no key has is found where it is resolved.
 
-use gnoblin_input::chord::{Chord, ChordKind, Key, Keysyms, Symbol};
+use gnoblin_input::chord::{Chord, ChordKind, Key, Keysyms, ParseError, Symbol};
 use gnoblin_input::{Keysym, Modifiers};
 
 /// The words that make a `+`-joined text a chord: the matcher's modifiers, and the names it refuses with a reason.
@@ -78,7 +78,7 @@ pub fn looks_like_chord(text: &str) -> bool {
 ///
 /// # Errors
 ///
-/// The matcher's message for text it refuses.
+/// The matcher's reason for text it refuses, with the form to write instead in the plus form a name here is read in.
 pub fn canonical(text: &str) -> Result<String, String> {
     // A key named `Button…` is a pointer button, with or without modifiers: the matcher refuses a bare `Button1`.
     let key = text
@@ -90,8 +90,48 @@ pub fn canonical(text: &str) -> Result<String, String> {
         ChordKind::Key
     };
     // The matcher reads the plus sign as `plus`, so the plus form is parsed as written and `Super++` needs no special case.
-    let chord = Chord::parse(text, kind, &AnyKeyName).map_err(|error| error.message())?;
+    let chord = Chord::parse(text, kind, &AnyKeyName).map_err(|error| refusal(text, kind, &error))?;
     Ok(write(&chord))
+}
+
+/// The modifier a word of a `+`-joined chord means, as the matcher writes it: the matcher's names and aliases, and the names
+/// it refuses that mean one key on every keyboard (`Cmd`, `Command`, `Option`, `Win`, `Windows`, `Logo`, `Mod4`).
+fn plus_name(word: &str) -> Option<&'static str> {
+    Some(match word.to_ascii_lowercase().as_str() {
+        "shift" | "shft" => "Shift",
+        "control" | "ctrl" | "ctl" | "primary" => "Control",
+        "alt" | "mod1" | "option" => "Alt",
+        "meta" => "Meta",
+        "super" | "win" | "windows" | "logo" | "cmd" | "command" | "mod4" => "Super",
+        "hyper" => "Hyper",
+        _ => return None,
+    })
+}
+
+/// The message for a chord the matcher refuses, with the form to write in the plus form that a node name or key of
+/// `config.kdl` is read in. The matcher's own message suggests its angle-bracket form (`<Super>q`), which is no chord here.
+fn refusal(text: &str, kind: ChordKind, error: &ParseError) -> String {
+    if let Some((modifiers, key)) = split(text) {
+        let names: Option<Vec<&str>> = modifiers.split('+').map(plus_name).collect();
+        if let Some(names) = names {
+            let mut written = String::new();
+            for (_, name) in WRITTEN_ORDER {
+                if names.contains(&name) {
+                    written.push_str(name);
+                    written.push('+');
+                }
+            }
+            written.push_str(key);
+            if written != text && Chord::parse(&written, kind, &AnyKeyName).is_ok() {
+                return format!("\"{text}\" is not a chord: write {written}");
+            }
+        }
+    }
+    let message = error.message();
+    let reason = message
+        .split_once(". Write ")
+        .map_or(message.as_str(), |(reason, _)| reason);
+    format!("{reason}. Write a chord as modifiers and a key joined by +, such as Super+Alt+F9")
 }
 
 /// The plus form of a parsed chord: the modifiers in the matcher's written order, then the key as written.
@@ -163,6 +203,24 @@ mod tests {
     fn a_bare_pointer_button_is_read_as_a_pointer_chord_and_so_needs_a_modifier_below_button8() {
         assert!(canonical("Button1").is_err(), "a bare Button1 swallows every click");
         assert_eq!(canonical("Button8").as_deref(), Ok("Button8"));
+    }
+
+    #[test]
+    fn a_refused_chord_is_answered_in_the_plus_form_a_name_here_is_read_in() {
+        for (text, written) in [
+            ("command+foo", "Super+foo"),
+            ("option+bar", "Alt+bar"),
+            ("Mod4+Shift+q", "Shift+Super+q"),
+            ("Logo+q", "Super+q"),
+        ] {
+            let message = canonical(text).expect_err(text);
+            assert!(message.ends_with(&format!("write {written}")), "{message}");
+            assert!(!message.contains('<'), "{message}");
+        }
+        // A name with no portable key gets the matcher's reason and the plus form to write.
+        let message = canonical("Mod2+q").expect_err("mod2");
+        assert!(!message.contains('<'), "{message}");
+        assert!(message.ends_with("such as Super+Alt+F9"), "{message}");
     }
 
     #[test]

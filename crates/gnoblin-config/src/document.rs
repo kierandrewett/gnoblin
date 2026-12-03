@@ -1,9 +1,8 @@
 //! The configuration document: the typed sections built from a value tree.
 //!
-//! The shell evaluates the user's config, layers the files it loaded, and hands the
-//! result here as a [`Value`]. This crate never evaluates a script and never reads the
-//! config file: it owns what a setting *means*, so a misspelled key, an
-//! out-of-range number or an unknown spelling is caught once, with a path and
+//! A document comes here as a [`Value`]: a shell's committed document, the last good one from the store, or `config.kdl`
+//! after [`crate::kdl`] has read and lowered it. This module never evaluates a script and never reads a file: it owns what
+//! a setting *means*, so a misspelled key, an out-of-range number or an unknown spelling is caught once, with a path and
 //! an accepted-values hint, before any subsystem acts on it.
 //!
 //! Two properties are deliberate.
@@ -12,11 +11,11 @@
 //! returns them in one [`Report`]; a user fixes a document, not a document per
 //! reload.
 //!
-//! Three sections are *carried*: `keybindings`, `portals` and `animations`. Their values
-//! are callbacks and declarations the shell and the window-management crate own; this
-//! layer keeps them in the document, rewrites nothing inside them, and validates nothing
-//! inside them. Carrying them is not the same as accepting them: a consumer that cannot
-//! use a rule still refuses it, and that refusal happens where the meaning is known.
+//! Four sections are *carried*: `keybindings`, `portals`, `animations` and `plugin-sections` (the sections of `config.kdl`
+//! that belong to plugins). Their values are callbacks, declarations and plugin settings that the shell, the
+//! window-management crate and the plugins own; this layer keeps them in the document, rewrites nothing inside them, and
+//! validates nothing inside them. Carrying them is not the same as accepting them: a consumer that cannot use a rule still
+//! refuses it, and that refusal happens where the meaning is known.
 
 use std::collections::BTreeMap;
 

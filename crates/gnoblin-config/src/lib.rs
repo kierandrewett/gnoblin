@@ -1,10 +1,10 @@
 //! The Gnoblin configuration document: what a setting means, and what to do when
 //! one is wrong.
 //!
-//! The shell evaluates the user's config and hands over a neutral tree ([`Value`]);
-//! this crate validates that tree into a typed [`Config`], merges layered
-//! documents, keeps what it can when a section is broken, and stores the accepted
-//! document so a broken edit cannot cost the session its settings.
+//! A document arrives as a neutral tree ([`Value`]): the document a shell commits, or `config.kdl` and the files it includes,
+//! which [`kdl`] reads and lowers. This crate validates that tree into a typed [`Config`], merges layered documents, keeps
+//! what it can when a section is broken, and stores the accepted document so a broken edit cannot cost the session its
+//! settings.
 //!
 //! # One declaration per setting
 //!
@@ -49,8 +49,8 @@
 //!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
 //!
-//! Three sections are carried but not interpreted: `keybindings`, `portals` and
-//! `animations`.
+//! Four sections are carried but not interpreted: `keybindings`, `portals`, `animations` and `plugin-sections`, where
+//! `config.kdl` keeps the sections that belong to plugins.
 
 /// Accent and colour rules for the `appearance` table.
 pub mod appearance;
