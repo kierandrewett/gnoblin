@@ -259,6 +259,53 @@ fn a_named_pipe_is_refused_without_waiting_for_a_writer_as_an_include_or_as_the_
 }
 
 #[test]
+fn a_drop_in_linked_to_dev_null_is_masked_and_reads_as_empty() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\nkept 1\n");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    // Two masked drop-ins are one file to the loader; masking either is no second include of the other.
+    for masked in ["conf.d/20-b.kdl", "conf.d/30-c.kdl"] {
+        std::os::unix::fs::symlink("/dev/null", home.path(masked)).expect("the mask");
+    }
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(warnings(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nkept 1\n");
+    assert!(
+        loaded.watch.files.contains(&home.path("conf.d/20-b.kdl")),
+        "a masked drop-in is watched, so unmasking it is a change"
+    );
+
+    // The main file masked the same way is an empty document.
+    std::os::unix::fs::symlink("/dev/null", home.path("main.kdl")).expect("the mask");
+    let main = gnoblin_kdl::load(&home.path("main.kdl"), &gnoblin_kdl::Options::default());
+    assert_eq!(errors(&main), Vec::<String>::new());
+    assert_eq!(dump(&main.nodes), "");
+}
+
+#[test]
+fn a_drop_in_linked_to_any_other_device_is_refused_without_reading_it() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let home = Home::new();
+    home.write("config.kdl", "include optional=true \"zero.kdl\"\n");
+    std::os::unix::fs::symlink("/dev/zero", home.path("zero.kdl")).expect("the link");
+    let config = home.path("config.kdl");
+    let (sent, outcome) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sent.send(errors(&gnoblin_kdl::load(&config, &gnoblin_kdl::Options::default())));
+    });
+    // `/dev/zero` never ends: a loader that reads it does not finish, so the test fails at the timeout.
+    let refused = outcome
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the loader does not read the device");
+    assert_eq!(
+        refused,
+        vec!["config.kdl:1:1: cannot read `zero.kdl`: is a device, not a regular file"]
+    );
+}
+
+#[test]
 fn invalid_utf8_is_unreadable_even_when_optional() {
     let home = Home::new();
     home.write("config.kdl", "include optional=true \"bad.kdl\"\n");
