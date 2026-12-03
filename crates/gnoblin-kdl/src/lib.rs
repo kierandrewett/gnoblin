@@ -3,12 +3,13 @@
 //! One call, [`load`], reads a file and everything it includes and returns one merged tree whose every node still knows the
 //! file, line and column it was written at:
 //!
-//! 1. Each file is parsed with spans ([`ast`]). A node with a block takes no properties.
+//! 1. Each file is parsed with spans ([`ast`]). A node with a block takes no properties and one argument at most, its key.
 //! 2. `include` lines are expanded in place: paths, globs, optional files, cycles ([`load`]).
 //! 3. Key chords in node names and key arguments are put in one written form ([`chord`]).
 //! 4. The nodes are applied in the order they are written, includes expanded, to one tree (`merge`): a leaf replaces, a block
 //!    merges child by child. The syntax decides, except where the caller names the schema's collections
-//!    ([`Options::collections`]), whose entries are one whichever form wrote them.
+//!    ([`Options::collections`]), whose entries are one whichever form wrote them, and its core sections ([`Options::core`]),
+//!    which have no plugin shorthand (`name true` for `name { enabled true }`).
 //!
 //! This crate knows no setting. What a section means, and how a tree becomes the configuration document, is
 //! `gnoblin-config`'s; what a plugin section does is the plugin host's, and [`plugins`] reads the keys of it that are the

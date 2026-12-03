@@ -17,7 +17,7 @@
 //! | Identity        | Files are compared by canonical path, after symlinks are resolved.                            |
 //! | Cycles          | An error that prints the chain: `config.kdl → a.kdl → b.kdl → a.kdl`.                         |
 //! | Same file twice | The second include is skipped with a warning naming both lines.                               |
-//! | Properties      | A node with a block takes none (`file:line:column: properties are not allowed on a block`); a leaf may (`position x=0 y=0`). |
+//! | Blocks          | A node with a block takes no property and one argument at most, its key (`file:line:column: properties are not allowed on a block`); a leaf may have both (`position x=0 y=0`). |
 
 use std::collections::HashMap;
 use std::fs;
@@ -44,6 +44,10 @@ pub struct Options {
     /// The schema's collections, whose entries the merge takes as one whichever form wrote them: `gnoblin-config` fills them in
     /// when it reads a document. None by default ([`crate::no_collections`]), which merges by syntax alone.
     pub collections: Collections,
+    /// The names of the caller's core sections. Every other top-level node is a plugin section, and only a plugin section has
+    /// the shorthand `name true` for `name { enabled true }` ([`crate::plugins`]); in a core section `name true` is a leaf like
+    /// any other. None by default, which makes every top-level node a plugin section's.
+    pub core: &'static [&'static str],
 }
 
 impl Default for Options {
@@ -54,6 +58,7 @@ impl Default for Options {
                 .map(PathBuf::from),
             max_depth: MAX_INCLUDE_DEPTH,
             collections: merge::no_collections,
+            core: &[],
         }
     }
 }
@@ -253,7 +258,7 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
         let mut canonical = expanded;
         canonicalise_chords(&mut canonical, &mut found);
-        nodes = merge::merge_all(canonical, options.collections, &loader.includes, &mut found);
+        nodes = merge::merge_all(canonical, options, &loader.includes, &mut found);
     }
     loader.diagnostics.extend(found);
     if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
@@ -345,7 +350,7 @@ impl Loader<'_> {
         };
         let directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut out = Vec::with_capacity(nodes.len());
-        reject_block_properties(&nodes, &mut self.diagnostics);
+        reject_block_shapes(&nodes, &mut self.diagnostics);
         for node in nodes {
             if node.name == "include" && node.ty.is_none() {
                 self.includes.push(node.span);
@@ -651,16 +656,24 @@ fn canonicalise_node(node: &mut Node, diagnostics: &mut Vec<Diagnostic>) {
     }
 }
 
-/// Refuses a property on a node that has a block, at any depth: a block's settings are its children, so there is one way to
-/// write each thing. The error points at the first property of the node.
-fn reject_block_properties(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
+/// Refuses what a node with a block cannot have, at any depth: a property (a block's settings are its children, so there is
+/// one way to write each thing) and an argument after its key. Each error points at the first thing refused.
+fn reject_block_shapes(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
     for node in nodes {
-        if let (Some(_), Some(prop)) = (&node.children, node.props.first()) {
-            diagnostics.push(Diagnostic::error(
-                Some(prop.span),
-                "properties are not allowed on a block; write them as children".to_owned(),
-            ));
+        if node.children.is_some() {
+            if let Some(prop) = node.props.first() {
+                diagnostics.push(Diagnostic::error(
+                    Some(prop.span),
+                    "properties are not allowed on a block; write them as children".to_owned(),
+                ));
+            }
+            if let Some(extra) = node.args.get(1) {
+                diagnostics.push(Diagnostic::error(
+                    Some(extra.span),
+                    "a block takes one argument at most, its key; write the rest as children".to_owned(),
+                ));
+            }
         }
-        reject_block_properties(node.kids(), diagnostics);
+        reject_block_shapes(node.kids(), diagnostics);
     }
 }

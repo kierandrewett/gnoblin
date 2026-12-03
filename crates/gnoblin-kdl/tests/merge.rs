@@ -178,6 +178,78 @@ fn a_property_on_a_block_is_refused_with_its_place_and_the_tree_is_empty() {
 }
 
 #[test]
+fn a_block_takes_one_argument_at_most_its_key() {
+    let home = Home::new();
+    home.write("config.kdl", "m \"a\" {\n    x 1\n}\nn \"b\" \"extra\" {\n    y 2\n}\n");
+    let loaded = home.load();
+    assert_eq!(
+        errors(&loaded),
+        vec!["config.kdl:4:7: a block takes one argument at most, its key; write the rest as children"]
+    );
+    assert!(loaded.nodes.is_empty());
+}
+
+#[test]
+fn an_argument_after_the_key_never_becomes_the_key_of_an_entry_written_in_the_other_form() {
+    let block = "output {\n    DP-1 {\n        x 3\n    }\n}\n";
+    let keyed = "output \"DP-1\" \"extra\" {\n    x 2\n}\n";
+    for (first, second, place) in [(block, keyed, "b.kdl:1:15"), (keyed, block, "config.kdl:1:15")] {
+        let (tree, errs) = with_outputs(&format!("{first}include \"b.kdl\"\n"), &[("b.kdl", second)]);
+        assert_eq!(
+            errs,
+            vec![format!(
+                "{place}: a block takes one argument at most, its key; write the rest as children"
+            )]
+        );
+        assert_eq!(tree, "", "no entry keyed \"extra\"");
+    }
+}
+
+#[test]
+fn a_collection_takes_no_properties_and_a_leaf_with_them_is_no_empty_collection() {
+    let (tree, errs) = with_outputs("output {\n    A {\n        x 1\n    }\n}\noutput x=1\n", &[]);
+    assert_eq!(
+        errs,
+        vec!["config.kdl:6:8: properties are not allowed on `output`: its entries go in a block, as in `output { … }`"]
+    );
+    assert_eq!(tree, "");
+    // With no property, the leaf is the collection with no entries, as an empty block is.
+    let (tree, errs) = with_outputs("output {\n    A {\n        x 1\n    }\n}\noutput\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "output {\n  A {\n    x 1\n  }\n}\n");
+}
+
+#[test]
+fn the_key_of_an_entry_is_a_string_or_a_whole_number() {
+    for (main, place, kind) in [
+        ("output false\n", "config.kdl:1:8", "a boolean"),
+        (
+            "output {\n    A {\n        x 1\n    }\n}\noutput true\n",
+            "config.kdl:6:8",
+            "a boolean",
+        ),
+        ("output {\n    A #null\n}\n", "config.kdl:2:7", "`#null`"),
+        ("output 1.5 {\n}\n", "config.kdl:1:8", "a number with a fraction"),
+    ] {
+        let (tree, errs) = with_outputs(main, &[]);
+        assert_eq!(
+            errs,
+            vec![format!(
+                "{place}: the key of an entry of `output` is a string or a whole number, not {kind}"
+            )],
+            "{main}"
+        );
+        assert_eq!(tree, "");
+    }
+    let (tree, errs) = with_outputs(
+        "output 1 {\n    x 1\n}\noutput {\n    \"1\" {\n        y 2\n    }\n}\n",
+        &[],
+    );
+    assert_eq!(errs, vec!["config.kdl:5:5: `1` is written twice in `output`"]);
+    assert_eq!(tree, "");
+}
+
+#[test]
 fn chords_in_names_are_one_key_however_they_are_written() {
     let (tree, errs, _) = merged(
         "binds {\n    Super+Shift+1 {\n        a 1\n    }\n}\ninclude \"b.kdl\"\n",
@@ -286,4 +358,29 @@ fn the_shorthand_rule_is_for_the_top_level_only() {
     let (tree, errs, _) = merged("a {\n    b {\n        c 1\n    }\n}\na {\n    b true\n}\n", &[]);
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(tree, "a {\n  b \"true\"\n}\n");
+}
+
+#[test]
+fn a_core_section_has_no_shorthand_so_its_leaf_and_block_replace_each_other_like_any_other() {
+    let with_core = |main: &str| {
+        let home = Home::new();
+        home.write("config.kdl", main);
+        let loaded = gnoblin_kdl::load(
+            &home.path("config.kdl"),
+            &gnoblin_kdl::Options {
+                core: &["keyring"],
+                ..gnoblin_kdl::Options::default()
+            },
+        );
+        (dump(&loaded.nodes), errors(&loaded))
+    };
+    let (tree, errs) = with_core("keyring {\n    x 1\n}\nkeyring false\n");
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "keyring \"false\"\n");
+    let (tree, errs) = with_core("keyring false\nkeyring {\n    x 1\n}\n");
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "keyring {\n  x 1\n}\n");
+    // A name the caller does not call core is a plugin section's, and keeps the shorthand.
+    let (tree, _) = with_core("overview false\noverview {\n    depth 3\n}\n");
+    assert_eq!(tree, "overview {\n  enabled \"false\"\n  depth 3\n}\n");
 }

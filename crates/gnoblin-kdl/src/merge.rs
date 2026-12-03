@@ -7,11 +7,11 @@
 //! | Node                                        | Rule                                                                   |
 //! | ------------------------------------------- | ---------------------------------------------------------------------- |
 //! | Block (children, no key)                    | Merged with a block of the same name, child by child                   |
-//! | Keyed block (children, first argument)      | Merged with a block of the same name and key, child by child           |
+//! | Keyed block (children, one argument)        | Merged with a block of the same name and key, child by child           |
 //! | Leaf (no children)                          | Replaces the earlier node of the same name whole                       |
 //! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                              |
 //! | An entry of a collection                    | Merged with the entry of the same key, whichever form wrote either     |
-//! | Top level: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
+//! | Top level, a plugin section: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
 //!
 //! A merged node stays where it first appeared, and takes the place (span), the name and the key of the node that wrote it last,
 //! so every value names the file and line that wrote it last. There is no way to delete an earlier node: a thing is turned off
@@ -24,7 +24,9 @@
 //! beside the collection (`output "DP-1" { … }`, `source "gb" { … }` in `input-sources`) or as a child of the block of the
 //! collection's name (`output { DP-1 { … } }`, `sources { source "gb" { … } }`). The merge puts every entry in that block, so
 //! the two forms are one: an entry's key is its first argument, or in a table of entries its name, and an entry merges with the
-//! entry of the same key like a block.
+//! entry of the same key like a block. A key is a string or a whole number (`"1"` and `1` are one key); any other value is an
+//! error, so `output false` is no output named "false". The block of the collection's name holds entries only: a property
+//! on it is an error, and the leaf `output` with nothing else is the collection with no entries.
 //!
 //! An entry with a key written twice in one stretch of a file (between two `include` lines, or before the first or after the
 //! last) is an error: one of the two is a mistake. Written again after an `include` line, it is applied over what came before,
@@ -37,15 +39,17 @@
 //! The last rule of the table is the plugin section's shorthand (`overview false` is `overview { enabled false }`, see
 //! [`crate::plugins`]): a shorthand written after a section's block sets its `enabled` and keeps the rest of the block, and a block
 //! written after a shorthand has the shorthand's `enabled` under it. Two shorthands are two leaves, and the later replaces the
-//! earlier.
+//! earlier. A core section, one the caller names in [`crate::Options::core`], has no shorthand: there `keyring false` is a leaf
+//! like any other, and replaces a block or is replaced by one.
 //!
-//! A block has no properties (the loader refuses them), so a merge has nothing to do with them; a leaf that replaces another
-//! brings its own.
+//! A block has no properties and no argument but its key (the loader refuses them), so a merge has nothing to do with them; a
+//! leaf that replaces another brings its own.
 
 use std::collections::HashMap;
 
-use crate::ast::Node;
+use crate::ast::{Node, Scalar};
 use crate::diagnostic::Diagnostic;
+use crate::load::Options;
 use crate::source::{FileId, Span};
 
 /// A collection of the schema: the block whose children are its entries.
@@ -71,16 +75,17 @@ pub fn no_collections(_: &[String], _: &str) -> Option<Collection> {
     None
 }
 
-/// Applies `stream` in order to an empty tree, by the rules above. `includes` are the `include` lines that were expanded. A
-/// problem is pushed to `diagnostics`.
+/// Applies `stream` in order to an empty tree, by the rules above, with the collections and core sections of `options`.
+/// `includes` are the `include` lines that were expanded. A problem is pushed to `diagnostics`.
 pub(crate) fn merge_all(
     stream: Vec<Node>,
-    collections: Collections,
+    options: &Options,
     includes: &[Span],
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Node> {
     let mut merger = Merger {
-        collections,
+        collections: options.collections,
+        core: options.core,
         diagnostics,
         written: HashMap::new(),
         stretch: 0,
@@ -136,6 +141,8 @@ enum Identity {
 
 struct Merger<'a> {
     collections: Collections,
+    /// The core sections: every other top-level name is a plugin section's.
+    core: &'static [&'static str],
     diagnostics: &'a mut Vec<Diagnostic>,
     /// The stretches of files that wrote each entry with a key, by the place of the entry.
     written: HashMap<Vec<String>, Vec<(FileId, usize)>>,
@@ -145,11 +152,12 @@ struct Merger<'a> {
 }
 
 impl Merger<'_> {
-    /// A top-level node: a shorthand and a block of one name are merged as the shorthand's block.
+    /// A top-level node: a shorthand and a block of one plugin section are merged as the shorthand's block.
     fn top(&mut self, target: &mut Vec<Node>, node: Node) {
-        let earlier = target
-            .iter_mut()
-            .find(|earlier| earlier.name == node.name && key_of(earlier).is_none() && key_of(&node).is_none());
+        let plugin = !self.core.contains(&node.name.as_str());
+        let earlier = target.iter_mut().find(|earlier| {
+            plugin && earlier.name == node.name && key_of(earlier).is_none() && key_of(&node).is_none()
+        });
         let node = match earlier {
             Some(earlier) if is_block(earlier) && is_shorthand(&node) => as_block(node),
             Some(earlier) if is_shorthand(earlier) && is_block(&node) => {
@@ -186,8 +194,7 @@ impl Merger<'_> {
                 target.push(node);
             }
             Some(index) if target[index].children.is_some() && node.children.is_some() => {
-                let key_len = usize::from(key.is_some());
-                self.merge_block(&mut target[index], node, &inner, key_len, key_len);
+                self.merge_block(&mut target[index], node, &inner);
             }
             Some(index) => target[index] = self.settle(node, &inner),
         }
@@ -204,9 +211,18 @@ impl Merger<'_> {
             }
             return;
         }
-        let block_form = node.name == field && node.args.is_empty();
         let span = node.span;
-        let entries = if block_form {
+        let entries = if node.name == field && node.args.is_empty() {
+            // The collection itself, which holds entries and nothing else.
+            if let Some(prop) = node.props.first() {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(prop.span),
+                    format!(
+                        "properties are not allowed on `{field}`: its entries go in a block, as in `{field} {{ … }}`"
+                    ),
+                ));
+                return;
+            }
             node.children.unwrap_or_default()
         } else {
             vec![node]
@@ -245,6 +261,22 @@ impl Merger<'_> {
 
     /// Applies the entry `node` to the entries `target` of `collection`.
     fn entry(&mut self, target: &mut Vec<Node>, node: Node, collection: &Collection, here: &Here) {
+        if let Some(arg) = node.args.first()
+            && !matches!(arg.value, Scalar::Str(_) | Scalar::Int(_))
+        {
+            let kind = match arg.value {
+                Scalar::Float(_) => "a number with a fraction",
+                ref other => other.kind(),
+            };
+            self.diagnostics.push(Diagnostic::error(
+                Some(arg.span),
+                format!(
+                    "the key of an entry of `{}` is a string or a whole number, not {kind}",
+                    collection.field
+                ),
+            ));
+            return;
+        }
         let wanted = identity(&node, collection);
         let key = match &wanted {
             Identity::Key(key) | Identity::Name(key) => key.clone(),
@@ -271,25 +303,19 @@ impl Merger<'_> {
                 target.push(node);
             }
             Some(index) if target[index].children.is_some() && node.children.is_some() => {
-                let later_key = usize::from(!node.args.is_empty());
-                let earlier_key = usize::from(!target[index].args.is_empty());
-                self.merge_block(&mut target[index], node, &inner, later_key, earlier_key);
+                self.merge_block(&mut target[index], node, &inner);
             }
             Some(index) => target[index] = self.settle(node, &inner),
         }
     }
 
-    /// Merges the block `later` into the block `earlier`, child by child. The merged block takes `later`'s name, key and place;
-    /// the arguments after the key are `later`'s when it writes any, and `earlier`'s otherwise.
-    fn merge_block(&mut self, earlier: &mut Node, later: Node, inner: &Here, later_key: usize, earlier_key: usize) {
-        let mut args = later.args;
-        if args.len() <= later_key {
-            args.extend(earlier.args.drain(earlier_key.min(earlier.args.len())..));
-        }
+    /// Merges the block `later` into the block `earlier`, child by child. The merged block takes `later`'s name, key and place:
+    /// a block has no argument but its key.
+    fn merge_block(&mut self, earlier: &mut Node, later: Node, inner: &Here) {
         earlier.name = later.name;
         earlier.ty = later.ty;
         earlier.span = later.span;
-        earlier.args = args;
+        earlier.args = later.args;
         let mut children = earlier.children.take().unwrap_or_default();
         for child in later.children.unwrap_or_default() {
             self.one(&mut children, child, inner);

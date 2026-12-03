@@ -1415,6 +1415,117 @@ fn a_shorthand_and_a_keyed_block_of_one_plugin_name_report_the_key_and_not_a_pro
     assert!(found.iter().any(|line| line.contains("takes no key")), "{found:?}");
 }
 
+#[test]
+fn an_argument_after_an_outputs_key_is_an_error_in_either_order_and_never_the_key() {
+    let block = "output {\n    DP-1 {\n        scale 3\n    }\n}\n";
+    let keyed = "output \"DP-1\" \"extra\" {\n    scale 2\n}\n";
+    for (first, second, place) in [(block, keyed, "b.kdl:1:15"), (keyed, block, "config.kdl:1:15")] {
+        let document = files(&[
+            ("config.kdl", &format!("{first}include \"b.kdl\"\n")),
+            ("b.kdl", second),
+        ]);
+        assert_eq!(
+            errors(&document),
+            vec![format!(
+                "{place}: a block takes one argument at most, its key; write the rest as children"
+            )],
+            "{first}{second}"
+        );
+        assert!(document.accepted().is_none(), "no output keyed \"extra\"");
+    }
+}
+
+#[test]
+fn a_collection_written_with_properties_is_an_error_not_an_empty_collection() {
+    for field in ["output", "workspaces"] {
+        let document = document(&format!("{field} x=1\n"));
+        assert_eq!(
+            errors(&document),
+            vec![format!(
+                "config.kdl:1:{}: properties are not allowed on `{field}`: its entries go in a block, as in `{field} {{ … }}`",
+                field.len() + 2
+            )]
+        );
+        assert!(document.accepted().is_none());
+    }
+}
+
+#[test]
+fn a_core_section_has_no_true_or_false_shorthand() {
+    // `output false` is no switch: alone or beside the block, it would be an output keyed "false" or "enabled".
+    for text in [
+        "output false\n",
+        "output {\n    DP-1 {\n        scale 2\n    }\n}\noutput false\n",
+        "output false\noutput {\n    DP-1 {\n        scale 2\n    }\n}\n",
+    ] {
+        let document = document(text);
+        let found = errors(&document);
+        assert!(
+            found
+                .iter()
+                .any(|line| line
+                    .ends_with("the key of an entry of `output` is a string or a whole number, not a boolean")),
+            "{text}: {found:?}"
+        );
+        assert!(document.accepted().is_none(), "{text}");
+    }
+    // `keyring false` after the block is a later leaf, which replaces the block: the value false where the section's table
+    // belongs, not `enabled false`.
+    let document = document("keyring {\n}\nkeyring false\n");
+    assert!(document.accepted().is_none(), "{:?}", document.messages());
+    let found = errors(&document);
+    assert!(found.iter().any(|line| line.starts_with("config.kdl:3:")), "{found:?}");
+    // Before it, the block replaces it whole and the keyring keeps its default.
+    let config = config("keyring false\nkeyring {\n}\n");
+    assert_eq!(config.keyring.and_then(|keyring| keyring.enabled), None);
+}
+
+#[test]
+fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
+    for (text, place, kind) in [
+        ("output {\n    DP-1 #null\n}\n", "config.kdl:2:10", "`#null`"),
+        (
+            "output 1.5 {\n    scale 2\n}\n",
+            "config.kdl:1:8",
+            "a number with a fraction",
+        ),
+        (
+            "workspaces {\n    workspace true {\n    }\n}\n",
+            "config.kdl:2:15",
+            "a boolean",
+        ),
+    ] {
+        let document = document(text);
+        let field = if text.starts_with("output") {
+            "output"
+        } else {
+            "workspaces"
+        };
+        assert_eq!(
+            errors(&document),
+            vec![format!(
+                "{place}: the key of an entry of `{field}` is a string or a whole number, not {kind}"
+            )],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_table_entry_named_in_its_block_takes_no_second_key() {
+    let document = document("output {\n    DP-1 \"x\" {\n        scale 2\n    }\n}\n");
+    assert_eq!(
+        errors(&document),
+        vec!["config.kdl:2:10: `DP-1` and \"x\" both name this entry of `output`; write one"]
+    );
+    // The collection's own name, or its singular, has its key as the argument.
+    let config = config(
+        "output {\n    output \"DP-1\" {\n        scale 2\n    }\n}\nshortcuts {\n    shortcut \"files\" {\n        binding \"<Super>e\"\n        command \"nautilus\"\n    }\n}\n",
+    );
+    assert_eq!(config.output.expect("outputs").output["DP-1"].scale, Some(2.0));
+    assert!(config.shortcuts.expect("shortcuts").shortcuts.contains_key("files"));
+}
+
 // --- The configuration a process reads before the compositor has accepted anything ------------------------------------
 
 mod startup {
