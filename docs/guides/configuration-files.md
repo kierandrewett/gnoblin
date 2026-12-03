@@ -149,9 +149,12 @@ A node that has a block takes no properties: `output "DP-1" scale=2 { }` is an e
 block`. Write them as settings inside the block. A node without a block may have them (`position x=0 y=0`). A node that has a
 block also takes one argument at most, its key, so `output "DP-1" "extra" { }` is an error.
 
-An entry's key is a string or a whole number, so `output false` is an error, not an output named `false`. A list or table
-such as `output` takes its entries in a block and no properties: `output x=1` is an error. In the block of a table, an entry
-is keyed by its name (`DP-1 { }`) and takes no second key, so `DP-1 "x" { }` is an error.
+Keys and lists follow these rules:
+
+- An entry's key is a string or a whole number, so `output false` is an error, not an output named `false`.
+- A list or table such as `output` takes its entries in a block and no properties, so `output x=1` is an error.
+- In the block of a table, an entry is keyed by its name (`DP-1 { }`) and takes no second key, so `DP-1 "x" { }` is an
+  error.
 
 Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1` and `Super+Shift+1` are one
 key. Write the logo key as `Super`: `Mod4` (and `Logo`) are refused with a message, not read as `Super`.
@@ -213,10 +216,15 @@ A running session watches `config.kdl`, every file it includes and the directory
 save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
 yet watches the nearest directory above it, so creating `conf.d/` counts.
 
-Symlinks are followed, every one on the way. A configuration directory, a drop-in directory, a `config.kdl` or an include
-that is a symlink, or a chain of them, is watched where it points, and the directory that holds each link is watched too, so
-pointing a link elsewhere (`ln -sfn profiles/home conf.d`) applies the files it points to now. A link to a file or a directory
-that does not exist yet is watched for it.
+Symlinks are followed, every one on the way:
+
+- A configuration directory, a drop-in directory, a `config.kdl` or an include that is a symlink, or a chain of them, is
+  watched where it points.
+- The directory that holds each link is watched too, so pointing a link elsewhere (`ln -sfn profiles/home conf.d`) applies
+  the files it points to now.
+- A link to a file or a directory that does not exist yet is watched for it.
+
+A reload applies the new document like this:
 
 - A setting you delete is back to its default. Two things do not go back: `input.keyboard` and `input-sources` keep what the
   seat has until you set a value, and a setting that is read only when a process starts changes at the next restart. A reload
@@ -225,11 +233,14 @@ that does not exist yet is watched for it.
   the error with its file, line and column and exits 1. These are:
     - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
       nested too deep, a malformed `include` line or one inside a section
-    - shape: a property or a second argument on a node that has a block, a property on a list or table such as `output`, an
-      entry key that is not a string or a whole number, a table entry with a name and a key, an entry of a list or table
-      written twice in one stretch of a file, a table entry with no key, a list setting written more than once or with a
-      block, a key and an `id` (or other key field) that both name one entry, a family written with a key and without one,
-      `args` or `key` used beside what they stand for
+    - shape:
+        - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
+        - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
+          key
+        - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
+          with a block
+        - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
+          `args` or `key` used beside what they stand for
     - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
       `"true"`, a number such as `1`, a word such as `"yes"`), a boolean setting with no value, `#null`, a number too large
       for a setting, a key chord that does not parse, or a key written both as a property and as a child
@@ -304,7 +315,7 @@ configuration file and refused.
   any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
   watched.
 - A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, on every rebuild while `gnoblinctl shell
-  watch` runs, or on every rebuild in a session started with `gnoblin --watch`.
+watch` runs, or on every rebuild in a session started with `gnoblin --watch`.
 - `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
   reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
   `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it
