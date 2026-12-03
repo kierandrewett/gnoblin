@@ -751,6 +751,112 @@ fn correcting_an_undrivable_parked_setting_in_the_same_save_as_another_section_a
     });
 }
 
+/// The supersample factor the session composes `output` at, while it presents on it.
+fn supersample_of(handle: &Handle, output: OutputId) -> Option<Scale> {
+    handle
+        .windows()
+        .output_details()
+        .iter()
+        .find(|details| details.id == output)
+        .map(|details| details.supersample)
+}
+
+/// Unplugs `output` and waits until the session no longer presents on it.
+fn unplug(handle: &Handle, outputs: &HeadlessHandle, output: OutputId) {
+    outputs.disconnect_output(output);
+    until(&format!("{output:?} unplugged"), || {
+        handle
+            .windows()
+            .output_details()
+            .iter()
+            .all(|details| details.id != output)
+            .then_some(())
+    });
+}
+
+#[test]
+fn a_parked_setting_dropped_at_connect_reaches_the_next_monitor_that_can_take_it() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let (second, _) = park_undrivable(handle, &outputs);
+        assert_eq!(
+            supersample_of(handle, second),
+            Some(Scale::IDENTITY),
+            "the 640x480 monitor could not take the factor"
+        );
+
+        // A 320x240 monitor on the same connector: 5120x3840 is within the limit, so the section reaches it.
+        unplug(handle, &outputs, second);
+        plug(&outputs, "Virtual-2", 320, 240, Scale::integral(1));
+        let next = id_of(handle, "Virtual-2");
+        until("the next monitor supersampled sixteen times", || {
+            (supersample_of(handle, next) == Some(Scale::integral(16))).then_some(())
+        });
+    });
+}
+
+#[test]
+fn saving_the_same_document_again_applies_a_section_its_connect_could_not() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let (second, _) = park_undrivable(handle, &outputs);
+        assert_eq!(supersample_of(handle, second), Some(Scale::IDENTITY));
+
+        // A person drives the output at a mode the factor fits, then the unchanged document is saved again.
+        let applied = handle
+            .control
+            .output_apply(second, "mode=320x240@60")
+            .expect("the loop answers");
+        assert_eq!(applied, Ok(()));
+        until("Virtual-2 at 320x240", || {
+            handle
+                .windows()
+                .output_rect(second)
+                .filter(|rect| rect.width == 320 && rect.height == 240)
+        });
+        commit(handle, None, sections([("Virtual-2", undrivable())]));
+        until("Virtual-2 supersampled sixteen times", || {
+            (supersample_of(handle, second) == Some(Scale::integral(16))).then_some(())
+        });
+    });
+}
+
+#[test]
+fn a_section_applied_to_one_monitor_reaches_the_next_monitor_on_its_connector() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        id_of(handle, DEFAULT_CONNECTOR);
+        let mode = DisplayMode::new(640, 480, 60_000);
+        outputs
+            .connect_identified_output("Virtual-2", mode, Scale::integral(1), "AAA:1:1")
+            .expect("a mode that covers pixels");
+        let first = id_of(handle, "Virtual-2");
+        wait_rect(handle, first, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+
+        // The section is applied while monitor A is on Virtual-2, so its profile is bound to A.
+        commit(
+            handle,
+            None,
+            sections([(
+                "Virtual-2",
+                Output {
+                    scale: Some(2.0),
+                    ..Output::default()
+                },
+            )]),
+        );
+        wait_rect(handle, first, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+
+        // Monitor B takes A's place: A's profile does not match it, and the section still does.
+        unplug(handle, &outputs, first);
+        outputs
+            .connect_identified_output("Virtual-2", mode, Scale::integral(1), "BBB:2:2")
+            .expect("a mode that covers pixels");
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+    });
+}
+
 #[test]
 fn a_section_applies_at_the_scale_in_force_when_the_backend_refuses_the_global_scale() {
     nested_host::Session::start().run(|host| {
