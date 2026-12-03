@@ -323,7 +323,10 @@ fn validate_in(
                 });
             };
             let path = dir.join(gnoblin_config::kdl::FILE_NAME);
-            let note = std::fs::symlink_metadata(&path).is_err().then(|| {
+            // Only a file that is not there is absent; one that cannot be looked at is read, and the reading says why not.
+            let absent =
+                std::fs::symlink_metadata(&path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            let note = absent.then(|| {
                 format!(
                     "there is no {}; the session starts from the built-in configuration",
                     path.display()
@@ -586,6 +589,23 @@ mod tests {
         assert!(!text.contains("there is no"), "the link is the file: {text}");
         assert!(result.is_err(), "the file cannot be read, which is an error: {text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only a `config.kdl` that is not there is absent; one that cannot be looked at (its directory is a file) is an error.
+    #[test]
+    fn a_config_kdl_that_cannot_be_looked_at_is_refused_not_reported_absent() {
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-notadir", std::process::id()));
+        let _ = std::fs::remove_file(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::write(&dir, "not a directory").expect("a file where the directory should be");
+        let mut out = Vec::new();
+        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let text = String::from_utf8(out).expect("UTF-8 output");
+        assert!(!text.contains("there is no"), "not reported absent: {text}");
+        let (code, message) = refusal_message(result);
+        assert_eq!(code, "io");
+        assert!(message.contains("cannot read"), "{message}");
+        let _ = std::fs::remove_file(&dir);
     }
 
     /// `validate` names the file the user gave; a missing one is refused, not reported valid.

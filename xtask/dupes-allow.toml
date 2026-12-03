@@ -558,7 +558,7 @@ reason = "the configuration language is TypeScript or JavaScript, which the runt
 left = "gnoblin-input-eis::Context"
 right = "gnoblin-shell-discovery::Context"
 kind = "same-name"
-reason = "an EIS context is one client's connection state; a discovery context is one lookup's environment and config.toml"
+reason = "an EIS context is one client's connection state; a discovery context is the environment one lookup shares"
 
 [[allow]]
 left = "gnoblin-input-eis::Request"

@@ -510,3 +510,90 @@ fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_docu
         "nothing is kept for a config.kdl that never read"
     );
 }
+
+#[test]
+fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_shells_last_good_document() {
+    let files = Files::new();
+    let store = Store::new(files.state.path());
+    let shell = files.path("shell.ts");
+    // The shell has a last good document; this `config.kdl` has never been read, and is broken from the start.
+    let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
+    store.save(&shell, &kept).expect("kept for the shell");
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let shell_home = DocumentHome::new(store.clone(), shell.clone());
+    let tap = OutputTap::new();
+    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| {
+        config.output_tap = Some(tap.clone());
+        // As the process builds them: the file exists, so the document is filed under it; the shell's home is the fallback.
+        StartupDocument::from_config_file(
+            files.source().with_shell_home(Some(shell_home.clone())),
+            Some(files.home()),
+        )
+        .apply_with(config, Some("headless"), &HostView::default(), None)
+        .expect("the headless backend is chosen");
+    });
+    let mut runtime = runtime(&mut ends);
+    runtime
+        .commit_config(br#"{"keyring":{"enabled":true}}"#)
+        .expect("the runtime commits");
+    wait_for("the shell's last good is the commit", || {
+        let kept = store.load(&shell).ok()?;
+        kept.config
+            .keyring
+            .and_then(|keyring| keyring.enabled)
+            .filter(|enabled| *enabled)
+            .map(|_| ())
+    });
+    assert!(
+        store.load(&files.path("config.kdl")).is_err(),
+        "nothing is kept for a config.kdl that never read"
+    );
+}
+
+#[test]
+fn deleting_the_config_kdl_of_a_session_with_no_shell_home_keeps_the_files_last_good_and_not_the_shells_commit() {
+    let files = Files::new();
+    files.write("config.kdl", MOUSE_FAST);
+    let store = Store::new(files.state.path());
+    let tap = OutputTap::new();
+    // No shell was located, so there is no home for the shell's document.
+    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let mut runtime = runtime(&mut ends);
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    wait_for("the reload sees the file gone", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (reload.code == 0).then_some(())
+    });
+    wait_for_settings(&tap, MOUSE, &[]);
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+    let kept = store
+        .load(&files.path("config.kdl"))
+        .expect("the file's last good is kept");
+    assert!(
+        kept.config.keyring.is_none(),
+        "the shell's commit is not filed under a config.kdl that is gone"
+    );
+}
+
+#[test]
+fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on() {
+    let files = Files::new();
+    let store = Store::new(files.state.path());
+    let tap = OutputTap::new();
+    // No shell was located and no file is there: the session has a store but nowhere filed yet.
+    let (_session, _ends) = Session::start_privileged_configured(&["shell"], |config| {
+        config.output_tap = Some(tap.clone());
+        StartupDocument::from_config_file(files.source().with_store(Some(store.clone())), None)
+            .apply_with(config, Some("headless"), &HostView::default(), None)
+            .expect("the headless backend is chosen");
+    });
+    add_devices(&tap);
+    files.write("config.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    wait_for("the file's document is kept", || {
+        store.load(&files.path("config.kdl")).ok().map(|_| ())
+    });
+}

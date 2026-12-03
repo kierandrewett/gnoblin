@@ -411,7 +411,7 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
     }
     if !root.join("share/gnoblin/default-shell/shell.ts").is_file() {
         problems.push(
-            "share/gnoblin/default-shell/shell.ts is missing: the starter is the packaged default shell (design section 7.2, tier 7)"
+            "share/gnoblin/default-shell/shell.ts is missing: the starter is the packaged default shell (design section 7.2, tier 6)"
                 .to_owned(),
         );
     }

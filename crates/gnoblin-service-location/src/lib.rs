@@ -681,7 +681,7 @@ mod tests {
     fn a_missing_configuration_file_denies() {
         let directory = tempfile::tempdir().expect("a directory");
         let store = Store::new(directory.path());
-        let source = directory.path().join("config.toml");
+        let source = directory.path().join("config.kdl");
         assert_eq!(policy_from_store(&store, &source), Policy::DENY);
     }
 

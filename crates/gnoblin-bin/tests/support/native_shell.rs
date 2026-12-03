@@ -826,7 +826,7 @@ impl Default for Home {
 
 /// An installed layout of the launcher in a private prefix: `<prefix>/bin/gnoblin` (a copy of the one under test), the core
 /// library linked in `<prefix>/lib`, and the places a shell can be installed: `lib/gnoblin/shells` (where a launcher's `module`
-/// is relative to) and `share/gnoblin/default-shell` (the packaged default, tier 7).
+/// is relative to) and `share/gnoblin/default-shell` (the packaged default, tier 6).
 ///
 /// The launcher finds the packaged default from where it is installed, so a test that needs to see it, or to prove there is
 /// none, runs this copy instead of the binary in `target/`.

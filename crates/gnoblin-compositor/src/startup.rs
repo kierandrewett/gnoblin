@@ -131,8 +131,9 @@ impl StartupDocument {
         let shell_home = gnoblin_config::locate_shell(&environment)
             .ok()
             .map(|located| DocumentHome::new(store.clone(), located.path().to_path_buf()));
-        let source =
-            ConfigSource::new(path.clone(), gnoblin_kdl::Options::default()).with_shell_home(shell_home.clone());
+        let source = ConfigSource::new(path.clone(), gnoblin_kdl::Options::default())
+            .with_shell_home(shell_home.clone())
+            .with_store(Some(store.clone()));
         let home = if source.exists() {
             Some(DocumentHome::new(store, path))
         } else {
@@ -180,6 +181,17 @@ impl StartupDocument {
                     "the configuration cannot be used; the last accepted document is used, else the defaults"
                 );
                 let fallback = home.map_or_else(Self::default, Self::load);
+                // A file that was never read has no last good document of its own: the shell's stays where it is, is what
+                // the session starts from, and is not replaced by what the shell commits while the file is broken.
+                if fallback.config.is_none()
+                    && let Some(shell) = source.shell_home().cloned()
+                {
+                    source.record(watch, None);
+                    return Self {
+                        source: Some(source),
+                        ..Self::load(shell)
+                    };
+                }
                 // The document the file last came to stands for the file until it is repaired, so a shell commit made in
                 // the meantime is laid under it rather than replacing it (and the file's last-good with it).
                 source.record(watch, fallback.config.as_ref());

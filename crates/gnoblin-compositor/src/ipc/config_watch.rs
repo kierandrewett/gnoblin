@@ -121,12 +121,24 @@ impl ConfigWatcher {
 
 /// Whether a change at `path` can change the document: it is a file the document reads, matches a glob it includes, or is a
 /// directory on the way to one (a drop-in directory created after the file was read).
+///
+/// The operating system names one directory once, whatever it was watched as (`dir` and `dir/sub/..` are one watch), so an event
+/// may carry either spelling; the path is asked about as it came and with each `name/..` taken out.
 fn concerns(set: &WatchSet, path: &Path) -> bool {
+    concerns_as_written(set, path) || {
+        let plain = gnoblin_kdl::lexically(path);
+        plain != path && concerns_as_written(set, &plain)
+    }
+}
+
+fn concerns_as_written(set: &WatchSet, path: &Path) -> bool {
     if set.concerns(path) {
         return true;
     }
-    set.globs.iter().any(|glob| glob.base().starts_with(path))
-        || set.files.iter().any(|file| file.starts_with(path) && file != path)
+    set.globs.iter().any(|glob| {
+        let base = glob.base();
+        base.starts_with(path) || gnoblin_kdl::lexically(&base).starts_with(path)
+    }) || set.files.iter().any(|file| file.starts_with(path) && file != path)
 }
 
 #[cfg(test)]
@@ -211,5 +223,27 @@ mod watch_tests {
             received.recv_timeout(Duration::from_millis(500)).is_err(),
             "the child is no longer watched"
         );
+    }
+
+    /// `sub/..` and its parent are one directory to the operating system: the watch of the one must not take the name of the
+    /// other, or the events of the main file would be reported under a path the document does not read.
+    #[test]
+    fn a_directory_reached_by_a_dot_dot_and_by_its_own_name_still_reports_the_main_file() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        fs::create_dir(root.join("sub")).expect("the subdirectory");
+        let main = root.join("config.kdl");
+        fs::write(&main, "include \"sub/../extra.kdl\" optional=#true\n").expect("the file");
+        let options = gnoblin_kdl::Options {
+            home: Some(root.to_path_buf()),
+            ..gnoblin_kdl::Options::default()
+        };
+        let set = gnoblin_kdl::load(&main, &options).watch;
+        let (events, received) = mpsc::channel();
+        let _watcher = ConfigWatcher::start(events, &set).expect("a watcher");
+        fs::write(&main, "include \"sub/../extra.kdl\" optional=#true\n// edited\n").expect("the file is edited");
+        received
+            .recv_timeout(Duration::from_secs(5))
+            .expect("an edit of the main file is seen");
     }
 }

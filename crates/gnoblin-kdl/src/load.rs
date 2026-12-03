@@ -118,7 +118,7 @@ impl Resolved {
 
 /// `path` with each `name/..` taken out, as a file watcher writes a path. A `..` after a symlink would lead elsewhere, which the
 /// canonical path of a file that exists covers.
-fn lexically(path: &Path) -> PathBuf {
+pub fn lexically(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

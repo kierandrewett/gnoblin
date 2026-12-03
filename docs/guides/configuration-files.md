@@ -53,8 +53,10 @@ The syntax to know:
 
 - `//` starts a comment, and `/-` in front of a node turns the whole node off.
 - Strings are written in double quotes.
-- A boolean is `true` or `false`, written bare. KDL's own `#true` and `#false` mean the same.
-- A quoted `"true"` is a string. Where a boolean belongs it is an error that tells you to drop the quotes.
+- A boolean is `true` or `false`, written bare. KDL's own `#true` and `#false` mean the same. Both are booleans, so a setting that
+  holds text refuses either of them.
+- A quoted `"true"` is a string. Where a boolean belongs it is an error that tells you to drop the quotes, and where text
+  belongs it is the text.
 
 Check a file without starting a session:
 
@@ -105,7 +107,7 @@ output "DP-1" {
 | Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`. |
 | Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                        |
 | Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                         |
-| Hidden files    | A glob never matches a name that starts with `.`, and never matches a directory.                          |
+| Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.  |
 | Empty glob      | Not an error.                                                                                             |
 | Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                             |
 | Unreadable file | Always an error, with or without `optional`: permission denied, a directory, text that is not UTF-8.      |
@@ -200,12 +202,17 @@ A running session watches `config.kdl`, every file it includes and the directory
 save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
 yet watches the nearest directory above it, so creating `conf.d/` counts.
 
-- A setting you delete is back to its default.
+- A setting you delete is back to its default. Two things do not go back: `input.keyboard` and `input-sources` keep what the
+  seat has until you set a value, and a setting that is read only when a process starts changes at the next restart. A reload
+  that has such a setting to apply says so in a note.
 - A syntax error, an include that cannot be read or a missing non-optional include leaves no document: the running
   configuration stays as it was, and `gnoblinctl config reload` prints the error with its file, line and column and exits 1.
-- A section that does not validate is salvaged, not fatal. At login the section is dropped and the rest is used. In a running
-  session the section keeps the value it had in the last accepted document (a section that had none is dropped), and the
-  reload exits 0 with a note that names the file, line and column of the problem.
+  So does a value that cannot be read into the document at all: a quoted `"true"` where a boolean belongs, `#null`, a number
+  too large for a setting, a key chord that does not parse, or a key that is written both as a property and as a child.
+- A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
+  login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
+  accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
+  column of the problem.
 - If `config.kdl` cannot be read at login, the session starts from the last document it accepted, or from the built-in
   configuration when there is none. The files are watched all the same, so repairing the file applies it.
 - `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to the shell file;
