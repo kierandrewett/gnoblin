@@ -58,7 +58,7 @@ pub const FLAG_KEYS: &[&str] = &["enabled", "isolate", "watch"];
 pub struct PluginSection {
     /// The plugin's name: the name of the node.
     pub name: String,
-    /// Where the section is written (the first place, when later files added to it).
+    /// Where the section is written: the place of the node that wrote it last, when several files wrote it.
     pub span: Span,
     /// `enabled`.
     pub enabled: Option<bool>,

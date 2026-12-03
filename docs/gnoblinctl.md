@@ -257,7 +257,8 @@ A session that has a `config.kdl` answers `config reload` itself and leaves the 
 includes again, applies what changed and replies with the revision:
 
 - An error that leaves no document keeps the running configuration, and the command exits 1 with the error. Examples are
-  a syntax error, an unreadable include, a quoted `"true"` where a boolean belongs, and a property on a block.
+  a syntax error, an unreadable include, anything but `true` or `false` where a boolean belongs (a quoted `"true"`, `1`,
+  `"yes"`), and a property on a block.
   [Reload config.kdl](/guides/configuration-files#reload-config-kdl) lists them all.
 - A section that reads but does not validate keeps the value it had and is reported as a note, and the command exits 0.
 
@@ -383,8 +384,8 @@ Next:
 ```
 
 A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 3. Rebuild with
-the same `cargo build` line and run `gnoblinctl shell reload`, or keep `gnoblinctl shell watch` running to reload the shell each
-time its library is rebuilt.
+the same `cargo build` line and run `gnoblinctl shell reload`, keep `gnoblinctl shell watch` running to reload the shell each
+time its library is rebuilt, or start the session with `gnoblin --watch`, which does the same.
 
 #### Refusals and `--force`
 
