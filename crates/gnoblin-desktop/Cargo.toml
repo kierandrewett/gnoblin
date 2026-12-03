@@ -13,10 +13,10 @@ publish.workspace = true
 name = "gnoblin_desktop"
 crate-type = ["cdylib"]
 
-# The desktop depends on the SDK (`gnoblin`) and nothing else: everything it starts is a class of `gnoblin::std`, called through the
-# library's object table like any native shell.
+# The desktop depends on the SDK (`gnoblin`) and nothing else: everything it starts is a class of `gnoblin::std` or a service of
+# `gnoblin::services` (the notification daemon), called through the library's object table like any native shell.
 [dependencies]
-gnoblin = { path = "../gnoblin" }
+gnoblin = { path = "../gnoblin", features = ["services"] }
 
 [lints]
 workspace = true

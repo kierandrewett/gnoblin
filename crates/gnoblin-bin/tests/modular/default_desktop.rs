@@ -204,3 +204,85 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
         );
     }
 }
+
+/// Whether some canvas of the tree paints `text`.
+fn paints(session: &Gnoblin, text: &str) -> bool {
+    snapshot(&session.ipc()).iter().any(|node| {
+        node.class == "canvas"
+            && node.props.iter().any(|prop| {
+                prop.key == "content"
+                    && gnoblin_paint::decode(&prop.value_bytes)
+                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
+            })
+    })
+}
+
+/// With `notifications.server "auto"` (the default) the built-in desktop serves `org.freedesktop.Notifications`, so a notification an
+/// application sends over D-Bus is shown: a toast that paints its application, summary and body, which then removes itself.
+#[test]
+fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
+    use futures_lite::future::block_on;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    const NAME: &str = "org.freedesktop.Notifications";
+    let bus = gnoblin_service_testkit::Bus::start();
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+    let mut session = Gnoblin::launch(Home::new(), launch);
+    session.wait_serving();
+
+    let connection =
+        block_on(zbus::connection::Builder::address(bus.address()).build()).expect("the private bus is up");
+    let owned = || {
+        block_on(async {
+            zbus::fdo::DBusProxy::new(&connection)
+                .await
+                .expect("the bus proxy")
+                .name_has_owner(NAME.try_into().expect("a name"))
+                .await
+                .expect("the bus answers")
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !owned() {
+        assert!(
+            Instant::now() < deadline,
+            "the built-in desktop never served {NAME}: {}",
+            session.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let id: u32 = block_on(async {
+        zbus::Proxy::new(&connection, NAME, "/org/freedesktop/Notifications", NAME)
+            .await
+            .expect("a proxy")
+            .call(
+                "Notify",
+                &(
+                    "Client",
+                    0_u32,
+                    "dialog-information",
+                    "Hello",
+                    "a body",
+                    Vec::<&str>::new(),
+                    HashMap::<&str, zbus::Variant<'_>>::new(),
+                    -1_i32,
+                ),
+            )
+            .await
+            .expect("Notify")
+    });
+    assert_ne!(id, 0, "Notify gives an id");
+    session.wait_for("the notification is shown in a toast", |session| {
+        paints(session, "Client: Hello — a body")
+    });
+    session.wait_for("the toast removes itself", |session| {
+        !paints(session, "Client: Hello — a body")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

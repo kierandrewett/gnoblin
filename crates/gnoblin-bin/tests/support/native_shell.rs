@@ -872,16 +872,15 @@ impl Prefix {
         self.root().join("lib/gnoblin/shells")
     }
 
-    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std
-    /// library it links beside the core, as an install has it: the session needs no `LD_LIBRARY_PATH`, which would find the build
-    /// tree's core (and the desktop beside it) before the prefix's.
+    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std and
+    /// services libraries it links beside the core, as an install has them: the session needs no `LD_LIBRARY_PATH`, which would find
+    /// the build tree's core (and the desktop beside it) before the prefix's.
     pub fn install_desktop(&self) -> PathBuf {
         let built = Path::new(BIN).parent().expect("the binary's directory");
-        std::os::unix::fs::symlink(
-            built.join("libgnoblin-std.so.1"),
-            self.root().join("lib/libgnoblin-std.so.1"),
-        )
-        .expect("std, linked: `cargo xtask stage` puts it beside the binary");
+        for library in ["libgnoblin-std.so.1", "libgnoblin-services.so.1"] {
+            std::os::unix::fs::symlink(built.join(library), self.root().join("lib").join(library))
+                .expect("the library, linked: `cargo xtask stage` puts it beside the binary");
+        }
         self.install(
             &shells().desktop,
             &self.root().join("lib/gnoblin"),
