@@ -321,10 +321,19 @@ fn config_validate_of_a_missing_typescript_file_is_a_problem() {
 #[test]
 fn a_file_that_is_not_a_module_keeps_the_configuration_check() {
     let dir = Dir::new();
-    let config = dir.write("config.json", "{}");
+    let config = dir.write("config.kdl", "compositor {\n    debug true\n}\n");
     let (code, out, err) = check(&config, &[]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "valid\n");
+}
+
+#[test]
+fn a_json_file_is_refused_by_the_kdl_configuration_check_with_its_position() {
+    let dir = Dir::new();
+    let config = dir.write("config.json", "{}");
+    let (code, out, err) = check(&config, &[]);
+    assert_eq!(code, 1, "stdout: {out}\nstderr: {err}");
+    assert!(err.contains("config.json:1:"), "{err}");
 }
 
 #[test]
