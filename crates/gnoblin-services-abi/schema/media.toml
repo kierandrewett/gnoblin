@@ -48,29 +48,6 @@ values = [
 name = "media"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { Media } from "gnoblin/services/media";
-
-const media = Media.get();
-media.on("activeChanged", () => {
-    const player = media.active;
-    console.log(player ? `${player.identity}: ${player.title}` : "nothing playing");
-});
-'''
-example.python = '''
-from gnoblin import gnoblin
-from gnoblin.services.media import Media
-
-media = Media.get()
-
-
-def show(*_):
-    player = media.active
-    gnoblin.log(f"{player.identity}: {player.title}" if player else "nothing playing")
-
-
-media.on("active_changed", show)
-'''
 example.rust = '''
 use gnoblin::services::media::Media;
 use gnoblin::services::prelude::*;

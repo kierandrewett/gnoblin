@@ -399,13 +399,13 @@ fn schema_examples(repo: &Path) -> Result<Vec<Example>, String> {
     let spec = gnoblin_sdkgen::SdkSpec::load(repo)?;
     let mut found = Vec::new();
     let mut add = |name: String, notes: &gnoblin_schema::Notes| {
-        let Some(code) = notes.example.as_ref().and_then(|example| example.rust.as_ref()) else {
+        let Some(example) = notes.example.as_ref() else {
             return;
         };
         found.push(Example {
             page: name,
             fence_line: 0,
-            code: code.clone(),
+            code: example.rust.clone(),
             skip: None,
         });
     };

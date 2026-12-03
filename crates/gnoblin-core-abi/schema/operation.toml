@@ -63,37 +63,6 @@ since = "0.2.0"
 name = "operation"
 since = "0.2.0"
 kind = "handle"
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-
-const gnoblin = Gnoblin.get();
-
-gnoblin.input.primary.bind("Super+Shift+q", () => {
-    const operation = gnoblin.session.logout();
-    operation.on("settled", () => {
-        if (operation.error !== "") {
-            gnoblin.spawn(["notify-send", `Logout refused: ${operation.errorCode}: ${operation.error}`]);
-        }
-    });
-});
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def log_out(event: BindingEvent) -> None:
-    operation = gnoblin.session.logout()
-
-    @operation.on("settled")
-    def settled(*_: object) -> None:
-        if operation.error != "":
-            gnoblin.spawn(["notify-send", f"Logout refused: {operation.error_code}: {operation.error}"])
-
-
-gnoblin.input.primary.bind("Super+Shift+q", log_out)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -188,44 +157,6 @@ name = "timeout"
 since = "0.2.0"
 returns = "object:operation"
 raises = ["invalid_argument"]
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-const sleep = gnoblin.process.spawn(["sleep", "30"]);
-const label = sleep
-    .wait()
-    .timeout(5000)
-    .map(() => "sleep ended");
-label.then(() => gnoblin.spawn(["notify-send", String(label.value)]));
-label.catch((error, code) => gnoblin.spawn(["notify-send", `Gave up: ${code}: ${error}`]));
-gnoblin.input.primary.bind("Super+Escape", () => {
-    label.cancel();
-});
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin
-
-gnoblin = Gnoblin.get()
-sleep = gnoblin.process.spawn(["sleep", "30"])
-label = sleep.wait().timeout(5000.0).map(lambda _value: "sleep ended")
-
-
-def ended() -> None:
-    gnoblin.spawn(["notify-send", str(label.value)])
-
-
-def gave_up(error: str, code: str) -> None:
-    gnoblin.spawn(["notify-send", f"Gave up: {code}: {error}"])
-
-
-def stop(event: BindingEvent) -> None:
-    label.cancel()
-
-
-label.then(ended)
-label.catch(gave_up)
-gnoblin.input.primary.bind("Super+Escape", stop)
-'''
 example.rust = '''
 use std::rc::Rc;
 
@@ -328,39 +259,6 @@ name = "after"
 since = "0.2.0"
 returns = "object:timer"
 raises = ["invalid_argument", "busy"]
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-
-const gnoblin = Gnoblin.get();
-const sleep = gnoblin.process.spawn(["sleep", "30"]);
-sleep.wait().then(() => gnoblin.spawn(["notify-send", "sleep ended"]));
-gnoblin.timers.after(5000, () => {
-    if (sleep.alive) {
-        gnoblin.spawn(["notify-send", "sleep took too long"]);
-        sleep.kill();
-    }
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-sleep = gnoblin.process.spawn(["sleep", "30"])
-
-
-def ended() -> None:
-    gnoblin.spawn(["notify-send", "sleep ended"])
-
-
-def too_slow() -> None:
-    if sleep.alive:
-        gnoblin.spawn(["notify-send", "sleep took too long"])
-        sleep.kill()
-
-
-sleep.wait().then(ended)
-gnoblin.timers.after(5000.0, too_slow)
-'''
 example.rust = '''
 use std::rc::Rc;
 

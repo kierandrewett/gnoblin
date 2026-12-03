@@ -255,16 +255,12 @@ pub struct Range {
     pub max: f64,
 }
 
-/// A short program that uses a member, in each language that has one: `example = { typescript = "..", python = "..", rust = ".." }`.
-/// `cargo xtask docs-examples` checks every one against the SDK it is written for.
+/// A short Rust program that uses a member: `example.rust = '''..'''`. `cargo xtask docs-examples` checks every one against the
+/// SDK.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SchemaExample {
-    /// The TypeScript program.
-    pub typescript: Option<String>,
-    /// The Python program.
-    pub python: Option<String>,
     /// The Rust program.
-    pub rust: Option<String>,
+    pub rust: String,
 }
 
 /// What a member says to the reader of the reference and to nothing else: no wire, no generator and no catalog hash reads it. The text
@@ -607,14 +603,12 @@ pub struct Method {
     pub params: Vec<Field>,
     /// What the method answers, when it does (local namespaces; a method of the compositor's schema answers with an operation).
     pub returns: Option<Type>,
-    /// The result may be none (`returns` is an object): `undefined`, `None` or `Option::None` in the generated SDKs.
+    /// The result may be none (`returns` is an object): `Option::None` in the generated SDK.
     pub optional: bool,
     /// For an interface: the shell must implement the method.
     pub required: bool,
     /// For an interface: the library runs its own default when the shell does not implement the method.
     pub native_default: bool,
-    /// The Python special method the member is (`__len__`), where a language spells the member that way.
-    pub dunder: Option<String>,
     /// What only a local namespace's method carries: `inert`, `abi` and the names in each language.
     pub extras: Extras,
     /// What the reference says besides the description.
@@ -1179,7 +1173,7 @@ impl Catalog {
             for method in &object.methods {
                 let _ = write!(
                     text,
-                    "m {} fn={} secret={} returns={} optional={} required={} native={} dunder={:?} extras={:?}",
+                    "m {} fn={} secret={} returns={} optional={} required={} native={} extras={:?}",
                     method.name,
                     method.function,
                     method.secret,
@@ -1190,7 +1184,6 @@ impl Catalog {
                     method.optional,
                     method.required,
                     method.native_default,
-                    method.dunder,
                     method.extras
                 );
                 for param in &method.params {
@@ -1408,7 +1401,6 @@ fn lower_augments(schemas: &mut [Schema], problems: &mut Vec<String>) {
                     optional: false,
                     required: false,
                     native_default: false,
-                    dunder: None,
                     extras: Extras::default(),
                     notes: Notes::default(),
                 })
@@ -1426,7 +1418,6 @@ fn lower_augments(schemas: &mut [Schema], problems: &mut Vec<String>) {
                     optional: property.optional,
                     required: false,
                     native_default: false,
-                    dunder: None,
                     extras: property.extras,
                     notes: property.notes,
                 })

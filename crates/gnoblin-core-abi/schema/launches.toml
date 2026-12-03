@@ -243,39 +243,6 @@ name = "begin"
 since = "0.2.0"
 returns = "object:launch"
 raises = ["invalid_argument"]
-example.typescript = '''
-gnoblin.input.primary.bind("Super+e", () => {
-    gnoblin.launches.begin("terminal-1", "foot", {
-        timeoutMs: 5000,
-        listener: {
-            onStarted: () => gnoblin.spawn(["notify-send", "The terminal is open"]),
-            onTimedOut: () => gnoblin.spawn(["notify-send", "The terminal did not open"]),
-        },
-    });
-    gnoblin.spawn(["foot"]);
-});
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin, Launch, LaunchListener, LaunchOptions
-
-gnoblin = Gnoblin.get()
-
-
-class Terminal(LaunchListener):
-    def on_started(self, launch: Launch) -> None:
-        gnoblin.spawn(["notify-send", "The terminal is open"])
-
-    def on_timed_out(self, launch: Launch) -> None:
-        gnoblin.spawn(["notify-send", "The terminal did not open"])
-
-
-def open_terminal(event: BindingEvent) -> None:
-    gnoblin.launches.begin("terminal-1", "foot", LaunchOptions(timeout_ms=5000, listener=Terminal()))
-    gnoblin.spawn(["foot"])
-
-
-gnoblin.input.primary.bind("Super+e", open_terminal)
-'''
 example.rust = '''
 use gnoblin::{LaunchListenerHandlers, LaunchOptions, Gnoblin};
 

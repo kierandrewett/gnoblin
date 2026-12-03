@@ -64,12 +64,11 @@
 //! - `retained = true` on an object: an instance stays until it is destroyed, whatever the shell releases.
 //! - `export = { js = "..", py = "..", rust = ".." }` on an object or a member: a name that differs from the mechanical conversion.
 //! - `[[enum]]` with `values = [..]`, and `[[callback]]` with `[[callback.param]]` and `returns`: the types `enum:<name>` and
-//!   `callback:<name>`. `optional = true` on a callback: the function may answer nothing (a TypeScript `void`, a Python `None`), which
-//!   the library reads as the answer the callback's comment gives.
+//!   `callback:<name>`. `optional = true` on a callback: the function may answer nothing, which the library reads as the answer
+//!   the callback's comment gives.
 //! - `returns = "<type>"` on a method, `required = true` and `default = "native"` on a method of an interface.
-//! - `optional = true` on a method: its result (an `object:` type) may be none, as `undefined` in TypeScript, `None` in Python and
-//!   `Option::None` in Rust. The library answers a nothing value; without the key a missing member is an error.
-//! - `python = { dunder = "__len__" }` on a method: the Python special method the member is.
+//! - `optional = true` on a method: its result (an `object:` type) may be none, `Option::None` in Rust. The library answers a
+//!   nothing value; without the key a missing member is an error.
 //! - `tag = "<property>"` on a record, with a `[[object.variant]]` for each value of that enum property: the record is the family of a
 //!   tagged value (a filter that is a blur, a grade or a shader), and each variant is a value class of its own in every language.
 //!   A variant has a `name`, the `tag` value it stands for and `[[object.variant.property]]` entries, each with a `field` that says
@@ -220,15 +219,7 @@ struct RawExport {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawExample {
-    typescript: Option<String>,
-    python: Option<String>,
     rust: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawPython {
-    dunder: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -282,15 +273,13 @@ struct RawMethod {
     params: Vec<RawField>,
     #[serde(default)]
     returns: Option<String>,
-    /// The result may be none: `undefined`, `None`, `Option::None`.
+    /// The result may be none: `Option::None`.
     #[serde(default)]
     optional: bool,
     #[serde(default)]
     required: bool,
     #[serde(default)]
     default: Option<String>,
-    #[serde(default)]
-    python: Option<RawPython>,
     #[serde(default)]
     inert: Option<String>,
     #[serde(default)]
@@ -522,23 +511,13 @@ fn notes_of(scope: Scope, problems: &mut Vec<String>, owner: &str, ty: Option<&T
     }
     notes.raises = keys.raises.to_vec();
     if let Some(example) = keys.example {
-        let programs = [&example.typescript, &example.python, &example.rust];
-        if programs.iter().all(|program| program.is_none()) {
-            problems.push(format!(
-                "{owner}: an `example` needs a `typescript`, `python` or `rust` program"
-            ));
+        match example.rust.as_deref() {
+            None => problems.push(format!("{owner}: an `example` needs a `rust` program")),
+            Some(text) if text.trim().is_empty() => problems.push(format!("{owner}: an `example` program is empty")),
+            Some(text) => {
+                notes.example = Some(SchemaExample { rust: text.to_owned() });
+            }
         }
-        if programs
-            .iter()
-            .any(|program| program.as_deref().is_some_and(|text| text.trim().is_empty()))
-        {
-            problems.push(format!("{owner}: an `example` program is empty"));
-        }
-        notes.example = Some(SchemaExample {
-            typescript: example.typescript.clone(),
-            python: example.python.clone(),
-            rust: example.rust.clone(),
-        });
     }
     notes
 }
@@ -1102,7 +1081,6 @@ fn parse_methods(
         local_only(scope, problems, &owner, "optional", raw_method.optional);
         local_only(scope, problems, &owner, "required", raw_method.required);
         local_only(scope, problems, &owner, "default", raw_method.default.is_some());
-        local_only(scope, problems, &owner, "python", raw_method.python.is_some());
         if (raw_method.required || raw_method.default.is_some()) && kind != ObjectKind::Interface {
             problems.push(format!(
                 "{owner}: `required` and `default` belong to a method of an interface"
@@ -1193,7 +1171,6 @@ fn parse_methods(
             optional: raw_method.optional,
             required: raw_method.required,
             native_default: raw_method.default.is_some(),
-            dunder: raw_method.python.as_ref().and_then(|python| python.dunder.clone()),
             extras,
             notes,
         });

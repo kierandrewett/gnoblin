@@ -787,7 +787,7 @@ fn range_json(notes: &Notes) -> Json {
 
 fn example_json(example: Option<&SchemaExample>) -> Json {
     example.map_or(Json::Null, |example| {
-        Json::obj(vec![("rust", Json::opt_str(example.rust.as_deref()))])
+        Json::obj(vec![("rust", Json::str(example.rust.as_str()))])
     })
 }
 

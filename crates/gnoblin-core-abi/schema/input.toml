@@ -468,77 +468,6 @@ type = "object:binding_event"
 name = "pointer_drag_binding"
 since = "0.2.0"
 kind = "interface"
-example.typescript = '''
-import { PointerDragBinding, gnoblin } from "gnoblin";
-import type { BindingEvent, Client } from "gnoblin";
-
-class Nudge extends PointerDragBinding {
-    private client: Client | undefined;
-    private x = 0;
-    private y = 0;
-
-    onStart(event: BindingEvent): boolean {
-        if (event.client === undefined) {
-            return false;
-        }
-        this.client = event.client;
-        this.x = event.client.x;
-        this.y = event.client.y;
-        return true;
-    }
-
-    onUpdate(event: BindingEvent): void {
-        if (this.client !== undefined) {
-            this.client.x = this.x + (event.dx ?? 0);
-            this.client.y = this.y + (event.dy ?? 0);
-        }
-    }
-
-    onEnd(): void {
-        this.client = undefined;
-    }
-
-    onCancel(): void {
-        this.client = undefined;
-    }
-}
-
-gnoblin.input.primary?.bindDrag("Alt+MouseMiddle+Drag", new Nudge(), { id: "nudge" });
-'''
-example.python = '''
-from gnoblin import BindingEvent, BindingOptions, Client, Gnoblin, PointerDragBinding
-
-gnoblin = Gnoblin.get()
-
-
-class Nudge(PointerDragBinding):
-    def __init__(self) -> None:
-        self.client: Client | None = None
-        self.x = 0.0
-        self.y = 0.0
-
-    def on_start(self, event: BindingEvent) -> bool:
-        if event.client is None:
-            return False
-        self.client = event.client
-        self.x = event.client.x
-        self.y = event.client.y
-        return True
-
-    def on_update(self, event: BindingEvent) -> None:
-        if self.client is not None:
-            self.client.x = self.x + (event.dx or 0.0)
-            self.client.y = self.y + (event.dy or 0.0)
-
-    def on_end(self, event: BindingEvent) -> None:
-        self.client = None
-
-    def on_cancel(self, event: BindingEvent) -> None:
-        self.client = None
-
-
-gnoblin.input.primary.bind_drag("Alt+MouseMiddle+Drag", Nudge(), BindingOptions(id="nudge"))
-'''
 example.rust = '''
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -598,30 +527,6 @@ since = "0.2.0"
 returns = "bool"
 required = true
 optional = true
-example.typescript = '''
-import { PointerDragBinding, gnoblin } from "gnoblin";
-
-class Decline extends PointerDragBinding {
-    onStart(): boolean {
-        return false;
-    }
-}
-
-const nudge = gnoblin.input.primary?.bindDrag("Alt+MouseMiddle+Drag", new Decline(), { id: "nudge" });
-nudge?.unbind();
-'''
-example.python = '''
-from gnoblin import BindingEvent, BindingOptions, InputManager, PointerDragBinding
-
-
-class Decline(PointerDragBinding):
-    def on_start(self, event: BindingEvent) -> bool:
-        return False
-
-
-nudge = InputManager.get().primary.bind_drag("Alt+MouseMiddle+Drag", Decline(), BindingOptions(id="nudge"))
-nudge.unbind()
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::{BindingEvent, InputManager, PointerDragBindingHandlers};
@@ -794,26 +699,6 @@ readonly = true
 [[object.method]]
 name = "unbind"
 since = "0.2.0"
-example.typescript = '''
-const binding = gnoblin.input.primary.bind("Super+x", (event) => {
-    gnoblin.spawn(["foot"]);
-});
-binding.unbind();
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-context = gnoblin.input.primary
-
-
-def open_terminal(event):
-    gnoblin.spawn(["foot"])
-
-
-binding = context.bind("Super+x", open_terminal)
-binding.unbind()
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1206,40 +1091,6 @@ name = "device"
 export = { js = "InputDevice", py = "InputDevice", rust = "InputDevice" }
 since = "0.2.0"
 kind = "handle"
-example.typescript = '''
-import { Keyboard, Mouse, Touchpad } from "gnoblin";
-
-for (const device of gnoblin.input.devices) {
-    if (device instanceof Mouse) {
-        device.sensitivity = 0.5;
-        device.acceleration = "flat";
-    }
-    if (device instanceof Keyboard) {
-        device.repeatRate = 40;
-        device.repeatDelay = 250;
-    }
-    if (device instanceof Touchpad) {
-        device.naturalScroll = true;
-        device.tapToClick = true;
-    }
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin, Keyboard, Mouse, Touchpad
-
-gnoblin = Gnoblin.get()
-
-for device in gnoblin.input.devices:
-    if isinstance(device, Mouse):
-        device.sensitivity = 0.5
-        device.acceleration = "flat"
-    if isinstance(device, Keyboard):
-        device.repeat_rate = 40
-        device.repeat_delay = 250
-    if isinstance(device, Touchpad):
-        device.natural_scroll = True
-        device.tap_to_click = True
-'''
 example.rust = '''
 use gnoblin::{AccelerationProfile, Keyboard, Gnoblin, Mouse, Touchpad};
 
@@ -1326,30 +1177,6 @@ since = "0.2.0"
 name = "bind"
 since = "0.2.0"
 returns = "object:binding"
-example.typescript = '''
-const pad = gnoblin.input.devices.find((device) => device.name === "Elgato Stream Deck");
-pad?.bind(
-    "F13",
-    () => {
-        gnoblin.spawn(["foot"]);
-    },
-    { only: true },
-);
-'''
-example.python = '''
-from gnoblin import BindingEvent, BindingOptions, Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def start_terminal(event: BindingEvent) -> None:
-    gnoblin.spawn(["foot"])
-
-
-for device in gnoblin.input.devices:
-    if device.name == "Elgato Stream Deck":
-        device.bind("F13", start_terminal, BindingOptions(only=True))
-'''
 example.rust = '''
 use gnoblin::{BindingOptions, Gnoblin};
 
@@ -1469,36 +1296,6 @@ name = "keyboard"
 since = "0.2.0"
 kind = "handle"
 base = "device"
-example.typescript = '''
-import { Keyboard } from "gnoblin";
-
-for (const device of gnoblin.input.devices) {
-    if (device instanceof Keyboard && device.name.includes("Macro")) {
-        device.bind(
-            "F13",
-            () => {
-                gnoblin.spawn(["foot"]);
-            },
-            { only: true },
-        );
-    }
-}
-'''
-example.python = '''
-from gnoblin import BindingEvent, BindingOptions, Gnoblin, Keyboard
-
-gnoblin = Gnoblin.get()
-
-
-def terminal(event: BindingEvent) -> bool:
-    gnoblin.spawn(["foot"])
-    return True
-
-
-for device in gnoblin.input.devices:
-    if isinstance(device, Keyboard) and "Macro" in device.name:
-        device.bind("F13", terminal, BindingOptions(only=True))
-'''
 example.rust = '''
 use gnoblin::{BindingOptions, Gnoblin};
 
@@ -1573,21 +1370,19 @@ since = "0.2.0"
 optional = true
 range = [-1, 1]
 raises = ["invalid_argument"]
-example.typescript = '''
-import { gnoblin, Mouse } from "gnoblin/generated/objects";
+example.rust = '''
+use gnoblin::{Gnoblin, Mouse};
 
-for (const device of gnoblin.input.devices) {
-    if (device instanceof Mouse) {
-        device.sensitivity = -0.2;
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let objects = g.objects()?;
+    for device in Gnoblin::get(&objects)?.input()?.devices()? {
+        if let Some(mouse) = Mouse::downcast(&objects, &device)? {
+            mouse.set_sensitivity(-0.2)?;
+        }
     }
+    Ok(())
 }
-'''
-example.python = '''
-from gnoblin.objects.model import Gnoblin, Mouse
-
-for device in Gnoblin.get().input.devices:
-    if isinstance(device, Mouse):
-        device.sensitivity = -0.2
 '''
 
 # The acceleration curve, or none for the system's. The document holds it as `input.mouse.accel-profile`.
@@ -1691,35 +1486,6 @@ name = "input_context"
 since = "0.2.0"
 kind = "handle"
 ctor = ["name"]
-example.typescript = '''
-const input = gnoblin.input.primary;
-input.bind("Super+Return", () => {
-    gnoblin.spawn(["foot"]);
-});
-input.bind("Swipe4Up", () => {
-    input.focusedClient?.close();
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-seat = gnoblin.input.primary
-
-
-def terminal(event):
-    gnoblin.spawn(["foot"])
-
-
-def close_focused(event):
-    client = seat.focused_client
-    if client is not None:
-        client.close()
-
-
-seat.bind("Super+Return", terminal)
-seat.bind("Swipe4Up", close_focused)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1832,43 +1598,6 @@ since = "0.2.0"
 name = "bind"
 since = "0.2.0"
 returns = "object:binding"
-example.typescript = '''
-const input = gnoblin.input.primary;
-input.bind("Super+Return", () => {
-    gnoblin.spawn(["foot"]);
-});
-input.bind("Super+Shift+q", () => {
-    input.focusedClient?.close();
-});
-input.bind("Super+x", () => {
-    gnoblin.spawn(["notify-send", "x"]);
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-context = gnoblin.input.primary
-
-
-def start_terminal(event):
-    gnoblin.spawn(["foot"])
-
-
-def close_focused(event):
-    client = context.focused_client
-    if client is not None:
-        client.close()
-
-
-def notify(event):
-    gnoblin.spawn(["notify-send", "x"])
-
-
-context.bind("Super+Return", start_terminal)
-context.bind("Super+Shift+q", close_focused)
-context.bind("Super+x", notify)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -2118,38 +1847,6 @@ readonly = true
 [[object.method]]
 name = "add_context"
 since = "0.2.0"
-example.typescript = '''
-import { InputContext, gnoblin } from "gnoblin";
-
-const other = new InputContext("secondary");
-gnoblin.input.addContext(other);
-other.bind("Super+Return", () => {
-    gnoblin.spawn(["foot"]);
-});
-
-const keyboard = gnoblin.input.devices.find((device) => device.name === "USB Keyboard");
-if (keyboard) {
-    keyboard.context = other;
-}
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin, InputContext
-
-gnoblin = Gnoblin.get()
-other = InputContext("secondary")
-gnoblin.input.add_context(other)
-
-
-def start_terminal(event: BindingEvent) -> None:
-    gnoblin.spawn(["foot"])
-
-
-other.bind("Super+Return", start_terminal)
-
-for device in gnoblin.input.devices:
-    if device.name == "USB Keyboard":
-        device.context = other
-'''
 example.rust = '''
 use gnoblin::{InputContext, Gnoblin};
 

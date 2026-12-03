@@ -766,25 +766,6 @@ unit = "px"
 name = "repositioning"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import "gnoblin/std";
-
-const client = gnoblin.clients.at(0);
-client?.moveWithKeys();
-client?.resizeWithKeys();
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import ClientAugment
-
-gnoblin = Gnoblin.get()
-
-client = gnoblin.clients.at(0)
-if client is not None:
-    ClientAugment.get().move_with_keys(client)
-    ClientAugment.get().resize_with_keys(client)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;
@@ -1099,21 +1080,6 @@ default = "quadrant"
 name = "swap_binding"
 since = "0.2.0"
 base = "policy_binding"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import { MasterStackLayout, SplitResizeBinding, SwapBinding, Workspace } from "gnoblin/std";
-
-gnoblin.workspaces.add(new Workspace("dev", { layout: new MasterStackLayout({ ratio: 0.6 }) }));
-new SwapBinding({ trigger: "Alt+MouseLeft+Drag" }).install();
-new SplitResizeBinding({ trigger: "Alt+MouseRight+Drag" }).install();
-'''
-example.python = '''
-from gnoblin.std import MasterStackLayout, SplitResizeBinding, SwapBinding, Workspace, Workspaces
-
-Workspaces.get().add(Workspace("dev", layout=MasterStackLayout(ratio=0.6)))
-SwapBinding(trigger="Alt+MouseLeft+Drag").install()
-SplitResizeBinding(trigger="Alt+MouseRight+Drag").install()
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::GnoblinStdExt;
@@ -1360,39 +1326,6 @@ optional = true
 name = "swipe_action_binding"
 since = "0.2.0"
 base = "policy_binding"
-example.typescript = '''
-import { PinchActionBinding, SwipeActionBinding } from "gnoblin/std";
-
-const swipe = new SwipeActionBinding({ trigger: "Swipe4" });
-swipe.setAction("up", "window.toggle-maximise");
-swipe.setAction("left", "workspace.next");
-swipe.setAction("right", "workspace.previous");
-swipe.install();
-
-const pinch = new PinchActionBinding({ trigger: "Pinch3" });
-pinch.setAction("in", "window.minimise");
-pinch.setFunction("out", (event) => console.log(event.scale));
-pinch.install();
-'''
-example.python = '''
-from gnoblin.std import GestureEvent, PinchActionBinding, PinchWay, SwipeActionBinding, SwipeWay
-
-swipe = SwipeActionBinding(trigger="Swipe4")
-swipe.set_action(SwipeWay.UP, "window.toggle-maximise")
-swipe.set_action(SwipeWay.LEFT, "workspace.next")
-swipe.set_action(SwipeWay.RIGHT, "workspace.previous")
-swipe.install()
-
-
-def zoomed(event: GestureEvent) -> None:
-    print(event.scale)
-
-
-pinch = PinchActionBinding(trigger="Pinch3")
-pinch.set_action(PinchWay.IN, "window.minimise")
-pinch.set_function(PinchWay.OUT, zoomed)
-pinch.install()
-'''
 example.rust = '''
 use gnoblin::std::{
     PinchActionBinding, PinchActionBindingOptions, PinchWay, SwipeActionBinding, SwipeActionBindingOptions, SwipeWay,

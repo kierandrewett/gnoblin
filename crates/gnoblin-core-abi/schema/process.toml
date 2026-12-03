@@ -279,50 +279,6 @@ type = "object:process"
 name = "process_listener"
 since = "0.2.0"
 kind = "interface"
-example.typescript = '''
-import { gnoblin, ProcessListener } from "gnoblin";
-import type { Process } from "gnoblin";
-
-class Notify extends ProcessListener {
-    onExited(process: Process) {
-        // Every program the shell starts ends here, including notify-send: pick the one you mean.
-        if (process.argv[0] === "date") {
-            gnoblin.spawn(["notify-send", `date ended with ${process.exitCode}`]);
-        }
-    }
-}
-
-gnoblin.process.addListener(new Notify());
-gnoblin.input.primary.bind("Super+d", () => {
-    const date = gnoblin.process.spawn(["date", "+%H:%M"], { stdout: "capture" });
-    date.wait().then(() => gnoblin.spawn(["notify-send", date.exit?.stdout ?? ""]));
-});
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin, Process, ProcessListener, SpawnOptions, StreamMode
-
-gnoblin = Gnoblin.get()
-
-
-class Notify(ProcessListener):
-    def on_exited(self, process: Process) -> None:
-        # Every program the shell starts ends here, including notify-send: pick the one you mean.
-        if process.argv[0] == "date":
-            gnoblin.spawn(["notify-send", f"date ended with {process.exit_code}"])
-
-
-def show_time(event: BindingEvent) -> None:
-    date = gnoblin.process.spawn(["date", "+%H:%M"], SpawnOptions(stdout=StreamMode.CAPTURE))
-    def notify_date() -> None:
-        finished = date.exit
-        gnoblin.spawn(["notify-send", (finished.stdout if finished else None) or ""])
-
-    date.wait().then(notify_date)
-
-
-gnoblin.process.add_listener(Notify())
-gnoblin.input.primary.bind("Super+d", show_time)
-'''
 example.rust = '''
 use gnoblin::{BindingEvent, Gnoblin, Process, ProcessListenerHandlers, SpawnOptions, StreamMode};
 

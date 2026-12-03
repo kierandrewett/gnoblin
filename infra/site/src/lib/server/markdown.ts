@@ -45,6 +45,7 @@ const LANGS = [
     "rust",
     "python",
     "toml",
+    "kdl",
 ] as const;
 const LANG_LABELS: Record<string, string> = {
     sh: "Shell",
@@ -61,6 +62,7 @@ const LANG_LABELS: Record<string, string> = {
     rust: "Rust",
     python: "Python",
     toml: "TOML",
+    kdl: "KDL",
     text: "Text",
 };
 const CALLOUTS: Record<string, { icon: string; title: string }> = {

@@ -249,55 +249,6 @@ name = "output_profile"
 since = "0.2.0"
 retained = true
 ctor = ["match"]
-example.typescript = '''
-import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin/std";
-
-const manager = DisplayManager.get();
-const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }), {
-    settings: new ProfileSettings({
-        mode: "3440x1440@144",
-        scale: 1.25,
-        position: new OutputPosition({ kind: "absolute", x: 0, y: 0 }),
-    }),
-});
-const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }), {
-    settings: new ProfileSettings({
-        mode: "preferred",
-        position: new OutputPosition({ kind: "right_of", profile: main, align: "top" }),
-    }),
-});
-manager.addProfile(main);
-manager.addProfile(side);
-'''
-example.python = '''
-from gnoblin.std import (
-    DisplayManager,
-    OutputMatch,
-    OutputPosition,
-    OutputProfile,
-    PositionKind,
-    ProfileSettings,
-)
-
-manager = DisplayManager.get()
-main = OutputProfile(
-    OutputMatch(connector="DP-1"),
-    settings=ProfileSettings(
-        mode="3440x1440@144",
-        scale=1.25,
-        position=OutputPosition(PositionKind.ABSOLUTE, x=0, y=0),
-    ),
-)
-side = OutputProfile(
-    OutputMatch(connector="HDMI-A-1"),
-    settings=ProfileSettings(
-        mode="preferred",
-        position=OutputPosition(PositionKind.RIGHT_OF, profile=main, align="top"),
-    ),
-)
-manager.add_profile(main)
-manager.add_profile(side)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::GnoblinStdExt;
@@ -462,64 +413,6 @@ name = "display"
 since = "0.2.0"
 retained = true
 ctor = ["selectors"]
-example.typescript = '''
-import {
-    Camera2D,
-    Display,
-    DisplayManager,
-    DisplaySelector,
-    OutputMatch,
-    OutputProfile,
-    Viewport,
-    Workspace,
-    Workspaces,
-} from "gnoblin/std";
-
-const manager = DisplayManager.get();
-const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }));
-const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }));
-manager.addProfile(main);
-manager.addProfile(side);
-
-const desktop = new Workspace("desktop");
-Workspaces.get().add(desktop);
-
-const spanned = new Display([new DisplaySelector({ profile: main }), new DisplaySelector({ profile: side })], {
-    mode: "span",
-    viewport: new Viewport({ content: desktop, camera: new Camera2D() }),
-});
-manager.addDisplay(spanned);
-'''
-example.python = '''
-from gnoblin.std import (
-    Camera2D,
-    Display,
-    DisplayManager,
-    DisplaySelector,
-    OutputMatch,
-    OutputProfile,
-    PresentMode,
-    Viewport,
-    Workspace,
-    Workspaces,
-)
-
-manager = DisplayManager.get()
-main = OutputProfile(OutputMatch(connector="DP-1"))
-side = OutputProfile(OutputMatch(connector="HDMI-A-1"))
-manager.add_profile(main)
-manager.add_profile(side)
-
-desktop = Workspace("desktop")
-Workspaces.get().add(desktop)
-
-spanned = Display(
-    [DisplaySelector(profile=main), DisplaySelector(profile=side)],
-    mode=PresentMode.SPAN,
-    viewport=Viewport(content=desktop, camera=Camera2D()),
-)
-manager.add_display(spanned)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::GnoblinStdExt;
@@ -903,43 +796,6 @@ since = "0.2.0"
 name = "output_profiles"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { OutputProfile, OutputProfiles } from "gnoblin/std";
-
-const profiles = OutputProfiles.get();
-const main = new OutputProfile(
-    { connector: "DP-1" },
-    { settings: { mode: "3440x1440@144", scale: 1.25, position: { kind: "absolute", x: 0, y: 0 } } },
-);
-profiles.add(main);
-profiles.add(
-    new OutputProfile(
-        { connector: "HDMI-A-1" },
-        { settings: { position: { kind: "right_of", profile: main, align: "top" } } },
-    ),
-);
-'''
-example.python = '''
-from gnoblin.std import OutputMatch, OutputPosition, OutputProfile, OutputProfiles, PositionKind, ProfileSettings
-
-profiles = OutputProfiles.get()
-
-main = OutputProfile(
-    OutputMatch(connector="DP-1"),
-    settings=ProfileSettings(
-        mode="3440x1440@144",
-        scale=1.25,
-        position=OutputPosition(PositionKind.ABSOLUTE, x=0, y=0),
-    ),
-)
-profiles.add(main)
-profiles.add(
-    OutputProfile(
-        OutputMatch(connector="HDMI-A-1"),
-        settings=ProfileSettings(position=OutputPosition(PositionKind.RIGHT_OF, profile=main, align="top")),
-    )
-)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{

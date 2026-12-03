@@ -41,27 +41,6 @@ values = [
 name = "power"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { Power } from "gnoblin/services/power";
-
-const power = Power.get();
-power.on("changed", () => {
-    console.log(`battery: ${power.percentage}% ${power.state}`);
-});
-'''
-example.python = '''
-from gnoblin import gnoblin
-from gnoblin.services.power import Power
-
-power = Power.get()
-
-
-def show():
-    gnoblin.log(f"battery: {power.percentage}% {power.state}")
-
-
-power.on("changed", show)
-'''
 example.rust = '''
 use gnoblin::services::power::Power;
 use gnoblin::services::prelude::*;

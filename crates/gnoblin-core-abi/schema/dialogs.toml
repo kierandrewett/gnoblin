@@ -157,32 +157,6 @@ type = "object:authentication_request"
 name = "dialogs"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { DialogListener } from "gnoblin";
-import type { DialogRequest } from "gnoblin";
-
-class NoScreenCasts extends DialogListener {
-    onConsentRequest(request: DialogRequest) {
-        if (request.subject === "ScreenCast") {
-            request.decline("screen casts are off");
-        }
-    }
-}
-
-gnoblin.dialogs.addListener(new NoScreenCasts());
-'''
-example.python = '''
-from gnoblin import DialogListener, DialogRequest, Gnoblin
-
-
-class NoScreenCasts(DialogListener):
-    def on_consent_request(self, request: DialogRequest) -> None:
-        if request.subject == "ScreenCast":
-            request.decline("screen casts are off")
-
-
-Gnoblin.get().dialogs.add_listener(NoScreenCasts())
-'''
 example.rust = '''
 use gnoblin::{DialogListenerHandlers, DialogRequest, Gnoblin};
 
@@ -229,33 +203,6 @@ type = "object:dialog_listener"
 [[object.signal]]
 name = "consent_request"
 since = "0.2.0"
-example.typescript = '''
-import { DialogListener, DialogRequest, gnoblin } from "gnoblin";
-
-gnoblin.dialogs.addListener(
-    new (class extends DialogListener {
-        onConsentRequest(request: DialogRequest) {
-            if (request.subject === "Screenshot") {
-                request.decline("screenshots are off");
-            }
-        }
-    })(),
-);
-'''
-example.python = '''
-from gnoblin import DialogListener, DialogRequest, Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-class NoScreenshots(DialogListener):
-    def on_consent_request(self, request: DialogRequest) -> None:
-        if request.subject == "Screenshot":
-            request.decline("screenshots are off")
-
-
-gnoblin.dialogs.add_listener(NoScreenshots())
-'''
 example.rust = '''
 use gnoblin::{DialogListenerHandlers, Gnoblin};
 
@@ -299,32 +246,6 @@ type = "object:dialog_request"
 name = "authentication"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { AuthenticationListener } from "gnoblin";
-import type { AuthenticationRequest } from "gnoblin";
-
-class NoRoot extends AuthenticationListener {
-    onAuthenticationRequest(request: AuthenticationRequest) {
-        if (request.identities.includes("unix-user:root") && request.subject !== "pkexec") {
-            request.decline("only pkexec may ask for root");
-        }
-    }
-}
-
-gnoblin.authentication.addListener(new NoRoot());
-'''
-example.python = '''
-from gnoblin import AuthenticationListener, AuthenticationRequest, Gnoblin
-
-
-class NoRoot(AuthenticationListener):
-    def on_authentication_request(self, request: AuthenticationRequest) -> None:
-        if "unix-user:root" in request.identities and request.subject != "pkexec":
-            request.decline("only pkexec may ask for root")
-
-
-Gnoblin.get().authentication.add_listener(NoRoot())
-'''
 example.rust = '''
 use gnoblin::{AuthenticationListenerHandlers, AuthenticationRequest, Gnoblin};
 

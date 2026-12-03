@@ -265,22 +265,6 @@ name = "entry"
 since = "0.2.0"
 base = "box"
 retained = true
-example.typescript = '''
-import { Entry } from "gnoblin/std";
-
-const entry = new Entry({ x: 20, y: 48, width: 320, height: 36, fill: "#313244" });
-entry.mountTop();
-entry.onSubmit = (text) => console.log(`submitted ${text}`);
-entry.focus();
-'''
-example.python = '''
-from gnoblin.std import Entry
-
-entry = Entry(x=20.0, y=48.0, width=320.0, height=36.0, fill="#313244")
-entry.mount_top()
-entry.on_submit = lambda text: print(f"submitted {text}")
-entry.focus()
-'''
 example.rust = '''
 use gnoblin::std::Entry;
 use gnoblin::std::prelude::*;
@@ -437,23 +421,6 @@ name = "output"
 type = "uint"
 since = "0.2.0"
 default = 0
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-import { Bar } from "gnoblin/std";
-
-const second = Gnoblin.get().outputs.at(1);
-if (second) {
-    new Bar({ edge: "bottom", height: 24, output: Number(second.id) });
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import Bar
-
-second = Gnoblin.get().outputs.at(1)
-if second:
-    Bar(edge="bottom", height=24, output=int(second.id))
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::GnoblinStdExt;
@@ -517,20 +484,6 @@ name = "insets"
 since = "0.2.0"
 function = true
 returns = "object:bar_insets"
-example.typescript = '''
-import { Bar } from "gnoblin/std";
-
-const bar = new Bar({ edge: "top", height: 32 });
-console.log(Bar.insets().top, bar.shown);
-bar.destroy();
-'''
-example.python = '''
-from gnoblin.std import Bar
-
-bar = Bar(edge="top", height=32.0)
-print(Bar.insets().top, bar.shown)
-bar.destroy()
-'''
 example.rust = '''
 use gnoblin::std::prelude::*;
 use gnoblin::std::{Bar, BarEdge};

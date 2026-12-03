@@ -49,7 +49,7 @@ local = true
 name = "mouse"
 since = "0.2.0"
 kind = "handle"
-example = { typescript = "const m = 1;", python = "m = 1" }
+example = { rust = "let m = 0;" }
 
 [[object.property]]
 name = "sensitivity"
@@ -64,7 +64,7 @@ example = { rust = "let m = 1;" }
 [[object.signal]]
 name = "moved"
 since = "0.2.0"
-example = { python = "pass" }
+example = { rust = "let moved = ();" }
 
 [[object.signal.field]]
 name = "delta"
@@ -115,8 +115,8 @@ fn the_keys_are_read_into_the_catalog() {
     assert_eq!(noted.schemas()[0].title.as_deref(), Some("Input and shortcuts"));
     let mouse = noted.objects(&namespace).next().expect("the class");
     assert_eq!(
-        mouse.notes.example.as_ref().and_then(|e| e.typescript.as_deref()),
-        Some("const m = 1;")
+        mouse.notes.example.as_ref().map(|e| e.rust.as_str()),
+        Some("let m = 0;")
     );
     let property = &mouse.properties[0];
     let range = property.notes.range.expect("a range");
@@ -160,7 +160,9 @@ fn a_bad_value_is_named() {
         ("unit = \"\"", "`unit` is one short word"),
         ("raises = [\"Denied\"]", "`raises` names error codes"),
         ("raises = [\"denied\", \"denied\"]", "twice"),
-        ("example = {}", "needs a `typescript`, `python` or `rust` program"),
+        ("example = {}", "needs a `rust` program"),
+        ("example = { typescript = \"x\" }", "unknown field `typescript`"),
+        ("example = { python = \"x\" }", "unknown field `python`"),
         ("example = { rust = \" \" }", "program is empty"),
     ];
     for (key, message) in cases {

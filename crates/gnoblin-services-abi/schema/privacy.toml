@@ -20,27 +20,6 @@ title = "Privacy"
 name = "privacy"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { Privacy } from "gnoblin/services/privacy";
-
-const privacy = Privacy.get();
-privacy.on("changed", () => {
-    console.log(`microphone: ${privacy.microphoneInUse} camera: ${privacy.cameraInUse}`);
-});
-'''
-example.python = '''
-from gnoblin import gnoblin
-from gnoblin.services.privacy import Privacy
-
-privacy = Privacy.get()
-
-
-def show():
-    gnoblin.log(f"microphone: {privacy.microphone_in_use} camera: {privacy.camera_in_use}")
-
-
-privacy.on("changed", show)
-'''
 example.rust = '''
 use gnoblin::services::privacy::Privacy;
 use gnoblin::services::prelude::*;

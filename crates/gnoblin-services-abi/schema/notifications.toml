@@ -130,27 +130,6 @@ since = "0.2.0"
 name = "notifications"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { Notifications } from "gnoblin/services/notifications";
-
-const notifications = Notifications.get();
-notifications.on("added", (notification) => {
-    console.log(`${notification.appName}: ${notification.summary}`);
-});
-notifications.serve({ actions: true }).catch((error, code) => {
-    console.log(`not serving notifications (${code}): ${error}`);
-});
-'''
-example.python = '''
-from gnoblin import gnoblin
-from gnoblin.services.notifications import Notifications, ServerOptions
-
-notifications = Notifications.get()
-notifications.on("added", lambda notification: gnoblin.log(f"{notification.app_name}: {notification.summary}"))
-notifications.serve(ServerOptions(actions=True)).catch(
-    lambda error, code: gnoblin.log(f"not serving notifications ({code}): {error}")
-)
-'''
 example.rust = '''
 use gnoblin::services::notifications::{Notifications, ServerOptions};
 use gnoblin::services::prelude::*;

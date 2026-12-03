@@ -129,8 +129,7 @@ fn render(description: &str, params: &[(String, String)], notes: &Notes) -> Stri
     let example = notes
         .example
         .as_ref()
-        .and_then(|example| example.rust.as_deref())
-        .map(|code| format!("```rust,ignore\n{}\n```", code.trim_end()));
+        .map(|example| format!("```rust,ignore\n{}\n```", example.rust.trim_end()));
     if !params.is_empty() {
         let items: Vec<String> = params
             .iter()
@@ -184,8 +183,7 @@ mod tests {
         let notes = Notes {
             raises: vec!["denied".to_owned(), "not_found".to_owned()],
             example: Some(SchemaExample {
-                rust: Some("m.reset(\"speed\")?;".to_owned()),
-                ..SchemaExample::default()
+                rust: "m.reset(\"speed\")?;".to_owned(),
             }),
             ..Notes::default()
         };
