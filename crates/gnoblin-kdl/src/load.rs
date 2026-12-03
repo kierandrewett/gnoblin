@@ -124,7 +124,8 @@ impl WatchSet {
 
     /// Watches the file at `path`, whether it exists or not: the path as written and as a watcher reports it, its canonical
     /// path, the directory each is in, and the path as each symlink on the way to it leads to it
-    /// ([`WatchSet::through_first_link`]).
+    /// ([`WatchSet::through_first_link`]). A link to the null device masks the file (`ln -s /dev/null conf.d/20-x.kdl`):
+    /// the links are watched and the device node is not, so the session does not watch `/dev`.
     pub fn add_file(&mut self, path: &Path) {
         self.add_file_through(path, 0);
         if let Ok(canonical) = fs::canonicalize(path)
@@ -135,6 +136,9 @@ impl WatchSet {
     }
 
     fn add_file_through(&mut self, path: &Path, links: usize) {
+        if is_null_node(path) {
+            return;
+        }
         // The path as written, and as a watcher reports it: with each `a/..` taken out.
         for known in [path.to_path_buf(), lexically(path)] {
             if self.known_files.insert(known.clone()) {
@@ -353,6 +357,12 @@ fn is_null_device(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_char_device()
         && fs::metadata("/dev/null")
             .is_ok_and(|null| null.file_type().is_char_device() && null.rdev() == metadata.rdev())
+}
+
+/// Whether `path` is the null device's node itself, not a link to it: what a masked file's links lead to, and nothing an
+/// edit of the configuration changes.
+fn is_null_node(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| is_null_device(&metadata))
 }
 
 struct Loader<'a> {
