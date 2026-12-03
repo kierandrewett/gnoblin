@@ -71,8 +71,8 @@ pub(crate) fn set_spawn(ui: &Ui, cid: Cid, spawn: Option<Closure>) {
     });
 }
 
-/// Opens the launcher in the middle of the screen's width, over the windows, and gives it the keyboard. When one is open, focuses that
-/// one and answers it.
+/// Opens the launcher in the middle of the screen's width, over the windows, and gives it the keyboard; the node that had the keyboard
+/// has it back when the launcher closes. When one is open, focuses that one and answers it.
 ///
 /// # Errors
 ///
@@ -96,6 +96,14 @@ pub(crate) fn open(ui: &Rc<Ui>, cx: &mut Cx<'_>, spawn: Option<Closure>) -> Res<
         widget.y = TOP;
     });
     set_spawn(ui, cid, spawn);
+    let before = ui.seat_focus().unwrap_or(0);
+    ui.tweak(cid, |widget| {
+        if let Special::Entry(entry) = &mut widget.sp
+            && let Some(launcher) = &mut entry.launcher
+        {
+            launcher.before = before;
+        }
+    });
     ui.mount_top(cid)?;
     super::focus_canvas(ui, cid)?;
     ui.shell.borrow_mut().launcher = Some(cid);
@@ -108,6 +116,20 @@ fn core_spawn(ui: &Ui, text: &str) -> Result<(), String> {
     let objects = ui.g.objects().map_err(|error| error.to_string())?;
     let model = gnoblin_core::Gnoblin::get(&objects).map_err(|fail| fail.to_string())?;
     model.shell(text).map(drop).map_err(|fail| fail.to_string())
+}
+
+/// Closes the launcher and gives the keyboard back to the node that had it when the launcher opened. A node that went meanwhile, or none,
+/// leaves the keyboard with nobody, as before the launcher opened.
+fn close(ui: &Rc<Ui>, cid: Cid) {
+    let before = part(ui, cid).map_or(0, |held| held.before);
+    let had_keyboard = ui
+        .read(cid, |widget| widget.node)
+        .is_some_and(|node| ui.seat_focus() == Some(node));
+    ui.kill(cid);
+    // Something else that took the keyboard while the launcher was open (a window that mapped) keeps it.
+    if had_keyboard && ui.focus_node(before).is_err() {
+        let _ = ui.focus_node(0);
+    }
 }
 
 /// Return was pressed with `text` typed: a text that is not blank runs, and the launcher closes. A command that cannot be started leaves the
@@ -126,7 +148,7 @@ pub(crate) fn submit(ui: &Rc<Ui>, cid: Cid, text: &str) {
             return;
         }
     }
-    ui.kill(cid);
+    close(ui, cid);
 }
 
 /// Escape closes the launcher. Answers whether the key was used.
@@ -134,6 +156,6 @@ pub(crate) fn key(ui: &Rc<Ui>, cid: Cid, raw: &CanvasEvent) -> bool {
     if part(ui, cid).is_none() || !raw.pressed || raw.key != "Escape" {
         return false;
     }
-    ui.kill(cid);
+    close(ui, cid);
     true
 }
