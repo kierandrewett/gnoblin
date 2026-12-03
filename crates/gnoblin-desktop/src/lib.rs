@@ -89,7 +89,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     let seat = g.input()?.primary()?;
 
-    // Super+1 to Super+9 show the workspace at that position. A key past the last workspace does nothing.
+    // Super+1 to Super+9 show the workspace at that position on the output under the pointer. One that another output shows stays there
+    // and that output takes the keyboard, as in sway. A key past the last workspace does nothing.
     for position in 1..=9_usize {
         let library = objects.clone();
         seat.bind_with(

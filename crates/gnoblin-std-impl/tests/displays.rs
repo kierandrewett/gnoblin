@@ -41,6 +41,8 @@ macro_rules! assert_val {
 
 const A: u64 = 20;
 const B: u64 = 22;
+/// The seat of the policy session.
+const SEAT: u64 = 21;
 
 const SINGLE: u32 = 1;
 const MIRROR: u32 = 2;
@@ -465,6 +467,42 @@ fn assigning_a_viewports_content_shows_the_workspace_on_that_display_as_show_doe
         left.obj("viewport").try_set("content", t("one")).is_err(),
         "a text is not a workspace"
     );
+}
+
+#[test]
+fn showing_a_workspace_another_output_shows_gives_that_output_the_keyboard_and_swaps_nothing() {
+    // Super+N in the built-in desktop: as in sway, a workspace already on show on another output stays there and that output takes the
+    // keyboard. It used to swap the two outputs' workspaces, so the window on the other output jumped under the pointer.
+    let mut w = world(true);
+    assert_eq!(w.shown(), "output-0=one output-1=two");
+    w.two.obj("clients").call("add", &[w.rig.client(3)]);
+    w.rig.comp.create_window(4, "win2", "foot");
+    w.settle();
+    w.one.obj("clients").call("add", &[w.rig.client(4)]);
+    w.rig.comp.focus(4);
+    w.settle();
+    let focus = |w: &World| match w.rig.comp.value(SEAT, "focus") {
+        Some(MirrorValue::Node(node)) => node,
+        _ => 0,
+    };
+    assert_eq!(focus(&w), 4, "the window on the pointer's output has the keyboard");
+
+    // The pointer is on output-0; workspace two is on output-1.
+    w.workspaces.call("show", &[w.two.val(), none()]);
+    w.settle();
+    assert_eq!(w.shown(), "output-0=one output-1=two", "nothing is swapped");
+    assert_eq!(focus(&w), 3, "the keyboard went to the window of output-1");
+
+    // A workspace no output shows still comes to the output under the pointer.
+    w.workspaces.call("show", &[w.three.val(), none()]);
+    w.settle();
+    assert_eq!(w.shown(), "output-0=three output-1=two");
+
+    // Named with an output, a workspace moves there, and the workspace that output showed goes to the output it left.
+    w.workspaces
+        .call("show", &[w.two.val(), rec(vec![d(0.0), d(0.0), Val::Uint(A)])]);
+    w.settle();
+    assert_eq!(w.shown(), "output-0=two output-1=three");
 }
 
 #[test]
