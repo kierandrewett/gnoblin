@@ -26,14 +26,16 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, CreateGCAux, CreateWindowAux, EventMask, PropMode, Rectangle, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, CreateGCAux, CreateWindowAux, EventMask, PropMode,
+    Rectangle, WindowClass,
 };
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
+use gnoblin_backend::InputEvent;
 use gnoblin_backend::headless::{DEFAULT_MODE, Headless};
 use gnoblin_render::transaction::{TreeChange, TreeValue};
-use gnoblin_types::{OutputId, Scale};
+use gnoblin_types::{DeviceId, OutputId, Point, Scale};
 use gnoblin_wayland::{
     Config, ControlHandle, FrameTreeEvent, LoopError, ObservedWindow, Server, SessionSnapshot, TreeBatch,
     TreeFrameInput, TreeHooks,
@@ -236,11 +238,29 @@ impl Session {
 fn display_path() -> Option<std::ffi::OsString> {
     let path = std::env::var_os("PATH");
     match gnoblin_xwayland::probe(path.as_deref()) {
-        Ok(_) => path,
+        Ok(_) => {
+            x11_socket_directory();
+            path
+        }
         Err(reason) => {
             println!("skipping: {reason}");
             None
         }
+    }
+}
+
+/// Makes sure `/tmp/.X11-unix` exists, world-writable and sticky (`1777`), as `systemd-tmpfiles` creates it on a
+/// desktop. An X server binds its socket there and cannot start without it, and a machine that never ran one (a build
+/// box, a container) may have none.
+fn x11_socket_directory() {
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+    let directory = std::path::Path::new("/tmp/.X11-unix");
+    match std::fs::DirBuilder::new().mode(0o1777).create(directory) {
+        // The mode a directory is created with is cut by the umask, so it is set again.
+        Ok(()) => std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o1777))
+            .unwrap_or_else(|error| panic!("{} could not be made mode 1777: {error}", directory.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => panic!("{} could not be created: {error}", directory.display()),
     }
 }
 
@@ -1633,5 +1653,319 @@ fn the_x11_client_scale_follows_the_outputs_while_the_session_runs() {
             );
             thread::sleep(Duration::from_millis(10));
         }
+    });
+}
+
+/// `KEY_A` and `BTN_LEFT` from `linux/input-event-codes.h`. An X server numbers a key 8 above its evdev code, and calls
+/// the left button 1.
+const KEY_A: u32 = 30;
+const BTN_LEFT: u32 = 0x110;
+const X_KEY_A: u8 = 38;
+const X_BUTTON_LEFT: u8 = 1;
+
+/// What a toolkit asks of its window to be typed into and clicked on, and what it reads back about the focus.
+impl XClient {
+    /// Selects the window's key, button and focus events on top of the ones it was created with.
+    fn listen_for_input(&self, window: u32) {
+        self.connection
+            .change_window_attributes(
+                window,
+                &ChangeWindowAttributesAux::new().event_mask(
+                    EventMask::STRUCTURE_NOTIFY
+                        | EventMask::EXPOSURE
+                        | EventMask::PROPERTY_CHANGE
+                        | EventMask::KEY_PRESS
+                        | EventMask::BUTTON_PRESS
+                        | EventMask::FOCUS_CHANGE,
+                ),
+            )
+            .expect("an event mask request");
+        self.connection.flush().expect("the request reaches the server");
+    }
+
+    /// The window the X server gives the keyboard to.
+    fn input_focus(&self) -> u32 {
+        self.connection
+            .get_input_focus()
+            .expect("a focus request")
+            .reply()
+            .expect("the focus")
+            .focus
+    }
+
+    /// The root window's `_NET_ACTIVE_WINDOW`, or 0 when it names no window.
+    fn active_window(&self) -> u32 {
+        self.connection
+            .get_property(
+                false,
+                self.root,
+                self.atom("_NET_ACTIVE_WINDOW"),
+                AtomEnum::WINDOW,
+                0,
+                1,
+            )
+            .expect("a property request")
+            .reply()
+            .expect("a property")
+            .value32()
+            .and_then(|mut windows| windows.next())
+            .unwrap_or(0)
+    }
+
+    /// Waits until the X server's focus and `_NET_ACTIVE_WINDOW` both name `window`, and fails with what they named.
+    #[track_caller]
+    fn wait_for_focus(&self, window: u32) {
+        let deadline = Instant::now() + TIMEOUT;
+        while (self.input_focus(), self.active_window()) != (window, window) {
+            assert!(
+                Instant::now() < deadline,
+                "the X focus never moved to {window:#x}: the input focus is {:#x} and _NET_ACTIVE_WINDOW is {:#x}",
+                self.input_focus(),
+                self.active_window()
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Waits for an event `wanted` picks, and fails with `what` and every event the client heard instead.
+    #[track_caller]
+    fn wait_for_event(&self, what: &str, wanted: impl Fn(&Event) -> bool) {
+        let mut heard = Vec::new();
+        let deadline = Instant::now() + TIMEOUT;
+        while Instant::now() < deadline {
+            while let Some(event) = self.connection.poll_for_event().expect("an event") {
+                if wanted(&event) {
+                    return;
+                }
+                heard.push(describe(&event));
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the client never heard {what}; it heard {heard:#?}");
+    }
+}
+
+/// An input or focus event as the window it was for and what it says, which is what a failure has to show; any other
+/// event by its kind.
+fn describe(event: &Event) -> String {
+    match event {
+        Event::KeyPress(key) => format!("KeyPress {} on {:#x}", key.detail, key.event),
+        Event::ButtonPress(button) => format!("ButtonPress {} on {:#x}", button.detail, button.event),
+        Event::FocusIn(focus) => format!("FocusIn on {:#x}", focus.event),
+        Event::FocusOut(focus) => format!("FocusOut on {:#x}", focus.event),
+        other => format!("{other:?}"),
+    }
+}
+
+impl SessionHandle {
+    /// Presses and releases a key on the session's keyboard.
+    fn tap_key(&self, keycode: u32) {
+        for pressed in [true, false] {
+            self.control.inject_input(InputEvent::Key {
+                device: DeviceId::VIRTUAL,
+                keycode,
+                pressed,
+            });
+        }
+    }
+
+    /// Moves the pointer to the middle of `window` once it is drawn, and clicks the left button there.
+    fn click_middle_of(&self, window: &ObservedWindow) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !matches!(self.control.drawn_node(window.id), Some(Some(_))) {
+            assert!(Instant::now() < deadline, "the window {} was never drawn", window.title);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let geometry = window.geometry;
+        let middle = |start: i32, length: u32| start + i32::try_from(length / 2).expect("a length that fits");
+        self.control.inject_input(InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output: OutputId::new(0),
+            position: Point {
+                x: middle(geometry.x, geometry.width),
+                y: middle(geometry.y, geometry.height),
+            },
+        });
+        for pressed in [true, false] {
+            self.control.inject_input(InputEvent::PointerButton {
+                device: DeviceId::VIRTUAL,
+                button: BTN_LEFT,
+                pressed,
+            });
+        }
+    }
+
+    /// Waits until the window titled `title` holds the session's keyboard focus.
+    fn wait_for_focused(&self, title: &str) -> ObservedWindow {
+        let wanted = title.to_owned();
+        self.wait_for(move |snapshot| {
+            snapshot
+                .windows()
+                .any(|window| window.title == wanted && window.focused)
+        })
+        .windows()
+        .find(|window| window.title == title)
+        .cloned()
+        .expect("the window the predicate found")
+    }
+}
+
+/// An X11 window the session focuses holds the X server's input focus and is the root's `_NET_ACTIVE_WINDOW`, so the
+/// keys typed on the session reach it; a click on it reaches it, also where a window that mapped later overlaps it on
+/// the X root; and the X focus follows the session's from one X11 window to another and back.
+#[test]
+fn an_x11_window_the_session_focuses_gets_the_keys_and_the_clicks_on_it() {
+    // The failure this prevents (gnoblin-9ie6, the 2026-12-03 human-input run): the session's keyboard focus moved to
+    // an X11 window's surface, but the X server was never told (no `SetInputFocus`, no `WM_TAKE_FOCUS`), so
+    // `_NET_ACTIVE_WINDOW` stayed 0x0 and the keys reached no X11 window; and the X server kept its windows stacked in
+    // the order they mapped, so a click on a window drawn on top went to the one under it.
+    let Some(path) = xwayland_with_surfaces() else {
+        return;
+    };
+    let session = Session::start(real_settings(), Some(path));
+    let xwayland = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        let display = wait_ready(&xwayland);
+        let client = XClient::connect(display);
+        let first = client.create_window("first focus window", "FirstFocus", false);
+        client.listen_for_input(first);
+        client.map(first);
+        let first_managed = handle.wait_for_focused("first focus window");
+        client.paint(first);
+        client.wait_for_focus(first);
+
+        handle.tap_key(KEY_A);
+        client.wait_for_event(
+            "`a` typed on the session, on the focused window",
+            |event| matches!(event, Event::KeyPress(key) if key.event == first && key.detail == X_KEY_A),
+        );
+
+        handle.click_middle_of(&first_managed);
+        client.wait_for_event("the left button pressed on the window", |event| {
+            matches!(event, Event::ButtonPress(button) if button.event == first && button.detail == X_BUTTON_LEFT)
+        });
+
+        // A second window takes the focus when it maps, and the X focus goes with it.
+        let second = client.create_window("second focus window", "SecondFocus", false);
+        client.listen_for_input(second);
+        client.map(second);
+        handle.wait_for_focused("second focus window");
+        client.paint(second);
+        client.wait_for_focus(second);
+
+        // The session gives the first window the keyboard back, and the X focus and the keys follow.
+        assert_eq!(
+            handle.control.focus(first_managed.id),
+            Some(true),
+            "the session focuses the first window"
+        );
+        client.wait_for_focus(first);
+        handle.tap_key(KEY_A);
+        client.wait_for_event(
+            "`a` typed on the session after the focus came back",
+            |event| matches!(event, Event::KeyPress(key) if key.event == first && key.detail == X_KEY_A),
+        );
+
+        // The first window is raised with the focus. Where it overlaps the second, which mapped over it on the X root
+        // and so stays above it there unless the X server is told otherwise, a click on it is still its own.
+        let snapshot = handle.windows();
+        let titled = |title: &str| {
+            snapshot
+                .windows()
+                .find(|window| window.title == title)
+                .cloned()
+                .expect("the window by its title")
+        };
+        let (first_now, second_now) = (titled("first focus window"), titled("second focus window"));
+        assert_eq!(
+            snapshot.stacking().first(),
+            Some(&first_now.id),
+            "the focused window is drawn on top"
+        );
+        let middle = |rect: gnoblin_types::Rect| {
+            (
+                rect.x + i32::try_from(rect.width / 2).expect("a width that fits"),
+                rect.y + i32::try_from(rect.height / 2).expect("a height that fits"),
+            )
+        };
+        let (x, y) = middle(first_now.geometry);
+        let under = second_now.geometry;
+        let inside = |start: i32, length: u32, at: i32| {
+            at >= start && at < start + i32::try_from(length).expect("a length that fits")
+        };
+        assert!(
+            inside(under.x, under.width, x) && inside(under.y, under.height, y),
+            "the click at ({x}, {y}) is where the two windows overlap: the first is at {:?}, the second at {:?}",
+            first_now.geometry,
+            under
+        );
+        handle.click_middle_of(&first_now);
+        client.wait_for_event("the left button pressed on the raised first window", |event| {
+            matches!(event, Event::ButtonPress(button) if button.event == first && button.detail == X_BUTTON_LEFT)
+        });
+    });
+}
+
+/// The same while a shell holds the tree: the window the shell focuses gets the X focus and the keys, and the window it
+/// stacks on top gets the click where the two overlap.
+#[test]
+fn an_x11_window_the_shell_focuses_and_raises_gets_the_keys_and_the_clicks_on_it() {
+    let Some(path) = xwayland_with_surfaces() else {
+        return;
+    };
+    let (shell, hooks) = Shell::new();
+    let session = Session::start_with_tree(real_settings(), Some(path), hooks);
+    let xwayland = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        shell.attach();
+        let display = wait_ready(&xwayland);
+        let client = XClient::connect(display);
+        let lower = client.create_window("lower shell window", "LowerShell", false);
+        client.listen_for_input(lower);
+        client.map(lower);
+        handle.wait_for_title("lower shell window");
+        client.paint(lower);
+        let lower_node = shell.wait_window_node();
+        let upper = client.create_window("upper shell window", "UpperShell", false);
+        client.listen_for_input(upper);
+        client.map(upper);
+        handle.wait_for_title("upper shell window");
+        client.paint(upper);
+        let upper_node = *shell
+            .wait_window_nodes(2)
+            .iter()
+            .find(|node| **node != lower_node)
+            .expect("the second window's node");
+
+        // The shell gives the lower window the keyboard.
+        let seat = shell.wait_seat_node();
+        shell.write(seat, &[("focus", TreeValue::Node(Some(lower_node)))]);
+        client.wait_for_focus(lower);
+        handle.tap_key(KEY_A);
+        client.wait_for_event(
+            "`a` typed on the window the shell focused",
+            |event| matches!(event, Event::KeyPress(key) if key.event == lower && key.detail == X_KEY_A),
+        );
+
+        // The shell stacks the lower window over the upper one; a click where they overlap is the lower one's.
+        let root = shell.root();
+        shell.stack(root, &[upper_node, lower_node]);
+        let snapshot = handle.wait_for(|snapshot| {
+            snapshot.windows().any(|window| window.title == "lower shell window")
+                && snapshot.stacking().first()
+                    == snapshot
+                        .windows()
+                        .find(|window| window.title == "lower shell window")
+                        .map(|window| &window.id)
+        });
+        let lower_now = snapshot
+            .windows()
+            .find(|window| window.title == "lower shell window")
+            .cloned()
+            .expect("the lower window");
+        handle.click_middle_of(&lower_now);
+        client.wait_for_event("the left button pressed on the window the shell raised", |event| {
+            matches!(event, Event::ButtonPress(button) if button.event == lower && button.detail == X_BUTTON_LEFT)
+        });
     });
 }

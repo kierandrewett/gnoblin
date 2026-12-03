@@ -18,6 +18,10 @@
 //! `_NET_SUPPORTED` (which is what makes a toolkit that checks the property send them), and hands what it decodes to
 //! the same window policy every other X11 event goes through.
 //!
+//! The same connection gives the X server's input focus to the X11 window that holds the seat's keyboard (ICCCM
+//! 4.1.7) and names it in the root window's `_NET_ACTIVE_WINDOW`: Smithay does that only when an `X11Surface` is the
+//! seat's focus target, and Gnoblin's is the window's `wl_surface` ([`RootWatch::focus`]).
+//!
 //! # Failure modes first
 //!
 //! 1. **A message for a window that is not managed does something.** The decoded message names an X11 window and the
@@ -35,10 +39,12 @@ use std::sync::Arc;
 use smithay::reexports::calloop::channel::Event as ChannelEvent;
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::utils::x11rb::X11Source;
+use smithay::xwayland::xwm::WmInputModel;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass,
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask,
+    InputFocus, PropMode, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -122,6 +128,18 @@ pub(crate) struct RootWatch {
     connection: Arc<RustConnection>,
     /// The root window's `_NET_FRAME_EXTENTS` for a window is written on this atom.
     frame_extents: u32,
+    /// The atoms a focus is given with: `WM_PROTOCOLS`, `WM_TAKE_FOCUS` and `_NET_ACTIVE_WINDOW`.
+    focus_atoms: FocusAtoms,
+    /// The root window, whose `_NET_ACTIVE_WINDOW` names the focused window.
+    root: u32,
+}
+
+/// The atoms [`RootWatch::focus`] writes with.
+#[derive(Clone, Copy, Debug)]
+struct FocusAtoms {
+    protocols: u32,
+    take_focus: u32,
+    active_window: u32,
 }
 
 impl Drop for RootWatch {
@@ -152,6 +170,11 @@ impl RootWatch {
         };
         let frame_extents = intern("_NET_FRAME_EXTENTS")?;
         let supported = intern("_NET_SUPPORTED")?;
+        let focus_atoms = FocusAtoms {
+            protocols: intern("WM_PROTOCOLS")?,
+            take_focus: intern("WM_TAKE_FOCUS")?,
+            active_window: intern("_NET_ACTIVE_WINDOW")?,
+        };
         // The window the source's worker thread is woken through when the watcher is dropped, and the message type it
         // is woken with.
         let wake = connection.generate_id().map_err(|e| failed(&e))?;
@@ -215,6 +238,8 @@ impl RootWatch {
             token,
             connection,
             frame_extents,
+            focus_atoms,
+            root,
         })
     }
 
@@ -222,6 +247,49 @@ impl RootWatch {
     /// no decoration says. Set when the window maps, and again on request.
     pub(crate) fn set_frame_extents(&self, window: u32) {
         write_frame_extents(&self.connection, self.frame_extents, window);
+    }
+
+    /// Gives the X server's input focus to `window`, or to no window, and names it in `_NET_ACTIVE_WINDOW`.
+    ///
+    /// Xwayland hands the keys `wl_keyboard` brings it to the X window that holds the X focus, so a window the seat
+    /// focused without this gets none of them. What a window is given follows its input model (ICCCM 4.1.7), as
+    /// Smithay's own `X11Surface` focus does: a passive or locally active window is given the focus, a locally or
+    /// globally active one is sent `WM_TAKE_FOCUS` (and a globally active one sets the focus itself), and one that
+    /// takes no input leaves the X focus on no window, so the keys meant for it reach no other X11 window either.
+    pub(crate) fn focus(&self, window: Option<(u32, WmInputModel)>) {
+        let (focus, take_focus) = match window {
+            Some((window, WmInputModel::Passive)) => (Some(window), None),
+            Some((window, WmInputModel::LocallyActive)) => (Some(window), Some(window)),
+            Some((window, WmInputModel::GloballyActive)) => (None, Some(window)),
+            Some((_, WmInputModel::None)) | None => (Some(x11rb::NONE), None),
+        };
+        let active = window.map_or(x11rb::NONE, |(window, _)| window);
+        let connection = &self.connection;
+        let written = (|| -> Result<(), x11rb::errors::ConnectionError> {
+            if let Some(focus) = focus {
+                connection.set_input_focus(InputFocus::NONE, focus, x11rb::CURRENT_TIME)?;
+            }
+            if let Some(window) = take_focus {
+                let message = ClientMessageEvent::new(
+                    32,
+                    window,
+                    self.focus_atoms.protocols,
+                    [self.focus_atoms.take_focus, x11rb::CURRENT_TIME, 0, 0, 0],
+                );
+                connection.send_event(false, window, EventMask::NO_EVENT, message)?;
+            }
+            connection.change_property32(
+                PropMode::REPLACE,
+                self.root,
+                self.focus_atoms.active_window,
+                AtomEnum::WINDOW,
+                &[active],
+            )?;
+            connection.flush()
+        })();
+        if let Err(error) = written {
+            log::warn!(area = "xwayland", %error, window = active, "the X11 input focus was not given");
+        }
     }
 }
 
