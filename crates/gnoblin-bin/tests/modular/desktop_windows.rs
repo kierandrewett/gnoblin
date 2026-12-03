@@ -1,0 +1,385 @@
+//! The window management of the built-in desktop, driven the way a person drives it: real windows, a virtual pointer and keyboard, and
+//! what the compositor's tree then holds (where each window is, which is on top, which has the keyboard). The tree is read rather than
+//! a picture of the output: a capture of the headless output is not reliable after a partial redraw (gnoblin-kwcs).
+
+use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
+use crate::support::{Mapper, Window, flag_of, scene, snapshot};
+use gnoblin_proto::tree::snapshot_node::Properties;
+
+/// The evdev codes of the keys the tests press.
+const KEY_ESCAPE: u32 = 1;
+const KEY_Q: u32 = 16;
+const KEY_ENTER: u32 = 28;
+const KEY_H: u32 = 35;
+const KEY_Z: u32 = 44;
+const KEY_SPACE: u32 = 57;
+
+/// The left pointer button.
+const BUTTON_LEFT: u32 = 0x110;
+
+/// The size of the headless output.
+const SCREEN: (u32, u32) = (1024, 768);
+
+/// Starts the session with the built-in desktop and waits until it serves. The prefix is the session's install: keep it for the session's
+/// life, bound before the session so it is dropped after it.
+fn start() -> (Prefix, Gnoblin) {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the desktop serves in process", |line| {
+        line.contains("serves in process")
+    });
+    (prefix, session)
+}
+
+/// The window of `app` as the compositor holds it.
+fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
+    scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
+}
+
+/// Maps one window of `app` from a client of its own that asks for the desktop's titlebar, and waits until the tree holds it placed.
+fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
+    let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+    client.map_window_sized(app, app, size.0, size.1);
+    session.wait_for(&format!("{app} is in the tree"), |session| {
+        window_of(session, app).is_some_and(|window| window.width > 0.0)
+    });
+    client
+}
+
+/// Waits until the window of `app` has the keyboard.
+fn wait_focused(session: &mut Gnoblin, app: &str) {
+    session.wait_for(&format!("{app} has the keyboard"), |session| {
+        flag_of(&session.ipc(), app, "focused")
+    });
+}
+
+/// Each window's parent node and place among its siblings, by app id: the stacking order the tree holds, back to front within a parent.
+fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "window")
+        .map(|node| (node.app_id, node.parent, node.index))
+        .collect()
+}
+
+#[test]
+fn new_windows_do_not_land_on_one_another() {
+    // gnoblin-sn3p: ten terminals opened one after another all landed on one rectangle. A window is placed before its titlebar exists,
+    // so its frame's corner sat a titlebar away from the corner of the one before, and the check for a taken corner never matched.
+    let (_prefix, mut session) = start();
+    let apps = ["one", "two", "three", "four", "five", "six"];
+    let mut clients = Vec::new();
+    for app in apps {
+        clients.push(open(&mut session, app, (700, 500)));
+    }
+    let windows = scene(&session.ipc());
+    for (at, first) in windows.iter().enumerate() {
+        for second in &windows[at + 1..] {
+            assert!(
+                (first.x - second.x).abs() >= 16.0 || (first.y - second.y).abs() >= 16.0,
+                "{} at ({}, {}) and {} at ({}, {}) are on one another: {windows:?}",
+                first.app_id,
+                first.x,
+                first.y,
+                second.app_id,
+                second.x,
+                second.y
+            );
+        }
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_window_that_opens_focused_is_on_top() {
+    // gnoblin-sn3p reported the first of ten windows drawn on top while the newest held the keyboard. The tree puts the window that
+    // opens focused last under the root, above one a person clicked before; this keeps it so.
+    let (_prefix, mut session) = start();
+    let _first = open(&mut session, "first", (600, 450));
+    let _second = open(&mut session, "second", (600, 450));
+    wait_focused(&mut session, "second");
+    // A click on the first window focuses and raises it.
+    let first = window_of(&session, "first").expect("the first window");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to((first.x + 20.0) as u32, (first.y + 20.0) as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "first");
+
+    let _third = open(&mut session, "third", (600, 450));
+    wait_focused(&mut session, "third");
+    session.wait_for("the window that opened focused is on top of the others", |session| {
+        let order = stacking(session);
+        let Some((_, parent, index)) = order.iter().find(|(app, _, _)| app == "third").cloned() else {
+            return false;
+        };
+        order
+            .iter()
+            .filter(|(app, _, _)| app != "third")
+            .all(|(_, other_parent, other_index)| *other_parent == parent && *other_index < index)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn the_launcher_gives_the_keyboard_back_when_it_closes() {
+    // gnoblin-x5wt: after Escape, or a launch, typing went nowhere until a click.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "typing", (600, 450));
+    wait_focused(&mut session, "typing");
+    let mut keys = Typist::connect(&session.wayland());
+
+    // Escape closes the launcher, and the window that had the keyboard has it again.
+    keys.super_plus(KEY_SPACE);
+    session.wait_for("the launcher takes the keyboard", |session| {
+        !flag_of(&session.ipc(), "typing", "focused")
+    });
+    keys.tap(KEY_ESCAPE);
+    wait_focused(&mut session, "typing");
+
+    // So does Return on a command that does not exist.
+    keys.super_plus(KEY_SPACE);
+    session.wait_for("the launcher takes the keyboard again", |session| {
+        !flag_of(&session.ipc(), "typing", "focused")
+    });
+    keys.tap(KEY_Z);
+    keys.tap(KEY_Q);
+    keys.tap(KEY_ENTER);
+    wait_focused(&mut session, "typing");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The number property `key` of `node`, 0 when it does not carry it.
+fn number(node: &Properties, key: &str) -> f64 {
+    node.props
+        .iter()
+        .find(|prop| prop.key == key)
+        .map_or(0.0, |prop| prop.value_double)
+}
+
+/// The paint list of a canvas, as text.
+fn paint_of(node: &Properties) -> String {
+    node.props
+        .iter()
+        .find(|prop| prop.key == "content")
+        .and_then(|prop| gnoblin_paint::decode(&prop.value_bytes).ok())
+        .map(|list| format!("{:?}", list.ops))
+        .unwrap_or_default()
+}
+
+/// Whether `node` hangs, at any depth, from `ancestor`.
+fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
+    let mut at = node.parent;
+    for _ in 0..nodes.len() {
+        if at == ancestor {
+            return true;
+        }
+        match nodes.iter().find(|held| held.id == at) {
+            Some(held) if held.parent != at => at = held.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output: each node's
+/// place is relative to its parent, so the places up to the root add up.
+fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
+    let window = window_of(session, app)?.id;
+    let nodes = snapshot(&session.ipc());
+    let canvas = nodes
+        .iter()
+        .find(|node| {
+            node.class == "canvas"
+                && paint_of(node).contains(&format!("name: {icon:?}"))
+                && is_under(&nodes, node, window)
+        })?
+        .clone();
+    let (mut x, mut y) = (number(&canvas, "x"), number(&canvas, "y"));
+    let mut at = canvas.parent;
+    for _ in 0..nodes.len() {
+        let Some(node) = nodes.iter().find(|held| held.id == at) else {
+            break;
+        };
+        x += number(node, "x");
+        y += number(node, "y");
+        if node.parent == at {
+            break;
+        }
+        at = node.parent;
+    }
+    let rect = (x, y, number(&canvas, "width"), number(&canvas, "height"));
+    Some((canvas, rect))
+}
+
+/// The middle of a rectangle, as pointer coordinates.
+fn middle(rect: (f64, f64, f64, f64)) -> (u32, u32) {
+    ((rect.0 + rect.2 / 2.0) as u32, (rect.1 + rect.3 / 2.0) as u32)
+}
+
+/// Whether the window of `app` fills the work area of the headless output.
+fn fills(session: &Gnoblin, app: &str) -> bool {
+    window_of(session, app)
+        .is_some_and(|window| window.width >= f64::from(SCREEN.0) * 0.9 && window.height >= f64::from(SCREEN.1) * 0.8)
+}
+
+#[test]
+fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
+    // The titlebar's maximise button wrote the flag alone: the window stayed its size. It now asks the window policy, as a client's
+    // request does, and a button the pointer is over paints a round fill behind its icon.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "big", (500, 400));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut maximise = None;
+    session.wait_for("the titlebar has a maximise button", |session| {
+        maximise = button_of(session, "big", "window-maximize-symbolic");
+        maximise.is_some()
+    });
+    let (canvas, rect) = maximise.expect("the maximise button");
+    assert!(
+        !paint_of(&canvas).contains("Rect"),
+        "no fill before the pointer is over it: {}",
+        paint_of(&canvas)
+    );
+    let (x, y) = middle(rect);
+    pointer.move_to(x, y);
+    session.wait_for("the button under the pointer paints its hover fill", |session| {
+        button_of(session, "big", "window-maximize-symbolic")
+            .is_some_and(|(canvas, _)| paint_of(&canvas).contains("Rect"))
+    });
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the maximised window fills the work area", |session| {
+        flag_of(&session.ipc(), "big", "maximised") && fills(session, "big")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Whether the window node of `app` is shown: its `visible` is not false (true is the default and is not carried).
+fn shown(session: &Gnoblin, app: &str) -> bool {
+    snapshot(&session.ipc())
+        .iter()
+        .filter(|node| node.class == "window" && node.app_id == app)
+        .any(|node| node.props.iter().all(|prop| prop.key != "visible" || prop.value_bool))
+}
+
+#[test]
+fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
+    // Minimise left nothing to bring the window back with. A minimised window is not drawn and takes no press: a click where it was
+    // lands on the window under it. Super+Shift+H brings it back with the keyboard.
+    let (_prefix, mut session) = start();
+    let _under = open(&mut session, "under", (700, 550));
+    let _top = open(&mut session, "top", (500, 400));
+    wait_focused(&mut session, "top");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut minimise = None;
+    session.wait_for("the titlebar has a minimise button", |session| {
+        minimise = button_of(session, "top", "window-minimize-symbolic");
+        minimise.is_some()
+    });
+    let (x, y) = middle(minimise.expect("the minimise button").1);
+    pointer.move_to(x, y);
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the minimise button minimises the window", |session| {
+        flag_of(&session.ipc(), "top", "minimised")
+    });
+    session.wait_for("the minimised window is not drawn", |session| !shown(session, "top"));
+    session.wait_for("the minimised window has let the keyboard go", |session| {
+        !flag_of(&session.ipc(), "top", "focused")
+    });
+
+    // A press where the hidden window was goes to the one under it.
+    let (top, under) = (
+        window_of(&session, "top").expect("top"),
+        window_of(&session, "under").expect("under"),
+    );
+    // The middle of where the two windows overlap: the hidden one was on top there.
+    let (left, right) = (top.x.max(under.x), (top.x + top.width).min(under.x + under.width));
+    let (upper, lower) = (top.y.max(under.y), (top.y + top.height).min(under.y + under.height));
+    assert!(
+        right - left > 20.0 && lower - upper > 20.0,
+        "the hidden window lies over the other one: {top:?} {under:?}"
+    );
+    let spot = (((left + right) / 2.0) as u32, ((upper + lower) / 2.0) as u32);
+    pointer.move_to(spot.0, spot.1);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "under");
+    assert!(
+        flag_of(&session.ipc(), "top", "minimised"),
+        "the press did not land on the hidden window"
+    );
+
+    // Super+Shift+H brings it back, with the keyboard.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_shift_plus(KEY_H);
+    session.wait_for("Super+Shift+H brings the window back", |session| {
+        !flag_of(&session.ipc(), "top", "minimised") && shown(session, "top")
+    });
+    wait_focused(&mut session, "top");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The theme cursor the shell shows over the desktop: the seat's `cursor_shape`, empty for none.
+fn cursor_shape(session: &Gnoblin) -> String {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "seat")
+        .flat_map(|node| node.props)
+        .find(|prop| prop.key == "cursor_shape")
+        .map(|prop| prop.value_text)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
+    // The desktop made no resize handles, so a window's edges did nothing. Its right edge and bottom-right corner now resize it, and
+    // the pointer over a handle shows the resize cursor of its side.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "edges", (400, 300));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let before = window_of(&session, "edges").expect("the window");
+    let right = (
+        (before.x + before.width + 2.0) as u32,
+        (before.y + before.height / 2.0) as u32,
+    );
+    pointer.move_to(right.0 - 30, right.1);
+    pointer.move_to(right.0, right.1);
+    session.wait_for("the right edge shows the resize cursor", |session| {
+        cursor_shape(session) == "e-resize"
+    });
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(right.0 + step * 10, right.1);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    session.wait_for("dragging the right edge widens the window", |session| {
+        window_of(session, "edges").is_some_and(|window| window.width >= before.width + 80.0 && window.x == before.x)
+    });
+
+    let before = window_of(&session, "edges").expect("the window");
+    let corner = (
+        (before.x + before.width + 2.0) as u32,
+        (before.y + before.height + 2.0) as u32,
+    );
+    pointer.move_to(corner.0 - 30, corner.1 - 30);
+    pointer.move_to(corner.0, corner.1);
+    session.wait_for("the corner shows the diagonal resize cursor", |session| {
+        cursor_shape(session) == "se-resize"
+    });
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=5 {
+        pointer.move_to(corner.0 + step * 10, corner.1 + step * 10);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    session.wait_for("dragging the corner grows the window both ways", |session| {
+        window_of(session, "edges")
+            .is_some_and(|window| window.width >= before.width + 40.0 && window.height >= before.height + 40.0)
+    });
+
+    // Off the window, the cursor is the client's again.
+    pointer.move_to(SCREEN.0 - 5, 5);
+    session.wait_for("leaving the handle gives the cursor back", |session| {
+        cursor_shape(session).is_empty()
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

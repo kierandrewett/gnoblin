@@ -1881,6 +1881,21 @@ impl State {
         self.set_keyboard_focus(target);
     }
 
+    /// Gives the keyboard to a focused window whose surface has just arrived.
+    ///
+    /// An X11 window is focused when it maps, but Xwayland names the `wl_surface` that draws it only afterwards, so the
+    /// focus found no surface to enter and the keyboard went nowhere. The surface's first commit brings it: the focus
+    /// recorded for the window is applied then. A keyboard some other surface holds (a layer's grab, the lock) is left
+    /// where it is.
+    pub(crate) fn focus_window_with_new_surface(&mut self, window: WindowId) {
+        if self.focus == Some(window)
+            && self.keyboard.current_focus().is_none()
+            && self.lock.state() == LockState::Unlocked
+        {
+            self.move_focus(Some(window));
+        }
+    }
+
     /// Tells every Wayland toplevel whether it holds the keyboard: `xdg_toplevel.state.activated` is how a client
     /// learns to draw itself focused, and the only one of the window states the focus decides.
     ///
@@ -1937,6 +1952,9 @@ impl State {
                 gnoblin_wayland_protocols::zwp_text_input_v3::announce_new_text_inputs(self);
             }
         }
+        // An X11 window's surface was entered like any other; the X server is told which of its windows has the keys.
+        let focus = keyboard.current_focus();
+        self.sync_x11_focus(focus.as_ref());
     }
 
     /// Installs the keyboard focus target. This is the only place focus is set.
@@ -1978,6 +1996,20 @@ impl State {
     /// The serial is remembered because a client names it in a grab or an activation
     /// request, which is the same rule a button follows.
     pub(crate) fn move_pointer(&mut self, position: SmithayPoint<f64, Logical>, time: InputTime) {
+        self.move_pointer_by(position, None, time);
+    }
+
+    /// [`move_pointer`](Self::move_pointer) for a motion a device made, whose vector `delta` a client that asked for relative
+    /// motion hears in the same `wl_pointer.frame` as the position. A frame that carried the vector alone would be a second
+    /// motion: Xwayland moves its pointer by a vector that comes without a position, so an X11 client saw every move twice and
+    /// its presses at a point the pointer never was. A move that enters a surface carries its position in the enter, which
+    /// Xwayland does not count as one, so that frame carries no vector.
+    pub(crate) fn move_pointer_by(
+        &mut self,
+        position: SmithayPoint<f64, Logical>,
+        delta: Option<SmithayPoint<f64, Logical>>,
+        time: InputTime,
+    ) {
         self.pointer_position = position;
         // The magnifier centres on the pointer, so a moved pointer changes every magnified
         // output. Each output is repainted rather than waiting for other damage to reach it.
@@ -1985,10 +2017,20 @@ impl State {
             self.damage_outputs();
         }
         self.composer.set_main_seat_pointer(position.x, position.y);
+        // A modal takes the pointer: it hears where the pointer went, to hover what it draws there and to place the next
+        // press, and no client or shell node hears the motion.
+        if self.active_modal().is_some() {
+            self.modal_events.push(ModalEvent::PointerMotion {
+                x: position.x,
+                y: position.y,
+            });
+            return;
+        }
         // A shell's pointer-chord drag holds the pointer: the shell is told of the motion with the frame, and no
         // client hears it. The pointer is given the surface under it when the drag ends.
         if self.pointer_captured() {
             self.note_capture_motion(time);
+            self.send_held_relative_motion(delta, time);
             return;
         }
         // A shell's grab of the pointer holds it the same way: its node hears the motion wherever the pointer goes. A
@@ -1997,12 +2039,14 @@ impl State {
             if let Some((node, local)) = self.pointer_grab_target() {
                 self.tree.input(node, TreeInput::Motion { x: local.x, y: local.y });
             }
+            self.send_held_relative_motion(delta, time);
             return;
         }
         // A shell node that a press holds hears the motion wherever the pointer goes, and no client hears it.
         if let Some((node, _)) = self.shell_grab {
             if let Some(local) = self.grab_local(node) {
                 self.tree.input(node, TreeInput::Motion { x: local.x, y: local.y });
+                self.send_held_relative_motion(delta, time);
                 return;
             }
             self.shell_grab = None;
@@ -2012,22 +2056,42 @@ impl State {
         self.pointer_origin = focus.as_ref().map(|(_, origin)| *origin);
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
+        let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(surface, _)| surface);
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
             self,
-            focus,
+            focus.clone(),
             &MotionEvent {
                 location: position,
                 serial,
                 time,
             },
         );
-        // The enter, leave and motion of one move are a group: a client that bound `wl_pointer` at version 5 or
-        // later (GTK and Qt both do) applies none of them before the frame that closes it.
+        if let Some(delta) = delta
+            && focus.is_some()
+            && !entering
+        {
+            let event = RelativeMotionEvent {
+                delta,
+                delta_unaccel: delta,
+                time,
+            };
+            pointer.relative_motion(self, focus, &event);
+        }
+        // The enter, leave, motion and relative motion of one move are a group: a client that bound `wl_pointer` at version
+        // 5 or later (GTK, Qt and Xwayland all do) applies none of them before the frame that closes it.
         pointer.frame(self);
         // The pointer's focus may have just moved, which is what starts and ends a constraint.
         self.update_pointer_constraints();
+    }
+
+    /// The vector of a motion no client hears the position of (a shell holds the pointer), for the client under it that asked
+    /// for relative motion, as it was sent before.
+    fn send_held_relative_motion(&mut self, delta: Option<SmithayPoint<f64, Logical>>, time: InputTime) {
+        if let Some(delta) = delta {
+            self.send_relative_motion(delta, time);
+        }
     }
 
     /// What every input event meets before it is routed; `true` means the event is spent.
@@ -3017,7 +3081,16 @@ impl State {
 
     /// Queues the modal events an input edge becomes while a modal is set. Returns
     /// `false` for an edge that is not a modal event, which then routes as usual.
+    ///
+    /// A pointer motion routes as usual: the pointer moves under a modal, and [`Self::move_pointer_by`] gives the
+    /// motion to the modal alone.
     pub(crate) fn route_to_modal(&mut self, event: &InputEvent) -> bool {
+        if matches!(
+            event,
+            InputEvent::PointerMotion { .. } | InputEvent::PointerMotionRelative { .. }
+        ) {
+            return false;
+        }
         let takes_text = self.modal.as_ref().is_some_and(Modal::takes_text);
         match self.modal_events_of(event, takes_text) {
             Some(events) => {
@@ -3071,7 +3144,10 @@ impl State {
             | InputEvent::Touch { .. }
             | InputEvent::Tablet(_)
             | InputEvent::Touchpad(_) => {}
-            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } => return None,
+            InputEvent::DeviceAdded { .. }
+            | InputEvent::DeviceRemoved { .. }
+            | InputEvent::Keymap { .. }
+            | InputEvent::Modifiers { .. } => return None,
         }
         Some(events)
     }
@@ -3094,7 +3170,12 @@ impl State {
         {
             self.composer.damage_output(output);
         }
+        let cleared = self.modal.is_some() && modal.is_none();
         self.modal = modal;
+        // The pointer moved under the modal and no client heard it: the surface under it now hears where it is.
+        if cleared && self.pointer_placed && self.lock.state() == LockState::Unlocked {
+            self.move_pointer(self.pointer_position, InputTime::now());
+        }
     }
 
     /// The modal that is drawn and takes input now, or `None` while the session is locked.
@@ -3256,6 +3337,8 @@ impl State {
             primary_selection: self.primary_mime_types(),
             ..SessionSnapshot::default()
         };
+        // The X server stacks the X11 windows as the session does, so a click reaches the one drawn on top.
+        self.sync_x11_stacking(&snapshot.stack);
         let mut liveness = Vec::new();
         for window in self.wm.windows() {
             let entry = self.windows.get(&window.id);
@@ -4131,6 +4214,8 @@ impl Host for State {
         self.follow_frame_policies();
         // The popups, subsurfaces and layer surfaces the shell placed, restacked or hid in those transactions.
         self.follow_surface_overrides();
+        // The X11 windows the shell restacked in those transactions, restacked in the X server.
+        self.follow_x11_stacking();
         // The cursor the shell wrote in this frame's transactions is the one the frame draws.
         self.follow_shell_cursor();
         self.reconcile_seats();
@@ -4232,6 +4317,19 @@ impl Host for State {
 
     fn input(&mut self, event: InputEvent) {
         let time = InputTime::now();
+        // A keyboard's layout and modifier state are not input a person made: they are the seat's, applied whatever takes
+        // the keys now (a modal, the lock card), and they count as no activity.
+        let event = match event {
+            InputEvent::Keymap { keymap, .. } => return self.set_device_keymap(keymap),
+            InputEvent::Modifiers {
+                depressed,
+                latched,
+                locked,
+                group,
+                ..
+            } => return self.set_device_modifiers(depressed, latched, locked, group),
+            event => event,
+        };
         if self.intercept_input(&event) {
             return;
         }
@@ -4252,17 +4350,17 @@ impl Host for State {
                 let travelled = self.pointer_placed;
                 // A locked pointer does not move: its whole motion becomes a relative
                 // vector for the client that asked for the lock, and nothing else changes.
-                if self.locked_surface().is_some() {
+                // A modal is answered with the pointer, so under one neither the lock nor a
+                // confinement holds it.
+                let modal = self.active_modal().is_some();
+                if !modal && self.locked_surface().is_some() {
                     self.send_relative_motion(delta, time);
                     return;
                 }
-                let position = self.confine(position);
-                self.move_pointer(position, time);
-                // The vector goes out with the position, so a client that only wants
+                let position = if modal { position } else { self.confine(position) };
+                // The vector goes out with the position, in its frame, so a client that only wants
                 // relative motion does not have to difference two positions.
-                if travelled {
-                    self.send_relative_motion(delta, time);
-                }
+                self.move_pointer_by(position, travelled.then_some(delta), time);
             }
             InputEvent::PointerMotionRelative { dx, dy, .. } => {
                 // A relative device states a delta rather than a position, which is what
@@ -4271,17 +4369,17 @@ impl Host for State {
                 // pointer does not move, and one held at the edge of a layout or a
                 // confinement still reports the whole motion.
                 let delta = SmithayPoint::from((f64::from(dx), f64::from(dy)));
-                if self.locked_surface().is_some() {
+                let modal = self.active_modal().is_some();
+                if !modal && self.locked_surface().is_some() {
                     self.send_relative_motion(delta, time);
                     return;
                 }
                 // The delta is applied to the position the seat holds and the result is kept
                 // inside the layout, so a fast move stops at an edge instead of leaving every
                 // output, and then inside the region a client confined the pointer to.
-                let wanted = self.pointer_position + delta;
-                let position = self.confine(self.within_layout(wanted));
-                self.move_pointer(position, time);
-                self.send_relative_motion(delta, time);
+                let wanted = self.within_layout(self.pointer_position + delta);
+                let position = if modal { wanted } else { self.confine(wanted) };
+                self.move_pointer_by(position, Some(delta), time);
             }
             InputEvent::PointerLeave => {
                 self.shell_pointer(None);
@@ -4438,6 +4536,8 @@ impl Host for State {
             // it held came before this event.
             InputEvent::DeviceAdded { device } => self.device_added(device),
             InputEvent::DeviceRemoved { id } => self.device_removed(id),
+            // Taken before the gates, above.
+            InputEvent::Keymap { .. } | InputEvent::Modifiers { .. } => {}
             // A drawing tablet's tool goes to the client under it and its pad to the client with the keyboard; a tool
             // moves no pointer.
             InputEvent::Tablet(event) => gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event),

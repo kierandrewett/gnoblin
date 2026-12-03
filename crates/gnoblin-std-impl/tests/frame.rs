@@ -325,6 +325,18 @@ fn pointer(rig: &mut Rig, at: u64, kind: &str, x: f64, y: f64, button: u64) {
     rig.settle();
 }
 
+/// The seat node of the rig's desktop.
+const SEAT: u64 = 21;
+
+/// A pointer event on a resize handle. A handle measures how far the pointer went on the output (the seat's `pointer_x` and
+/// `pointer_y`), so the seat's pointer is put where the event is first, as the compositor has it before it delivers the event: the
+/// handle's own coordinates stand in for the output's, which is all the same to a distance.
+fn handle_pointer(rig: &mut Rig, at: u64, kind: &str, x: f64, y: f64, button: u64) {
+    rig.comp.external_set(SEAT, "pointer_x", MirrorValue::Double(x));
+    rig.comp.external_set(SEAT, "pointer_y", MirrorValue::Double(y));
+    pointer(rig, at, kind, x, y, button);
+}
+
 fn request(rig: &mut Rig, id: u64, name: &str) {
     rig.comp.request(id, name, 0.0, 0.0);
     rig.settle();
@@ -915,19 +927,19 @@ fn drag_areas_and_resize_handles() {
     rig.step("dragged");
     pointer(&mut rig, bar, "release", 50.0, 25.0, LEFT);
     let right = under(&rig, 3, &[1, 0]);
-    pointer(&mut rig, right, "press", 0.0, 50.0, LEFT);
-    pointer(&mut rig, right, "motion", 20.0, 50.0, 0);
+    handle_pointer(&mut rig, right, "press", 0.0, 50.0, LEFT);
+    handle_pointer(&mut rig, right, "motion", 20.0, 50.0, 0);
     log_bounds(&rig);
     rig.step("right_handle");
-    pointer(&mut rig, right, "release", 20.0, 50.0, LEFT);
+    handle_pointer(&mut rig, right, "release", 20.0, 50.0, LEFT);
     let left = under(&rig, 3, &[0, 0]);
-    pointer(&mut rig, left, "press", 0.0, 50.0, LEFT);
-    pointer(&mut rig, left, "motion", -10.0, 50.0, 0);
+    handle_pointer(&mut rig, left, "press", 0.0, 50.0, LEFT);
+    handle_pointer(&mut rig, left, "motion", -10.0, 50.0, 0);
     log_bounds(&rig);
     rig.step("left_handle");
-    pointer(&mut rig, left, "release", -10.0, 50.0, LEFT);
-    pointer(&mut rig, left, "press", 0.0, 50.0, LEFT);
-    pointer(&mut rig, left, "motion", 900.0, 50.0, 0);
+    handle_pointer(&mut rig, left, "release", -10.0, 50.0, LEFT);
+    handle_pointer(&mut rig, left, "press", 0.0, 50.0, LEFT);
+    handle_pointer(&mut rig, left, "motion", 900.0, 50.0, 0);
     log_bounds(&rig);
     rig.step("left_handle_to_the_least");
     rig.finish();
@@ -943,8 +955,8 @@ fn resize_handles_round_the_frame() {
     rig.step("opened");
     rig.tree("frame", 3);
     let right = under(&rig, 3, &[1, 0, 7]);
-    pointer(&mut rig, right, "press", 2.0, 50.0, LEFT);
-    pointer(&mut rig, right, "motion", 12.0, 50.0, 0);
+    handle_pointer(&mut rig, right, "press", 2.0, 50.0, LEFT);
+    handle_pointer(&mut rig, right, "motion", 12.0, 50.0, 0);
     log_bounds(&rig);
     rig.step("right_handle");
     request(&mut rig, 3, "maximize");
@@ -1253,8 +1265,8 @@ fn recipe_status_strip() {
     rig.tree("frame", 3);
     rig.paint("strip", 3);
     let handle = under(&rig, 3, &[0, 0]);
-    pointer(&mut rig, handle, "press", 2.0, 50.0, LEFT);
-    pointer(&mut rig, handle, "motion", 12.0, 50.0, 0);
+    handle_pointer(&mut rig, handle, "press", 2.0, 50.0, LEFT);
+    handle_pointer(&mut rig, handle, "motion", 12.0, 50.0, 0);
     rig.answer_measures();
     rig.step("handle_dragged");
     rig.paint("strip_after_resize", 3);

@@ -191,6 +191,12 @@ impl Panel {
         self.queue.roundtrip(&mut self.heard).expect("the events are read");
         self.heard.workspaces.values().map(listed).collect()
     }
+
+    /// The names of every workspace the manager lists, in the order it announced them, after what it has said so far.
+    pub(crate) fn names(&mut self) -> Vec<String> {
+        self.queue.roundtrip(&mut self.heard).expect("the events are read");
+        self.heard.workspaces.values().map(|seen| seen.name.clone()).collect()
+    }
 }
 
 // ---- the layouts -----------------------------------------------------------------------------------------------------------

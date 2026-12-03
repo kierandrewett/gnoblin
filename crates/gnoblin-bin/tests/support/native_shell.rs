@@ -778,16 +778,15 @@ impl Prefix {
         self.root().join("lib/gnoblin/shells")
     }
 
-    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std
-    /// library it links beside the core, as an install has it: the session needs no `LD_LIBRARY_PATH`, which would find the build
-    /// tree's core (and the desktop beside it) before the prefix's.
+    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std and
+    /// services libraries it links beside the core, as an install has them: the session needs no `LD_LIBRARY_PATH`, which would find
+    /// the build tree's core (and the desktop beside it) before the prefix's.
     pub fn install_desktop(&self) -> PathBuf {
         let built = Path::new(BIN).parent().expect("the binary's directory");
-        std::os::unix::fs::symlink(
-            built.join("libgnoblin-std.so.1"),
-            self.root().join("lib/libgnoblin-std.so.1"),
-        )
-        .expect("std, linked: `cargo xtask stage` puts it beside the binary");
+        for library in ["libgnoblin-std.so.1", "libgnoblin-services.so.1"] {
+            std::os::unix::fs::symlink(built.join(library), self.root().join("lib").join(library))
+                .expect("the library, linked: `cargo xtask stage` puts it beside the binary");
+        }
         self.install(
             &shells().desktop,
             &self.root().join("lib/gnoblin"),
@@ -1305,6 +1304,12 @@ pub const BTN_LEFT: u32 = 0x110;
 /// The `Mod4` bit of an xkb modifier mask, which `pc+us` gives the Super keys.
 const MOD_SUPER: u32 = 1 << 6;
 
+/// The `Shift` bit of an xkb modifier mask.
+const MOD_SHIFT: u32 = 1;
+
+/// The kernel's code of the left Shift key.
+const KEY_LEFTSHIFT: u32 = 42;
+
 struct Typing;
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Typing {
@@ -1376,6 +1381,19 @@ impl Typist {
         self.key(key, true);
         self.key(key, false);
         self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTMETA, false);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Presses `Super`, `Shift` and `key` together and lets them go.
+    pub fn super_shift_plus(&mut self, key: u32) {
+        self.key(KEY_LEFTMETA, true);
+        self.key(KEY_LEFTSHIFT, true);
+        self.keyboard.modifiers(MOD_SUPER | MOD_SHIFT, 0, 0, 0);
+        self.key(key, true);
+        self.key(key, false);
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTSHIFT, false);
         self.key(KEY_LEFTMETA, false);
         self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
     }

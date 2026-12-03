@@ -4,13 +4,18 @@ use std::rc::Rc;
 
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Obj, Res};
+use gnoblin_paint::PaintOp;
 
 use super::super::client::Win;
 use super::super::drag::LEFT;
 use super::super::titlebar::{TitlebarStyle, icon_default};
 use super::super::window_frame::link_under;
 use super::super::{ButtonPart, ButtonsPart, FrameId, FramePart, PartRole, actions, en};
+use crate::ui::paint;
 use crate::ui::widget::{Cid, Special, Ui, WidgetKind, en as ui_en};
+
+/// The round fill behind a window button the pointer is over.
+const HOVER_FILL: &str = "#ffffff33";
 
 /// Makes a title text under `owner` that follows `frame`'s window: it takes the room a row leaves (`grow` 1) and is one line.
 ///
@@ -57,10 +62,38 @@ pub(crate) fn init_button(ui: &Ui, cid: Cid, frame: FrameId, name: u32, icon: &s
                 name,
                 restore_icon: None,
                 base_icon: icon.to_owned(),
+                hovered: false,
             }),
             drag: None,
         });
     });
+}
+
+/// The pointer entered (`true`) or left a window button: it shows its hover fill while the pointer is over it.
+pub(super) fn hover(ui: &Rc<Ui>, cid: Cid, on: bool) {
+    let _ = ui.edit(cid, |widget| {
+        if let Special::Frame(FramePart {
+            role: PartRole::Button(button),
+            ..
+        }) = &mut widget.sp
+        {
+            button.hovered = on;
+        }
+    });
+}
+
+/// What a window button the pointer is over paints: a round fill as big as the button, and its icon over it.
+pub(super) fn paint_hovered(ui: &Ui, cid: Cid) -> Result<Vec<PaintOp>, String> {
+    let (size, color, icon) = ui
+        .read(cid, |widget| {
+            (widget.i.size, widget.i.color.clone(), widget.i.icon.clone())
+        })
+        .unwrap_or_default();
+    let (width, height) = (ui.width_of(cid), ui.height_of(cid));
+    Ok(vec![
+        paint::rect(0.0, 0.0, width, height, width.min(height) / 2.0, HOVER_FILL)?,
+        paint::icon(size, &color, &icon)?,
+    ])
 }
 
 /// Makes a window button under `owner`.

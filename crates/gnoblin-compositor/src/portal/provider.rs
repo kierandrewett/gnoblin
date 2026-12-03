@@ -58,6 +58,8 @@ impl UiProvider for NoUi {
 
     fn pointer_release(&mut self, _x: f32, _y: f32) {}
 
+    fn pointer_motion(&mut self, _x: f32, _y: f32) {}
+
     fn tick(&mut self, _now: Tick) {}
 
     fn take_frame(&mut self) -> Option<Frame> {

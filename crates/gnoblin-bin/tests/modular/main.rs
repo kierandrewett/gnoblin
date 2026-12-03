@@ -13,6 +13,7 @@
 mod support;
 
 mod default_desktop;
+mod desktop_windows;
 mod native_clients;
 mod native_displays;
 mod native_errors;

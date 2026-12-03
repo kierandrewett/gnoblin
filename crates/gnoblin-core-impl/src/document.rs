@@ -32,8 +32,9 @@
 //! exists would write over that shell's document: the host then commits nothing and says so once. With no shell at all (a first login) the
 //! file is nobody's and the commit goes ahead.
 //!
-//! A commit is not reported to the guardian. The guardian starts what the `autostart` entries of a committed document name, and these
-//! entries are another writer's (the document is the previous login's): a native shell reports revision zero and no entry, as it always did.
+//! This module reports nothing to the guardian. The compositor reports each document it accepts, a commit from here included, with the
+//! `autostart` entries the guardian starts. A commit carries the entries of the document in force over untouched: in a `config.kdl` session
+//! they are the file's and already run; in a session with none they are the previous login's document's, which start with the first commit.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

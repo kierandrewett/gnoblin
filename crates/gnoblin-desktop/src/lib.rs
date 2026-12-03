@@ -8,8 +8,8 @@
 //!
 //! | part of the desktop                                              | std piece                       |
 //! | ---------------------------------------------------------------- | ------------------------------- |
-//! | four floating workspaces, `1` to `4`                             | `Workspace`, `FloatingLayout`   |
-//! | a titlebar on every window                                       | `Decorations`                   |
+//! | the workspaces `config.kdl` declares, in order, else `1` to `4`; each floating | `Workspace`, `FloatingLayout`   |
+//! | a titlebar and edge and corner resize handles on every window    | `Decorations`                   |
 //! | the window menu, with Always on top                              | `WindowMenus`                   |
 //! | the not-responding alert: Wait or Force quit                     | `NotRespondingAlerts`           |
 //! | the answers to maximise, minimise, fullscreen, close, move, resize | `WindowState`                 |
@@ -18,6 +18,8 @@
 //! | the launcher on Super+space                                      | `Launcher`                      |
 //! | Super+1 to 9 show a workspace; Super+Left and Right move focus between strip columns | `Workspaces`, `StripLayout` |
 //! | the volume, microphone and media player keys                     | `spawn` of `wpctl`, `playerctl` |
+//! | Super+Shift+H brings back the newest minimised window            | `Window` of the core            |
+//! | application notifications (`org.freedesktop.Notifications`), each shown in a toast | `Notifications.serve`, `Toast` |
 //!
 //! The focus policy is std's own and starts with std; the lock screen is the compositor's card.
 //!
@@ -26,15 +28,23 @@
 //! `config.kdl`.
 
 use gnoblin::Gnoblin;
+use gnoblin::services::notifications::{Notifications, ServerOptions};
+use gnoblin::services::prelude::ObjectsServicesExt as _;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
     Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, ResizeBinding,
-    ResizeBindingOptions, ShowOptions, StripLayout, WindowMenus, WindowState, Workspace, WorkspaceOptions,
+    ResizeBindingOptions, ShowOptions, StripLayout, Toast, WindowMenus, WindowState, Workspace, WorkspaceOptions,
     WorkspaceSlideBinding, WorkspaceSlideBindingOptions, Workspaces,
 };
 
-/// The workspaces the desktop starts with, by id. The first is shown until another is selected.
-const WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
+/// The workspaces the desktop makes when the configuration declares none, by id. The first is shown until another is selected.
+const DEFAULT_WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
+
+/// The key that brings a minimised window back.
+const RESTORE_KEY: &str = "Super+Shift+H";
+
+/// How far outside a window's edges its resize handles reach, in pixels.
+const RESIZE_REACH: f64 = 6.0;
 
 /// How long showing another workspace slides, in milliseconds.
 const SHOW_MS: f64 = 250.0;
@@ -62,6 +72,31 @@ const MEDIA_KEYS: [(&str, &[&str]); 7] = [
     ("XF86AudioPrev", &["playerctl", "previous"]),
 ];
 
+/// The desktop's workspaces as (id, name), in order: the ones `config.kdl` declares (`workspaces { workspace "main" { name "Main" } }`),
+/// read from the seat's `workspaces` (one `id:name` item each), or `1` to `4` when it declares none. A declared workspace without a name
+/// is named by its id.
+fn workspace_list(g: &Gnoblin) -> gnoblin::Result<Vec<(String, String)>> {
+    let seat = g.host().node(gnoblin::host::NodeId(g.input()?.primary()?.seat()?));
+    let declared = match seat.get("workspaces") {
+        Ok(gnoblin::host::Value::Texts(items)) => items,
+        _ => Vec::new(),
+    };
+    if declared.is_empty() {
+        return Ok(DEFAULT_WORKSPACES
+            .iter()
+            .map(|id| ((*id).to_owned(), format!("Workspace {id}")))
+            .collect());
+    }
+    Ok(declared
+        .into_iter()
+        .map(|item| match item.split_once(':') {
+            Some((id, name)) if !name.is_empty() => (id.to_owned(), name.to_owned()),
+            Some((id, _)) => (id.to_owned(), id.to_owned()),
+            None => (item.clone(), item),
+        })
+        .collect())
+}
+
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
@@ -69,27 +104,31 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // A handle releases its object when it is dropped, so what the desktop leaves in place (a layout, a workspace, a binding) is
     // forgotten: the object then lasts as long as the generation.
     let workspaces = Workspaces::get(&objects)?;
-    for id in WORKSPACES {
+    for (id, name) in workspace_list(g)? {
         let floating = FloatingLayout::new(&objects)?;
         let options = WorkspaceOptions {
-            name: Some(format!("Workspace {id}")),
+            name: Some(name),
             gaps: None,
             layout: Some(floating.as_layout()?),
         };
-        let workspace = Workspace::new_with(&objects, id, options)?;
+        let workspace = Workspace::new_with(&objects, &id, options)?;
         workspaces.add(&workspace)?;
         std::mem::forget(floating);
         std::mem::forget(workspace);
     }
 
-    Decorations::get(&objects)?.start()?;
+    // Every frame gets the eight resize handles, reaching this far outside the window's edges.
+    let decorations = Decorations::get(&objects)?;
+    decorations.set_resize_handles(RESIZE_REACH)?;
+    decorations.start()?;
     WindowMenus::get(&objects)?.start()?;
     NotRespondingAlerts::get(&objects)?.start()?;
     WindowState::get(&objects)?.start()?;
 
     let seat = g.input()?.primary()?;
 
-    // Super+1 to Super+9 show the workspace at that position. A key past the last workspace does nothing.
+    // Super+1 to Super+9 show the workspace at that position on the output under the pointer. One that another output shows stays there
+    // and that output takes the keyboard, as in sway. A key past the last workspace does nothing.
     for position in 1..=9_usize {
         let library = objects.clone();
         seat.bind_with(
@@ -185,6 +224,26 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         )?;
     }
 
+    // Super+Shift+H brings back the newest window that is minimised and gives it the keyboard: the titlebar's minimise button and the
+    // window menu hide a window, and with no taskbar this is the way back. Pressed again, it brings back the next one.
+    seat.bind_with(
+        RESTORE_KEY,
+        Some(|g: &Gnoblin, _event| {
+            let minimised = g
+                .host()
+                .windows()?
+                .into_iter()
+                .rev()
+                .find(|window| window.is_minimised().unwrap_or(false));
+            if let Some(window) = minimised {
+                window.set_minimised(false)?;
+                window.focus()?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
+
     // Return in the launcher starts what was typed.
     let library = objects.clone();
     seat.bind_with(
@@ -202,5 +261,48 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         None,
     )?;
 
+    serve_notifications(g, &objects)?;
+
+    Ok(())
+}
+
+/// The text of the toast that shows a notification: who sent it, its summary and, when it has one, its body.
+fn toast_text(app: &str, summary: &str, body: &str) -> String {
+    let head = if app.is_empty() {
+        summary.to_owned()
+    } else {
+        format!("{app}: {summary}")
+    };
+    if body.is_empty() {
+        head
+    } else {
+        format!("{head} — {body}")
+    }
+}
+
+/// Serves `org.freedesktop.Notifications` (with `notifications.server "auto"`, the default, nothing else does) and shows each
+/// notification that comes in a toast. A refusal, such as another daemon already holding the name, is logged and leaves the
+/// desktop running.
+fn serve_notifications(g: &Gnoblin, objects: &gnoblin::std::Objects) -> gnoblin::Result<()> {
+    let notifications = Notifications::get(&g.objects()?.services()?)?;
+    let library = objects.clone();
+    notifications
+        .on_added(move |g, notification| {
+            let text = toast_text(
+                &notification.app_name().unwrap_or_default(),
+                &notification.summary().unwrap_or_default(),
+                &notification.body().unwrap_or_default(),
+            );
+            if let Err(error) = Toast::show(&library, &text) {
+                g.log(&format!("desktop: the notification's toast failed: {error}"));
+            }
+        })?
+        .keep();
+    notifications
+        .serve_with(&ServerOptions::default())?
+        .catch(|g, error, code| {
+            g.log(&format!("desktop: not serving notifications ({code}): {error}"));
+            Ok(())
+        })?;
     Ok(())
 }

@@ -43,7 +43,12 @@ fn button(session: &Handle, pressed: bool) {
 
 /// Puts the window's node at [`PLACED`], as the shell's placement does.
 fn place(shell: &Shell, node: NodeId) {
-    let (x, y, width, height) = PLACED;
+    place_at(shell, node, PLACED);
+}
+
+/// Puts the window's node at `rect`, as the shell's placement does.
+fn place_at(shell: &Shell, node: NodeId, rect: (f64, f64, f64, f64)) {
+    let (x, y, width, height) = rect;
     shell.write(
         node,
         &[
@@ -345,6 +350,70 @@ fn a_press_on_a_shell_node_holds_it_until_the_button_is_released_wherever_the_po
                 TreeInput::Leave,
             ],
             "the handle's edges, with the points in its own space"
+        );
+    });
+}
+
+/// The red window's `Argb8888` bytes, and the colour the output shows for it.
+const RED_BGRA: [u8; 4] = [0, 0, 255, 255];
+const RED: [u8; 4] = [255, 0, 0, 255];
+/// The blue window's bytes, and its colour on the output.
+const BLUE_BGRA: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+#[test]
+fn a_window_the_shell_raises_is_drawn_over_the_other_and_takes_the_next_click() {
+    // The failure this prevents (gnoblin-yk9u, the 2026-12-03 human-input run, C1b): a click raised the window's node
+    // in the tree, and the pointer followed the tree, but the window's content was still drawn in the order the windows
+    // mapped in. The raised window's frame covered the other's, the other's content covered the raised window's, and
+    // the next click went to the window drawn underneath.
+    let (shell, hooks) = Shell::new();
+    let session = Session::start_shelled(hooks);
+    session.run(move |session| {
+        shell.attach();
+        let root = shell.root();
+        let mut lower_client = Client::connect(session.socket());
+        let _lower = lower_client.map_solid_window("org.gnoblin.Lower", "Lower", (200, 150), RED_BGRA);
+        let lower = shell.wait_window_node();
+        let mut upper_client = Client::connect(session.socket());
+        let _upper = upper_client.map_solid_window("org.gnoblin.Upper", "Upper", (200, 150), BLUE_BGRA);
+        let upper = shell.wait_window_nodes(2)[1];
+        place_at(&shell, lower, (100.0, 100.0, 200.0, 150.0));
+        place_at(&shell, upper, (200.0, 150.0, 200.0, 150.0));
+        // The shell stacks the windows as they mapped: the upper one is drawn over the lower where they overlap.
+        shell.stack(root, &[lower, upper]);
+        let overlap = Point { x: 250, y: 200 };
+        session.wait_for_pixel(overlap.x, overlap.y, BLUE);
+
+        // A click on the part of the lower window nothing covers reaches the shell, whose policy raises the window.
+        motion(session, Point { x: 130, y: 130 });
+        button(session, true);
+        button(session, false);
+        shell.wait_input(lower, "press", 1);
+        shell.stack(root, &[lower]);
+        session.wait_for_pixel(overlap.x, overlap.y, RED);
+
+        // The window drawn on top is the one the next click reaches, there and nowhere else.
+        lower_client.wait_until("the first click's press and release", |state| {
+            state.pointer_buttons.len() >= 2
+        });
+        motion(session, overlap);
+        button(session, true);
+        button(session, false);
+        lower_client.wait_until("the click on the overlap to reach the raised window", |state| {
+            state.pointer_buttons.len() >= 4
+        });
+        upper_client.roundtrip();
+        assert_eq!(
+            upper_client.state.pointer_buttons,
+            Vec::<(u32, bool)>::new(),
+            "the window under the raised one is sent no button"
+        );
+        shell.wait_input(lower, "press", 2);
+        assert!(
+            shell.inputs(upper).iter().all(|input| input.name() != "press"),
+            "{:?}",
+            shell.inputs(upper)
         );
     });
 }

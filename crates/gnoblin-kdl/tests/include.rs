@@ -259,6 +259,139 @@ fn a_named_pipe_is_refused_without_waiting_for_a_writer_as_an_include_or_as_the_
 }
 
 #[test]
+fn a_drop_in_linked_to_dev_null_is_masked_and_reads_as_empty() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\nkept 1\n");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    // Two masked drop-ins are one file to the loader; masking either is no second include of the other.
+    for masked in ["conf.d/20-b.kdl", "conf.d/30-c.kdl"] {
+        std::os::unix::fs::symlink("/dev/null", home.path(masked)).expect("the mask");
+    }
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(warnings(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nkept 1\n");
+    assert!(
+        loaded.watch.files.contains(&home.path("conf.d/20-b.kdl")),
+        "a masked drop-in is watched, so unmasking it is a change"
+    );
+
+    // The main file masked the same way is an empty document.
+    std::os::unix::fs::symlink("/dev/null", home.path("main.kdl")).expect("the mask");
+    let main = gnoblin_kdl::load(&home.path("main.kdl"), &gnoblin_kdl::Options::default());
+    assert_eq!(errors(&main), Vec::<String>::new());
+    assert_eq!(dump(&main.nodes), "");
+}
+
+/// A masked file is watched by its links, not by the null device they lead to: a watch on `/dev` wakes the session for
+/// every program that writes to `/dev/null`.
+#[test]
+fn a_masked_file_is_watched_by_its_links_and_not_by_the_null_device() {
+    use std::path::Path;
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("masks/.keep", "");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    std::os::unix::fs::symlink("/dev/null", home.path("conf.d/20-b.kdl")).expect("a mask");
+    // A mask through a second link: retargeting `masks/c.kdl` unmasks the drop-in, so it is watched too.
+    std::os::unix::fs::symlink("/dev/null", home.path("masks/c.kdl")).expect("a mask");
+    std::os::unix::fs::symlink(home.path("masks/c.kdl"), home.path("conf.d/30-c.kdl")).expect("a link to the mask");
+    std::os::unix::fs::symlink("/dev/null", home.path("main.kdl")).expect("the main file masked");
+    let main = gnoblin_kdl::load(&home.path("main.kdl"), &gnoblin_kdl::Options::default());
+    for loaded in [home.load(), main] {
+        assert_eq!(errors(&loaded), Vec::<String>::new());
+        assert!(
+            !loaded
+                .watch
+                .directories
+                .iter()
+                .any(|directory| directory == Path::new("/dev")),
+            "the null device's directory is watched: {:?}",
+            loaded.watch.directories
+        );
+        assert!(
+            !loaded.watch.files.iter().any(|file| file == Path::new("/dev/null")),
+            "the null device is watched: {:?}",
+            loaded.watch.files
+        );
+    }
+    let loaded = home.load();
+    for link in ["conf.d/20-b.kdl", "conf.d/30-c.kdl", "masks/c.kdl"] {
+        assert!(
+            loaded.watch.files.contains(&home.path(link)),
+            "{link} is not watched: {:?}",
+            loaded.watch.files
+        );
+    }
+    assert!(loaded.watch.directories.contains(&home.path("masks")));
+}
+
+/// A file masked through a directory link (`off -> /dev`, `include "links/off/null"`) is watched by the name it was written
+/// as and by the directory that holds the link, so pointing the link elsewhere is seen; the null device, `/dev` and the
+/// link that leads there are not watched.
+#[test]
+fn a_file_masked_through_a_directory_link_is_watched_by_its_name_and_the_links_directory() {
+    use std::path::Path;
+    let home = Home::new();
+    home.write("config.kdl", "include \"links/off/null\"\nkept 1\n");
+    home.write("links/.keep", "");
+    std::os::unix::fs::symlink("/dev", home.path("links/off")).expect("a link to /dev");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "kept 1\n");
+    assert!(
+        loaded.watch.files.contains(&home.path("links/off/null")),
+        "the include is watched by its name: {:?}",
+        loaded.watch.files
+    );
+    assert!(
+        loaded.watch.directories.contains(&home.path("links")),
+        "the directory that holds the link is watched: {:?}",
+        loaded.watch.directories
+    );
+    assert!(
+        loaded.watch.concerns(&home.path("links/off")),
+        "pointing the link elsewhere concerns the document"
+    );
+    let link = home.path("links/off");
+    for watched in [Path::new("/dev"), link.as_path()] {
+        assert!(
+            !loaded.watch.directories.iter().any(|directory| directory == watched),
+            "{} is watched: {:?}",
+            watched.display(),
+            loaded.watch.directories
+        );
+    }
+    assert!(
+        !loaded.watch.files.iter().any(|file| file == Path::new("/dev/null")),
+        "the null device is watched: {:?}",
+        loaded.watch.files
+    );
+}
+
+#[test]
+fn a_drop_in_linked_to_any_other_device_is_refused_without_reading_it() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let home = Home::new();
+    home.write("config.kdl", "include optional=true \"zero.kdl\"\n");
+    std::os::unix::fs::symlink("/dev/zero", home.path("zero.kdl")).expect("the link");
+    let config = home.path("config.kdl");
+    let (sent, outcome) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sent.send(errors(&gnoblin_kdl::load(&config, &gnoblin_kdl::Options::default())));
+    });
+    // `/dev/zero` never ends: a loader that reads it does not finish, so the test fails at the timeout.
+    let refused = outcome
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the loader does not read the device");
+    assert_eq!(
+        refused,
+        vec!["config.kdl:1:1: cannot read `zero.kdl`: is a device, not a regular file"]
+    );
+}
+
+#[test]
 fn invalid_utf8_is_unreadable_even_when_optional() {
     let home = Home::new();
     home.write("config.kdl", "include optional=true \"bad.kdl\"\n");

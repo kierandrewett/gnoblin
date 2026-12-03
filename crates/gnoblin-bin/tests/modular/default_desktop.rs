@@ -88,3 +88,232 @@ fn with_no_shell_named_the_session_runs_the_built_in_desktop() {
     assert_eq!(panel.active(), ["4"], "there is no fifth workspace");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// `config.kdl` with one autostart entry for each named marker file, which runs `touch` on it.
+fn autostart_config(markers: &[(&str, &std::path::Path)]) -> String {
+    let mut text = String::from("autostart {\n");
+    for (name, marker) in markers {
+        text.push_str(&format!(
+            "    {name} {{\n        command \"touch\" \"{}\"\n    }}\n",
+            marker.display()
+        ));
+    }
+    text.push_str("}\n");
+    text
+}
+
+/// The autostart entries of `config.kdl` start with a session that runs the built-in desktop, which commits no document of its own,
+/// and an entry added to the file while the session runs starts too: the compositor, which reads the file, tells the guardian each
+/// document it accepts.
+#[test]
+fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    let fixture = home.root().join("fixture");
+    let (first, second) = (fixture.join("welcome"), fixture.join("later"));
+    home.write("config/gnoblin/config.kdl", &autostart_config(&[("welcome", &first)]));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_for("the autostart entry of config.kdl runs", |_| first.exists());
+
+    session.home().write(
+        "config/gnoblin/config.kdl",
+        &autostart_config(&[("welcome", &first), ("later", &second)]),
+    );
+    session.wait_for("the entry added to config.kdl while the session runs runs", |_| {
+        second.exists()
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// An autostart program is an ordinary application of the session: it gets the session's display, not the display of whatever
+/// started the session, and only its standard streams: no report pipe, no privileged connection and no variable that names one.
+#[test]
+fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_session() {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/config.kdl",
+        "autostart {\n    probe {\n        command \"sleep\" \"30\"\n    }\n}\n",
+    );
+    // The X server of the host this session was started from, which a program of the session must not reach.
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("DISPLAY", ":4242");
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    let started = session.wait_log("the probe starts", |line| line.contains("[guardian] started probe ("));
+    let pid: u32 = started
+        .text
+        .rsplit_once("pid ")
+        .and_then(|(_, rest)| rest.split(')').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in {:?}", started.text));
+    let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
+    let environ = std::fs::read(proc.join("environ")).expect("the probe's environment");
+    let environment: std::collections::BTreeMap<String, String> = environ
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            String::from_utf8_lossy(entry)
+                .split_once('=')
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        })
+        .collect();
+    let mut descriptors: Vec<(u32, String)> = std::fs::read_dir(proc.join("fd"))
+        .expect("the probe's descriptors")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let number = entry.file_name().to_str()?.parse().ok()?;
+            let target = std::fs::read_link(entry.path()).map_or_else(|_| "?".to_owned(), |t| t.display().to_string());
+            Some((number, target))
+        })
+        .collect();
+    descriptors.sort();
+    // The probe is stopped here so a failed assertion below leaves nothing running.
+    let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+
+    let numbers: Vec<u32> = descriptors.iter().map(|(number, _)| *number).collect();
+    assert_eq!(
+        numbers,
+        [0, 1, 2],
+        "the probe holds only its standard streams: {descriptors:?}"
+    );
+    let display = session.wayland();
+    assert_eq!(
+        environment.get("WAYLAND_DISPLAY").map(String::as_str),
+        display.file_name().and_then(|name| name.to_str()),
+        "the probe reaches the session's display: {environment:?}"
+    );
+    // The host's X server is not passed on: the probe has the session's own `DISPLAY` once its X server is ready, else none.
+    assert_ne!(
+        environment.get("DISPLAY").map(String::as_str),
+        Some(":4242"),
+        "{environment:?}"
+    );
+    for variable in [
+        "GNOBLIN_READY_FD",
+        "GNOBLIN_IPC_FD",
+        "GNOBLIN_IPC_CONTROL_FD",
+        "WAYLAND_SOCKET",
+    ] {
+        assert!(
+            !environment.contains_key(variable),
+            "{variable} names a descriptor of the session: {environment:?}"
+        );
+    }
+}
+
+/// A configuration that declares three workspaces with names.
+const DECLARED: &str = r#"workspaces {
+    workspace "main" { name "Main" }
+    workspace "web" { name "Web" }
+    workspace "code" { name "Code" }
+}
+"#;
+
+#[test]
+fn the_desktop_has_the_workspaces_the_configuration_declares() {
+    // E2E E3: the config's Main/Web/Code were shown nowhere; the desktop always made `1` to `4`.
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", DECLARED);
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the desktop serves in process", |line| {
+        line.contains("serves in process")
+    });
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    // Super+2 shows the second declared workspace: the desktop's own list is the configuration's, not one the compositor serves while
+    // the desktop names none.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows web", |_| panel.active() == ["web"]);
+    assert_eq!(panel.workspaces(), ["main", "web", "code"]);
+    assert_eq!(panel.names(), ["Main", "Web", "Code"]);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Whether some canvas of the tree paints `text`.
+fn paints(session: &Gnoblin, text: &str) -> bool {
+    snapshot(&session.ipc()).iter().any(|node| {
+        node.class == "canvas"
+            && node.props.iter().any(|prop| {
+                prop.key == "content"
+                    && gnoblin_paint::decode(&prop.value_bytes)
+                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
+            })
+    })
+}
+
+/// With `notifications.server "auto"` (the default) the built-in desktop serves `org.freedesktop.Notifications`, so a notification an
+/// application sends over D-Bus is shown: a toast that paints its application, summary and body, which then removes itself.
+#[test]
+fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
+    use futures_lite::future::block_on;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    const NAME: &str = "org.freedesktop.Notifications";
+    let bus = gnoblin_service_testkit::Bus::start();
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+    let mut session = Gnoblin::launch(Home::new(), launch);
+    session.wait_serving();
+
+    let connection =
+        block_on(zbus::connection::Builder::address(bus.address()).build()).expect("the private bus is up");
+    let owned = || {
+        block_on(async {
+            zbus::fdo::DBusProxy::new(&connection)
+                .await
+                .expect("the bus proxy")
+                .name_has_owner(NAME.try_into().expect("a name"))
+                .await
+                .expect("the bus answers")
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !owned() {
+        assert!(
+            Instant::now() < deadline,
+            "the built-in desktop never served {NAME}: {}",
+            session.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let id: u32 = block_on(async {
+        zbus::Proxy::new(&connection, NAME, "/org/freedesktop/Notifications", NAME)
+            .await
+            .expect("a proxy")
+            .call(
+                "Notify",
+                &(
+                    "Client",
+                    0_u32,
+                    "dialog-information",
+                    "Hello",
+                    "a body",
+                    Vec::<&str>::new(),
+                    HashMap::<&str, zbus::Variant<'_>>::new(),
+                    -1_i32,
+                ),
+            )
+            .await
+            .expect("Notify")
+    });
+    assert_ne!(id, 0, "Notify gives an id");
+    session.wait_for("the notification is shown in a toast", |session| {
+        paints(session, "Client: Hello — a body")
+    });
+    session.wait_for("the toast removes itself", |session| {
+        !paints(session, "Client: Hello — a body")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

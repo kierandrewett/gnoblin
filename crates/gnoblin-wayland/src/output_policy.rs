@@ -110,6 +110,14 @@ impl OutputPolicy {
         self.names.get(&output)
     }
 
+    /// Whether the last layout knew the monitor on `output`: the same output reporting the same EDID identity. Another
+    /// identity on the same output is another monitor, plugged in its place since.
+    pub(crate) fn knows(&self, output: &Output) -> bool {
+        self.names
+            .get(&output.id)
+            .is_some_and(|(_, identity)| identity.as_str() == output.identity.as_deref().unwrap_or_default())
+    }
+
     /// The shadows as they stand.
     pub(crate) fn shadows(&self) -> &[OutputShadow] {
         &self.shadows
@@ -384,10 +392,11 @@ impl State {
         self.output_policy.profiles.keep(profile);
     }
 
-    /// Makes the stored profiles of `connector` forget their scale, so the output follows the default again whichever
-    /// monitor is on it.
-    pub(crate) fn forget_profile_scale(&mut self, connector: &str) {
-        self.output_policy.profiles.forget_scale(connector);
+    /// Applies `defaults` over every stored profile of `connector`, whichever monitor each was made for: a setting that
+    /// left the configuration goes back to its default for every monitor that was on the connector, so none brings it back
+    /// when it returns.
+    pub(crate) fn forget_output_settings(&mut self, connector: &str, defaults: &ProfileChange) {
+        self.output_policy.profiles.change_connector(connector, defaults);
     }
 
     /// Whether `output` has a scale of its own, which `monitors.global-scale` leaves alone: one its profile names, from a
@@ -628,18 +637,20 @@ impl State {
     /// Settles the outputs after the backend reported a change: puts back the mode and scale a profile holds for each
     /// output that has just connected, then recomputes the layout.
     ///
-    /// Only a newly connected output is driven: one that has been here keeps what it is driven at, so a change made
-    /// elsewhere (the output management protocol) is not undone by an unrelated hotplug. A stored mode, scale or
-    /// supersample factor the backend refuses is dropped from the profile and logged, and the output keeps what it
-    /// drives for it: a profile that kept it would ask for it again in every later transaction, which would then be
-    /// refused for a setting none of its changes name.
+    /// Only a newly connected output is driven (a new output, or another monitor on one the last layout knew): one that
+    /// has been here keeps what it is driven at, so a change made elsewhere (the output management protocol) is not
+    /// undone by an unrelated hotplug. A stored mode, scale or supersample factor the backend refuses is dropped from the
+    /// profile and logged, and the output keeps what it drives for it: a profile that kept it would ask for it again in
+    /// every later transaction, which would then be refused for a setting none of its changes name. The `output`
+    /// section that set it is applied whole to the next monitor on the connector (`OutputSections::step`).
     pub(crate) fn settle_outputs(&mut self, backend: &mut dyn Backend<State>) {
         let outputs: Vec<Output> = backend.outputs().to_vec();
         let steps: Vec<OutputChange> = outputs
             .iter()
             .filter(|candidate| {
-                self.outputs.iter().all(|entry| entry.backend != candidate.id)
-                    && self.output_policy.shadow(candidate.id).is_none()
+                let known = self.outputs.iter().any(|entry| entry.backend == candidate.id)
+                    && self.output_policy.knows(candidate);
+                !known && self.output_policy.shadow(candidate.id).is_none()
             })
             .filter_map(|candidate| {
                 let profile = self.output_policy.profiles.find(sighting(candidate));
@@ -796,6 +807,30 @@ mod tests {
     #[test]
     fn a_taller_panel_gets_bars_above_and_below() {
         assert_eq!(fit(Size::new(64, 48), Size::new(64, 64)), Rect::new(0, 8, 64, 48));
+    }
+
+    #[test]
+    fn another_identity_on_a_known_output_is_another_monitor() {
+        let id = OutputId::new(5);
+        let monitor = |identity: Option<&str>| {
+            Output::new(
+                id,
+                "DP-1",
+                DisplayMode::new(1920, 1080, 60_000),
+                gnoblin_types::Scale::integral(1),
+            )
+            .with_identity(identity.map(str::to_owned))
+        };
+        let first = monitor(Some("AAA:1:1"));
+        let mut policy = OutputPolicy::default();
+        assert!(!policy.knows(&first), "an output no layout has seen");
+        policy.remember(&[&first]);
+        assert!(policy.knows(&first));
+        assert!(
+            !policy.knows(&monitor(Some("BBB:2:2"))),
+            "another monitor on the same output"
+        );
+        assert!(!policy.knows(&monitor(None)), "a monitor that reports no identity");
     }
 
     #[test]

@@ -46,6 +46,9 @@ pub(crate) struct PolicyWorld {
 }
 
 pub(crate) use requests::RestRect;
+/// The stock answers to maximise, unmaximise and minimise, which the titlebar's buttons and the window menu give as well, so a window
+/// maximised one way is restored the other way to the rectangle it had.
+pub(crate) use requests::{maximise, minimise, unmaximise};
 
 impl PolicyWorld {
     /// The rectangles every window goes back to, for a reload to hand on.

@@ -20,7 +20,7 @@ use gnoblin_wayland::{TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue
 use super::TIMEOUT;
 
 /// The schema the compositor serves for a window node, as far as a request answer needs it: the three state flags and
-/// the size are the shell's to write, and `close` is a method.
+/// the size are the shell's to write, and `close` is a method. The seat's `focus` names the node that has the keyboard.
 struct WindowTable;
 
 impl ClassInfo for WindowTable {
@@ -47,7 +47,7 @@ impl ClassInfo for WindowTable {
                 ValueType::Text
             }
             ("node" | "window" | "view", "rotation" | "scale") => ValueType::ListDouble,
-            ("view", "source") => ValueType::Node("node".to_owned()),
+            ("view", "source") | ("seat", "focus") => ValueType::Node("node".to_owned()),
             _ => return None,
         };
         Some(PropertyInfo {
@@ -100,6 +100,35 @@ impl Shell {
     /// Lets go of the tree: window requests go back to the window manager.
     pub fn detach(&self) {
         self.queue.read(|scene, _| scene.set_holder_attached(false));
+    }
+
+    /// The tree's root, the node a shell's own nodes and the windows it stacks hang under.
+    #[track_caller]
+    pub fn root(&self) -> NodeId {
+        let found: Arc<Mutex<Option<NodeId>>> = Arc::default();
+        let store = Arc::clone(&found);
+        self.queue.read(move |scene, _| {
+            *store.lock().expect("the root lock is not poisoned") = scene.root_ids().first().copied();
+        });
+        wait("the tree's root", || {
+            *found.lock().expect("the root lock is not poisoned")
+        })
+    }
+
+    /// Puts each of `nodes`, in order, last among the children of `parent`, in one transaction: the last one is drawn over
+    /// its siblings and is the first a ray meets, which is how a shell stacks windows and raises one.
+    #[track_caller]
+    pub fn stack(&self, parent: NodeId, nodes: &[NodeId]) {
+        self.run(
+            nodes
+                .iter()
+                .map(|node| TreeOp::Insert {
+                    node: *node,
+                    parent,
+                    index: None,
+                })
+                .collect(),
+        );
     }
 
     /// The first window node the compositor announced, once it has.

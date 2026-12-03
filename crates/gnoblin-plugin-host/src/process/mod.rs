@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -527,7 +527,8 @@ impl Processes {
                 format!("{MAX_RUNNING} processes are already running"),
             ));
         }
-        let mut command = Command::new(&argv[0]);
+        // The session's display and none of this process's descriptors: the program is the user's, not the shell's.
+        let mut command = gnoblin_client::children::command(&argv[0]);
         command
             .args(&argv[1..])
             .envs(&options.env)

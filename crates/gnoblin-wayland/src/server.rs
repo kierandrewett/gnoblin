@@ -863,6 +863,9 @@ impl Server {
                 if let Some(sections) = request.sections {
                     output_sections.accept(sections);
                 }
+                if request.retry {
+                    output_sections.retry();
+                }
                 let next_scale = request.global_scale.unwrap_or(global_scale);
                 let outputs_moved = output_sections.step(state, backend.as_mut(), global_scale, next_scale);
                 global_scale = next_scale;
@@ -1324,7 +1327,9 @@ impl ControlHandle {
     /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
     /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
     /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
-    /// transform, so a section with another transform is refused, as `output apply` refuses it.
+    /// transform, so a section with another transform is refused, as `output apply` refuses it. A refused section is
+    /// tried again with the next document, at [`ControlHandle::retry_output_sections`], and whenever an output is
+    /// connected or removed.
     ///
     /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
     pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
@@ -1337,6 +1342,17 @@ impl ControlHandle {
     /// section's position is then checked against the scale every output will have.
     pub fn set_monitors(&self, scale: Option<u32>, sections: Option<gnoblin_config::Outputs>) {
         self.control.request_monitors(Some(scale), Some(sections));
+    }
+
+    /// Tries again, from the next loop turn, every `output` section of the accepted document that is not in force: one
+    /// its output refused, and one a monitor's connect could not drive. A section in force, the global scale and every
+    /// other setting are left as they are.
+    ///
+    /// A reload of a document that says nothing new hands the loop no sections, so it asks for this instead: a person who
+    /// made a refused section fit (another mode with `output apply`) and saves the file again, or runs `gnoblinctl config
+    /// reload`, sees the section tried.
+    pub fn retry_output_sections(&self) {
+        self.control.request_output_retry();
     }
 
     /// Sets a compositor setting from the next loop turn, as a committed document does ([`Setting`]). A change to
@@ -1739,6 +1755,8 @@ struct Control {
 struct MonitorsRequest {
     global_scale: Option<Option<u32>>,
     sections: Option<Option<Box<gnoblin_config::Outputs>>>,
+    /// Whether the sections that are not in force are to be tried again ([`ControlHandle::retry_output_sections`]).
+    retry: bool,
 }
 
 impl Control {
@@ -1777,6 +1795,12 @@ impl Control {
                 pending.sections = Some(sections.map(Box::new));
             }
         }
+        self.ping.ping();
+    }
+
+    /// Records a request to try the `output` sections that are not in force again.
+    fn request_output_retry(&self) {
+        self.monitors.lock().unwrap_or_else(PoisonError::into_inner).retry = true;
         self.ping.ping();
     }
 

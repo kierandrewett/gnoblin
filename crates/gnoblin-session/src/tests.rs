@@ -1276,6 +1276,50 @@ fn a_running_application_the_configuration_drops_is_asked_to_exit_and_never_rest
 }
 
 #[test]
+fn a_shell_with_no_document_leaves_the_autostart_of_the_document_in_force_running() {
+    // Failure mode: the compositor reports the `config.kdl` document with its entries, then a native shell reports revision zero
+    // (it has no document of its own) and the entries it does not carry are retired.
+    let mut guardian = up();
+    let both = vec![
+        crate::AutostartEntry {
+            name: "first.desktop".to_owned(),
+            command: Vec::new(),
+        },
+        crate::AutostartEntry {
+            name: "second.desktop".to_owned(),
+            command: Vec::new(),
+        },
+    ];
+    guardian.apply(at(
+        100,
+        EventKind::ConfigAccepted {
+            revision: 1,
+            autostart: both,
+        },
+    ));
+    let effects = guardian.apply(at(
+        110,
+        EventKind::ConfigAccepted {
+            revision: 0,
+            autostart: Vec::new(),
+        },
+    ));
+    assert!(signals(effects).is_empty(), "revision zero retires nothing");
+    assert_eq!(state(&guardian, FIRST_APP), ChildState::Running);
+    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
+
+    // The document in force is still revision 1: the next document reconciles against it as before.
+    let effects = guardian.apply(at(
+        120,
+        EventKind::ConfigAccepted {
+            revision: 2,
+            autostart: Vec::new(),
+        },
+    ));
+    assert_eq!(signals(effects), vec![FIRST_APP, SECOND_APP]);
+}
+
+#[test]
 fn a_retired_application_that_ignores_its_grace_period_is_killed() {
     let mut guardian = up();
     guardian.apply(at(

@@ -5,6 +5,9 @@
 //! read two graph events and a dialog's answer, then makes the offer while still holding the lock. A thread that
 //! waited for the lock would never serve the offer, so every wait here is under a deadline. Once the handler lets go
 //! the queued work must be applied, in the order it was read.
+//!
+//! The same scripted compositor answers the subscription with the snapshot a session has when the portal connects:
+//! the settings it holds are published from it, and no other object's events touch them.
 
 mod support;
 
@@ -16,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_client::wire::{self, member};
 use gnoblin_client::{Client, Transport as ClientTransport};
-use gnoblin_model::{ObjectId, ObjectView, Observation, Revision, TypeKey, Value};
+use gnoblin_model::{Fields, ObjectId, ObjectView, Observation, Revision, Snapshot, TypeKey, Value};
 use gnoblin_proto::{CodecError, Envelope, Handshake, Transport, Version};
 use support::bus::Bus;
 use xdg_desktop_portal_gnoblin::consent::{ConsentOutcome, Interface, NewSession, Pending, PortalCapability};
@@ -35,6 +38,8 @@ struct Script {
     sent: Vec<Envelope>,
     /// How many frames the thread has read.
     read: usize,
+    /// What the subscription starts from; `None` refuses the subscription.
+    snapshot: Option<Snapshot>,
 }
 
 /// The compositor, as the portal's IPC thread sees it: the test pushes frames, the thread reads them.
@@ -62,15 +67,25 @@ impl Compositor {
 impl Transport for Compositor {
     fn send(&mut self, envelope: &Envelope, _fds: &[BorrowedFd<'_>]) -> Result<(), CodecError> {
         let mut script = self.script();
-        // The loop subscribes first; the compositor refuses it, which the loop logs and carries on from.
+        // The loop subscribes first. With no snapshot scripted the compositor refuses it, which the loop logs and
+        // carries on from.
         if envelope.member == member::SUBSCRIBE {
-            script.inbound.push_back(Envelope::error(
-                wire::NAMESPACE,
-                member::SUBSCRIBE,
-                envelope.request_id,
-                "unknown-slot",
-                "no settings object in this script",
-            ));
+            let answer = match &script.snapshot {
+                Some(snapshot) => Envelope::reply(
+                    wire::NAMESPACE,
+                    member::SUBSCRIBE,
+                    envelope.request_id,
+                    wire::snapshot_payload(snapshot),
+                ),
+                None => Envelope::error(
+                    wire::NAMESPACE,
+                    member::SUBSCRIBE,
+                    envelope.request_id,
+                    "unknown-slot",
+                    "no settings object in this script",
+                ),
+            };
+            script.inbound.push_back(answer);
         }
         script.sent.push(envelope.clone());
         Ok(())
@@ -225,4 +240,92 @@ fn a_graph_event_read_while_a_handler_holds_the_lock_waits_and_is_applied_in_ord
         assert!(Instant::now() < deadline, "the settings never held `second`: {value:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Wait until `ready` holds of the portal's settings, or fail naming `what`.
+fn wait_for_settings(portal: &Portal, what: &str, ready: impl Fn(&xdg_desktop_portal_gnoblin::Table) -> bool) {
+    let deadline = Instant::now() + DEADLINE;
+    while !ready(&portal.lock().settings) {
+        assert!(Instant::now() < deadline, "the portal never published {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The compositor creates its settings object before the portal connects, so the values a session starts with reach
+/// the portal only in the snapshot its subscription starts from: they are published from it at once, not at the first
+/// change (gnoblin-prlg: the accent reached apps only after the first save of `config.kdl`). The settings are one
+/// object's, so another object opening, changing a property with a settings name, or closing leaves them as they are.
+#[test]
+fn the_settings_held_when_the_portal_subscribes_are_published_and_only_their_object_changes_them() {
+    const APPEARANCE: &str = "org.freedesktop.appearance";
+    const TEAL: (f64, f64, f64) = (0.125, 0.5, 0.625);
+    let bus = Bus::start();
+    let compositor = Compositor::default();
+    let settings = Fields::from([
+        ("color_scheme".to_owned(), Value::Uint(1)),
+        ("accent_red".to_owned(), Value::Double(TEAL.0)),
+        ("accent_green".to_owned(), Value::Double(TEAL.1)),
+        ("accent_blue".to_owned(), Value::Double(TEAL.2)),
+        ("icon_theme".to_owned(), Value::Text("Adwaita".to_owned())),
+    ]);
+    compositor.script().snapshot = Some(Snapshot::new(
+        Revision::new(7),
+        vec![
+            ObjectView::new(ObjectId::new(2), TypeKey::new("gnoblin", "settings"), settings),
+            ObjectView::new(ObjectId::new(1), TypeKey::new("gnoblin", "session"), Fields::new()),
+        ],
+    ));
+    let client = Client::connect(compositor.clone(), version()).expect("the scripted compositor accepts");
+    let (host, ipc_loop) = IpcHost::pair(client);
+    let connection = futures_lite::future::block_on(Builder::address(bus.address()).build()).expect("the private bus");
+    let portal = Portal::new(connection, Box::new(host), Backends::default(), 60_000, true);
+    let looped = portal.clone();
+    std::thread::spawn(move || ipc_loop.run(looped));
+
+    let teal = Setting::Color(TEAL.0, TEAL.1, TEAL.2);
+    wait_for_settings(&portal, "the accent the session started with", |table| {
+        table.read(APPEARANCE, "accent-color") == Some(&teal)
+    });
+    assert_eq!(
+        portal.lock().settings.read(APPEARANCE, "color-scheme"),
+        Some(&Setting::Uint(1)),
+        "the colour scheme the session started with is published too"
+    );
+
+    // Another object opens, changes a property that has a settings name, and closes.
+    compositor.push(wire::observation(&Observation::Opened {
+        view: ObjectView::new(ObjectId::new(3), TypeKey::new("gnoblin", "notification"), Fields::new()),
+        revision: Revision::new(8),
+    }));
+    compositor.push(wire::observation(&Observation::Changed {
+        object: ObjectId::new(3),
+        property: "color_scheme".to_owned(),
+        value: Value::Uint(2),
+        revision: Revision::new(9),
+    }));
+    compositor.push(wire::observation(&Observation::Closed {
+        object: ObjectId::new(3),
+        revision: Revision::new(10),
+    }));
+    // Then the settings object changes, so the test knows the three before it were applied.
+    compositor.push(wire::observation(&Observation::Changed {
+        object: ObjectId::new(2),
+        property: "icon_theme".to_owned(),
+        value: Value::Text("after".to_owned()),
+        revision: Revision::new(11),
+    }));
+    wait_for_settings(&portal, "the settings object's own change", |table| {
+        table.read("org.gnome.desktop.interface", "icon-theme") == Some(&Setting::Text("after".to_owned()))
+    });
+    let shared = portal.lock();
+    assert_eq!(
+        shared.settings.read(APPEARANCE, "accent-color"),
+        Some(&teal),
+        "another object's events leave the accent"
+    );
+    assert_eq!(
+        shared.settings.read(APPEARANCE, "color-scheme"),
+        Some(&Setting::Uint(1)),
+        "another object's property is not the colour scheme"
+    );
 }

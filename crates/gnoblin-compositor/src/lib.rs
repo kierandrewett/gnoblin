@@ -515,6 +515,7 @@ impl Compositor {
                 polkit_helper: config.polkit_helper.take(),
                 shell: config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
                 providers: config.providers.clone(),
+                reporter: Arc::clone(&reporter),
             },
         )
         .map_err(Error::Ipc)?;
@@ -531,6 +532,10 @@ impl Compositor {
         if let Some(name) = &privileged_display {
             environment.push(("GNOBLIN_PRIVILEGED_DISPLAY".to_owned(), name.clone()));
         }
+        // The programs this process starts for the user (a shell's, a shortcut's) get the same variables the guardian
+        // gives the children it starts from now on, not the ones this process was started with: a nested session's
+        // `WAYLAND_DISPLAY` is its host's.
+        gnoblin_client::children::publish(&environment);
         reporter
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

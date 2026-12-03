@@ -17,7 +17,9 @@
 //!   grants it a capability on. Each spawn makes a stream of its own, so a restarted child
 //!   never inherits what its predecessor left unread;
 //! - the report descriptor it writes readiness and configuration revisions on
-//!   ([`gnoblin_proto::report`]);
+//!   ([`gnoblin_proto::report`]), for every child but an autostart program. That is an
+//!   ordinary application: it gets its standard streams and nothing else, and of the display
+//!   variables only the ones the compositor published, never the ones the session was started with;
 //! - for the XR extension alone, its Wayland connection as `WAYLAND_SOCKET`, one end of a socket
 //!   pair made for the spawn. The compositor gets the other end over the same control socket, tagged
 //!   [`privilege::VIEW_ROLE`], and serves it with the `view` role, so the extension's registry is the
@@ -70,6 +72,7 @@ use gnoblin_proto::{privilege, report};
 use rustix::io::FdFlags;
 use rustix::process::{Pid, Signal as ProcessSignal};
 
+use crate::activation::{ActivationExport, Ownership};
 use crate::effect::{Effect, Level};
 use crate::environment::{EnvTarget, Environment, InheritedEnvironment};
 use crate::event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason};
@@ -190,7 +193,7 @@ impl SupervisorConfig {
     /// [`SupervisorError::Plan`] when the standard plan is not a valid plan, which would mean the crate
     /// and its own defaults disagree.
     pub fn from_environment(program: PathBuf, shell: ShellPlan) -> Result<SupervisorConfig, SupervisorError> {
-        let prefix = std::env::var("GNOBLIN_PREFIX").unwrap_or_else(|_| "/usr".to_owned());
+        let prefix = install_prefix(&program, std::env::var("GNOBLIN_PREFIX").ok());
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
         let library_path = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
         let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
@@ -315,6 +318,8 @@ struct Supervisor {
     start: Instant,
     /// Where the raw output of the children goes, read by the logger thread.
     raw: raw::RawSink,
+    /// The bus's activation environment, sent only when the bus is this session's ([`crate::activation`]).
+    activation: ActivationExport,
 }
 
 impl Supervisor {
@@ -332,6 +337,7 @@ impl Supervisor {
             sender,
             receiver,
             start: Instant::now(),
+            activation: ActivationExport::for_this_process(),
         }
     }
 
@@ -355,16 +361,17 @@ impl Supervisor {
                 Effect::Log { level, message } => log(level, &message),
                 Effect::ExportEnv { target, environment } => match target {
                     EnvTarget::Session => apply(&mut self.base, &environment),
-                    // The activation environment belongs to the D-Bus broker, and the
-                    // guardian speaks no D-Bus. The variables still reach every child,
-                    // because `EnvTarget::Session` is what a spawn applies.
-                    EnvTarget::Activation => log(
-                        Level::Debug,
-                        &format!(
-                            "[guardian] the activation environment is not exported by this build ({} variables)",
-                            environment.set.len()
-                        ),
-                    ),
+                    // The bus's activation environment, which a service the bus starts (xdg-desktop-portal)
+                    // inherits. It is sent only to a bus that is this session's; the variables reach every child
+                    // either way, because `EnvTarget::Session` is what a spawn applies.
+                    EnvTarget::Activation => {
+                        if let Err(error) = self.activation.export(&environment) {
+                            log(
+                                Level::Warning,
+                                &format!("[guardian] the activation environment was not exported: {error}"),
+                            );
+                        }
+                    }
                 },
                 Effect::SetRecovery(recovery) => write_recovery(&self.config.recovery_path, &recovery),
             }
@@ -463,8 +470,19 @@ impl Supervisor {
         if let Some(number) = view_number {
             command.env(WAYLAND_SOCKET, number.to_string());
         }
-        // The report descriptor, which every child gets.
-        if let Ok(number) = inheritable(&writer) {
+        if spec.kind == ChildKind::Autostart {
+            // An autostart program is an ordinary application of the session. Its display is the session's: a display variable
+            // the compositor has not published is removed rather than inherited from whatever started the session (a nested
+            // session's `DISPLAY` names its host's X server). It reports nothing, so it gets no report descriptor, and the
+            // variables that name a descriptor of the session go too; its standard streams are all it holds.
+            for forwarded in &self.guardian.rules().environment.forwarded {
+                if environment.get(forwarded).is_none() {
+                    command.env_remove(forwarded);
+                }
+            }
+            command.env_remove(WAYLAND_SOCKET);
+        } else if let Ok(number) = inheritable(&writer) {
+            // The report descriptor, which every role gets.
             command.env(report::READY_VARIABLE, number.to_string());
         }
         // The privileged connection, for the role that owns one. Each spawn makes a pair of its
@@ -599,7 +617,13 @@ impl Supervisor {
                     .portal_program
                     .as_ref()
                     .expect("the portal child is planned only when its binary was found");
-                Command::new(program)
+                let mut command = Command::new(program);
+                // The backend changes the permission store on the bus only when the bus is this session's: on the
+                // host's bus the store is the host desktop's ([`crate::activation`]).
+                if matches!(self.activation.ownership(), Ownership::Owned(_)) {
+                    command.arg(crate::activation::PORTAL_BUS_OWNED_ARGUMENT);
+                }
+                command
             }
             ChildKind::Xr => {
                 // The extension is planned only when its binary was found, so the binary is there to run.
@@ -698,6 +722,27 @@ impl Supervisor {
 /// compositor's (`gnoblin-compositor`); this is the guardian's side of the same contract.
 fn privileged_role(role: &str) -> bool {
     matches!(role, "shell" | "services" | "portal")
+}
+
+/// The installation prefix the session runs from: `GNOBLIN_PREFIX` when it is set, otherwise the directory above the
+/// `bin` directory the guardian's own binary sits in, otherwise `/usr`.
+///
+/// A display manager starts the guardian from the session file's `Exec=<prefix>/bin/gnoblin` and sets no variable, so
+/// the binary's place is what says where the session's data is: an install under `/opt` or `~/.local/opt` has its
+/// `share` (the portal configuration, the D-Bus service files, the shells) there and not under `/usr`. A binary that is
+/// not in a `bin` directory (a build tree's `target/debug`) names no prefix, and `/usr` stands.
+fn install_prefix(program: &Path, configured: Option<String>) -> String {
+    if let Some(prefix) = configured.filter(|prefix| !prefix.is_empty()) {
+        return prefix;
+    }
+    program
+        .parent()
+        .filter(|directory| directory.file_name().is_some_and(|name| name == "bin"))
+        .and_then(Path::parent)
+        // `/bin` itself is a link to `/usr/bin` on a merged system, and a prefix of `/` would make `/share` of it.
+        .filter(|prefix| prefix.is_absolute() && prefix.parent().is_some())
+        .and_then(Path::to_str)
+        .map_or_else(|| "/usr".to_owned(), str::to_owned)
 }
 
 /// The directories an optional child's binary is looked for in: beside the guardian, in the
@@ -1480,5 +1525,60 @@ mod xr_tests {
 
         supervisor.spawn(XR, 1, "xr", &Environment::new());
         assert_eq!(next_exit(&supervisor), (XR, 1, ExitStatus::Exited(70)));
+    }
+
+    /// The portal backend changes the permission store on the bus only when told the bus is the session's, and the
+    /// guardian tells it exactly when the activation export may change that bus.
+    #[test]
+    fn the_portal_is_told_the_bus_is_the_sessions_only_when_it_is() {
+        let (mut supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/xr"));
+        supervisor.config.portal_program = Some(PathBuf::from("/nonexistent/xdg-desktop-portal-gnoblin"));
+        let spec = ChildSpec::new(ChildId::new(3), ChildKind::Portal, "portal");
+        let arguments = |supervisor: &Supervisor| {
+            supervisor
+                .command(&spec)
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        supervisor.activation =
+            ActivationExport::decided(Ownership::Owned("the session bus was started for this session"));
+        assert_eq!(arguments(&supervisor), [crate::activation::PORTAL_BUS_OWNED_ARGUMENT]);
+        supervisor.activation =
+            ActivationExport::decided(Ownership::Shared("the bus was not started for this session".to_owned()));
+        assert!(arguments(&supervisor).is_empty(), "a shared bus is not the portal's");
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    // The failure this prevents (gnoblin-oa9n): an install under `~/.local/opt/gnoblin` started from its session file got
+    // `/usr` as its prefix, so `XDG_DATA_DIRS` lacked the install's `share` and the portal configuration in it.
+    #[test]
+    fn the_prefix_is_the_directory_above_the_guardians_bin() {
+        assert_eq!(
+            install_prefix(Path::new("/home/user/.local/opt/gnoblin/bin/gnoblin"), None),
+            "/home/user/.local/opt/gnoblin"
+        );
+        assert_eq!(install_prefix(Path::new("/usr/bin/gnoblin"), None), "/usr");
+    }
+
+    #[test]
+    fn the_variable_wins_and_a_build_tree_or_the_root_falls_back_to_usr() {
+        assert_eq!(
+            install_prefix(Path::new("/opt/gnoblin/bin/gnoblin"), Some("/srv/gnoblin".to_owned())),
+            "/srv/gnoblin"
+        );
+        assert_eq!(
+            install_prefix(Path::new("/opt/gnoblin/bin/gnoblin"), Some(String::new())),
+            "/opt/gnoblin"
+        );
+        assert_eq!(
+            install_prefix(Path::new("/home/user/gnoblin/target/debug/gnoblin"), None),
+            "/usr"
+        );
+        assert_eq!(install_prefix(Path::new("/bin/gnoblin"), None), "/usr");
     }
 }

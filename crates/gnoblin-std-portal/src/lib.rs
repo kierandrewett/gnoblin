@@ -219,6 +219,16 @@ impl UiProvider for PortalUi {
         }
     }
 
+    fn pointer_motion(&mut self, x: f32, y: f32) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        active.dirty = true;
+        if let Some(settled) = active.screen.pointer_motion(x, y) {
+            self.settle_with(&settled);
+        }
+    }
+
     fn tick(&mut self, now: Tick) {
         self.now = now;
         let Some(active) = self.active.as_mut() else {

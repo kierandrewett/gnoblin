@@ -44,6 +44,8 @@ const LEFT: u64 = 272;
 pub(crate) struct LauncherPart {
     /// Starts the typed command line; `None` is the core's `shell`.
     pub(crate) spawn: Option<Closure>,
+    /// The node that held the keyboard when the launcher opened (0 for none), which has it back when the launcher closes.
+    pub(crate) before: u64,
 }
 
 /// What the alert's card adds to a box.

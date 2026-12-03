@@ -6,17 +6,14 @@
 //! what an entry does is done here too. The two things that belong to the window policy and are not the library's yet (the keyboard move
 //! and resize modes) are callbacks the shell gives the service, and an entry whose callback is missing is shown disabled.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use gnoblin_core::host::Rect;
 use gnoblin_core_abi as abi;
 use gnoblin_object::server::{Cx, ShellImpl};
 use gnoblin_object::{Closure, Obj, Res, Val};
 
 use super::card;
 use super::entry::{Entry, EntryRun, MenuAction, Sub};
-use crate::floating::shrink;
 use crate::nodes;
 use crate::object::record::{edit, look};
 use crate::object::with_lib;
@@ -42,8 +39,6 @@ pub(crate) struct State {
     pub(crate) above: Vec<u64>,
     pub(crate) move_with_keys: Option<Closure>,
     pub(crate) resize_with_keys: Option<Closure>,
-    /// The rectangle a window had before "Maximise" filled the work area, which "Restore" gives back.
-    pub(crate) kept: HashMap<u64, Rect>,
 }
 
 /// The ids of `menu_provider`'s methods, by the shell's implementation of them: asked once.
@@ -180,17 +175,21 @@ pub(crate) fn workspace_entries(ui: &Ui, client: u64) -> Vec<Entry> {
 /// Does what a stock entry says, for `client`.
 pub(crate) fn act(ui: &Rc<Ui>, client: u64, action: &MenuAction) {
     match action {
-        MenuAction::Maximise => maximise(ui, client, true),
+        MenuAction::Maximise => {
+            crate::policy::maximise(ui, client);
+        }
         MenuAction::Restore => {
             if flag(ui, client, "fullscreen") {
                 nodes::write_flag(&ui.g, client, "fullscreen", false);
             } else if flag(ui, client, "maximised") {
-                maximise(ui, client, false);
+                crate::policy::unmaximise(ui, client);
             } else {
                 let _ = edit(ui.ctx, |st| Ok(st.unsnap_client(client, false)));
             }
         }
-        MenuAction::Minimise => minimise(ui, client),
+        MenuAction::Minimise => {
+            crate::policy::minimise(ui, client);
+        }
         MenuAction::MoveWithKeys | MenuAction::ResizeWithKeys => {
             let run = {
                 let menus = ui.menus.borrow();
@@ -226,67 +225,6 @@ pub(crate) fn act(ui: &Rc<Ui>, client: u64, action: &MenuAction) {
             });
         }
     }
-}
-
-/// Fills the work area and keeps the floating rectangle (`on`), or leaves maximised and returns the floating rectangle. Refused when
-/// the window is already maximised or fullscreen (`on`), or is not maximised.
-fn maximise(ui: &Rc<Ui>, client: u64, on: bool) {
-    let maximised = flag(ui, client, "maximised");
-    if on {
-        if maximised || flag(ui, client, "fullscreen") {
-            return;
-        }
-        let before = nodes::rect_of(&ui.g, client);
-        ui.menus.borrow_mut().kept.insert(client, before);
-        let _ = edit(ui.ctx, |st| {
-            if st.snap_of(client).is_some() {
-                st.unsnap_client(client, false);
-            }
-            let before = nodes::rect_of(&st.g, client);
-            let inset = st.inset_of(client);
-            if let Some(rec) = st.rec.get_mut(&client) {
-                rec.state.left_at(before);
-            }
-            nodes::write_flag(&st.g, client, "maximised", true);
-            if let Some(area) = st.work_area_of_client(client) {
-                nodes::write_rect(&st.g, client, &shrink(&area, &inset));
-            }
-            Ok(())
-        });
-    } else {
-        if !maximised {
-            return;
-        }
-        nodes::write_flag(&ui.g, client, "maximised", false);
-        if let Some(before) = ui.menus.borrow_mut().kept.remove(&client) {
-            nodes::write_rect(&ui.g, client, &before);
-        }
-    }
-}
-
-/// Hides the window and hands the keyboard on, as the window manager did: the topmost sibling still showing, or nobody. A window that
-/// did not hold the keyboard leaves it where it is.
-fn minimise(ui: &Rc<Ui>, client: u64) {
-    if flag(ui, client, "minimised") {
-        return;
-    }
-    nodes::write_flag(&ui.g, client, "minimised", true);
-    if ui.seat_focus() != Some(client) {
-        return;
-    }
-    let siblings = ui
-        .node(client)
-        .parent()
-        .ok()
-        .flatten()
-        .and_then(|parent| parent.children().ok())
-        .unwrap_or_default();
-    let next = siblings
-        .iter()
-        .rev()
-        .map(|node| node.id().0)
-        .find(|id| *id != client && alive(ui, *id) && !flag(ui, *id, "minimised"));
-    let _ = ui.set_focus(next.unwrap_or(0));
 }
 
 // ---- opening and closing --------------------------------------------------------------------------------------------------------------

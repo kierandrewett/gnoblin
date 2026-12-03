@@ -407,6 +407,29 @@ pub enum InputEvent {
         /// Whether the key is now held.
         pressed: bool,
     },
+    /// The layout a keyboard's key codes mean, as an `xkb_v1` keymap, from a backend whose keyboard has one of its own: a
+    /// nested session's host keyboard, whose keys the host reads against its own layout. It arrives before the device's
+    /// first key and again whenever the layout changes, and the seat reads the device's keys against it from then on.
+    Keymap {
+        /// The keyboard whose layout it is.
+        device: DeviceId,
+        /// The keymap, in the `xkb_v1` text format.
+        keymap: String,
+    },
+    /// A keyboard's modifier and layout state, in the masks of its [`InputEvent::Keymap`], from a backend that reports
+    /// it: a nested session's host, whose own layout switch (another group) or lock is told this way and not by a key.
+    Modifiers {
+        /// The keyboard whose state it is.
+        device: DeviceId,
+        /// The modifiers held down.
+        depressed: u32,
+        /// The modifiers latched for the next key.
+        latched: u32,
+        /// The modifiers locked on.
+        locked: u32,
+        /// The layout group in effect.
+        group: u32,
+    },
     /// A scroll axis moved.
     ///
     /// The value is in 1/120 of a step, the unit `REL_WHEEL_HI_RES` uses, so a

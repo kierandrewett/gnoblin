@@ -68,6 +68,8 @@
 //!     `the_request_members_are_the_schema_members` keeps the names equal.
 
 #[cfg(unix)]
+pub mod children;
+#[cfg(unix)]
 mod client;
 #[cfg(unix)]
 mod error;

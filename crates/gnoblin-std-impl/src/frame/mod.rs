@@ -195,6 +195,8 @@ pub(crate) struct ButtonPart {
     pub(crate) restore_icon: Option<String>,
     /// The icon the button had when it was made: what the maximise button shows while the window is not maximised.
     pub(crate) base_icon: String,
+    /// Whether the pointer is over the button, which then shows a round fill behind its icon.
+    pub(crate) hovered: bool,
 }
 
 /// What a row of window buttons adds to a box.
@@ -238,8 +240,8 @@ pub(crate) struct GlowPart {
 pub(crate) struct HandlePart {
     pub(crate) side: u32,
     pub(crate) fit_parent: bool,
-    /// Where the pointer pressed, in the handle's own coordinates, while a resize is going.
-    pub(crate) from: Option<(f64, f64)>,
+    /// Where the pointer pressed on the output and the window's rectangle then, while a resize is going.
+    pub(crate) from: Option<((f64, f64), gnoblin_core::host::Rect)>,
 }
 
 /// What the eight resize handles' container adds to a box.

@@ -36,5 +36,7 @@ gnoblin-std-wm = { path = "../gnoblin-std-wm" }
 gnoblin-render = { path = "../gnoblin-render" }
 # The X11 client the tests use: a real client on a real display, not a mock peer.
 x11rb = "0.14.0"
+# The primary-selection objects of the Wayland client that copies for an X11 client to paste.
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # A temporary runtime directory for the test socket and the X11 lock files.
 tempfile.workspace = true

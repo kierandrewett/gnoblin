@@ -972,6 +972,9 @@ abi_structs! {
         pub cancel: unsafe extern "C" fn(user: *mut c_void, request: u64) -> i32,
         /// The session lock changes: locking settles every admitted request `error(locked)` and refuses new ones.
         pub set_locked: unsafe extern "C" fn(user: *mut c_void, locked: u32) -> i32,
+        /// Moves the pointer to frame pixel `(x, y)`, which may lie outside the frame when the pointer left the dialog: the
+        /// open dialog hovers what is under it.
+        pub pointer_motion: unsafe extern "C" fn(user: *mut c_void, x: f32, y: f32) -> i32,
     }
 
     /// The configuration observer a provider registers with `provider_register(PROVIDER_CONFIG)`. The core calls `apply` with

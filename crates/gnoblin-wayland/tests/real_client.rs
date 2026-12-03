@@ -1443,6 +1443,79 @@ fn a_modal_takes_the_keys_from_the_client_until_it_is_cleared() {
     });
 }
 
+/// The pointer still moves while a modal stands: a press reaches the modal at the place the pointer went, and the client
+/// under it hears neither the motion nor the press.
+#[test]
+fn a_modal_hears_a_press_where_the_pointer_moved_and_the_client_under_it_hears_nothing() {
+    // The failure this prevents (gnoblin-fxl2, the 2026-12-03 human-input run): a click on the consent dialog's Allow
+    // or Deny did nothing. A modal took every pointer motion and dropped it, so the pointer stayed where it was when
+    // the dialog opened and each press reached the dialog at that old place, outside its buttons.
+    let session = Session::start(Headless::new());
+    session.run(|session| {
+        let mut client = Client::connect(session.socket());
+        let window = client.map_window("org.gnoblin.Test", "Under the modal");
+        let observation = session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+        let geometry = observation.only().expect("the window").geometry;
+        client.inject_motion(session, Point::new(geometry.x + 5, geometry.y + 5));
+        client.wait_until("the pointer on the window", |client| client.state.pointer_enters == 1);
+
+        let output = session.windows().outputs().first().copied().expect("an output");
+        let image = Image::new(gnoblin_types::Size { width: 2, height: 2 }, 8, vec![0; 16]).expect("a 2x2 image");
+        let overlay = Overlay::new(Rect::from_size(gnoblin_types::Size { width: 2, height: 2 }), &image)
+            .expect("a non-empty overlay");
+        session.control.set_modal(Some(Modal::new(output, overlay)));
+        let heard_at = client.state.pointer_at;
+
+        let first = Point::new(geometry.x + 40, geometry.y + 30);
+        let second = Point::new(geometry.x + 60, geometry.y + 50);
+        client.inject_motion(session, first);
+        client.inject_motion(session, second);
+        session.control.inject_input(InputEvent::PointerButton {
+            device: DeviceId::VIRTUAL,
+            button: BTN_LEFT,
+            pressed: true,
+        });
+        let at = |point: Point| (f64::from(point.x), f64::from(point.y));
+        assert_eq!(
+            session.control.modal_events(),
+            Some(vec![
+                ModalEvent::PointerMotion {
+                    x: at(first).0,
+                    y: at(first).1,
+                },
+                ModalEvent::PointerMotion {
+                    x: at(second).0,
+                    y: at(second).1,
+                },
+                ModalEvent::PointerButton {
+                    x: at(second).0,
+                    y: at(second).1,
+                    button: BTN_LEFT,
+                    state: gnoblin_types::KeyState::Pressed,
+                },
+            ]),
+            "the modal hears where the pointer went, and the press there"
+        );
+        client.roundtrip();
+        assert_eq!(
+            (
+                client.state.pointer_at,
+                client.state.pointer_buttons,
+                client.state.pointer_leaves
+            ),
+            (heard_at, 0, 0),
+            "the client under the modal hears no motion, no press and no leave"
+        );
+
+        // Once the modal is gone the window hears where the pointer is now.
+        session.control.set_modal(None);
+        client.wait_until("the pointer where it went under the modal", |client| {
+            client.state.pointer_at == Some((60.0, 50.0))
+        });
+        client.destroy(window);
+    });
+}
+
 #[test]
 fn a_click_in_an_overlap_goes_to_the_topmost_window() {
     let session = Session::start_allowing_focus(Headless::new());
@@ -2031,6 +2104,44 @@ fn a_committed_shortcut_table_takes_effect_in_a_running_session_and_its_removal_
         press_ctrl_alt_t(session);
         thread::sleep(Duration::from_millis(500));
         assert!(!marker.exists(), "the removed shortcut still ran");
+    });
+}
+
+#[test]
+fn a_shift_letter_shortcut_fires_whichever_case_the_letter_is_written_in() {
+    // The failure this prevents: `Super+Shift+e` was bound to the keysym `e`, while the key under Shift is `E`, so the shortcut
+    // never fired and the key typed an `E` into the focused window; only `Super+Shift+E` worked.
+    const SUPER: u32 = 125;
+    const SHIFT: u32 = 42;
+    const E: u32 = 18;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let session = Session::start(Headless::new());
+    session.run(move |session| {
+        for (spelling, name) in [("Super+Shift+e", "small"), ("Super+Shift+E", "capital")] {
+            let marker = directory.path().join(name);
+            let json = format!(
+                r#"{{"shortcuts":{{"editor":{{"binding":"{spelling}","command":["touch","{}"]}}}}}}"#,
+                marker.display()
+            );
+            session
+                .control
+                .set_shortcuts(accepted_config(&json).shortcuts.expect("the shortcuts"));
+            for (keycode, pressed) in [
+                (SUPER, true),
+                (SHIFT, true),
+                (E, true),
+                (E, false),
+                (SHIFT, false),
+                (SUPER, false),
+            ] {
+                session.control.inject_input(InputEvent::Key {
+                    device: DeviceId::VIRTUAL,
+                    keycode,
+                    pressed,
+                });
+            }
+            wait_for_file(&marker, &format!("{spelling} runs on Super+Shift+E"));
+        }
     });
 }
 

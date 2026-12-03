@@ -92,21 +92,21 @@ output "DP-1" {
 }
 ```
 
-| Rule            | Behaviour                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| Where           | At the top level only. An `include` inside a section is an error.                                         |
-| Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`. |
-| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                        |
-| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                         |
-| Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.  |
-| Empty glob      | Not an error.                                                                                             |
-| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                             |
-| Unreadable file | Always an error, even with `optional`: permission denied, a directory, a named pipe or device, not UTF-8. |
-| Masked file     | A symlink to `/dev/null` reads as empty, so `ln -s /dev/null conf.d/20-b.kdl` turns that drop-in off.     |
-| Syntax error    | Always an error, in any file.                                                                             |
-| Nesting         | A file may include files. More than 16 levels deep is an error.                                           |
-| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                             |
-| The same file   | A second include of a file is skipped with a warning that names both lines.                               |
+| Rule            | Behaviour                                                                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where           | At the top level only. An `include` inside a section is an error.                                                                               |
+| Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`.                                       |
+| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                                                              |
+| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                                                               |
+| Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.                                        |
+| Empty glob      | Not an error.                                                                                                                                   |
+| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                                                                   |
+| Unreadable file | Always an error, even with `optional`: permission denied, a directory, a named pipe or device, not UTF-8.                                       |
+| Masked file     | A symlink to `/dev/null` reads as empty, so `ln -s /dev/null conf.d/20-b.kdl` turns that drop-in off. Putting the file back applies it at once. |
+| Syntax error    | Always an error, in any file.                                                                                                                   |
+| Nesting         | A file may include files. More than 16 levels deep is an error.                                                                                 |
+| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                                                                   |
+| The same file   | A second include of a file is skipped with a warning that names both lines.                                                                     |
 
 ### How sections merge
 
@@ -237,23 +237,23 @@ A reload applies the new document like this:
   that has such a setting to apply says so in a note.
 - Some errors leave no document at all. The running configuration stays as it was, and `gnoblinctl config reload` prints
   the error with its file, line and column and exits 1. These are:
-    - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
-      nested too deep, a malformed `include` line or one inside a section
-    - shape:
-        - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
-        - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
-          key
-        - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
-          with a block
-        - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
-          `args` or `key` used beside what they stand for
-    - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
-      `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
-      word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
-      or a key written both as a property and as a child
-    - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
-      shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
-      not `true` or `false`, or a `path` or `command` that is not a non-empty string
+  - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
+    nested too deep, a malformed `include` line or one inside a section
+  - shape:
+    - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
+    - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
+      key
+    - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
+      with a block
+    - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
+      `args` or `key` used beside what they stand for
+  - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
+    `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
+    word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
+    or a key written both as a property and as a child
+  - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
+    shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
+    not `true` or `false`, or a `path` or `command` that is not a non-empty string
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
@@ -287,26 +287,26 @@ gnoblinctl config reload        # reload now
 Each section has its own page, with a complete example and the accepted values and default of every setting. **Applies**
 says when a change takes effect: **At once** on save or reload, **Next login** when the process that reads it starts again.
 
-| Section                 | What it sets                                          | Applies    | Page                                                                 |
-| ----------------------- | ----------------------------------------------------- | ---------- | -------------------------------------------------------------------- |
-| `shortcuts`             | Keys that run a command                               | At once    | [Shortcuts](/guides/shortcuts)                                       |
-| `autostart`             | Programs that start with the session                  | At once    | [Autostart](/guides/autostart)                                       |
-| `workspaces`            | The workspaces of the built-in desktop                | Next login | [Workspaces](/guides/workspaces)                                     |
-| `window-management`     | Focus, raising, titlebar clicks and dragging          | At once    | [Window management](/guides/window-management)                       |
-| `appearance`            | Dark or light, the accent colour, reduced motion      | At once    | [Appearance](/guides/appearance)                                     |
-| `cursor`                | The cursor theme and size                             | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)               |
-| `accessibility`         | The magnifier and a colour filter                     | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter)         |
-| `animations`            | Nothing reads it                                      | None       | [Animations](/guides/animations)                                     |
-| `input`                 | Mouse, touchpad, trackball, pointing stick, keyboard  | At once    | [Input devices](/guides/input-devices)                               |
-| `input-sources`         | Keyboard layouts and input methods                    | At once    | [Input devices](/guides/input-devices#keyboard-layouts)              |
-| `touchpad-gestures`     | Touchpad swipes and pinches that run a command        | At once    | [Input devices](/guides/input-devices#touchpad-gestures)             |
-| `monitors`, `output`    | Monitor modes, scale, position and mirroring          | At once    | [Monitors](/guides/monitors)                                         |
-| `compositor`            | Backend, renderer, memory limits, the visual bell     | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)            |
-| `xwayland`              | What X11 apps may do                                  | At once    | [X11 apps](/guides/x11-apps)                                         |
-| `notifications`         | Whether Gnoblin is the notification daemon            | Next login | [Notifications](/services/notifications)                             |
-| `logging`               | What the session logs and where                       | Next login | [Logging](/guides/logging)                                           |
-| `dialogs`               | The look of the built-in dialogs                      | At once    | [Dialogs](/guides/dialogs)                                           |
-| `keyring`, `location`   | Desktop services                                      | Next login | [Desktop services](/guides/desktop-services)                         |
+| Section               | What it sets                                         | Applies    | Page                                                         |
+| --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
+| `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
+| `workspaces`          | The workspaces of the built-in desktop               | Next login | [Workspaces](/guides/workspaces)                             |
+| `window-management`   | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
+| `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
+| `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |
+| `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter) |
+| `animations`          | Nothing reads it                                     | None       | [Animations](/guides/animations)                             |
+| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                       |
+| `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)      |
+| `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)     |
+| `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                 |
+| `compositor`          | Backend, renderer, memory limits, the visual bell    | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)    |
+| `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                 |
+| `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                     |
+| `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                   |
+| `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                   |
+| `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                 |
 
 The visual bell of `compositor` applies at once. A top-level node that is none of the compositor's sections is a
 [plugin section](#plugin-sections).

@@ -74,13 +74,17 @@ fn clamp_inside(r: &Rect, area: &Rect) -> Rect {
     Rect::new(x, y, r.width, r.height)
 }
 
-/// Moves `frame` back toward the area's origin, one `step` at a time, until no window already has its top-left corner. `place_rect`
-/// pushes a cascade that has run out of room back inside the area, which pins every later window to the area's far corner: the
-/// second and the third of three large windows would land exactly on each other. A frame that cannot move any further stays.
+/// Moves `frame` back toward the area's origin, one `step` at a time, until no window has its top-left corner less than a step away on
+/// both axes. `place_rect` pushes a cascade that has run out of room back inside the area, which pins every later window to the area's
+/// far corner: the second and the third of three large windows would land on each other. A corner nearer than a step counts as the same
+/// one: a new window is placed before its frame is made (its titlebar comes on the toolkit's next turn), so its frame is the content
+/// alone while every other window's has its titlebar, and the corners of two windows that land on each other differ by that titlebar.
+/// A frame that cannot move any further stays.
 pub(crate) fn apart_from(frame: &Rect, occupied: &[Rect], area: &Rect, step: f64) -> Rect {
+    let near = |a: &Rect, b: &Rect| (a.x - b.x).abs() < step && (a.y - b.y).abs() < step;
     let mut c = *frame;
     let mut i = 0;
-    while i < MAX_CASCADE_STEPS && occupied.iter().any(|other| other.x == c.x && other.y == c.y) {
+    while i < MAX_CASCADE_STEPS && occupied.iter().any(|other| near(other, &c)) {
         let moved = clamp_inside(&Rect::new(c.x - step, c.y - step, c.width, c.height), area);
         if moved.x == c.x && moved.y == c.y {
             break;
@@ -263,6 +267,18 @@ mod tests {
         let taken = [Rect::new(0.0, 0.0, 800.0, 600.0)];
         let moved = apart_from(&Rect::new(0.0, 0.0, 800.0, 600.0), &taken, &AREA, 32.0);
         assert_eq!((moved.x, moved.y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn apart_from_counts_a_corner_less_than_a_step_away_as_shared() {
+        // The window placed before has its titlebar (28) round it: its frame starts 28 above the spot the new frame, still without
+        // one, is given.
+        let taken = [Rect::new(200.0, 172.0, 800.0, 628.0)];
+        let moved = apart_from(&Rect::new(200.0, 200.0, 800.0, 600.0), &taken, &AREA, 32.0);
+        assert_eq!((moved.x, moved.y), (168.0, 168.0));
+        // A step or more apart on one axis is apart.
+        let apart = apart_from(&Rect::new(168.0, 200.0, 800.0, 600.0), &taken, &AREA, 32.0);
+        assert_eq!((apart.x, apart.y), (168.0, 200.0));
     }
 
     #[test]

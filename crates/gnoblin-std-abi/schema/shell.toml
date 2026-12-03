@@ -360,8 +360,9 @@ name = "spawn"
 type = "callback:launch_command"
 since = "0.2.0"
 
-# Opens the launcher in the middle of the primary screen's width, 200 pixels down, over the windows, and gives it the keyboard. When one is open,
-# focuses that one and returns it.
+# Opens the launcher in the middle of the primary screen's width, 200 pixels down, over the windows, and gives it the keyboard. When it closes
+# (Escape, or Return on a command), the node that had the keyboard before it opened has it back. When one is open, focuses that one and
+# returns it.
 [[object.method]]
 name = "open"
 since = "0.2.0"

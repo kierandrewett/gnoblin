@@ -62,10 +62,10 @@ monitors {
 
 The `monitors` section holds the settings for every monitor:
 
-| Setting          | Values                                                        | Default      |
-| ---------------- | ------------------------------------------------------------- | ------------ |
-| `global-scale`   | A whole number from `0` to `4`, or `"inherit"`                 | the system's |
-| `privacy-screen` | `true`, `false` or `"inherit"`; accepted, and has no effect    | the system's |
+| Setting          | Values                                                      | Default      |
+| ---------------- | ----------------------------------------------------------- | ------------ |
+| `global-scale`   | A whole number from `0` to `4`, or `"inherit"`              | the system's |
+| `privacy-screen` | `true`, `false` or `"inherit"`; accepted, and has no effect | the system's |
 
 - **When it applies.** A section applies when its connector appears, when another monitor is plugged into that connector,
   and when the section changes. A section for a monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no
@@ -75,22 +75,22 @@ The `monitors` section holds the settings for every monitor:
 - **Stored settings.** When a monitor connects, a stored mode, scale or supersample factor it cannot take is dropped and
   logged. The monitor keeps what it can drive, and other sections are not held back.
 - **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction:
-    - Outputs that swap places do not overlap on the way.
-    - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
-      goes up or down.
+  - Outputs that swap places do not overlap on the way.
+  - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
+    goes up or down.
 - **When the compositor refuses.** If the compositor refuses a mode or a layout, no output moves in that transaction. The
   sections are then tried in these steps:
-    1. A section its own monitor cannot take, such as a rotation or a mode the monitor cannot drive, is left out.
-    2. The other sections are tried together with the global scale, so sections placed against each other still move
-       together.
-    3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
-       before it is applied.
-    4. A section left out in step 3 is tried once more on its own, at the scale each output really has. A global scale the
-       monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position. A
-       section left out in step 1 stays out.
+  1. A section its own monitor cannot take, such as a rotation or a mode the monitor cannot drive, is left out.
+  2. The other sections are tried together with the global scale, so sections placed against each other still move
+     together.
+  3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
+     before it is applied.
+  4. A section left out in step 3 is tried once more on its own, at the scale each output really has. A global scale the
+     monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position. A
+     section left out in step 1 stays out.
 
-    Each section still left out is logged with the connector and the setting. If no section applies, the global scale is
-    applied on its own.
+  Each section still left out is logged with the connector and the setting. If no section applies, the global scale is
+  applied on its own.
 
 - **Global scale.** `monitors.global-scale` moves every output that has no scale of its own. An output has one when a
   section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell module's `apply` or a
