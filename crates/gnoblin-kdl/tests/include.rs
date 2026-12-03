@@ -726,3 +726,101 @@ fn the_watch_set_follows_symlinks_to_their_targets_and_watches_the_directory_tha
         watch.directories
     );
 }
+
+#[test]
+fn a_chain_of_directory_symlinks_on_the_way_to_a_file_is_followed_link_by_link() {
+    let home = Home::new();
+    let root = home.dir.path();
+    home.write("real/config.kdl", "a 1\n");
+    std::fs::create_dir_all(root.join("links")).expect("the directory");
+    // `cfg -> links/b`, and `links/b -> ../real`: two links on the way, neither the file itself.
+    std::os::unix::fs::symlink("../real", root.join("links/b")).expect("a symlink");
+    std::os::unix::fs::symlink("links/b", root.join("cfg")).expect("a symlink");
+    let loaded = load_at(&home, "cfg/config.kdl");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let watch = &loaded.watch;
+    let watches = |directory: &str| watch.directories.iter().any(|known| known.path == root.join(directory));
+    assert!(watches(""), "the directory that holds `cfg`");
+    assert!(
+        watches("links"),
+        "the directory that holds `links/b`, so pointing it elsewhere is seen: {:?}",
+        watch.directories
+    );
+    assert!(watch.concerns(&root.join("real/config.kdl")));
+}
+
+#[test]
+fn a_dangling_directory_symlink_on_the_way_to_a_file_watches_where_its_target_will_appear() {
+    let home = Home::new();
+    let root = home.dir.path();
+    home.write("config.kdl", "include \"gnoblin/extra.kdl\" optional=true\n");
+    std::fs::create_dir_all(root.join("dotfiles")).expect("the directory");
+    // `gnoblin -> dotfiles/missing`, which does not exist yet.
+    std::os::unix::fs::symlink(root.join("dotfiles/missing"), root.join("gnoblin")).expect("a symlink");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let watch = &loaded.watch;
+    assert!(
+        watch.files.contains(&root.join("dotfiles/missing/extra.kdl")),
+        "the file the link leads to: {:?}",
+        watch.files
+    );
+    assert!(
+        watch
+            .directories
+            .iter()
+            .any(|known| known.path == root.join("dotfiles")),
+        "the nearest directory of the target, where `missing/` will appear: {:?}",
+        watch.directories
+    );
+}
+
+#[test]
+fn a_glob_whose_directory_is_a_symlink_watches_that_directory_and_not_as_a_file() {
+    let home = Home::new();
+    let root = home.dir.path();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("profiles/work/10-a.kdl", "a 1\n");
+    std::os::unix::fs::symlink(root.join("profiles/work"), root.join("conf.d")).expect("a symlink");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let watch = &loaded.watch;
+    assert!(
+        !watch.files.contains(&root.join("profiles/work")),
+        "a directory is no file to read: {:?}",
+        watch.files
+    );
+    assert!(
+        !watch
+            .directories
+            .iter()
+            .any(|known| known.path == root.join("profiles")),
+        "the parent of the target is nothing the document reads: {:?}",
+        watch.directories
+    );
+    assert!(
+        watch
+            .directories
+            .iter()
+            .any(|known| known.path == root.join("profiles/work")),
+        "{:?}",
+        watch.directories
+    );
+    assert!(watch.concerns(&root.join("profiles/work/20-new.kdl")));
+
+    // A link to a directory that does not exist yet watches where it will appear, and the glob as the link leads to it.
+    std::fs::remove_file(root.join("conf.d")).expect("the link goes");
+    std::os::unix::fs::symlink(root.join("profiles/home"), root.join("conf.d")).expect("a dangling symlink");
+    let loaded = home.load();
+    let watch = &loaded.watch;
+    assert!(
+        watch
+            .directories
+            .iter()
+            .any(|known| known.path == root.join("profiles")),
+        "{:?}",
+        watch.directories
+    );
+    assert!(!watch.files.contains(&root.join("profiles/home")), "{:?}", watch.files);
+    assert!(watch.concerns(&root.join("profiles/home/10-a.kdl")));
+}

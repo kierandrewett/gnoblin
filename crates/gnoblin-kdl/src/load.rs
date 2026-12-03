@@ -107,7 +107,8 @@ impl WatchSet {
     }
 
     /// Watches the file at `path`, whether it exists or not: the path as written and as a watcher reports it, its canonical
-    /// path, the directory each is in, and every symlink on the way to it ([`WatchSet::add_links`]).
+    /// path, the directory each is in, and the path as each symlink on the way to it leads to it
+    /// ([`WatchSet::through_first_link`]).
     pub fn add_file(&mut self, path: &Path) {
         self.add_file_through(path, 0);
         if let Ok(canonical) = fs::canonicalize(path)
@@ -127,17 +128,19 @@ impl WatchSet {
         if let Some(parent) = path.parent() {
             self.add_directory(nearest_existing(parent), false);
         }
-        self.add_links(path, links);
+        // The file again as the first symlink on the way leads to it, until no link is left.
+        if links < MAX_LINKS
+            && let Some(next) = self.through_first_link(path)
+        {
+            self.add_file_through(&next, links + 1);
+        }
     }
 
-    /// Every symlink on the way to `path`, `path` itself included: the directory that holds the link is watched by its own
-    /// name, so a link pointed elsewhere (`ln -sfn profiles/home conf.d`) is seen, and a link that is `path` itself is
-    /// followed to the file it names, which is watched as well, so a target that does not exist yet is seen when it
-    /// appears. `links` is how many links were followed to get here.
-    fn add_links(&mut self, path: &Path, links: usize) {
-        if links >= MAX_LINKS {
-            return;
-        }
+    /// `path` as the first symlink on the way leads to it: the link's target with the rest of the path after it. The
+    /// directory that holds the link is watched by its own name, so a link pointed elsewhere (`ln -sfn profiles/home
+    /// conf.d`) is seen. A link anywhere on the way counts, a directory or the file itself, and so does one whose target
+    /// does not exist, so that the caller watches where the target will appear. `None` when no part of `path` is a link.
+    fn through_first_link(&mut self, path: &Path) -> Option<PathBuf> {
         let mut walked = PathBuf::new();
         for component in path.components() {
             walked.push(component);
@@ -147,12 +150,15 @@ impl WatchSet {
             }
             let holder = walked.parent().map(Path::to_path_buf).unwrap_or_default();
             self.add_directory(nearest_existing(&holder), false);
-            if walked == path
-                && let Ok(target) = fs::read_link(&walked)
-            {
-                self.add_file_through(&holder.join(target), links + 1);
-            }
+            let target = holder.join(fs::read_link(&walked).ok()?);
+            let rest = path.strip_prefix(&walked).ok()?;
+            return Some(if rest.as_os_str().is_empty() {
+                target
+            } else {
+                target.join(rest)
+            });
         }
+        None
     }
 }
 
@@ -486,7 +492,19 @@ impl Loader<'_> {
         };
         let base = parsed.base();
         self.watch.add_directory(nearest_existing(&base), parsed.is_deep());
-        self.watch.add_links(&base, 0);
+        // The directory as each symlink on the way to it leads to it, until no link is left: watched itself (or the nearest
+        // directory that exists, where it will appear), and the glob read under it too. It is a directory, so it is no file
+        // of the set, and its parent is nothing the document reads.
+        let mut followed = base.clone();
+        let mut through_links = Vec::new();
+        for _ in 0..MAX_LINKS {
+            let Some(next) = self.watch.through_first_link(&followed) else {
+                break;
+            };
+            self.watch.add_directory(nearest_existing(&next), parsed.is_deep());
+            through_links.push(parsed.rebased(&next));
+            followed = next;
+        }
         // A directory that is a symlink is reported under the path it was watched by or under its target; the document
         // concerns both.
         let alias = fs::canonicalize(&base)
@@ -495,6 +513,7 @@ impl Loader<'_> {
             .map(|canonical| parsed.rebased(&canonical));
         let matches = parsed.expand();
         self.watch.globs.push(parsed);
+        self.watch.globs.extend(through_links);
         self.watch.globs.extend(alias);
         let matches = match matches {
             Ok(matches) => matches,
