@@ -342,6 +342,46 @@ fn an_explicit_scale_from_the_output_manager_wins_over_the_global_scale() {
 }
 
 #[test]
+fn a_scale_request_at_the_current_scale_still_makes_the_scale_the_outputs_own() {
+    // monitors.md: an output has a scale of its own once a zwlr_output_management_v1 tool sets one, even at the value it
+    // already has, so a later global-scale change leaves it alone.
+    let monitors = MonitorSettings {
+        privacy_screen: None,
+        global_scale: Some(2),
+    };
+    Session::start_with_monitors(Some(ClientRole::Privileged), monitors).run(|handle| {
+        let mut client = Connected::connect(handle.socket(), App::default());
+        let manager = bind_manager(&mut client);
+        client.wait_until("the head at the global scale", |state| {
+            state
+                .current()
+                .first()
+                .is_some_and(|head| (head.scale - 2.0).abs() < f64::EPSILON)
+        });
+        let serial = client.state.done_serial.expect("bound");
+        let configuration = manager.create_configuration(serial, &client.qh, ());
+        let head = client.state.handles[0].clone();
+        configuration.enable_head(&head, &client.qh, ()).set_scale(2.0);
+        configuration.apply();
+        client.wait_until("the verdict", |state| state.outcome.is_some());
+        assert_eq!(client.state.outcome, Some("succeeded"));
+
+        handle.control.set_global_scale(Some(3));
+        // Nothing is published when the output stays put, so watch it for a while: it must never take the new scale.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            client.roundtrip();
+            let scales = client.state.current().iter().map(|head| head.scale).collect::<Vec<_>>();
+            assert!(
+                scales.first().is_some_and(|scale| (scale - 2.0).abs() < f64::EPSILON),
+                "the output whose scale was set explicitly follows the global scale, got {scales:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+}
+
+#[test]
 fn a_global_scale_committed_after_start_reaches_the_published_heads() {
     // The runtime commits its document after the compositor started, so the first boot has
     // no saved global scale. A commit must still reach the outputs and the heads a client

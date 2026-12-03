@@ -18,7 +18,9 @@ use crate::State;
 /// The change to the output's profile `request` makes against `head`, the head as it is now.
 ///
 /// A field that names what the head already has changes nothing, so a client that sends its whole configuration
-/// back does not turn every output's automatic placement into a stored one. A transform other than normal and
+/// back does not turn every output's automatic placement into a stored one. A scale is the exception: a client that
+/// names one makes it the output's own even at the value it has now, as `output apply` and a shell's `screen.apply` do,
+/// so a later `monitors.global-scale` leaves it alone. A transform other than normal and
 /// adaptive sync are refused as the shell's `apply` refuses them: nothing draws a rotation and nothing drives
 /// variable refresh.
 ///
@@ -62,10 +64,7 @@ fn request_change(request: &HeadRequest, head: &HeadInfo) -> Result<ProfileChang
         if !scale.is_finite() || !(0.5..=4.0).contains(&scale) {
             return Err(format!("{}: scale {scale} is out of range", head.name));
         }
-        let target = Scale::from_percent((scale * 100.0).round() as u32);
-        if (target.as_f64() - head.scale).abs() > f64::EPSILON {
-            change.scale = Some(Some(target));
-        }
+        change.scale = Some(Some(Scale::from_percent((scale * 100.0).round() as u32)));
     }
     Ok(change)
 }
