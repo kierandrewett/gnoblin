@@ -59,11 +59,11 @@ impl Scalar {
         }
     }
 
-    /// The boolean, if this is one.
+    /// The boolean, if this is one: `#true`, `#false`, or a bare `true` or `false`.
     #[must_use]
     pub fn as_bool(&self) -> Option<bool> {
         match self {
-            Scalar::Bool(flag) => Some(*flag),
+            Scalar::Bool(flag) | Scalar::Bare(flag) => Some(*flag),
             _ => None,
         }
     }

@@ -244,7 +244,7 @@ fn init_typescript(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: 
     let next = vec![
         format!("Open {} in your editor.", init.display()),
         format!("Check it with `gnoblinctl check --types {}`.", init.display()),
-        "Save it: a running shell reloads the file on save, and `gnoblinctl config reload` does it on request."
+        "Save it: a running shell reloads the file on save, and `gnoblinctl shell reload` does it on request."
             .to_owned(),
     ];
     let mut document = js::editor_json(&editor, dir);
@@ -352,7 +352,7 @@ fn init_python(options: &InitOptions, dir: &Path, out: &mut dyn Write, err: &mut
     let next = vec![
         format!("Open {} in your editor.", init.display()),
         format!("Check it with `gnoblinctl check {}`.", init.display()),
-        "Save it: a running shell reloads the file on save, and `gnoblinctl config reload` does it on request."
+        "Save it: a running shell reloads the file on save, and `gnoblinctl shell reload` does it on request."
             .to_owned(),
     ];
     let pyright_path = match &pyright {

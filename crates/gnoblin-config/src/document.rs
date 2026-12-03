@@ -37,9 +37,10 @@ use crate::value::Value;
 /// Every top-level key the document accepts, generated from the schema.
 ///
 /// The generated list is compared against the recorded inventory in
-/// `tests/parity/contracts/config-keys.json` by `tests/contract.rs`. `shell` is
-/// absent on purpose: it is refused with an explanation instead of an
-/// unknown-key hint.
+/// `tests/parity/contracts/config-keys.json` by `tests/contract.rs`. It includes
+/// `plugin-sections`, the table the document keeps the plugin sections of
+/// `config.kdl` under. There is no `shell` section: in `config.kdl` a node named
+/// `shell` is a plugin section like any other name that is not a core one.
 pub use crate::generated::TOP_LEVEL_KEYS;
 
 /// Sections this layer keeps but does not interpret, generated from the schema.

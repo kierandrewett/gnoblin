@@ -344,12 +344,9 @@ fn check_command() -> Command {
                 .value_parser(value_parser!(PathBuf))
                 .help("The file to check."),
         )
-        .arg(
-            Arg::new("types")
-                .long("types")
-                .action(ArgAction::SetTrue)
-                .help("Also run an external TypeScript compiler over a .ts or .js file, when one is installed."),
-        )
+        .arg(Arg::new("types").long("types").action(ArgAction::SetTrue).help(
+            "Also run an external TypeScript compiler over a .ts, .mts, .js or .mjs file, when one is installed.",
+        ))
 }
 
 /// `console [--eval EXPR]`.
@@ -496,7 +493,11 @@ fn verb_commands() -> Vec<Command> {
             .subcommand(Command::new("get").about("Print the configuration the compositor last accepted."))
             .subcommand(
                 Command::new("reload")
-                    .about("Re-read the configuration in the runtime; a refused document is not applied."),
+                    .about(
+                        "Read config.kdl and its includes again when the session has one (an error that leaves no document \
+                         keeps the running configuration; a section that does not validate keeps its last value), else ask \
+                         the runtime to reload the shell and its document.",
+                    ),
             )
             .subcommand(
                 Command::new("validate")
@@ -506,8 +507,8 @@ fn verb_commands() -> Vec<Command> {
                          config.kdl in the config directory (a missing one is valid: the session starts from the \
                          built-in configuration). The file and everything it includes are read, merged and checked \
                          against the configuration schema, and each problem names the file, line and column it was \
-                         written at. A .ts, .mts, .js, .mjs or .py file is checked in process exactly as `gnoblinctl \
-                         check` checks it.",
+                         written at. A .ts, .mts, .js, .mjs or .py file is checked exactly as `gnoblinctl check` checks it, \
+                         by a `gnoblin --role check` process.",
                     )
                     .arg(
                         Arg::new("file")

@@ -73,8 +73,8 @@ pub fn looks_like_chord(text: &str) -> bool {
 
 /// The canonical text of a chord.
 ///
-/// `annotated` is true for a text written `(chord)"..."`: then a single key is a chord, and anything that does not parse is
-/// an error, where a text without the annotation that does not have the shape of a chord is not asked about at all.
+/// The caller decides what is asked about: a text written `(chord)"..."`, where a single key is a chord too and anything that
+/// does not parse is an error, or a text that has the shape of a chord ([`looks_like_chord`]).
 ///
 /// # Errors
 ///

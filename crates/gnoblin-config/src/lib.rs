@@ -43,8 +43,8 @@
 //!     `0600` file, owned by this user, or the load refuses.
 //! 11. **The config path depends on who asked.** One [`locate`] answers with one
 //!     order and one file name, which is the shell that discovery selects.
-//! 12. **A removed setting reads as a typo.** A key that used to exist is refused
-//!     with what replaced it, before the unknown-key pass.
+//! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
+//!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
 //!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
