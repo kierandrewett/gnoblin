@@ -7,9 +7,11 @@
 //! * A section for a connected output is laid over the output's profile as `key=value` text and goes through
 //!   [`State::apply_output_changes_following`], the engine a shell's `screen.apply` uses, so a section is refused by name
 //!   and nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next
-//!   to each other overlap while only one of them has moved. When that transaction is refused, the largest group of the
-//!   sections that applies together is applied (among groups of one size, the one of the earliest connectors), so one bad
-//!   section does not hold back the rest, and sections placed against each other still move together.
+//!   to each other overlap while only one of them has moved. When that transaction is refused, a section its own output
+//!   cannot take whatever the others do (a transform, a mode the backend cannot drive) is refused first, and the rest are
+//!   tried together; when they are refused too, they are taken one at a time in the order of their connectors, and each
+//!   that fits beside those taken before it is kept. So one bad section does not hold back the rest, sections placed
+//!   against each other still move together, and a step tries a few transactions a section, never every group of them.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
 //!   resolved without the output; it is applied on the connect step that follows.
@@ -32,6 +34,7 @@ use gnoblin_config::{Output as Section, OutputTransform, Outputs};
 use gnoblin_output::{DisplayMode, ProfileChange};
 use gnoblin_types::OutputId;
 
+use crate::output_policy::Refusal;
 use crate::{State, log};
 
 /// The sections the document holds, and what has been done about them.
@@ -213,21 +216,26 @@ fn following(
         .collect()
 }
 
-/// Every group of `size` indices below `count`, in order: the earlier indices first.
-fn groups(count: usize, size: usize) -> Vec<Vec<usize>> {
-    let mut out = Vec::new();
-    let mut group: Vec<usize> = (0..size).collect();
-    loop {
-        out.push(group.clone());
-        // The last index that can still move up, and every index after it just above the one before.
-        let Some(at) = (0..size).rev().find(|&at| group[at] < count - size + at) else {
-            return out;
-        };
-        group[at] += 1;
-        for next in at + 1..size {
-            group[next] = group[next - 1] + 1;
-        }
-    }
+/// The changes of the sections `group` of `planned`, for the engine.
+fn batch(planned: &[Planned], group: &[usize]) -> Vec<(OutputId, ProfileChange)> {
+    group
+        .iter()
+        .map(|&index| (planned[index].id, planned[index].change.clone()))
+        .collect()
+}
+
+/// Applies the sections `group` of `planned` with the outputs that follow the global scale from `from` to `to`, as one
+/// transaction, or only checks them when `test_only` is set.
+fn attempt(
+    state: &mut State,
+    backend: &mut dyn Backend<State>,
+    planned: &[Planned],
+    group: &[usize],
+    (from, to): (Option<u32>, Option<u32>),
+    test_only: bool,
+) -> Result<(), Refusal> {
+    let following = following(state, backend.outputs(), planned, group, from, to);
+    state.apply_output_changes_following(backend, &batch(planned, group), test_only, &following)
 }
 
 impl OutputSections {
@@ -241,9 +249,12 @@ impl OutputSections {
     /// as they stand, as one transaction. An output follows the global scale when it is at `from` and has no scale of its
     /// own and none in this step.
     ///
-    /// When the transaction is refused, the largest group of the sections that applies together, with the global scale,
-    /// is applied, and each other section is refused with its own reason; when no section applies the global scale moves on
-    /// its own. Returns whether an output was changed, so the caller lays the outputs out again and publishes them to
+    /// When the transaction is refused, each section that is refused alone for a reason of its own output (a transform,
+    /// a mode the backend cannot drive) is refused, and the rest are tried together with the global scale. When that is
+    /// refused too, they are taken one at a time in the order of their connectors, and each that fits beside those taken
+    /// before it is kept; the kept ones are applied together. A step tries at most a few transactions a section, so a
+    /// document with many outputs cannot hold the loop. When no section applies the global scale moves on its own.
+    /// Returns whether an output was changed, so the caller lays the outputs out again and publishes them to
     /// `zwlr_output_management_v1`.
     pub(crate) fn step(
         &mut self,
@@ -267,22 +278,41 @@ impl OutputSections {
         } else {
             Vec::new()
         };
-        // The groups of sections, largest first: all of them is the one transaction, and a group that leaves out the
-        // sections that cannot apply is tried before any smaller one, so sections placed against each other move together.
+        let scales = (from, to);
+        let everything: Vec<usize> = (0..planned.len()).collect();
         let mut applied: Vec<usize> = Vec::new();
-        'groups: for size in (1..=planned.len()).rev() {
-            for group in groups(planned.len(), size) {
-                let following = following(state, backend.outputs(), &planned, &group, from, to);
-                let batch: Vec<(OutputId, ProfileChange)> = group
-                    .iter()
-                    .map(|&index| (planned[index].id, planned[index].change.clone()))
-                    .collect();
-                if state
-                    .apply_output_changes_following(backend, &batch, false, &following)
-                    .is_ok()
-                {
-                    applied = group;
-                    break 'groups;
+        let mut left: Vec<usize> = Vec::new();
+        if !planned.is_empty() && attempt(state, backend, &planned, &everything, scales, false).is_ok() {
+            applied = everything;
+        } else if !planned.is_empty() {
+            // A section one output cannot take whatever the others do is refused before any group is tried.
+            let mut candidates: Vec<usize> = Vec::new();
+            for index in everything {
+                match attempt(state, backend, &planned, &[index], (from, from), true) {
+                    Err(refusal) if !refusal.together => refused(&planned[index].connector, &refusal.reason),
+                    _ => candidates.push(index),
+                }
+            }
+            let together = !candidates.is_empty()
+                && candidates.len() < planned.len()
+                && attempt(state, backend, &planned, &candidates, scales, true).is_ok();
+            let mut kept: Vec<usize> = Vec::new();
+            if together {
+                kept = candidates;
+            } else {
+                for index in candidates {
+                    kept.push(index);
+                    if attempt(state, backend, &planned, &kept, scales, true).is_err() {
+                        kept.pop();
+                        left.push(index);
+                    }
+                }
+            }
+            if !kept.is_empty() {
+                if attempt(state, backend, &planned, &kept, scales, false).is_ok() {
+                    applied = kept;
+                } else {
+                    left.extend(kept);
                 }
             }
         }
@@ -292,7 +322,7 @@ impl OutputSections {
         for (index, entry) in planned.into_iter().enumerate() {
             if applied.contains(&index) {
                 self.settle(state, entry);
-            } else {
+            } else if left.contains(&index) {
                 refused_entries.push(entry);
             }
         }
@@ -302,7 +332,10 @@ impl OutputSections {
             let reason = state
                 .apply_output_changes_following(backend, &[(entry.id, entry.change.clone())], true, &following)
                 .err()
-                .unwrap_or_else(|| "it does not fit beside the sections that applied".to_owned());
+                .map_or_else(
+                    || "it does not fit beside the sections that applied".to_owned(),
+                    |refusal| refusal.reason,
+                );
             refused(&entry.connector, &reason);
         }
         !applied.is_empty() || moved
@@ -557,13 +590,5 @@ mod tests {
         assert_eq!(text, ["transform=flipped-270"]);
         let change = ProfileChange::parse(&text.join("\n")).expect("the engine reads it");
         assert_ne!(change.orientation, Some(gnoblin_types::Orientation::Normal));
-    }
-
-    #[test]
-    fn the_groups_of_one_size_come_earlier_indices_first() {
-        assert_eq!(groups(3, 3), [vec![0, 1, 2]]);
-        assert_eq!(groups(3, 2), [vec![0, 1], vec![0, 2], vec![1, 2]]);
-        assert_eq!(groups(3, 1), [vec![0], vec![1], vec![2]]);
-        assert_eq!(groups(4, 2).len(), 6);
     }
 }
