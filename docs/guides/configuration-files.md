@@ -194,10 +194,9 @@ clock-sync {
 | `isolate` | boolean | Run the plugin in a child process                    |
 | `watch`   | boolean | Reload the plugin when its file changes              |
 
-The five keys are checked now: `enabled`, `isolate` and `watch` must be booleans, and `path` and `command` non-empty strings; a
-mistake in one is an error that leaves no document (see [Reload config.kdl](#reload-config-kdl)). Every other
-key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled yet, so a section with no
-settings of its own is only kept.
+Gnoblin checks these keys: a mistake in one is an error that leaves no document (see [Reload config.kdl](#reload-config-kdl)).
+Every other key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled, so a section with
+no settings of its own is only kept.
 
 A name within two typing mistakes of one of the compositor's sections, such as `cursr`, is a warning that says what you
 probably meant. Any other name is accepted without a word, because it may be a plugin the file's reader has never heard of.
@@ -296,7 +295,7 @@ configuration file and refused.
   any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
   watched.
 - A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, or on every rebuild while `gnoblinctl shell
-  watch` runs.
+watch` runs.
 - `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
   reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
   `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it

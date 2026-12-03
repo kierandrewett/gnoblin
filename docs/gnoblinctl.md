@@ -256,14 +256,10 @@ request reloads the document alone.
 A session that has a `config.kdl` answers `config reload` itself and leaves the shell alone. It reads `config.kdl` and its
 includes again, applies what changed and replies with the revision:
 
-- An error that leaves no document keeps the running configuration, and the command exits 1 with the error: a syntax error,
-  an unreadable include, a value that cannot be read into the document (a quoted `"true"` where a boolean belongs, `#null`,
-  a chord that does not parse), a structural mistake (a property on a block, an entry written twice in one stretch of a
-  file), or a plugin section with a bad name or a bad `enabled`, `path`, `command`, `isolate` or `watch`. The full list is
-  in [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
+- An error that leaves no document keeps the running configuration, and the command exits 1 with the error. Examples are
+  a syntax error, an unreadable include, a quoted `"true"` where a boolean belongs, and a property on a block.
+  [Reload config.kdl](/guides/configuration-files#reload-config-kdl) lists them all.
 - A section that reads but does not validate keeps the value it had and is reported as a note, and the command exits 0.
-
-See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 
 ## Shell
 
