@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use gnoblin_client::wire::ShellStatus;
 use gnoblin_compositor::inproc_shell::{InProcContext, InProcShellSpec, ShellControl, ShellError, ShellReports};
-use gnoblin_shell_host::reload::{ModuleWatch, ReloadController, ReloadStatus, ReloadTrigger};
+use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadStatus, ReloadTrigger};
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
 use crate::host::{self, AttachMode, TreeLinkProvider};
@@ -38,7 +38,7 @@ const TURN_MS: u32 = 100;
 const NO_DOCUMENT: u64 = 0;
 
 /// The quiet after the last event of a rebuild before the watcher asks for a reload: the shell host's own constant.
-const DEBOUNCE: Duration = gnoblin_shell_host::watch::ConfigWatcher::DEFAULT_DEBOUNCE;
+const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DEBOUNCE;
 
 /// How long the watcher thread waits for a change before it looks at whether the shell has ended.
 const WATCH_TURN: Duration = Duration::from_millis(200);
@@ -270,7 +270,7 @@ pub(crate) fn serve(
 /// How a failed start ended.
 enum Waited {
     /// A reload loaded the file: this generation runs.
-    Fixed(gnoblin_shell_host::generation::GenerationId),
+    Fixed(gnoblin_plugin_host::generation::GenerationId),
     /// The compositor stopped while the shell waited.
     Stopped,
     /// The shell cannot wait: the compositor has no tree link for another start. The text says why.

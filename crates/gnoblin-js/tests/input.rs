@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gnoblin_js::{JsConfig, JsGeneration, JsRole, JsRoleLinks, JsShell, JsShellConfig, stock_modules_in};
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TreeGesture, TreeIncoming};
 use tempfile::TempDir;
 

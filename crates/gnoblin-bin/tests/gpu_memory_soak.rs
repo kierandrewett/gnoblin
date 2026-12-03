@@ -55,8 +55,8 @@ use gnoblin_client::unix::UnixTransport;
 use gnoblin_compositor::{Compositor, InputTap, OutputTap, SessionConfig, StopHandle};
 use gnoblin_config::RendererChoice;
 use gnoblin_js::{JsRole, JsRoleConfig};
+use gnoblin_plugin_host::supervisor::Health;
 use gnoblin_proto::Version;
-use gnoblin_shell_host::supervisor::Health;
 use serde_json::json;
 
 mod support;

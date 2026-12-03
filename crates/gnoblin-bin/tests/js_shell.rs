@@ -32,10 +32,10 @@ use gnoblin_compositor::{Compositor, InputTap, OutputTap, SessionConfig, StopHan
 use gnoblin_js::{JsRole, JsRoleConfig};
 use gnoblin_log::event::capture::logged;
 use gnoblin_model::{Fields, Filter, Provider, RequestCompletion, TypeKey, Value};
+use gnoblin_plugin_host::supervisor::{Health, ManualClock};
 use gnoblin_proto::tree::op;
 use gnoblin_proto::tree::tree::{AttachArgs, AttachedPayload, ReplyPayload, SnapshotPayload, TransactArgs};
 use gnoblin_proto::{Envelope, Kind, read_frame, write_frame};
-use gnoblin_shell_host::supervisor::{Health, ManualClock};
 use gnoblin_types::{DeviceId, OutputId, Point, RequestId, Version};
 
 mod support;

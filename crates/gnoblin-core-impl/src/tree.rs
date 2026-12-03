@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gnoblin_core_abi::{
     self as abi, GnoblinAnswer, GnoblinAnswerFn, GnoblinCtx, GnoblinDropFn, GnoblinPending, GnoblinStr, GnoblinValue,
 };
-use gnoblin_shell_host::generation::CallbackOutcome;
-use gnoblin_shell_host::handle::{KIND_PENDING, decode, encode};
+use gnoblin_plugin_host::generation::CallbackOutcome;
+use gnoblin_plugin_host::handle::{KIND_PENDING, decode, encode};
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxAnimation};
 
 use crate::catalog;
@@ -455,7 +455,7 @@ pub(crate) fn answer_subscription(
     cb: GnoblinAnswerFn,
     user: usize,
     reg: &Arc<AtomicU64>,
-    cleanup: Option<gnoblin_shell_host::generation::Release>,
+    cleanup: Option<gnoblin_plugin_host::generation::Release>,
 ) -> Subscription {
     let reg = Arc::clone(reg);
     Subscription {
@@ -597,7 +597,7 @@ pub(crate) unsafe fn flush(
     };
     let token = session::with(session::Session::wait_for_flush);
     let reg = Arc::new(AtomicU64::new(0));
-    let cleanup: gnoblin_shell_host::generation::Release =
+    let cleanup: gnoblin_plugin_host::generation::Release =
         Box::new(move || session::with(|session| session.forget_flush(token)));
     let subscription = answer_subscription(token, cb, user as usize, &reg, Some(cleanup));
     match registry::subscribe(ctx, "flush", subscription, user, drop_user) {

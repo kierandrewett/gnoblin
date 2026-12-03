@@ -96,9 +96,9 @@ fn retired(ctx: GnoblinCtx) {
 }
 
 /// [`retired`] for the generation `id`, from the core's lifecycle observer on the generation's shell thread.
-pub(crate) fn retired_generation(id: gnoblin_shell_host::generation::GenerationId) {
-    retired(gnoblin_shell_host::handle::encode(
-        gnoblin_shell_host::handle::KIND_CTX,
+pub(crate) fn retired_generation(id: gnoblin_plugin_host::generation::GenerationId) {
+    retired(gnoblin_plugin_host::handle::encode(
+        gnoblin_plugin_host::handle::KIND_CTX,
         id,
     ));
 }

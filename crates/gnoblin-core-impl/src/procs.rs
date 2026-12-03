@@ -1,6 +1,6 @@
 //! The programs a shell starts, and the state it keeps across reloads.
 //!
-//! A program is started through `gnoblin-shell-host`'s `Processes` (one waiter thread per child, a process group of its own, a
+//! A program is started through `gnoblin-plugin-host`'s `Processes` (one waiter thread per child, a process group of its own, a
 //! timeout and bounded capture), which the shell's session owns. Ownership follows the generation: a program a generation's `init`
 //! starts waits until that generation takes over (`Session::activated`), and one a reload's generation starts again with the same
 //! arguments is adopted, not doubled; a program a handler starts belongs to the user and a reload leaves it running.
@@ -17,9 +17,9 @@ use gnoblin_core_abi::{
     self as abi, GnoblinBuf, GnoblinCtx, GnoblinDropFn, GnoblinExitFn, GnoblinProc, GnoblinProcessExit, GnoblinSpawn,
     GnoblinStr,
 };
-use gnoblin_shell_host::generation::CallbackOutcome;
-use gnoblin_shell_host::handle::{decode, encode};
-use gnoblin_shell_host::process::{ProcessCode, SpawnOptions, StreamMode};
+use gnoblin_plugin_host::generation::CallbackOutcome;
+use gnoblin_plugin_host::handle::{decode, encode};
+use gnoblin_plugin_host::process::{ProcessCode, SpawnOptions, StreamMode};
 
 use crate::events::ShellEvent;
 use crate::guard::set_code_error;

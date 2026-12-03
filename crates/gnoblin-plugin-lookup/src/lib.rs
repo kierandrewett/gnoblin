@@ -19,7 +19,7 @@
 //! # What the launcher calls
 //!
 //! ```no_run
-//! use gnoblin_shell_discovery::{Environment, Request, discover, list_shells};
+//! use gnoblin_plugin_lookup::{Environment, Request, discover, list_shells};
 //!
 //! let mut environment = Environment::from_env();
 //! // environment.module_dir = Some(core_libdir.join("gnoblin/shells")); // where the core library is mapped from

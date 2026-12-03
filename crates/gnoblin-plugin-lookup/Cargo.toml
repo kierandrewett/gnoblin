@@ -1,5 +1,5 @@
 [package]
-name = "gnoblin-shell-discovery"
+name = "gnoblin-plugin-lookup"
 description = "Which shell Gnoblin runs: the six discovery tiers, installed shell entries, the list of shells and the error text."
 version.workspace = true
 edition.workspace = true

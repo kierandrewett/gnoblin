@@ -111,7 +111,7 @@ Appearance is out of scope here: the core catalog has `gnoblin.appearance`, with
 | 5    | Battery and power | Percentage, charging, time left, profile                             | UPower, power-profiles-daemon                        | Session power verbs                                                    |
 | 6    | Network           | Connected or not, Wi-Fi strength, connect                            | NetworkManager                                       | Nothing                                                                |
 | 7    | Bluetooth         | Power, connected devices, battery                                    | BlueZ                                                | Nothing                                                                |
-| 8    | Io                | Read and watch a file, a Unix socket, any D-Bus call                 | Files, sockets, D-Bus                                | Shell host's debounced watcher (`gnoblin-shell-host/src/watch.rs`)     |
+| 8    | Io                | Read and watch a file, a Unix socket, any D-Bus call                 | Files, sockets, D-Bus                                | Shell host's debounced watcher (`gnoblin-plugin-host/src/watch.rs`)    |
 | 9    | Privacy indicator | Microphone or camera in use                                          | `org.gnoblin.Privacy`                                | The agent exists; only the catalog surface is missing                  |
 | 10   | Greeter and PAM   | Log in, check a password                                             | greetd, PAM                                          | `gnoblin-lock-auth` (lock only)                                        |
 
@@ -300,7 +300,7 @@ Plumbing:
 - `gnoblin-services-abi`: namespace, `abi.lock`, object table export.
 - `gnoblin-services-impl`: `cdylib`, SONAME `libgnoblin-services.so.1`, attach per generation with no providers.
 - Runtime routing by namespace in `gnoblin-runtime-js/src/object_native.rs`, `gnoblin-runtime-python/src/object_native.rs`
-  and the shell host's library finder (`gnoblin-shell-host/src/std_library.rs` generalised).
+  and the shell host's library finder (`gnoblin-plugin-host/src/std_library.rs` generalised).
 - sdkgen: `stem_of` and `crate_path_of` learn `gnoblin.services`; `data/js` package entry; Rust SDK module behind the
   `services` feature.
 - The backend frame: the D-Bus thread, the per-turn change post, `available` and `reason`, and staged-generation holds.

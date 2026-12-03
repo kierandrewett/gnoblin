@@ -5,7 +5,7 @@ mod support;
 
 use std::path::PathBuf;
 
-use gnoblin_shell_discovery::{DiscoveryError, Form, Language, Request, Selection, Source, Tier, discover};
+use gnoblin_plugin_lookup::{DiscoveryError, Form, Language, Request, Selection, Source, Tier, discover};
 use support::Sandbox;
 
 fn by_name(sandbox: &Sandbox, name: &str) -> Result<Selection, DiscoveryError> {

@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::FakeCompositor;
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxOp};
 

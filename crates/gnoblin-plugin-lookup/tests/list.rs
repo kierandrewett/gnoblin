@@ -4,7 +4,7 @@ mod support;
 
 use std::path::PathBuf;
 
-use gnoblin_shell_discovery::{DiscoveryError, Language, Request, Tier, list_shells};
+use gnoblin_plugin_lookup::{DiscoveryError, Language, Request, Tier, list_shells};
 use support::Sandbox;
 
 fn table(sandbox: &Sandbox, request: &Request) -> String {

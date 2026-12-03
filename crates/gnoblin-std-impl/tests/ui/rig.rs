@@ -27,7 +27,7 @@ use gnoblin_core_impl::host::{self, AttachMode, TreeLinkProvider};
 use gnoblin_object::client::{Api, closure};
 use gnoblin_object::{Obj, Val};
 use gnoblin_paint::decode;
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_std_abi::{ABI_MAJOR, ABI_MINOR, GnoblinStdApi};
 use gnoblin_std_impl::ui_testing::{self, Measurer};
 use gnoblin_testkit::compositor::FakeCompositor;

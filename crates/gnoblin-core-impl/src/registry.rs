@@ -1,6 +1,6 @@
 //! The ABI face of the shell host: contexts, registrations, the event queue and the dispatch loop, as C handles.
 //!
-//! The machinery is `gnoblin-shell-host`'s ([`GenerationHost`]): generations, the registrations each owns, queued events and the
+//! The machinery is `gnoblin-plugin-host`'s ([`GenerationHost`]): generations, the registrations each owns, queued events and the
 //! dispatch loop, with their invariants. This module is what is specific to
 //! the C ABI: a handle the shell holds is an encoded generation or registration id, a callback is an `extern "C"` function
 //! with a `user` pointer and an optional `drop_user`, an error is a code and a last-error text, and an event is a
@@ -21,9 +21,9 @@ use gnoblin_core_abi::{
     self as abi, GnoblinCtx, GnoblinCtxInfo, GnoblinDropFn, GnoblinEvent, GnoblinEventFn, GnoblinPostFn, GnoblinReg,
     GnoblinShutdownFn, GnoblinStats, GnoblinStr,
 };
-pub use gnoblin_shell_host::generation::GenerationState;
-use gnoblin_shell_host::generation::{CallbackOutcome, GenerationHost, Listener, Release, RemoveError, Work};
-use gnoblin_shell_host::handle::{KIND_CTX, KIND_REG, decode, encode};
+pub use gnoblin_plugin_host::generation::GenerationState;
+use gnoblin_plugin_host::generation::{CallbackOutcome, GenerationHost, Listener, Release, RemoveError, Work};
+use gnoblin_plugin_host::handle::{KIND_CTX, KIND_REG, decode, encode};
 
 pub use crate::events::{ShellEvent, SignalDelivery};
 use crate::guard::{PANICS, set_code_error, set_error};
@@ -56,7 +56,7 @@ fn signal_label(class: u32, signal: u32) -> String {
 /// thread). The generation number is the context's sequence number. The loader does this for a real module; the tests do it
 /// for a context of their own, and the std host for the library it loads into the compositor's process.
 pub(crate) fn new_context(module_path: &str, language: u32, reload_count: u32, isolate: bool) -> GnoblinCtx {
-    use gnoblin_shell_host::generation::GenerationInfo;
+    use gnoblin_plugin_host::generation::GenerationInfo;
 
     let id = HOST.new_generation(GenerationInfo {
         module_path: module_path.to_owned(),

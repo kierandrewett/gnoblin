@@ -436,7 +436,7 @@ fn version_fields(sidecar: &str, engine: &str) -> Vec<String> {
 fn read_sidecar() -> String {
     let env = |name: &str| std::env::var(name).ok();
     let executable = std::env::current_exe().ok();
-    let library = gnoblin_shell_host::runtime::library_containing(read_sidecar as fn() -> String as *const ());
+    let library = gnoblin_plugin_host::runtime::library_containing(read_sidecar as fn() -> String as *const ());
     let paths = sidecar_paths(
         env("GNOBLIN_VERSION_METADATA_FILE").as_deref(),
         library.as_deref(),

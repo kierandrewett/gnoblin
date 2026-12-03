@@ -1,7 +1,7 @@
 //! The state of one shell instance that lives on its shell thread: the tree it is attached to, the programs it started, the input
 //! claims it holds, its timers and the state it keeps across reloads.
 //!
-//! The generation host (`gnoblin-shell-host`) owns generations and the registrations each one made. What belongs to the *shell
+//! The generation host (`gnoblin-plugin-host`) owns generations and the registrations each one made. What belongs to the *shell
 //! instance*, and outlives a generation, is here: nodes belong to the instance (a reload's generation finds the windows where the
 //! old one left them), and so does the mirror, the gate that keeps one transaction in flight and the programs a reload may adopt.
 //! One session per shell thread, in a thread-local, because every function that touches it is a shell-thread function.
@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use gnoblin_compositor::inproc_shell::ShellReports;
 use gnoblin_core_abi as abi;
-use gnoblin_shell_host::generation::{GenerationId, GenerationState, LifecycleObserver};
-use gnoblin_shell_host::process::{ProcessError, ProcessExit, Processes, SpawnOptions, Started};
-use gnoblin_shell_host::supervisor::{Clock, SystemClock};
+use gnoblin_plugin_host::generation::{GenerationId, GenerationState, LifecycleObserver};
+use gnoblin_plugin_host::process::{ProcessError, ProcessExit, Processes, SpawnOptions, Started};
+use gnoblin_plugin_host::supervisor::{Clock, SystemClock};
 use gnoblin_tree_client::session::{NodeEvent, SessionError, TickMark, TreeSession};
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, NodeId, TreeIncoming, TreeLink, TxAnimation};
 
@@ -1264,7 +1264,7 @@ mod tests {
 
     #[test]
     fn a_timer_fires_once_and_a_repeating_one_again() {
-        use gnoblin_shell_host::supervisor::ManualClock;
+        use gnoblin_plugin_host::supervisor::ManualClock;
         let clock = ManualClock::default();
         let mut session = Session::default();
         session.set_clock(Arc::new(clock.clone()));

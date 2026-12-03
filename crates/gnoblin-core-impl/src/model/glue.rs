@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Callable, ErrorCode, Fail, MemberId, Obj, Res, Val};
-use gnoblin_shell_host::generation::{CallbackOutcome, Release};
+use gnoblin_plugin_host::generation::{CallbackOutcome, Release};
 
 use crate::events::{AnswerNotice, OwnerNotice, ShellEvent};
 use crate::registry::{self, Subscription};
@@ -160,7 +160,7 @@ impl<T: Default + 'static> PerGeneration<T> {
 pub(super) fn loading(ctx: GnoblinCtx) -> bool {
     !matches!(
         registry::state_of(ctx),
-        Some(gnoblin_shell_host::generation::GenerationState::Active)
+        Some(gnoblin_plugin_host::generation::GenerationState::Active)
     )
 }
 

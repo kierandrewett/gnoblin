@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use gnoblin_shell_host::reload::BuildStep;
+use gnoblin_plugin_host::reload::BuildStep;
 
 mod support;
 use support::*;

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use gnoblin_client::wire::ShellStatus;
 use gnoblin_client::{Client, Transport};
-use gnoblin_shell_discovery::{Environment, Request, discover, list_shells};
+use gnoblin_plugin_lookup::{Environment, Request, discover, list_shells};
 use serde_json::json;
 
 use crate::commands::Failure;

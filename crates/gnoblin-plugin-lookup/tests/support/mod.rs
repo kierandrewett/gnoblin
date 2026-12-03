@@ -8,7 +8,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use gnoblin_shell_discovery::Environment;
+use gnoblin_plugin_lookup::Environment;
 use tempfile::TempDir;
 
 /// `<root>/home` is `$HOME`, `<root>/work` the working directory, `<root>/usr-local/share:<root>/usr/share` the data

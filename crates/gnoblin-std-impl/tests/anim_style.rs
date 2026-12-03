@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use gnoblin_js::JsShellConfig;
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
 use gnoblin_testkit::oracle::{self, json};
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxOp};

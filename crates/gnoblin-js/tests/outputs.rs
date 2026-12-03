@@ -1154,7 +1154,7 @@ fn a_profile_that_does_not_check_fails_the_config_naming_the_profile() {
     std::fs::write(root.join("shell.ts"), format!("{IMPORTS}{init}")).expect("shell.ts is written");
     let (mut shell, _core) = common::native::shell_over_core(
         &FakeCompositor::new(),
-        std::sync::Arc::new(gnoblin_shell_host::supervisor::ManualClock::default()),
+        std::sync::Arc::new(gnoblin_plugin_host::supervisor::ManualClock::default()),
         honest_config(&root),
     );
     let error = shell

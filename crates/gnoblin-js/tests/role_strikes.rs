@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gnoblin_js::{JsRole, JsRoleLinks};
-use gnoblin_shell_host::supervisor::Health;
+use gnoblin_plugin_host::supervisor::Health;
 
 mod common;
 use common::{FakeCompositor, RUNAWAY_BUDGET, honest_role_config, native};

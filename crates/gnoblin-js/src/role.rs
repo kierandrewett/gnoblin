@@ -47,10 +47,10 @@ use crate::host_idle::{JsClientIdleLink, JsIdleConnector, JsIdleLink};
 use crate::host_session::{JsClientSessionLink, JsSessionLink};
 use crate::reload::{JsReloader, ReloadReport, SCRIPT_EXTENSIONS};
 use crate::shell::{JsShell, JsShellConfig, JsShellError};
-use gnoblin_shell_host::supervisor::{
+use gnoblin_plugin_host::supervisor::{
     FaultAction, GenerationFault, Health, StrikePolicy, StrikeSupervisor, SystemClock,
 };
-use gnoblin_shell_host::watch::{ConfigWatcher, with_extensions};
+use gnoblin_plugin_host::watch::{ConfigWatcher, with_extensions};
 
 gnoblin_log::logger!(log = "js");
 

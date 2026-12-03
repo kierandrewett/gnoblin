@@ -20,7 +20,7 @@ use gnoblin_proto::tree::effect;
 use gnoblin_tree_client::tree_mirror::{MirrorValue, NodeId, NodeRecord, TreeMirror, TxBuilder};
 use rquickjs::{Array, Ctx, IntoJs, Object, Value};
 
-use gnoblin_shell_host::supervisor::Clock;
+use gnoblin_plugin_host::supervisor::Clock;
 
 pub(crate) use host::{adopt_windows, install, parents_first, prepare, script_value};
 pub(crate) use stage::StageMark;
@@ -67,7 +67,7 @@ impl HostState {
     /// State over `mirror` that reads the real clock: what the unit tests of the host functions need.
     #[cfg(test)]
     pub(crate) fn new(mirror: TreeMirror) -> Self {
-        Self::with_clock(mirror, Arc::new(gnoblin_shell_host::supervisor::SystemClock))
+        Self::with_clock(mirror, Arc::new(gnoblin_plugin_host::supervisor::SystemClock))
     }
 
     /// State over `mirror` whose scripts read `clock`.

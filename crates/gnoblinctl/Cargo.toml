@@ -38,7 +38,7 @@ gnoblin-js = { path = "../gnoblin-js" }
 gnoblin-js-types = { path = "../gnoblin-js-types" }
 # `config init` refuses to write a shell file beside another shell of the conventional names, which
 # discovery would then call equally preferred.
-gnoblin-shell-discovery = { path = "../gnoblin-shell-discovery" }
+gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 serde_json.workspace = true
 
 [build-dependencies]
@@ -59,7 +59,7 @@ gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-std-impl = { path = "../gnoblin-std-impl" }
 gnoblin-std-dyn = { path = "../gnoblin-std-dyn" }
 gnoblin-runtime-js = { path = "../gnoblin-runtime-js" }
-gnoblin-shell-host = { path = "../gnoblin-shell-host" }
+gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 
 [lints]
 workspace = true

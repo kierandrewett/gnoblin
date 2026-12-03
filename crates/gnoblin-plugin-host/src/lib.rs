@@ -32,7 +32,7 @@
 //! process table and the stage protocol; `gnoblin-core-impl` consumes the generations, the loader, the lifecycle (through
 //! [`reload::NativeShell`]) and the guard.
 
-gnoblin_log::logger!(pub(crate) log = "shell-host");
+gnoblin_log::logger!(pub(crate) log = "plugin-host");
 
 pub mod generation;
 pub mod guard;

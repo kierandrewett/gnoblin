@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gnoblin_js::{JsConfigCommit, JsConfigLink, JsLinkError, JsRoleConfig, JsShell, JsShellConfig};
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 use tempfile::TempDir;
 

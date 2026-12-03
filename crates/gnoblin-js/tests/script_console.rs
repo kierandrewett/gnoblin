@@ -16,7 +16,7 @@ use gnoblin_js::{JsConfig, JsGeneration, MAX_LINE_BYTES, MAX_LINES_PER_SECOND};
 use gnoblin_log::Level;
 use gnoblin_log::event::capture::logged_with_levels;
 use gnoblin_log::filter::{Spec, set_spec};
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 
 use common::rig_with;
 

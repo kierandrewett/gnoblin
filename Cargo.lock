@@ -1090,13 +1090,13 @@ dependencies = [
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-paint",
+ "gnoblin-plugin-host",
+ "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-runtime-js",
  "gnoblin-service-testkit",
  "gnoblin-services-role",
  "gnoblin-session",
- "gnoblin-shell-discovery",
- "gnoblin-shell-host",
  "gnoblin-std-dyn",
  "gnoblin-std-impl",
  "gnoblin-std-portal",
@@ -1343,7 +1343,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-config-codegen",
  "gnoblin-kdl",
- "gnoblin-shell-discovery",
+ "gnoblin-plugin-lookup",
  "gnoblin-testkit",
  "gnoblin-wm-api",
  "rustix 1.1.6",
@@ -1385,12 +1385,12 @@ dependencies = [
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-object",
+ "gnoblin-plugin-host",
  "gnoblin-proto",
  "gnoblin-provider-wire",
  "gnoblin-schema",
  "gnoblin-sdkgen",
  "gnoblin-services-role",
- "gnoblin-shell-host",
  "gnoblin-testkit",
  "gnoblin-tree-client",
  "gnoblin-wm-api",
@@ -1773,11 +1773,11 @@ dependencies = [
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-paint",
+ "gnoblin-plugin-host",
  "gnoblin-proto",
  "gnoblin-runtime-js",
  "gnoblin-sdkgen",
  "gnoblin-secret",
- "gnoblin-shell-host",
  "gnoblin-std-dyn",
  "gnoblin-std-impl",
  "gnoblin-testkit",
@@ -1926,6 +1926,29 @@ dependencies = [
  "gnoblin-render-frame",
  "gnoblin-types",
  "pipewire",
+]
+
+[[package]]
+name = "gnoblin-plugin-host"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core-abi",
+ "gnoblin-log",
+ "gnoblin-services-abi",
+ "notify",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "gnoblin-plugin-lookup"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -2100,7 +2123,7 @@ dependencies = [
  "gnoblin-js",
  "gnoblin-log",
  "gnoblin-object",
- "gnoblin-shell-host",
+ "gnoblin-plugin-host",
  "gnoblin-std-dyn",
  "gnoblin-tree-client",
 ]
@@ -2338,29 +2361,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-shell-discovery"
-version = "0.2.0-alpha.0"
-dependencies = [
- "tempfile",
- "toml",
-]
-
-[[package]]
-name = "gnoblin-shell-host"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-core-abi",
- "gnoblin-log",
- "gnoblin-services-abi",
- "notify",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "gnoblin-std"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2401,10 +2401,10 @@ dependencies = [
  "gnoblin-model",
  "gnoblin-object",
  "gnoblin-paint",
+ "gnoblin-plugin-host",
  "gnoblin-provider-wire",
  "gnoblin-runtime-js",
  "gnoblin-sdkgen",
- "gnoblin-shell-host",
  "gnoblin-std-abi",
  "gnoblin-std-dyn",
  "gnoblin-std-impl",
@@ -3207,11 +3207,11 @@ dependencies = [
  "gnoblin-kdl",
  "gnoblin-log",
  "gnoblin-model",
+ "gnoblin-plugin-host",
+ "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-runtime-js",
  "gnoblin-schema",
- "gnoblin-shell-discovery",
- "gnoblin-shell-host",
  "gnoblin-std-dyn",
  "gnoblin-std-impl",
  "gnoblin-testkit",
@@ -6280,10 +6280,10 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
  "gnoblin-js-types",
+ "gnoblin-plugin-host",
  "gnoblin-schema",
  "gnoblin-sdkgen",
  "gnoblin-services-abi",
- "gnoblin-shell-host",
  "gnoblin-std-abi",
  "proc-macro2",
  "quote",

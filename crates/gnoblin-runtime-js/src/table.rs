@@ -71,7 +71,7 @@ impl CoreTable {
     /// The file of the core library this table belongs to: where the installation the runtime was started from is. The runtime's
     /// own file is the loader's private copy, which says nothing about the prefix.
     pub(crate) fn core_file(self) -> Option<std::path::PathBuf> {
-        gnoblin_shell_host::runtime::library_containing(self.api.log as *const ())
+        gnoblin_plugin_host::runtime::library_containing(self.api.log as *const ())
     }
 
     /// Writes `text` to the core's log at `level` (`LOG_*`), tagged with the generation of `ctx`.

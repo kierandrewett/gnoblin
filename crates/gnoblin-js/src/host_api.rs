@@ -16,7 +16,7 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::bindings::SharedState;
 use crate::host_session::{JsSessionEvent, JsSessionLink, JsSessionVerb};
-use gnoblin_shell_host::process::{ProcessError, ProcessExit, Processes, SpawnOptions};
+use gnoblin_plugin_host::process::{ProcessError, ProcessExit, Processes, SpawnOptions};
 
 /// The `gnoblin.version` field when the build sidecar does not supply it.
 const UNKNOWN: &str = "unknown";
@@ -262,7 +262,7 @@ fn version_record(sidecar: &str) -> String {
 fn read_version() -> String {
     let env = |name: &str| std::env::var(name).ok();
     let executable = std::env::current_exe().ok();
-    let library = gnoblin_shell_host::runtime::library_containing(read_version as fn() -> String as *const ());
+    let library = gnoblin_plugin_host::runtime::library_containing(read_version as fn() -> String as *const ());
     let paths = sidecar_paths(
         env("GNOBLIN_VERSION_METADATA_FILE").as_deref(),
         library.as_deref(),

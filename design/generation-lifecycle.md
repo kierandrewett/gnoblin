@@ -26,10 +26,10 @@ different routes.
 
 | Where                                                    | What happens                                                                  |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `crates/gnoblin-shell-host/src/generation.rs:317-336`    | `new_generation`: state `Staged`, observer `staged`                           |
+| `crates/gnoblin-plugin-host/src/generation.rs:317-336`   | `new_generation`: state `Staged`, observer `staged`                           |
 | `crates/gnoblin-core-impl/src/session.rs:861-874`        | `Session::staged`: tick mark, named nodes, effects; `processes.begin_stage()` |
-| `crates/gnoblin-shell-host/src/native.rs:509-577`        | `load_script`: runtime `start` with the new ctx; no init timing               |
-| `crates/gnoblin-shell-host/src/native.rs:654-671`        | `load_native`: `init` between `init_begun` and `init_ended`                   |
+| `crates/gnoblin-plugin-host/src/native.rs:509-577`       | `load_script`: runtime `start` with the new ctx; no init timing               |
+| `crates/gnoblin-plugin-host/src/native.rs:654-671`       | `load_native`: `init` between `init_begun` and `init_ended`                   |
 | `crates/gnoblin-core-impl/src/host.rs:124-134`           | `open_generation`, `stage_generation` for rigs                                |
 | `crates/gnoblin-js/src/role.rs:646-673`                  | `JsRole::staged`: the engine's own stage around its own `Reloader`            |
 | `crates/gnoblin-js/src/shell/mod.rs:333-338`             | `JsShell::begin_stage` into a `RollbackSlot<StageMark>`                       |
@@ -42,16 +42,16 @@ The std library does not know that a generation is staged. A staged generation t
 
 ### Where a generation is committed
 
-| Where                                                          | What happens                                                            |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `crates/gnoblin-shell-host/src/reload/native_shell.rs:225-297` | The production order for every language                                 |
-| `crates/gnoblin-shell-host/src/native.rs:789-818`              | `activate`: the runtime's `activate`, then the host's                   |
-| `crates/gnoblin-core-impl/src/session.rs:920-947`              | `Session::activated`: claims exchange, programs, ephemerals             |
-| `crates/gnoblin-shell-host/src/stage.rs:519-547`               | `swap`: the engine's own commit order (`SwapHost`)                      |
-| `crates/gnoblin-js/src/shell/mod.rs:644-740`                   | `ShellSwap`, its one production adapter                                 |
-| `crates/gnoblin-runtime-js/src/instance.rs:236-274`            | JS `reload`: the engine commits inside `start`; `serving.set` at `:244` |
-| `crates/gnoblin-runtime-python/src/load.rs:76-91`              | Python `activate`                                                       |
-| `crates/gnoblin-core-impl/src/host.rs:143-145`                 | `take_over`, for rigs                                                   |
+| Where                                                           | What happens                                                            |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `crates/gnoblin-plugin-host/src/reload/native_shell.rs:225-297` | The production order for every language                                 |
+| `crates/gnoblin-plugin-host/src/native.rs:789-818`              | `activate`: the runtime's `activate`, then the host's                   |
+| `crates/gnoblin-core-impl/src/session.rs:920-947`               | `Session::activated`: claims exchange, programs, ephemerals             |
+| `crates/gnoblin-plugin-host/src/stage.rs:519-547`               | `swap`: the engine's own commit order (`SwapHost`)                      |
+| `crates/gnoblin-js/src/shell/mod.rs:644-740`                    | `ShellSwap`, its one production adapter                                 |
+| `crates/gnoblin-runtime-js/src/instance.rs:236-274`             | JS `reload`: the engine commits inside `start`; `serving.set` at `:244` |
+| `crates/gnoblin-runtime-python/src/load.rs:76-91`               | Python `activate`                                                       |
+| `crates/gnoblin-core-impl/src/host.rs:143-145`                  | `take_over`, for rigs                                                   |
 
 The production order is `native_shell.rs:246-275`:
 
@@ -61,7 +61,7 @@ The production order is `native_shell.rs:246-275`:
 4. `old.retire()`: its registrations go and each release runs.
 
 The engine's `swap` uses another order: programs start before the old generation ends
-(`crates/gnoblin-shell-host/src/stage.rs:529-531`), for a stated reason (a spawn of the old generation's end handlers
+(`crates/gnoblin-plugin-host/src/stage.rs:529-531`), for a stated reason (a spawn of the old generation's end handlers
 is the old generation's and starts at once).
 
 ### Where a stage is rolled back
@@ -83,16 +83,16 @@ is the old generation's and starts at once).
 | `crates/gnoblin-std-impl/src/state.rs:420`                    | "Successors" is every other generation in `OPEN`                            |
 | `crates/gnoblin-core-impl/src/session.rs:786-855`             | Named nodes adopted; unadopted ephemerals destroyed                         |
 | `crates/gnoblin-core-impl/src/session.rs:327-329`             | `staged_successor`, read by `model/dialogs.rs:579`                          |
-| `crates/gnoblin-shell-host/src/process/mod.rs:579-600`        | Programs the new configuration starts again are adopted                     |
+| `crates/gnoblin-plugin-host/src/process/mod.rs:579-600`       | Programs the new configuration starts again are adopted                     |
 | `crates/gnoblin-js/src/shell/mod.rs:625-627`                  | The dialog slot (engine)                                                    |
 
 ### Where a generation retires
 
 | Where                                                  | What ends                                                           |
 | ------------------------------------------------------ | ------------------------------------------------------------------- |
-| `crates/gnoblin-shell-host/src/generation.rs:425-447`  | `run_shutdown_hooks`, in registration order                         |
-| `crates/gnoblin-shell-host/src/generation.rs:455-502`  | `finish_retire`: registrations, releases, posts; observer `retired` |
-| `crates/gnoblin-shell-host/src/native.rs:878-961`      | `end`, `retire`, `abandon`                                          |
+| `crates/gnoblin-plugin-host/src/generation.rs:425-447` | `run_shutdown_hooks`, in registration order                         |
+| `crates/gnoblin-plugin-host/src/generation.rs:455-502` | `finish_retire`: registrations, releases, posts; observer `retired` |
+| `crates/gnoblin-plugin-host/src/native.rs:878-961`     | `end`, `retire`, `abandon`                                          |
 | `crates/gnoblin-core-impl/src/object.rs:81-102`        | The core's object library, through its own `on_shutdown`            |
 | `crates/gnoblin-std-impl/src/events.rs:433`            | `state::retire` (`state.rs:414-450`) through an `on_shutdown` hook  |
 | `crates/gnoblin-std-impl/src/object/mod.rs:102-108`    | std's object `Library`, through its own hook                        |
@@ -242,7 +242,7 @@ All traced, not run.
 The ABI splits the module in two halves. The arrow points down, and std is its own shared object, so nothing in the
 core can name std. Each half is one deep module that its callers drive through a few operations.
 
-- **The lifecycle** (core side) lives in `crates/gnoblin-shell-host/src/lifecycle.rs`. It owns the protocol (stage,
+- **The lifecycle** (core side) lives in `crates/gnoblin-plugin-host/src/lifecycle.rs`. It owns the protocol (stage,
   commit, abandon, stop), the commit order, the serving and retired generations and the one strike supervisor.
   `NativeShell` becomes its thin owner of a path and a controller. The core's `Session` and the core object library
   are participants behind `LifecycleObserver`. Runtimes are participants behind the existing `GnoblinRuntimeEntry`.
@@ -530,7 +530,7 @@ phase did what it says; the full binaries of every touched crate run as well.
 - **Done** (lane LifecycleP3) in `refactor(std): one generation record in std`, with owner questions 6 and 7 left at
   today's behaviour (a stage aborted at retire is silent; `Identities` stays in std):
     - `crates/gnoblin-std-impl/src/generation/` holds one `GenerationRecord` per ctx (section 2's `Generation`, renamed
-      so it does not clash with `gnoblin-shell-host::Generation`): the model, `Identities` (one map keyed by class and
+      so it does not clash with `gnoblin-plugin-host::Generation`): the model, `Identities` (one map keyed by class and
       library id for transitions, styles, workspaces, collections, displays, profiles, viewports, the manager and the
       root lists), the collection styles, layout objects, told outputs, held clients, the toolkit, scene, XR and its
       seat watch, and the built-in layouts. `generation::of` makes it and registers the one hook; `retirement.rs`
@@ -556,7 +556,7 @@ phase did what it says; the full binaries of every touched crate run as well.
 
 - Move the bodies of `NativeShell::start`, `reload` and `stop` into `Lifecycle`. Reorder to the commit order above,
   add `ending`, the `Staged` token, init timing for `start`, and key `Processes`' stage by owner.
-- **Proves it**: shell-host unit tests with a recording observer and a fake runtime entry: every refusal comes before
+- **Proves it**: plugin-host unit tests with a recording observer and a fake runtime entry: every refusal comes before
   the first shutdown hook; an unconsumed `Staged` abandons on drop; a spawn by the serving generation during a stage
   starts at once. `crates/gnoblin-core-impl/tests/reload.rs`; `crates/gnoblin-bin/tests/{reload_session, reload_scripts,
 native_shell_failures}.rs`; a new `reload_scripts` case in which a Python shell imports a module lazily after a
@@ -592,10 +592,10 @@ native_shell_failures}.rs`; a new `reload_scripts` case in which a Python shell 
 
 ### Phase 8: documents
 
-- `ARCHITECTURE.md`: the codemap line for `gnoblin-shell-host` names the lifecycle; a new invariant, "a generation's
+- `ARCHITECTURE.md`: the codemap line for `gnoblin-plugin-host` names the lifecycle; a new invariant, "a generation's
   lifetime has one owner on each side of the ABI, and nothing is keyed by 'the thread is staging'".
 - Fix `crates/gnoblin-core/src/gnoblin.rs:288-289`, `state.rs:418-419` and `carry.rs:5-7` to say what happens.
-- Crate `//!` docs of `gnoblin-shell-host`, `gnoblin-std-impl` and `gnoblin-runtime-js`.
+- Crate `//!` docs of `gnoblin-plugin-host`, `gnoblin-std-impl` and `gnoblin-runtime-js`.
 
 ### Order
 

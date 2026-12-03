@@ -18,7 +18,7 @@ use gnoblin_core_abi::{self as abi, GnoblinStr, GnoblinValue};
 use gnoblin_core_impl::host::{self, AttachMode, TreeLinkProvider};
 use gnoblin_object::client::{Api, Reg, closure};
 use gnoblin_object::{ClassId, MemberId, Obj, Res, Timing, Val};
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, text};
 use gnoblin_testkit::oracle::{Fixtures, Value, json};
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink, TxOp};

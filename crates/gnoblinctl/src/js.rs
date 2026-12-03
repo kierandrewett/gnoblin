@@ -23,7 +23,7 @@ use gnoblin_js::{JsError, JsErrorKind, default_shell_path, editor_library_in, so
 use gnoblin_js_types::{
     GENERATED_DIR, GENERATED_TSCONFIG_FILE, JsWritten, TSCONFIG_FILE, TYPES_FILE, TsconfigOutcome, ensure_user_files,
 };
-use gnoblin_shell_discovery::{KNOWN_EXTENSIONS, SHELL_STEM};
+use gnoblin_plugin_lookup::{KNOWN_EXTENSIONS, SHELL_STEM};
 use serde_json::{Value as Json, json};
 
 /// The extensions the shell runtime loads as modules, and so the ones `check` sends down the

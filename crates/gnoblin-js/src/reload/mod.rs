@@ -1,6 +1,6 @@
 //! Hot reload of the JavaScript shell: stage the config from disk, hand it to the compositor, then swap it in.
 //!
-//! The protocol is the shell host's (`gnoblin_shell_host::stage::Reloader`): stage a fresh generation, pass it to the
+//! The protocol is the shell host's (`gnoblin_plugin_host::stage::Reloader`): stage a fresh generation, pass it to the
 //! caller's `commit` closure (the compositor commit), and
 //! only when that accepts make it current and drop the old one. Any failure on the way, a parse error, a throw, a runaway
 //! loop, a rejected commit, leaves the running generation exactly as it was and comes back as a [`ReloadReport`] with the
@@ -18,9 +18,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gnoblin_shell_host::stage::{Diagnostic, Located, Reloader, Restaged, Stager};
-use gnoblin_shell_host::supervisor::{Clock, FaultAction, GenerationFault, Health, StrikeSupervisor, SystemClock};
-use gnoblin_shell_host::watch::{ConfigWatcher, ReloadRequest};
+use gnoblin_plugin_host::stage::{Diagnostic, Located, Reloader, Restaged, Stager};
+use gnoblin_plugin_host::supervisor::{Clock, FaultAction, GenerationFault, Health, StrikeSupervisor, SystemClock};
+use gnoblin_plugin_host::watch::{ConfigWatcher, ReloadRequest};
 
 use crate::error::{JsError, JsErrorKind};
 use crate::generation::{JsConfig, JsGeneration};
@@ -33,7 +33,7 @@ pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &["ts", "mts", "js", "mjs"];
 pub type JsDiagnostic = Diagnostic<JsErrorKind>;
 
 /// What a reload did.
-pub type ReloadReport = gnoblin_shell_host::stage::ReloadReport<JsErrorKind>;
+pub type ReloadReport = gnoblin_plugin_host::stage::ReloadReport<JsErrorKind>;
 
 /// The supervisor fault `error` is, if it is one. Only an interrupt counts: a thrown exception is the script reporting its
 /// own failure and leaves the generation consistent, and a memory error is catchable.
