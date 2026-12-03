@@ -45,6 +45,9 @@ pub(crate) struct ConfigWatcher {
     watched: Arc<Mutex<Watched>>,
     /// The directories being watched now, by canonical path, each with the directory it was when its watch was placed.
     directories: HashMap<PathBuf, Option<Identity>>,
+    /// The directories already reported as unwatchable: every reload places the watches again, and one report a session
+    /// says it.
+    reported: HashSet<PathBuf>,
 }
 
 /// Which directory a path names: its device and inode. A directory removed and made again at the same path is another one,
@@ -131,6 +134,7 @@ impl ConfigWatcher {
             watcher,
             watched: shared,
             directories: HashMap::new(),
+            reported: HashSet::new(),
         };
         this.update(set);
         Some(this)
@@ -168,7 +172,10 @@ impl ConfigWatcher {
                 Err(error) => {
                     // Whatever was watched at this path before is not watched now, so a later watch of it is a gain.
                     self.directories.remove(&path);
-                    log::warn!(area = "config", directory = %path.display(), %error, "a configuration directory cannot be watched");
+                    if !self.reported.contains(&path) {
+                        log::warn!(area = "config", directory = %path.display(), %error, "a configuration directory cannot be watched; this is reported once a session");
+                        self.reported.insert(path);
+                    }
                 }
             }
         }
@@ -589,5 +596,31 @@ mod watch_tests {
             json.contains(r#""size":48"#),
             "the drop-in written before the remade directory was watched is not read: {json}"
         );
+    }
+
+    /// Every reload puts the watches in place again; a directory that cannot be watched is reported the first time only.
+    #[test]
+    fn a_directory_that_cannot_be_watched_is_reported_once() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let gone = directory.path().join("gone");
+        let file = gone.join("10-a.kdl");
+        let (events, _received) = mpsc::channel();
+        let logged = gnoblin_log::event::capture::logged(|| {
+            let mut watcher = ConfigWatcher::start(events, &set_of(&[&gone], &file)).expect("a watcher");
+            watcher.update(&set_of(&[&gone], &file));
+            watcher.update(&set_of(&[directory.path(), &gone], &file));
+        });
+        let reported: Vec<String> = logged
+            .iter()
+            .filter(|event| event.message.starts_with("a configuration directory cannot be watched"))
+            .flat_map(|event| {
+                event
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| name == "directory")
+                    .map(|(_, value)| value.clone())
+            })
+            .collect();
+        assert_eq!(reported, [gone.display().to_string()], "reported once, by its path");
     }
 }

@@ -111,16 +111,22 @@ fn plus_name(word: &str) -> Option<&'static str> {
 /// The message for a chord the matcher refuses, with the form to write in the plus form that a node name or key of
 /// `config.kdl` is read in. The matcher's own message suggests its angle-bracket form (`<Super>q`), which is no chord here,
 /// so a refusal never repeats it: a text whose words are joined by spaces or dashes, as the matcher also reads them, is
-/// answered with the same words joined by `+`.
+/// answered with the same words joined by `+`. A key written `-` is answered with the name the matcher reads the minus key
+/// by, `minus`, as it reads the plus key by `plus`.
 fn refusal(text: &str, kind: ChordKind, error: &ParseError) -> String {
     let joined = if text.contains('+') {
         text.to_owned()
     } else if text.contains(' ') {
         text.split_whitespace().collect::<Vec<_>>().join("+")
     } else {
-        text.replace('-', "+")
+        // `ctrl--` is Control and the minus key: the last dash is the key, the one before it joins.
+        match text.strip_suffix("--") {
+            Some(head) => format!("{}+-", head.replace('-', "+")),
+            None => text.replace('-', "+"),
+        }
     };
     if let Some((modifiers, key)) = split(&joined) {
+        let key = if key == "-" { "minus" } else { key };
         let names: Option<Vec<&str>> = modifiers.split('+').map(plus_name).collect();
         if let Some(names) = names {
             let mut written = String::new();
@@ -240,6 +246,21 @@ mod tests {
     fn a_dash_or_space_joined_chord_gets_one_instruction_in_the_plus_form() {
         // The matcher answers these with its angle-bracket form; config.kdl reads only the plus form.
         for (text, written) in [("ctrl-q", "Control+q"), ("super shift q", "Shift+Super+q")] {
+            let message = canonical(text).expect_err(text);
+            assert_eq!(message, format!("\"{text}\" is not a chord: write {written}"));
+        }
+    }
+
+    #[test]
+    fn the_minus_key_is_answered_with_its_name() {
+        // `-` is no key name: the matcher reads the minus key as `minus`, as it reads the plus key as `plus`.
+        assert_eq!(canonical("Control+minus").as_deref(), Ok("Control+minus"));
+        for (text, written) in [
+            ("ctrl--", "Control+minus"),
+            ("ctrl-shift--", "Shift+Control+minus"),
+            ("ctrl -", "Control+minus"),
+            ("Ctrl+-", "Control+minus"),
+        ] {
             let message = canonical(text).expect_err(text);
             assert_eq!(message, format!("\"{text}\" is not a chord: write {written}"));
         }

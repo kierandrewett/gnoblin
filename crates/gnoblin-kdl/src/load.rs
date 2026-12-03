@@ -10,7 +10,8 @@
 //! | Hidden files    | No wildcard (`*`, `?`, `[...]`, `**`) matches a leading `.`; write it out. Directories are never included. |
 //! | Empty glob      | Not an error. A drop-in directory may be empty or missing. A directory that exists and cannot be listed is an error. |
 //! | Missing file    | An error naming the include line. With `optional=true`, a missing file is a warning. A dangling symlink is a missing file. |
-//! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, a named pipe, a device or a socket, invalid UTF-8. A named pipe or a device is refused without waiting for it. |
+//! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, a named pipe, a device other than the null device or a socket, invalid UTF-8. A named pipe or a device is refused without waiting for it. |
+//! | Masked file     | A file linked to `/dev/null` reads as empty and includes nothing; masking two files is no second include. |
 //! | Syntax error    | Always an error, in any file, optional or not.                                                |
 //! | Position        | The included nodes take the place of the `include` line.                                      |
 //! | Recursion       | Allowed. More than 16 levels deep is an error.                                                |
@@ -302,7 +303,8 @@ pub fn load_opened(root: &Path, opened: Result<&fs::File, &io::Error>, options: 
 }
 
 /// Opens the file at `path` to read it, without waiting: a named pipe with no writer, or a device, would hold the reader (and
-/// a session's IPC behind it) until something wrote to it. Only a regular file opens; anything else is refused by what it is.
+/// a session's IPC behind it) until something wrote to it. Only a regular file opens, and the null device, which reads as an
+/// empty file (a file linked to `/dev/null` is masked); anything else is refused by what it is.
 ///
 /// # Errors
 ///
@@ -316,20 +318,21 @@ pub fn open(path: &Path) -> io::Result<fs::File> {
             // A socket cannot be opened at all: say what it is rather than the kernel's "no such device or address".
             return Err(fs::metadata(path)
                 .ok()
-                .and_then(|metadata| not_a_file(metadata.file_type()))
+                .and_then(|metadata| not_a_file(&metadata))
                 .map_or_else(|| io::Error::from(errno), io::Error::other));
         }
     };
-    match not_a_file(file.metadata()?.file_type()) {
+    match not_a_file(&file.metadata()?) {
         Some(kind) => Err(io::Error::other(kind)),
         None => Ok(file),
     }
 }
 
-/// What a path that is not a regular file is, as the reason it cannot be read; `None` for a regular file.
-fn not_a_file(kind: fs::FileType) -> Option<&'static str> {
+/// What a path that is not a regular file is, as the reason it cannot be read; `None` for a regular file or the null device.
+fn not_a_file(metadata: &fs::Metadata) -> Option<&'static str> {
     use std::os::unix::fs::FileTypeExt as _;
-    if kind.is_file() {
+    let kind = metadata.file_type();
+    if kind.is_file() || is_null_device(metadata) {
         None
     } else if kind.is_dir() {
         Some("is a directory")
@@ -342,6 +345,14 @@ fn not_a_file(kind: fs::FileType) -> Option<&'static str> {
     } else {
         Some("is not a regular file")
     }
+}
+
+/// Whether `metadata` is the null device's: the device `/dev/null` is, wherever its node is.
+fn is_null_device(metadata: &fs::Metadata) -> bool {
+    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+    metadata.file_type().is_char_device()
+        && fs::metadata("/dev/null")
+            .is_ok_and(|null| null.file_type().is_char_device() && null.rdev() == metadata.rdev())
 }
 
 struct Loader<'a> {
@@ -632,6 +643,12 @@ impl Loader<'_> {
                 return;
             }
         };
+        // A file linked to `/dev/null` is masked, the usual way to switch a drop-in off (`ln -s /dev/null conf.d/20-x.kdl`):
+        // it includes nothing, and two masked files are not one file included twice.
+        if fs::metadata(&canonical).is_ok_and(|metadata| is_null_device(&metadata)) {
+            self.watch.add_file(path);
+            return;
+        }
         if self.chain.iter().any(|(known, _)| *known == canonical) {
             let mut names: Vec<String> = self
                 .chain
