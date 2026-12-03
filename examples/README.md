@@ -78,7 +78,7 @@ The numbers 11 to 18 are behaviours, not shells, and run on the examples above:
 | 12  | Library upgrade without recompiling        | the stored shells of `tests/modular/golden` (built once against ABI 1.0) on the libraries of a later minor                |
 | 13  | `gnoblin` discovers a user shell           | put `shell.so`, `shell.py`, `shell.js` or `shell.ts` in `~/.config/gnoblin/` and run `gnoblin`                            |
 | 14  | A system-installed shell by name           | a launcher file `tiler.toml` in `/usr/share/gnoblin/shells/`, then `gnoblin --shell tiler` (`gnoblin --list-shells`)      |
-| 15  | Several shells discovered                  | two shells in one tier are an error that lists them; a shell named `default`, or `[shell] default` in `config.toml`, wins |
+| 15  | Several shells discovered                  | two shells in one tier are an error that lists them; a shell named `default` wins                                         |
 | 16  | Clear failure when there is no shell       | `gnoblin` with no shell anywhere says where it looked and starts no compositor                                            |
 | 17  | Correct operation without `libgnoblin-std` | examples 1, 4 and 8 on an install with no std library; a shell that imports std is told which library is missing          |
 | 18  | Recovery from a failed reload              | build a broken `10-hot-reload` while it runs: the running shell keeps serving and the log gives the reason                |

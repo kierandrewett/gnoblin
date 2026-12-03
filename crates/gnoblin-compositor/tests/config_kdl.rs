@@ -449,3 +449,64 @@ fn a_config_kdl_that_appears_broken_is_refused_and_a_repaired_one_applies() {
     files.save("config.kdl", MOUSE_FAST);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 }
+
+#[test]
+fn a_shell_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_settings() {
+    let files = Files::new();
+    files.write("config.kdl", MOUSE_FAST);
+    let (first, tap) = files.start();
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    first.stop().expect("the first session stops");
+
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let tap = OutputTap::new();
+    let (_second, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let mut runtime = runtime(&mut ends);
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    // The shell commits while the file is still broken: the file's last accepted sections stay over it.
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    let document = document_of(&mut runtime);
+    assert!(document.contains(r#""speed":0.5"#), "{document}");
+}
+
+#[test]
+fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_document() {
+    let files = Files::new();
+    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.ts"));
+    let tap = OutputTap::new();
+    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| {
+        config.output_tap = Some(tap.clone());
+        StartupDocument::from_config_file(
+            files.source().with_shell_home(Some(shell_home.clone())),
+            Some(shell_home.clone()),
+        )
+        .apply_with(config, Some("headless"), &HostView::default(), None)
+        .expect("the headless backend is chosen");
+    });
+    let mut runtime = runtime(&mut ends);
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    files.write("config.kdl", "input {\n    mouse {\n");
+    wait_for("a reload names the syntax error", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (reload.code != 0).then_some(())
+    });
+    runtime
+        .commit_config(br#"{"keyring":{"enabled":true}}"#)
+        .expect("the runtime commits again");
+    let store = Store::new(files.state.path());
+    wait_for("the shell's last good is the second commit", || {
+        let kept = store.load(&files.path("shell.ts")).ok()?;
+        kept.config
+            .keyring
+            .and_then(|keyring| keyring.enabled)
+            .filter(|enabled| *enabled)
+            .map(|_| ())
+    });
+    assert!(
+        store.load(&files.path("config.kdl")).is_err(),
+        "nothing is kept for a config.kdl that never read"
+    );
+}

@@ -138,3 +138,55 @@ fn json_output_names_the_file_and_lists_the_warnings() {
         "{json}"
     );
 }
+
+#[test]
+fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
+    let root = config_home(
+        "overview false\nmy-tiler {\n    path \"~/libtiler.so\"\n    isolate true\n}\ncursr {\n    size 24\n}\n",
+        &[],
+    );
+    let run = validate(root.path(), &[]);
+    assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
+    let out = text(&run.stdout);
+    assert!(out.starts_with("valid\nwarning: "), "{out}");
+    assert!(out.contains("cursr"), "{out}");
+    assert!(!out.contains("my-tiler") && !out.contains("overview"), "{out}");
+
+    let root = config_home("my-tiler {\n    isolate \"yes\"\n}\n", &[]);
+    let run = validate(root.path(), &[]);
+    assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
+    assert!(text(&run.stderr).contains("config.kdl:2:"), "{}", text(&run.stderr));
+}
+
+#[test]
+fn a_directory_given_as_the_file_is_refused() {
+    let root = config_home("monitors {\n    global-scale 2\n}\n", &[]);
+    let directory = root.path().join("gnoblin");
+    let run = validate(root.path(), &[directory.to_str().expect("a UTF-8 path")]);
+    assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
+    assert!(text(&run.stderr).contains("cannot read"), "{}", text(&run.stderr));
+}
+
+#[test]
+fn a_dangling_config_kdl_symlink_is_refused_and_not_reported_absent() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let dir = root.path().join("gnoblin");
+    fs::create_dir_all(&dir).expect("the config directory");
+    std::os::unix::fs::symlink(dir.join("nowhere.kdl"), dir.join("config.kdl")).expect("a dangling link");
+    let run = validate(root.path(), &[]);
+    assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
+    assert!(!text(&run.stdout).contains("there is no"), "{}", text(&run.stdout));
+}
+
+#[test]
+fn json_output_for_a_refused_file_is_json_and_names_the_place() {
+    let root = config_home("monitors {\n    global-scale 9\n}\n", &[]);
+    let run = validate(root.path(), &["--json"]);
+    assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
+    let stderr = text(&run.stderr);
+    let json: serde_json::Value =
+        serde_json::from_str(stderr.trim()).unwrap_or_else(|error| panic!("{error}: {stderr}"));
+    let rendered = json.to_string();
+    assert!(rendered.contains("invalid-config"), "{rendered}");
+    assert!(rendered.contains("config.kdl:2:"), "{rendered}");
+}

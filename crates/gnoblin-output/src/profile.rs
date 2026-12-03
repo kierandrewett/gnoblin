@@ -279,6 +279,18 @@ impl ProfileStore {
         }
     }
 
+    /// Makes every profile of `connector` forget its scale: the connector may hold one per monitor identity that was ever
+    /// plugged into it, and each would bring its scale back when that monitor returns.
+    pub fn forget_scale(&mut self, connector: &str) {
+        for profile in self
+            .profiles
+            .iter_mut()
+            .filter(|profile| profile.connector == connector)
+        {
+            profile.scale = None;
+        }
+    }
+
     /// Every profile, in the order they were first kept.
     #[must_use]
     pub fn all(&self) -> &[OutputProfile] {

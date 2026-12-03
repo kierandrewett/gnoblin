@@ -268,14 +268,22 @@ fn no_plugin_is_bundled_yet() {
 }
 
 #[test]
-fn a_quoted_true_is_a_string_and_is_refused_where_a_boolean_is_wanted() {
-    let (sections, errs) = sections_of("p {\n    enabled \"true\"\n}\nq \"false\"\n", &[]);
+fn a_bare_or_hash_boolean_casts_and_a_quoted_one_is_refused_with_how_to_write_it() {
+    let (sections, errs) = sections_of("p {\n    enabled false\n    watch #true\n}\nq false\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!((sections[0].enabled, sections[0].watch), (Some(false), Some(true)));
+    assert_eq!(sections[1].enabled, Some(false));
+    let (sections, errs) = sections_of(
+        "p {\n    enabled \"true\"\n}\nq \"false\"\nr {\n    watch \"yes\"\n}\n",
+        &[],
+    );
+    assert!(sections.is_empty());
     assert_eq!(
         errs,
         vec![
-            "config.kdl:2:13: expected true or false, not the string \"true\"; write it without quotes",
-            "config.kdl:4:3: expected true or false, not the string \"false\"; write it without quotes",
+            "config.kdl:2:13: expected true or false; \"true\" in quotes is a string, write true",
+            "config.kdl:4:3: expected true or false; \"false\" in quotes is a string, write false",
+            "config.kdl:6:11: expected true or false, not \"yes\"",
         ]
     );
-    assert!(sections.is_empty());
 }

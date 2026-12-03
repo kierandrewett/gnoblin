@@ -29,8 +29,8 @@ pub(crate) struct ConfigWatcher {
     watcher: RecommendedWatcher,
     /// What an event is compared with, shared with the callback.
     set: Arc<Mutex<WatchSet>>,
-    /// The directories being watched now.
-    directories: Vec<PathBuf>,
+    /// The directories being watched now, and whether each is watched recursively.
+    directories: Vec<(PathBuf, bool)>,
 }
 
 impl ConfigWatcher {
@@ -82,12 +82,18 @@ impl ConfigWatcher {
         for gone in self
             .directories
             .iter()
-            .filter(|known| !wanted.iter().any(|(path, _)| path == known))
+            .filter(|(known, was_recursive)| {
+                // A directory that stops being watched, or stops being watched recursively, gives up its watches: watching it
+                // again without recursion would leave the watches of its children behind.
+                !wanted
+                    .iter()
+                    .any(|(path, recursive)| *path == known.as_path() && (*recursive || !was_recursive))
+            })
             .cloned()
             .collect::<Vec<_>>()
         {
             // A directory that was deleted is already unwatched by the kernel.
-            let _ = self.watcher.unwatch(&gone);
+            let _ = self.watcher.unwatch(&gone.0);
             self.directories.retain(|known| *known != gone);
         }
         for (path, recursive) in wanted {
@@ -99,8 +105,10 @@ impl ConfigWatcher {
             // A watch that already exists is replaced, which is how a directory becomes recursive.
             match self.watcher.watch(path, mode) {
                 Ok(()) => {
-                    if !self.directories.iter().any(|known| known == path) {
-                        self.directories.push(path.to_path_buf());
+                    if let Some(known) = self.directories.iter_mut().find(|(known, _)| known == path) {
+                        known.1 = recursive;
+                    } else {
+                        self.directories.push((path.to_path_buf(), recursive));
                     }
                 }
                 Err(error) => {
@@ -159,5 +167,49 @@ mod tests {
         let root = directory.path();
         let set = set_of(root, "include \"later.kdl\" optional=#true\n");
         assert!(concerns(&set, &root.join("later.kdl")));
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use std::fs;
+    use std::sync::mpsc;
+
+    use gnoblin_kdl::WatchDirectory;
+
+    use super::*;
+
+    /// A set that watches `directory` and reads `file`.
+    fn set_of(directory: &Path, recursive: bool, file: &Path) -> WatchSet {
+        WatchSet {
+            files: vec![file.to_path_buf()],
+            directories: vec![WatchDirectory {
+                path: directory.to_path_buf(),
+                recursive,
+            }],
+            ..WatchSet::default()
+        }
+    }
+
+    #[test]
+    fn a_directory_that_stops_being_watched_recursively_gives_up_its_children() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let child = directory.path().join("conf.d");
+        fs::create_dir(&child).expect("the child");
+        let file = child.join("10-a.kdl");
+        let (events, received) = mpsc::channel();
+        let mut watcher = ConfigWatcher::start(events, &set_of(directory.path(), true, &file)).expect("a watcher");
+        fs::write(&file, "a\n").expect("the file");
+        received
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the recursive watch sees a file in the child");
+        // The glob went away: the parent is watched without recursion, and the child's watch must go with it.
+        watcher.update(&set_of(directory.path(), false, &file));
+        while received.recv_timeout(Duration::from_millis(300)).is_ok() {}
+        fs::write(&file, "b\n").expect("the file is written again");
+        assert!(
+            received.recv_timeout(Duration::from_millis(500)).is_err(),
+            "the child is no longer watched"
+        );
     }
 }

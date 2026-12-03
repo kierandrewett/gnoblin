@@ -1,6 +1,6 @@
 //! The language a shell is written in, as far as discovery can tell.
 //!
-//! Detection is the first four steps of the loader's table: a `language` key in a launcher file or in `[shell]`
+//! Detection is the first four steps of the loader's table: a `language` key in a launcher file
 //! wins; else a file that starts with the ELF magic is native; else the extension decides. Nothing reads a shebang.
 //! What to do with an [`Language::Other`] (look for a `libgnoblin-runtime-X.so`) is the loader's business, not
 //! discovery's.

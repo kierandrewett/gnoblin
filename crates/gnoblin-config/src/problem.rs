@@ -28,11 +28,6 @@ pub enum Fault {
         /// Every key the table does accept, spelled as the document spells it.
         accepted: &'static [&'static str],
     },
-    /// The key used to exist and is now refused with an explanation.
-    Removed {
-        /// What replaces it, or why it is gone.
-        detail: String,
-    },
     /// The value has the wrong shape: a list where a table belongs.
     WrongType {
         /// What was expected, as a noun phrase: `a table`, `a boolean`.
@@ -85,7 +80,6 @@ impl fmt::Display for Fault {
                 }
                 Ok(())
             }
-            Fault::Removed { detail } => write!(formatter, "no longer supported; {detail}"),
             Fault::WrongType { expected, found } => write!(formatter, "expected {expected}, found {found}"),
             Fault::Missing { expected } => write!(formatter, "required: {expected}"),
             Fault::UnsupportedValue { expected } => write!(formatter, "expected {expected}"),

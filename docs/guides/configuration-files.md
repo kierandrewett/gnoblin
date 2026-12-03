@@ -3,13 +3,16 @@
 Gnoblin reads two kinds of file from the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
 variable is an absolute path:
 
-- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and one
-  section for each plugin. It is data, written in [KDL](https://kdl.dev), and it can include other files.
+- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and sections
+  for plugins (see [Plugin sections](#plugin-sections)). It is data, written in [KDL](https://kdl.dev), and it can include
+  other files.
 - A shell file is a program. It runs from top to bottom against live objects such as `gnoblin.input`, `gnoblin.workspaces`
   and `gnoblin.clients`, and what it sets is what the desktop does.
 
-Both are optional. A setting in `config.kdl` wins over the same setting a shell file sets, so `config.kdl` is the place for
-what you always want and the shell file is the place for behaviour.
+Both are optional. A shell can commit a document of its own. The session applies that document with each top-level section of
+`config.kdl` laid over it, and a section is replaced whole, not setting by setting: a section `config.kdl` names is
+`config.kdl`'s entirely, and a section it leaves out is the shell's. So `config.kdl` is the place for what you always want and
+the shell file is the place for behaviour.
 
 ## Write config.kdl
 
@@ -43,8 +46,10 @@ output "DP-1" {
 }
 ```
 
-A line starts a comment with `//`, and `/-` in front of a node turns the whole node off. Strings are written in double quotes
-and booleans as `true` and `false`; any other word where a boolean belongs is an error that says `expected true or false`.
+A line starts a comment with `//`, and `/-` in front of a node turns the whole node off. Strings are written in double quotes.
+A boolean is written `true` or `false` bare, or `#true` or `#false` (the KDL spelling); both mean the same. A quoted `"true"`
+is a string, and where a boolean belongs it is an error that says `expected true or false; "true" in quotes is a string, write
+true`, as is any other word. A bare `true` or `false` where a string belongs is refused too.
 
 Check a file without starting a session:
 
@@ -54,8 +59,8 @@ gnoblinctl config validate ./other.kdl    # one file you name
 ```
 
 With no file, an absent `config.kdl` is valid: the session starts from the built-in configuration. The check prints each
-problem as `file:line:column: text`, and exits 1 when there is an error. A setting no plugin owns is a
-warning, and the file still validates.
+problem as `file:line:column: text`, and exits 1 when there is an error. A top-level section whose name is within two typing
+mistakes of a compositor section (see [Plugin sections](#plugin-sections)) is a warning, and the file still validates.
 
 ## Split config.kdl into files
 
@@ -131,22 +136,24 @@ overview false
 A node that has a block takes no properties: `output "DP-1" scale=2 { }` is an error that says `properties are not allowed on a
 block`. Write them as settings inside the block. A node without a block may have them (`position x=0 y=0`).
 
-Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1`, `Mod4+Shift+1` and
-`Super+Shift+1` are one key.
+Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1` and `Super+Shift+1` are one
+key. Write the logo key as `Super`: `Mod4` (and `Logo`) are refused with a message, not read as `Super`.
 
-## Turn plugins on and off
+## Plugin sections
 
-A plugin is set up in a top-level section named after it. Any top-level node that is not one of the compositor's own sections
-(`input`, `output`, `window-management` and so on) is a plugin section. There is no list of plugins to keep in step.
+A top-level node that is not one of the compositor's own sections (`input`, `output`, `window-management` and so on) is a
+plugin section: it is read, checked and kept whole in the document, so a mistake in one is reported with its file, line and
+column. **Nothing loads plugins yet.** The plugin host arrives in a later phase, so today a plugin section changes nothing
+about the running desktop. What follows is the syntax that host will read; write it now and it will be checked, but do not
+expect `path`, `command`, `isolate` or `watch` to start or reload anything.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// A bundled plugin is on until its section says otherwise. `overview false` is the short form of
-// `overview { enabled false }`.
+// `overview false` is the short form of `overview { enabled false }`.
 overview false
 
-// A section with settings. The plugin reads its own keys; the five below are Gnoblin's.
+// A section with settings. The plugin will read its own keys; the five below are Gnoblin's.
 dwindle {
     ratio 0.6
 }
@@ -166,17 +173,20 @@ clock-sync {
 }
 ```
 
-| Key       | Value   | What it does                                         |
-| --------- | ------- | ---------------------------------------------------- |
-| `enabled` | boolean | `false` turns the plugin off, `true` turns it on     |
-| `path`    | string  | The file to load instead of searching for the plugin |
-| `command` | string  | The program of a plugin that runs as one             |
-| `isolate` | boolean | Run the plugin in a child process                    |
-| `watch`   | boolean | Reload the plugin when its file changes              |
+| Key       | Value   | Meaning for the plugin host                           |
+| --------- | ------- | ----------------------------------------------------- |
+| `enabled` | boolean | `false` turns the plugin off, `true` turns it on      |
+| `path`    | string  | The file to load instead of searching for the plugin  |
+| `command` | string  | The program of a plugin that runs as one              |
+| `isolate` | boolean | Run the plugin in a child process                     |
+| `watch`   | boolean | Reload the plugin when its file changes               |
 
-Every other key in a plugin section belongs to the plugin. A section that names a plugin that is not installed is ignored,
-so turning a plugin off never breaks the file. A name one typing mistake away from one of the compositor's sections, such as
-`cursr`, is a warning that says what you probably meant.
+The five keys are checked now: `enabled`, `isolate` and `watch` must be booleans, and `path` and `command` strings. Every other
+key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled yet, so a section with no
+settings of its own is only kept.
+
+A name within two typing mistakes of one of the compositor's sections, such as `cursr`, is a warning that says what you
+probably meant. Any other name is accepted without a word, because it may be a plugin the file's reader has never heard of.
 
 ## Reload config.kdl
 
@@ -185,8 +195,15 @@ save-and-rename, or adding a file to a glob's directory applies the new document
 yet watches the nearest directory above it, so creating `conf.d/` counts.
 
 - A setting you delete is back to its default.
-- A document with an error anywhere keeps the running configuration. `gnoblinctl config reload` prints the error with its file,
-  line and column.
+- A syntax error, an include that cannot be read or a missing non-optional include leaves no document: the running
+  configuration stays as it was, and `gnoblinctl config reload` prints the error with its file, line and column and exits 1.
+- A section that does not validate is salvaged, not fatal. At login the section is dropped and the rest is used. In a running
+  session the section keeps the value it had in the last accepted document (a section that had none is dropped), and the
+  reload exits 0 with a note that names the file, line and column of the problem.
+- If `config.kdl` cannot be read at login, the session starts from the last document it accepted, or from the built-in
+  configuration when there is none. The files are watched all the same, so repairing the file applies it.
+- `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to the shell file;
+  see [Check and reload](#check-and-reload).
 
 ## Choose the file
 
@@ -211,7 +228,7 @@ Gnoblin runs one shell, chosen at start. It takes the first of these that names 
 5. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
 6. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
 
-`config.kdl` takes no part in this choice. A shell that is a plugin is loaded from its own section, described above.
+`config.kdl` takes no part in this choice, and no plugin is loaded from it yet (see [Plugin sections](#plugin-sections)).
 
 With no user config, the session runs the stock config. `gnoblin --list-shells` prints the shells Gnoblin can see and the
 one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no system directory such
@@ -240,11 +257,17 @@ gnoblinctl config get           # print what the compositor last accepted
 gnoblinctl config reload        # reload now
 ```
 
+`gnoblinctl check` takes a `.ts`, `.py` or `.js` file. It does not check a Rust library (`.so`): the file is read as a
+configuration file and refused.
+
 - Saving the file reloads a running TypeScript or Python shell. The shell watches the config directory, so a change to
   any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
   watched.
 - A Rust shell reloads when you rebuild its library or run `gnoblinctl shell reload`.
-- A reload commits the whole document your files describe, so a statement you delete is back to its default.
+- `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
+  reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
+  `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it
+  describes, so a statement you delete is back to its default.
 - A failed reload keeps the running config, and `gnoblinctl config reload` prints the error with its file, line and column.
 
 ## Replace the stock setup

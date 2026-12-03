@@ -4,7 +4,7 @@
 #
 # Why TOML in the crate rather than code: the same reason the object schema is
 # TOML (crates/gnoblin-schema/src/parse.rs). A setting's existence, type, range,
-# default, accepted-values text, `since`, overridability and deprecated spellings
+# default, accepted-values text, `since` and overridability
 # are facts about the document, not about how it is read; declaring them as data
 # lets one generator produce the Rust, the reference and the stubs from one
 # source, and lets CI compare the three. The parsers it emits still report a
@@ -17,15 +17,14 @@
 # with `hook`, and `crates/gnoblin-config/src/hooks.rs` must define it; a field
 # may not name a hook, because a hook is about a whole table.
 #
-# Layout: enums, then aliases, then records in dependency order (a record is
+# Layout: enums, then records in dependency order (a record is
 # declared before the field that uses it), then sections in document-key order.
 # Every `since` is a full `x.y.z` release: the document layer ships with the
 # rewrite at 0.2.0.
 format = 1
 
 # --- Enumerated settings -----------------------------------------------------
-# `setting` is the key the alias table looks up, so it is the document key the
-# value is ordinarily written under.
+# `setting` is the document key the value is ordinarily written under.
 
 [[enum]]
 name = "Blur"
@@ -1720,7 +1719,6 @@ since = "0.2.0"
 key = "window-management"
 type = "WindowManagement"
 doc = "Stacking, focus and placement policy."
-hook = "window_management"
 overridable = true
 
 [[section.field]]

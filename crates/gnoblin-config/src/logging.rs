@@ -4,27 +4,29 @@
 //! with the configuration through the log. [`logging_from_environment`] therefore returns the
 //! problem as an error, and the caller reports it once logging is up.
 
-use crate::{Environment, Logging, Store, locate};
+use crate::kdl::startup_document;
+use crate::{Environment, Logging, Store};
 
-/// The `logging` section of the last accepted configuration.
+/// The `logging` section of the configuration this process starts from: the `config.kdl` there is, else the last accepted
+/// configuration.
 ///
-/// With no state directory or no configuration file there is nothing to read, and the defaults
-/// apply. A configuration that exists but cannot be read is an error: the defaults still apply,
-/// and the caller says why.
+/// With no state directory and no `config.kdl`, or no configuration file at all, there is nothing to read, and the defaults
+/// apply. A configuration that exists but cannot be read is an error: the defaults still apply, and the caller says why.
 ///
 /// # Errors
 ///
 /// A human-readable description when the last accepted configuration cannot be read.
 pub fn logging_from_environment() -> Result<Logging, String> {
-    let Some(store) = Store::from_env() else {
-        return Ok(Logging::default());
-    };
-    let Ok(path) = locate(&Environment::from_env()) else {
-        return Ok(Logging::default());
-    };
-    match store.load(path.path()) {
-        Ok(stored) => Ok(stored.config.logging.unwrap_or_default()),
-        Err(error) if error.is_absent() => Ok(Logging::default()),
-        Err(error) => Err(format!("configuration not readable: {error}")),
-    }
+    logging_in(Store::from_env().as_ref(), &Environment::from_env())
+}
+
+/// [`logging_from_environment`] for a given state directory and environment.
+///
+/// # Errors
+///
+/// A human-readable description when the last accepted configuration cannot be read.
+pub fn logging_in(store: Option<&Store>, environment: &Environment) -> Result<Logging, String> {
+    Ok(startup_document(store, environment)?
+        .and_then(|config| config.logging)
+        .unwrap_or_default())
 }

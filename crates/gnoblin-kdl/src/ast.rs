@@ -14,6 +14,9 @@ pub enum Scalar {
     Null,
     /// `#true` or `#false`.
     Bool(bool),
+    /// A bare `true` or `false`, written without the `#`: a boolean wherever one is expected, and the word to a plugin
+    /// until the phase-2 typed `Config` casts it. A quoted `"true"` is a [`Scalar::Str`] and is never cast.
+    Bare(bool),
     /// A whole number. KDL numbers are 128 bit; a document value is 64 bit and the lowering says so when one does not fit.
     Int(i128),
     /// A number with a fraction or an exponent.
@@ -28,7 +31,7 @@ impl Scalar {
     pub fn kind(&self) -> &'static str {
         match self {
             Scalar::Null => "`#null`",
-            Scalar::Bool(_) => "a boolean",
+            Scalar::Bool(_) | Scalar::Bare(_) => "a boolean",
             Scalar::Int(_) => "an integer",
             Scalar::Float(_) => "a number",
             Scalar::Str(_) => "a string",
@@ -40,7 +43,7 @@ impl Scalar {
     pub fn key_text(&self) -> String {
         match self {
             Scalar::Null => "#null".to_owned(),
-            Scalar::Bool(flag) => flag.to_string(),
+            Scalar::Bool(flag) | Scalar::Bare(flag) => flag.to_string(),
             Scalar::Int(number) => number.to_string(),
             Scalar::Float(number) => number.to_string(),
             Scalar::Str(text) => text.clone(),
@@ -65,17 +68,17 @@ impl Scalar {
         }
     }
 
-    /// The boolean this value is where a boolean is expected: `#true` or `#false`, which is also what a bare `true` or `false`
-    /// is read as. A quoted `"true"` is a string and is refused, as is anything else; the error names what is accepted.
+    /// The boolean this value is where a boolean is expected: `#true` or `#false`, or a bare `true` or `false`. A quoted
+    /// `"true"` is a string and is refused, as is anything else; the error says what is accepted.
     ///
     /// # Errors
     ///
     /// A message of the form `expected true or false, not "yes"`.
     pub fn flag(&self) -> Result<bool, String> {
         match self {
-            Scalar::Bool(flag) => Ok(*flag),
+            Scalar::Bool(flag) | Scalar::Bare(flag) => Ok(*flag),
             Scalar::Str(text) if text == "true" || text == "false" => Err(format!(
-                "expected true or false, not the string \"{text}\"; write it without quotes"
+                "expected true or false; \"{text}\" in quotes is a string, write {text}"
             )),
             other => Err(format!("expected true or false, not {}", other.quoted())),
         }
@@ -86,6 +89,7 @@ impl Scalar {
         match self {
             Scalar::Null => "`#null`".to_owned(),
             Scalar::Bool(flag) => format!("`#{flag}`"),
+            Scalar::Bare(flag) => flag.to_string(),
             Scalar::Int(number) => number.to_string(),
             Scalar::Float(number) => number.to_string(),
             Scalar::Str(text) => format!("\"{text}\""),
@@ -174,8 +178,10 @@ fn span_of(file: FileId, map: &Rewritten, offset: usize, len: usize) -> Span {
     }
 }
 
-fn scalar(value: &KdlValue) -> Scalar {
+fn scalar(value: &KdlValue, bare: bool) -> Scalar {
     match value {
+        // A bare `true` or `false`, which the pre-pass quoted.
+        KdlValue::String(text) if bare => Scalar::Bare(text == "true"),
         KdlValue::String(text) => Scalar::Str(text.clone()),
         KdlValue::Integer(number) => Scalar::Int(*number),
         KdlValue::Float(number) => Scalar::Float(*number),
@@ -190,16 +196,17 @@ fn convert_node(node: &KdlNode, file: FileId, map: &Rewritten) -> Node {
     for entry in node.entries() {
         let ty = entry.ty().map(|ty| ty.value().to_owned());
         let span = span_of(file, map, entry.span().offset(), entry.span().len());
+        let bare = map.rewrote_within(entry.span().offset(), entry.span().len());
         match entry.name() {
             None => args.push(Arg {
-                value: scalar(entry.value()),
+                value: scalar(entry.value(), bare),
                 ty,
                 span,
             }),
             Some(name) => {
                 let prop = Prop {
                     name: name.value().to_owned(),
-                    value: scalar(entry.value()),
+                    value: scalar(entry.value(), bare),
                     ty,
                     span,
                 };

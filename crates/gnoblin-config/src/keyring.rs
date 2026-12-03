@@ -12,7 +12,8 @@
 
 use std::path::Path;
 
-use crate::{Config, Environment, Store, locate};
+use crate::kdl::startup_document;
+use crate::{Config, Environment, Store};
 
 impl Config {
     /// Whether `keyring.enabled` is true. An absent section or field leaves the built-in keyring
@@ -50,20 +51,23 @@ pub fn keyring_enabled_from_environment() -> Result<bool, String> {
     last_good_keyring_enabled_from_environment().map(|flag| flag.unwrap_or(true))
 }
 
-/// The `keyring.enabled` flag of the last accepted configuration, or `None` when there is no last
-/// accepted file to read.
+/// The `keyring.enabled` flag of the configuration this process starts from (the `config.kdl` there is, else the last accepted
+/// file), or `None` when there is none to read.
 ///
 /// # Errors
 ///
 /// A human-readable description when the last accepted configuration exists but cannot be read.
 pub fn last_good_keyring_enabled_from_environment() -> Result<Option<bool>, String> {
-    let Some(store) = Store::from_env() else {
-        return Ok(None);
-    };
-    let Ok(path) = locate(&Environment::from_env()) else {
-        return Ok(None);
-    };
-    last_good_keyring_enabled_from_store(&store, path.path())
+    keyring_enabled_in(Store::from_env().as_ref(), &Environment::from_env())
+}
+
+/// [`last_good_keyring_enabled_from_environment`] for a given state directory and environment.
+///
+/// # Errors
+///
+/// A human-readable description when the last accepted configuration exists but cannot be read.
+pub fn keyring_enabled_in(store: Option<&Store>, environment: &Environment) -> Result<Option<bool>, String> {
+    Ok(startup_document(store, environment)?.map(|config| config.keyring_enabled()))
 }
 
 /// Whether the document at `source`, read through `store`, enables the built-in keyring. The
@@ -76,8 +80,8 @@ pub fn keyring_enabled_from_store(store: &Store, source: &Path) -> Result<bool, 
     last_good_keyring_enabled_from_store(store, source).map(|flag| flag.unwrap_or(true))
 }
 
-/// [`last_good_keyring_enabled_from_environment`] for the document at `source`, read through
-/// `store`. `None` when there is no document.
+/// The flag of the document at `source`, read through `store`. `None` when there is no document for that file: none was kept, or
+/// the one that was kept came from another configuration file.
 ///
 /// # Errors
 ///
@@ -85,7 +89,7 @@ pub fn keyring_enabled_from_store(store: &Store, source: &Path) -> Result<bool, 
 pub fn last_good_keyring_enabled_from_store(store: &Store, source: &Path) -> Result<Option<bool>, String> {
     match store.load(source) {
         Ok(stored) => Ok(Some(stored.config.keyring_enabled())),
-        Err(error) if error.is_absent() => Ok(None),
+        Err(error) if error.is_absent() || error.is_other_source() => Ok(None),
         Err(error) => Err(format!("configuration not readable: {error}")),
     }
 }

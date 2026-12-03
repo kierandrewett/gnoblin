@@ -327,7 +327,6 @@ pub const HOOKS: &[&str] = &[
     "output",
     "pad_button",
     "tablet",
-    "window_management",
     "workspace",
     "workspaces",
     "xwayland",
@@ -911,13 +910,23 @@ fn render_rust(schema: &Schema) -> String {
 /// still a list and the items of a record list stay in the order they were written.
 fn render_shapes(schema: &Schema, text: &mut String) {
     let records: BTreeMap<&str, &TableDecl> = schema.record.iter().map(|decl| (decl.rust_name(), decl)).collect();
-    let mut shapes: Vec<(String, &'static str, Option<String>)> = Vec::new();
+    let mut shapes: Vec<ShapeDecl> = Vec::new();
     for section in schema.section.iter().filter(|section| !section.carried) {
         if let Some(spread) = &section.spread {
             let record = spread.record.as_deref().unwrap_or_default();
             match spread.kind() {
-                Kind::RecordList => shapes.push((section.key.clone(), "RecordList", item_key(&records, record))),
-                Kind::RecordMap => shapes.push((section.key.clone(), "RecordMap", None)),
+                Kind::RecordList => shapes.push(ShapeDecl {
+                    path: section.key.clone(),
+                    kind: "RecordList",
+                    key: item_key(&records, record),
+                    inherit: false,
+                }),
+                Kind::RecordMap => shapes.push(ShapeDecl {
+                    path: section.key.clone(),
+                    kind: "RecordMap",
+                    key: None,
+                    inherit: false,
+                }),
                 _ => continue,
             }
             walk_record(&records, record, &format!("{}.*", section.key), 0, &mut shapes);
@@ -939,11 +948,16 @@ fn render_shapes(schema: &Schema, text: &mut String) {
         "/// Every collection of the document: its path, with `*` for a map entry or a list item, and what it holds."
     );
     let _ = writeln!(text, "pub const SHAPES: &[Shape] = &[");
-    for (path, kind, key_field) in shapes {
-        let key_field = key_field.map_or("None".to_owned(), |name| format!("Some(\"{name}\")"));
+    for shape in shapes {
+        let key_field = shape
+            .key
+            .as_ref()
+            .map_or("None".to_owned(), |(name, _)| format!("Some(\"{name}\")"));
+        let key_integer = shape.key.as_ref().is_some_and(|(_, integer)| *integer);
         let _ = writeln!(
             text,
-            "    Shape {{ path: \"{path}\", kind: ShapeKind::{kind}, key_field: {key_field} }},"
+            "    Shape {{ path: \"{}\", kind: ShapeKind::{}, key_field: {key_field}, key_integer: {key_integer}, inherit: {} }},",
+            shape.path, shape.kind, shape.inherit
         );
     }
     let _ = writeln!(text, "];");
@@ -1026,13 +1040,27 @@ fn flag_field(
     }
 }
 
-/// The field of a record that a key written in a KDL file fills: `id`, else `name`, else `button`.
-fn item_key(records: &BTreeMap<&str, &TableDecl>, record: &str) -> Option<String> {
+/// One collection of the document, as the generated `SHAPES` table lists it.
+struct ShapeDecl {
+    path: String,
+    kind: &'static str,
+    /// For a list of records: the field a key written in the file fills, and whether that field is a whole number.
+    key: Option<(String, bool)>,
+    /// Whether the collection also takes `"inherit"`.
+    inherit: bool,
+}
+
+/// The field of a record that a key written in a KDL file fills: `id`, else `name`, else `button`; and whether it is a whole number.
+fn item_key(records: &BTreeMap<&str, &TableDecl>, record: &str) -> Option<(String, bool)> {
     let decl = records.get(record)?;
-    ["id", "name", "button"]
+    let key = ["id", "name", "button"]
         .into_iter()
-        .find(|candidate| decl.field.iter().any(|field| field.key == *candidate))
-        .map(str::to_owned)
+        .find(|candidate| decl.field.iter().any(|field| field.key == *candidate))?;
+    let integer = decl
+        .field
+        .iter()
+        .any(|field| field.key == key && field.kind() == Kind::Int);
+    Some((key.to_owned(), integer))
 }
 
 fn walk_record(
@@ -1040,7 +1068,7 @@ fn walk_record(
     record: &str,
     path: &str,
     depth: usize,
-    shapes: &mut Vec<(String, &'static str, Option<String>)>,
+    shapes: &mut Vec<ShapeDecl>,
 ) {
     let Some(decl) = records.get(record) else {
         return;
@@ -1055,20 +1083,26 @@ fn walk_field(
     field: &FieldDecl,
     path: &str,
     depth: usize,
-    shapes: &mut Vec<(String, &'static str, Option<String>)>,
+    shapes: &mut Vec<ShapeDecl>,
 ) {
     if depth > 8 {
         return;
     }
     let record = field.record.as_deref().unwrap_or_default();
+    let shape = |kind, key| ShapeDecl {
+        path: path.to_owned(),
+        kind,
+        key,
+        inherit: field.inherit,
+    };
     match field.kind() {
-        Kind::TextList | Kind::FloatList | Kind::EnumList => shapes.push((path.to_owned(), "Scalars", None)),
+        Kind::TextList | Kind::FloatList | Kind::EnumList => shapes.push(shape("Scalars", None)),
         Kind::RecordList => {
-            shapes.push((path.to_owned(), "RecordList", item_key(records, record)));
+            shapes.push(shape("RecordList", item_key(records, record)));
             walk_record(records, record, &format!("{path}.*"), depth, shapes);
         }
         Kind::RecordMap => {
-            shapes.push((path.to_owned(), "RecordMap", None));
+            shapes.push(shape("RecordMap", None));
             walk_record(records, record, &format!("{path}.*"), depth, shapes);
         }
         Kind::Record => walk_record(records, record, path, depth, shapes),

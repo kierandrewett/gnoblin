@@ -169,19 +169,18 @@ there. Tier 6 is the packaged default, described under [The packaged default](#t
 
 ### config.kdl
 
-`config.kdl` does not choose a shell. A desktop is the bundled plugins plus any plugin you enable, and each plugin is turned on
-or off, and told where its file is, in its own section of [config.kdl](/guides/configuration-files):
+`config.kdl` does not choose a shell, and nothing loads a plugin from it yet. Its plugin sections are read and checked, and
+they are the syntax the plugin host will read once it exists: whether a plugin is on, where its file is, and whether it runs
+in a process of its own. See [Plugin sections](/guides/configuration-files#plugin-sections) for what each key will mean:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
-
-// A bundled plugin is on until its section says otherwise.
+// Checked by `gnoblinctl config validate`; read by the plugin host in a later phase.
 overview false
 
-// A plugin that is not bundled is on when its section exists. `path` says where its file is.
 myshell {
     path "~/.local/lib/gnoblin/myshell.so"
-    isolate true    // run it in a process of its own
+    isolate true
 }
 ```
 
@@ -292,9 +291,9 @@ By default the shell runs in the compositor's process, on a thread of its own. A
 compositor: a callback that never returns costs the shell its own events, and the lock screen falls back to the compositor's
 built-in card. A crash in native shell code, though, takes the process with it.
 
-With `gnoblin --isolate`, or `isolate true` in the plugin's section of `config.kdl`, the shell runs as a child of the
-session instead, over the compositor's socket. The guardian restarts it with a back-off if it dies, and a segfault in shell
-code is the shell's alone.
+With `gnoblin --isolate`, the shell runs as a child of the session instead, over the compositor's socket. The guardian restarts
+it with a back-off if it dies, and a segfault in shell code is the shell's alone. (The `isolate` key of a `config.kdl` plugin
+section is checked but nothing reads it yet: no plugin is loaded from `config.kdl`.)
 
 `gnoblinctl shell reload` reaches only a shell in the compositor's process. An isolated shell reloads with `--watch`.
 

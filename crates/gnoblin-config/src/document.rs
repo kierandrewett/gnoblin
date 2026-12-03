@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::engine::{Parser, removed, section_table, unknown_keys};
+use crate::engine::{Parser, section_table, unknown_keys};
 use crate::generated::{
     Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Gesture, Input, InputSources,
     KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, Shortcuts,
@@ -133,57 +133,6 @@ impl Config {
         match &mut document {
             Value::Map(entries) => {
                 let root = Path::root();
-                removed(
-                    entries,
-                    "shell",
-                    &root,
-                    &mut out,
-                    "configure the shell UI in the shell client, and use gnoblin.animation and window rules for compositor animations",
-                );
-                for key in ["window-rules", "workspace-sets"] {
-                    removed(
-                        entries,
-                        key,
-                        &root,
-                        &mut out,
-                        "window rules and workspace sets are not configuration keys: window rules are listeners and `gnoblin.clients.where(...).style` in shell.ts, and the shell has no workspace sets (see /reference)",
-                    );
-                }
-                for key in ["extensions", "extension-dirs", "extension_dirs"] {
-                    removed(
-                        entries,
-                        key,
-                        &root,
-                        &mut out,
-                        "the extension tier was removed: delete the setting, import extra modules from shell.ts (see docs/write-your-first-shell.md), and run a program that needs more as a client of the owner socket (see docs/guides/xr.md)",
-                    );
-                }
-                removed(
-                    entries,
-                    "frame-renderers",
-                    &root,
-                    &mut out,
-                    "the window frame protocol was deleted: Gnoblin draws window decorations itself (the stock Titlebar shell node), so delete the table and stop starting a frame renderer",
-                );
-                removed(
-                    entries,
-                    "layers",
-                    &root,
-                    &mut out,
-                    "the layer registry was deleted and nothing read this table: delete it (layer-shell surfaces keep their zones and bands through the wlr-layer-shell protocol)",
-                );
-                // A refused protocol name is reported with its explanation and taken out of the
-                // table, so the unknown-name pass over `protocols` does not report it as a typo too.
-                if let Some(Value::Map(protocols)) = entries.get_mut("protocols") {
-                    removed(
-                        protocols,
-                        "window-frame-renderer",
-                        &root.key("protocols"),
-                        &mut out,
-                        "the window frame protocol was deleted: Gnoblin draws window decorations itself, so there is no protocol to switch off",
-                    );
-                    protocols.remove("window-frame-renderer");
-                }
                 unknown_keys(entries, &root, &mut out, TOP_LEVEL_KEYS);
                 config.appearance = section_table(entries, "appearance", &root, &mut out)
                     .map(|table| parse_appearance(table, &root.key("appearance"), &mut out));

@@ -127,7 +127,7 @@ pub struct ShellPlan {
     pub language: Option<String>,
     /// Reload the shell when its files change (`--watch`).
     pub watch: bool,
-    /// Run the shell in a process of its own instead of the compositor's (`--isolate` or `[shell] isolate`).
+    /// Run the shell in a process of its own instead of the compositor's (`--isolate`).
     pub isolate: bool,
 }
 

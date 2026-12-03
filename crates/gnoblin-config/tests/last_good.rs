@@ -102,7 +102,7 @@ fn a_document_from_an_older_schema_is_refused_with_its_problem() {
                 report.problems()[0].path.to_string(),
                 "window-management.center-new-windows"
             );
-            assert!(matches!(report.problems()[0].fault, Fault::Removed { .. }));
+            assert!(matches!(report.problems()[0].fault, Fault::UnknownKey { .. }));
         }
         other => panic!("an older schema must be refused, got {other:?}"),
     }

@@ -224,3 +224,30 @@ fn a_supersample_factor_is_kept_in_the_profile_and_changes_no_layout() {
         Some(Some(Scale::integral(2)))
     );
 }
+
+#[test]
+fn forgetting_a_connectors_scale_reaches_every_monitor_identity_kept_for_it() {
+    let mut store = ProfileStore::new();
+    for identity in ["monitor-a", "monitor-b"] {
+        let profile = OutputProfile::new("DP-1", Some(identity.to_owned()))
+            .with(&ProfileChange::parse("scale=1.5").expect("a scale"));
+        store.keep(profile);
+    }
+    store.keep(
+        OutputProfile::new("DP-2", Some("monitor-c".to_owned()))
+            .with(&ProfileChange::parse("scale=2").expect("a scale")),
+    );
+    store.forget_scale("DP-1");
+    for identity in ["monitor-a", "monitor-b"] {
+        assert_eq!(
+            store.find(sighting("DP-1", Some(identity))).map(|kept| kept.scale),
+            Some(None),
+            "{identity}"
+        );
+    }
+    assert_eq!(
+        store.find(sighting("DP-2", Some("monitor-c"))).map(|kept| kept.scale),
+        Some(Some(Scale::integral(2))),
+        "another connector keeps its scale"
+    );
+}

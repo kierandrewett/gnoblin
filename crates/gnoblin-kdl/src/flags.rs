@@ -2,9 +2,9 @@
 //!
 //! KDL 2.0 writes booleans `#true` and `#false` and refuses the bare words (the `kdl` crate stops with "Expected identifier
 //! string"). A config file is written by hand, so `config.kdl` accepts the bare words too: before the text goes to the parser,
-//! each bare `true` or `false` that is a whole argument or property value gets the `#` of the keyword (`true` becomes
-//! `#true`), so it is a real boolean everywhere, in a core section and in a plugin section alike. A quoted `"true"` stays the
-//! string it is, and a core setting that wants a boolean refuses it ([`crate::Scalar::flag`]).
+//! each bare `true` or `false` that is a whole argument or property value is put in quotes, which makes it the string `"true"`
+//! or `"false"`, the same value a quoted one has. Wherever a boolean is expected, [`crate::Scalar::flag`] casts that string to a
+//! boolean and refuses every other word; where a string is expected it is the string.
 //!
 //! The rewrite is narrow on purpose. It leaves alone:
 //!
@@ -17,7 +17,7 @@
 //! rewritten like any other value; the parser then drops it. A slashdash may be followed by a newline, and the word after it
 //! is read as what it would have been without the slashdash.
 //!
-//! The rewritten text is one byte longer for each word, so every span the parser reports is mapped back to the file as written:
+//! The rewritten text is two bytes longer for each word, so every span the parser reports is mapped back to the file as written:
 //! a message points at the original line and column ([`Rewritten::original`]).
 
 /// One rewritten word: where it started in the original and how long it was.
@@ -30,7 +30,7 @@ struct Edit {
 /// The text to parse, and how to find a place in the original again.
 #[derive(Debug)]
 pub(crate) struct Rewritten {
-    /// The text with each bare `true` or `false` value written as the keyword `#true` or `#false`.
+    /// The text with each bare `true` or `false` value in quotes.
     pub(crate) text: String,
     edits: Vec<Edit>,
 }
@@ -41,16 +41,25 @@ impl Rewritten {
         let mut shift = 0;
         for edit in &self.edits {
             let start = edit.start + shift;
-            let end = start + edit.len + 1;
+            let end = start + edit.len + 2;
             if offset <= start {
                 break;
             }
             if offset < end {
                 return edit.start + (offset - start - 1).min(edit.len);
             }
-            shift += 1;
+            shift += 2;
         }
         offset - shift
+    }
+
+    /// Whether a bare word was put in quotes inside the `len` bytes at `offset` of [`Rewritten::text`]: the entry that spans
+    /// them has a bare `true` or `false` for its value.
+    pub(crate) fn rewrote_within(&self, offset: usize, len: usize) -> bool {
+        self.edits.iter().enumerate().any(|(index, edit)| {
+            let start = edit.start + 2 * index;
+            start >= offset && start + edit.len + 2 <= offset + len
+        })
     }
 }
 
@@ -122,7 +131,7 @@ impl Next {
     }
 }
 
-/// Writes each bare `true` and `false` value of `text` as the keyword `#true` or `#false`.
+/// Puts each bare `true` and `false` value of `text` in quotes.
 pub(crate) fn rewrite(text: &str) -> Rewritten {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let at = |index: usize| chars.get(index).map(|(_, character)| *character);
@@ -221,8 +230,9 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
                 let is_property_name = at(index) == Some('=');
                 if is_flag && !next.is_name() && !is_property_name {
                     out.push_str(&text[copied..offset(start)]);
-                    out.push('#');
+                    out.push('"');
                     out.push_str(word);
+                    out.push('"');
                     copied = offset(index);
                     edits.push(Edit {
                         start: offset(start),
@@ -309,15 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_value_becomes_a_keyword_as_an_argument_and_as_a_property_value() {
-        assert_eq!(rewritten("a true\n"), "a #true\n");
-        assert_eq!(rewritten("a x=false y=true\n"), "a x=#false y=#true\n");
+    fn a_bare_value_is_quoted_as_an_argument_and_as_a_property_value() {
+        assert_eq!(rewritten("a true\n"), "a \"true\"\n");
+        assert_eq!(rewritten("a x=false y=true\n"), "a x=\"false\" y=\"true\"\n");
         assert_eq!(
             rewritten("a 1 false {\n    b true\n}\n"),
-            "a 1 #false {\n    b #true\n}\n"
+            "a 1 \"false\" {\n    b \"true\"\n}\n"
         );
-        assert_eq!(rewritten("a (flag)true\n"), "a (flag)#true\n");
-        assert_eq!(rewritten("a {\n    b true }\n"), "a {\n    b #true }\n");
+        assert_eq!(rewritten("a (flag)true\n"), "a (flag)\"true\"\n");
+        assert_eq!(rewritten("a {\n    b true }\n"), "a {\n    b \"true\" }\n");
     }
 
     #[test]
@@ -363,47 +373,50 @@ mod tests {
 
     #[test]
     fn a_slashdashed_value_is_rewritten_because_the_parser_still_reads_it() {
-        assert_eq!(rewritten("a /- true false\n"), "a /- #true #false\n");
-        assert_eq!(rewritten("/- a true\nb true\n"), "/- a #true\nb #true\n");
+        assert_eq!(rewritten("a /- true false\n"), "a /- \"true\" \"false\"\n");
+        assert_eq!(rewritten("/- a true\nb true\n"), "/- a \"true\"\nb \"true\"\n");
     }
 
     #[test]
     fn a_slashdash_may_be_followed_by_a_newline_and_the_word_after_it_keeps_its_part() {
         // An entry of `a`, not the name of a node.
-        assert_eq!(rewritten("a /-\n  true\nb\n"), "a /-\n  #true\nb\n");
-        assert_eq!(rewritten("a /- // why\n  false 1\n"), "a /- // why\n  #false 1\n");
+        assert_eq!(rewritten("a /-\n  true\nb\n"), "a /-\n  \"true\"\nb\n");
+        assert_eq!(rewritten("a /- // why\n  false 1\n"), "a /- // why\n  \"false\" 1\n");
         // The name of a node, so it is left alone.
-        assert_eq!(rewritten("/-\ntrue 1\nb true\n"), "/-\ntrue 1\nb #true\n");
+        assert_eq!(rewritten("/-\ntrue 1\nb true\n"), "/-\ntrue 1\nb \"true\"\n");
         assert_eq!(rewritten("/- \n\n true 1\n"), "/- \n\n true 1\n");
     }
 
     #[test]
     fn a_line_continuation_keeps_the_node_going() {
-        assert_eq!(rewritten("a 1 \\\n  true\n"), "a 1 \\\n  #true\n");
+        assert_eq!(rewritten("a 1 \\\n  true\n"), "a 1 \\\n  \"true\"\n");
     }
 
     #[test]
     fn a_line_continuation_may_carry_block_comments() {
-        assert_eq!(rewritten("a 1 \\ /* x */\n  true\n"), "a 1 \\ /* x */\n  #true\n");
+        assert_eq!(rewritten("a 1 \\ /* x */\n  true\n"), "a 1 \\ /* x */\n  \"true\"\n");
         assert_eq!(
             rewritten("a 1 \\ /* x */ /* /* y */ */ // z\n  false\n"),
-            "a 1 \\ /* x */ /* /* y */ */ // z\n  #false\n"
+            "a 1 \\ /* x */ /* /* y */ */ // z\n  \"false\"\n"
         );
     }
 
     #[test]
     fn a_type_annotation_may_hold_raw_strings_and_comments() {
-        assert_eq!(rewritten("a (#\"x)\"#)true\n"), "a (#\"x)\"#)#true\n");
-        assert_eq!(rewritten("a (\"x)\")true\n"), "a (\"x)\")#true\n");
-        assert_eq!(rewritten("a (/* ) */x)true\n"), "a (/* ) */x)#true\n");
-        assert_eq!(rewritten("a (#\"\"\"x)\"\"\"#)false\n"), "a (#\"\"\"x)\"\"\"#)#false\n");
+        assert_eq!(rewritten("a (#\"x)\"#)true\n"), "a (#\"x)\"#)\"true\"\n");
+        assert_eq!(rewritten("a (\"x)\")true\n"), "a (\"x)\")\"true\"\n");
+        assert_eq!(rewritten("a (/* ) */x)true\n"), "a (/* ) */x)\"true\"\n");
+        assert_eq!(
+            rewritten("a (#\"\"\"x)\"\"\"#)false\n"),
+            "a (#\"\"\"x)\"\"\"#)\"false\"\n"
+        );
     }
 
     #[test]
     fn offsets_map_back_to_the_original_text() {
         let text = "a true\nb x=false 7\n";
         let result = rewrite(text);
-        assert_eq!(result.text, "a #true\nb x=#false 7\n");
+        assert_eq!(result.text, "a \"true\"\nb x=\"false\" 7\n");
         assert_eq!(
             result.original(result.text.find('b').expect("b")),
             text.find('b').expect("b")
@@ -414,14 +427,10 @@ mod tests {
         );
         // The start and end of each rewritten word.
         assert_eq!(result.original(2), 2);
-        assert_eq!(result.original(7), 6);
+        assert_eq!(result.original(8), 6);
         assert_eq!(
-            result.original(result.text.find("#false").expect("false")),
+            result.original(result.text.find("\"false\"").expect("false")),
             text.find("false").expect("false")
-        );
-        assert_eq!(
-            result.original(result.text.find("#false").expect("false") + "#false".len()),
-            text.find("false").expect("false") + "false".len()
         );
     }
 }

@@ -180,10 +180,13 @@ fn lines(
 
 impl OutputSections {
     /// Whether the document gives `connector` its own scale, which `monitors.global-scale` must then leave alone.
+    ///
+    /// A document that has not been applied yet is taken at its word, so a global scale in the same turn leaves the outputs
+    /// it names alone. Once a step has run, only a section that is in force pins: one that was refused (a transform the
+    /// engine does not draw) changed nothing, so it does not hold the global scale back.
     pub(crate) fn pins_scale(&self, connector: &str) -> bool {
-        self.wanted
-            .get(connector)
-            .is_some_and(|section| section.scale.is_some())
+        let sections = if self.dirty { &self.wanted } else { &self.done };
+        sections.get(connector).is_some_and(|section| section.scale.is_some())
     }
 
     /// Takes a new document, so a global scale in the same turn already leaves the outputs it names alone.
@@ -480,8 +483,29 @@ mod tests {
             },
         );
         sections.wanted.insert("DP-2".to_owned(), section());
+        // A document that has just arrived pins what it names, before the step has applied it.
+        sections.dirty = true;
         assert!(sections.pins_scale("DP-1"));
         assert!(!sections.pins_scale("DP-2"));
         assert!(!sections.pins_scale("HDMI-A-1"));
+    }
+
+    #[test]
+    fn once_applied_only_a_section_in_force_pins_the_scale_and_a_refused_one_does_not() {
+        let scaled = Section {
+            scale: Some(1.5),
+            ..section()
+        };
+        let mut sections = OutputSections::default();
+        sections.wanted.insert("DP-1".to_owned(), scaled.clone());
+        sections.wanted.insert("DP-2".to_owned(), scaled.clone());
+        // DP-1 was applied; DP-2 was refused (a transform the engine does not draw) and so is not in force.
+        sections.done.insert("DP-1".to_owned(), scaled);
+        sections.dirty = false;
+        assert!(sections.pins_scale("DP-1"));
+        assert!(
+            !sections.pins_scale("DP-2"),
+            "a refused section changed nothing, so it pins nothing"
+        );
     }
 }

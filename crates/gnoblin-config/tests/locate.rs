@@ -258,3 +258,15 @@ fn a_directory_named_config_kdl_is_not_skipped() {
     let found = locate(&environment).expect("a path");
     assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
 }
+
+#[test]
+fn a_config_kdl_that_is_a_dangling_symlink_is_still_the_file() {
+    // It is there as a link, so it is the answer; the loader reports that it points at nothing.
+    let root = RuntimeDir::new("locate-config-kdl-dangling").expect("temp dir");
+    let environment = home_with(&root, &["shell.ts"]);
+    std::os::unix::fs::symlink(root.join("nowhere.kdl"), config_dir(&root).join("config.kdl")).expect("a symlink");
+    let found = locate(&environment).expect("a path");
+    assert_eq!(found.path(), config_dir(&root).join("config.kdl"));
+    assert_eq!(found.tier(), None);
+    assert!(found.exists());
+}

@@ -634,13 +634,6 @@ fn a_boolean_that_also_takes_inherit_keeps_that_word_and_names_all_three_when_it
     );
 }
 
-#[test]
-fn a_value_that_is_not_a_boolean_setting_is_not_cast() {
-    // `theme` takes a string: the word `true` is the string `true`, and is the schema's to judge.
-    let document = document("cursor {\n    theme true\n}\n");
-    assert_eq!(value_at(&document.value, &["cursor", "theme"]), &Value::string("true"));
-}
-
 // --- Plugin sections --------------------------------------------------------------------------------------------------
 
 #[test]
@@ -924,4 +917,227 @@ fn salvage_keeps_the_sections_that_validate_when_one_does_not() {
             .describe(&report.problems()[0])
             .starts_with("config.kdl:5:10: compositor.blur")
     );
+}
+
+// --- agy phase 1 review: booleans, collections, merging, startup readers -----------------------------------------------
+
+#[test]
+fn a_bare_or_hash_true_is_accepted_where_the_schema_wants_a_boolean_and_a_quoted_one_is_refused() {
+    for written in ["true", "#true"] {
+        let document = document(&format!("compositor {{\n    debug {written}\n}}\n"));
+        assert_eq!(
+            value_at(&document.value, &["compositor", "debug"]),
+            &Value::Bool(true),
+            "{written}"
+        );
+        assert!(document.accepted().is_some(), "{written}: {:?}", document.messages());
+    }
+    let refused = document("compositor {\n    debug \"true\"\n}\n");
+    assert_eq!(
+        errors(&refused),
+        vec!["config.kdl:2:11: compositor.debug: expected true or false; \"true\" in quotes is a string, write true"]
+    );
+}
+
+#[test]
+fn a_plugins_bare_words_are_booleans_to_be_and_quoted_ones_stay_strings() {
+    let document = document(
+        "my-plugin {\n    smart-split true\n    hash #true\n    quoted \"true\"\n    enabled true\n}\ncursor {\n    theme true\n}\n",
+    );
+    assert_eq!(value_at(&document.value, &["cursor", "theme"]), &Value::string("true"));
+    let section = ["plugin-sections", "my-plugin"];
+    for (key, expect) in [
+        ("smart-split", Value::Bool(true)),
+        ("hash", Value::Bool(true)),
+        ("quoted", Value::string("true")),
+        ("enabled", Value::Bool(true)),
+    ] {
+        let mut path = section.to_vec();
+        path.push(key);
+        assert_eq!(value_at(&document.value, &path), &expect, "{key}");
+    }
+}
+
+#[test]
+fn a_syntax_error_leaves_the_loaded_files_with_their_errors() {
+    let document = document("cursor {\n");
+    assert!(document.loaded.has_errors(), "the document keeps what the load found");
+    assert!(document.config.is_none());
+    assert!(document.plugins.is_empty());
+    assert!(document.salvage().is_none());
+}
+
+#[test]
+fn pad_buttons_are_numbered_and_each_numbered_node_is_its_own_button() {
+    let config = config(
+        "input {\n    tablet \"056a:0301\" {\n        pad-button 1 {\n            action \"help\"\n        }\n        pad-button 2 {\n            action \"none\"\n        }\n    }\n}\n",
+    );
+    let buttons = value_at(config.document(), &["input", "tablets", "056a:0301", "pad-buttons"])
+        .as_list()
+        .expect("a list of buttons");
+    assert_eq!(buttons.len(), 2, "{buttons:?}");
+    let numbers: Vec<Option<&Value>> = buttons
+        .iter()
+        .map(|button| button.as_table().and_then(|table| table.get("button")))
+        .collect();
+    assert_eq!(numbers, vec![Some(&Value::Integer(1)), Some(&Value::Integer(2))]);
+}
+
+#[test]
+fn a_list_or_a_table_setting_that_takes_inherit_reads_the_word_not_a_list_of_it() {
+    let config = config(
+        "input {\n    keyboard {\n        xkb-options inherit\n    }\n    tablet \"056a:0301\" {\n        area inherit\n        pad-buttons inherit\n    }\n}\n",
+    );
+    for path in [
+        &["input", "keyboard", "xkb-options"][..],
+        &["input", "tablets", "056a:0301", "area"][..],
+        &["input", "tablets", "056a:0301", "pad-buttons"][..],
+    ] {
+        assert_eq!(value_at(config.document(), path), &Value::string("inherit"), "{path:?}");
+    }
+    // A real list is still a list.
+    let listed = document("input {\n    keyboard {\n        xkb-options \"ctrl:nocaps\"\n    }\n}\n");
+    assert_eq!(
+        value_at(&listed.value, &["input", "keyboard", "xkb-options"]),
+        &Value::List(vec![Value::string("ctrl:nocaps")])
+    );
+}
+
+#[test]
+fn a_singular_node_that_ends_in_s_feeds_its_plural_collection() {
+    let config =
+        config("input {\n    stylus \"default-056a:0301\" {\n        eraser-button-mode \"button\"\n    }\n}\n");
+    assert_eq!(
+        value_at(
+            config.document(),
+            &["input", "styluses", "default-056a:0301", "eraser-button-mode"]
+        ),
+        &Value::string("button")
+    );
+}
+
+#[test]
+fn an_output_written_as_a_block_entry_in_one_file_and_as_a_keyed_node_in_another_is_one_output() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "output {\n    DP-1 {\n        scale 2\n    }\n}\ninclude \"more.kdl\"\ninput-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n}\n",
+    );
+    home.write(
+        "more.kdl",
+        "output \"DP-1\" {\n    position x=1 y=2\n}\ninput-sources {\n    sources {\n        source \"gb\" {\n            type \"xkb\"\n        }\n    }\n}\n",
+    );
+    let document = home.read();
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    let config = document.accepted().expect("accepted");
+    let output = &config.output.as_ref().expect("outputs").output["DP-1"];
+    assert_eq!(output.scale, Some(2.0));
+    assert!(output.position.is_some(), "the keyed node added to the block entry");
+    let sources = config
+        .input_sources
+        .as_ref()
+        .expect("input sources")
+        .sources
+        .as_ref()
+        .expect("sources");
+    assert_eq!(sources.len(), 1, "one source, not two");
+}
+
+#[test]
+fn a_list_written_more_than_once_in_a_plugin_free_section_is_an_error_not_a_dropped_value() {
+    let document = document(
+        "input {\n    keyboard {\n        xkb-options \"a\"\n        xkb-options \"b\" {\n            x 1\n        }\n    }\n}\n",
+    );
+    let found = errors(&document);
+    assert!(
+        found
+            .iter()
+            .any(|line| line.contains("`xkb-options` is written more than once")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn plugin_sections_is_never_the_suggestion_for_a_misspelt_section() {
+    let document = document("plugin-sectons {\n    x 1\n}\n");
+    assert_eq!(warnings(&document), Vec::<String>::new(), "{:?}", document.messages());
+}
+
+#[test]
+fn a_shorthand_and_a_keyed_block_of_one_plugin_name_report_the_key_and_not_a_property_clash() {
+    let document = document("my-plugin true\nmy-plugin \"k\" {\n    x 1\n}\n");
+    let found = errors(&document);
+    assert!(
+        found.iter().all(|line| !line.contains("as a property and as a child")),
+        "{found:?}"
+    );
+    assert!(found.iter().any(|line| line.contains("takes no key")), "{found:?}");
+}
+
+// --- The configuration a process reads before the compositor has accepted anything ------------------------------------
+
+mod startup {
+    use std::ffi::OsString;
+    use std::fs;
+
+    use gnoblin_config::kdl::startup_document;
+    use gnoblin_config::logging_in;
+    use gnoblin_config::{Environment, Store};
+
+    /// An environment whose configuration directory is `<root>/config`, with no shells anywhere else.
+    fn environment(root: &std::path::Path) -> Environment {
+        Environment {
+            home: Some(root.join("home")),
+            xdg_config_home: Some(root.join("config")),
+            xdg_data_dirs: Some(OsString::from(root.join("share"))),
+            ..Environment::default()
+        }
+    }
+
+    #[test]
+    fn a_new_config_kdl_is_read_on_the_first_login_with_no_last_accepted_document() {
+        let root = tempfile::tempdir().expect("a directory");
+        fs::create_dir_all(root.path().join("config/gnoblin")).expect("the directory");
+        fs::write(
+            root.path().join("config/gnoblin/config.kdl"),
+            "logging {\n    level \"debug\"\n}\n",
+        )
+        .expect("the file");
+        let store = Store::new(&root.path().join("state"));
+        let config = startup_document(Some(&store), &environment(root.path()))
+            .expect("readable")
+            .expect("a document");
+        assert!(config.logging.is_some(), "the section of the file is the document");
+        assert!(logging_in(Some(&store), &environment(root.path())).is_ok());
+        assert!(
+            startup_document(None, &environment(root.path()))
+                .expect("readable")
+                .is_some(),
+            "no state directory is no reason to ignore the file"
+        );
+    }
+
+    #[test]
+    fn a_document_kept_for_another_file_is_no_error_for_the_readers_of_a_session_that_changed_file() {
+        let root = tempfile::tempdir().expect("a directory");
+        let store = Store::new(&root.path().join("state"));
+        let shell = root.path().join("config/gnoblin/shell.ts");
+        fs::create_dir_all(shell.parent().expect("a parent")).expect("the directory");
+        fs::write(&shell, "// a shell\n").expect("the shell");
+        let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
+        store.save(&shell, &kept).expect("kept for the shell");
+        // The session now reads a `config.kdl`, which cannot be read at all: what is kept is for the shell.
+        fs::write(root.path().join("config/gnoblin/config.kdl"), "cursor {\n").expect("the file");
+        let environment = environment(root.path());
+        assert_eq!(startup_document(Some(&store), &environment), Ok(None));
+        assert_eq!(
+            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
+            Ok(None)
+        );
+        assert_eq!(
+            gnoblin_config::notifications::notification_server_in(Some(&store), &environment),
+            Ok(None)
+        );
+        assert!(logging_in(Some(&store), &environment).is_ok());
+    }
 }

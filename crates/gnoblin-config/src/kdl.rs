@@ -20,9 +20,12 @@
 //!
 //! # Booleans
 //!
-//! Where the schema declares a boolean (the generated [`FLAGS`] table), the value must be `true` or `false`, bare or with a
-//! `#`, and becomes a boolean; any other value is an error that says `expected true or false`. A setting that also takes
-//! `"inherit"` keeps that word. A boolean setting written with no value is an error too.
+//! A bare `true` or `false` is the string `"true"` or `"false"`, the same value as a quoted one. Where the schema declares a
+//! boolean (the generated [`FLAGS`] table) the value is cast: `true`, `"true"` and `#true` become a boolean, and any other value
+//! is an error that says `expected true or false`. A setting that also takes `"inherit"` keeps that word. A boolean setting
+//! written with no value is an error too. Everything else keeps what it was written as: a string setting given `true` holds
+//! the string, and a setting a plugin owns (a plugin section's keys other than `enabled`, `isolate` and `watch`) stays a string
+//! in this phase. The typed `Config` of the plugin host (phase 2) casts it by the type the plugin declares.
 //!
 //! # Lowering
 //!
@@ -60,10 +63,14 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path as FilePath;
 
-use gnoblin_kdl::{BUNDLED, Diagnostic, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span};
+use gnoblin_kdl::{
+    BUNDLED, Diagnostic, FileId, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span,
+};
 
 use crate::document::{Config, Salvaged, TOP_LEVEL_KEYS, salvage};
 use crate::generated::{FLAGS, SHAPES};
+use crate::last_good::Store;
+use crate::locate::{Environment, locate};
 use crate::model::{Shape, ShapeKind};
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
@@ -218,6 +225,10 @@ impl Lowerer {
                 None
             }
             Scalar::Bool(flag) => Some(Value::Bool(*flag)),
+            // Where no boolean is expected a bare word is a boolean to a plugin (its typed `Config` casts it in phase 2) and
+            // the word where a core string setting holds it.
+            Scalar::Bare(flag) if self.plugin_mode => Some(Value::Bool(*flag)),
+            Scalar::Bare(flag) => Some(Value::String(flag.to_string())),
             Scalar::Int(number) => match i64::try_from(*number) {
                 Ok(number) => Some(Value::Integer(number)),
                 Err(_) => {
@@ -335,9 +346,15 @@ impl Lowerer {
             return name.to_owned();
         }
         here.pop();
-        here.push(format!("{name}s"));
+        // `stylus` feeds `styluses`, `source` feeds `sources`.
+        let plural = if name.ends_with('s') {
+            format!("{name}es")
+        } else {
+            format!("{name}s")
+        };
+        here.push(plural.clone());
         match shape_at(&here) {
-            Some(shape) if shape.kind != ShapeKind::Scalars => format!("{name}s"),
+            Some(shape) if shape.kind != ShapeKind::Scalars => plural,
             _ => name.to_owned(),
         }
     }
@@ -430,10 +447,29 @@ impl Lowerer {
         schema: &[String],
         path: &Path,
     ) -> Option<Value> {
+        // `xkb-options "inherit"`, `area "inherit"`, `pad-buttons "inherit"`: the word, not a list of it.
+        if let (true, [node]) = (shape.inherit, nodes)
+            && node.children.is_none()
+            && node.props.is_empty()
+            && let [arg] = node.args.as_slice()
+            && arg.value.as_str() == Some("inherit")
+        {
+            self.spans.name(path.clone(), node.span);
+            self.spans.value(path.clone(), arg.span);
+            return Some(Value::String("inherit".to_owned()));
+        }
         match shape.kind {
             ShapeKind::Scalars => {
                 let node = nodes[0];
                 self.spans.name(path.clone(), node.span);
+                for other in &nodes[1..] {
+                    self.error(
+                        other.span,
+                        format!(
+                            "`{field}` is written more than once; write all its values as arguments of one `{field}`"
+                        ),
+                    );
+                }
                 if node.children.is_some() || !node.props.is_empty() {
                     self.error(
                         node.span,
@@ -494,23 +530,34 @@ impl Lowerer {
         }
         let mut item_schema = schema.to_vec();
         item_schema.push("*".to_owned());
+        // An entry written in the block form in one place and as a keyed node in another file is one entry: the later settings
+        // replace the earlier, key by key. Written twice in one file it is a mistake.
         if map_shape {
             let mut table = BTreeMap::new();
+            let mut written_in: HashMap<String, Vec<FileId>> = HashMap::new();
             for (key, node, skip) in items {
                 let key = key.unwrap_or_default();
                 let at = path.key(&key);
                 self.spans.name(at.clone(), node.span);
-                if table.contains_key(&key) {
+                let files = written_in.entry(key.clone()).or_default();
+                if files.contains(&node.span.file) {
                     self.error(node.span, format!("`{key}` is written twice in `{field}`"));
                     continue;
                 }
+                files.push(node.span.file);
                 if let Some(item) = self.block_map(node, &item_schema, &at, skip) {
-                    table.insert(key, Value::Map(item));
+                    match table.entry(key) {
+                        Entry::Occupied(mut earlier) => merge_into(earlier.get_mut(), Value::Map(item)),
+                        Entry::Vacant(slot) => {
+                            slot.insert(Value::Map(item));
+                        }
+                    }
                 }
             }
             return Some(Value::Map(table));
         }
-        let mut list = Vec::new();
+        let mut list: Vec<Value> = Vec::new();
+        let mut by_key: HashMap<String, (usize, Vec<FileId>)> = HashMap::new();
         for (key, node, skip) in items {
             let at = path.entry(list.len());
             self.spans.name(at.clone(), node.span);
@@ -527,11 +574,45 @@ impl Lowerer {
                 }
                 self.spans
                     .value(at.key(key_field), node.args.first().map_or(node.span, |arg| arg.span));
-                item.insert(key_field.to_owned(), Value::String(key));
+                let number = shape.key_integer.then(|| key.parse::<i64>().ok()).flatten();
+                item.insert(
+                    key_field.to_owned(),
+                    number.map_or_else(|| Value::String(key.clone()), Value::Integer),
+                );
+                // The same key again in another file is the same entry; in one file it is a duplicate, which the list's own
+                // rules report.
+                match by_key.get_mut(&key) {
+                    Some((earlier, files)) if !files.contains(&node.span.file) => {
+                        files.push(node.span.file);
+                        merge_into(&mut list[*earlier], Value::Map(item));
+                        continue;
+                    }
+                    Some(_) => {}
+                    None => {
+                        by_key.insert(key, (list.len(), vec![node.span.file]));
+                    }
+                }
             }
             list.push(Value::Map(item));
         }
         Some(Value::List(list))
+    }
+}
+
+/// `later` laid over `earlier`: tables are merged key by key, any other value is replaced.
+fn merge_into(earlier: &mut Value, later: Value) {
+    match (earlier, later) {
+        (Value::Map(earlier), Value::Map(later)) => {
+            for (key, value) in later {
+                match earlier.entry(key) {
+                    Entry::Occupied(mut slot) => merge_into(slot.get_mut(), value),
+                    Entry::Vacant(slot) => {
+                        slot.insert(value);
+                    }
+                }
+            }
+        }
+        (earlier, later) => *earlier = later,
     }
 }
 
@@ -596,12 +677,21 @@ pub fn lower(loaded: &Loaded) -> Lowered {
     let root = Path::root().key("plugin-sections");
     let mut sections = BTreeMap::new();
     let mut blocks: Vec<Node> = Vec::new();
+    // A name written as a block as well as a shorthand (`a true` and `a "key" { }`) has one table, made by the block; the
+    // shorthand's `enabled` is put in it below.
+    let block_names: Vec<&str> = foreign
+        .iter()
+        .filter(|node| node.children.is_some())
+        .map(|node| node.name.as_str())
+        .collect();
     for node in &foreign {
         match &node.children {
             // `overview false`: only the reserved key `enabled`, filled in below.
             None => {
                 lowerer.spans.name(root.key(&node.name), node.span);
-                sections.insert(node.name.clone(), Value::Map(BTreeMap::new()));
+                if !block_names.contains(&node.name.as_str()) {
+                    sections.insert(node.name.clone(), Value::Map(BTreeMap::new()));
+                }
             }
             Some(children) => {
                 let mut own = (*node).clone();
@@ -624,13 +714,20 @@ pub fn lower(loaded: &Loaded) -> Lowered {
         }
     }
     let mut seen: Vec<&str> = Vec::new();
+    // `plugin-sections` is the document's own name for the table and is refused as a section name, so it is not a suggestion.
+    let known: Vec<&str> = TOP_LEVEL_KEYS
+        .iter()
+        .copied()
+        .filter(|name| *name != "plugin-sections")
+        .chain(BUNDLED.iter().copied())
+        .collect();
     for node in &foreign {
         let name = node.name.as_str();
         if seen.contains(&name) || BUNDLED.contains(&name) {
             continue;
         }
         seen.push(name);
-        if let Some(near) = suggest(name, TOP_LEVEL_KEYS.iter().copied().chain(BUNDLED.iter().copied())) {
+        if let Some(near) = suggest(name, known.iter().copied()) {
             lowerer.diagnostics.push(Diagnostic::warning(
                 Some(node.span),
                 format!("`{name}` is no core section and no bundled plugin has that name; did you mean `{near}`?"),
@@ -687,8 +784,8 @@ pub struct Document {
 /// Reads the file at `path` and everything it includes, and validates the result.
 #[must_use]
 pub fn read(path: &FilePath, options: &Options) -> Document {
-    let mut loaded = gnoblin_kdl::load(path, options);
-    let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
+    let loaded = gnoblin_kdl::load(path, options);
+    let mut diagnostics = loaded.diagnostics.clone();
     if loaded.has_errors() {
         return Document {
             loaded,
@@ -733,7 +830,7 @@ impl Document {
     #[must_use]
     pub fn describe(&self, problem: &Problem) -> String {
         let found = match problem.fault {
-            Fault::UnknownKey { .. } | Fault::Removed { .. } => self.spans.nearest_name(&problem.path),
+            Fault::UnknownKey { .. } => self.spans.nearest_name(&problem.path),
             _ => self.spans.nearest(&problem.path),
         };
         match found {
@@ -767,6 +864,40 @@ impl Document {
     pub fn salvage(&self) -> Option<Salvaged> {
         let failed = self.diagnostics.iter().any(|found| found.severity == Severity::Error);
         (!failed).then(|| salvage(self.value.clone()))
+    }
+}
+
+/// The document a process that starts before the compositor has accepted anything reads: the `config.kdl` the environment
+/// locates, read as a login reads it (a section with a problem is dropped and the rest is used), or else the last accepted
+/// document `store` keeps for the configuration it locates. `None` when there is neither.
+///
+/// A document kept for another configuration file (the session changed from a shell to `config.kdl` or back) is no document for
+/// this one, the same as a document that was never kept.
+///
+/// # Errors
+///
+/// A human-readable description when there is a document that cannot be read.
+pub fn startup_document(store: Option<&Store>, environment: &Environment) -> Result<Option<Config>, String> {
+    let Ok(path) = locate(environment) else {
+        return Ok(None);
+    };
+    // `config.kdl` has no discovery tier. One that cannot be read at all falls back to what was last accepted.
+    if path.tier().is_none() {
+        let document = read(path.path(), &Options::default());
+        if let Some(config) = document.accepted() {
+            return Ok(Some(config.clone()));
+        }
+        if let Some(salvaged) = document.salvage() {
+            return Ok(Some(salvaged.config));
+        }
+    }
+    let Some(store) = store else {
+        return Ok(None);
+    };
+    match store.load(path.path()) {
+        Ok(stored) => Ok(Some(stored.config)),
+        Err(error) if error.is_absent() || error.is_other_source() => Ok(None),
+        Err(error) => Err(format!("configuration not readable: {error}")),
     }
 }
 
