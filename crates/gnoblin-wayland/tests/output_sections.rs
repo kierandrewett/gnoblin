@@ -243,6 +243,29 @@ fn a_section_scale_wins_over_the_global_scale() {
 }
 
 #[test]
+fn a_refused_section_does_not_hold_back_the_global_scale_committed_with_it() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+
+        // A commit hands the loop both at once. The section is refused whole (the engine draws only `normal`), so it changed
+        // nothing and pins nothing: the output follows the global scale.
+        handle.control.set_output_sections(sections([(
+            "Virtual-2",
+            Output {
+                scale: Some(1.5),
+                transform: Some(OutputTransform::Rotate90),
+                ..Output::default()
+            },
+        )]));
+        handle.control.set_global_scale(Some(2));
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32 / 2, 0, 320, 240));
+    });
+}
+
+#[test]
 fn a_section_with_a_rotation_is_refused_and_the_output_keeps_what_it_has() {
     let (session, outputs) = Session::start_detached();
     session.run(move |handle| {
