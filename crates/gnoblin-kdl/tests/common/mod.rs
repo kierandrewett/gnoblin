@@ -74,6 +74,7 @@ pub fn dump(nodes: &[Node]) -> String {
         match value {
             Scalar::Null => "#null".to_owned(),
             Scalar::Bool(flag) => format!("#{flag}"),
+            Scalar::Bare(flag) => format!("\"{flag}\""),
             Scalar::Int(number) => number.to_string(),
             Scalar::Float(number) => number.to_string(),
             Scalar::Str(text) => format!("{text:?}"),

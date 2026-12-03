@@ -21,7 +21,7 @@ fn a_bare_true_and_false_are_read_as_arguments_and_property_values() {
         dump(&loaded.nodes),
         "a \"true\"\nb \"false\"\nc x=\"true\" y=\"false\"\nd 1 \"true\" {\n  e \"false\"\n}\n"
     );
-    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Str("true".to_owned()));
+    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Bare(true));
     assert_eq!(loaded.nodes[0].args[0].value.flag(), Ok(true));
     assert_eq!(loaded.nodes[1].args[0].value.flag(), Ok(false));
 }
@@ -144,17 +144,22 @@ fn a_value_after_a_type_annotation_and_over_a_continued_line_is_rewritten() {
 }
 
 #[test]
-fn a_bare_word_and_a_quoted_one_are_the_same_string_and_both_cast_to_a_boolean() {
-    let (_home, loaded) = load("a true \"true\" x=false y=\"false\" z=\"yes\"\n");
+fn only_a_bare_word_casts_to_a_boolean_and_a_quoted_one_is_a_string_that_does_not() {
+    let (_home, loaded) = load("a true \"true\" #true x=false y=\"false\" z=\"yes\"\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
     let node = &loaded.nodes[0];
-    assert_eq!(node.args[0].value, Scalar::Str("true".to_owned()));
-    assert_eq!(node.args[1].value, node.args[0].value);
-    assert_eq!(node.prop("x").expect("x").value, Scalar::Str("false".to_owned()));
-    assert_eq!(node.prop("y").expect("y").value, node.prop("x").expect("x").value);
+    assert_eq!(node.args[0].value, Scalar::Bare(true));
+    assert_eq!(node.args[1].value, Scalar::Str("true".to_owned()));
+    assert_eq!(node.args[2].value, Scalar::Bool(true));
+    assert_eq!(node.prop("x").expect("x").value, Scalar::Bare(false));
+    assert_eq!(node.prop("y").expect("y").value, Scalar::Str("false".to_owned()));
     assert_eq!(node.args[0].value.flag(), Ok(true));
-    assert_eq!(node.args[1].value.flag(), Ok(true));
+    assert_eq!(node.args[2].value.flag(), Ok(true));
     assert_eq!(node.prop("x").expect("x").value.flag(), Ok(false));
+    assert_eq!(
+        node.args[1].value.flag(),
+        Err("expected true or false; \"true\" in quotes is a string, write true".to_owned())
+    );
     assert_eq!(
         node.prop("z").expect("z").value.flag(),
         Err("expected true or false, not \"yes\"".to_owned())

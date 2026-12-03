@@ -922,8 +922,8 @@ fn salvage_keeps_the_sections_that_validate_when_one_does_not() {
 // --- agy phase 1 review: booleans, collections, merging, startup readers -----------------------------------------------
 
 #[test]
-fn a_quoted_true_or_false_is_the_same_boolean_a_bare_one_is_where_the_schema_wants_one() {
-    for written in ["true", "\"true\"", "#true"] {
+fn a_bare_or_hash_true_is_accepted_where_the_schema_wants_a_boolean_and_a_quoted_one_is_refused() {
+    for written in ["true", "#true"] {
         let document = document(&format!("compositor {{\n    debug {written}\n}}\n"));
         assert_eq!(
             value_at(&document.value, &["compositor", "debug"]),
@@ -932,17 +932,22 @@ fn a_quoted_true_or_false_is_the_same_boolean_a_bare_one_is_where_the_schema_wan
         );
         assert!(document.accepted().is_some(), "{written}: {:?}", document.messages());
     }
+    let refused = document("compositor {\n    debug \"true\"\n}\n");
+    assert_eq!(
+        errors(&refused),
+        vec!["config.kdl:2:11: compositor.debug: expected true or false; \"true\" in quotes is a string, write true"]
+    );
 }
 
 #[test]
-fn a_plugins_own_settings_stay_strings_and_a_bare_true_is_where_a_string_is_wanted_that_string() {
+fn a_plugins_bare_words_are_booleans_to_be_and_quoted_ones_stay_strings() {
     let document = document(
         "my-plugin {\n    smart-split true\n    hash #true\n    quoted \"true\"\n    enabled true\n}\ncursor {\n    theme true\n}\n",
     );
     assert_eq!(value_at(&document.value, &["cursor", "theme"]), &Value::string("true"));
     let section = ["plugin-sections", "my-plugin"];
     for (key, expect) in [
-        ("smart-split", Value::string("true")),
+        ("smart-split", Value::Bool(true)),
         ("hash", Value::Bool(true)),
         ("quoted", Value::string("true")),
         ("enabled", Value::Bool(true)),

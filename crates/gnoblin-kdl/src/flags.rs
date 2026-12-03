@@ -52,6 +52,15 @@ impl Rewritten {
         }
         offset - shift
     }
+
+    /// Whether a bare word was put in quotes inside the `len` bytes at `offset` of [`Rewritten::text`]: the entry that spans
+    /// them has a bare `true` or `false` for its value.
+    pub(crate) fn rewrote_within(&self, offset: usize, len: usize) -> bool {
+        self.edits.iter().enumerate().any(|(index, edit)| {
+            let start = edit.start + 2 * index;
+            start >= offset && start + edit.len + 2 <= offset + len
+        })
+    }
 }
 
 fn is_newline(character: char) -> bool {

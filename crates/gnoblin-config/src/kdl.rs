@@ -225,6 +225,10 @@ impl Lowerer {
                 None
             }
             Scalar::Bool(flag) => Some(Value::Bool(*flag)),
+            // Where no boolean is expected a bare word is a boolean to a plugin (its typed `Config` casts it in phase 2) and
+            // the word where a core string setting holds it.
+            Scalar::Bare(flag) if self.plugin_mode => Some(Value::Bool(*flag)),
+            Scalar::Bare(flag) => Some(Value::String(flag.to_string())),
             Scalar::Int(number) => match i64::try_from(*number) {
                 Ok(number) => Some(Value::Integer(number)),
                 Err(_) => {
