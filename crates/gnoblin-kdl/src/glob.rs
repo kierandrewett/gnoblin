@@ -4,7 +4,7 @@
 //! directories are never included; matches are sorted by the byte order of their path, so `10-a.kdl` comes before
 //! `20-b.kdl`; a directory that is missing gives no match, and a directory that cannot be read is an error.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -185,11 +185,29 @@ impl Glob {
     pub fn expand(&self) -> Result<Expanded, GlobError> {
         let mut found = BTreeSet::new();
         let mut seen = BTreeSet::new();
-        let mut directories = Vec::new();
+        let mut directories = Directories::default();
         walk(&self.root, &self.segments, 0, &mut found, &mut seen, &mut directories)?;
         let mut files: Vec<PathBuf> = found.into_iter().collect();
         files.sort_by(|left, right| left.as_os_str().as_bytes().cmp(right.as_os_str().as_bytes()));
-        Ok(Expanded { files, directories })
+        Ok(Expanded {
+            files,
+            directories: directories.order,
+        })
+    }
+}
+
+/// The directories an expansion went into, each once, in the order it first went into them.
+#[derive(Default)]
+struct Directories {
+    order: Vec<PathBuf>,
+    known: HashSet<PathBuf>,
+}
+
+impl Directories {
+    fn add(&mut self, directory: &Path) {
+        if self.known.insert(directory.to_path_buf()) {
+            self.order.push(directory.to_path_buf());
+        }
     }
 }
 
@@ -353,7 +371,7 @@ fn walk(
     depth: usize,
     found: &mut BTreeSet<PathBuf>,
     seen: &mut BTreeSet<(PathBuf, usize)>,
-    directories: &mut Vec<PathBuf>,
+    directories: &mut Directories,
 ) -> Result<(), GlobError> {
     let Some((segment, rest)) = segments.split_first() else {
         found.insert(directory.to_path_buf());
@@ -362,9 +380,7 @@ fn walk(
     if depth > MAX_DEPTH {
         return Ok(());
     }
-    if !directories.iter().any(|known| known == directory) {
-        directories.push(directory.to_path_buf());
-    }
+    directories.add(directory);
     match segment {
         Segment::Plain(name) => {
             let next = directory.join(name);

@@ -19,7 +19,7 @@
 //! no event, so a read that reached a new directory is made again once the directory is watched ([`settle`]). Events about
 //! files the document does not read are dropped here, so a drop-in directory that holds editor junk does not cost a reload.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -141,17 +141,12 @@ impl ConfigWatcher {
     /// directory made again at a path already watched.
     pub(crate) fn update(&mut self, set: &WatchSet) -> bool {
         let watched = Watched::new(set);
-        let mut wanted: Vec<PathBuf> = Vec::new();
-        for (_, canonical) in &watched.names {
-            if !wanted.contains(canonical) {
-                wanted.push(canonical.clone());
-            }
-        }
+        let wanted: HashSet<PathBuf> = watched.names.iter().map(|(_, canonical)| canonical.clone()).collect();
         *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
         let gone: Vec<PathBuf> = self
             .directories
             .keys()
-            .filter(|known| !wanted.contains(known))
+            .filter(|known| !wanted.contains(*known))
             .cloned()
             .collect();
         for gone in gone {
@@ -290,11 +285,10 @@ mod watch_tests {
 
     /// A set that watches `directories` and reads `file`.
     fn set_of(directories: &[&Path], file: &Path) -> WatchSet {
-        WatchSet {
-            files: vec![file.to_path_buf()],
-            directories: directories.iter().map(|directory| directory.to_path_buf()).collect(),
-            ..WatchSet::default()
-        }
+        let mut set = WatchSet::default();
+        set.files = vec![file.to_path_buf()];
+        set.directories = directories.iter().map(|directory| directory.to_path_buf()).collect();
+        set
     }
 
     #[test]
