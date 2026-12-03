@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gnoblin_kdl::WatchSet;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -50,15 +50,25 @@ pub(crate) struct ConfigWatcher {
     reported: HashSet<PathBuf>,
 }
 
-/// Which directory a path names: its device and inode. A directory removed and made again at the same path is another one,
-/// and the kernel dropped the watch of the old one with it.
-type Identity = (u64, u64);
+/// Which directory a path names: its device, inode number and birth time. A directory removed and made again at the same
+/// path is another one, and the kernel dropped the watch of the old one with it. The number alone does not tell them apart:
+/// a filesystem that hands a freed inode number straight back (ext4, XFS) can give `rm -r conf.d && mkdir conf.d` the old
+/// directory's number, but not its birth time. A filesystem that records no birth time leaves the device and number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Identity {
+    device: u64,
+    inode: u64,
+    born: Option<SystemTime>,
+}
 
 fn identity(directory: &Path) -> Option<Identity> {
     use std::os::unix::fs::MetadataExt as _;
-    std::fs::metadata(directory)
-        .ok()
-        .map(|metadata| (metadata.dev(), metadata.ino()))
+    let metadata = std::fs::metadata(directory).ok()?;
+    Some(Identity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        born: metadata.created().ok(),
+    })
 }
 
 /// The set, and each of its directories beside the canonical path it is watched by.
@@ -595,6 +605,35 @@ mod watch_tests {
         assert!(
             json.contains(r#""size":48"#),
             "the drop-in written before the remade directory was watched is not read: {json}"
+        );
+    }
+
+    /// A filesystem that hands a freed inode number straight back gives a directory made again at the same path the old
+    /// one's device and number; only its birth time is its own. btrfs and tmpfs do not reuse numbers, so the reuse is
+    /// simulated: the watcher's record of the old directory is given the new one's device and number and an earlier birth.
+    #[test]
+    fn a_directory_made_again_with_the_old_ones_inode_number_is_watched_anew() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let child = directory.path().join("conf.d");
+        fs::create_dir(&child).expect("the drop-in directory");
+        let set = set_of(&[&child], &child.join("10-a.kdl"));
+        let (events, _received) = mpsc::channel();
+        let mut watcher = ConfigWatcher::start(events, &set).expect("a watcher");
+        assert!(!watcher.update(&set), "the same directory watched again is nothing new");
+
+        let path = canonical(&child);
+        let now = identity(&path).expect("the directory's identity");
+        let born = now
+            .born
+            .map_or(SystemTime::UNIX_EPOCH, |born| born - Duration::from_secs(1));
+        let old = Identity {
+            born: Some(born),
+            ..now
+        };
+        watcher.directories.insert(path, Some(old));
+        assert!(
+            watcher.update(&set),
+            "a directory with the old one's device and number and a later birth is a directory the watch is new to"
         );
     }
 
