@@ -190,21 +190,11 @@ impl ConfigSource {
         )
     }
 
-    /// The file and its directory are always watched, even when the read could not get as far as saying so. A directory that
-    /// does not exist yet is watched through the nearest one that does, so creating it, and then the file, is seen.
+    /// The file, its directory, its canonical path and the target of a symlink it is, are always watched, even when the read
+    /// could not get as far as saying so. A directory that does not exist yet is watched through the nearest one that does,
+    /// so creating it, and then the file, is seen.
     fn watch_the_root(&self, watch: &mut WatchSet) {
-        if !watch.files.contains(&self.path) {
-            watch.files.push(self.path.clone());
-        }
-        let nearest = self.path.ancestors().skip(1).find(|directory| directory.is_dir());
-        if let Some(directory) = nearest
-            && !watch.directories.iter().any(|known| known.path == directory)
-        {
-            watch.directories.push(gnoblin_kdl::WatchDirectory {
-                path: directory.to_path_buf(),
-                recursive: false,
-            });
-        }
+        watch.add_file(&self.path);
     }
 }
 

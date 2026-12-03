@@ -62,12 +62,15 @@ impl Default for Options {
 /// directory each glob reads.
 #[derive(Clone, Debug, Default)]
 pub struct WatchSet {
-    /// Every file named by an include, read or not, and its canonical path when that differs.
+    /// Every file named by an include, read or not, its canonical path when that differs, and what each symlink on the way to
+    /// it points to.
     pub files: Vec<PathBuf>,
     /// The glob of every include that has one.
     pub globs: Vec<Glob>,
     /// The directories to watch: the parent of every file and the nearest existing directory of every glob, so an atomic
-    /// save (a rename over the file) and the creation of a missing drop-in directory are both seen.
+    /// save (a rename over the file) and the creation of a missing drop-in directory are both seen, and the directory that
+    /// holds each symlink on the way to one of them, so pointing the link elsewhere is seen. Two of them may be one
+    /// directory by different names; a watcher watches it once.
     pub directories: Vec<WatchDirectory>,
 }
 
@@ -79,6 +82,9 @@ pub struct WatchDirectory {
     /// Whether files at any depth below it count (a `**` glob).
     pub recursive: bool,
 }
+
+/// How many symlinks a chain is followed through, as the kernel's own limit on a path.
+const MAX_LINKS: usize = 40;
 
 impl WatchSet {
     /// Whether a change at `path` can change the document.
@@ -95,7 +101,18 @@ impl WatchSet {
         }
     }
 
-    fn add_file(&mut self, path: &Path) {
+    /// Watches the file at `path`, whether it exists or not: the path as written and as a watcher reports it, its canonical
+    /// path, the directory each is in, and every symlink on the way to it ([`WatchSet::add_links`]).
+    pub fn add_file(&mut self, path: &Path) {
+        self.add_file_through(path, 0);
+        if let Ok(canonical) = fs::canonicalize(path)
+            && canonical != path
+        {
+            self.add_file_through(&canonical, MAX_LINKS);
+        }
+    }
+
+    fn add_file_through(&mut self, path: &Path, links: usize) {
         // The path as written, and as a watcher reports it: with each `a/..` taken out.
         for known in [path.to_path_buf(), lexically(path)] {
             if !self.files.contains(&known) {
@@ -104,6 +121,32 @@ impl WatchSet {
         }
         if let Some(parent) = path.parent() {
             self.add_directory(nearest_existing(parent), false);
+        }
+        self.add_links(path, links);
+    }
+
+    /// Every symlink on the way to `path`, `path` itself included: the directory that holds the link is watched by its own
+    /// name, so a link pointed elsewhere (`ln -sfn profiles/home conf.d`) is seen, and a link that is `path` itself is
+    /// followed to the file it names, which is watched as well, so a target that does not exist yet is seen when it
+    /// appears. `links` is how many links were followed to get here.
+    fn add_links(&mut self, path: &Path, links: usize) {
+        if links >= MAX_LINKS {
+            return;
+        }
+        let mut walked = PathBuf::new();
+        for component in path.components() {
+            walked.push(component);
+            let is_link = fs::symlink_metadata(&walked).is_ok_and(|metadata| metadata.file_type().is_symlink());
+            if !is_link {
+                continue;
+            }
+            let holder = walked.parent().map(Path::to_path_buf).unwrap_or_default();
+            self.add_directory(nearest_existing(&holder), false);
+            if walked == path
+                && let Ok(target) = fs::read_link(&walked)
+            {
+                self.add_file_through(&holder.join(target), links + 1);
+            }
         }
     }
 }
@@ -282,11 +325,8 @@ impl Loader<'_> {
         };
         let canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         self.seen.insert(canonical.clone(), None);
-        self.chain.push((canonical.clone(), root.to_path_buf()));
+        self.chain.push((canonical, root.to_path_buf()));
         self.watch.add_file(root);
-        if canonical != root {
-            self.watch.add_file(&canonical);
-        }
         let nodes = self.parse_and_expand(root, text, 0);
         self.chain.pop();
         nodes
@@ -441,6 +481,7 @@ impl Loader<'_> {
         };
         let base = parsed.base();
         self.watch.add_directory(nearest_existing(&base), parsed.is_deep());
+        self.watch.add_links(&base, 0);
         // A directory that is a symlink is reported under the path it was watched by or under its target; the document
         // concerns both.
         let alias = fs::canonicalize(&base)
@@ -537,9 +578,6 @@ impl Loader<'_> {
         };
         self.seen.insert(canonical.clone(), Some(span));
         self.watch.add_file(path);
-        if canonical != path {
-            self.watch.add_file(&canonical);
-        }
         self.chain.push((canonical, path.to_path_buf()));
         let nodes = self.parse_and_expand(path, text, depth + 1);
         self.chain.pop();

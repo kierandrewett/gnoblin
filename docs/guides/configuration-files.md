@@ -207,6 +207,10 @@ A running session watches `config.kdl`, every file it includes and the directory
 save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
 yet watches the nearest directory above it, so creating `conf.d/` counts.
 
+Symlinks are followed. A configuration directory, a drop-in directory, a `config.kdl` or an include that is a symlink is
+watched where it points, and the directory that holds the link is watched too, so pointing the link elsewhere (`ln -sfn
+profiles/home conf.d`) applies the files it points to now. A link to a file that does not exist yet is watched for that file.
+
 - A setting you delete is back to its default. Two things do not go back: `input.keyboard` and `input-sources` keep what the
   seat has until you set a value, and a setting that is read only when a process starts changes at the next restart. A reload
   that has such a setting to apply says so in a note.
