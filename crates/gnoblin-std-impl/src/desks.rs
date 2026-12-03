@@ -512,7 +512,9 @@ impl State {
 
     // ---- showing ---------------------------------------------------------------------------------------------------------
 
-    /// Shows a workspace on an output, swapping it with the one that output showed; the windows slide when `duration_ms` asks.
+    /// Shows a workspace on an output, swapping it with the one that output showed; the windows slide when `duration_ms` asks. Asked for no
+    /// output in particular (a key, a gesture), a workspace another output already shows stays there and that output takes the keyboard
+    /// instead, as sway focuses it: nothing is swapped.
     pub(crate) fn show_workspace(
         &mut self,
         workspace: Id,
@@ -551,12 +553,16 @@ impl State {
             ));
         };
         let from = self.desk(desk).and_then(|desk| desk.shown);
-        // A workspace can appear on only one desk, so swap the two desks' shown workspaces.
         let other = self
             .desks
             .iter()
             .find(|candidate| candidate.id != desk && candidate.shown == Some(workspace))
             .map(|candidate| candidate.id);
+        if output.is_none() && other.is_some() {
+            self.focus_workspace(workspace);
+            return Ok(());
+        }
+        // A workspace can appear on only one desk, so swap the two desks' shown workspaces.
         self.set_shown(desk, Some(workspace));
         if let Some(other) = other {
             self.set_shown(other, from);
@@ -577,6 +583,38 @@ impl State {
             });
         }
         Ok(())
+    }
+
+    /// Gives the keyboard to the topmost window of `workspace` that shows (not minimised), or to nobody when it has none: the keyboard
+    /// goes to the output that shows it.
+    fn focus_workspace(&self, workspace: Id) {
+        let Some(seat) = nodes::seat(&self.g) else {
+            return;
+        };
+        let clients: Vec<NodeId> = self
+            .ws
+            .get(&workspace)
+            .map(|ws| ws.clients().to_vec())
+            .unwrap_or_default();
+        // Back to front: the windows under the root in tree order, then those the compositor made without a parent, by node number.
+        let under_root: Vec<NodeId> = self
+            .g
+            .root()
+            .and_then(|root| root.children())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|node| node.id().0)
+            .collect();
+        let place = |client: &NodeId| match under_root.iter().position(|node| node == client) {
+            Some(at) => (0, at, 0),
+            None => (1, 0, *client),
+        };
+        let top = clients
+            .iter()
+            .copied()
+            .filter(|client| nodes::alive(&self.g, *client) && !nodes::flag(&self.g, *client, "minimised"))
+            .max_by_key(place);
+        let _ = seat.set("focus", gnoblin_core::host::NodeId(top.unwrap_or(0)));
     }
 
     /// Moves the keyboard `step` windows along the workspace's windows: nothing moves past either end.
