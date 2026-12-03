@@ -381,6 +381,62 @@ fn a_window_with_no_picture_to_keep_is_removed_at_once() {
     );
 }
 
+/// How many surface layers (window contents) the next frame of `output` draws. The frame must have something to draw.
+fn surfaces_drawn(composer: &mut Composer, output: OutputId) -> usize {
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    assert!(composer.compose(output, &mut frame), "the frame has damage to draw");
+    composer.end_frame();
+    frame
+        .layers()
+        .iter()
+        .filter(|layer| matches!(layer, Layer::Surface(_)))
+        .count()
+}
+
+/// A window whose node the shell hid (a window of a workspace that is not shown) is drawn nowhere and takes no pointer. The failure this
+/// prevents (gnoblin-5cx3, the 2026-12-03 human-input run, D4): switching workspace took away the titlebars, which are canvases under the
+/// window's node, and left every window's content on the output.
+#[test]
+fn a_window_whose_node_the_shell_hid_draws_no_content() {
+    let (mut composer, output) = screen();
+    composer.set_reduced_motion(true);
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let node = composer.window_node(window).expect("the window has a node");
+    composer.with_scene(|scene| scene.set_holder_attached(true));
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "a shown window's content is drawn"
+    );
+    let over = PointF::new(30.0, 40.0);
+    assert!(
+        composer.window_at(over, &|_| true).is_some(),
+        "a shown window takes the pointer"
+    );
+
+    composer.with_scene(|scene| scene.set_visible(node, false).expect("the node is in the scene"));
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        0,
+        "a hidden window's content is not drawn"
+    );
+    assert!(
+        composer.window_at(over, &|_| true).is_none(),
+        "a hidden window takes no pointer"
+    );
+
+    composer.with_scene(|scene| scene.set_visible(node, true).expect("the node is in the scene"));
+    assert_eq!(
+        surfaces_drawn(&mut composer, output),
+        1,
+        "shown again, it is drawn again"
+    );
+}
+
 #[test]
 fn a_closing_window_is_drawn_from_its_picture() {
     let (mut composer, output) = screen();
