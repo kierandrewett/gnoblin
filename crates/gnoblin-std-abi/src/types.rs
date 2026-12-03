@@ -133,8 +133,9 @@ abi_consts! {
     /// `GnoblinStdLayoutSpec.placement`: a cascade from the area's top left.
     pub const STD_PLACE_CASCADE: u32 = 2;
 
-    /// `GnoblinStdFloatingQuery.flags`: after the spot is chosen, a window that would sit exactly on the top-left corner of another is
-    /// moved back toward the area's origin one `step` at a time, so a cascade that ran out of room does not pile windows on one point.
+    /// `GnoblinStdFloatingQuery.flags`: after the spot is chosen, a window whose top-left corner would be less than `step` from another's
+    /// on both axes is moved back toward the area's origin one `step` at a time, so a cascade that ran out of room does not pile windows
+    /// on one point.
     pub const STD_FLOAT_APART: u32 = 1;
 
     /// `GnoblinStdPlacement.flags`: `bounds` holds the client's rectangle; without it the client stays where it is.
