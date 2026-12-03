@@ -53,7 +53,7 @@ monitors {
   and when the section changes. A section for a monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no
   rate takes the highest rate the monitor lists at that size.
 - **A refused section.** A section the monitor refuses is logged, and is tried again at the next save of `config.kdl`, the
-  next `gnoblinctl config reload`, and the next time a monitor connects to that connector.
+  next `gnoblinctl config reload`, and whenever a monitor is plugged in or removed.
 - **Stored settings.** When a monitor connects, a stored mode, scale or supersample factor it cannot take is dropped and
   logged. The monitor keeps what it can drive, and other sections are not held back.
 - **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction:
@@ -80,8 +80,9 @@ monitors {
   scale.
 - **Other tools.** Tools that use `zwlr_output_management_v1`, such as `wlr-randr` and `kanshi`, see new positions and
   outputs turned on, off or mirrored when a section applies.
-- **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An
-  output the file never names keeps what you set with `gnoblinctl output call ID apply`.
+- **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload,
+  for every monitor that has been on that connector, including one plugged in again later. An output the file never names
+  keeps what you set with `gnoblinctl output call ID apply`.
 - **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
   whole, scale and position included, and `gnoblinctl config validate` warns at the line that wrote it.
 
