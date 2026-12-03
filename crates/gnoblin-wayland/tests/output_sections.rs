@@ -210,6 +210,101 @@ fn outputs_that_swap_places_are_applied_as_one_transaction() {
 }
 
 #[test]
+fn outputs_that_swap_places_still_move_together_beside_a_section_refused_alone() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+        // Virtual-3 is placed below the first output, at an edge the first output still covers after the swap.
+        plug(&outputs, "Virtual-3", 320, 240, Scale::integral(1));
+        let third = id_of(handle, "Virtual-3");
+        let below = Rect::new(640, DEFAULT_MODE.height as i32, 320, 240);
+        handle
+            .control
+            .set_output_sections(sections([("Virtual-3", placed(640, i64::from(DEFAULT_MODE.height)))]));
+        wait_rect(handle, third, below);
+
+        // Virtual-3's rotation is refused whatever the other outputs do, so it is left out before the rest are tried; the
+        // two placements that only fit together still move together.
+        handle.control.set_output_sections(sections([
+            ("Virtual-2", placed(0, 0)),
+            (DEFAULT_CONNECTOR, placed(640, 0)),
+            (
+                "Virtual-3",
+                Output {
+                    position: at(640, i64::from(DEFAULT_MODE.height)),
+                    transform: Some(OutputTransform::Rotate90),
+                    ..Output::default()
+                },
+            ),
+        ]));
+        wait_rect(handle, second, Rect::new(0, 0, 640, 480));
+        wait_rect(
+            handle,
+            first,
+            Rect::new(640, 0, DEFAULT_MODE.width, DEFAULT_MODE.height),
+        );
+        stays_at(handle, third, below);
+    });
+}
+
+#[test]
+fn a_step_that_refuses_the_sections_of_many_outputs_ends_promptly() {
+    const COUNT: usize = 24;
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let names: Vec<String> = (2..2 + COUNT).map(|number| format!("Virtual-{number}")).collect();
+        for name in &names {
+            plug(&outputs, name, 64, 48, Scale::integral(1));
+        }
+        let ids: Vec<OutputId> = names.iter().map(|name| id_of(handle, name)).collect();
+        let before: Vec<Rect> = ids
+            .iter()
+            .map(|&id| until("the output's place", || handle.windows().output_rect(id)))
+            .collect();
+
+        // Every section is refused alone (the engine draws only `normal`), so every group of them is refused too: a search
+        // through the groups would try all 2^24 of them on the loop's thread.
+        let rotated = Outputs {
+            output: names
+                .iter()
+                .map(|name| {
+                    let section = Output {
+                        transform: Some(OutputTransform::Rotate90),
+                        ..Output::default()
+                    };
+                    (name.clone(), section)
+                })
+                .collect(),
+        };
+        let bound = Duration::from_secs(5);
+        let started = Instant::now();
+        handle.control.set_output_sections(Some(rotated));
+        // The loop answers the first sync no earlier than the turn that takes the request, and the second after it.
+        let mut answered = 0;
+        while answered < 2 {
+            if handle.control.sync() {
+                answered += 1;
+            }
+            assert!(
+                started.elapsed() < bound,
+                "the loop was still busy after {:?} with {COUNT} refused sections",
+                started.elapsed()
+            );
+        }
+        for (id, rect) in ids.iter().zip(&before) {
+            assert_eq!(
+                handle.windows().output_rect(*id),
+                Some(*rect),
+                "a refused section moved {id:?}"
+            );
+        }
+    });
+}
+
+#[test]
 fn a_section_scale_wins_over_the_global_scale() {
     let (session, outputs) = Session::start_detached();
     session.run(move |handle| {
