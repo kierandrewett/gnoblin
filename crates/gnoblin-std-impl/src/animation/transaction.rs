@@ -13,7 +13,7 @@
 //! - [`abort`] drops what was staged and rolls back.
 //!
 //! Rolling back puts back the library's own state first and then calls the shell's `rollback`. The TypeScript engine took the same two
-//! things around its callback (`data/js/gnoblin-std/host/rollback.ts`): a snapshot of the workspaces and the styles, put back when the
+//! things around its callback: a snapshot of the workspaces and the styles, put back when the
 //! callback or the commit threw.
 //!
 //! The stage belongs to the generation: each `Std` holds its [`TransitionStage`], and a write is staged into the stage of the

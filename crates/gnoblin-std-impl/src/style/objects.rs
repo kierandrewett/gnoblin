@@ -1,7 +1,7 @@
 //! The classes of `style.toml`: `style`, the lists a style is edited through (`style_list` and its three kinds), and the records they
 //! take and give (`shadow`, `border`, `filter`, `shader`, `corner_radius`, `style_values`, `style_query`, `computed_style`).
 //!
-//! `data/js/gnoblin-std/style/` is the reference. A style object is a name for a scope of the library's cascade (`cascade.rs`): the
+//! The removed TypeScript library's styles were the reference. A style object is a name for a scope of the library's cascade (`cascade.rs`): the
 //! values live in the library's `StyleState`, so the functions of the std table and these classes see one set of styles, and a value is
 //! refused with the same words by whichever way it came (`edit.rs`, `values.rs`). What the TypeScript classes did by intercepting
 //! writes to the arrays and the elements they handed out is done here by values (read a list, change it, write it back) and by the

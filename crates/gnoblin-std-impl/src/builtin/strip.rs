@@ -1,6 +1,6 @@
 //! The strip: one column per window in a horizontal strip, with the focus kept in view.
 //!
-//! A port of the `StripLayout` of `data/js/gnoblin-std/layouts/strip.ts`, which is the reference. Columns sit edge to edge with no gap
+//! A port of the `StripLayout` of the removed TypeScript library, which was the reference. Columns sit edge to edge with no gap
 //! or margin and the layout does not tile its windows. The view follows the focus unless `scroll_to` pinned it; a pin ends when the
 //! focused window changes.
 //!

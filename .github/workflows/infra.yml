@@ -13,8 +13,6 @@ on:
       - "crates/gnoblin-object/**"
       - "crates/gnoblin-schema/**"
       - "crates/gnoblin-sdkgen/**"
-      - "crates/gnoblin-runtime-python/stubs/**"
-      - "data/js/**"
       - "xtask/**"
       - "Cargo.lock"
       - ".github/workflows/infra.yml"
@@ -32,8 +30,6 @@ on:
       - "crates/gnoblin-object/**"
       - "crates/gnoblin-schema/**"
       - "crates/gnoblin-sdkgen/**"
-      - "crates/gnoblin-runtime-python/stubs/**"
-      - "data/js/**"
       - "xtask/**"
       - "Cargo.lock"
       - ".github/workflows/infra.yml"
@@ -93,8 +89,8 @@ jobs:
           restore-keys: infra-rust-${{ runner.os }}-
       - name: Build the website
         # Writes the reference data of the object model (reference.json, which the API reference pages are built from), checks the
-        # examples of every ::: tabs group in its language (tsc, pyright, cargo check), then fails on a broken link in docs/, a page that
-        # is not in the sidebar and a heading link that does not exist.
+        # Rust example of every ::: tabs group with cargo check, then fails on a broken link in docs/, a page that is not in the sidebar
+        # and a heading link that does not exist.
         working-directory: infra/site
         run: yarn build
       - name: Check the built pages

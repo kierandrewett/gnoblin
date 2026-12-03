@@ -15,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::docs_tabs::{self, Example, Language};
+use crate::docs_tabs::{self, Example};
 
 const USAGE: &str = "usage: cargo xtask docs-examples [--out DIR] [PAGE.md ...]";
 
@@ -260,7 +260,7 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
     }
     let units: Vec<Unit<'_>> = examples
         .iter()
-        .filter(|example| example.language == Language::Rust && example.skip.is_none())
+        .filter(|example| example.skip.is_none())
         .map(|example| Unit {
             id: unit_id(example),
             example,
@@ -405,10 +405,8 @@ fn schema_examples(repo: &Path) -> Result<Vec<Example>, String> {
         found.push(Example {
             page: name,
             fence_line: 0,
-            language: Language::Rust,
             code: code.clone(),
             skip: None,
-            client: false,
         });
     };
     for schema in spec.objects.schemas().iter().filter(|schema| schema.local) {

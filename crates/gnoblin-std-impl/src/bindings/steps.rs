@@ -9,7 +9,7 @@
 //! - a shell that matches its own drags (the TypeScript engine, with its tiers and scopes) and keeps its own window objects, which
 //!   steps a machine through `drag_step` and writes the answer to them.
 //!
-//! The rules are those of `data/js/gnoblin-std/bindings/{move,resize,tiling,drag}.ts` before they became a layer over this module
+//! The rules are those of the TypeScript library's move, resize, tiling and drag bindings before they became a layer over this module
 //! (design 22.7 and 25.4). What they do beyond a plain drag: a moved window keeps its whole frame (the content and the frame inset
 //! round it) inside the work area; a drop within a few pixels of a screen edge snaps the window to half or all of the work area when
 //! the seat's `edge_tiling` is on; a resize stops at the window's own minimum and maximum size; a move or resize remembers the

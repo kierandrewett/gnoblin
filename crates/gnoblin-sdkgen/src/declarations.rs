@@ -1,6 +1,6 @@
 //! The declarations a target writes, kept by the member they declare.
 //!
-//! A target that writes a declaration of a member (a TypeScript `.d.ts` line, a Python stub `def`, a Rust `fn`) tells the sink what it wrote
+//! A target that writes a declaration of a member (a Rust `fn`) tells the sink what it wrote
 //! as it writes it, so the reference model (`reference.json`) shows the line the SDK file has and not a second spelling of it. A target
 //! rendered without a sink pays nothing.
 

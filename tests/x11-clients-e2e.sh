@@ -44,7 +44,7 @@ failures=0
 # shellcheck disable=SC2154,SC2034 # session_home, run_dir and bin_dir are set, and session_pid is read, by the sourced script
 boot_guardian() {
     : >"$session_home/session.log"
-    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_JS_STOCK_DIR -u GNOBLIN_SHELL \
+    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_SHELL \
         XDG_RUNTIME_DIR="$run_dir" \
         XDG_CONFIG_HOME="$session_home/config" \
         XDG_STATE_HOME="$session_home/state" \

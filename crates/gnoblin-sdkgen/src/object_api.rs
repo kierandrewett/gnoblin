@@ -45,7 +45,7 @@ use gnoblin_schema::{
 
 use super::declarations::{Declarations, note};
 use super::describe::member_text;
-use super::docs::{DocLanguage, NO_DOCS, NamespaceDocs, base_of};
+use super::docs::{NO_DOCS, NamespaceDocs, base_of};
 use super::objects::{
     Member, augment_finds, augment_target, augments_of, check_foreign, crate_path_of, ctor_properties, declared_after,
     finds_of, foreign_handle, foreign_handles, has_module_paths, module_names, modules_of, options_type_name, slots_of,
@@ -323,7 +323,7 @@ impl<'a> Renderer<'a> {
         if std::ptr::eq(self.docs, &NO_DOCS) {
             return String::new();
         }
-        member_text(self.docs, &self.objects, DocLanguage::Rust, class, member)
+        member_text(self.docs, &self.objects, class, member)
     }
 
     /// Notes that the member `member` of the schema's class `class` was declared as `text`, as a reader of the public API spells it:
@@ -1161,7 +1161,7 @@ impl @Ids@ {
             );
             let _ = write!(
                 methods,
-                "    /// The live objects of the kind `T` for which `keep` answers `true`, in list order: the test a filter record cannot say, written\n    /// as a closure (TypeScript's and Python's `find(kind, function)`). `keep` sees each object of the kind once, and its first error ends\n    /// the call and is the call's error: `find_matching::<{first}>(|window| Ok(window.title()?.contains(\"draft\")))`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, the library refuses the listing, or `keep` fails.\n    pub fn find_matching<T: Finds<{name}>>(&self, mut keep: impl FnMut(&T) -> crate::Res<bool>) -> crate::Res<Vec<T>> {{\n        let mut found = Vec::new();\n        for item in T::find_in(self, None)? {{\n            if keep(&item)? {{\n                found.push(item);\n            }}\n        }}\n        Ok(found)\n    }}\n\n"
+                "    /// The live objects of the kind `T` for which `keep` answers `true`, in list order: the test a filter record cannot say, written\n    /// as a closure. `keep` sees each object of the kind once, and its first error ends\n    /// the call and is the call's error: `find_matching::<{first}>(|window| Ok(window.title()?.contains(\"draft\")))`.\n    ///\n    /// # Errors\n    ///\n    /// The object is gone, the library refuses the listing, or `keep` fails.\n    pub fn find_matching<T: Finds<{name}>>(&self, mut keep: impl FnMut(&T) -> crate::Res<bool>) -> crate::Res<Vec<T>> {{\n        let mut found = Vec::new();\n        for item in T::find_in(self, None)? {{\n            if keep(&item)? {{\n                found.push(item);\n            }}\n        }}\n        Ok(found)\n    }}\n\n"
             );
             for (kind, method) in &finds {
                 let Some(Type::List(inner)) = &method.returns else {
@@ -1205,7 +1205,7 @@ impl @Ids@ {
                 // The other way: a value that holds an object as a base class or an interface, checked against the class the object has.
                 let _ = write!(
                     methods,
-                    "    /// `from` as a `{name}`, when the object it holds is of that class or of a class that extends it, and `None` when it is of\n    /// another: the checked downcast of a value held as a base class or an interface (TypeScript's `instanceof`, Python's `isinstance`).\n    /// The result holds a reference of its own.\n    ///\n    /// # Errors\n    ///\n    /// `from` holds no object, or the object is gone.\n    pub fn downcast(objects: &Objects, from: &impl go::typed::ToVal) -> crate::Res<Option<{name}>> {{\n        let obj = match go::typed::ToVal::to_val(from) {{\n            go::Val::Object {{ obj, .. }} => obj,\n            other => return Err(go::Fail::type_error(format!(\"expected an object, got {{}}\", other.kind_name())).at({name:?})),\n        }};\n        let class = objects.api.class_of(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        if !{ids_name}::of(objects)?.family.contains(&class) {{\n            return Ok(None);\n        }}\n        objects.api.retain(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        Ok(Some({name} {{ object: go::client::Object::adopt(objects.api, class, obj), objects: objects.clone() }}))\n    }}\n\n",
+                    "    /// `from` as a `{name}`, when the object it holds is of that class or of a class that extends it, and `None` when it is of\n    /// another: the checked downcast of a value held as a base class or an interface.\n    /// The result holds a reference of its own.\n    ///\n    /// # Errors\n    ///\n    /// `from` holds no object, or the object is gone.\n    pub fn downcast(objects: &Objects, from: &impl go::typed::ToVal) -> crate::Res<Option<{name}>> {{\n        let obj = match go::typed::ToVal::to_val(from) {{\n            go::Val::Object {{ obj, .. }} => obj,\n            other => return Err(go::Fail::type_error(format!(\"expected an object, got {{}}\", other.kind_name())).at({name:?})),\n        }};\n        let class = objects.api.class_of(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        if !{ids_name}::of(objects)?.family.contains(&class) {{\n            return Ok(None);\n        }}\n        objects.api.retain(obj).map_err(|fail| go::typed::at_class(fail, {name:?}, \"downcast\"))?;\n        Ok(Some({name} {{ object: go::client::Object::adopt(objects.api, class, obj), objects: objects.clone() }}))\n    }}\n\n",
                 );
             }
             text.push_str(&fill(

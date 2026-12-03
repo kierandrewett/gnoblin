@@ -1,0 +1,49 @@
+import { createRequire } from "node:module";
+
+const require = createRequire(process.argv[1]);
+const tseslint = require("typescript-eslint");
+
+export default [
+    {
+        files: ["**/*.js", "**/*.mjs", "**/*.cjs"],
+        rules: {
+            "constructor-super": "error",
+            "for-direction": "error",
+            "getter-return": "error",
+            "no-async-promise-executor": "error",
+            "no-constant-binary-expression": "error",
+            "no-dupe-args": "error",
+            "no-dupe-else-if": "error",
+            "no-dupe-keys": "error",
+            "no-duplicate-case": "error",
+            "no-func-assign": "error",
+            "no-self-assign": "error",
+            "no-unreachable": "error",
+            "valid-typeof": "error",
+        },
+    },
+    ...tseslint.configs.recommended.map((config) => ({ ...config, files: ["**/*.ts"] })),
+    {
+        files: ["**/*.ts"],
+        languageOptions: { parserOptions: { projectService: false, tsconfigRootDir: import.meta.dirname } },
+        rules: {
+            "@typescript-eslint/no-unused-vars": [
+                "error",
+                {
+                    args: "after-used",
+                    argsIgnorePattern: "^_",
+                    caughtErrorsIgnorePattern: "^_",
+                    destructuredArrayIgnorePattern: "^_",
+                    varsIgnorePattern: "^_",
+                },
+            ],
+            "@typescript-eslint/no-explicit-any": "error",
+            "@typescript-eslint/no-non-null-assertion": "off",
+            eqeqeq: ["error", "always", { null: "ignore" }],
+            "no-shadow": "off",
+            "no-var": "error",
+            "prefer-const": "error",
+        },
+    },
+    { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs" } },
+];

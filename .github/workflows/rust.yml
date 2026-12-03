@@ -6,11 +6,9 @@ on:
       - "crates/**"
       - "extensions/**"
       - "xtask/**"
-      - "data/**"
       - "packaging/**"
       - "examples/**"
       - "docs/**"
-      - "xtask/docs-parity-allow.toml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -28,11 +26,9 @@ on:
       - "crates/**"
       - "extensions/**"
       - "xtask/**"
-      - "data/**"
       - "packaging/**"
       - "examples/**"
       - "docs/**"
-      - "xtask/docs-parity-allow.toml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -53,7 +49,7 @@ defaults:
 
 jobs:
   workspace:
-    name: Build, lint, test, dependency rules, duplicate types, documented names, licences
+    name: Build, lint, test, dependency rules, duplicate types, licences
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # Debug info is most of what a debug build writes, and no gate here reads it: without it the build fits the runner.
@@ -74,16 +70,6 @@ jobs:
           tool: just,cargo-deny
       # A bare ubuntu-latest runner has none of the system libraries the crates link or probe (libudev, libinput, libseat,
       # libpipewire and others), so the build fails without this step. The list lives in the script and nowhere else.
-      - name: Install Node.js for JavaScript checks
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22.17.0"
-      # The Python runtime tests type-check the golden shell and every Python example against the installed stubs with pyright, and skip
-      # that check when none is found. The pin is the one the documentation site uses (infra/site/package.json).
-      - name: Install pyright for the Python stub checks
-        run: |
-          npm install --global pyright@1.1.414
-          echo "GNOBLIN_PYRIGHT=$(command -v pyright)" >> "$GITHUB_ENV"
       - name: Install system libraries
         run: scripts/ci-install-system-libraries.sh
       # rust-toolchain.toml selects the compiler and installs rustfmt and
@@ -289,8 +275,8 @@ jobs:
       - name: Check the system packages of the -sys crates
         run: just native-libs
 
-  # The SDK generator against the schema catalog and the ABI crates (`cargo xtask gen-sdks --check`): it renders twice to the same bytes, the
-  # Python it writes compiles, and the public surface and the C ABI match their locks. Nothing generated is committed; a build renders it.
+  # The SDK generator against the schema catalog and the ABI crates (`cargo xtask gen-sdks --check`): it renders twice to the same bytes,
+  # and the public surface and the C ABI match their locks. Nothing generated is committed; a build renders it.
   gen-sdks:
     name: SDK generator is sound
     runs-on: ubuntu-latest

@@ -8,9 +8,9 @@
 #                                                         workspace and of extensions/gnoblin-xr need: the libraries
 #                                                         they link and the programs and drivers the tests start or load
 #   scripts/ci-install-system-libraries.sh GROUP ...      those, plus each GROUP:
-#                                                           toolchain  the compiler, pkg-config, git, Node.js and Python
-#                                                                      a bare distribution container lacks (a hosted
-#                                                                      runner has them already)
+#                                                           toolchain  the compiler, pkg-config, git and Python a bare
+#                                                                      distribution container lacks (a hosted runner has
+#                                                                      them already)
 #                                                           wlcs       what scripts/wlcs.sh builds wlcs with
 #   scripts/ci-install-system-libraries.sh list GROUP ... print the packages for the groups that follow, install nothing
 #
@@ -46,11 +46,10 @@ libraries=(
     "vulkan-validationlayers|vulkan-validation-layers|vulkan-validation-layers|vulkan-validationlayers" # Khronos validation layer: the renderer's validation test skips without it
     "libwayland-dev|wayland-devel|wayland|wayland-devel"                                                # wayland-sys probes wayland-client and wayland-server with pkg-config unless its dlopen feature is on
     "libdrm-dev|libdrm-devel|libdrm|libdrm-devel"                                                       # drm-sys and smithay's DRM backend: pkg-config libdrm
-    "libpython3-dev|python3-devel|python|python3-devel"                                                 # gnoblin-runtime-python: pyo3 finds python3 and links -lpython3.N
 )
 
 # What a bare distribution container lacks and a hosted runner has: the C toolchain the -sys crates and cc builds use,
-# pkg-config, git and curl for the checkout and rustup, and the Node.js and Python the JavaScript and script checks run.
+# pkg-config, git and curl for the checkout and rustup, and the Python the script checks run.
 toolchain=(
     "build-essential|gcc|base-devel|gcc"
     "-|gcc-c++|-|gcc-c++"
@@ -62,8 +61,6 @@ toolchain=(
     "xz-utils|xz|xz|xz"
     "just|just|just|just"
     "procps|procps-ng|procps-ng|procps"
-    "nodejs|nodejs|nodejs|nodejs-default"
-    "npm|nodejs-npm|npm|npm-default"
     "python3|python3|python|python3"
 )
 

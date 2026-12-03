@@ -1,6 +1,6 @@
 //! The values a style holds, their limits, and the checkers that accept one or fail with the property path.
 //!
-//! `data/js/gnoblin-std/style/values.ts`, `border_shadow.ts`, `filters.ts` and `lists.ts`: the same limits and the same texts, so a
+//! The removed TypeScript library's style values, borders, shadows, filters and lists: the same limits and the same texts, so a
 //! bad value is refused here as it is there (`Client#42.style.opacity: must be finite and between 0 and 1`).
 #![allow(unsafe_code)]
 

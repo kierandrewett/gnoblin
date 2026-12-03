@@ -1,7 +1,7 @@
 //! The class of `transition.toml`: staging the writes of a transition, committing them as timed writes, and controlling and
 //! reporting the transition that results.
 //!
-//! `data/js/gnoblin-std/transition/` is the reference. The members only translate their arguments: the transaction (`transaction.rs`)
+//! The transitions of the removed TypeScript library were the reference. The members only translate their arguments: the transaction (`transaction.rs`)
 //! begins, commits, aborts and rolls back, as it does for the table's `transition_*` functions. What the object protocol adds is the
 //! `rollback`: the shell's own callback, held for as long as the transition is being staged, and called when the transition is aborted
 //! or fails, after the library has put back what it holds that the callback may have changed.

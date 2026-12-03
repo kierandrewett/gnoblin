@@ -1,6 +1,6 @@
 //! The dwindle: a binary split tree that places windows as Hyprland's dwindle layout does.
 //!
-//! A port of `data/js/gnoblin-std/layouts/dwindle.ts`, which is the reference: a new window splits the cell of the focused window (the
+//! A port of the removed TypeScript library's dwindle layout, which was the reference: a new window splits the cell of the focused window (the
 //! last window's cell when none has focus) in two. A split's direction is not fixed: every compute reads the cell the split divides,
 //! wider than tall puts the halves side by side, taller than wide one above the other. `preserve_split` (or `smart_split`) keeps the
 //! direction a split had when it was made, as does `split` when it is not `aspect` and a split made by a preselection. The tree

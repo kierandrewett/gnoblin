@@ -17,10 +17,9 @@
 //!
 //! The keys of a table that are not text (`range`, `unit`, `raises`, `example`) are in the catalog, as [`gnoblin_schema::Notes`].
 //!
-//! [`Docs`] reaches every target that writes declarations (`object-types` for TypeScript and Python, `object-api` for Rust) and the
-//! reference model (`reference.json`), so the description of a class is the same sentence in the editor's hover text, in the generated
-//! reference of each language and in the Rust docs. Each target decides how its language writes a comment (`/** */`, a docstring, `///`);
-//! this module only holds the text.
+//! [`Docs`] reaches the target that writes declarations (`object-api`, the Rust SDK) and the reference model (`reference.json`), so the
+//! description of a class is the same sentence in the Rust docs and in the website's reference. Each target decides how it writes a
+//! comment; this module only holds the text.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -28,39 +27,6 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_schema::augment_class_name;
 use gnoblin_schema::{Namespace, ObjectType};
-
-/// The languages of the SDKs, in the order of a documentation page's language tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DocLanguage {
-    TypeScript,
-    Python,
-    Rust,
-}
-
-impl DocLanguage {
-    /// Every language, in order.
-    pub const ALL: [DocLanguage; 3] = [DocLanguage::TypeScript, DocLanguage::Python, DocLanguage::Rust];
-
-    /// The word that opens a fence of the language's code.
-    #[must_use]
-    pub fn slug(self) -> &'static str {
-        match self {
-            DocLanguage::TypeScript => "typescript",
-            DocLanguage::Python => "python",
-            DocLanguage::Rust => "rust",
-        }
-    }
-
-    /// The name shown to a reader.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            DocLanguage::TypeScript => "TypeScript",
-            DocLanguage::Python => "Python",
-            DocLanguage::Rust => "Rust",
-        }
-    }
-}
 
 /// What a schema file says about the classes of one namespace.
 #[derive(Default, Debug, PartialEq, Eq)]

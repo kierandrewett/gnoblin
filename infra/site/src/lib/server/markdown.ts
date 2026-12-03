@@ -479,7 +479,7 @@ function rehypeGnoblin(ctx: RenderContext) {
                             dataLang: lang,
                         },
                         [
-                            // The language's mark beside its name, as on the reference's language picker.
+                            // The language's mark beside its name.
                             ...(lang in LANGUAGE_MARKS
                                 ? [
                                       el(

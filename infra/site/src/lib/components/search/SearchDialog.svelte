@@ -8,7 +8,7 @@
     import Icon from "../ui/Icon.svelte";
     import { SUGGESTIONS, type Group } from "./hit.ts";
     import { find, warm, type Found } from "./pagefind.ts";
-    import { languageLabel, pickedLanguage, SECTION_LABEL } from "./reference.ts";
+    import { SECTION_LABEL } from "./reference.ts";
     import SearchResult from "./SearchResult.svelte";
 
     /** Pages whose data is fetched for the first screen, and for each "Show more". */
@@ -38,10 +38,6 @@
             return entry;
         });
     });
-    // The reference's names are in the language the reader picked: the footer says which.
-    const names = $derived(
-        groups.some((group) => group.section === "reference") ? languageLabel(pickedLanguage()) : "",
-    );
     const hasMore = $derived(groups.length < total);
     const options = $derived(rows.length + (hasMore ? 1 : 0));
     const summary = $derived(
@@ -296,7 +292,6 @@
             >
             <span><kbd class="kbd">Enter</kbd> Open</span>
             <span><kbd class="kbd">Esc</kbd> Close</span>
-            {#if names}<span class="names">Names in {names}</span>{/if}
         </div>
     </div>
 </dialog>
@@ -422,10 +417,6 @@
     .section + .group,
     .group.api + .group.api {
         border-top: 0;
-    }
-
-    .names {
-        margin-left: auto;
     }
 
     .more {

@@ -122,8 +122,7 @@ const added = await index.addDirectory({
     glob: "{docs.html,docs/**/*.html,reference/{concepts,dbus,wayland-protocols}.html}",
 });
 if (added.errors.length) throw new Error(`Pagefind: ${added.errors.join(", ")}`);
-// The reference: a record for each class and member. The `section` filter lets the dialog list them above the pages, and the title in
-// each language lets it show the one that is picked.
+// The reference: a record for each class and member. The `section` filter lets the dialog list them above the pages.
 const recordsFile = path.join(out, "reference/search-records.json");
 const records = JSON.parse(readFileSync(recordsFile, "utf8"));
 for (const record of records) {
@@ -132,10 +131,7 @@ for (const record of records) {
         content: record.content,
         language: "en-gb",
         meta: {
-            title: record.title.typescript,
-            title_typescript: record.title.typescript,
-            title_python: record.title.python,
-            title_rust: record.title.rust,
+            title: record.title,
             kind: record.kind,
             trail: record.trail,
         },

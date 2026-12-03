@@ -1,7 +1,7 @@
 //! Built-in layouts that belong to no workspace: `builtin_new` and the functions that act on its handle.
 //!
 //! A workspace's layout is computed by the library when the workspace is dirty, from the clients the library knows. A shell that
-//! keeps its own workspaces (the TypeScript library's, which still drive their windows in the script) has no use for that pass and
+//! keeps its own workspaces has no use for that pass and
 //! needs the algorithms: it makes the layout, hands it the clients it has and the area, and gets the placements back. The layout is
 //! the same object the workspace's is (`builtin/`), so the rectangles, the options and their checks, the actions and the state a
 //! kind keeps (a dwindle's tree) are the library's once, for every language.

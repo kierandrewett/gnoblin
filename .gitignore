@@ -40,9 +40,6 @@ infra/site/.svelte-kit/
 crates/gnoblin-config/generated/
 
 # The generated SDKs (crates/gnoblin-sdkgen): a build renders them into OUT_DIR, `cargo xtask dist` into the prefix and
-# `cargo xtask gen-sdks` into target/sdk (ignored above). Nothing generated is committed; these rules catch a file written to the
-# places an earlier revision kept them.
-/data/js/gnoblin-core/generated/
-/data/js/gnoblin-std/generated/
+# `cargo xtask gen-sdks` into target/sdk (ignored above). Nothing generated is committed; this rule catches a file written to the
+# place an earlier revision kept it.
 /crates/gnoblin-core/src/generated/
-/crates/gnoblin-std-dyn/src/generated.rs

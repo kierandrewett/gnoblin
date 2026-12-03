@@ -1,6 +1,6 @@
 //! The carousel: cards on a perspective ring, the focused window at the front.
 //!
-//! A port of `Carousel3dLayout` and `ring` of `data/js/gnoblin-std/layouts/strip.ts`, which are the reference. Each placement is the
+//! A port of `Carousel3dLayout` and `ring` of the removed TypeScript library's strip layouts, which were the reference. Each placement is the
 //! ring's projected rectangle together with the ring's depth (`z`) and its angle as a rotation about the vertical axis, so a renderer
 //! that draws depth can use them. The depth fade of the ring is not applied: a window's opacity belongs to the rules.
 

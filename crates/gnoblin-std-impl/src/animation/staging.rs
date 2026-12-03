@@ -1,6 +1,6 @@
 //! The values a transition stages: what a transition's callback does to the tree is held as these until the transition commits.
 //!
-//! This is the vocabulary of `data/js/gnoblin-std/transition/staging.ts`: a property's value ([`Prop`]), a write held by `(node, key)`
+//! This is the vocabulary of the removed TypeScript library's staging: a property's value ([`Prop`]), a write held by `(node, key)`
 //! ([`Staged`]) with the curve it plays along when it has one of its own ([`Curve`]), and the check a staged write gets before it is
 //! held ([`check`]). Where the writes are held, and which generation holds them, is the transaction's (`transaction.rs`).
 

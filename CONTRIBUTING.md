@@ -42,7 +42,7 @@ none of the libraries, and the build stops on the first missing one (`libudev` i
 
 ```sh
 scripts/ci-install-system-libraries.sh            # apt-get (Ubuntu, Debian), dnf (Fedora), pacman (Arch), zypper (openSUSE); sudo when not root
-scripts/ci-install-system-libraries.sh toolchain  # also the compiler, pkg-config, git, just, Node.js and Python a bare container lacks
+scripts/ci-install-system-libraries.sh toolchain  # also the compiler, pkg-config, git, just and Python a bare container lacks
 scripts/ci-install-system-libraries.sh wlcs       # also what `scripts/wlcs.sh` builds wlcs with
 scripts/ci-install-system-libraries.sh list       # print the package names and install nothing
 ```

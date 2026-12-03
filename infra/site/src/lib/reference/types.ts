@@ -1,12 +1,11 @@
 // The shape of reference.json (written by `cargo xtask gen-sdks --target reference`; crates/gnoblin-sdkgen/src/reference.rs says what
-// each key holds). The site reads these names and declarations as they are and spells nothing itself.
+// each key holds). The site reads these names and declarations as they are and spells nothing itself. Every spelling is keyed by the
+// language id; the SDK has one language, Rust.
 
-export const LANGUAGE_IDS = ["typescript", "python", "rust"] as const;
-export type LanguageId = (typeof LANGUAGE_IDS)[number];
-/** A value spelled in each language. */
-export type Spelled = Record<LanguageId, string>;
-/** The lines each language's SDK file declares. */
-export type Declared = Record<LanguageId, string[]>;
+/** A value as the Rust SDK spells it. */
+export type Spelled = { rust: string };
+/** The lines the Rust SDK file declares. */
+export type Declared = { rust: string[] };
 
 /** The libraries of the reference: the core, the std library and the services library. Each serves one namespace. */
 export const PACKAGE_IDS = ["core", "std", "services"] as const;
@@ -30,8 +29,6 @@ export interface Range {
 export type DefaultValue = boolean | number | string | DefaultValue[];
 
 export interface Example {
-    typescript: string | null;
-    python: string | null;
     rust: string | null;
 }
 
@@ -91,8 +88,6 @@ export interface Signal {
     secret: boolean;
     payload: Field[];
     listener: {
-        typescript: { method: string; event: string };
-        python: { method: string; event: string };
         rust: { method: string };
     };
     example: Example | null;
@@ -191,8 +186,8 @@ export interface RawEnum {
 
 export interface RawCallback {
     name: string;
-    /** The function type in each language. */
-    type: Record<LanguageId, string>;
+    /** The function type in Rust. */
+    type: Spelled;
     area: string;
     since: string;
     description: string;
@@ -216,8 +211,6 @@ export interface RawNamespace {
     version: string;
     fingerprint: string;
     package: {
-        typescript: { package: string; module: string };
-        python: { module: string };
         rust: { crate: string; module: string };
     };
     counts: Record<string, number>;
@@ -231,6 +224,6 @@ export interface RawNamespace {
 export interface RawReference {
     format: number;
     catalog: string;
-    languages: { id: LanguageId; label: string; result: { type: string; import: string } | null }[];
+    languages: { id: "rust"; label: string; result: { type: string; import: string } | null }[];
     namespaces: RawNamespace[];
 }

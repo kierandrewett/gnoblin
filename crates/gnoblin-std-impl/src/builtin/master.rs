@@ -1,5 +1,5 @@
-//! The master-stack, grid and monocle layouts: ports of `data/js/gnoblin-std/layouts/{master_stack,grid,monocle}.ts`, which are the
-//! reference. The same arithmetic, the same clamps, the same flooring of every tile edge.
+//! The master-stack, grid and monocle layouts: ports of the removed TypeScript library's layouts of those names, which were
+//! the reference. The same arithmetic, the same clamps, the same flooring of every tile edge.
 
 use super::{DividerSpec, Imp, OptionSet, Pt, SplitSpec, Val, clamp, geometry, tile};
 use crate::layout::{LayoutContext, Placement};

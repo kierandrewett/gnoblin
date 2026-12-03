@@ -48,7 +48,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use coverage::{Coverage, KindCoverage, coverage};
-pub use docs::{DocLanguage, Docs, NamespaceDocs};
+pub use docs::{Docs, NamespaceDocs};
 pub use model::SdkSpec;
 pub use surface::{LockReport, check_surface_lock, render_surface_locks, surface_lines};
 

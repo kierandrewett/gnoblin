@@ -32,8 +32,8 @@ use gnoblin_schema::{
 };
 
 use crate::declarations::Declarations;
-use crate::describe::{DocLanguageExt, number};
-use crate::docs::{DocLanguage, NamespaceDocs, base_of};
+use crate::describe::{number, param_name};
+use crate::docs::{NamespaceDocs, base_of};
 use crate::objects::{ctor_properties, slots_of, stem_of};
 use crate::text::pascal;
 use crate::{COMMAND, File, SdkSpec, Target, object_api, values};
@@ -588,7 +588,7 @@ impl<'a> ReferenceContext<'a> {
     /// A parameter or a field of a signal or a callback.
     fn field_json(&self, field: &Field, description: &str) -> Result<Json, String> {
         let rust = self.rust.input(field)?;
-        let names = names(&DocLanguage::Rust.param_name(&field.name));
+        let names = names(&param_name(&field.name));
         Ok(Json::obj(vec![
             ("name", Json::str(field.name.as_str())),
             ("names", names),

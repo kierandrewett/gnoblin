@@ -1,5 +1,5 @@
-// The marks of the three SDK languages on the language picker: Simple Icons (CC0), 24 x 24, drawn in currentColor.
-import type { LanguageId } from "./types.ts";
+// The marks of the languages of the docs' `::: tabs` groups: Simple Icons (CC0), 24 x 24, drawn in currentColor.
+import type { LanguageId } from "../state.svelte.ts";
 
 export const LANGUAGE_MARKS: Record<LanguageId, string> = {
     typescript:

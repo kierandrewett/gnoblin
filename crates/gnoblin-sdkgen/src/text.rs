@@ -33,16 +33,6 @@ pub fn pascal(name: &str) -> String {
     out
 }
 
-/// `portal_ui` as `portalUi`.
-pub fn camel(name: &str) -> String {
-    let pascal = pascal(name);
-    let mut chars = pascal.chars();
-    match chars.next() {
-        Some(first) => first.to_lowercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 /// `PortalUi` as `portal_ui`, and `portal-ui` as `portal_ui`.
 pub fn snake(name: &str) -> String {
     let mut out = String::new();
@@ -88,80 +78,6 @@ pub fn raw_ident(name: &str) -> String {
         format!("r#{name}")
     } else {
         rust_ident(name)
-    }
-}
-
-const PYTHON_KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
-    "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
-    "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "match", "case", "type",
-];
-
-/// A Python identifier for `name`: a keyword gets a trailing underscore (`from` becomes `from_`).
-pub fn python_ident(name: &str) -> String {
-    if PYTHON_KEYWORDS.contains(&name) {
-        format!("{name}_")
-    } else {
-        name.to_owned()
-    }
-}
-
-const TS_RESERVED: &[&str] = &[
-    "break",
-    "case",
-    "catch",
-    "class",
-    "const",
-    "continue",
-    "debugger",
-    "default",
-    "delete",
-    "do",
-    "else",
-    "enum",
-    "export",
-    "extends",
-    "false",
-    "finally",
-    "for",
-    "function",
-    "if",
-    "import",
-    "in",
-    "instanceof",
-    "new",
-    "null",
-    "return",
-    "super",
-    "switch",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "typeof",
-    "var",
-    "void",
-    "while",
-    "with",
-    "yield",
-    "let",
-    "static",
-    "implements",
-    "interface",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "await",
-    "async",
-];
-
-/// A TypeScript identifier for `name`: a reserved word gets a trailing underscore.
-pub fn ts_ident(name: &str) -> String {
-    if TS_RESERVED.contains(&name) {
-        format!("{name}_")
-    } else {
-        name.to_owned()
     }
 }
 
@@ -302,9 +218,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn casing_follows_each_language() {
+    fn casing_and_identifiers_follow_rust() {
         assert_eq!(pascal("portal_ui"), "PortalUi");
-        assert_eq!(camel("gap_inner"), "gapInner");
         assert_eq!(pascal("gnoblin.session"), "GnoblinSession");
         assert_eq!(snake("PortalUi"), "portal_ui");
         assert_eq!(snake("GnoblinStdEvent"), "gnoblin_std_event");
@@ -313,9 +228,6 @@ mod tests {
         assert_eq!(raw_ident("match"), "r#match");
         assert_eq!(raw_ident("self"), "self_");
         assert_eq!(raw_ident("title"), "title");
-        assert_eq!(python_ident("from"), "from_");
-        assert_eq!(ts_ident("default"), "default_");
-        assert_eq!(ts_ident("title"), "title");
     }
 
     #[test]

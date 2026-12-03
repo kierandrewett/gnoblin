@@ -1,12 +1,11 @@
 <script lang="ts">
-    // The reference pages' shell: the tree at the left, the article in the middle with a bar of breadcrumbs and the language picker, and the
+    // The reference pages' shell: the tree at the left, the article in the middle with a bar of breadcrumbs, and the
     // outline at the right. The outline moves into the article below 1280 px and the tree into the menu sheet below 1024 px (the root layout
     // gives the sheet the same tree). Each page brings its breadcrumbs and its outline in its data.
     import "#lib/styles/reference.css";
     import { onMount, type Snippet } from "svelte";
     import { page } from "$app/state";
     import Details from "#lib/components/content/Details.svelte";
-    import LanguagePicker from "#lib/components/reference/LanguagePicker.svelte";
     import Outline from "#lib/components/reference/Outline.svelte";
     import ReferenceTree from "#lib/components/reference/ReferenceTree.svelte";
     import type { Crumb, OutlineItem, ReferenceNav } from "#lib/reference/model.ts";
@@ -45,7 +44,6 @@
                     {/each}
                 </ol>
             </nav>
-            <LanguagePicker />
         </div>
         <article>
             {@render children()}
