@@ -62,6 +62,9 @@ monitors {
       too, they are taken one at a time in connector order, and each one that fits beside the ones taken before it is
       applied. Each section left out is logged with the connector and the setting. If no section applies, the global
       scale is applied on its own.
+    - Before a section left out is logged, it is tried once more on its own, at the scale each output really has. A global
+      scale the monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a
+      position.
 - **Global scale.** `monitors.global-scale` moves every output that has no scale of its own. An output has one when a
   section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell's `screen.apply` or a
   `zwlr_output_management_v1` tool such as `wlr-randr`. An output whose section with a scale is refused follows the global

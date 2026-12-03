@@ -12,6 +12,8 @@
 //!   tried together; when they are refused too, they are taken one at a time in the order of their connectors, and each
 //!   that fits beside those taken before it is kept. So one bad section does not hold back the rest, sections placed
 //!   against each other still move together, and a step tries a few transactions a section, never every group of them.
+//!   A section left out is then applied alone at the scale each output really has once the global scale has moved or been
+//!   refused, so a global scale the backend refuses holds back no section that does not need it.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
 //!   resolved without the output; it is applied on the connect step that follows.
@@ -252,8 +254,11 @@ impl OutputSections {
     /// When the transaction is refused, each section that is refused alone for a reason of its own output (a transform,
     /// a mode the backend cannot drive) is refused, and the rest are tried together with the global scale. When that is
     /// refused too, they are taken one at a time in the order of their connectors, and each that fits beside those taken
-    /// before it is kept; the kept ones are applied together. A step tries at most a few transactions a section, so a
-    /// document with many outputs cannot hold the loop. When no section applies the global scale moves on its own.
+    /// before it is kept; the kept ones are applied together. When no section applies the global scale moves on its own.
+    /// Each section still left out is then applied alone against the outputs as they stand, at the scale each really
+    /// has, so a global scale the backend refuses (a nested session's output keeps its host's scale) holds back no
+    /// section that does not need it. A step tries at most a few transactions a section, so a document with many outputs
+    /// cannot hold the loop.
     /// Returns whether an output was changed, so the caller lays the outputs out again and publishes them to
     /// `zwlr_output_management_v1`.
     pub(crate) fn step(
@@ -318,27 +323,26 @@ impl OutputSections {
         }
         let moved = applied.is_empty()
             && crate::server::apply_global_scale(backend, from, to, &|output| state.has_own_scale(output));
-        let mut refused_entries = Vec::new();
+        let mut changed = !applied.is_empty() || moved;
+        let mut left_entries = Vec::new();
         for (index, entry) in planned.into_iter().enumerate() {
             if applied.contains(&index) {
                 self.settle(state, entry);
             } else if left.contains(&index) {
-                refused_entries.push(entry);
+                left_entries.push(entry);
             }
         }
-        // Each section left out is tried alone against what now stands, for the reason it is refused.
-        for entry in refused_entries {
-            let following = following(state, backend.outputs(), std::slice::from_ref(&entry), &[0], from, to);
-            let reason = state
-                .apply_output_changes_following(backend, &[(entry.id, entry.change.clone())], true, &following)
-                .err()
-                .map_or_else(
-                    || "it does not fit beside the sections that applied".to_owned(),
-                    |refusal| refusal.reason,
-                );
-            refused(&entry.connector, &reason);
+        // The global scale has moved, or been refused, by now: what is left is applied at the scale each output has.
+        for entry in left_entries {
+            match state.apply_output_changes_following(backend, &[(entry.id, entry.change.clone())], false, &[]) {
+                Ok(()) => {
+                    changed = true;
+                    self.settle(state, entry);
+                }
+                Err(refusal) => refused(&entry.connector, &refusal.reason),
+            }
         }
-        !applied.is_empty() || moved
+        changed
     }
 
     /// The sections to apply to connected outputs, and the sections of the others written into the profile store.
