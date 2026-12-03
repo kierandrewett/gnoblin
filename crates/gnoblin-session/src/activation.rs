@@ -25,6 +25,10 @@
 //! Anything else is a shared bus, and the guardian says so in one log line and sends nothing: a nested session on the
 //! host's bus uses the host's portals.
 //!
+//! The portal backend is told the same answer: it is started with [`PORTAL_BUS_OWNED_ARGUMENT`] only on a bus that is
+//! this session's, and only then does it change the permission store on that bus (it keeps the screenshot answer of a
+//! caller with no app id at `ask`). On a shared bus that store is the other desktop's.
+//!
 //! # Failure modes first
 //!
 //! 1. **A shared bus is changed.** [`decide`] refuses every bus it cannot show is this session's:
@@ -48,6 +52,10 @@ use crate::log;
 
 /// How long the guardian waits for the bus to take a change before it carries on without knowing.
 pub const EXPORT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The argument the portal backend is started with when the bus is this session's: then, and only then, it may change
+/// the permission store on the bus (`xdg-desktop-portal-gnoblin`'s `serve::BUS_OWNED_ARGUMENT`, the same word).
+pub const PORTAL_BUS_OWNED_ARGUMENT: &str = "--session-bus-owned";
 
 /// What the guardian can see of where it runs, read once at the start.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -216,6 +224,15 @@ impl ActivationExport {
     #[must_use]
     pub fn ownership(&self) -> &Ownership {
         &self.ownership
+    }
+
+    /// An export with `ownership` already decided, for a test of what follows from the decision.
+    #[cfg(test)]
+    pub(crate) fn decided(ownership: Ownership) -> ActivationExport {
+        ActivationExport {
+            ownership,
+            worker: None,
+        }
     }
 
     /// Sends `environment`'s variables to the bus's activation environment, when the bus is this session's, and waits

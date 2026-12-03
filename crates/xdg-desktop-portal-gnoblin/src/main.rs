@@ -36,7 +36,7 @@ use std::process::ExitCode;
 
 use gnoblin_client::{Client, Reporter, UnixTransport, inherited_stream, socket_path};
 use gnoblin_types::Version;
-use xdg_desktop_portal_gnoblin::serve::{CONSENT_LIFETIME, ServeOptions, serve};
+use xdg_desktop_portal_gnoblin::serve::{BUS_OWNED_ARGUMENT, CONSENT_LIFETIME, ServeOptions, serve};
 use xdg_desktop_portal_gnoblin::{IpcHost, IpcLoop, picture};
 
 gnoblin_log::logger!(log = "portal");
@@ -116,6 +116,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pictures: picture::pictures_dir(|name| std::env::var(name).ok()),
         secret_served,
         consent_lifetime: CONSENT_LIFETIME,
+        // Only the guardian says the bus is the session's; a bus activation passes no argument.
+        bus_owned: std::env::args().skip(1).any(|argument| argument == BUS_OWNED_ARGUMENT),
     };
     zbus::block_on(async move {
         let connection = zbus::Connection::session().await?;

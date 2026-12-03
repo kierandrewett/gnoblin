@@ -72,7 +72,7 @@ use gnoblin_proto::{privilege, report};
 use rustix::io::FdFlags;
 use rustix::process::{Pid, Signal as ProcessSignal};
 
-use crate::activation::ActivationExport;
+use crate::activation::{ActivationExport, Ownership};
 use crate::effect::{Effect, Level};
 use crate::environment::{EnvTarget, Environment, InheritedEnvironment};
 use crate::event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason};
@@ -625,7 +625,13 @@ impl Supervisor {
                     .portal_program
                     .as_ref()
                     .expect("the portal child is planned only when its binary was found");
-                Command::new(program)
+                let mut command = Command::new(program);
+                // The backend changes the permission store on the bus only when the bus is this session's: on the
+                // host's bus the store is the host desktop's ([`crate::activation`]).
+                if matches!(self.activation.ownership(), Ownership::Owned(_)) {
+                    command.arg(crate::activation::PORTAL_BUS_OWNED_ARGUMENT);
+                }
+                command
             }
             ChildKind::Xr => {
                 // The extension is planned only when its binary was found, so the binary is there to run.
@@ -1536,6 +1542,28 @@ mod xr_tests {
 
         supervisor.spawn(XR, 1, "xr", &Environment::new());
         assert_eq!(next_exit(&supervisor), (XR, 1, ExitStatus::Exited(70)));
+    }
+
+    /// The portal backend changes the permission store on the bus only when told the bus is the session's, and the
+    /// guardian tells it exactly when the activation export may change that bus.
+    #[test]
+    fn the_portal_is_told_the_bus_is_the_sessions_only_when_it_is() {
+        let (mut supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/xr"));
+        supervisor.config.portal_program = Some(PathBuf::from("/nonexistent/xdg-desktop-portal-gnoblin"));
+        let spec = ChildSpec::new(ChildId::new(3), ChildKind::Portal, "portal");
+        let arguments = |supervisor: &Supervisor| {
+            supervisor
+                .command(&spec)
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        supervisor.activation =
+            ActivationExport::decided(Ownership::Owned("the session bus was started for this session"));
+        assert_eq!(arguments(&supervisor), [crate::activation::PORTAL_BUS_OWNED_ARGUMENT]);
+        supervisor.activation =
+            ActivationExport::decided(Ownership::Shared("the bus was not started for this session".to_owned()));
+        assert!(arguments(&supervisor).is_empty(), "a shared bus is not the portal's");
     }
 }
 

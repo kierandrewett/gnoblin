@@ -10,6 +10,16 @@
 //! is the one thing the frontend reads before it writes: an entry that says `ask` makes the frontend ask each time and
 //! store nothing. [`keep_asking`] keeps the entry for `""` at `ask`, once at start and again whenever the store says
 //! the screenshot entry changed. The answers of apps with an app id are their own and are never touched.
+//!
+//! The store belongs to whoever owns the bus, so this runs only when the guardian says the bus is this session's
+//! ([`crate::serve::BUS_OWNED_ARGUMENT`]); a nested session on the host's bus, or a bus-activated backend, leaves the
+//! host desktop's store as it is.
+//!
+//! An Allow writes nothing while the entry says `ask`, so with the entry in place from the start a second unidentified
+//! request is asked again. The window left is after another program deletes or writes the entry: until the `Changed`
+//! handler has written `ask` back (one bus round trip), the frontend may store an answer or grant from a `yes`. In a
+//! Gnoblin session that grant still captures nothing on its own: this backend's `Screenshot` asks the user for every
+//! request from a caller with no app id and never answers it from an earlier grant ([`crate::consent`]).
 
 use std::collections::HashMap;
 

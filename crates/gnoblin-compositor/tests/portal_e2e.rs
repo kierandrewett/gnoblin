@@ -578,6 +578,8 @@ impl Rig {
                     pictures: None,
                     secret_served: false,
                     consent_lifetime: 60_000,
+                    // A private bus with no permission store: nothing on it is the backend's to change.
+                    bus_owned: false,
                 };
                 let ended = zbus::block_on(serve(connection, Some(shell), options, &mut || {
                     let _ = ready.send(());
