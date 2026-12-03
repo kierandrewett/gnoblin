@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gnoblin_core::host::Value;
+use gnoblin_core::host::{Rect, Value};
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Obj, Res};
 use gnoblin_std_abi as abi;
@@ -27,6 +27,30 @@ pub(crate) const SIDES: [u32; 8] = [
     en::RESIZE_LEFT,
     en::RESIZE_RIGHT,
 ];
+
+/// The cursor-spec name of the resize cursor of a handle on `side`.
+fn cursor_of(side: u32) -> &'static str {
+    match side {
+        en::RESIZE_TOP_LEFT => "nw-resize",
+        en::RESIZE_TOP_RIGHT => "ne-resize",
+        en::RESIZE_BOTTOM_LEFT => "sw-resize",
+        en::RESIZE_BOTTOM_RIGHT => "se-resize",
+        en::RESIZE_LEFT => "w-resize",
+        en::RESIZE_RIGHT => "e-resize",
+        en::RESIZE_TOP => "n-resize",
+        _ => "s-resize",
+    }
+}
+
+/// Shows the theme cursor `name` over the desktop, or, when it is empty, the one the client under the pointer asked for.
+fn show_cursor(ui: &Ui, name: &str) {
+    let Some(seat) = nodes::seat(&ui.g) else {
+        return;
+    };
+    if let Err(error) = seat.set("cursor_shape", Value::Text(name.to_owned())) {
+        ui.warn(&format!("the host refused cursor_shape ({error})"));
+    }
+}
 
 /// The sides of the window a handle on `side` moves with the pointer.
 fn sides_of(side: u32) -> Sides {
@@ -185,7 +209,7 @@ fn limits(ui: &Ui, node: u64) -> ((f64, f64), Option<(f64, f64)>) {
     }
 }
 
-fn set_from(ui: &Ui, cid: Cid, from: Option<(f64, f64)>) {
+fn set_from(ui: &Ui, cid: Cid, from: Option<((f64, f64), Rect)>) {
     ui.tweak(cid, |widget| {
         if let Special::Frame(FramePart {
             role: PartRole::Handle(handle),
@@ -198,7 +222,11 @@ fn set_from(ui: &Ui, cid: Cid, from: Option<(f64, f64)>) {
 }
 
 /// What a handle does with a pointer event (`kind`, `x`, `y`, `button`): a left press takes the window and starts a resize, a motion moves
-/// the side or corner it holds by how far the pointer moved, a release ends it. Answers whether the event stops here.
+/// the side or corner it holds by how far the pointer has moved on the output since the press, a release ends it. Answers whether the
+/// event stops here.
+///
+/// The distance is taken from the seat's pointer and applied to the rectangle the window had at the press: the handle moves with the side
+/// it holds, so a distance in its own coordinates would be measured from a place that has moved.
 pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f64, u64), title: &str) -> bool {
     let (kind, x, y, button) = event;
     let Some((side, from)) = super::super::part_of(ui, cid).and_then(|part| match part.role {
@@ -213,20 +241,23 @@ pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f
                 if let Err(message) = ui.frame_button(frame, Hook::Press, x, y, button) {
                     ui.warn(&format!("{title}.onPress threw: {message}"));
                 }
-                set_from(ui, cid, Some((x, y)));
+                let start = ui.frame_node_alive(frame).map(|node| nodes::rect_of(&ui.g, node));
+                set_from(ui, cid, ui.pointer_place().zip(start));
             }
             true
         }
         ui_en::POINTER_MOTION => {
-            let (Some((from_x, from_y)), Some(node)) = (from, ui.frame_node_alive(frame)) else {
+            let (Some((pressed, start)), Some(node), Some(now)) =
+                (from, ui.frame_node_alive(frame), ui.pointer_place())
+            else {
                 return false;
             };
             let delta = Pt {
-                x: x - from_x,
-                y: y - from_y,
+                x: now.0 - pressed.0,
+                y: now.1 - pressed.1,
             };
             let (min, max) = limits(ui, node);
-            let rect = resized_rect(nodes::rect_of(&ui.g, node), sides_of(side), delta, min, max);
+            let rect = resized_rect(start, sides_of(side), delta, min, max);
             for (key, value) in [
                 ("x", rect.x),
                 ("y", rect.y),
@@ -248,6 +279,15 @@ pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f
                 set_from(ui, cid, None);
                 return true;
             }
+            false
+        }
+        // The pointer over a handle shows the resize cursor of its side; leaving it gives the cursor back to the client under it.
+        ui_en::POINTER_ENTER => {
+            show_cursor(ui, cursor_of(side));
+            false
+        }
+        ui_en::POINTER_LEAVE => {
+            show_cursor(ui, "");
             false
         }
         _ => false,

@@ -1399,6 +1399,12 @@ pub const BTN_LEFT: u32 = 0x110;
 /// The `Mod4` bit of an xkb modifier mask, which `pc+us` gives the Super keys.
 const MOD_SUPER: u32 = 1 << 6;
 
+/// The `Shift` bit of an xkb modifier mask.
+const MOD_SHIFT: u32 = 1;
+
+/// The kernel's code of the left Shift key.
+const KEY_LEFTSHIFT: u32 = 42;
+
 struct Typing;
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Typing {
@@ -1470,6 +1476,19 @@ impl Typist {
         self.key(key, true);
         self.key(key, false);
         self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTMETA, false);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Presses `Super`, `Shift` and `key` together and lets them go.
+    pub fn super_shift_plus(&mut self, key: u32) {
+        self.key(KEY_LEFTMETA, true);
+        self.key(KEY_LEFTSHIFT, true);
+        self.keyboard.modifiers(MOD_SUPER | MOD_SHIFT, 0, 0, 0);
+        self.key(key, true);
+        self.key(key, false);
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTSHIFT, false);
         self.key(KEY_LEFTMETA, false);
         self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
     }
