@@ -16,7 +16,9 @@
 //!   refused, so a global scale the backend refuses holds back no section that does not need it.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
-//!   resolved without the output; it is applied on the connect step that follows.
+//!   resolved without the output; it is applied on the connect step that follows. A mode, scale or supersample factor
+//!   the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it holds back
+//!   no later transaction; the section stays recorded as in force, and the next edit of it is applied as usual.
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
 //!   default; an output the document never mentioned keeps whatever a person set with `output apply`.
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
