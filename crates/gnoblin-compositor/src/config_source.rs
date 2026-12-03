@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gnoblin_config::{Config, Report, Value, kdl};
+use gnoblin_config::{Config, Report, Store, Value, kdl};
 use gnoblin_kdl::{Options, WatchSet};
 
 use crate::startup::DocumentHome;
@@ -48,6 +48,9 @@ pub struct ConfigSource {
     watch: WatchSet,
     /// Where the last accepted document is kept when there is no `config.kdl`.
     shell_home: Option<DocumentHome>,
+    /// The last-good store of the session, when it has one: a `config.kdl` that appears in a session that kept nothing for a
+    /// shell is filed in it.
+    store: Option<Store>,
 }
 
 impl ConfigSource {
@@ -60,6 +63,7 @@ impl ConfigSource {
             accepted: None,
             watch: WatchSet::default(),
             shell_home: None,
+            store: None,
         }
     }
 
@@ -94,6 +98,18 @@ impl ConfigSource {
     pub fn with_shell_home(mut self, home: Option<DocumentHome>) -> Self {
         self.shell_home = home;
         self
+    }
+
+    /// Says which last-good store the session keeps its documents in, for a `config.kdl` that appears later.
+    #[must_use]
+    pub fn with_store(mut self, store: Option<Store>) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// The session's last-good store.
+    pub(crate) fn store(&self) -> Option<&Store> {
+        self.store.as_ref()
     }
 
     /// What a live reload watches.

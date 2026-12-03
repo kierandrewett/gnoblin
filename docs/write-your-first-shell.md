@@ -178,8 +178,10 @@ gnoblin --watch ./target/debug/libmyshell.so
 cargo build                      # in another terminal
 ```
 
-Gnoblin never runs `cargo`. To reload on request, run `gnoblinctl shell reload` (or `gnoblinctl config reload`). It waits
-for the outcome: exit 0 and `reloaded: generation N`, or exit 1 and the reason.
+Gnoblin never runs `cargo`. To reload on request, run `gnoblinctl shell reload`. It waits for the outcome: exit 0 and
+`reloaded: generation N`, or exit 1 and the reason. `gnoblinctl config reload` reloads the document only: with a `config.kdl`
+it reads that file and leaves the shell alone, and without one it asks the shell to evaluate its config again and prints
+`reloaded: revision N`.
 
 `gnoblinctl shell status` shows the running generation and how its reloads went. A shell started with `--isolate` reloads
 only with `--watch`.

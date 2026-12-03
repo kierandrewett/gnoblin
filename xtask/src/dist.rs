@@ -363,7 +363,7 @@ const ITEMS: &[InstallItem] = &[
         kind: Generated::TypesConfig,
         requires_built: CORE_BUILT_NAME,
     },
-    // The starter is the packaged default shell (section 7.2, tier 7): what `gnoblin` runs on a fresh install, and what `gnoblinctl
+    // The starter is the packaged default shell (section 7.2, tier 6): what `gnoblin` runs on a fresh install, and what `gnoblinctl
     // config init` writes.
     InstallItem::File {
         from: InstallSource::Repo("shells/default/shell.ts"),
@@ -1840,7 +1840,7 @@ mod tests {
             assert!(matches!(entry.content, PlannedContent::Bytes(_)), "{generated}");
             assert_eq!(entry.mode, FileMode::Data);
         }
-        // The starter is installed as the packaged default shell, which discovery runs on a fresh install (tier 7).
+        // The starter is installed as the packaged default shell, which discovery runs on a fresh install (tier 6).
         let shell = with
             .iter()
             .find(|entry| entry.to == "share/gnoblin/default-shell/shell.ts")

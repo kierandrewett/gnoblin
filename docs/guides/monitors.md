@@ -52,9 +52,9 @@ monitors {
 - **When it applies.** A section applies when its connector appears and again when the section changes. A section for a
   monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no rate takes the highest rate the monitor lists at
   that size.
-- **All or nothing.** The sections of one document apply as one transaction. If the compositor refuses a mode or a layout, every
-  output keeps what it had and the refusal is written to the log with the connector and the setting. When a transaction is
-  refused, each section is then tried on its own.
+- **Applying.** The sections of one document are tried as one transaction, so outputs that swap places do not overlap on the
+  way. If the compositor refuses a mode or a layout, no output moves in that transaction, and each section is then tried on its
+  own: the ones it accepts apply, and the refusal of the others is written to the log with the connector and the setting.
 - **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An
   output the file never names keeps what you set with `gnoblinctl output call ID apply`.
 - **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused

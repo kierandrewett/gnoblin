@@ -332,7 +332,7 @@ fn check_command() -> Command {
     Command::new("check")
         .about("Check a configuration file without connecting to a session.")
         .long_about(
-            "Check a configuration file without connecting to a session. A .ts, .mts, .js or .mjs file is loaded \
+            "Check a configuration file without connecting to a session. A .ts, .mts, .js, .mjs or .py file is loaded \
              through the shell runtime's own loader, so a syntax error, an import that does not resolve and a \
              top-level throw are reported at the line you wrote. Any other file is checked as `config validate` \
              checks it.",
@@ -506,7 +506,7 @@ fn verb_commands() -> Vec<Command> {
                          config.kdl in the config directory (a missing one is valid: the session starts from the \
                          built-in configuration). The file and everything it includes are read, merged and checked \
                          against the configuration schema, and each problem names the file, line and column it was \
-                         written at. A .ts, .mts, .js or .mjs file is checked in process exactly as `gnoblinctl \
+                         written at. A .ts, .mts, .js, .mjs or .py file is checked in process exactly as `gnoblinctl \
                          check` checks it.",
                     )
                     .arg(

@@ -1191,6 +1191,30 @@ mod startup {
     }
 
     #[test]
+    fn a_tilde_include_is_read_from_the_home_of_the_environment_not_of_the_process() {
+        let root = tempfile::tempdir().expect("a directory");
+        fs::create_dir_all(root.path().join("config/gnoblin")).expect("the directory");
+        fs::create_dir_all(root.path().join("home")).expect("the home");
+        fs::write(
+            root.path().join("config/gnoblin/config.kdl"),
+            "include \"~/extra.kdl\"\n",
+        )
+        .expect("the file");
+        fs::write(
+            root.path().join("home/extra.kdl"),
+            "logging {\n    level \"debug\"\n}\n",
+        )
+        .expect("the include");
+        let config = startup_document(None, &environment(root.path()))
+            .expect("readable")
+            .expect("a document");
+        assert!(
+            config.logging.is_some(),
+            "the include under the environment's home was read"
+        );
+    }
+
+    #[test]
     fn a_document_kept_for_another_file_is_no_error_for_the_readers_of_a_session_that_changed_file() {
         let root = tempfile::tempdir().expect("a directory");
         let store = Store::new(&root.path().join("state"));

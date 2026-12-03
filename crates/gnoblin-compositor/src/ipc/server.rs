@@ -1668,9 +1668,8 @@ impl Dispatcher {
             }
             file.source.forget();
             let shell = file.shell.clone();
-            if let Some(home) = file.source.shell_home().cloned() {
-                self.last_good = Some(home);
-            }
+            // With no shell home nothing is kept: what the shell commits is not filed under a file that is gone.
+            self.last_good = file.source.shell_home().cloned();
             log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the shell committed");
             let config = layer(shell.as_ref(), None).map_err(|report| report.to_string())?;
             return self.accept_if_changed(config);
@@ -1682,14 +1681,14 @@ impl Dispatcher {
             |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
         // The file's document is kept under the file once there is one (a file that appeared or was repaired after a broken
-        // first read); a file that appeared broken leaves the shell's document where it is.
-        self.last_good = self.last_good.as_ref().map(|home| {
-            if home.source() == path {
-                home.clone()
-            } else {
-                home.rekeyed(path.clone())
-            }
-        });
+        // first read); a file that appeared broken leaves the shell's document where it is. A session that kept nothing for
+        // a shell files it in its store, when it has one.
+        let store = self.file_config.as_ref().and_then(|file| file.source.store().cloned());
+        self.last_good = match self.last_good.as_ref() {
+            Some(home) if home.source() == path => Some(home.clone()),
+            Some(home) => Some(home.rekeyed(path.clone())),
+            None => store.map(|store| crate::DocumentHome::new(store, path.clone())),
+        };
         let shell = self.file_config.as_ref().and_then(|file| file.shell.clone());
         let layered = layer(shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
         let before = self.requests.configuration().0;

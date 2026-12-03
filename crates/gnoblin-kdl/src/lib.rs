@@ -36,6 +36,6 @@ pub mod source;
 
 pub use ast::{Arg, Node, Prop, Scalar};
 pub use diagnostic::{Diagnostic, Severity};
-pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchDirectory, WatchSet, load};
+pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchDirectory, WatchSet, lexically, load};
 pub use plugins::{BUNDLED, PluginSection, RESERVED_KEYS, is_enabled, read_sections};
 pub use source::{FileId, Position, Sources, Span};

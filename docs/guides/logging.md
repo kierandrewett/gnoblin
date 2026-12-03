@@ -34,8 +34,8 @@ A bad entry is refused with a named error and the default applies. The `logging`
 ```kdl
 // ~/.config/gnoblin/config.kdl
 logging {
-    // Which events are recorded, by level and by target: debug for gnoblin's own targets, warnings from the rest.
-    level "gnoblin=debug,warn"
+    // Which events are recorded, by component: debug for the wayland component, info for the compositor, warnings for the rest.
+    level "wayland:debug,compositor:info,*:warn"
 }
 ```
 

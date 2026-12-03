@@ -895,7 +895,11 @@ pub fn startup_document(store: Option<&Store>, environment: &Environment) -> Res
     };
     // `config.kdl` has no discovery tier. One that cannot be read at all falls back to what was last accepted.
     if path.tier().is_none() {
-        let document = read(path.path(), &Options::default());
+        let options = Options {
+            home: environment.home.clone(),
+            ..Options::default()
+        };
+        let document = read(path.path(), &options);
         if let Some(config) = document.accepted() {
             return Ok(Some(config.clone()));
         }
