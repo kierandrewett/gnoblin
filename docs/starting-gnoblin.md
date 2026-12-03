@@ -92,6 +92,8 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
   to the host.
 - **Input settings.** The `input` section of your configuration is not applied: the devices are the host's, and the host
   applies its own pointer and touchpad settings.
+- **Keyboard layout.** The session types with the host's keyboard layout and follows it when you switch layouts on the
+  host. `input-sources` does not apply.
 - **Gamma and output power** are refused: they belong to the host's monitor.
 - **Clipboard and primary selection** are shared both ways only while the window has the host's keyboard. A copy made
   elsewhere never reaches the host. Nothing crosses while the session is locked.
