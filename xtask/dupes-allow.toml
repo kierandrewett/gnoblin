@@ -573,12 +573,6 @@ kind = "same-name"
 reason = "an input target is where an event is delivered; a discovery target is the file a shell runs"
 
 [[allow]]
-left = "gnoblin-js::ConfigState"
-right = "gnoblin-shell-discovery::ConfigState"
-kind = "same-name"
-reason = "the script runtime's config state is a document revision; the discovery one is what config.toml came to"
-
-[[allow]]
 left = "gnoblin-output::Source"
 right = "gnoblin-shell-discovery::Source"
 kind = "same-name"
@@ -3048,3 +3042,159 @@ left = "gnoblin-service-notifications::Notification"
 right = "gnoblin-services-impl::NotificationReading"
 kind = "near-shape"
 reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a shell reads it; the library never links the agent's crate"
+
+[[allow]]
+left = "gnoblin-backend::Part"
+right = "gnoblin-kdl::Part"
+kind = "same-name"
+reason = "a frame part is a piece of a nested window's frame; the KDL one tells the bare-flag rewrite whether a word after a slashdash is a node name or an entry"
+
+[[allow]]
+left = "gnoblin-compositor::ConfigWatcher"
+right = "gnoblin-shell-host::ConfigWatcher"
+kind = "same-name"
+reason = "the compositor's watcher follows config.kdl, its includes and drop-ins; the shell host's follows the files of one shell"
+
+[[allow]]
+left = "gnoblin-compositor::Reading"
+right = "gnoblin-service-sessionidle::Reading"
+kind = "same-name"
+reason = "the compositor's Reading is one read of config.kdl (the document and its notes); the idle service's is a sample of the session's idle state"
+
+[[allow]]
+left = "gnoblin-compositor::Reading"
+right = "gnoblin-services-impl::Reading"
+kind = "same-name"
+reason = "the compositor's Reading is one read of config.kdl (the document and its notes); each service module's is what that service last read from its daemon"
+
+[[allow]]
+left = "gnoblin-config::Segment"
+right = "gnoblin-kdl::Segment"
+kind = "same-name"
+reason = "a document path segment is a key or an index into the document; the KDL one is a piece of an include glob"
+
+[[allow]]
+left = "gnoblin-config::Shape"
+right = "gnoblin-sdkgen::Shape"
+kind = "same-name"
+reason = "the config Shape is a collection of the schema as the KDL front end reads it; the generator's is the shape of a type it emits"
+
+[[allow]]
+left = "gnoblin-config::Shape"
+right = "gnoblin-std-impl::Shape"
+kind = "same-name"
+reason = "the config Shape is a collection of the schema as the KDL front end reads it; each std-impl Shape is the geometry of its own feature (layout, frame, scene)"
+
+[[allow]]
+left = "gnoblin-config::Want"
+right = "gnoblin-std-impl::Want"
+kind = "same-name"
+reason = "the config Want is what a value has to be at its place in the schema (anything, a flag, a flag or `inherit`); the std-impl one is a value a query compares a property with"
+
+[[allow]]
+left = "gnoblin-core::Node"
+right = "gnoblin-kdl::Node"
+kind = "same-name"
+reason = "a core Node is a vertex of the scene tree; the KDL Node is one node of a parsed config.kdl, with its place in the file"
+
+[[allow]]
+left = "gnoblin-input-eis::Next"
+right = "gnoblin-kdl::Next"
+kind = "same-name"
+reason = "the EIS one is what the loop does with a session after handling it; the KDL one is what the bare-flag rewrite expects of the next word"
+
+[[allow]]
+left = "gnoblin-input-eis::Options"
+right = "gnoblin-kdl::Options"
+kind = "same-name"
+reason = "the EIS options configure a server; the KDL ones say how a config.kdl is read (the home directory for `~/`)"
+
+[[allow]]
+left = "gnoblin-kdl::Arg"
+right = "gnoblin-sdkgen::Arg"
+kind = "same-name"
+reason = "a KDL Arg is a positional argument of a config.kdl node, with its place in the file; the generator's is one argument of a table function"
+
+[[allow]]
+left = "gnoblin-kdl::Diagnostic"
+right = "gnoblin-shell-host::Diagnostic"
+kind = "same-name"
+reason = "a KDL Diagnostic is an error or warning with a place in a config file; the shell host's is one failure of a shell reload, at the position the author wrote"
+
+[[allow]]
+left = "gnoblin-kdl::Loaded"
+right = "gnoblin-runtime-python::Loaded"
+kind = "same-name"
+reason = "the KDL one is a config.kdl with its includes read and merged; the Python runtime's is a loaded module"
+
+[[allow]]
+left = "gnoblin-kdl::Loader"
+right = "gnoblin-render-vulkan::Loader"
+kind = "same-name"
+reason = "the KDL Loader reads a config file and its includes; the Vulkan one loads the Vulkan library"
+
+[[allow]]
+left = "gnoblin-kdl::Node"
+right = "gnoblin-render::Node"
+kind = "same-name"
+reason = "the KDL Node is one node of a parsed config.kdl; the render Node is a node of the scene to draw"
+
+[[allow]]
+left = "gnoblin-kdl::Node"
+right = "gnoblin-testkit::Node"
+kind = "same-name"
+reason = "the KDL Node is one node of a parsed config.kdl; the testkit one is a node of a compositor tree as a test sees it"
+
+[[allow]]
+left = "gnoblin-kdl::Options"
+right = "gnoblin-std-impl::Options"
+kind = "same-name"
+reason = "the KDL ones say how a config.kdl is read; each std-impl Options configures its own feature"
+
+[[allow]]
+left = "gnoblin-kdl::Position"
+right = "gnoblin-std-impl::Position"
+kind = "same-name"
+reason = "the KDL Position is a line and column in a config file; the std-impl one is where a profile puts its output"
+
+[[allow]]
+left = "gnoblin-kdl::Prop"
+right = "gnoblin-services-impl::Prop"
+kind = "same-name"
+reason = "the KDL Prop is a `name=value` property of a config.kdl node; the services one is a property value UPower sent"
+
+[[allow]]
+left = "gnoblin-kdl::Prop"
+right = "gnoblin-std-impl::Prop"
+kind = "same-name"
+reason = "the KDL Prop is a `name=value` property of a config.kdl node; the std-impl ones are animated or styled properties"
+
+[[allow]]
+left = "gnoblin-kdl::Scalar"
+right = "gnoblin-sdkgen::Scalar"
+kind = "same-name"
+reason = "the KDL Scalar is a value of a config.kdl (null, boolean, bare boolean, number, string); the generator's is a scalar type of the SDK"
+
+[[allow]]
+left = "gnoblin-kdl::Scalar"
+right = "gnoblin-std-impl::Scalar"
+kind = "same-name"
+reason = "the KDL Scalar is a value of a config.kdl (null, boolean, bare boolean, number, string); the style cascade's is a CSS-like scalar"
+
+[[allow]]
+left = "gnoblin-kdl::Token"
+right = "gnoblin-sdkgen::Token"
+kind = "same-name"
+reason = "the KDL Token is a piece of an include glob; the generator's is a lexical token of the code it emits"
+
+[[allow]]
+left = "gnoblin-wayland::Planned"
+right = "xtask::Planned"
+kind = "same-name"
+reason = "the wayland one is an output change ready to apply; the xtask one is a step of the dist plan"
+
+[[allow]]
+left = "gnoblin-client::Committed"
+right = "gnoblin-compositor::Accepted"
+kind = "same-shape"
+reason = "Committed is what a client is told after a configuration commit or reload; Accepted is what the compositor's dispatcher records after accepting a document; they share a revision and notices by coincidence, and the client never links the compositor"
