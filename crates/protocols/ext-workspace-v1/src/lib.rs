@@ -2,8 +2,8 @@
 //! `ext_workspace_handle_v1`.
 //!
 //! A panel or an overview lists the session's workspaces and shows which one is active. This module serves that read
-//! side. The compositor keeps no workspaces of its own: the shell arranges them (the workspaces the shell has,
-//! `Seat.shell_workspaces`, or while it names none the ones the configuration declares, `Seat.workspaces`, and the one
+//! side. The compositor keeps no workspaces of its own: the desktop arranges them (the workspaces the desktop has,
+//! `Seat.desktop_workspaces`, or while it names none the ones the configuration declares, `Seat.workspaces`, and the one
 //! the shell shows, `Seat.active_workspace`), so what a client hears is what those properties say, and a session where
 //! neither lists any has the one implicit workspace, id `1`.
 //!

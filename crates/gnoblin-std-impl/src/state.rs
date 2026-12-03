@@ -208,7 +208,7 @@ pub(crate) struct State {
     /// The id of the workspace this library last wrote to the seat's `active_workspace`, which the compositor serves to a client of
     /// `ext-workspace-v1` (`desks.rs`, `State::publish_active_workspace`).
     pub(crate) active_written: Option<String>,
-    /// The `id:name` items this library last wrote to the seat's `shell_workspaces`, the workspace list the compositor serves to a client
+    /// The `id:name` items this library last wrote to the seat's `desktop_workspaces`, the workspace list the compositor serves to a client
     /// of `ext-workspace-v1` (`desks.rs`, `State::publish_active_workspace`).
     pub(crate) list_written: Option<Vec<String>>,
     /// A shell uses the workspace classes (`gnoblin.workspaces`): only then does the library write `active_workspace`. A shell that
