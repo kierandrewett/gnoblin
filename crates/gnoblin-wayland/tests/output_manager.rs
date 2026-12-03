@@ -29,6 +29,8 @@ struct Head {
     scale: f64,
     /// The mode object the head said it is driven in.
     current_mode: Option<ObjectId>,
+    /// Where the head said it is in the layout.
+    position: Option<(i32, i32)>,
 }
 
 /// What the manager has told the client.
@@ -119,6 +121,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for App {
             zwlr_output_head_v1::Event::Name { name } => entry.name = name,
             zwlr_output_head_v1::Event::Scale { scale } => entry.scale = scale,
             zwlr_output_head_v1::Event::CurrentMode { mode } => entry.current_mode = Some(mode.id()),
+            zwlr_output_head_v1::Event::Position { x, y } => entry.position = Some((x, y)),
             _ => {}
         }
     }
@@ -375,6 +378,34 @@ fn a_global_scale_committed_after_start_reaches_the_published_heads() {
         });
         client.wait_until("the wl_output scale the system setting gives", |state| {
             state.wl_output_scale == Some(1)
+        });
+    });
+}
+
+#[test]
+fn a_section_that_only_moves_an_output_is_published_to_the_heads() {
+    // A position is no mode and no scale, so nothing the backend reports changes; the heads still have to say where the
+    // output is now.
+    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+        let mut client = Connected::connect(handle.socket(), App::default());
+        let _manager = bind_manager(&mut client);
+        client.wait_until("the head at the origin", |state| {
+            state.current().first().and_then(|head| head.position) == Some((0, 0))
+        });
+        let section = gnoblin_config::Output {
+            position: Some(gnoblin_config::OutputPosition {
+                x: Some(300),
+                y: Some(200),
+            }),
+            ..gnoblin_config::Output::default()
+        };
+        handle.control.set_output_sections(Some(gnoblin_config::Outputs {
+            output: [(gnoblin_backend::headless::DEFAULT_CONNECTOR.to_owned(), section)]
+                .into_iter()
+                .collect(),
+        }));
+        client.wait_until("the head where the section puts it", |state| {
+            state.current().first().and_then(|head| head.position) == Some((300, 200))
         });
     });
 }

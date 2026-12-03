@@ -368,6 +368,28 @@ impl State {
         changes: &[(OutputId, ProfileChange)],
         test_only: bool,
     ) -> Result<(), String> {
+        self.apply_output_changes_following(backend, changes, test_only, &[])
+    }
+
+    /// [`State::apply_output_changes`], with the outputs of `following` moved to the scale beside each in the same
+    /// transaction: a new `monitors.global-scale` and the `output` sections of one document are resolved and driven
+    /// together, so a position is checked against the scale every output will have. The profiles of the outputs that
+    /// follow are left as they are: the global scale is no output's own.
+    pub(crate) fn apply_output_changes_following(
+        &mut self,
+        backend: &mut dyn Backend<State>,
+        changes: &[(OutputId, ProfileChange)],
+        test_only: bool,
+        following: &[(OutputId, gnoblin_types::Scale)],
+    ) -> Result<(), String> {
+        let driven = |output: &Output, profile: Option<&OutputProfile>| {
+            let (mode, scale, supersample) = wanted(output, profile);
+            let scale = following
+                .iter()
+                .find(|(id, _)| *id == output.id)
+                .map_or(scale, |(_, scale)| *scale);
+            (mode, scale, supersample)
+        };
         if changes.iter().any(|(_, change)| {
             change
                 .orientation
@@ -412,7 +434,7 @@ impl State {
         let descriptors: Vec<OutputDescriptor> = outputs
             .iter()
             .map(|candidate_output| {
-                let (mode, scale, _) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
+                let (mode, scale, _) = driven(candidate_output, candidate.find(sighting(candidate_output)));
                 let mut descriptor =
                     OutputDescriptor::new(candidate_output.id, candidate_output.connector.clone(), vec![mode]);
                 descriptor.scales = vec![scale];
@@ -460,7 +482,7 @@ impl State {
         let steps: Vec<OutputChange> = outputs
             .iter()
             .filter_map(|candidate_output| {
-                let (mode, scale, supersample) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
+                let (mode, scale, supersample) = driven(candidate_output, candidate.find(sighting(candidate_output)));
                 (mode != candidate_output.mode
                     || scale != candidate_output.scale
                     || supersample != candidate_output.supersample)

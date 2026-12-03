@@ -320,3 +320,74 @@ fn an_output_the_document_never_named_keeps_what_a_person_set() {
         stays_at(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
     });
 }
+
+/// Hands the loop a document's global scale and its `output` sections, as a commit does: in one request.
+fn commit(handle: &Handle, scale: Option<u32>, sections: Option<Outputs>) {
+    handle.control.set_monitors(scale, sections);
+}
+
+fn placed(x: i64, y: i64) -> Output {
+    Output {
+        position: at(x, y),
+        ..Output::default()
+    }
+}
+
+#[test]
+fn positions_written_for_a_larger_global_scale_apply_with_it() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let (width, height) = (DEFAULT_MODE.width, DEFAULT_MODE.height);
+        plug(&outputs, "Virtual-2", width, height, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(width as i32, 0, width, height));
+
+        // At scale 2 each output is half as wide, so Virtual-2 at 0 and the first output at half the width touch; at the
+        // scale the outputs have before the commit they would overlap.
+        let half = width / 2;
+        commit(
+            handle,
+            Some(2),
+            sections([
+                ("Virtual-2", placed(0, 0)),
+                (DEFAULT_CONNECTOR, placed(i64::from(half), 0)),
+            ]),
+        );
+        wait_rect(handle, second, Rect::new(0, 0, half, height / 2));
+        wait_rect(handle, first, Rect::new(half as i32, 0, half, height / 2));
+    });
+}
+
+#[test]
+fn positions_written_for_a_smaller_global_scale_apply_with_it() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let (width, height) = (DEFAULT_MODE.width, DEFAULT_MODE.height);
+        plug(&outputs, "Virtual-2", width, height, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        let half = width / 2;
+        commit(
+            handle,
+            Some(2),
+            sections([
+                ("Virtual-2", placed(0, 0)),
+                (DEFAULT_CONNECTOR, placed(i64::from(half), 0)),
+            ]),
+        );
+        wait_rect(handle, second, Rect::new(0, 0, half, height / 2));
+
+        // Back to scale 1, with the outputs swapped and placed for that scale.
+        commit(
+            handle,
+            None,
+            sections([
+                (DEFAULT_CONNECTOR, placed(0, 0)),
+                ("Virtual-2", placed(i64::from(width), 0)),
+            ]),
+        );
+        wait_rect(handle, first, Rect::new(0, 0, width, height));
+        wait_rect(handle, second, Rect::new(width as i32, 0, width, height));
+    });
+}

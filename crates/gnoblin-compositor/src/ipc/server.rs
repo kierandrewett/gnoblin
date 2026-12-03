@@ -1558,13 +1558,15 @@ impl Dispatcher {
                     .and_then(|appearance| appearance.reduced_motion)
                     .unwrap_or(false);
                 self.control.set_reduced_motion(reduced_motion);
-                // The output scale is re-derived from the accepted document, so a scale set in
-                // the configuration after the session started takes effect on this commit.
-                self.control
-                    .set_global_scale(crate::monitors::settings_of(&config).global_scale);
-                // The `output` sections are the whole truth of the accepted document: a connector whose section is gone goes
-                // back to its defaults, and a section for a connector that is not there yet waits for it.
-                self.control.set_output_sections(config.output.clone());
+                // The output scale and the `output` sections are re-derived from the accepted document and handed to the
+                // loop as one request, so the turn that applies them moves the outputs to the new scale in the same
+                // transaction as the sections, and a position is checked against the scale it was written for. The
+                // sections are the whole truth of the document: a connector whose section is gone goes back to its
+                // defaults, and a section for a connector that is not there yet waits for it.
+                self.control.set_monitors(
+                    crate::monitors::settings_of(&config).global_scale,
+                    config.output.clone(),
+                );
                 // The configuration observer a provider registered (std's) reads the sections it owns (window management,
                 // accessibility, the visual bell) from the accepted document, so a reload applies them without a restart.
                 self.providers.commit_document(config.document_json());

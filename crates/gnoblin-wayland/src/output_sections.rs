@@ -18,7 +18,9 @@
 //!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it.
 //!
 //! A scale in a section wins over `monitors.global-scale`: [`OutputSections::pins_scale`] tells the global scale to leave
-//! that output alone.
+//! that output alone. A document brings its global scale and its sections together, and one step applies both: the outputs
+//! that follow the global scale move in the same transaction as the sections, so a section's position is checked against the
+//! scale every output will have, whether the global scale goes up or down.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -181,9 +183,8 @@ fn lines(
 impl OutputSections {
     /// Whether the document gives `connector` its own scale, which `monitors.global-scale` must then leave alone.
     ///
-    /// Only a section that is in force pins, so this is asked after [`OutputSections::step`] has settled the document: a
-    /// section that was refused (a transform the engine does not draw) changed nothing, so it does not hold the global scale
-    /// back.
+    /// Only a section that is in force pins: a section that was refused (a transform the engine does not draw) changed
+    /// nothing, so it does not hold the global scale back.
     pub(crate) fn pins_scale(&self, connector: &str) -> bool {
         self.done.get(connector).is_some_and(|section| section.scale.is_some())
     }
@@ -194,24 +195,101 @@ impl OutputSections {
         self.dirty = true;
     }
 
-    /// Runs one step: applies what differs from the document for the outputs as they stand.
-    pub(crate) fn step(&mut self, state: &mut State, backend: &mut dyn Backend<State>, global_scale: Option<u32>) {
+    /// Runs one step: moves the global scale from `from` to `to` and applies what differs from the document for the outputs
+    /// as they stand, as one transaction. An output follows the global scale when it is at `from` and no section in force or
+    /// in this step gives it a scale of its own.
+    ///
+    /// When the transaction is refused, the global scale moves on its own first and each section is then tried alone, so one
+    /// bad section does not hold back the rest or the scale. Returns whether an output was changed, so the caller lays the
+    /// outputs out again and publishes them to `zwlr_output_management_v1`.
+    pub(crate) fn step(
+        &mut self,
+        state: &mut State,
+        backend: &mut dyn Backend<State>,
+        from: Option<u32>,
+        to: Option<u32>,
+    ) -> bool {
+        let scale_moves = from != to;
         let unchanged = backend
             .outputs()
             .iter()
             .map(|output| output.id)
             .eq(self.seen.iter().copied());
-        if !self.dirty && unchanged {
-            return;
+        if !self.dirty && unchanged && !scale_moves {
+            return false;
         }
-        self.dirty = false;
-        self.seen = backend.outputs().iter().map(|output| output.id).collect();
+        let planned = if self.dirty || !unchanged {
+            self.dirty = false;
+            self.seen = backend.outputs().iter().map(|output| output.id).collect();
+            self.plan(state, backend, to)
+        } else {
+            Vec::new()
+        };
+        if planned.is_empty() {
+            return crate::server::apply_global_scale(backend, from, to, &|connector| self.pins_scale(connector));
+        }
+        let following: Vec<(OutputId, gnoblin_types::Scale)> = if scale_moves {
+            let (old, new) = (
+                gnoblin_types::Scale::integral(from.unwrap_or(1)),
+                gnoblin_types::Scale::integral(to.unwrap_or(1)),
+            );
+            backend
+                .outputs()
+                .iter()
+                .filter(|output| {
+                    output.scale == old
+                        && !self.pins_scale(&output.connector)
+                        && !planned
+                            .iter()
+                            .any(|entry| entry.id == output.id && entry.change.scale.is_some())
+                })
+                .map(|output| (output.id, new))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let batch: Vec<(OutputId, ProfileChange)> =
+            planned.iter().map(|entry| (entry.id, entry.change.clone())).collect();
+        if state
+            .apply_output_changes_following(backend, &batch, false, &following)
+            .is_ok()
+        {
+            for entry in planned {
+                self.settle(state, entry);
+            }
+            return true;
+        }
+        // The scale moves first, so each section alone is checked against the scale the outputs end with; a section that
+        // sets a scale is left out of the move, and if it is refused its output follows the global scale after all.
+        let sets_scale = |connector: &str| {
+            planned
+                .iter()
+                .any(|entry| entry.connector == connector && entry.change.scale.is_some())
+        };
+        let mut changed = crate::server::apply_global_scale(backend, from, to, &|connector| {
+            self.pins_scale(connector) || sets_scale(connector)
+        });
+        for entry in planned {
+            match state.apply_output_changes(backend, &[(entry.id, entry.change.clone())], false) {
+                Ok(()) => {
+                    self.settle(state, entry);
+                    changed = true;
+                }
+                Err(reason) => refused(&entry.connector, &reason),
+            }
+        }
+        crate::server::apply_global_scale(backend, from, to, &|connector| self.pins_scale(connector));
+        changed
+    }
+
+    /// The sections to apply to connected outputs, and the sections of the others written into the profile store.
+    fn plan(&mut self, state: &mut State, backend: &mut dyn Backend<State>, global_scale: Option<u32>) -> Vec<Planned> {
+        let mut planned: Vec<Planned> = Vec::new();
         if self.wanted.is_empty() && self.done.is_empty() {
-            return;
+            return planned;
         }
         let outputs: Vec<Output> = backend.outputs().to_vec();
         let names: BTreeSet<String> = self.wanted.keys().chain(self.done.keys()).cloned().collect();
-        let mut planned: Vec<Planned> = Vec::new();
         for name in names {
             let after = self.wanted.get(&name);
             let before = self.done.get(&name);
@@ -238,23 +316,7 @@ impl OutputSections {
                 None => self.park(state, &name, global_scale),
             }
         }
-        if planned.is_empty() {
-            return;
-        }
-        let batch: Vec<(OutputId, ProfileChange)> =
-            planned.iter().map(|entry| (entry.id, entry.change.clone())).collect();
-        if state.apply_output_changes(backend, &batch, false).is_ok() {
-            for entry in planned {
-                self.settle(state, entry);
-            }
-            return;
-        }
-        for entry in planned {
-            match state.apply_output_changes(backend, &[(entry.id, entry.change.clone())], false) {
-                Ok(()) => self.settle(state, entry),
-                Err(reason) => refused(&entry.connector, &reason),
-            }
-        }
+        planned
     }
 
     /// Records an applied section, and makes the profile forget a scale that went back to its default.
