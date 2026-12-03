@@ -427,6 +427,69 @@ fn an_output_section_applies_to_its_connector_and_its_removal_puts_the_connector
     });
 }
 
+/// A `config.kdl` whose section the headless output cannot take at the mode it starts in: a factor of 16 on 1024x768 needs a
+/// 16384x12288 surface, past the renderer's limit, while a 320x240 mode (5120x3840) is within it.
+fn undrivable() -> String {
+    format!(
+        "output \"{}\" {{\n    supersample 16\n}}\n",
+        gnoblin_backend::headless::DEFAULT_CONNECTOR
+    )
+}
+
+/// Starts a session from the undrivable section, which the output refuses, then drives the output at a mode the factor fits
+/// with `output call apply`. The document says nothing new, so nothing retries the section by itself. Returns the session and
+/// the output's object id.
+fn refused_section(files: &Files) -> (Session, OutputTap, u64) {
+    files.write("config.kdl", &undrivable());
+    let (session, tap) = files.start();
+    let id: u64 = wait_for("an output is listed", || {
+        let list = session.ctl(&["output", "list"]).ok();
+        list.out
+            .lines()
+            .next()
+            .and_then(|line| line.split('\t').next())
+            .and_then(|id| id.parse().ok())
+    });
+    let name = session.ctl(&["output", "get", &id.to_string(), "name"]).ok().out;
+    assert_eq!(
+        name.trim().trim_matches('"'),
+        gnoblin_backend::headless::DEFAULT_CONNECTOR,
+        "the section names the output"
+    );
+    let apply = session.ctl(&["output", "call", &id.to_string(), "apply", "mode=320x240@60"]);
+    assert_eq!(apply.code, 0, "the mode is served: {}", apply.err);
+    wait_for("the 320x240 mode", || {
+        let mode = session.ctl(&["output", "get", &id.to_string(), "mode"]).ok().out;
+        mode.trim().trim_matches('"').starts_with("320x240").then_some(())
+    });
+    assert!(
+        (number(&session, id, "supersample") - 1.0).abs() < f64::EPSILON,
+        "the output refused the factor at the mode it started in"
+    );
+    (session, tap, id)
+}
+
+#[test]
+fn gnoblinctl_config_reload_of_an_unchanged_file_retries_an_output_section_the_output_refused() {
+    let files = Files::new();
+    let (session, _tap, id) = refused_section(&files);
+    let reload = Command::run(session.socket(), &["config", "reload"]);
+    assert_eq!(reload.code, 0, "{}", reload.err);
+    wait_for("the section's factor", || {
+        ((number(&session, id, "supersample") - 16.0).abs() < f64::EPSILON).then_some(())
+    });
+}
+
+#[test]
+fn saving_config_kdl_again_unchanged_retries_an_output_section_the_output_refused() {
+    let files = Files::new();
+    let (session, _tap, id) = refused_section(&files);
+    files.save("config.kdl", &undrivable());
+    wait_for("the section's factor", || {
+        ((number(&session, id, "supersample") - 16.0).abs() < f64::EPSILON).then_some(())
+    });
+}
+
 /// The runtime's document in `files`' session, committed as the shell would: a touchpad setting and a keyring one.
 const SHELL_DOCUMENT: &[u8] = br#"{"input":{"touchpad":{"tap-to-click":true}},"keyring":{"enabled":false}}"#;
 

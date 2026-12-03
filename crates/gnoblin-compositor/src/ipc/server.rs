@@ -1648,8 +1648,8 @@ impl Dispatcher {
     ///   document is filed under the file.
     /// * The file is gone and the session was reading it: the document goes back to what the runtime committed, and is filed
     ///   under the shell again.
-    /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing applies nothing
-    ///   and gives no new revision.
+    /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing gives no new
+    ///   revision and applies nothing but another try of the `output` sections that are not in force.
     ///
     /// The session changes what it reads and where it files the document only once the new document is accepted: a file that
     /// appears broken leaves the session as it was, and nothing that was not accepted is filed anywhere. A file that was
@@ -1754,6 +1754,10 @@ impl Dispatcher {
     /// Accepts `config` unless it is the document in force: an edit that changes nothing gives no new revision. An accepted
     /// document is kept in `keep`; so is a document in force that is filed under another configuration now (`config.kdl`
     /// appeared or was deleted and says what was in force already), so the store is under the source the session reads.
+    ///
+    /// The document in force is not applied again, but its `output` sections that are not in force are tried again: a
+    /// section an output refused may fit now (a person drove the output at another mode), and the reload is how the person
+    /// asks for it. Nothing else is applied again.
     fn accept_if_changed(
         &mut self,
         config: gnoblin_config::Config,
@@ -1765,6 +1769,7 @@ impl Dispatcher {
             if keep.map(crate::DocumentHome::source) != self.last_good.as_ref().map(crate::DocumentHome::source) {
                 Self::persist_last_good(keep, &config);
             }
+            self.control.retry_output_sections();
             return Ok(Accepted {
                 revision,
                 notices: Vec::new(),
