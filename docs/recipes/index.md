@@ -1,15 +1,20 @@
 # Recipes
 
-Short examples for common desktop setups. Each recipe gives its example in TypeScript, Python and Rust, and goes in your
-[shell file](/guides/configuration-files): `shell.ts` or `shell.py` in `~/.config/gnoblin/`, or the `lib.rs` of a shell library.
-A shell file can also import other files of its own.
+Short examples for common desktop setups. Two of them go in [config.kdl](/guides/configuration-files) and set up the
+[built-in desktop](/starting-gnoblin#the-built-in-desktop). The others are
+[shell modules](/starting-gnoblin#run-your-own-shell-module) written in Rust: the `src/lib.rs` of a library that replaces the
+built-in desktop. A module reloads when its library is rebuilt under `gnoblin --watch`, or when you run
+`gnoblinctl shell reload`.
 
-The file runs top to bottom against live objects, such as `gnoblin.input`, `gnoblin.workspaces` and `gnoblin.clients`. Nothing
-is layered under it. A save reloads a running TypeScript or Python shell, and a Rust shell reloads when its library is rebuilt
-or when you run `gnoblinctl shell reload`.
+In `config.kdl`:
 
-- [Complete starter config](/recipes/complete-starter-config): start with a working focus and shortcut setup.
-- [Build a small desktop](/recipes/small-desktop): bind a launcher and a terminal, and start a bar with the session.
+- [Complete starter config](/recipes/complete-starter-config): every section of `config.kdl` in one file, to copy and cut
+  down.
+- [Build a small desktop](/recipes/small-desktop): start a bar, notifications and a wallpaper with the session, and bind a
+  launcher and a terminal.
+
+As shell modules:
+
 - [Named workspaces](/recipes/named-workspaces): declare stable workspace IDs, route editor windows, and bind keys that show a
   workspace or move a window.
 - [Dim unfocused windows](/recipes/dim-unfocused-windows): lower the opacity of windows that are not focused.

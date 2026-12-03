@@ -1,8 +1,9 @@
 # Desktop services
 
 Gnoblin runs a keyring, a portal backend, a location agent and a notification daemon for your session. This page says what each does and how to
-change what answers an app's request. None of them has a setting in your shell file, except the appearance values the
-Settings portal publishes: [Appearance](/guides/appearance) sets those.
+change what answers an app's request. Their settings are the `keyring`, `notifications` and `location` sections of
+[config.kdl](/guides/configuration-files), below, and the appearance values the Settings portal publishes:
+[Appearance](/guides/appearance) sets those.
 
 ## Keyring
 
@@ -11,7 +12,7 @@ passwords there. The keyring is on by default.
 
 The store is `$XDG_DATA_HOME/gnoblin/keyring.db`, or under `$HOME/.local/share/gnoblin/` when `XDG_DATA_HOME` is unset. It
 stays locked until your login password reaches it. When the login session has no password, the keyring asks for one through
-a passphrase request. Your shell file may refuse that request (see [Dialogs](/guides/dialogs)); with no script answering it,
+a passphrase request. A shell module may refuse that request (see [Dialogs](/guides/dialogs)); with no program answering it,
 the compositor draws its own passphrase dialog.
 
 While the store is locked, an app that saves a new password makes the keyring ask for the password first, and the save
@@ -21,6 +22,22 @@ nothing until the store is unlocked.
 Gnoblin asks the bus for `org.freedesktop.secrets` without queueing. If another program already owns the name, Gnoblin does
 not take it and logs why, so the two can run side by side and the one that lost the name does not serve. Gnoblin never sets
 `ALLOW_REPLACEMENT` and never takes the name from another owner.
+
+### Turn the keyring off
+
+| Setting   | Accepted values  | Default |
+| --------- | ---------------- | ------- |
+| `enabled` | `true`, `false`  | `true`  |
+
+With `false`, Gnoblin serves neither `org.freedesktop.secrets` nor the Secret portal, so another keyring, or none, can take
+them. The services read the setting when they start, so a change applies at the next login:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+keyring {
+    enabled false
+}
+```
 
 ### Apps reach gnome-keyring instead
 
@@ -58,14 +75,19 @@ word, such as `sh -c "gnome-keyring-daemon --start"`, is not caught. Pass the pr
 ## Portals
 
 Gnoblin's portal backend answers some XDG Desktop Portal interfaces for apps in the session. It routes interfaces only: the
-backend that answers decides what each app may do, and the Gnoblin backend shows its normal consent dialogs. A shell can ship
-its own backend and route interfaces to it, as Bingux does.
+backend that answers decides what each app may do, and the Gnoblin backend shows its normal consent dialogs. A desktop can
+ship its own backend and route interfaces to it, as Bingux does.
 
 Consent is per request:
 
 - A caller with an app ID, such as a Flatpak app, that is refused is not asked again for a short time.
 - A caller with no app ID, such as an unsandboxed host app, has no identity the backend can see. Each request prompts on its
-  own, and no earlier answer is reused.
+  own, and no earlier answer is reused. On a bus the session owns, such as a Gnoblin login or a session started under
+  `dbus-run-session`, the backend keeps the screenshot permission of such callers at "ask", so no Allow or Deny is kept for
+  them.
+- The backend never changes the permission store of a bus it does not own, such as the host's bus a nested session uses.
+  In a nested session, apps use the host's portals unless the session has a bus of its own; see
+  [Start Gnoblin](/starting-gnoblin#in-a-window).
 - Requests wait behind open dialogs in a bounded queue, and a request fails when the queue is full.
 
 ### What Gnoblin serves
@@ -123,7 +145,7 @@ the file when it starts, so restart it for the change to take effect:
 systemctl --user restart xdg-desktop-portal
 ```
 
-To refuse a consent request from a script, see [Dialogs](/guides/dialogs). With the keyring on, the Secret portal is routed to
+To refuse a consent request from a shell module, see [Dialogs](/guides/dialogs). With the keyring on, the Secret portal is routed to
 `gnoblin`. If you turn the keyring off, add this line under `[preferred]` in your own `portals.conf` to give the Secret portal
 a provider again:
 
@@ -147,36 +169,18 @@ An accent colour that is not set is published as the sentinel the Settings porta
 range. A key Gnoblin does not publish is absent. Qt and KDE settings are not published, so a Qt or KDE toolkit needs its own
 bridge to read these values.
 
-The `org.freedesktop.appearance` values are the `appearance` section of the configuration. Your shell sets them with
-`gnoblin.appearance`, and a running app is told when one changes; see
-[Where the preference comes from](/guides/appearance#where-the-preference-comes-from).
+The `org.freedesktop.appearance` values are the `appearance` section of the configuration, and a running app is told when one
+changes; see [How applications hear it](/guides/appearance#how-applications-hear-it).
 
 ## Notifications
 
-Gnoblin owns `org.freedesktop.Notifications` for the session only when a shell asks. The daemon stores notifications,
-expires them and routes the user's choices back to the application; the shell draws them. See
-[Notifications](/services/notifications).
+Gnoblin's notification daemon stores notifications, expires them and routes the user's choices back to the application. It
+draws nothing: a shell module draws them, and the built-in desktop shows none. Under the built-in desktop, run a daemon
+that draws, such as Mako.
 
-The `server` key of the `notifications` section of your configuration says when Gnoblin claims the name. The services role
-reads it once, when it starts, so a change takes effect at the next session.
-
-| Value  | Meaning                                                                                                                  |
-| ------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `auto` | The default. Gnoblin claims the name when a shell calls `serve`, and not before. Until then Mako or dunst keep the name. |
-| `on`   | Gnoblin claims the name when the services role starts. Notifications that arrive before a shell serves are kept.         |
-| `off`  | Gnoblin never claims the name. A shell's `serve` fails with `denied`.                                                    |
-
-```kdl
-// ~/.config/gnoblin/config.kdl
-notifications {
-    // auto, on or off, from the table above.
-    server "auto"
-}
-```
-
-Gnoblin never takes the name from another daemon. If Mako or dunst holds it, `serve` fails with `busy` and names the
-holder, and with `on` the log says the name could not be claimed. Stop the other daemon, or set `server "off"` to keep it.
-The private interface the shell reaches the daemon through refuses callers in a sandbox.
+Gnoblin never takes the name from another daemon. The `server` setting of the `notifications` section says when it claims
+the name; [Notifications](/services/notifications#choose-who-owns-the-name) has the values. The private interface a shell
+module reaches the daemon through refuses callers in a sandbox.
 
 ## Location
 
@@ -190,6 +194,28 @@ app's systemd scope (`app-flatpak-ID-N.scope`).
 
 Every other app counts as a system component: GeoClue does not ask, and the app receives location up to the policy's accuracy
 cap. The policy applies to every app, with or without a request.
+
+### Set the policy
+
+The `location` section sets the policy for the session. A setting left out, or set to `"inherit"`, follows the system's
+`org.gnome.system.location` value. The agent reads the section when the services start, so a change applies at the next
+login.
+
+| Setting        | Accepted values                                                    | Default      |
+| -------------- | ------------------------------------------------------------------ | ------------ |
+| `enabled`      | `true`, `false`, `"inherit"`                                       | the system's |
+| `max-accuracy` | `country`, `city`, `neighborhood`, `street`, `exact`, `"inherit"`  | the system's |
+
+`enabled false` refuses every location request. `max-accuracy` is the finest precision an approved request gets, from a
+country down to an exact position.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+location {
+    enabled true
+    max-accuracy "city"
+}
+```
 
 ### Allow the agent in GeoClue
 

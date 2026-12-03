@@ -33,8 +33,7 @@ const PAGES = [
     "/docs/guides/logging",
     "/docs/install-arch",
     "/docs/guides/dialogs",
-    // Language tabs, and the API reference.
-    "/docs/write-your-first-shell",
+    // The API reference.
     "/reference",
     "/reference/concepts",
     "/reference/core/client",
@@ -368,81 +367,18 @@ for (const width of [320, 375, 480, 768, 1280]) {
 }
 await inParallel(codeTasks);
 
-// The language choice: stored, or `?lang=`, is applied before the first paint (the page's scripts are blocked here, so
-// only app.html and the CSS act), is remembered, and every tab group follows a tab click. Tabs and Copy are 44 px high
-// on a phone.
+// Copy is 44 px high on a phone.
 {
-    const url = "/docs/write-your-first-shell";
-    const visibleLanguages = (page) =>
-        page.evaluate(() =>
-            [...document.querySelectorAll(".lang-tabs")].map(
-                (g) =>
-                    [...g.querySelectorAll(".lang-panel")].find((p) => getComputedStyle(p).display !== "none")?.dataset
-                        .lang,
-            ),
-        );
-    for (const lang of ["python", "rust"]) {
-        const context = await browser.newContext({ viewport: VIEWPORTS.desktop });
-        await context.addInitScript((value) => localStorage.setItem("gnoblin-language", value), lang);
-        const page = await context.newPage();
-        await page.route("**/*.js", (route) => route.abort());
-        await page.goto(base + url, { waitUntil: "domcontentloaded" });
-        const shown = await visibleLanguages(page);
-        if (!shown.length || shown.some((l) => l !== lang))
-            failures.push(
-                `language: with ${lang} stored the groups show ${JSON.stringify(shown)} before any script runs`,
-            );
-        await context.close();
-    }
-    {
-        const context = await browser.newContext({ viewport: VIEWPORTS.desktop });
-        const page = await context.newPage();
-        await page.goto(`${base}${url}?lang=rust`, { waitUntil: "networkidle" });
-        const stored = await page.evaluate(() => localStorage.getItem("gnoblin-language"));
-        if (stored !== "rust") failures.push(`language: ?lang=rust stored "${stored}"`);
-        const shown = await visibleLanguages(page);
-        if (shown.some((l) => l !== "rust")) failures.push(`language: ?lang=rust shows ${JSON.stringify(shown)}`);
-        await page.locator('.lang-tabs [role="tab"][data-lang="python"]').first().click();
-        const after = await visibleLanguages(page);
-        if (after.some((l) => l !== "python")) failures.push(`language: the tab click left ${JSON.stringify(after)}`);
-        await page.goto(`${base}/docs/guides/monitors`, { waitUntil: "networkidle" });
-        const next = await visibleLanguages(page);
-        if (!next.length || next.some((l) => l !== "python"))
-            failures.push(`language: the choice was not kept on the next page (${JSON.stringify(next)})`);
-        await context.close();
-    }
-    {
-        const context = await browser.newContext({ viewport: VIEWPORTS.phone, hasTouch: true });
-        const page = await context.newPage();
-        await page.goto(base + url, { waitUntil: "networkidle" });
-        const small = await page.evaluate(() =>
-            [...document.querySelectorAll(".seg button, .code .copy")]
-                .filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 44)
-                .map((b) => `${b.className || b.getAttribute("role")} ${b.getBoundingClientRect().height}px`),
-        );
-        if (small.length) failures.push(`touch targets under 44px on a phone: ${small.slice(0, 4).join(", ")}`);
-        await context.close();
-    }
-}
-
-// Every language tab is indexed, not only the one shown: a Python or Rust name finds the page, once.
-{
-    const page = await browser.newPage();
-    await page.goto(`${base}/docs/write-your-first-shell`, { waitUntil: "networkidle" });
-    for (const [query, expected] of [
-        ["ClientCollectionListener", "/docs/write-your-first-shell"],
-        ["on_added", "/docs/write-your-first-shell"],
-    ]) {
-        const urls = await page.evaluate(async (q) => {
-            const pagefind = await import("/pagefind/pagefind.js");
-            const found = await pagefind.search(q);
-            return (await Promise.all(found.results.map((r) => r.data()))).map((d) => d.url.replace(/\.html$/, ""));
-        }, query);
-        if (!urls.includes(expected))
-            failures.push(`search: "${query}" does not find ${expected} (${urls.slice(0, 3)})`);
-        if (new Set(urls).size !== urls.length) failures.push(`search: "${query}" lists a page twice`);
-    }
-    await page.close();
+    const context = await browser.newContext({ viewport: VIEWPORTS.phone, hasTouch: true });
+    const page = await context.newPage();
+    await page.goto(`${base}/docs/guides/shortcuts`, { waitUntil: "networkidle" });
+    const small = await page.evaluate(() =>
+        [...document.querySelectorAll(".code .copy")]
+            .filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 44)
+            .map((b) => `${b.className} ${b.getBoundingClientRect().height}px`),
+    );
+    if (small.length) failures.push(`touch targets under 44px on a phone: ${small.slice(0, 4).join(", ")}`);
+    await context.close();
 }
 
 // The docs navigation and outline sit 32 px under the header from scroll 0, so nothing moves when the reader

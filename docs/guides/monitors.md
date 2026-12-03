@@ -3,15 +3,16 @@
 A monitor's mode, scale, rotation, position and power are the settings of an output. There are two places to set them.
 
 - An `output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector.
-- An output profile in your [shell file](/guides/configuration-files) is code. It selects the hardware with a match, and it
-  can place one monitor against another.
+- An output profile in a [shell module](/starting-gnoblin#run-your-own-shell-module) is code. It selects the hardware with a
+  match, and it can place one monitor against another.
 
 Either way the settings apply whenever the monitor is connected, so they survive unplugging and hotplug. Use one of the two
 for a given monitor.
 
 ## Set a monitor in config.kdl
 
-This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, and a second monitor to its right:
+This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, a second monitor to its right, and a third
+that shows the same picture as the first:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -22,8 +23,13 @@ output "DP-1" {
     mode "3440x1440@144"
     // 0.5 to 4. It wins over monitors.global-scale for this output.
     scale 1.25
+    // Draw at this multiple of the mode and scale down: 1, 2 or 4.
+    supersample 1
+    // normal is the only transform the renderers draw.
+    transform "normal"
     // Both x and y, in logical pixels. Leave it out and the output follows the row of outputs.
     position x=0 y=0
+    enabled true
 }
 
 output "HDMI-A-1" {
@@ -31,6 +37,11 @@ output "HDMI-A-1" {
     mode "preferred"
     // 3440 / 1.25 = 2752 logical pixels from the left, which is the right edge of DP-1.
     position x=2752 y=0
+}
+
+output "DP-2" {
+    // Show DP-1's picture here. An empty string stops mirroring.
+    mirror-of "DP-1"
 }
 
 // Every output that has no scale of its own starts at this integer scale.
@@ -49,9 +60,20 @@ monitors {
 | `enabled`     | `true`, `false`                                                              | `true`                  |
 | `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
 
-- **When it applies.** A section applies when its connector appears and again when the section changes. A section for a
-  monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no rate takes the highest rate the monitor lists at
-  that size.
+The `monitors` section holds the settings for every monitor:
+
+| Setting          | Values                                                        | Default      |
+| ---------------- | ------------------------------------------------------------- | ------------ |
+| `global-scale`   | A whole number from `0` to `4`, or `"inherit"`                 | the system's |
+| `privacy-screen` | `true`, `false` or `"inherit"`; accepted, and has no effect    | the system's |
+
+- **When it applies.** A section applies when its connector appears, when another monitor is plugged into that connector,
+  and when the section changes. A section for a monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no
+  rate takes the highest rate the monitor lists at that size.
+- **A refused section.** A section the monitor refuses is logged, and is tried again at the next save of `config.kdl`, the
+  next `gnoblinctl config reload`, and whenever a monitor is plugged in or removed.
+- **Stored settings.** When a monitor connects, a stored mode, scale or supersample factor it cannot take is dropped and
+  logged. The monitor keeps what it can drive, and other sections are not held back.
 - **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction:
     - Outputs that swap places do not overlap on the way.
     - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
@@ -71,73 +93,21 @@ monitors {
     applied on its own.
 
 - **Global scale.** `monitors.global-scale` moves every output that has no scale of its own. An output has one when a
-  section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell's `screen.apply` or a
+  section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell module's `apply` or a
   `zwlr_output_management_v1` tool such as `wlr-randr`. An output whose section with a scale is refused follows the global
   scale.
 - **Other tools.** Tools that use `zwlr_output_management_v1`, such as `wlr-randr` and `kanshi`, see new positions and
   outputs turned on, off or mirrored when a section applies.
-- **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An
-  output the file never names keeps what you set with `gnoblinctl output call ID apply`.
+- **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload,
+  for every monitor that has been on that connector, including one plugged in again later. An output the file never names
+  keeps what you set with `gnoblinctl output call ID apply`.
 - **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
   whole, scale and position included, and `gnoblinctl config validate` warns at the line that wrote it.
 
-## Set up a monitor in the shell
+## Set up a monitor in a shell module
 
 This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, and a second monitor to its right, aligned at
 the top:
-
-::: tabs
-
-```typescript
-import { DisplayManager, OutputMatch, OutputPosition, OutputProfile, ProfileSettings } from "gnoblin/std";
-
-const manager = DisplayManager.get();
-const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }), {
-    settings: new ProfileSettings({
-        mode: "3440x1440@144",
-        scale: 1.25,
-        position: new OutputPosition({ kind: "absolute", x: 0, y: 0 }),
-    }),
-});
-const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }), {
-    settings: new ProfileSettings({
-        mode: "preferred",
-        position: new OutputPosition({ kind: "right_of", profile: main, align: "top" }),
-    }),
-});
-manager.addProfile(main);
-manager.addProfile(side);
-```
-
-```python
-from gnoblin.std import (
-    DisplayManager,
-    OutputMatch,
-    OutputPosition,
-    OutputProfile,
-    PositionKind,
-    ProfileSettings,
-)
-
-manager = DisplayManager.get()
-main = OutputProfile(
-    OutputMatch(connector="DP-1"),
-    settings=ProfileSettings(
-        mode="3440x1440@144",
-        scale=1.25,
-        position=OutputPosition(PositionKind.ABSOLUTE, x=0, y=0),
-    ),
-)
-side = OutputProfile(
-    OutputMatch(connector="HDMI-A-1"),
-    settings=ProfileSettings(
-        mode="preferred",
-        position=OutputPosition(PositionKind.RIGHT_OF, profile=main, align="top"),
-    ),
-)
-manager.add_profile(main)
-manager.add_profile(side)
-```
 
 ```rust
 use gnoblin::Gnoblin;
@@ -196,8 +166,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 - **Match.** One or more of `connector` (such as `DP-1`), `make`, `model` and `serial`. Every key you give must match. Run
   `gnoblinctl output list` to see the names. Give at least one.
 - **`id`.** An option: the profile's name. It defaults to the keys of the match.
@@ -230,68 +198,6 @@ A display presents what you choose on one or several outputs: `single` shows one
 the first output to the others, and `span` lays one workspace over the union of the outputs, each showing a part. Gnoblin
 gives every output that no display of yours presents a `single` display of its own. This spans a workspace over two
 monitors:
-
-::: tabs
-
-```typescript
-import {
-    Camera2D,
-    Display,
-    DisplayManager,
-    DisplaySelector,
-    OutputMatch,
-    OutputProfile,
-    Viewport,
-    Workspace,
-    Workspaces,
-} from "gnoblin/std";
-
-const manager = DisplayManager.get();
-const main = new OutputProfile(new OutputMatch({ connector: "DP-1" }));
-const side = new OutputProfile(new OutputMatch({ connector: "HDMI-A-1" }));
-manager.addProfile(main);
-manager.addProfile(side);
-
-const desktop = new Workspace("desktop");
-Workspaces.get().add(desktop);
-
-const spanned = new Display([new DisplaySelector({ profile: main }), new DisplaySelector({ profile: side })], {
-    mode: "span",
-    viewport: new Viewport({ content: desktop, camera: new Camera2D() }),
-});
-manager.addDisplay(spanned);
-```
-
-```python
-from gnoblin.std import (
-    Camera2D,
-    Display,
-    DisplayManager,
-    DisplaySelector,
-    OutputMatch,
-    OutputProfile,
-    PresentMode,
-    Viewport,
-    Workspace,
-    Workspaces,
-)
-
-manager = DisplayManager.get()
-main = OutputProfile(OutputMatch(connector="DP-1"))
-side = OutputProfile(OutputMatch(connector="HDMI-A-1"))
-manager.add_profile(main)
-manager.add_profile(side)
-
-desktop = Workspace("desktop")
-Workspaces.get().add(desktop)
-
-spanned = Display(
-    [DisplaySelector(profile=main), DisplaySelector(profile=side)],
-    mode=PresentMode.SPAN,
-    viewport=Viewport(content=desktop, camera=Camera2D()),
-)
-manager.add_display(spanned)
-```
 
 ```rust
 use gnoblin::Gnoblin;
@@ -346,8 +252,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 ```
-
-:::
 
 The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/types/display#profile_settings),
 [OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and

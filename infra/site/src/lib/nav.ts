@@ -34,8 +34,6 @@ export const NAV: NavSection[] = [
         label: "Start",
         items: [
             { label: "Start Gnoblin", slug: "starting-gnoblin" },
-            { label: "Choose a shell", slug: "choose-a-shell" },
-            { label: "Write your first shell", slug: "write-your-first-shell" },
             { label: "Troubleshooting", slug: "troubleshooting" },
         ],
     },
@@ -46,6 +44,8 @@ export const NAV: NavSection[] = [
             { label: "Configuration files", slug: "guides/configuration-files" },
             { label: "Shortcuts", slug: "guides/shortcuts" },
             { label: "Window rules", slug: "guides/window-rules" },
+            { label: "Window management", slug: "guides/window-management" },
+            { label: "X11 apps", slug: "guides/x11-apps" },
             { label: "Window effects", slug: "guides/window-effects" },
             { label: "Animations", slug: "guides/animations" },
             { label: "Appearance", slug: "guides/appearance" },

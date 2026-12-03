@@ -1,44 +1,16 @@
 # Battery
 
 The `Power` service reads the battery from [UPower](https://upower.freedesktop.org/), the system service most Linux
-desktops already run on the system bus. It gives your shell the charge, whether the machine runs on battery, what the
-battery is doing and the time left, and tells your shell each time one of them changes.
+desktops already run on the system bus. It gives a [shell module](/starting-gnoblin#run-your-own-shell-module) the charge,
+whether the machine runs on battery, what the battery is doing and the time left, and tells the module each time one of
+them changes.
 
 Setup, the `available` and `reason` states and reloads are the same for every service; see the
 [services library](/services/overview).
 
 ## Read the battery
 
-`Power.get()` gives the service. This shell logs the battery once, then again each time it changes:
-
-::: tabs
-
-```typescript
-import { Power } from "gnoblin/services/power";
-
-const power = Power.get();
-
-// `changed` fires once per turn in which any property changed, so one handler is enough.
-const show = () => console.log(`battery: ${power.percentage}% ${power.state}`);
-show();
-power.on("changed", show);
-```
-
-```python
-from gnoblin import gnoblin
-from gnoblin.services.power import Power
-
-power = Power.get()
-
-
-def show():
-    gnoblin.log(f"battery: {power.percentage:g}% {power.state.name.lower()}")
-
-
-# `changed` fires once per turn in which any property changed, so one handler is enough.
-show()
-power.on("changed", show)
-```
+`Power::get` gives the service. This module logs the battery once, then again each time it changes:
 
 ```rust
 use gnoblin::services::power::Power;
@@ -63,8 +35,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 ```
-
-:::
 
 ## How the readings work
 

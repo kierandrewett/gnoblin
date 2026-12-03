@@ -1,7 +1,7 @@
 # Welcome to Gnoblin
 
-Gnoblin is a Wayland window manager for Linux. A shell, which you choose or write in TypeScript, Python or Rust, provides
-the bar, dock and launcher. Start with Install, then Start.
+Gnoblin is a Wayland window manager for Linux. It starts with a desktop of its own: titlebars, workspaces, keys and a
+launcher. You set it up in one file, `config.kdl`. Start with Install, then Start.
 
 ## Install
 
@@ -11,8 +11,7 @@ the bar, dock and launcher. Start with Install, then Start.
 
 ## Start
 
-[Start Gnoblin](/starting-gnoblin), [choose a shell](/choose-a-shell), [write your first shell](/write-your-first-shell) and
-fix problems with [Troubleshooting](/troubleshooting).
+[Start Gnoblin](/starting-gnoblin) and fix problems with [Troubleshooting](/troubleshooting).
 
 ## Guides
 
@@ -21,4 +20,4 @@ One task each: [Configuration files](/guides/configuration-files), [Shortcuts](/
 
 ## Recipes
 
-[Complete shells and rules](/recipes/) you can copy.
+[Complete configurations and rules](/recipes/) you can copy.

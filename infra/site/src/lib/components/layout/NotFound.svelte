@@ -12,7 +12,7 @@
     <div class="links">
         <MoreLink href={docsHref("installation")}>Install</MoreLink>
         <MoreLink href={docsHref("guides/configuration-files")}>Configuration files</MoreLink>
-        <MoreLink href={docsHref("choose-a-shell")}>Choose a shell</MoreLink>
+        <MoreLink href={docsHref("starting-gnoblin")}>Start Gnoblin</MoreLink>
     </div>
 </section>
 

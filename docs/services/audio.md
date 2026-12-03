@@ -1,8 +1,9 @@
 # Audio
 
 The `Audio` service controls sound through [PipeWire](https://pipewire.org/), the sound server most Linux desktops
-already run, and through its session manager, WirePlumber, which picks the defaults. Your shell lists the sound devices
-and the applications' streams, changes a volume, mutes a device and picks the default output.
+already run, and through its session manager, WirePlumber, which picks the defaults. A
+[shell module](/starting-gnoblin#run-your-own-shell-module) lists the sound devices and the applications' streams, changes a
+volume, mutes a device and picks the default output.
 
 Setup, the `available` and `reason` states and reloads are the same for every service; see the
 [services library](/services/overview). The privacy indicator for microphones and cameras is its own service,
@@ -10,64 +11,8 @@ Setup, the `available` and `reason` states and reloads are the same for every se
 
 ## Bind the volume keys
 
-`Audio.get()` gives the service. `default_output` is the device sound plays to, and writing its `volume` or `muted`
-changes it at once. This shell binds `Super+Up` and `Super+Down` to the volume, and `Super+m` to the mute:
-
-::: tabs
-
-```typescript
-import { gnoblin } from "gnoblin";
-import { Audio } from "gnoblin/services/audio";
-
-const audio = Audio.get();
-
-// There may be no default output, for instance while PipeWire is not running, so check before writing.
-const nudge = (step: number) => {
-    const output = audio.defaultOutput;
-    if (output) {
-        // Cap at 1 so a held key never boosts the sound past the device's full volume.
-        output.volume = Math.min(Math.max(output.volume + step, 0), 1);
-    }
-};
-
-gnoblin.input.primary.bind("Super+Up", () => nudge(0.05));
-gnoblin.input.primary.bind("Super+Down", () => nudge(-0.05));
-gnoblin.input.primary.bind("Super+m", () => {
-    const output = audio.defaultOutput;
-    if (output) {
-        output.muted = !output.muted;
-    }
-});
-```
-
-```python
-from gnoblin import Gnoblin
-from gnoblin.services.audio import Audio
-
-audio = Audio.get()
-
-
-def nudge(step):
-    # There may be no default output, for instance while PipeWire is not running, so check before writing.
-    output = audio.default_output
-    if output is not None:
-        # Cap at 1 so a held key never boosts the sound past the device's full volume.
-        output.volume = min(max(output.volume + step, 0.0), 1.0)
-    return True
-
-
-def toggle_mute(event):
-    output = audio.default_output
-    if output is not None:
-        output.muted = not output.muted
-    return True
-
-
-context = Gnoblin.get().input.primary
-context.bind("Super+Up", lambda event: nudge(0.05))
-context.bind("Super+Down", lambda event: nudge(-0.05))
-context.bind("Super+m", toggle_mute)
-```
+`Audio::get` gives the service. `default_output` is the device sound plays to, and writing its volume or mute changes it at
+once. This module binds `Super+Up` and `Super+Down` to the volume, and `Super+m` to the mute:
 
 ```rust
 use gnoblin::services::audio::Audio;
@@ -118,8 +63,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 The volume runs from 0 to 1.5 on the same scale as `wpctl` and the volume sliders of desktops. 1 is the device's full
 volume, 0.5 sounds about half as loud, and above 1 amplifies. A write outside 0 to 1.5 is refused, and the example stops
 at 1 on purpose.
@@ -133,14 +76,14 @@ The service holds two lists:
 - `streams`: every application's playback and capture stream. Each has an `app_name` and a `target`, the device it
   plays to or records from.
 
-A shell that shows the state listens to the events that carry the changes:
+A module that shows the state listens to the events that carry the changes:
 
-- `device_added`, `device_removed`, `stream_added` and `stream_removed` tell when the graph changes.
-- `default_changed` tells when another device becomes the default output or input.
-- Each property has its own event, such as `muted_changed` on a device, so a mute indicator watches every device and
+- `on_device_added`, `on_device_removed`, `on_stream_added` and `on_stream_removed` tell when the graph changes.
+- `on_default_changed` tells when another device becomes the default output or input.
+- Each property has its own event, such as `on_muted_changed` on a device, so a mute indicator watches every device and
   redraws from the default output.
 
-The same device is the same object for as long as your shell runs. A device or stream that goes tells its own
+The same device is the same object for as long as the module runs. A device or stream that goes tells its own
 `removed` and keeps reading its last values.
 
 ## Switch the default device

@@ -5,7 +5,7 @@ animations	/docs/guides/animations
 autostart	/docs/guides/autostart
 backends	/docs/starting-gnoblin
 background-effects	/docs/guides/window-effects
-bingux	/docs/choose-a-shell
+bingux	/docs/starting-gnoblin
 blur-fades	/docs/background-effects
 bridge	/reference
 bridge-examples	/docs/bridge/examples
@@ -17,8 +17,8 @@ bridge/privacy	/reference
 bridge/runtime-and-appearance	/reference
 bridge/session-and-windows	/reference
 bridge/shortcuts-and-events	/reference
-bring-your-own-shell	/docs/choose-a-shell
-build-a-desktop	/docs/choose-a-shell
+bring-your-own-shell	/docs/starting-gnoblin
+build-a-desktop	/docs/starting-gnoblin
 cli	/docs/gnoblinctl
 cli/index	/docs/gnoblinctl
 code-quality	/docs
@@ -72,12 +72,11 @@ events/listen-all	/reference/concepts
 events/mutter	/reference/concepts
 events/session	/reference/core/session
 focus-transfer	/docs/shell-api/focus-activation
-gnome-apps	/docs/choose-a-shell
+gnome-apps	/docs/optional-packages
 gpu-memory	/docs/troubleshooting
 guides/audio	/docs/services/audio
 guides/battery	/docs/services/battery
 guides/cursors	/docs/guides/appearance
-guides/editor_support	/docs/write-your-first-shell
 guides/files_and_load_order	/docs/guides/configuration-files
 guides/media-players	/docs/services/media-players
 guides/notifications	/docs/services/notifications
@@ -93,7 +92,6 @@ guides/window_snapping	/docs/guides/shortcuts
 guides/window_state_shortcuts	/docs/guides/shortcuts
 install	/docs/installation
 install-layout	/docs
-js-console	/docs/write-your-first-shell
 js-host-api	/docs/shell-api/session-runtime
 js-idle-auth-launches	/docs/shell-api/idle
 js-outputs	/docs/shell-api/outputs
@@ -105,7 +103,6 @@ js-window-frame	/reference/std/window-frame
 js-window-policy	/reference/std/focus-policy
 launch-feedback	/docs/shell-api/launch-feedback
 platform-support	/docs/installation
-python-shell	/docs/write-your-first-shell
 real-hardware-verification	/docs
 recipes/add-a-shortcut	/docs/guides/shortcuts
 recipes/combine-window-rules	/docs/guides/window-rules
@@ -114,7 +111,7 @@ recipes/organize-config-files	/docs/guides/configuration-files
 recipes/put-apps-on-named-workspaces	/docs/recipes/named-workspaces
 recipes/split-config-into-files	/docs/guides/configuration-files
 recipes/writing-workspace	/docs/recipes/named-workspaces
-rust-shell	/docs/write-your-first-shell
+rust-shell	/reference
 sdk-generator	/docs
 session-lock	/docs/guides/lock-screen
 session-settings	/docs/guides/session_settings
@@ -154,13 +151,11 @@ shell-api/windows	/reference/core/client
 shell-api/workspaces	/reference/std/workspaces
 shell-api/workspaces-monitors	/reference/std/workspaces
 shell-dbus-api	/docs/dbus
-shell-integration	/docs/choose-a-shell
+shell-integration	/docs/starting-gnoblin
 shortcuts	/docs/guides/shortcuts
 source-development	/docs
 testing	/docs
-typescript-shell	/docs/write-your-first-shell
-user-scripts	/docs/write-your-first-shell
-user-shell	/docs/write-your-first-shell
+user-shell	/docs/starting-gnoblin
 wayland-protocols	/reference/wayland-protocols
 window-effects	/docs/guides/window_effects
 window-menu	/docs/guides/window_menu

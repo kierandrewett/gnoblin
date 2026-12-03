@@ -1,12 +1,12 @@
 # Animations
 
-Gnoblin animates workspace switches and window changes on its own. Your shell file can turn that off or animate a window
-itself.
+Gnoblin animates workspace switches and window changes on its own. `config.kdl` can turn every animation off, and a
+[shell module](/starting-gnoblin#run-your-own-shell-module) can animate a window itself.
 
 ## What animates
 
-The std library sets the desktop's look, so a shell with no std library (a core-only shell) has none of this and animates
-its own windows.
+The std library sets the desktop's look, so the built-in desktop has these animations, and a shell module with no std
+library (a core-only module) has none of them and animates its own windows.
 
 - **Workspace switch.** The windows of the workspace being left slide off one side and the new workspace's windows slide in
   from the same side, by one output width over 200 ms with an ease-out cubic curve. The side follows the workspace order.
@@ -20,25 +20,23 @@ A client that reuses a GPU buffer for its next frame while a fade runs can show 
 ## Turn animations off
 
 Reduced motion makes every animation instant: a workspace switch lands at once, a window is hidden at once, and the
-titlebar's close fade is skipped. Turn it on with `gnoblin.appearance.reducedMotion`, which also tells applications to stop
-animating: see [Appearance](/guides/appearance#set-the-preference). A shell reads whether it is on as
-`gnoblin.input.primary.settings.reducedMotion`.
+titlebar's close fade is skipped. It also tells applications to stop animating. Turn it on in the `appearance` section of
+[config.kdl](/guides/configuration-files); saving the file applies it at once:
 
-To stop only the compositor's own fades and placement tweens, for a shell that animates windows itself, turn off
-`builtinMotion`. It takes effect for changes that start after the write, and the compositor turns it on again when the
-shell lets go of the tree:
-
-::: tabs
-
-```typescript
-gnoblin.input.primary.builtinMotion = false;
+```kdl
+// ~/.config/gnoblin/config.kdl
+appearance {
+    // true or false; the default is false.
+    reduced-motion true
+}
 ```
 
-```python
-from gnoblin import gnoblin
+[Appearance](/guides/appearance#light-and-dark) has the rest of the section. `config.kdl` also accepts an `animations`
+section and checks that it is well formed, but nothing reads it, so it changes no animation.
 
-gnoblin.input.primary.builtin_motion = False
-```
+To stop only the compositor's own fades and placement tweens, for a shell module that animates windows itself, turn off
+`builtin_motion`. It takes effect for changes that start after the write, and the compositor turns it on again when the
+module lets go of the tree:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -51,60 +49,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-:::
-
 ## Animate a window
 
-`gnoblin.requestTransition(work, options)` runs `work` once and moves what it changed to the new values over
-`options.duration` milliseconds. It is `GnoblinAugment.get().request_transition` in Python and
-`model.request_transition(..)` in Rust. This fades each Text Editor window in when it opens:
-
-::: tabs
-
-```typescript
-import { Gnoblin, ClientCollectionListener } from "gnoblin";
-import type { Client } from "gnoblin";
-import "gnoblin/std";
-
-const gnoblin = Gnoblin.get();
-
-gnoblin.clients.addListener(
-    new (class extends ClientCollectionListener {
-        onAdded(client: Client) {
-            if (client.appId === "org.gnome.TextEditor") {
-                client.opacity = 0;
-                gnoblin.requestTransition(
-                    () => {
-                        client.opacity = 1;
-                    },
-                    { duration: gnoblin.motion(300), easing: "ease-out" },
-                );
-            }
-        }
-    })(),
-);
-```
-
-```python
-from gnoblin import Client, Gnoblin
-from gnoblin.std import Easing, GnoblinAugment, TransitionOptions
-
-gnoblin = Gnoblin.get()
-
-
-@gnoblin.clients.on("added")
-def fade_in(client: Client) -> None:
-    if client.app_id == "org.gnome.TextEditor":
-        client.opacity = 0
-
-        def reveal() -> None:
-            client.opacity = 1
-
-        GnoblinAugment.get().request_transition(
-            reveal,
-            TransitionOptions(duration=gnoblin.motion(300), easing=Easing.EASE_OUT),
-        )
-```
+`request_transition_with(work, options, finished)` runs `work` once and moves what it changed to the new values over
+`duration` milliseconds. This fades each Text Editor window in when it opens:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -133,53 +81,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
-Replace the app ID with the value `gnoblinctl window list` prints. A plain assignment such as `client.opacity = 0.85` stays
-immediate. A transition is for changes that belong together, and it can change several windows and a workspace's layout in
-one call:
-
-::: tabs
-
-```typescript
-import { gnoblin } from "gnoblin";
-import { MasterStackLayout } from "gnoblin/std";
-
-const workspace = gnoblin.workspaces.byId("dev");
-const client = gnoblin.input.primary.focusedClient;
-
-if (workspace && client) {
-    gnoblin.requestTransition(
-        () => {
-            client.opacity = 0.85;
-            client.x = 120;
-            workspace.layout = new MasterStackLayout({ ratio: 0.7 });
-        },
-        { duration: 250, easing: "ease-out" },
-    );
-}
-```
-
-```python
-from gnoblin import Gnoblin
-from gnoblin.std import Easing, GnoblinAugment, MasterStackLayout, TransitionOptions, Workspaces
-
-gnoblin = Gnoblin.get()
-
-workspace = Workspaces.get().by_id("dev")
-client = gnoblin.input.primary.focused_client
-
-if workspace is not None and client is not None:
-    target = workspace
-    window = client
-
-    def stage() -> None:
-        window.opacity = 0.85
-        window.x = 120.0
-        target.layout = MasterStackLayout(ratio=0.7)
-
-    GnoblinAugment.get().request_transition(stage, TransitionOptions(duration=250.0, easing=Easing.EASE_OUT))
-```
+Replace the app ID with the value `gnoblinctl window list` prints. A plain `set_opacity(0.85)` stays immediate. A
+transition is for changes that belong together, and it can change several windows and a workspace's layout in one call:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -220,39 +123,34 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 ### Options
 
 | Option     | Accepts                                                | Default    | Effect                                                             |
 | ---------- | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------ |
 | `duration` | Milliseconds, 0 or more                                | 250        | The length of the animation. 0 commits at once.                    |
-| `easing`   | `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` | `ease-out` | The CSS timing function of that name.                              |
+| `easing`   | `Linear`, `Ease`, `EaseIn`, `EaseOut`, `EaseInOut`     | `EaseOut`  | The CSS timing function of that name.                              |
 | `delay`    | Milliseconds, 0 or more                                | 0          | How long the start state is held first. None under reduced motion. |
 | `autoplay` | `true` or `false`                                      | `true`     | `false` holds the animation at the start until `play()`.           |
 
-TypeScript takes the easing as its name, Python as `Easing.EASE_OUT` and Rust as `Easing::EaseOut`. Any other name is refused
-with an error that lists the known ones.
-
-Pass every duration through `motion(duration)`: `gnoblin.motion(duration)`, or `model.motion(duration)?` in Rust. It returns 0
-while reduced motion is on, so the change lands at once and the `finished` handler still runs.
+Pass every duration through `g.motion(duration)`. It returns 0 while reduced motion is on, so the change lands at once and
+the `finished` handler still runs.
 
 ### What the callback may do
 
 The callback runs once and synchronously. Writes to a window's properties are staged, and reading a property inside it gives the
 staged value.
 
-- A layout change inside it, such as `workspace.layout = other`, is worked out once. Each window that moves animates from where
-  it is drawn.
-- A style change such as `gnoblin.clients.style.opacity = 0.6` animates too.
-- The new state is committed when the transition starts, so reading `client.x` after the call gives the end value.
+- A layout change inside it, such as `workspace.set_layout(&other)`, is worked out once. Each window that moves animates
+  from where it is drawn.
+- A style change, such as the opacity of the windows' style, animates too.
+- The new state is committed when the transition starts, so reading `client.x()` after the call gives the end value.
 
-The callback may not be asynchronous, return a value or call `requestTransition`. It may not call anything with a side effect,
-because a failed transition is rolled back and a spawned process cannot be. These calls fail inside it:
+The callback may not call `request_transition_with` again. It may not call anything with a side effect, because a failed
+transition is rolled back and a spawned process cannot be. These calls fail inside it:
 
 - `raise()`, `lower()`, `focus()`, `close()` and `kill()` on a window
-- `gnoblin.spawn()` and `gnoblin.shell()`, and `kill()` on a process
-- `gnoblin.session.*()`
+- `spawn()`, and `kill()` on a process
+- the session's methods, such as logging out
 
 Each is an error that changes nothing. The error names the property, as in `Client#4.opacity: the client is gone`. A style, a
 layout and a workspace's gaps and name are put back.
@@ -267,15 +165,15 @@ layout and a workspace's gaps and name are put back.
 
 ### Control a running transition
 
-`requestTransition` returns a `Transition`:
+`request_transition_with` returns a `Transition`:
 
 - `progress` (0 to 1, settable) scrubs it, `play()` runs it on, `pause()` holds it, and `reverse()` runs it back to its start.
 - `cancel()` writes the end values at once.
-- `on("finished", fn)` calls `fn(cancelled)` once (`on_finished` in Rust).
+- `on_finished` calls its closure once, with whether the transition was cancelled.
 - `state` is `running`, `finished` or `cancelled`. A transition that runs back to its start ends `cancelled`.
 
 The reference lists every member: [Transition](/reference/std/transition) and
 [TransitionOptions](/reference/std/types/transition#transition_options).
 
 When two transitions write one property, the one that began second owns it and the earlier one goes on with the properties it
-still owns. One that has lost every property ends `cancelled`, and so does one a plain assignment takes a property from.
+still owns. One that has lost every property ends `cancelled`, and so does one a plain write takes a property from.
