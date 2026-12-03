@@ -50,7 +50,15 @@ pub struct ServeOptions {
     pub secret_served: bool,
     /// How long one consent prompt stays open, in milliseconds.
     pub consent_lifetime: u64,
+    /// Whether the session bus is this session's: the guardian decided so and said it with [`BUS_OWNED_ARGUMENT`].
+    /// Only then is the permission store on it this session's to change ([`crate::unidentified`]); a nested session on
+    /// the host's bus shares the host desktop's store, and a bus-activated backend cannot tell.
+    pub bus_owned: bool,
 }
+
+/// The argument the guardian starts this backend with when the session bus is this session's. It is
+/// `gnoblin_session::activation::PORTAL_BUS_OWNED_ARGUMENT`, the guardian's spelling of the same word.
+pub const BUS_OWNED_ARGUMENT: &str = "--session-bus-owned";
 
 /// Export the objects, own the bus name and serve until the bus connection ends.
 ///
@@ -71,6 +79,7 @@ pub async fn serve<T>(
 where
     T: Transport + Send + 'static,
 {
+    let bus_owned = options.bus_owned;
     let (host, loop_, capture, eis) = match shell {
         Some((host, loop_)) => {
             let capture = Arc::new(CaptureRelay::new(host.clone(), options.pictures)) as Arc<dyn CaptureBackend>;
@@ -124,8 +133,20 @@ where
     }
     ready();
 
-    // The owner watch and the expiry loop run here. The bus closing is the end of the
-    // process: a bus-activated backend has no other reason to outlive its session.
-    future::or(portal.run(), connection.closed()).await;
+    // The owner watch, the expiry loop and the unidentified caller's screenshot entry run here. The bus closing is
+    // the end of the process: a bus-activated backend has no other reason to outlive its session.
+    let store = async {
+        if bus_owned {
+            crate::unidentified::keep_asking(&connection).await;
+        } else {
+            log::info!(
+                "the permission store is left alone, because the session bus may be another desktop's; an unidentified caller's screenshot answer is that desktop's to keep"
+            );
+        }
+    };
+    let serving = async {
+        future::zip(portal.run(), store).await;
+    };
+    future::or(serving, connection.closed()).await;
     Ok(())
 }

@@ -35,6 +35,7 @@
 //! | [`settings`] | the `settings` object's properties as the namespaces toolkits read |
 //! | [`backends`] | the compositor calls, each a trait, all refusing by default |
 //! | [`iface`] | the `org.freedesktop.impl.portal.*` objects, and their D-Bus types |
+//! | [`unidentified`] | the permission store entry the frontend would share between every unidentified program |
 //! | [`PORTALS_CONF`] | `portals.conf`, checked in as data so a routing mistake is reviewable |
 //!
 //! # What is real, and what is a seam
@@ -97,6 +98,8 @@ pub mod picture;
 pub mod serve;
 /// The `settings` object's properties as the namespaces toolkits read.
 pub mod settings;
+/// The permission store entry the frontend would share between every unidentified program: kept at `ask`.
+pub mod unidentified;
 
 /// Backend traits and the refusing default set, re-exported from [`backends`].
 pub use backends::{Backends, CaptureBackend, ClipboardBackend, EisBackend, InhibitBackend, ShortcutsBackend};
