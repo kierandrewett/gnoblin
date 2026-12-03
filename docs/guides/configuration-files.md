@@ -251,8 +251,9 @@ A reload applies the new document like this:
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
   column of the problem.
-- If `config.kdl` cannot be read at login, the session starts from the last document it accepted, or from the built-in
-  configuration when there is none. The files are watched all the same, so repairing the file applies it.
+- If `config.kdl` cannot be read at login, the session starts from the last document it accepted from the file, else from the
+  last one the shell committed, else from the built-in configuration. The desktop services start from the same document. The
+  files are watched all the same, so repairing the file applies it.
 - `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to the shell file;
   see [Check and reload](#check-and-reload).
 
