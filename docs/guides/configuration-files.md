@@ -162,6 +162,7 @@ key. Name these keys as follows:
 
 - the logo key is `Super`; `Mod4` and `Logo` are refused with a message
 - the minus and plus keys are `minus` and `plus`, as in `Control+minus`
+- a letter can be written in either case: `Super+Shift+e` and `Super+Shift+E` are the same chord
 
 ## Plugin sections
 
