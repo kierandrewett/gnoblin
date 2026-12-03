@@ -19,7 +19,7 @@
 //! | Same file twice | The second include is skipped with a warning naming both lines.                               |
 //! | Blocks          | A node with a block takes no property and one argument at most, its key (`file:line:column: properties are not allowed on a block`); a leaf may have both (`position x=0 y=0`). |
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
@@ -82,6 +82,10 @@ pub struct WatchSet {
     /// The directories to watch, each without recursion. Two of them may be one directory by different names; a watcher
     /// watches it once.
     pub directories: Vec<PathBuf>,
+    /// The paths [`WatchSet::add_file`] put in `files`, so that a path is added once without a scan of every path before it.
+    known_files: HashSet<PathBuf>,
+    /// The paths put in `directories` the same way: a deep glob can go into thousands of directories.
+    known_directories: HashSet<PathBuf>,
 }
 
 /// How many symlinks a chain is followed through, as the kernel's own limit on a path.
@@ -109,9 +113,11 @@ impl WatchSet {
             if directory.as_os_str().is_empty() {
                 break;
             }
-            if !self.directories.iter().any(|known| known == directory) {
-                self.directories.push(directory.to_path_buf());
+            // A directory is only ever added with the directories above it, so the rest of the way up is known already.
+            if !self.known_directories.insert(directory.to_path_buf()) {
+                break;
             }
+            self.directories.push(directory.to_path_buf());
         }
     }
 
@@ -130,7 +136,7 @@ impl WatchSet {
     fn add_file_through(&mut self, path: &Path, links: usize) {
         // The path as written, and as a watcher reports it: with each `a/..` taken out.
         for known in [path.to_path_buf(), lexically(path)] {
-            if !self.files.contains(&known) {
+            if self.known_files.insert(known.clone()) {
                 self.files.push(known);
             }
         }

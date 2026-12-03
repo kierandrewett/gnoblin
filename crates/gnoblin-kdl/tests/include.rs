@@ -545,6 +545,39 @@ fn the_watch_set_names_files_directories_and_the_nearest_directory_of_a_missing_
     assert!(!watch.concerns(&root.join("unrelated.kdl")));
 }
 
+/// A deep glob over a few thousand directories: every directory it went into is watched once, and finding that out costs
+/// about as much as listing them, not a scan of every directory found so far for each one.
+#[test]
+fn a_deep_glob_over_thousands_of_directories_watches_each_once_and_reads_promptly() {
+    const OUTER: usize = 40;
+    const INNER: usize = 100;
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/**/*.kdl\"\nkept 1\n");
+    for outer in 0..OUTER {
+        for inner in 0..INNER {
+            std::fs::create_dir_all(home.path(&format!("conf.d/d{outer:02}/e{inner:03}"))).expect("a directory");
+        }
+    }
+    let started = std::time::Instant::now();
+    let loaded = home.load();
+    let took = started.elapsed();
+    eprintln!("read {} directories in {took:?}", OUTER * INNER + OUTER);
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let directories = &loaded.watch.directories;
+    let unique: std::collections::HashSet<_> = directories.iter().collect();
+    assert_eq!(unique.len(), directories.len(), "a directory is watched twice");
+    let leaf = home.path("conf.d/d39/e099");
+    assert!(
+        directories.contains(&leaf),
+        "every directory the glob went into is watched"
+    );
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "reading {} directories took {took:?}",
+        OUTER * INNER + OUTER
+    );
+}
+
 #[test]
 fn optional_is_true_or_false_written_bare_or_with_a_hash() {
     for (flag, warns) in [("true", true), ("#true", true), ("false", false), ("#false", false)] {
