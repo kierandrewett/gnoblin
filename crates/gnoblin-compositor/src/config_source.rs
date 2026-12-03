@@ -386,7 +386,7 @@ mod tests {
         let message = read.expect_err("no document");
         assert!(message.starts_with("error: config.kdl:"), "{message}");
         assert!(watch.files.contains(&directory.path().join("config.kdl")));
-        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+        assert!(watch.directories.iter().any(|known| known == directory.path()));
     }
 
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         let (read, watch) = source.read(None);
         assert!(read.is_err());
         assert!(watch.files.contains(&directory.path().join("config.kdl")));
-        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+        assert!(watch.directories.iter().any(|known| known == directory.path()));
     }
 
     #[test]
@@ -419,7 +419,7 @@ mod tests {
         let source = ConfigSource::new(file.clone(), Options::default());
         let (_, watch) = source.read(None);
         assert!(watch.files.contains(&file));
-        assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+        assert!(watch.directories.iter().any(|known| known == directory.path()));
     }
 
     /// A read of a `config.kdl` that `pause` may change at each moment of the read: what [`ConfigSource::read_steady`] says, as

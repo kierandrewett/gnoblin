@@ -63,8 +63,15 @@ impl Default for Options {
     }
 }
 
-/// What a live reload watches: every file read, the place of every file that was asked for and is not there, and the
-/// directory each glob reads.
+/// What a live reload watches: every file read, the place of every file that was asked for and is not there, and every
+/// directory on the way to them.
+///
+/// One rule makes the set: every directory a read went through is watched by itself, without recursion. That is each
+/// directory on the path of every file (as written, through each symlink, and canonical) and of every glob's base, from the
+/// root down to the nearest one that exists, and every directory a glob listed or went into. Nothing relies on one watch
+/// covering the directories below it, so a directory that cannot be listed, a hidden one a `**` skips, and the directories
+/// above a symlink's target are all watched by their own names. A change the set does not cover yet (a directory made where
+/// a glob reads) is a change that [`WatchSet::concerns`] the document; the read that follows makes the set again.
 #[derive(Clone, Debug, Default)]
 pub struct WatchSet {
     /// Every file named by an include, read or not, its canonical path when that differs, and what each symlink on the way to
@@ -72,37 +79,39 @@ pub struct WatchSet {
     pub files: Vec<PathBuf>,
     /// The glob of every include that has one.
     pub globs: Vec<Glob>,
-    /// The directories to watch: the parent of every file and the nearest existing directory of every glob, so an atomic
-    /// save (a rename over the file) and the creation of a missing drop-in directory are both seen, and the directory that
-    /// holds each symlink on the way to one of them, so pointing the link elsewhere is seen. Two of them may be one
-    /// directory by different names; a watcher watches it once.
-    pub directories: Vec<WatchDirectory>,
-}
-
-/// A directory a live reload watches.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WatchDirectory {
-    /// The directory.
-    pub path: PathBuf,
-    /// Whether files at any depth below it count (a `**` glob).
-    pub recursive: bool,
+    /// The directories to watch, each without recursion. Two of them may be one directory by different names; a watcher
+    /// watches it once.
+    pub directories: Vec<PathBuf>,
 }
 
 /// How many symlinks a chain is followed through, as the kernel's own limit on a path.
 const MAX_LINKS: usize = 40;
 
 impl WatchSet {
-    /// Whether a change at `path` can change the document.
+    /// Whether a change at `path` can change the document: a file the document reads or asked for, a file a glob names, a
+    /// directory on the way to any of them (renamed, replaced or made), or a directory below which a glob can find files (one
+    /// moved in whole brings its files with no event for each).
     #[must_use]
     pub fn concerns(&self, path: &Path) -> bool {
-        self.files.iter().any(|file| file == path) || self.globs.iter().any(|glob| glob.matches(path))
+        self.files.iter().any(|file| file.starts_with(path))
+            || self.globs.iter().any(|glob| {
+                let base = glob.base();
+                glob.matches(path)
+                    || base.starts_with(path)
+                    || lexically(&base).starts_with(path)
+                    || (glob.may_hold(path) && path.is_dir())
+            })
     }
 
-    fn add_directory(&mut self, path: PathBuf, recursive: bool) {
-        if let Some(existing) = self.directories.iter_mut().find(|known| known.path == path) {
-            existing.recursive |= recursive;
-        } else {
-            self.directories.push(WatchDirectory { path, recursive });
+    /// Watches `path` and every directory above it.
+    fn add_directory(&mut self, path: &Path) {
+        for directory in path.ancestors() {
+            if directory.as_os_str().is_empty() {
+                break;
+            }
+            if !self.directories.iter().any(|known| known == directory) {
+                self.directories.push(directory.to_path_buf());
+            }
         }
     }
 
@@ -126,7 +135,7 @@ impl WatchSet {
             }
         }
         if let Some(parent) = path.parent() {
-            self.add_directory(nearest_existing(parent), false);
+            self.add_directory(&nearest_existing(parent));
         }
         // The file again as the first symlink on the way leads to it, until no link is left.
         if links < MAX_LINKS
@@ -149,7 +158,7 @@ impl WatchSet {
                 continue;
             }
             let holder = walked.parent().map(Path::to_path_buf).unwrap_or_default();
-            self.add_directory(nearest_existing(&holder), false);
+            self.add_directory(&nearest_existing(&holder));
             let target = holder.join(fs::read_link(&walked).ok()?);
             let rest = path.strip_prefix(&walked).ok()?;
             return Some(if rest.as_os_str().is_empty() {
@@ -542,32 +551,33 @@ impl Loader<'_> {
             }
         };
         let base = parsed.base();
-        self.watch.add_directory(nearest_existing(&base), parsed.is_deep());
-        // The directory as each symlink on the way to it leads to it, until no link is left: watched itself (or the nearest
-        // directory that exists, where it will appear), and the glob read under it too. It is a directory, so it is no file
-        // of the set, and its parent is nothing the document reads.
+        self.watch.add_directory(&nearest_existing(&base));
+        // The directory as each symlink on the way to it leads to it, until no link is left: watched with the directories above
+        // it (or the nearest one that exists, where it will appear), and the glob read under it too. It is a directory, so it is
+        // no file of the set.
         let mut followed = base.clone();
         let mut through_links = Vec::new();
         for _ in 0..MAX_LINKS {
             let Some(next) = self.watch.through_first_link(&followed) else {
                 break;
             };
-            self.watch.add_directory(nearest_existing(&next), parsed.is_deep());
+            self.watch.add_directory(&nearest_existing(&next));
             through_links.push(parsed.rebased(&next));
             followed = next;
         }
         // A directory that is a symlink is reported under the path it was watched by or under its target; the document
         // concerns both.
-        let alias = fs::canonicalize(&base)
-            .ok()
-            .filter(|canonical| *canonical != base)
-            .map(|canonical| parsed.rebased(&canonical));
-        let matches = parsed.expand();
+        let canonical = fs::canonicalize(&base).ok().filter(|canonical| *canonical != base);
+        if let Some(canonical) = &canonical {
+            self.watch.add_directory(canonical);
+        }
+        let alias = canonical.map(|canonical| parsed.rebased(&canonical));
+        let expanded = parsed.expand();
         self.watch.globs.push(parsed);
         self.watch.globs.extend(through_links);
         self.watch.globs.extend(alias);
-        let matches = match matches {
-            Ok(matches) => matches,
+        let expanded = match expanded {
+            Ok(expanded) => expanded,
             Err(error) => {
                 self.diagnostics.push(Diagnostic::error(
                     Some(span),
@@ -580,7 +590,11 @@ impl Loader<'_> {
                 return;
             }
         };
-        for path in matches {
+        // Every directory the glob went into is where a file it names can appear next.
+        for directory in &expanded.directories {
+            self.watch.add_directory(directory);
+        }
+        for path in expanded.files {
             self.include_file(&path, span, false, depth, out);
         }
     }

@@ -212,9 +212,10 @@ probably meant. Any other name is accepted without a word, because it may be a p
 
 ## Reload config.kdl
 
-A running session watches `config.kdl`, every file it includes and the directory each glob reads. Saving any of them, an editor's
-save-and-rename, or adding a file to a glob's directory applies the new document. A glob over a directory that does not exist
-yet watches the nearest directory above it, so creating `conf.d/` counts.
+A running session watches `config.kdl`, every file it includes, every directory on the way to them and every directory a glob
+reads, each one by itself. Saving any of them, an editor's save-and-rename, adding a file to a glob's directory, or moving a
+directory of files in where a glob reads applies the new document. A glob over a directory that does not exist yet watches the
+nearest directory above it, so creating `conf.d/` counts.
 
 Symlinks are followed, every one on the way:
 
@@ -223,6 +224,8 @@ Symlinks are followed, every one on the way:
 - The directory that holds each link is watched too, so pointing a link elsewhere (`ln -sfn profiles/home conf.d`) applies
   the files it points to now.
 - A link to a file or a directory that does not exist yet is watched for it.
+- The directories above where a link points are watched too, so replacing one of them (renaming `profiles` and making a new
+  `profiles/work`) applies the new files.
 
 A reload applies the new document like this:
 

@@ -53,6 +53,15 @@ pub struct GlobError {
     pub error: io::Error,
 }
 
+/// What [`Glob::expand`] found.
+#[derive(Debug, Default)]
+pub struct Expanded {
+    /// The files the pattern names, sorted by the byte order of their path.
+    pub files: Vec<PathBuf>,
+    /// Every directory the expansion went into, the base first: where a file the pattern names can appear next.
+    pub directories: Vec<PathBuf>,
+}
+
 impl Glob {
     /// Reads a pattern. `Err` is a message for a class that never closes.
     pub fn parse(pattern: &Path) -> Result<Glob, String> {
@@ -132,19 +141,22 @@ impl Glob {
         base
     }
 
-    /// Whether the pattern has a `**`, so a file can be created at any depth below [`Glob::base`].
+    /// Whether a file this pattern names can be below the directory `path`: the names from the root to `path` match the start
+    /// of the pattern, and at least the file's own segment is left. A directory that arrives with files already in it (moved
+    /// in whole) is the only sign of those files.
     #[must_use]
-    pub fn is_deep(&self) -> bool {
-        self.segments.contains(&Segment::Deep)
+    pub fn may_hold(&self, path: &Path) -> bool {
+        let Some(names) = self.names_under_root(path) else {
+            return false;
+        };
+        holds_segments(&self.segments, &names) || holds_segments(&lexical(&self.segments), &names)
     }
 
-    /// Whether `path` is one of the files this pattern names.
-    #[must_use]
-    pub fn matches(&self, path: &Path) -> bool {
+    /// The names of `path` after the pattern's root, or `None` when it has another root.
+    fn names_under_root(&self, path: &Path) -> Option<Vec<String>> {
         let mut names = Vec::new();
-        let mut components = path.components();
         let mut root = PathBuf::new();
-        for component in components.by_ref() {
+        for component in path.components() {
             match component {
                 Component::Prefix(_) | Component::RootDir => root.push(component.as_os_str()),
                 Component::Normal(name) => names.push(name.to_string_lossy().into_owned()),
@@ -152,25 +164,32 @@ impl Glob {
                 Component::ParentDir => names.push("..".to_owned()),
             }
         }
-        if root != self.root {
+        (root == self.root).then_some(names)
+    }
+
+    /// Whether `path` is one of the files this pattern names.
+    #[must_use]
+    pub fn matches(&self, path: &Path) -> bool {
+        let Some(names) = self.names_under_root(path) else {
             return false;
-        }
+        };
         // A watcher reports a path with its `..` already resolved, and the pattern may have been written with one.
         matches_segments(&self.segments, &names) || matches_segments(&lexical(&self.segments), &names)
     }
 
-    /// The files the pattern names now, sorted by the byte order of their path.
+    /// The files the pattern names now, and the directories it went into to find them.
     ///
     /// # Errors
     ///
     /// [`GlobError`] for a directory that exists and cannot be listed.
-    pub fn expand(&self) -> Result<Vec<PathBuf>, GlobError> {
+    pub fn expand(&self) -> Result<Expanded, GlobError> {
         let mut found = BTreeSet::new();
         let mut seen = BTreeSet::new();
-        walk(&self.root, &self.segments, 0, &mut found, &mut seen)?;
-        let mut paths: Vec<PathBuf> = found.into_iter().collect();
-        paths.sort_by(|left, right| left.as_os_str().as_bytes().cmp(right.as_os_str().as_bytes()));
-        Ok(paths)
+        let mut directories = Vec::new();
+        walk(&self.root, &self.segments, 0, &mut found, &mut seen, &mut directories)?;
+        let mut files: Vec<PathBuf> = found.into_iter().collect();
+        files.sort_by(|left, right| left.as_os_str().as_bytes().cmp(right.as_os_str().as_bytes()));
+        Ok(Expanded { files, directories })
     }
 }
 
@@ -283,6 +302,22 @@ fn matches_segments(segments: &[Segment], names: &[String]) -> bool {
     }
 }
 
+/// Whether a path below the directory `names` can match `segments`: the names match the start of the pattern and at least one
+/// segment is left for what is below. `**` takes no hidden name, as when it matches a file.
+fn holds_segments(segments: &[Segment], names: &[String]) -> bool {
+    let Some((segment, rest)) = segments.split_first() else {
+        return false;
+    };
+    let Some((name, tail)) = names.split_first() else {
+        return true;
+    };
+    match segment {
+        Segment::Deep => (!name.starts_with('.') && holds_segments(segments, tail)) || holds_segments(rest, names),
+        Segment::Plain(wanted) => name == wanted && holds_segments(rest, tail),
+        Segment::Pattern(pattern) => matches_name(pattern, name) && holds_segments(rest, tail),
+    }
+}
+
 fn list(directory: &Path) -> Result<Vec<(String, PathBuf)>, GlobError> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -318,6 +353,7 @@ fn walk(
     depth: usize,
     found: &mut BTreeSet<PathBuf>,
     seen: &mut BTreeSet<(PathBuf, usize)>,
+    directories: &mut Vec<PathBuf>,
 ) -> Result<(), GlobError> {
     let Some((segment, rest)) = segments.split_first() else {
         found.insert(directory.to_path_buf());
@@ -325,6 +361,9 @@ fn walk(
     };
     if depth > MAX_DEPTH {
         return Ok(());
+    }
+    if !directories.iter().any(|known| known == directory) {
+        directories.push(directory.to_path_buf());
     }
     match segment {
         Segment::Plain(name) => {
@@ -334,7 +373,7 @@ fn walk(
                     found.insert(next);
                 }
             } else if is_directory(&next) {
-                walk(&next, rest, depth + 1, found, seen)?;
+                walk(&next, rest, depth + 1, found, seen, directories)?;
             }
         }
         Segment::Pattern(pattern) => {
@@ -347,7 +386,7 @@ fn walk(
                         found.insert(path);
                     }
                 } else if is_directory(&path) {
-                    walk(&path, rest, depth + 1, found, seen)?;
+                    walk(&path, rest, depth + 1, found, seen, directories)?;
                 }
             }
         }
@@ -357,10 +396,10 @@ fn walk(
             if !seen.insert((identity, segments.len())) {
                 return Ok(());
             }
-            walk(directory, rest, depth + 1, found, seen)?;
+            walk(directory, rest, depth + 1, found, seen, directories)?;
             for (name, path) in list(directory)? {
                 if !name.starts_with('.') && is_directory(&path) {
-                    walk(&path, segments, depth + 1, found, seen)?;
+                    walk(&path, segments, depth + 1, found, seen, directories)?;
                 }
             }
         }
@@ -407,5 +446,20 @@ mod tests {
         assert!(!glob.matches(Path::new("/c/.git/a.kdl")));
         assert!(!glob.matches(Path::new("/d/a.kdl")));
         assert_eq!(glob.base(), PathBuf::from("/c"));
+    }
+
+    #[test]
+    fn a_directory_may_hold_a_match_when_it_matches_the_start_of_the_pattern() {
+        let deep = Glob::parse(Path::new("/c/**/*.kdl")).expect("a pattern");
+        assert!(deep.may_hold(Path::new("/c")));
+        assert!(deep.may_hold(Path::new("/c/x/y")));
+        assert!(!deep.may_hold(Path::new("/c/.git")), "`**` takes no hidden name");
+        assert!(!deep.may_hold(Path::new("/d/x")));
+        let one = Glob::parse(Path::new("/c/*/x.kdl")).expect("a pattern");
+        assert!(one.may_hold(Path::new("/c/a")));
+        assert!(!one.may_hold(Path::new("/c/a/b")), "nothing below `a/` but `x.kdl`");
+        let flat = Glob::parse(Path::new("/c/*.kdl")).expect("a pattern");
+        assert!(!flat.may_hold(Path::new("/c/sub")));
+        assert!(!flat.may_hold(Path::new("/c/a.kdl")), "the last segment names files");
     }
 }

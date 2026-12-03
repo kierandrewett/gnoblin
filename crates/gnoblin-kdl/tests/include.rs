@@ -534,9 +534,9 @@ fn the_watch_set_names_files_directories_and_the_nearest_directory_of_a_missing_
         watch.files.contains(&root.join("later.kdl")),
         "a missing file is watched for its creation"
     );
-    assert!(watch.directories.iter().any(|dir| dir.path == root.join("sub")));
+    assert!(watch.directories.iter().any(|dir| *dir == root.join("sub")));
     // `conf.d` does not exist, so the nearest parent that does is watched.
-    assert!(watch.directories.iter().any(|dir| dir.path == root));
+    assert!(watch.directories.iter().any(|dir| dir == root));
     assert!(
         watch.concerns(&root.join("conf.d/new.kdl")),
         "a file created in a glob directory counts"
@@ -738,7 +738,7 @@ fn the_watch_set_follows_symlinks_to_their_targets_and_watches_the_directory_tha
     let loaded = load_at(&home, "cfg/config.kdl");
     assert_eq!(errors(&loaded), Vec::<String>::new());
     let watch = &loaded.watch;
-    let watches = |directory: &str| watch.directories.iter().any(|known| known.path == root.join(directory));
+    let watches = |directory: &str| watch.directories.iter().any(|known| *known == root.join(directory));
     assert!(
         watch.files.contains(&root.join("dotfiles/config.kdl")),
         "{:?}",
@@ -773,7 +773,7 @@ fn a_chain_of_directory_symlinks_on_the_way_to_a_file_is_followed_link_by_link()
     let loaded = load_at(&home, "cfg/config.kdl");
     assert_eq!(errors(&loaded), Vec::<String>::new());
     let watch = &loaded.watch;
-    let watches = |directory: &str| watch.directories.iter().any(|known| known.path == root.join(directory));
+    let watches = |directory: &str| watch.directories.iter().any(|known| *known == root.join(directory));
     assert!(watches(""), "the directory that holds `cfg`");
     assert!(
         watches("links"),
@@ -800,10 +800,7 @@ fn a_dangling_directory_symlink_on_the_way_to_a_file_watches_where_its_target_wi
         watch.files
     );
     assert!(
-        watch
-            .directories
-            .iter()
-            .any(|known| known.path == root.join("dotfiles")),
+        watch.directories.iter().any(|known| *known == root.join("dotfiles")),
         "the nearest directory of the target, where `missing/` will appear: {:?}",
         watch.directories
     );
@@ -825,18 +822,15 @@ fn a_glob_whose_directory_is_a_symlink_watches_that_directory_and_not_as_a_file(
         watch.files
     );
     assert!(
-        !watch
-            .directories
-            .iter()
-            .any(|known| known.path == root.join("profiles")),
-        "the parent of the target is nothing the document reads: {:?}",
+        watch.directories.iter().any(|known| *known == root.join("profiles")),
+        "the directory above the target is watched, so replacing it is seen: {:?}",
         watch.directories
     );
     assert!(
         watch
             .directories
             .iter()
-            .any(|known| known.path == root.join("profiles/work")),
+            .any(|known| *known == root.join("profiles/work")),
         "{:?}",
         watch.directories
     );
@@ -848,10 +842,7 @@ fn a_glob_whose_directory_is_a_symlink_watches_that_directory_and_not_as_a_file(
     let loaded = home.load();
     let watch = &loaded.watch;
     assert!(
-        watch
-            .directories
-            .iter()
-            .any(|known| known.path == root.join("profiles")),
+        watch.directories.iter().any(|known| *known == root.join("profiles")),
         "{:?}",
         watch.directories
     );
