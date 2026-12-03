@@ -10,11 +10,13 @@ mod support;
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gnoblin_backend::input_settings::Setting;
 use gnoblin_backend::{DeviceInfo, DeviceKind, InputEvent};
 use gnoblin_client::Client;
 use gnoblin_client::unix::UnixTransport;
+use gnoblin_client::wire::NoticeKind;
 use gnoblin_compositor::backend_select::HostView;
 use gnoblin_compositor::{ConfigSource, DocumentHome, OutputTap, StartupDocument};
 use gnoblin_config::Store;
@@ -661,7 +663,7 @@ fn a_config_kdl_broken_at_the_first_start_with_no_shell_home_keeps_nothing() {
     let (session, tap) = files.start();
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[]);
-    // A reload is answered by the dispatcher, which applied the started document before it served anything.
+    // A reload is answered by the dispatcher, which reads the file because it is there, and refuses it.
     let reload = Command::run(session.socket(), &["config", "reload"]);
     assert_ne!(reload.code, 0, "the file is still broken");
     let store = Store::new(files.state.path());
@@ -786,4 +788,89 @@ fn config_kdl_deleted_and_written_again_applies_the_new_file_and_files_it_under_
         store.load(&files.path("shell.ts")).is_err(),
         "the file was never gone for longer than a save, so nothing was filed for the shell in between"
     );
+}
+
+#[test]
+fn the_shells_first_commit_after_a_config_kdl_broken_at_the_first_start_needs_no_restart_for_what_it_sets() {
+    let files = Files::new();
+    let store = Store::new(files.state.path());
+    let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
+    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let tap = OutputTap::new();
+    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let mut runtime = runtime(&mut ends);
+    // The services role reads what the first commit saved, and the session saved nothing before this one: the keyring
+    // setting it carries is in force when the role starts.
+    let committed = runtime
+        .commit_config_reporting(br#"{"keyring":{"enabled":true}}"#)
+        .expect("the runtime commits");
+    assert!(
+        committed
+            .notices
+            .iter()
+            .all(|notice| notice.kind != NoticeKind::RestartRequired),
+        "{:?}",
+        committed.notices
+    );
+}
+
+#[test]
+fn a_shell_commit_while_config_kdl_is_broken_at_the_first_start_with_no_shell_home_is_kept_nowhere() {
+    let files = Files::new();
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let tap = OutputTap::new();
+    // No shell was located, so there is no home for the shell's document.
+    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let mut runtime = runtime(&mut ends);
+    add_devices(&tap);
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+    let store = Store::new(files.state.path());
+    assert!(
+        store.load(&files.path("config.kdl")).is_err(),
+        "a shell's commit filed under the file would be taken for the file's last good document at the next start"
+    );
+}
+
+#[test]
+fn a_config_kdl_deleted_when_it_says_what_the_shell_says_files_the_document_under_the_shell() {
+    let files = Files::new();
+    let store = Store::new(files.state.path());
+    files.write("config.kdl", "cursor {\n    size 48\n}\n");
+    let tap = OutputTap::new();
+    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let mut runtime = runtime(&mut ends);
+    runtime
+        .commit_config(br#"{"cursor":{"size":48}}"#)
+        .expect("the runtime commits");
+    wait_for("the commit is kept under the file", || {
+        store.load(&files.path("config.kdl")).ok().map(|_| ())
+    });
+
+    // The document in force does not change, but it is the shell's now, and the store has to say so: the next start, with
+    // no `config.kdl`, looks it up under the shell.
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    wait_for("the document is kept under the shell", || {
+        store.load(&files.path("shell.ts")).ok().map(|_| ())
+    });
+}
+
+#[test]
+fn deleting_a_config_kdl_broken_at_the_first_start_keeps_the_shells_last_good_document_in_force() {
+    let files = Files::new();
+    let store = Store::new(files.state.path());
+    let kept = gnoblin_config::Config::from_json_bytes(br#"{"input":{"mouse":{"speed":0.5}}}"#).expect("a document");
+    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let tap = OutputTap::new();
+    let (_session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+
+    // The file never read, so the session is not a `config.kdl` session: deleting it before the shell commits changes
+    // nothing, and does not apply an empty document over the shell's.
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(tap.device_settings(MOUSE).as_deref(), Some(&[Setting::Speed(0.5)][..]));
 }

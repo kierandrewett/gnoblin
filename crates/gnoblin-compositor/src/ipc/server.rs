@@ -310,13 +310,14 @@ impl IpcServer {
         let version = prepared.version();
         // The Wayland server adopts the guardian's `view` handovers, which are not owner connections.
         let wayland = control.clone();
+        // The started document is applied, and kept, as an accepted one only when it is the file's own: read now, or the
+        // file's last accepted document standing in for a broken one. A file that was never read leaves the session as a
+        // shell's: it started from the shell's last good document or the defaults, and nothing is accepted until the shell
+        // commits or the file is repaired, so a first commit is compared with the document the services role reads.
         let started = config_source
             .as_ref()
-            .is_some_and(crate::ConfigSource::exists)
+            .is_some_and(|source| source.accepted().is_some())
             .then(|| started_with.clone());
-        // The started document is kept only when it is the file's own (read now, or the file's last accepted document
-        // standing in for a broken one): defaults that stand in for a file nothing was ever read from are no document.
-        let started_kept = config_source.as_ref().is_some_and(|source| source.accepted().is_some());
         let mut dispatcher = Dispatcher {
             store,
             observation,
@@ -341,7 +342,7 @@ impl IpcServer {
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
         };
         if let Some(started) = started {
-            dispatcher.apply_started(started, started_kept);
+            dispatcher.apply_started(started);
         }
         let dispatcher = spawn("gnoblin-ipc-dispatch", move || dispatcher.run(received), &path)?;
         // The guardian hands each privileged child's stream over the control socket, one
@@ -865,7 +866,9 @@ impl FileConfig {
     fn start(source: crate::ConfigSource, events: &Sender<IpcEvent>) -> Self {
         let watcher = ConfigWatcher::start(events.clone(), source.watch());
         Self {
-            active: source.exists(),
+            // A file that was never read (broken at the first start) is no `config.kdl` session yet: deleting it goes back to
+            // nothing, and a shell commit is not laid under it.
+            active: source.accepted().is_some(),
             source,
             shell: None,
             watcher,
@@ -1624,12 +1627,11 @@ impl Dispatcher {
     }
 
     /// Applies the document a session with a `config.kdl` started with, as an accepted document, so every setting a running
-    /// compositor applies live is in force before the runtime has committed anything. It is kept as the last accepted document
-    /// only when `kept`: when it is the file's own, not the defaults a broken file that was never read falls back to, which
-    /// would replace what the store keeps with an empty document.
-    fn apply_started(&mut self, started: gnoblin_config::Config, kept: bool) {
+    /// compositor applies live is in force before the runtime has committed anything, and keeps it under the file. Only the
+    /// file's own document is started this way (see [`IpcServer::start`]).
+    fn apply_started(&mut self, started: gnoblin_config::Config) {
         let document = started.document_json().into_bytes();
-        let keep = self.last_good.clone().filter(|_| kept);
+        let keep = self.last_good.clone();
         if let Err(message) = self.accept(Ok(started), document, keep.as_ref()) {
             log::warn!(area = "ipc", %message, "the document the session started with was not applied");
         }
@@ -1741,7 +1743,8 @@ impl Dispatcher {
     }
 
     /// Accepts `config` unless it is the document in force: an edit that changes nothing gives no new revision. An accepted
-    /// document is kept in `keep`.
+    /// document is kept in `keep`; so is a document in force that is filed under another configuration now (`config.kdl`
+    /// appeared or was deleted and says what was in force already), so the store is under the source the session reads.
     fn accept_if_changed(
         &mut self,
         config: gnoblin_config::Config,
@@ -1750,6 +1753,9 @@ impl Dispatcher {
         let document = config.document_json().into_bytes();
         let (revision, current) = self.requests.configuration();
         if document == current {
+            if keep.map(crate::DocumentHome::source) != self.last_good.as_ref().map(crate::DocumentHome::source) {
+                Self::persist_last_good(keep, &config);
+            }
             return Ok(Accepted {
                 revision,
                 notices: Vec::new(),
