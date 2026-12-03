@@ -1881,6 +1881,21 @@ impl State {
         self.set_keyboard_focus(target);
     }
 
+    /// Gives the keyboard to a focused window whose surface has just arrived.
+    ///
+    /// An X11 window is focused when it maps, but Xwayland names the `wl_surface` that draws it only afterwards, so the
+    /// focus found no surface to enter and the keyboard went nowhere. The surface's first commit brings it: the focus
+    /// recorded for the window is applied then. A keyboard some other surface holds (a layer's grab, the lock) is left
+    /// where it is.
+    pub(crate) fn focus_window_with_new_surface(&mut self, window: WindowId) {
+        if self.focus == Some(window)
+            && self.keyboard.current_focus().is_none()
+            && self.lock.state() == LockState::Unlocked
+        {
+            self.move_focus(Some(window));
+        }
+    }
+
     /// Tells every Wayland toplevel whether it holds the keyboard: `xdg_toplevel.state.activated` is how a client
     /// learns to draw itself focused, and the only one of the window states the focus decides.
     ///
@@ -1937,6 +1952,9 @@ impl State {
                 gnoblin_wayland_protocols::zwp_text_input_v3::announce_new_text_inputs(self);
             }
         }
+        // An X11 window's surface was entered like any other; the X server is told which of its windows has the keys.
+        let focus = keyboard.current_focus();
+        self.sync_x11_focus(focus.as_ref());
     }
 
     /// Installs the keyboard focus target. This is the only place focus is set.
@@ -3259,6 +3277,8 @@ impl State {
             primary_selection: self.primary_mime_types(),
             ..SessionSnapshot::default()
         };
+        // The X server stacks the X11 windows as the session does, so a click reaches the one drawn on top.
+        self.sync_x11_stacking(&snapshot.stack);
         let mut liveness = Vec::new();
         for window in self.wm.windows() {
             let entry = self.windows.get(&window.id);
@@ -4134,6 +4154,8 @@ impl Host for State {
         self.follow_frame_policies();
         // The popups, subsurfaces and layer surfaces the shell placed, restacked or hid in those transactions.
         self.follow_surface_overrides();
+        // The X11 windows the shell restacked in those transactions, restacked in the X server.
+        self.follow_x11_stacking();
         // The cursor the shell wrote in this frame's transactions is the one the frame draws.
         self.follow_shell_cursor();
         self.reconcile_seats();

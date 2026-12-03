@@ -160,8 +160,12 @@ pub(crate) struct Running {
     scale_client: Option<Client>,
     /// The X11 window manager, once the server answered ready.
     wm: Option<X11Wm>,
-    /// The second connection that hears the root-window messages `wm` does not decode.
+    /// The second connection that hears the root-window messages `wm` does not decode, and gives the X input focus.
     root: Option<RootWatch>,
+    /// The surface of the X11 window [`RootWatch::focus`] last gave the X input focus to, while one holds it.
+    x11_focus: Option<WlSurface>,
+    /// The X11 windows, bottom first, in the order [`State::sync_x11_stacking`] last stacked them in the X server.
+    x11_stack: Vec<u32>,
     /// The X11 surfaces the manager holds, by policy identity.
     pub(crate) surfaces: std::collections::BTreeMap<gnoblin_types::WindowId, X11Surface>,
     /// When the next attempt may start.
@@ -214,6 +218,8 @@ impl Running {
             scale_client: None,
             wm: None,
             root: None,
+            x11_focus: None,
+            x11_stack: Vec::new(),
             surfaces: std::collections::BTreeMap::new(),
             next_start: None,
             deadline: None,
@@ -352,9 +358,11 @@ impl Running {
                 self.wm = Some(wm);
                 match RootWatch::start(handle, number) {
                     Ok(root) => self.root = Some(root),
-                    Err(reason) => {
-                        log::warn!(area = "xwayland", %reason, "close and move-resize messages are not heard")
-                    }
+                    Err(reason) => log::warn!(
+                        area = "xwayland",
+                        %reason,
+                        "close and move-resize messages are not heard, and X11 windows are given no keyboard focus"
+                    ),
                 }
                 self.publish_settings();
             }
@@ -598,6 +606,8 @@ impl State {
         let Some(mut running) = self.x11.take() else {
             return;
         };
+        // Smithay restacks a window it maps or unmaps on its own, so the order last sent is no longer known to hold.
+        running.x11_stack.clear();
         let destroyed = match &event {
             WindowEvent::Destroyed(x11) => running.windows.managed_window(*x11),
             _ => None,
@@ -684,6 +694,10 @@ impl State {
             self.release_window(window);
         }
         self.x11 = Some(running);
+        // A focus the answer moved while the session was taken out (a window that opened took the keyboard) found no
+        // session to give the X focus through, so it is given now.
+        let focus = self.keyboard.current_focus();
+        self.sync_x11_focus(focus.as_ref());
         // A client's own state request is the request an `xdg_toplevel` makes for the same thing, so it goes
         // through the same entry. It runs with the session put back: a close the record decides is sent through it.
         for (window, ask) in asks {
@@ -811,14 +825,86 @@ impl State {
         self.apply(effects);
     }
 
+    /// Gives the X server's input focus to the X11 window whose surface now holds the seat's keyboard, or takes it from
+    /// the X11 window that held it when the keyboard went to anything else.
+    ///
+    /// Xwayland hands the keys it is sent to the X window that holds the X focus, and that focus is the window
+    /// manager's to set. Smithay sets it when an `X11Surface` is the keyboard's focus target, but this seat's target is
+    /// the window's `wl_surface`, which has already been sent `wl_keyboard.enter`: so the X half of the focus is
+    /// given here, and the surface is not entered a second time. Called with the keyboard's focus after every move.
+    pub(crate) fn sync_x11_focus(&mut self, focus: Option<&WlSurface>) {
+        let Some(running) = self.x11.as_mut() else {
+            return;
+        };
+        let target = focus.and_then(|surface| {
+            running
+                .surfaces
+                .values()
+                .find(|window| window.wl_surface().as_ref() == Some(surface))
+        });
+        let surface = target.and(focus).cloned();
+        if surface == running.x11_focus {
+            return;
+        }
+        let Some(root) = running.root.as_ref() else {
+            return;
+        };
+        root.focus(target.map(|window| (window.window_id(), window.input_model())));
+        running.x11_focus = surface;
+    }
+
+    /// Stacks the X11 windows in the X server in the order the session draws them, `stack` being every window,
+    /// topmost first.
+    ///
+    /// Xwayland hands a pointer event to the X window it finds at the pointer's place on the X root, in its own
+    /// stacking order. Two windows a person sees one over the other overlap there as well, so a server that keeps them
+    /// in the order they mapped hands a click on the window drawn on top to the one under it. Nothing is sent while the
+    /// X11 windows' order in `stack` is the one the server was last given.
+    pub(crate) fn sync_x11_stacking(&mut self, stack: &[WindowId]) {
+        let Some(running) = self.x11.as_mut() else {
+            return;
+        };
+        let Running {
+            wm: Some(wm),
+            surfaces,
+            x11_stack,
+            ..
+        } = running
+        else {
+            return;
+        };
+        let bottom_first = || stack.iter().rev().filter_map(|window| surfaces.get(window));
+        if bottom_first().map(X11Surface::window_id).eq(x11_stack.iter().copied()) {
+            return;
+        }
+        if let Err(error) = wm.update_stacking_order_upwards(bottom_first()) {
+            log::warn!(area = "xwayland", %error, "the X11 windows could not be restacked");
+            return;
+        }
+        x11_stack.clear();
+        x11_stack.extend(bottom_first().map(X11Surface::window_id));
+    }
+
+    /// [`State::sync_x11_stacking`] with the stack the composer draws now, for a frame whose transactions may have
+    /// restacked windows. A session with no X11 window reads no stack.
+    pub(crate) fn follow_x11_stacking(&mut self) {
+        if self.x11.as_ref().is_none_or(|running| running.surfaces.is_empty()) {
+            return;
+        }
+        let stack = self.composer.window_stack();
+        self.sync_x11_stacking(&stack);
+    }
+
     /// An X11 window's surface committed: its content, text and state reach its node.
     ///
     /// The commit is where an X11 window's node first has pixels, so it is also where the
-    /// shell hears the window is ready, exactly as for a toplevel's first buffer.
+    /// shell hears the window is ready, exactly as for a toplevel's first buffer, and where a
+    /// window focused before its surface was named is given the keyboard.
     pub(crate) fn x11_committed(&mut self, window: WindowId, surface: &WlSurface) {
         self.set_x11_text(window, None, None);
         self.publish_window_state(window);
         self.sync_content(window, surface);
+        self.focus_window_with_new_surface(window);
         self.publish();
     }
 

@@ -20,7 +20,7 @@ use gnoblin_wayland::{TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue
 use super::TIMEOUT;
 
 /// The schema the compositor serves for a window node, as far as a request answer needs it: the three state flags and
-/// the size are the shell's to write, and `close` is a method.
+/// the size are the shell's to write, and `close` is a method. The seat's `focus` names the node that has the keyboard.
 struct WindowTable;
 
 impl ClassInfo for WindowTable {
@@ -47,7 +47,7 @@ impl ClassInfo for WindowTable {
                 ValueType::Text
             }
             ("node" | "window" | "view", "rotation" | "scale") => ValueType::ListDouble,
-            ("view", "source") => ValueType::Node("node".to_owned()),
+            ("view", "source") | ("seat", "focus") => ValueType::Node("node".to_owned()),
             _ => return None,
         };
         Some(PropertyInfo {
