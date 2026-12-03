@@ -283,6 +283,49 @@ fn a_drop_in_linked_to_dev_null_is_masked_and_reads_as_empty() {
     assert_eq!(dump(&main.nodes), "");
 }
 
+/// A masked file is watched by its links, not by the null device they lead to: a watch on `/dev` wakes the session for
+/// every program that writes to `/dev/null`.
+#[test]
+fn a_masked_file_is_watched_by_its_links_and_not_by_the_null_device() {
+    use std::path::Path;
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("masks/.keep", "");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    std::os::unix::fs::symlink("/dev/null", home.path("conf.d/20-b.kdl")).expect("a mask");
+    // A mask through a second link: retargeting `masks/c.kdl` unmasks the drop-in, so it is watched too.
+    std::os::unix::fs::symlink("/dev/null", home.path("masks/c.kdl")).expect("a mask");
+    std::os::unix::fs::symlink(home.path("masks/c.kdl"), home.path("conf.d/30-c.kdl")).expect("a link to the mask");
+    std::os::unix::fs::symlink("/dev/null", home.path("main.kdl")).expect("the main file masked");
+    let main = gnoblin_kdl::load(&home.path("main.kdl"), &gnoblin_kdl::Options::default());
+    for loaded in [home.load(), main] {
+        assert_eq!(errors(&loaded), Vec::<String>::new());
+        assert!(
+            !loaded
+                .watch
+                .directories
+                .iter()
+                .any(|directory| directory == Path::new("/dev")),
+            "the null device's directory is watched: {:?}",
+            loaded.watch.directories
+        );
+        assert!(
+            !loaded.watch.files.iter().any(|file| file == Path::new("/dev/null")),
+            "the null device is watched: {:?}",
+            loaded.watch.files
+        );
+    }
+    let loaded = home.load();
+    for link in ["conf.d/20-b.kdl", "conf.d/30-c.kdl", "masks/c.kdl"] {
+        assert!(
+            loaded.watch.files.contains(&home.path(link)),
+            "{link} is not watched: {:?}",
+            loaded.watch.files
+        );
+    }
+    assert!(loaded.watch.directories.contains(&home.path("masks")));
+}
+
 #[test]
 fn a_drop_in_linked_to_any_other_device_is_refused_without_reading_it() {
     use std::sync::mpsc;
