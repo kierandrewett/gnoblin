@@ -79,6 +79,10 @@ pub trait UiProvider: Send {
     /// Feeds a pointer release at frame pixel `(x, y)` to the open dialog.
     fn pointer_release(&mut self, x: f32, y: f32);
 
+    /// Moves the pointer to frame pixel `(x, y)`, outside the frame when the pointer left the dialog, so the open dialog
+    /// hovers what is under it.
+    fn pointer_motion(&mut self, x: f32, y: f32);
+
     /// Moves the clock. Animations advance and the open request's deadline is checked; a request past its deadline
     /// settles `cancelled(timeout)`.
     fn tick(&mut self, now: Tick);

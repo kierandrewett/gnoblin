@@ -1,9 +1,13 @@
 //! `org.freedesktop.impl.portal.Access`.
 //!
 //! One method, `AccessDialog`, asks the user a question on an app's behalf, with the
-//! dialog's title, subtitle and body. The question is answered by the `portal.ui` provider,
+//! dialog's title and subtitle. The question is answered by the `portal.ui` provider,
 //! the same as every consent. It grants no capability, so the answer is the D-Bus response
 //! and nothing outlives the call.
+//!
+//! The body is not shown. Only the portal frontend calls this interface, and its body says
+//! where the answer can be changed later: GNOME's privacy settings, which this desktop does not
+//! have (flatpak/xdg-desktop-portal#1042).
 
 use std::collections::BTreeMap;
 
@@ -73,7 +77,7 @@ impl AccessPortal {
             &caller,
             &path,
             title,
-            message_of(&subtitle, &body),
+            message_of(subtitle, &body),
             &parent_window,
         )
         .await;
@@ -85,24 +89,23 @@ impl AccessPortal {
     }
 }
 
-/// The dialog's text: the subtitle, then the body, each one only when it is not empty.
-fn message_of(subtitle: &str, body: &str) -> String {
-    match (subtitle.is_empty(), body.is_empty()) {
-        (true, _) => body.to_owned(),
-        (false, true) => subtitle.to_owned(),
-        (false, false) => format!("{subtitle}\n\n{body}"),
-    }
+/// The dialog's text: the subtitle. The body is the frontend's remark about a settings page this desktop does not have
+/// (see the module docs), so it is left out.
+fn message_of(subtitle: String, _body: &str) -> String {
+    subtitle
 }
 
 #[cfg(test)]
 mod tests {
     use super::message_of;
 
+    /// The failure this prevents (gnoblin-fxl2): the screenshot consent told the user the answer "can be changed at any
+    /// time from the privacy settings", and this desktop has no privacy settings.
     #[test]
-    fn message_keeps_each_part_that_is_present() {
-        assert_eq!(message_of("", ""), "");
-        assert_eq!(message_of("", "body"), "body");
-        assert_eq!(message_of("subtitle", ""), "subtitle");
-        assert_eq!(message_of("subtitle", "body"), "subtitle\n\nbody");
+    fn the_message_is_the_subtitle_and_never_the_frontends_settings_remark() {
+        let subtitle = "An application wants to be able to take screenshots at any time.";
+        let body = "This permission can be changed at any time from the privacy settings.";
+        assert_eq!(message_of(subtitle.to_owned(), body), subtitle);
+        assert_eq!(message_of(String::new(), body), "");
     }
 }

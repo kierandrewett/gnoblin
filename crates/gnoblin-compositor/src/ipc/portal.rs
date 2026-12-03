@@ -881,7 +881,14 @@ pub fn frame_point(placement: Rect, x: f64, y: f64) -> Option<(f32, f32)> {
     if x < left || y < top || x >= right || y >= bottom {
         return None;
     }
-    Some(((x - left) as f32, (y - top) as f32))
+    Some(frame_offset(placement, x, y))
+}
+
+/// A layout point in the frame's pixels, wherever it lies: outside the frame it is outside `0..frame`, which is where a
+/// dialog hovers nothing.
+#[must_use]
+pub fn frame_offset(placement: Rect, x: f64, y: f64) -> (f32, f32) {
+    ((x - f64::from(placement.x)) as f32, (y - f64::from(placement.y)) as f32)
 }
 
 /// What one pump changes on the compositor.
@@ -962,6 +969,13 @@ impl PortalService {
                 match state {
                     KeyState::Pressed => self.ui.pointer_press(fx, fy),
                     KeyState::Released => self.ui.pointer_release(fx, fy),
+                }
+            }
+            // The pointer moves under the dialog: it hovers what is under the pointer, and nothing once it has left.
+            ModalEvent::PointerMotion { x, y } => {
+                if let Some(placement) = placement {
+                    let (fx, fy) = frame_offset(placement, x, y);
+                    self.ui.pointer_motion(fx, fy);
                 }
             }
         }

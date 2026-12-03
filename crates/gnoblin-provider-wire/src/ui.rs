@@ -56,6 +56,7 @@ static VTABLE: GnoblinUiVtable = GnoblinUiVtable {
     take_outcomes: host_take_outcomes,
     cancel: host_cancel,
     set_locked: host_set_locked,
+    pointer_motion: host_pointer_motion,
 };
 
 /// Turns `ui` into a provider the core can register with `provider_register(PROVIDER_UI)`.
@@ -227,6 +228,14 @@ unsafe extern "C" fn host_pointer_release(user: *mut c_void, x: f32, y: f32) -> 
     guarded(|| {
         // SAFETY: `user` is ours.
         unsafe { host(user) }.ui.pointer_release(x, y);
+        abi::E_OK
+    })
+}
+
+unsafe extern "C" fn host_pointer_motion(user: *mut c_void, x: f32, y: f32) -> i32 {
+    guarded(|| {
+        // SAFETY: `user` is ours.
+        unsafe { host(user) }.ui.pointer_motion(x, y);
         abi::E_OK
     })
 }
@@ -589,6 +598,11 @@ impl UiProvider for ForeignUi {
         });
     }
 
+    fn pointer_motion(&mut self, x: f32, y: f32) {
+        // SAFETY: the registration's contract.
+        self.call("pointer_motion", |vt, user| unsafe { (vt.pointer_motion)(user, x, y) });
+    }
+
     fn tick(&mut self, now: Tick) {
         // SAFETY: the registration's contract.
         self.call("tick", |vt, user| unsafe { (vt.tick)(user, now.get()) });
@@ -743,6 +757,7 @@ mod tests {
         }
         fn pointer_press(&mut self, _x: f32, _y: f32) {}
         fn pointer_release(&mut self, _x: f32, _y: f32) {}
+        fn pointer_motion(&mut self, _x: f32, _y: f32) {}
         fn tick(&mut self, _now: Tick) {}
         fn take_frame(&mut self) -> Option<Frame> {
             self.open.map(|_| Frame::filled(2, 2, [1, 2, 3, 255]))

@@ -233,7 +233,7 @@ fn route(ui: &mut LockUi, event: &ModalEvent) -> bool {
             ui.type_char(character);
             true
         }
-        ModalEvent::PointerButton { .. } => false,
+        ModalEvent::PointerButton { .. } | ModalEvent::PointerMotion { .. } => false,
     }
 }
 

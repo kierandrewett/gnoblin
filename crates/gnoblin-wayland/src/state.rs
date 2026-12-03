@@ -2017,6 +2017,15 @@ impl State {
             self.damage_outputs();
         }
         self.composer.set_main_seat_pointer(position.x, position.y);
+        // A modal takes the pointer: it hears where the pointer went, to hover what it draws there and to place the next
+        // press, and no client or shell node hears the motion.
+        if self.active_modal().is_some() {
+            self.modal_events.push(ModalEvent::PointerMotion {
+                x: position.x,
+                y: position.y,
+            });
+            return;
+        }
         // A shell's pointer-chord drag holds the pointer: the shell is told of the motion with the frame, and no
         // client hears it. The pointer is given the surface under it when the drag ends.
         if self.pointer_captured() {
@@ -3072,7 +3081,16 @@ impl State {
 
     /// Queues the modal events an input edge becomes while a modal is set. Returns
     /// `false` for an edge that is not a modal event, which then routes as usual.
+    ///
+    /// A pointer motion routes as usual: the pointer moves under a modal, and [`Self::move_pointer_by`] gives the
+    /// motion to the modal alone.
     pub(crate) fn route_to_modal(&mut self, event: &InputEvent) -> bool {
+        if matches!(
+            event,
+            InputEvent::PointerMotion { .. } | InputEvent::PointerMotionRelative { .. }
+        ) {
+            return false;
+        }
         let takes_text = self.modal.as_ref().is_some_and(Modal::takes_text);
         match self.modal_events_of(event, takes_text) {
             Some(events) => {
@@ -3152,7 +3170,12 @@ impl State {
         {
             self.composer.damage_output(output);
         }
+        let cleared = self.modal.is_some() && modal.is_none();
         self.modal = modal;
+        // The pointer moved under the modal and no client heard it: the surface under it now hears where it is.
+        if cleared && self.pointer_placed && self.lock.state() == LockState::Unlocked {
+            self.move_pointer(self.pointer_position, InputTime::now());
+        }
     }
 
     /// The modal that is drawn and takes input now, or `None` while the session is locked.
@@ -4327,11 +4350,14 @@ impl Host for State {
                 let travelled = self.pointer_placed;
                 // A locked pointer does not move: its whole motion becomes a relative
                 // vector for the client that asked for the lock, and nothing else changes.
-                if self.locked_surface().is_some() {
+                // A modal is answered with the pointer, so under one neither the lock nor a
+                // confinement holds it.
+                let modal = self.active_modal().is_some();
+                if !modal && self.locked_surface().is_some() {
                     self.send_relative_motion(delta, time);
                     return;
                 }
-                let position = self.confine(position);
+                let position = if modal { position } else { self.confine(position) };
                 // The vector goes out with the position, in its frame, so a client that only wants
                 // relative motion does not have to difference two positions.
                 self.move_pointer_by(position, travelled.then_some(delta), time);
@@ -4343,15 +4369,16 @@ impl Host for State {
                 // pointer does not move, and one held at the edge of a layout or a
                 // confinement still reports the whole motion.
                 let delta = SmithayPoint::from((f64::from(dx), f64::from(dy)));
-                if self.locked_surface().is_some() {
+                let modal = self.active_modal().is_some();
+                if !modal && self.locked_surface().is_some() {
                     self.send_relative_motion(delta, time);
                     return;
                 }
                 // The delta is applied to the position the seat holds and the result is kept
                 // inside the layout, so a fast move stops at an edge instead of leaving every
                 // output, and then inside the region a client confined the pointer to.
-                let wanted = self.pointer_position + delta;
-                let position = self.confine(self.within_layout(wanted));
+                let wanted = self.within_layout(self.pointer_position + delta);
+                let position = if modal { wanted } else { self.confine(wanted) };
                 self.move_pointer_by(position, Some(delta), time);
             }
             InputEvent::PointerLeave => {
