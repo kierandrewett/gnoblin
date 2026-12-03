@@ -43,7 +43,7 @@ use std::time::Duration;
 use futures_channel::{mpsc, oneshot};
 use gnoblin_client::wire::{CastSource, CastStream, PortalRequest, VerifiedCaller};
 use gnoblin_client::{Client, ClientError, Event, PortalOutcome, PortalTicket, Transport};
-use gnoblin_model::{Fields, Filter, Value};
+use gnoblin_model::{Fields, Filter, Observation, Value};
 use gnoblin_types::{RequestId, Version};
 use zeroize::Zeroizing;
 
@@ -394,10 +394,21 @@ impl<T: Transport> IpcLoop<T> {
         if let Err(error) = self.client.set_read_timeout(Some(READ_TIMEOUT)) {
             log::warn!(%error, "the IPC socket has no read timeout; offers will wait for an event");
         }
-        if let Err(error) = self.client.subscribe(Filter::All) {
+        // The settings object exists before the portal connects, so the values the session started with are in the
+        // snapshot the subscription starts from and in no later event. They are applied as the objects' openings,
+        // through the same queue as every event, so the first pass publishes them.
+        match self.client.subscribe(Filter::All) {
+            Ok(snapshot) => {
+                for view in snapshot.objects() {
+                    self.deferred.push_back(Deferred::Observation(Observation::Opened {
+                        view: view.clone(),
+                        revision: snapshot.revision(),
+                    }));
+                }
+            }
             // Without a subscription the settings interface publishes nothing, which is
             // visible and correct; the answers still work, so the loop continues.
-            log::warn!(%error, "the portal cannot subscribe to the object graph");
+            Err(error) => log::warn!(%error, "the portal cannot subscribe to the object graph"),
         }
         loop {
             while let Ok(command) = self.queue.try_recv() {
