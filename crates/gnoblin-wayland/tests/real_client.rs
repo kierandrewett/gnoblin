@@ -2035,6 +2035,44 @@ fn a_committed_shortcut_table_takes_effect_in_a_running_session_and_its_removal_
 }
 
 #[test]
+fn a_shift_letter_shortcut_fires_whichever_case_the_letter_is_written_in() {
+    // The failure this prevents: `Super+Shift+e` was bound to the keysym `e`, while the key under Shift is `E`, so the shortcut
+    // never fired and the key typed an `E` into the focused window; only `Super+Shift+E` worked.
+    const SUPER: u32 = 125;
+    const SHIFT: u32 = 42;
+    const E: u32 = 18;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let session = Session::start(Headless::new());
+    session.run(move |session| {
+        for (spelling, name) in [("Super+Shift+e", "small"), ("Super+Shift+E", "capital")] {
+            let marker = directory.path().join(name);
+            let json = format!(
+                r#"{{"shortcuts":{{"editor":{{"binding":"{spelling}","command":["touch","{}"]}}}}}}"#,
+                marker.display()
+            );
+            session
+                .control
+                .set_shortcuts(accepted_config(&json).shortcuts.expect("the shortcuts"));
+            for (keycode, pressed) in [
+                (SUPER, true),
+                (SHIFT, true),
+                (E, true),
+                (E, false),
+                (SHIFT, false),
+                (SUPER, false),
+            ] {
+                session.control.inject_input(InputEvent::Key {
+                    device: DeviceId::VIRTUAL,
+                    keycode,
+                    pressed,
+                });
+            }
+            wait_for_file(&marker, &format!("{spelling} runs on Super+Shift+E"));
+        }
+    });
+}
+
+#[test]
 fn committed_touchpad_gestures_take_effect_in_a_running_session() {
     // The failure this prevents: the gesture table was built once at start, so a configured
     // swipe did nothing until the next login.

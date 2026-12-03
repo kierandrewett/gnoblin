@@ -61,8 +61,11 @@
 //! - Modifiers compare as a set, so `<Alt><Super>` and `<Super><Alt>` are one chord.
 //! - Aliases compare as the modifier they name, so `<Ctrl>` and `<Control>` are one
 //!   chord.
-//! - Key names compare by keysym, so `AudioMute` and `XF86AudioMute` are one chord
-//!   and `q` written as `Q` is the chord whose keysym the table resolves it to.
+//! - Key names compare by keysym, so `AudioMute` and `XF86AudioMute` are one chord.
+//! - A letter is one key whichever case is written, and is written small: `<Super>Q`
+//!   is `<Super>q`. With `<Shift>` the chord fires on the capital, which is the symbol
+//!   the key gives while Shift is held ([`Keysyms::letter_case`]), so `<Super><Shift>e`
+//!   and `<Super><Shift>E` are one chord and Super+Shift+E fires it.
 //! - The written form orders modifiers `<Shift><Control><Alt><Meta><Super><Hyper>`
 //!   and uses the table's canonical key name, so writing a chord back and parsing
 //!   it again yields the same chord and the same text.
@@ -73,6 +76,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 
 /// The longest accepted chord, in bytes.
 pub const MAX_CHORD_LENGTH: usize = 128;
@@ -251,6 +255,9 @@ impl fmt::Display for Key {
 pub struct Chord {
     modifiers: Modifiers,
     key: Key,
+    /// The capital a letter key gives while Shift is held, for a letter chord with `<Shift>`: what a key event of the chord
+    /// carries. A raw keysym, never zero (`NoSymbol`), so the chord is no larger than one without it.
+    shifted: Option<NonZeroU32>,
 }
 
 /// Parsing, and the accessors that matching uses.
@@ -285,6 +292,7 @@ impl Chord {
             return Ok(Self {
                 modifiers: Modifiers::SUPER,
                 key: Key::BareSuper,
+                shifted: None,
             });
         }
 
@@ -344,6 +352,7 @@ impl Chord {
             return Ok(Self {
                 modifiers,
                 key: Key::Button(button),
+                shifted: None,
             });
         }
 
@@ -353,6 +362,7 @@ impl Chord {
             return Ok(Self {
                 modifiers,
                 key: Key::AboveTab,
+                shifted: None,
             });
         }
         // Key codes are tried before keysyms: `0x3f` is not a keysym name, and the table
@@ -364,6 +374,7 @@ impl Chord {
             return Ok(Self {
                 modifiers,
                 key: Key::KeyCode(KeyCode::new(u32::from(code))),
+                shifted: None,
             });
         }
         // Length is checked after the cheap forms and before the table, so an over-long
@@ -374,9 +385,20 @@ impl Chord {
         let Some(symbol) = resolve(keysyms, rest) else {
             return Err(fail(Reason::UnknownKey { name: rest.to_owned() }));
         };
+        // A letter is its small letter whichever case was written. A key event carries the symbol under the modifiers held, so
+        // with Shift the key arrives as the capital (Super+Shift+E is `E`), and that is what the chord fires on.
+        let symbol = keysyms.letter_case(&symbol, false).unwrap_or(symbol);
+        let shifted = if modifiers.contains(Modifiers::SHIFT) {
+            keysyms
+                .letter_case(&symbol, true)
+                .and_then(|capital| NonZeroU32::new(capital.symbol().get()))
+        } else {
+            None
+        };
         Ok(Self {
             modifiers,
             key: Key::Symbol(symbol),
+            shifted,
         })
     }
 
@@ -407,10 +429,15 @@ impl Chord {
     /// Whether a key event with this keysym and exactly these modifiers is this chord.
     ///
     /// The modifier set matches exactly, as a GTK accelerator does: `<Super>q` fires
-    /// while Super is held and not while Super and Shift are.
+    /// while Super is held and not while Super and Shift are. A letter chord with
+    /// `<Shift>` fires on the capital the key gives while Shift is held, and on the
+    /// small letter for a layout whose Shift leaves the letter as it is.
     pub fn matches_key(&self, symbol: Keysym, modifiers: Modifiers) -> bool {
         match &self.key {
-            Key::Symbol(expected) => expected.symbol() == symbol && self.modifiers == modifiers,
+            Key::Symbol(expected) => {
+                (expected.symbol() == symbol || self.shifted.map(NonZeroU32::get) == Some(symbol.get()))
+                    && self.modifiers == modifiers
+            }
             _ => false,
         }
     }
@@ -453,6 +480,13 @@ impl fmt::Display for Chord {
 pub trait Keysyms {
     /// The keysym `name` means, with the name to write it as, or `None`.
     fn resolve(&self, name: &str) -> Option<Symbol>;
+
+    /// The other case of `symbol` when it is a letter in the wrong one: its capital when `upper`, else its small letter, with
+    /// the name to write it as. `None` when `symbol` is not a letter with two cases, or is in that case already. The default
+    /// knows no letters.
+    fn letter_case(&self, _symbol: &Symbol, _upper: bool) -> Option<Symbol> {
+        None
+    }
 }
 
 /// A refused chord, with the text that was refused and why.
@@ -726,7 +760,14 @@ fn suggest(text: &str, kind: ChordKind) -> Option<String> {
     } else {
         Key::Symbol(PLACEHOLDER_KEYSYMS.resolve(key)?)
     };
-    Some(Chord { modifiers, key }.to_string())
+    Some(
+        Chord {
+            modifiers,
+            key,
+            shifted: None,
+        }
+        .to_string(),
+    )
 }
 
 /// A table that can name a key but not resolve one.
@@ -759,18 +800,32 @@ mod tests {
 
     struct Table;
 
+    /// A table like the seat's: a letter resolves to the case it is written in, and the
+    /// other names in any case.
     impl Keysyms for Table {
         fn resolve(&self, name: &str) -> Option<Symbol> {
+            if let [letter @ (b'q' | b'Q' | b'e' | b'E')] = name.as_bytes() {
+                return Some(Symbol::new(Keysym::new(u32::from(*letter)), name));
+            }
             let lowered = name.to_ascii_lowercase();
             let (symbol, canonical) = match lowered.as_str() {
                 "return" => (0xff0d, "Return"),
                 "f9" => (0xffc6, "F9"),
-                "q" => (0x71, "q"),
                 "super_l" => (0xffeb, "Super_L"),
                 "xf86audiomute" => (0x1008_ff13, "XF86AudioMute"),
                 _ => return None,
             };
             Some(Symbol::new(Keysym::new(symbol), canonical))
+        }
+
+        fn letter_case(&self, symbol: &Symbol, upper: bool) -> Option<Symbol> {
+            let letter = char::from_u32(symbol.symbol().get()).filter(char::is_ascii_alphabetic)?;
+            let cased = if upper {
+                letter.to_ascii_uppercase()
+            } else {
+                letter.to_ascii_lowercase()
+            };
+            (cased != letter).then(|| Symbol::new(Keysym::new(u32::from(cased)), &cased.to_string()))
         }
     }
 
@@ -954,6 +1009,24 @@ mod tests {
                 .expect("b")
                 .matches_button(1, Modifiers::SUPER)
         );
+    }
+
+    #[test]
+    fn a_letter_is_one_key_whichever_case_is_written() {
+        // Super+Shift+E arrives as the keysym `E` under Super and Shift, and both spellings are that chord.
+        let shifted = parse("Super+Shift+e").expect("shifted");
+        assert_eq!(shifted, parse("Super+Shift+E").expect("capital"));
+        assert_eq!(shifted.to_string(), "<Shift><Super>e");
+        assert!(shifted.matches_key(Keysym::new(0x45), Modifiers::SUPER.union(Modifiers::SHIFT)));
+        assert!(!shifted.matches_key(Keysym::new(0x45), Modifiers::SUPER));
+        // Without Shift the key gives the small letter, so a capital written there is that letter.
+        let plain = parse("<Super>E").expect("plain");
+        assert_eq!(plain, parse("<Super>e").expect("small"));
+        assert_eq!(plain.to_string(), "<Super>e");
+        assert!(plain.matches_key(Keysym::new(0x65), Modifiers::SUPER));
+        assert!(!plain.matches_key(Keysym::new(0x45), Modifiers::SUPER));
+        // A key that is not a letter keeps its symbol.
+        assert_eq!(parse("<Shift>Return").expect("return").to_string(), "<Shift>Return");
     }
 
     #[test]
