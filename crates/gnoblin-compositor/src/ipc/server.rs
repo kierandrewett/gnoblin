@@ -847,12 +847,17 @@ struct Dispatcher {
     file_config: Option<FileConfig>,
 }
 
+/// How many times a reload reads `config.kdl` while the file is replaced during each read, before it gives up until the next
+/// change: a save that deletes the file and writes it again is over long before the second read.
+const STEADY_READS: usize = 8;
+
 /// A session's `config.kdl`: where it is, what is laid under it, and what watches it.
 struct FileConfig {
     /// The file, and the document it last had accepted.
     source: crate::ConfigSource,
-    /// Whether the session is a `config.kdl` session now: the file is there. A session starts as one when the file exists,
-    /// becomes one when it appears and stops being one when it is deleted. The directory is watched all the while.
+    /// Whether the session is a `config.kdl` session now: the file has a document in force. A session starts as one when the
+    /// file read at the start (or its last good document stands for it), becomes one when the file appears or is repaired
+    /// and stops being one when it is deleted. The directory is watched all the while.
     active: bool,
     /// The document the runtime last committed. The file is laid over it, section by section.
     shell: Option<gnoblin_config::Value>,
@@ -1647,39 +1652,44 @@ impl Dispatcher {
     ///   and gives no new revision.
     ///
     /// The session changes what it reads and where it files the document only once the new document is accepted: a file that
-    /// appears broken leaves the session as it was, and nothing that was not accepted is filed anywhere. A file that came or
-    /// went while it was read (an editor that deletes it and writes it again) applies nothing and is read again.
+    /// appears broken leaves the session as it was, and nothing that was not accepted is filed anywhere. A file that was
+    /// deleted, written again or created while it was read (an editor that saves by deleting it and writing it again) is
+    /// read again at once, so the answer is about the file as it is after the read ([`crate::ConfigSource::read_steady`]).
     ///
     /// A problem that leaves no document (a syntax error, a missing include) keeps the running configuration and is the
     /// answer. A section that does not validate keeps the value it had.
     ///
     /// # Errors
     ///
-    /// The errors, one per line, when the files leave no document or the document asks for something this process cannot run.
+    /// The errors, one per line, when the files leave no document or the document asks for something this process cannot run,
+    /// or when the file changed during every one of [`STEADY_READS`] reads.
     fn reload_file(&mut self) -> Result<Accepted, String> {
         let Some(file) = &mut self.file_config else {
             return Err("this session reads no config.kdl".to_owned());
         };
         file.due = None;
-        let exists = file.source.exists();
+        let path = file.source.path().to_path_buf();
+        let mut reads = 0;
+        let (exists, read, watch) = loop {
+            if let Some(steady) = file.source.read_steady(file.source.accepted()) {
+                break steady;
+            }
+            reads += 1;
+            if reads == STEADY_READS {
+                return Err(format!(
+                    "{}: the file was replaced during each of {STEADY_READS} reads; the running configuration stays, and the next change is read again",
+                    path.display()
+                ));
+            }
+        };
         let was_active = file.active;
-        let (read, watch) = file.source.read(file.source.accepted());
         if let Some(watcher) = &mut file.watcher {
             watcher.update(&watch);
         }
         file.source.record(watch, None);
-        let path = file.source.path().to_path_buf();
         let shell = file.shell.clone();
         let shell_home = file.source.shell_home().cloned();
         let store = file.source.store().cloned();
-        if file.source.exists() != exists {
-            file.due = Some(Instant::now());
-            let (revision, _) = self.requests.configuration();
-            return Ok(Accepted {
-                revision,
-                notices: Vec::new(),
-            });
-        }
         if !exists {
             if !was_active {
                 let (revision, _) = self.requests.configuration();

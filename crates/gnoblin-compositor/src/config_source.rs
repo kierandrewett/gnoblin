@@ -190,6 +190,30 @@ impl ConfigSource {
         )
     }
 
+    /// Reads the file as [`ConfigSource::read`] does, and says whether it was there (see [`ConfigSource::exists`]). `None`
+    /// when the name stood for another file after the read than before it: the file was deleted, written again or created
+    /// while it was read, so the read may be of either, and the caller reads again.
+    ///
+    /// The file is held open through the read, so the inode it had cannot be given to a file written under its name in the
+    /// meantime: however quickly an editor deletes the file and writes it again, the two are told apart.
+    pub(crate) fn read_steady(&self, previous: Option<&Value>) -> Option<(bool, Result<Reading, String>, WatchSet)> {
+        let held = std::fs::File::open(&self.path).ok();
+        let before = self.sighting(held.as_ref());
+        let (read, watch) = self.read(previous);
+        let after = self.sighting(None);
+        (before == after).then_some((before.0, read, watch))
+    }
+
+    /// Whether the name is there, and the device and inode of the file it opens to: `held`'s, when it was opened.
+    fn sighting(&self, held: Option<&std::fs::File>) -> (bool, Option<(u64, u64)>) {
+        use std::os::unix::fs::MetadataExt as _;
+        let file = held.map_or_else(|| std::fs::metadata(&self.path), std::fs::File::metadata);
+        (
+            self.exists(),
+            file.ok().map(|metadata| (metadata.dev(), metadata.ino())),
+        )
+    }
+
     /// The file, its directory, its canonical path and the target of a symlink it is, are always watched, even when the read
     /// could not get as far as saying so. A directory that does not exist yet is watched through the nearest one that does,
     /// so creating it, and then the file, is seen.
@@ -357,5 +381,71 @@ mod tests {
         let (_, watch) = source.read(None);
         assert!(watch.files.contains(&file));
         assert!(watch.directories.iter().any(|known| known.path == directory.path()));
+    }
+
+    /// A read of a `config.kdl` that includes a named pipe, with `edit` done while the read waits in the pipe (after it read
+    /// `config.kdl` itself): what [`ConfigSource::read_steady`] says, as whether the file was there and whether it read.
+    fn read_across(edit: impl FnOnce(&std::path::Path)) -> Option<(bool, bool)> {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let directory = tempfile::tempdir().expect("a directory");
+        let file = directory.path().join("config.kdl");
+        let pipe = directory.path().join("pipe.kdl");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo");
+        std::fs::write(&file, "include \"pipe.kdl\"\ncursor {\n    size 24\n}\n").expect("the file");
+        let source = ConfigSource::new(
+            file.clone(),
+            Options {
+                home: Some(directory.path().to_path_buf()),
+                ..Options::default()
+            },
+        );
+        let (read, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = read.send(
+                source
+                    .read_steady(None)
+                    .map(|(exists, reading, _)| (exists, reading.is_ok())),
+            );
+        });
+        // Opening the pipe for writing waits until the read has it open; a read that never gets there fails the test after
+        // the timeout instead of hanging it.
+        let (opened, writer) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = opened.send(std::fs::OpenOptions::new().write(true).open(&pipe));
+        });
+        let writer = writer
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read reaches the pipe")
+            .expect("the pipe opens");
+        edit(&file);
+        drop(writer);
+        outcome.recv_timeout(Duration::from_secs(10)).expect("the read ends")
+    }
+
+    #[test]
+    fn a_file_deleted_and_written_again_during_a_read_is_read_again() {
+        let outcome = read_across(|file| {
+            std::fs::remove_file(file).expect("delete the file");
+            std::fs::write(file, "cursor {\n    size 48\n}\n").expect("write it again");
+            // The name is there before the read and after it: whether it exists cannot tell the two files apart.
+            assert!(file.exists());
+        });
+        assert_eq!(outcome, None, "the read may be of either file");
+    }
+
+    #[test]
+    fn a_file_deleted_during_a_read_is_read_again() {
+        let outcome = read_across(|file| std::fs::remove_file(file).expect("delete the file"));
+        assert_eq!(outcome, None, "the read was of a file that is gone");
+    }
+
+    #[test]
+    fn a_file_left_alone_during_a_read_is_a_steady_read() {
+        assert_eq!(read_across(|_| {}), Some((true, true)));
     }
 }
