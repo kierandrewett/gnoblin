@@ -2356,11 +2356,14 @@ dependencies = [
 name = "gnoblin-session"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "futures-lite",
  "gnoblin-log",
  "gnoblin-proto",
  "gnoblin-types",
  "rustix 1.1.6",
  "signal-hook",
+ "tempfile",
+ "zbus",
 ]
 
 [[package]]

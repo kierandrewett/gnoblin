@@ -106,6 +106,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod activation;
 mod effect;
 mod environment;
 mod event;

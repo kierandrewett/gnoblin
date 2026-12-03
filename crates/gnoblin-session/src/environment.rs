@@ -141,9 +141,12 @@ impl EnvironmentRules {
         for stale in ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "GNOME_SETUP_DISPLAY"] {
             activation.unset(stale);
         }
+        // A service the bus starts (xdg-desktop-portal) finds the session's portal configuration, `gnoblin-portals.conf`
+        // under `<prefix>/share/xdg-desktop-portal`, through `XDG_CURRENT_DESKTOP` and `XDG_DATA_DIRS`.
         activation
             .set("XDG_CURRENT_DESKTOP", "Gnoblin")
-            .set("XDG_SESSION_DESKTOP", "gnoblin");
+            .set("XDG_SESSION_DESKTOP", "gnoblin")
+            .set("XDG_DATA_DIRS", format!("{prefix}/share:{}", inherited.data_dirs));
 
         Self {
             session,
