@@ -56,9 +56,12 @@ impl Rewritten {
     /// Whether a bare word was put in quotes inside the `len` bytes at `offset` of [`Rewritten::text`]: the entry that spans
     /// them has a bare `true` or `false` for its value.
     pub(crate) fn rewrote_within(&self, offset: usize, len: usize) -> bool {
+        let end = offset + len;
         self.edits.iter().enumerate().any(|(index, edit)| {
             let start = edit.start + 2 * index;
-            start >= offset && start + edit.len + 2 <= offset + len
+            let word_end = start + edit.len + 2;
+            // The word is the value of the entry, which is the last thing it holds: only space or comments may follow it.
+            start >= offset && word_end <= end && self.text[word_end..end].trim().is_empty()
         })
     }
 }
@@ -227,7 +230,7 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
                 }
                 let word = &text[offset(start)..offset(index)];
                 let is_flag = word == "true" || word == "false";
-                let is_property_name = at(index) == Some('=');
+                let is_property_name = precedes_equals(&at, index);
                 if is_flag && !next.is_name() && !is_property_name {
                     out.push_str(&text[copied..offset(start)]);
                     out.push('"');
@@ -245,6 +248,37 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
     }
     out.push_str(&text[copied..]);
     Rewritten { text: out, edits }
+}
+
+/// Whether the next thing after `index`, past spaces, block comments and line continuations, is the `=` of a property.
+fn precedes_equals(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> bool {
+    loop {
+        match at(index) {
+            Some('=') => return true,
+            Some(character) if is_space(character) => index += 1,
+            Some('/') if at(index + 1) == Some('*') => index = skip_block_comment(at, index),
+            Some('\\') => {
+                index += 1;
+                while at(index).is_some_and(is_space) {
+                    index += 1;
+                }
+                if at(index) == Some('/') && at(index + 1) == Some('/') {
+                    while at(index).is_some_and(|next| !is_newline(next)) {
+                        index += 1;
+                    }
+                }
+                if at(index) == Some('\r') && at(index + 1) == Some('\n') {
+                    index += 1;
+                }
+                if at(index).is_some_and(is_newline) {
+                    index += 1;
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// The index after the `/* */` comment that starts at `index`, nested comments included.
