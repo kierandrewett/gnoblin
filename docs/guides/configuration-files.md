@@ -205,10 +205,11 @@ yet watches the nearest directory above it, so creating `conf.d/` counts.
 - A setting you delete is back to its default. Two things do not go back: `input.keyboard` and `input-sources` keep what the
   seat has until you set a value, and a setting that is read only when a process starts changes at the next restart. A reload
   that has such a setting to apply says so in a note.
-- A syntax error, an include that cannot be read or a missing non-optional include leaves no document: the running
-  configuration stays as it was, and `gnoblinctl config reload` prints the error with its file, line and column and exits 1.
-  So does a value that cannot be read into the document at all: a quoted `"true"` where a boolean belongs, `#null`, a number
-  too large for a setting, a key chord that does not parse, or a key that is written both as a property and as a child.
+- Some errors leave no document at all. The running configuration stays as it was, and `gnoblinctl config reload` prints
+  the error with its file, line and column and exits 1. These are:
+    - a syntax error, an include that cannot be read, or a missing non-optional include
+    - a value that cannot be read into the document: a quoted `"true"` where a boolean belongs, `#null`, a number too large
+      for a setting, a key chord that does not parse, or a key written both as a property and as a child
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
