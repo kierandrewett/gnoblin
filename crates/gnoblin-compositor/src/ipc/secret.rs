@@ -35,7 +35,7 @@ use gnoblin_polkit_auth::AuthRequest;
 use gnoblin_portal::{SecretResult, SecretUi};
 use gnoblin_portal_core::model::ScreenKey;
 use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, DialogUi, Setup, press_events, release_events};
+use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, DialogUi, Setup, motion_events, press_events, release_events};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;
@@ -43,7 +43,7 @@ use gnoblin_types::{KeyState, OutputId, Rect, RequestId, Size, Tick};
 use gnoblin_wayland::{Modal, ModalEvent};
 
 use super::polkit::{HelperPath, PolkitDialog, PolkitOutcome};
-use super::portal::{dialog_placement, frame_point, screen_key};
+use super::portal::{dialog_placement, frame_offset, frame_point, screen_key};
 use super::requests::SecretPrompt;
 use crate::log;
 
@@ -400,6 +400,17 @@ impl SecretService {
                 let _ = self.shell.run(active.card.ui(), events, now);
                 active.dirty = true;
                 self.settle()
+            }
+            // The pointer moves under the dialog: it hovers what is under the pointer, and nothing once it has left.
+            ModalEvent::PointerMotion { x, y } => {
+                let now = self.now;
+                let (Some(placement), Some(active)) = (placement, self.active.as_mut()) else {
+                    return Vec::new();
+                };
+                let (fx, fy) = frame_offset(placement, x, y);
+                let _ = self.shell.run(active.card.ui(), motion_events(fx, fy), now);
+                active.dirty = true;
+                Vec::new()
             }
         }
     }

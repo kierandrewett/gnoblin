@@ -167,6 +167,12 @@ impl UiProvider for SlotUi {
         }
     }
 
+    fn pointer_motion(&mut self, x: f32, y: f32) {
+        if let Some((_, ui)) = self.0.lock().provider.as_mut() {
+            ui.pointer_motion(x, y);
+        }
+    }
+
     fn tick(&mut self, now: Tick) {
         if let Some((_, ui)) = self.0.lock().provider.as_mut() {
             ui.tick(now);
@@ -260,6 +266,7 @@ mod tests {
         fn key(&mut self, _key: ScreenKey, _repeat: bool) {}
         fn pointer_press(&mut self, _x: f32, _y: f32) {}
         fn pointer_release(&mut self, _x: f32, _y: f32) {}
+        fn pointer_motion(&mut self, _x: f32, _y: f32) {}
         fn tick(&mut self, _now: Tick) {}
         fn take_frame(&mut self) -> Option<Frame> {
             None

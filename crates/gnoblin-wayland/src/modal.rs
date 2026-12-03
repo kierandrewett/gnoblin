@@ -76,6 +76,8 @@ pub enum ModalEvent {
         button: u32,
         state: KeyState,
     },
+    /// The pointer moved to this place in layout coordinates. It moves under a modal, and no client hears it.
+    PointerMotion { x: f64, y: f64 },
 }
 
 impl ModalEvent {
@@ -106,6 +108,7 @@ impl fmt::Debug for ModalEvent {
                 .field("button", button)
                 .field("state", state)
                 .finish(),
+            ModalEvent::PointerMotion { x, y } => f.debug_struct("PointerMotion").field("x", x).field("y", y).finish(),
         }
     }
 }

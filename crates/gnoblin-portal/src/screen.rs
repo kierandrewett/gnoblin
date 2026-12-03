@@ -7,7 +7,7 @@ use gnoblin_portal_consent::ConsentUi;
 use gnoblin_portal_core::model::{Dialog, DirectoryListing, ScreenKey, Settled};
 use gnoblin_portal_filechooser::FileChooserUi;
 use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::ui::{DialogShell, DialogUi, Setup, key_events, press_events, release_events};
+use gnoblin_portal_ui::ui::{DialogShell, DialogUi, Setup, key_events, motion_events, press_events, release_events};
 use gnoblin_types::Tick;
 
 /// The one place that maps a dialog kind to its UI crate. A new dialog kind adds
@@ -81,6 +81,11 @@ impl PortalScreen {
     /// Feeds a pointer release at frame pixel `(x, y)`.
     pub fn pointer_release(&mut self, x: f32, y: f32) -> Option<Settled> {
         self.run(release_events(x, y))
+    }
+
+    /// Moves the pointer to frame pixel `(x, y)`, which hovers what is under it. A point outside the frame hovers nothing.
+    pub fn pointer_motion(&mut self, x: f32, y: f32) -> Option<Settled> {
+        self.run(motion_events(x, y))
     }
 
     /// The compositor dismissed the dialog outside the UI. Returns `None` once settled.

@@ -52,7 +52,12 @@ impl DialogUi for ConsentUi {
         }
 
         ui.heading(self.consent.prompt());
-        ui.label(format!("Requested by {}", self.consent.app_id()));
+        // A caller with no app id (an unsandboxed host program) is named as the question names it.
+        let requester = match self.consent.app_id() {
+            "" => "an unidentified application",
+            app_id => app_id,
+        };
+        ui.label(format!("Requested by {requester}"));
         // Deny is first in every layout and holds the initial focus, so Enter denies unless the user moves. The
         // arm delay is the model's: no style reaches it.
         let buttons = decision_buttons(ui, "Deny", "Allow", armed);
@@ -212,5 +217,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The failure this prevents (gnoblin-fxl2): a request from a program with no app id showed "Requested by" and
+    /// nothing after it.
+    #[test]
+    fn a_requester_with_no_app_id_is_named_unidentified() {
+        let mut shell = DialogShell::new(setup_with(DialogStyle::default()));
+        let mut ui = ConsentUi::new(Consent::open("", "Share your screen?", Tick::new(0)));
+        let shown = shell.shown(&mut ui, Tick::new(1_000));
+        assert!(
+            shown
+                .texts
+                .iter()
+                .any(|text| text == "Requested by an unidentified application"),
+            "the requester line names the caller: {:?}",
+            shown.texts
+        );
     }
 }

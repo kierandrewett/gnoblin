@@ -362,6 +362,13 @@ pub fn release_events(x: f32, y: f32) -> Vec<Event> {
     pointer_events(x, y, false)
 }
 
+/// The egui event for the pointer moving to frame pixel `(x, y)`, which hovers the widget there. A point outside the frame
+/// hovers nothing.
+#[must_use]
+pub fn motion_events(x: f32, y: f32) -> Vec<Event> {
+    vec![Event::PointerMoved(Pos2::new(x, y))]
+}
+
 fn pointer_events(x: f32, y: f32, pressed: bool) -> Vec<Event> {
     let pos = Pos2::new(x, y);
     vec![
