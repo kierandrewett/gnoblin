@@ -109,9 +109,18 @@ fn plus_name(word: &str) -> Option<&'static str> {
 }
 
 /// The message for a chord the matcher refuses, with the form to write in the plus form that a node name or key of
-/// `config.kdl` is read in. The matcher's own message suggests its angle-bracket form (`<Super>q`), which is no chord here.
+/// `config.kdl` is read in. The matcher's own message suggests its angle-bracket form (`<Super>q`), which is no chord here,
+/// so a refusal never repeats it: a text whose words are joined by spaces or dashes, as the matcher also reads them, is
+/// answered with the same words joined by `+`.
 fn refusal(text: &str, kind: ChordKind, error: &ParseError) -> String {
-    if let Some((modifiers, key)) = split(text) {
+    let joined = if text.contains('+') {
+        text.to_owned()
+    } else if text.contains(' ') {
+        text.split_whitespace().collect::<Vec<_>>().join("+")
+    } else {
+        text.replace('-', "+")
+    };
+    if let Some((modifiers, key)) = split(&joined) {
         let names: Option<Vec<&str>> = modifiers.split('+').map(plus_name).collect();
         if let Some(names) = names {
             let mut written = String::new();
@@ -131,6 +140,10 @@ fn refusal(text: &str, kind: ChordKind, error: &ParseError) -> String {
     let reason = message
         .split_once(". Write ")
         .map_or(message.as_str(), |(reason, _)| reason);
+    // The matcher's instruction to use angle brackets is replaced, not kept beside the plus-form one.
+    let reason = reason
+        .strip_suffix(": put each modifier in angle brackets before the key")
+        .unwrap_or(reason);
     format!("{reason}. Write a chord as modifiers and a key joined by +, such as Super+Alt+F9")
 }
 
@@ -221,6 +234,15 @@ mod tests {
         let message = canonical("Mod2+q").expect_err("mod2");
         assert!(!message.contains('<'), "{message}");
         assert!(message.ends_with("such as Super+Alt+F9"), "{message}");
+    }
+
+    #[test]
+    fn a_dash_or_space_joined_chord_gets_one_instruction_in_the_plus_form() {
+        // The matcher answers these with its angle-bracket form; config.kdl reads only the plus form.
+        for (text, written) in [("ctrl-q", "Control+q"), ("super shift q", "Shift+Super+q")] {
+            let message = canonical(text).expect_err(text);
+            assert_eq!(message, format!("\"{text}\" is not a chord: write {written}"));
+        }
     }
 
     #[test]
