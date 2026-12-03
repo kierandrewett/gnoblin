@@ -102,6 +102,35 @@ impl Shell {
         self.queue.read(|scene, _| scene.set_holder_attached(false));
     }
 
+    /// The tree's root, the node a shell's own nodes and the windows it stacks hang under.
+    #[track_caller]
+    pub fn root(&self) -> NodeId {
+        let found: Arc<Mutex<Option<NodeId>>> = Arc::default();
+        let store = Arc::clone(&found);
+        self.queue.read(move |scene, _| {
+            *store.lock().expect("the root lock is not poisoned") = scene.root_ids().first().copied();
+        });
+        wait("the tree's root", || {
+            *found.lock().expect("the root lock is not poisoned")
+        })
+    }
+
+    /// Puts each of `nodes`, in order, last among the children of `parent`, in one transaction: the last one is drawn over
+    /// its siblings and is the first a ray meets, which is how a shell stacks windows and raises one.
+    #[track_caller]
+    pub fn stack(&self, parent: NodeId, nodes: &[NodeId]) {
+        self.run(
+            nodes
+                .iter()
+                .map(|node| TreeOp::Insert {
+                    node: *node,
+                    parent,
+                    index: None,
+                })
+                .collect(),
+        );
+    }
+
     /// The first window node the compositor announced, once it has.
     pub fn window_node(&self) -> Option<NodeId> {
         self.batches

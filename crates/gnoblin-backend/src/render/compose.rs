@@ -83,6 +83,7 @@
 //!     took, and a refused write records nothing: `a_refused_tree_write_changes_nothing_and_publishes_nothing`,
 //!     `a_window_state_change_is_in_the_scene_and_in_the_changes`.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -2963,13 +2964,23 @@ impl Composer {
 
     /// Every window, topmost first.
     ///
+    /// It is [`Composer::paint_order`] from the top: what the frame draws last is what a ray meets first.
+    #[must_use]
+    pub fn window_stack(&self) -> Vec<WindowId> {
+        let mut stack = self.paint_order().into_owned();
+        stack.reverse();
+        stack
+    }
+
+    /// Every window, bottom first: the one order the frame draws the windows in, their canvases (a frame's titlebar and
+    /// edges) take their turns between, and the scene's hit test reads.
+    ///
     /// With no shell the order is the one [`Composer::set_stacking`] keeps. While a shell holds the tree its windows
     /// sit under its own nodes, so the order is the scene's: a depth-first walk, children after their parent, each
     /// sibling after the one below it. A window that has no node yet is not drawn, and counts as the topmost.
-    #[must_use]
-    pub fn window_stack(&self) -> Vec<WindowId> {
+    fn paint_order(&self) -> Cow<'_, [WindowId]> {
         if !self.scene.holder_attached() {
-            return self.order.iter().rev().copied().collect();
+            return Cow::Borrowed(&self.order);
         }
         let by_node: BTreeMap<NodeId, WindowId> = self
             .windows
@@ -2986,8 +2997,7 @@ impl Composer {
         }
         let placed: BTreeSet<WindowId> = bottom_first.iter().copied().collect();
         bottom_first.extend(self.order.iter().filter(|window| !placed.contains(window)));
-        bottom_first.reverse();
-        bottom_first
+        Cow::Owned(bottom_first)
     }
 
     /// Draws one output's frame from the damage [`Composer::begin_frame`] took.
@@ -3053,7 +3063,9 @@ impl Composer {
         // The background and bottom layers are under every window, and under the shell's own nodes with them: a surface of
         // the protocol's lowest layers is what everything else is drawn on.
         self.push_layer_surfaces(|band| !band.above_windows(), rect, frame, &mut spatial);
-        for window in &self.order {
+        // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the shell raised in the
+        // tree is drawn over the others with its frame, and is the one the pointer reaches.
+        for window in self.paint_order().iter() {
             let Some(entry) = self.windows.get(window) else {
                 continue;
             };
