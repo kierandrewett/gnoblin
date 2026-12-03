@@ -154,7 +154,7 @@ gen-sdks:
 gen-sdks-check:
     cargo xtask gen-sdks --check
 
-# Check the Rust example of every `::: tabs` group in docs/ with `cargo check` against the SDK crates. Not part of `just workspace-ci`:
+# Check every fenced Rust example in docs/ with `cargo check` against the SDK crates. Not part of `just workspace-ci`:
 # the Infrastructure workflow runs it with the documentation build (`yarn build` in infra/site).
 docs-examples:
     cargo xtask docs-examples

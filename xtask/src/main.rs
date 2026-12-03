@@ -8,9 +8,9 @@ mod compat_report;
 mod deps;
 mod dist;
 mod dist_check;
+mod docs_blocks;
 mod docs_coverage;
 mod docs_examples;
-mod docs_tabs;
 mod dupes;
 mod elf;
 mod gen_proto;
@@ -53,7 +53,7 @@ subcommands:
                      enums, enum values, callbacks) that have no description comment, and the files without a title;
                      report-only, or with --fail exit 1 on a gap; see xtask/src/docs_coverage.rs
   docs-examples [--out DIR] [PAGE.md ...]
-                     cargo check the Rust example of every `::: tabs` group of docs/ against the SDK crates; a failure
+                     cargo check every fenced Rust example of docs/ against the SDK crates; a failure
                      names the page and the line; see xtask/src/docs_examples.rs
   compat-report --json  the same report as JSON
   dist install|uninstall --prefix P [--destdir D] [--profile NAME] [--libdir NAME]

@@ -127,7 +127,7 @@ connection. Start the program with the session, as [Autostart](/guides/autostart
 The program finds the socket through `$GNOBLIN_IPC_SOCKET`, or at `$XDG_RUNTIME_DIR/gnoblin/ipc.sock` when that is unset, and
 claims the slot with the `gnoblin-client` crate. This Rust program denies every request:
 
-```rust
+```rust skip="a program body on the gnoblin-client crate, which the check's crate does not depend on"
 use gnoblin_client::unix::{UnixTransport, socket_path};
 use gnoblin_client::{Client, Event};
 use gnoblin_model::Provider;

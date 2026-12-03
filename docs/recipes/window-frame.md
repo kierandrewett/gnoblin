@@ -1,69 +1,16 @@
 # Fill a window frame with your own parts
 
-Each example sets the frame callback of `Decorations`, then starts the decorations. The
-[WindowFrame](/reference/std/window-frame) page names every outlet and part. The callback goes in your shell file:
-`shell.ts` for TypeScript, `shell.py` for Python, or the `main` of a Rust shell library. A save reloads the shell and
-frames every window again, so a change shows at once.
+Each example is the `src/lib.rs` of a [shell module](/starting-gnoblin#run-your-own-shell-module): it sets the frame
+callback of `Decorations`, then starts the decorations. The [WindowFrame](/reference/std/window-frame) page names every
+outlet and part. Rebuilding the module reloads it and frames every window again, so a change shows at once.
 
-A file that never sets a frame callback keeps the stock titlebar. A callback runs for every window: it returns `false`
-to leave a window with no frame, and it reads the frame's `server` flag to tell a window the shell frames from one that
+A module that never sets a frame callback keeps the stock titlebar. A callback runs for every window: it returns `false`
+to leave a window with no frame, and it reads the frame's `server` flag to tell a window the module frames from one that
 draws its own.
-
-Every example here is mounted over the fake compositor by `crates/gnoblin-js/tests/window_frame.rs`, which reads the code
-from this page.
-
-The pictures are the shipped shell on the software renderer, taken by `scripts/js-shell-screenshots.sh` from the code on this
-page.
 
 ## A bar with the buttons on the left
 
 The window buttons in the traffic-light order, the title in the middle, and a bar you can drag.
-
-::: tabs
-
-```typescript
-import { Decorations, DragArea, TitleText, WindowButtons } from "gnoblin/std";
-
-const decorations = Decorations.get();
-decorations.frame = (_client, frame) => {
-    const { top, start, center } = frame;
-    if (!frame.server || !top || !start || !center) return false;
-    top.size = 34;
-    top.fill = "#2a2b3c";
-    // `start` is the left end of the top edge. It is as wide as what it holds.
-    start.add(new WindowButtons(frame, ["close", "minimise", "maximise"], { gap: 8 }));
-    // `center` takes the rest. A drag area moves the window, and a double click on it does what the seat says.
-    const bar = new DragArea(frame, { grow: 1, direction: "row" });
-    bar.add(new TitleText(frame));
-    center.add(bar);
-    return true;
-};
-decorations.start();
-```
-
-```python
-from gnoblin.std import Decorations, DragArea, TitleText, WindowButtons
-
-decorations = Decorations.get()
-
-
-def frame(client, frame):
-    if not frame.server:
-        return False
-    frame.top.size = 34
-    frame.top.fill = "#2a2b3c"
-    # `start` is the left end of the top edge. It is as wide as what it holds.
-    frame.start.add(WindowButtons(frame, ["close", "minimise", "maximise"], gap=8))
-    # `center` takes the rest. A drag area moves the window, and a double click on it does what the seat says.
-    bar = DragArea(frame, grow=1, direction="row")
-    bar.add(TitleText(frame))
-    frame.center.add(bar)
-    return True
-
-
-decorations.frame = frame
-decorations.start()
-```
 
 ```rust
 use gnoblin::std::{Decorations, Direction, DragArea, TitleText, WindowButtonName, WindowButtons};
@@ -96,8 +43,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 ![Two terminals under dark bars with the close, minimise and maximise buttons at the left and the title beside them](../images/js-shell/window-frame-buttons.png)
 
 The top edge is 34 pixels, so the layouts leave 34 pixels above the content of every window. A node in an outlet reads
@@ -107,57 +52,6 @@ the window once a frame, so the title follows a rename and the maximise button f
 
 A 2 pixel ring that follows the focus, and a soft halo behind the window. No edge is touched, so the window keeps its whole
 frame and nothing is taken from it.
-
-::: tabs
-
-```typescript
-import { Decorations, FrameBorder, FrameGlow } from "gnoblin/std";
-
-const decorations = Decorations.get();
-decorations.frame = (_client, frame) => {
-    const { underlay, overlay } = frame;
-    if (!underlay || !overlay) return false;
-    // The underlay is behind the window and reaches 24 pixels past it. It takes no room and no pointer.
-    underlay.bleed = 24;
-    underlay.add(new FrameGlow({ color: "#000000", strength: 0.45, radius: 12 }));
-    // The overlay is in front of the window and as large as its frame.
-    overlay.add(
-        new FrameBorder(frame, {
-            thickness: 2,
-            radius: 12,
-            colorOf: (client) => (client.focused ? "#89b4fa" : "#45475a"),
-        }),
-    );
-    return true;
-};
-decorations.start();
-```
-
-```python
-from gnoblin.std import Decorations, FrameBorder, FrameGlow
-
-decorations = Decorations.get()
-
-
-def frame(client, frame):
-    # The underlay is behind the window and reaches 24 pixels past it. It takes no room and no pointer.
-    frame.underlay.bleed = 24
-    frame.underlay.add(FrameGlow(color="#000000", strength=0.45, radius=12))
-    # The overlay is in front of the window and as large as its frame.
-    frame.overlay.add(
-        FrameBorder(
-            frame,
-            thickness=2,
-            radius=12,
-            color_of=lambda client: "#89b4fa" if client.focused else "#45475a",
-        )
-    )
-    return True
-
-
-decorations.frame = frame
-decorations.start()
-```
 
 ```rust
 use gnoblin::std::{Decorations, FrameBorder, FrameClient, FrameGlow};
@@ -189,8 +83,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 ![Two terminals with a rounded ring over the edge of each, blue on the focused one, and the soft shadow of the front one falling on the other](../images/js-shell/window-frame-glow.png)
 
 This works for a window that draws its own frame too, because only the two layers are used. Without a titlebar a window
@@ -200,78 +92,6 @@ moves with `Super+MouseLeft+Drag`.
 
 The stock titlebar on top, a strip under the window that shows its application and size, and a handle on the right that
 resizes it.
-
-::: tabs
-
-```typescript
-import { gnoblin } from "gnoblin";
-import { Decorations, ResizeHandle, Text, Titlebar } from "gnoblin/std";
-
-const decorations = Decorations.get();
-decorations.frame = (_client, frame) => {
-    // The stock titlebar fills the top edge, then this callback adds its own outlets.
-    if (!Titlebar.install(frame)) return false;
-    const { bottom, right } = frame;
-    if (!bottom || !right) return false;
-    const status = new Text({ grow: 1, size: 11, color: "#a6adc8" });
-    bottom.size = 22;
-    bottom.fill = "#181825";
-    bottom.padding = 4;
-    bottom.hideWhen = (window) => window.maximised;
-    // `onRefresh` runs once a frame, so the text follows the window.
-    bottom.onRefresh = () => {
-        const window = gnoblin.clients.get(frame.client);
-        if (window !== undefined) {
-            status.text = `${window.appId}  ${Math.round(window.width)} x ${Math.round(window.height)}`;
-        }
-    };
-    bottom.add(status);
-    // The right edge is 12 pixels of frame that belongs to the handle. It is inside the frame, so it takes room.
-    right.size = 12;
-    right.fill = "#313244";
-    right.add(new ResizeHandle(frame, "right", { grow: 1 }));
-    return true;
-};
-decorations.start();
-```
-
-```python
-from gnoblin import Gnoblin
-from gnoblin.std import Decorations, ResizeHandle, ResizeSide, Text, Titlebar
-
-gnoblin = Gnoblin.get()
-
-decorations = Decorations.get()
-
-
-def frame(client, frame):
-    # The stock titlebar fills the top edge, then this callback adds its own outlets.
-    if not Titlebar.install(frame):
-        return False
-    status = Text(grow=1, size=11, color="#a6adc8")
-    frame.bottom.size = 22
-    frame.bottom.fill = "#181825"
-    frame.bottom.padding = 4
-    frame.bottom.hide_when = lambda window: window.maximised
-
-    # `on_refresh` runs once a frame, so the text follows the window.
-    def refresh():
-        window = gnoblin.clients.get(frame.client)
-        if window is not None:
-            status.text = f"{window.app_id}  {round(window.width)} x {round(window.height)}"
-
-    frame.bottom.on_refresh = refresh
-    frame.bottom.add(status)
-    # The right edge is 12 pixels of frame that belongs to the handle. It is inside the frame, so it takes room.
-    frame.right.size = 12
-    frame.right.fill = "#313244"
-    frame.right.add(ResizeHandle(frame, ResizeSide.RIGHT, grow=1))
-    return True
-
-
-decorations.frame = frame
-decorations.start()
-```
 
 ```rust
 use gnoblin::Gnoblin;
@@ -319,14 +139,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 ![Two terminals under the stock titlebar, each with a strip below it that names its application and size and a handle at its right](../images/js-shell/window-frame-strip.png)
 
 The bottom and right edges take their room from the window, so a tiled window is smaller by 22 pixels below and 12 on the
 right, and the strip gives its 22 pixels back while the window is maximised.
 
-A window only becomes maximised when something answers its request. The stock `shell.ts` starts
-[WindowState](/reference/std/window-state) for that, so a shell file of your own starts it too.
+A window only becomes maximised when something answers its request. The built-in desktop starts
+[WindowState](/reference/std/window-state) for that, so a module of your own starts it too.
 
 See [ResizeHandles](/reference/std/resize-handles) for handles that take no room.

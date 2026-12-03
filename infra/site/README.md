@@ -19,7 +19,7 @@ yarn preview    # serves build/ like the Cloudflare Worker does, at http://local
 `yarn build` runs four steps:
 
 1. `scripts/reference.mjs` writes `.generated/reference.json`, the data of the API reference (see below).
-2. `scripts/examples.mjs` checks the examples of every `::: tabs` group with `cargo xtask docs-examples`.
+2. `scripts/examples.mjs` checks every fenced Rust example with `cargo xtask docs-examples`.
 3. `vite build` builds the site.
 4. `scripts/postbuild.mjs` copies files from `docs/` that are not pages, builds the Pagefind search index into `build/pagefind/` (with the
    API reference's classes and members), and writes the old URLs to `build/redirects.json`.
@@ -63,9 +63,7 @@ The pages are read at build time from the repository's `docs/` folder. Nothing i
 - `src/lib/server/markdown.ts` turns Markdown into HTML. It supports what the pages use: GitHub-flavoured Markdown,
   `::: details Title` and the callout containers (`::: tip`, `::: warning`, `::: danger`, `::: info`), `{#id}` after
   a heading and fenced code highlighted by Shiki.
-- `::: tabs` holds one fenced example each in TypeScript, Python and Rust and renders as tabs: the tab list and panels are
-  written in `markdown.ts`, and `src/lib/actions/lang-tabs.ts` selects a language for every group on the page and keeps the
-  choice. The grammar is also read by `xtask/src/docs_tabs.rs`; change both together. The authoring rules are in
+- `xtask/src/docs_blocks.rs` reads the fenced `rust` blocks of a page for `cargo xtask docs-examples`. The authoring rules are in
   `contributing/documentation-site.md`.
 - The API reference is built from `.generated/reference.json`, which Git ignores. `scripts/reference.mjs` writes it by running
   `cargo xtask gen-sdks --target reference`, and `node scripts/reference.mjs --from FILE` copies one that was generated elsewhere.

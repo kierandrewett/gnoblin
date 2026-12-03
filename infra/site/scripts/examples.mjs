@@ -1,4 +1,4 @@
-// Checks the Rust example of every `::: tabs` group in docs/, so a page cannot show a call the SDK does not have. `yarn build` runs it
+// Checks every fenced Rust example in docs/, so a page cannot show a call the SDK does not have. `yarn build` runs it
 // before the build. It runs `cargo xtask docs-examples` in the repository root, which checks each example with `cargo check` against
 // the SDK crates. A failure names the page and the line in it. `node scripts/examples.mjs PAGE.md` checks one page.
 import { spawnSync } from "node:child_process";

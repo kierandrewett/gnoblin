@@ -2,7 +2,7 @@
 //!
 //! # `docs-examples`
 //!
-//! Checks every Rust example of a `::: tabs` group (see `docs_tabs`) of a page of `docs/` or of `infra/site/reference-src/`, and every
+//! Checks every fenced Rust example (see `docs_blocks`) of a page of `docs/` or of `infra/site/reference-src/`, and every
 //! Rust schema example, against the SDK: `cargo check` of one module per example in a crate that depends on `gnoblin`, the one crate a
 //! shell names. Passing proves the example parses, resolves and type- and borrow-checks against the SDK crates. Nothing is linked or run:
 //! whether an example does the right thing in a session is what the example shells of `examples/` and their tests prove. A failure names
@@ -15,13 +15,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::docs_tabs::{self, Example};
+use crate::docs_blocks::{self, Example};
 
 const USAGE: &str = "usage: cargo xtask docs-examples [--out DIR] [PAGE.md ...]";
 
 /// Where the check keeps its scratch crate, under the ignored `target/`.
 const SCRATCH: &str = "target/docs-examples";
-/// The Markdown the API reference renders besides `docs/`: its tabbed examples are checked like a page's.
+/// The Markdown the API reference renders besides `docs/`: its Rust examples are checked like a page's.
 const REFERENCE_SRC: &str = "infra/site/reference-src";
 
 /// The paths a shell author must not be taught. The closer a name is to the root of a package, the more public it is: the classes of the
@@ -60,7 +60,7 @@ fn internal_lines(place: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines of the Rust fences of a page that name an internal path, whatever the fence is inside of (a tab, a list, a quote).
+/// The lines of the Rust fences of a page that name an internal path, whatever the fence is inside of (a list, a quote).
 fn internal_lines_in_page(place: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut open: Option<bool> = None;
@@ -217,7 +217,7 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
             .into_owned();
         let text =
             fs::read_to_string(&absolute).map_err(|error| format!("cannot read {}: {error}", absolute.display()))?;
-        let (found, mistakes) = docs_tabs::examples(&page, &text);
+        let (found, mistakes) = docs_blocks::examples(&page, &text);
         examples.extend(found);
         problems.extend(mistakes);
     }
@@ -227,13 +227,13 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
             eprintln!("{problem}");
         }
         eprintln!(
-            "[docs-examples] {} problem(s) in the markup of the tabs",
+            "[docs-examples] {} problem(s) in the markup of the Rust blocks",
             problems.len()
         );
         return Ok(ExitCode::FAILURE);
     }
     if examples.is_empty() {
-        println!("[docs-examples] no `::: tabs` groups in {} page(s)", files.len());
+        println!("[docs-examples] no Rust blocks in {} page(s)", files.len());
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -467,12 +467,12 @@ mod tests {
     }
 
     #[test]
-    fn a_fenced_block_that_names_an_internal_path_is_found_inside_a_tab_and_a_list() {
-        let page = "::: tabs\n```rust\nuse gnoblin_core::host::Host;\n```\n:::\n\n- item\n\n  ```rust\n  use gnoblin::objects::Client;\n  ```\n\n```text\ngnoblin_core::host::Host in prose\n```\n";
+    fn a_fenced_block_that_names_an_internal_path_is_found_at_the_top_and_in_a_list() {
+        let page = "```rust\nuse gnoblin_core::host::Host;\n```\n\n- item\n\n  ```rust\n  use gnoblin::objects::Client;\n  ```\n\n```text\ngnoblin_core::host::Host in prose\n```\n";
         let found = internal_lines_in_page("docs/x.md", page);
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(
-            found[0].starts_with("docs/x.md:3:") && found[1].starts_with("docs/x.md:10:"),
+            found[0].starts_with("docs/x.md:2:") && found[1].starts_with("docs/x.md:8:"),
             "{found:?}"
         );
     }
