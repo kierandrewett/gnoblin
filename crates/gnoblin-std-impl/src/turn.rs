@@ -701,8 +701,9 @@ impl State {
         nodes::write_flag(&self.g, client, "visible", shown);
     }
 
-    /// Shows the windows of the shown workspace (and of a workspace a slide is leaving) that their layout shows, and hides the
-    /// rest. A window is written only when what it should be differs from what this library last wrote.
+    /// Shows the windows of the shown workspace (and of a workspace a slide is leaving) that their layout shows and that are not
+    /// minimised, and hides the rest: a minimised window is not drawn and takes no input. A window is written only when what it should
+    /// be differs from what this library last wrote.
     fn sync_visibility(&mut self) {
         for workspace in self.workspaces.clone() {
             let shown = self.is_shown(workspace) || self.holding.contains_key(&workspace);
@@ -710,7 +711,7 @@ impl State {
                 let Some(rec) = self.rec.get(&client) else {
                     continue;
                 };
-                let want = shown && rec.shown_by_layout.unwrap_or(true);
+                let want = shown && rec.shown_by_layout.unwrap_or(true) && !nodes::flag(&self.g, client, "minimised");
                 if rec.written_visible.unwrap_or(true) != want && nodes::alive(&self.g, client) {
                     self.write_shown(client, want);
                 }

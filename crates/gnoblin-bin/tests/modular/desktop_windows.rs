@@ -10,6 +10,7 @@ use gnoblin_proto::tree::snapshot_node::Properties;
 const KEY_ESCAPE: u32 = 1;
 const KEY_Q: u32 = 16;
 const KEY_ENTER: u32 = 28;
+const KEY_H: u32 = 35;
 const KEY_Z: u32 = 44;
 const KEY_SPACE: u32 = 57;
 
@@ -251,5 +252,69 @@ fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
     session.wait_for("the maximised window fills the work area", |session| {
         flag_of(&session.ipc(), "big", "maximised") && fills(session, "big")
     });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Whether the window node of `app` is shown: its `visible` is not false (true is the default and is not carried).
+fn shown(session: &Gnoblin, app: &str) -> bool {
+    snapshot(&session.ipc())
+        .iter()
+        .filter(|node| node.class == "window" && node.app_id == app)
+        .any(|node| node.props.iter().all(|prop| prop.key != "visible" || prop.value_bool))
+}
+
+#[test]
+fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
+    // Minimise left nothing to bring the window back with. A minimised window is not drawn and takes no press: a click where it was
+    // lands on the window under it. Super+Shift+H brings it back with the keyboard.
+    let (_prefix, mut session) = start();
+    let _under = open(&mut session, "under", (700, 550));
+    let _top = open(&mut session, "top", (500, 400));
+    wait_focused(&mut session, "top");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut minimise = None;
+    session.wait_for("the titlebar has a minimise button", |session| {
+        minimise = button_of(session, "top", "window-minimize-symbolic");
+        minimise.is_some()
+    });
+    let (x, y) = middle(minimise.expect("the minimise button").1);
+    pointer.move_to(x, y);
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the minimise button minimises the window", |session| {
+        flag_of(&session.ipc(), "top", "minimised")
+    });
+    session.wait_for("the minimised window is not drawn", |session| !shown(session, "top"));
+    session.wait_for("the minimised window has let the keyboard go", |session| {
+        !flag_of(&session.ipc(), "top", "focused")
+    });
+
+    // A press where the hidden window was goes to the one under it.
+    let (top, under) = (
+        window_of(&session, "top").expect("top"),
+        window_of(&session, "under").expect("under"),
+    );
+    // The middle of where the two windows overlap: the hidden one was on top there.
+    let (left, right) = (top.x.max(under.x), (top.x + top.width).min(under.x + under.width));
+    let (upper, lower) = (top.y.max(under.y), (top.y + top.height).min(under.y + under.height));
+    assert!(
+        right - left > 20.0 && lower - upper > 20.0,
+        "the hidden window lies over the other one: {top:?} {under:?}"
+    );
+    let spot = (((left + right) / 2.0) as u32, ((upper + lower) / 2.0) as u32);
+    pointer.move_to(spot.0, spot.1);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "under");
+    assert!(
+        flag_of(&session.ipc(), "top", "minimised"),
+        "the press did not land on the hidden window"
+    );
+
+    // Super+Shift+H brings it back, with the keyboard.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_shift_plus(KEY_H);
+    session.wait_for("Super+Shift+H brings the window back", |session| {
+        !flag_of(&session.ipc(), "top", "minimised") && shown(session, "top")
+    });
+    wait_focused(&mut session, "top");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

@@ -18,6 +18,7 @@
 //! | the launcher on Super+space                                      | `Launcher`                      |
 //! | Super+1 to 9 show a workspace; Super+Left and Right move focus between strip columns | `Workspaces`, `StripLayout` |
 //! | the volume, microphone and media player keys                     | `spawn` of `wpctl`, `playerctl` |
+//! | Super+Shift+H brings back the newest minimised window            | `Window` of the core            |
 //!
 //! The focus policy is std's own and starts with std; the lock screen is the compositor's card.
 //!
@@ -35,6 +36,9 @@ use gnoblin::std::{
 
 /// The workspaces the desktop makes when the configuration declares none, by id. The first is shown until another is selected.
 const DEFAULT_WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
+
+/// The key that brings a minimised window back.
+const RESTORE_KEY: &str = "Super+Shift+H";
 
 /// How long showing another workspace slides, in milliseconds.
 const SHOW_MS: f64 = 250.0;
@@ -210,6 +214,26 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             None,
         )?;
     }
+
+    // Super+Shift+H brings back the newest window that is minimised and gives it the keyboard: the titlebar's minimise button and the
+    // window menu hide a window, and with no taskbar this is the way back. Pressed again, it brings back the next one.
+    seat.bind_with(
+        RESTORE_KEY,
+        Some(|g: &Gnoblin, _event| {
+            let minimised = g
+                .host()
+                .windows()?
+                .into_iter()
+                .rev()
+                .find(|window| window.is_minimised().unwrap_or(false));
+            if let Some(window) = minimised {
+                window.set_minimised(false)?;
+                window.focus()?;
+            }
+            Ok(true)
+        }),
+        None,
+    )?;
 
     // Return in the launcher starts what was typed.
     let library = objects.clone();
