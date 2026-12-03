@@ -514,6 +514,49 @@ fn a_setting_from_an_included_file_is_in_the_document_and_a_later_file_wins() {
     assert_eq!(cursor.theme.as_deref(), Some("Adwaita"));
 }
 
+/// An output written as a keyed block (file A), as a block entry (file B) and as a keyed block again (file C) is one entry
+/// to which the files are applied in the order they are included.
+fn three_files(c_extra: &str) -> Config {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+    );
+    home.write(
+        "a.kdl",
+        "output \"DP-1\" {\n    scale 2\n    mode \"1920x1080@60\"\n}\n",
+    );
+    home.write("b.kdl", "output {\n    DP-1 {\n        scale 1.5\n    }\n}\n");
+    home.write(
+        "c.kdl",
+        &format!("output \"DP-1\" {{\n    position x=0 y=0\n{c_extra}}}\n"),
+    );
+    match home.read().config {
+        Some(Ok(config)) => config,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn one_output_written_as_keyed_block_block_entry_and_keyed_block_is_applied_file_by_file() {
+    let config = three_files("");
+    let output = &config.output.expect("outputs").output["DP-1"];
+    assert_eq!(output.mode.as_deref(), Some("1920x1080@60"));
+    assert_eq!(output.scale, Some(1.5));
+    assert_eq!(
+        output.position.as_ref().map(|position| (position.x, position.y)),
+        Some((Some(0), Some(0)))
+    );
+}
+
+#[test]
+fn the_last_file_wins_a_setting_all_three_forms_write() {
+    let config = three_files("    scale 3\n");
+    let output = &config.output.expect("outputs").output["DP-1"];
+    assert_eq!(output.scale, Some(3.0));
+    assert_eq!(output.mode.as_deref(), Some("1920x1080@60"));
+}
+
 #[test]
 fn a_file_that_cannot_be_read_gives_no_document_and_the_message_names_it() {
     let document = document("include \"gone.kdl\"\n");
