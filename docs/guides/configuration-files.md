@@ -158,7 +158,10 @@ Keys and lists follow these rules:
   error.
 
 Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1` and `Super+Shift+1` are one
-key. Write the logo key as `Super`: `Mod4` (and `Logo`) are refused with a message, not read as `Super`.
+key. Name these keys as follows:
+
+- the logo key is `Super`; `Mod4` and `Logo` are refused with a message
+- the minus and plus keys are `minus` and `plus`, as in `Control+minus`
 
 ## Plugin sections
 
