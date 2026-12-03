@@ -310,7 +310,9 @@ pub(crate) fn modifiers_of(state: &ModifiersState) -> Modifiers {
     modifiers
 }
 
-/// Runs a configured shortcut's command directly, with no shell, as the document says.
+/// Runs a configured shortcut's command directly, with no shell, as the document says. It is started as every program the
+/// desktop starts is ([`gnoblin_client::children::command`]): with the session's display and none of the compositor's
+/// descriptors.
 ///
 /// The child is waited on from a helper thread so that it is reaped when it exits, rather
 /// than staying a zombie for the rest of the session.
@@ -318,7 +320,7 @@ pub(crate) fn spawn_shortcut_command(name: &str, argv: &[String]) {
     let Some((program, arguments)) = argv.split_first() else {
         return;
     };
-    match std::process::Command::new(program).args(arguments).spawn() {
+    match gnoblin_client::children::command(program).args(arguments).spawn() {
         Ok(mut child) => {
             let waiter = std::thread::Builder::new()
                 .name(format!("shortcut-{name}"))

@@ -15,7 +15,8 @@
 //! and the exception is the one the workspace's `Cargo.toml` describes: a crate that
 //! must cross it drops the inherited lint table, restates the same `clippy` levels, sets
 //! `unsafe_code = "deny"` and confines the block to a named module with a `SAFETY`
-//! comment. That is this module, and [`descriptor`] is its only block.
+//! comment. That is this module, and [`owned`] is its only block. [`descriptor`] then makes the
+//! descriptor close-on-exec again, so a program this process starts does not inherit it.
 //!
 //! The alternative was to pass the connection as the child's standard input, which needs
 //! no `unsafe` but makes a control socket the process's stdin for the whole login: every
@@ -161,6 +162,20 @@ fn adopt(number: i32) -> Result<UnixStream, Inherited> {
     }
 }
 
+/// Takes the descriptor `number` and makes it close-on-exec again.
+///
+/// The parent cleared `FD_CLOEXEC` for the one `exec` that started this process. Once this process owns the descriptor it
+/// is this process's alone, so a program it starts must not inherit it: a terminal the launcher started would otherwise
+/// hold the guardian's control socket or the report pipe for as long as it runs (`crate::children`). A number that names
+/// no descriptor fails the flag change silently here and its first use with the reason.
+fn descriptor(number: i32) -> OwnedFd {
+    let fd = owned(number);
+    // An error is a number that names nothing, which the caller's first use reports.
+    let _ = rustix::io::fcntl_getfd(&fd)
+        .and_then(|flags| rustix::io::fcntl_setfd(&fd, flags | rustix::io::FdFlags::CLOEXEC));
+    fd
+}
+
 /// The one block in this crate that turns a number into an owner.
 ///
 /// # Safety
@@ -170,7 +185,7 @@ fn adopt(number: i32) -> Result<UnixStream, Inherited> {
 /// nothing else owns it. `OwnedFd` takes that ownership and closes the descriptor
 /// once, on drop.
 #[allow(unsafe_code)]
-fn descriptor(number: i32) -> OwnedFd {
+fn owned(number: i32) -> OwnedFd {
     // SAFETY: see above. Ownership is transferred exactly once, to the returned value.
     unsafe { OwnedFd::from_raw_fd(number) }
 }
@@ -250,5 +265,24 @@ mod tests {
         let mut buffer = [0u8; 5];
         std::io::Read::read_exact(&mut far, &mut buffer).expect("the far end reads it");
         assert_eq!(&buffer, b"hello");
+    }
+
+    #[test]
+    fn an_adopted_descriptor_is_close_on_exec_again() {
+        // The failure this prevents: the parent cleared close-on-exec for the exec that started this process, the
+        // adoption kept it cleared, and every program this process started held the guardian's control socket and the
+        // report pipe (gnoblin-7kvm).
+        let (near, _far) = UnixStream::pair().expect("a socket pair");
+        rustix::io::fcntl_setfd(&near, rustix::io::FdFlags::empty())
+            .expect("inheritable, as the guardian hands it down");
+        let number = near.into_raw_fd();
+        let adopted = stream(
+            "GNOBLIN_IPC_FD",
+            environment(&[("GNOBLIN_IPC_FD", &number.to_string())]),
+        )
+        .expect("a number")
+        .expect("a connection");
+        let flags = rustix::io::fcntl_getfd(&adopted).expect("the flags");
+        assert!(flags.contains(rustix::io::FdFlags::CLOEXEC), "{flags:?}");
     }
 }

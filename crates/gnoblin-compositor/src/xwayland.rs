@@ -108,6 +108,8 @@ impl gnoblin_backend::x11::Session for ReportingSession {
     fn ready(&mut self, display: u32, now: Instant) {
         self.inner.ready(display, now);
         let environment = [("DISPLAY".to_owned(), format!(":{display}"))];
+        // A program the session starts from now on reaches this server, as the guardian's children do.
+        gnoblin_client::children::publish(&environment);
         self.reporter
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -115,6 +117,8 @@ impl gnoblin_backend::x11::Session for ReportingSession {
     }
 
     fn failed(&mut self, now: Instant) -> Restart {
+        // The server is gone, and a program started now must not be pointed at its display: a restart publishes the next.
+        gnoblin_client::children::withdraw("DISPLAY");
         self.inner.failed(now)
     }
 
@@ -209,13 +213,21 @@ impl XwaylandReconciler {
         let result = if desired == self.applied {
             Ok(())
         } else {
+            // The running server is replaced or stopped, so its display is no longer one to start a program on; the next
+            // server publishes its own once it is ready. A refused change keeps the running one, and its display.
+            let display = gnoblin_client::children::withdraw("DISPLAY");
             let session = (self.factory)(desired.clone());
             match control.set_xwayland(session) {
                 Ok(()) => {
                     self.applied = desired;
                     Ok(())
                 }
-                Err(message) => Err(message),
+                Err(message) => {
+                    if let Some(display) = display {
+                        gnoblin_client::children::publish(&[("DISPLAY".to_owned(), display)]);
+                    }
+                    Err(message)
+                }
             }
         };
         self.report(revision);
