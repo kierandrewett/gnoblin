@@ -238,8 +238,9 @@ fn a_key_and_an_id_that_both_name_a_workspace_are_an_error() {
     let document = document("workspaces {\n    workspace \"a\" {\n        id \"b\"\n        name \"x\"\n    }\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
+    // The message points at the `id` that names the entry a second time.
     assert!(
-        found[0].starts_with("config.kdl:2:5: the key \"a\" and `id` both name this entry's id"),
+        found[0].starts_with("config.kdl:3:9: the key \"a\" and `id` both name this entry's id"),
         "{found:?}"
     );
 }
@@ -555,6 +556,230 @@ fn the_last_file_wins_a_setting_all_three_forms_write() {
     let output = &config.output.expect("outputs").output["DP-1"];
     assert_eq!(output.scale, Some(3.0));
     assert_eq!(output.mode.as_deref(), Some("1920x1080@60"));
+}
+
+/// The files of `files` (config.kdl first), read.
+fn files(files: &[(&str, &str)]) -> Document {
+    let home = Home::new();
+    for (name, text) in files {
+        home.write(name, text);
+    }
+    home.read()
+}
+
+fn accepted(document: &Document) -> &Config {
+    document
+        .accepted()
+        .unwrap_or_else(|| panic!("{:?}", document.messages()))
+}
+
+/// Where the value at `path` was written, as `file:line:column`. A segment that is a number is a list index.
+fn written_at(document: &Document, path: &[&str]) -> String {
+    let path = path.iter().fold(Path::root(), |path, key| match key.parse::<usize>() {
+        Ok(index) => path.entry(index),
+        Err(_) => path.key(key),
+    });
+    let span = document.spans.get(&path).expect("a span");
+    document.loaded.sources.locate(span)
+}
+
+#[test]
+fn a_file_that_rewrites_everything_an_earlier_keyed_block_wrote_still_beats_a_block_entry_between_them() {
+    let document = files(&[
+        (
+            "config.kdl",
+            "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+        ),
+        ("a.kdl", "output \"DP-1\" {\n    scale 2\n}\n"),
+        ("b.kdl", "output {\n    DP-1 {\n        scale 1.5\n    }\n}\n"),
+        ("c.kdl", "output \"DP-1\" {\n    scale 3\n}\n"),
+    ]);
+    assert_eq!(
+        accepted(&document).output.as_ref().expect("outputs").output["DP-1"].scale,
+        Some(3.0)
+    );
+    assert_eq!(written_at(&document, &["output", "DP-1", "scale"]), "c.kdl:2:11");
+
+    // The same for a list: a source written keyed, in the block form, and keyed again.
+    let document = files(&[
+        (
+            "config.kdl",
+            "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+        ),
+        (
+            "a.kdl",
+            "input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n}\n",
+        ),
+        (
+            "b.kdl",
+            "input-sources {\n    sources {\n        source \"gb\" {\n            type \"ibus\"\n        }\n    }\n}\n",
+        ),
+        (
+            "c.kdl",
+            "input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n}\n",
+        ),
+    ]);
+    let config = accepted(&document);
+    let sources = config
+        .input_sources
+        .as_ref()
+        .and_then(|input| input.sources.as_ref())
+        .expect("sources");
+    assert_eq!(sources.len(), 1, "one source: {sources:?}");
+    assert_eq!(
+        value_at(config.document(), &["input-sources", "sources"])
+            .as_list()
+            .expect("a list")[0]
+            .as_table()
+            .and_then(|table| table.get("type")),
+        Some(&Value::string("xkb")),
+        "c.kdl is the last to write the type"
+    );
+    assert_eq!(
+        written_at(&document, &["input-sources", "sources", "0", "type"]),
+        "c.kdl:3:14"
+    );
+}
+
+#[test]
+fn a_nested_block_merged_across_files_is_applied_where_each_file_stands() {
+    let document = files(&[
+        (
+            "config.kdl",
+            "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+        ),
+        (
+            "a.kdl",
+            "output \"DP-1\" {\n    position {\n        x 0\n        y 0\n    }\n}\n",
+        ),
+        (
+            "b.kdl",
+            "output {\n    DP-1 {\n        position {\n            x 100\n            y 100\n        }\n    }\n}\n",
+        ),
+        ("c.kdl", "output \"DP-1\" {\n    position {\n        y 5\n    }\n}\n"),
+    ]);
+    let output = &accepted(&document).output.as_ref().expect("outputs").output["DP-1"];
+    assert_eq!(
+        output.position.as_ref().map(|position| (position.x, position.y)),
+        Some((Some(100), Some(5)))
+    );
+    assert_eq!(
+        written_at(&document, &["output", "DP-1", "position", "x"]),
+        "b.kdl:4:15"
+    );
+    assert_eq!(
+        written_at(&document, &["output", "DP-1", "position", "y"]),
+        "c.kdl:3:11"
+    );
+}
+
+#[test]
+fn lines_of_config_kdl_after_an_include_beat_that_include() {
+    let document = files(&[
+        (
+            "config.kdl",
+            "output \"DP-1\" {\n    scale 2\n}\ninclude \"b.kdl\"\noutput \"DP-1\" {\n    scale 3\n}\n",
+        ),
+        ("b.kdl", "output {\n    DP-1 {\n        scale 1.5\n    }\n}\n"),
+    ]);
+    assert_eq!(
+        accepted(&document).output.as_ref().expect("outputs").output["DP-1"].scale,
+        Some(3.0)
+    );
+    assert_eq!(written_at(&document, &["output", "DP-1", "scale"]), "config.kdl:6:11");
+
+    // And a line before the include loses to it.
+    let document = files(&[
+        ("config.kdl", "output \"DP-1\" {\n    scale 2\n}\ninclude \"b.kdl\"\n"),
+        ("b.kdl", "output {\n    DP-1 {\n        scale 1.5\n    }\n}\n"),
+    ]);
+    assert_eq!(
+        accepted(&document).output.as_ref().expect("outputs").output["DP-1"].scale,
+        Some(1.5)
+    );
+}
+
+#[test]
+fn an_entry_written_twice_in_one_file_is_an_error_whatever_an_earlier_file_wrote() {
+    // b.kdl writes DP-1 twice, once in each form, after a.kdl wrote it.
+    let document = files(&[
+        ("config.kdl", "include \"a.kdl\"\ninclude \"b.kdl\"\n"),
+        ("a.kdl", "output \"DP-1\" {\n    scale 2\n}\n"),
+        (
+            "b.kdl",
+            "output {\n    DP-1 {\n        scale 1\n    }\n}\noutput \"DP-1\" {\n    scale 1.5\n}\n",
+        ),
+    ]);
+    let found = errors(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("b.kdl:6:1: `DP-1` is written twice in `output`"),
+        "{found:?}"
+    );
+
+    // A list entry written twice in one file, after an earlier file wrote it with an empty block.
+    let document = files(&[
+        ("config.kdl", "include \"a.kdl\"\ninclude \"b.kdl\"\n"),
+        ("a.kdl", "input-sources {\n    source \"gb\" {\n    }\n}\n"),
+        (
+            "b.kdl",
+            "input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n    source \"gb\" {\n        type \"ibus\"\n    }\n}\n",
+        ),
+    ]);
+    let found = errors(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("b.kdl:5:5: `gb` is written twice in `sources`"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_problem_in_an_entry_three_files_wrote_names_the_file_that_wrote_it() {
+    let document = files(&[
+        (
+            "config.kdl",
+            "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+        ),
+        (
+            "a.kdl",
+            "workspaces {\n    workspace \"a\" {\n        name \"x\"\n    }\n}\n",
+        ),
+        (
+            "b.kdl",
+            "workspaces {\n    workspace \"a\" {\n        id \"b\"\n    }\n}\n",
+        ),
+        (
+            "c.kdl",
+            "workspaces {\n    workspace \"a\" {\n        name \"y\"\n    }\n}\n",
+        ),
+    ]);
+    let found = errors(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("b.kdl:3:9: the key \"a\" and `id` both name this entry's id"),
+        "{found:?}"
+    );
+
+    // A value of a list entry that three files wrote is named in the file that wrote it last.
+    let document = files(&[
+        (
+            "config.kdl",
+            "include \"a.kdl\"\ninclude \"b.kdl\"\ninclude \"c.kdl\"\n",
+        ),
+        (
+            "a.kdl",
+            "input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n}\n",
+        ),
+        (
+            "b.kdl",
+            "input-sources {\n    sources {\n        source \"gb\" {\n            type \"nonsense\"\n        }\n    }\n}\n",
+        ),
+        ("c.kdl", "input-sources {\n    source \"gb\" {\n    }\n}\n"),
+    ]);
+    let found = errors(&document);
+    assert_eq!(found.len(), 1, "{:?}", document.messages());
+    assert!(found[0].starts_with("b.kdl:4:18: "), "{found:?}");
 }
 
 #[test]

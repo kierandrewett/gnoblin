@@ -1,49 +1,329 @@
-//! The merge: how the expanded node list becomes one tree. It reads the syntax and nothing else, so an offline check and a
-//! running session merge one way, with or without any plugin's schema.
+//! The merge: how the expanded nodes become one tree.
 //!
-//! | Node                         | Rule                                                                                   |
-//! | ---------------------------- | -------------------------------------------------------------------------------------- |
-//! | Block (children, no key)     | Merged with a block of the same name, child by child                                   |
-//! | Keyed block (children, first argument) | Merged with a block of the same name and key                                 |
-//! | Leaf (no children)           | A later leaf of the same name replaces it whole                                        |
-//! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                               |
+//! The includes are expanded in place first, so the nodes are one stream in the order they are written: an included file's
+//! nodes stand where its `include` line does. The merge applies that stream to an empty tree, one node after the other, with
+//! one rule at every depth:
+//!
+//! | Node                                        | Rule                                                                   |
+//! | ------------------------------------------- | ---------------------------------------------------------------------- |
+//! | Block (children, no key)                    | Merged with a block of the same name, child by child                   |
+//! | Keyed block (children, first argument)      | Merged with a block of the same name and key, child by child           |
+//! | Leaf (no children)                          | Replaces the earlier node of the same name whole                       |
+//! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                              |
+//! | An entry of a collection                    | Merged with the entry of the same key, whichever form wrote either     |
 //! | Top level: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
 //!
-//! A merged node keeps the place where it first appeared. There is no way to delete an earlier node: a thing is turned off
+//! A merged node stays where it first appeared, and takes the place (span), the name and the key of the node that wrote it last,
+//! so every value names the file and line that wrote it last. There is no way to delete an earlier node: a thing is turned off
 //! with its own setting (`enabled false` on a plugin), which a later file can set.
 //!
-//! The last rule is the plugin section's shorthand (`overview false` is `overview { enabled false }`, see [`crate::plugins`]):
-//! a shorthand written after a section's block sets its `enabled` and keeps the rest of the block, and a block written after a
-//! shorthand has the shorthand's `enabled` under it. Two shorthands are two leaves, and the later replaces the earlier.
+//! # Collections
+//!
+//! The syntax alone cannot tell that `output "DP-1" { … }` and the `DP-1 { … }` in `output { … }` are one entry: that is the
+//! schema's, which the caller passes as [`Collections`]. An entry of a collection is written in one of two forms, as a keyed node
+//! beside the collection (`output "DP-1" { … }`, `source "gb" { … }` in `input-sources`) or as a child of the block of the
+//! collection's name (`output { DP-1 { … } }`, `sources { source "gb" { … } }`). The merge puts every entry in that block, so
+//! the two forms are one: an entry's key is its first argument, or in a table of entries its name, and an entry merges with the
+//! entry of the same key like a block.
+//!
+//! An entry with a key written twice in one stretch of a file (between two `include` lines, or before the first or after the
+//! last) is an error: one of the two is a mistake. Written again after an `include` line, it is applied over what came before,
+//! the include's nodes too, which is how `config.kdl` overrides a drop-in it includes.
+//!
+//! An entry of a list with no key merges with the one of the same name; a node with no key beside a table of entries is left
+//! where it is, for the reader of the tree to refuse. `name "inherit"`, where the collection takes it, is a leaf that replaces
+//! the collection's block whole.
+//!
+//! The last rule of the table is the plugin section's shorthand (`overview false` is `overview { enabled false }`, see
+//! [`crate::plugins`]): a shorthand written after a section's block sets its `enabled` and keeps the rest of the block, and a block
+//! written after a shorthand has the shorthand's `enabled` under it. Two shorthands are two leaves, and the later replaces the
+//! earlier.
 //!
 //! A block has no properties (the loader refuses them), so a merge has nothing to do with them; a leaf that replaces another
 //! brings its own.
 
-use crate::ast::Node;
+use std::collections::HashMap;
 
-/// Merges `incoming` into one list by the rules above.
-pub(crate) fn merge_all(incoming: Vec<Node>) -> Vec<Node> {
+use crate::ast::Node;
+use crate::diagnostic::Diagnostic;
+use crate::source::{FileId, Span};
+
+/// A collection of the schema: the block whose children are its entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Collection {
+    /// The name of the block that holds the entries (`output`, `sources`).
+    pub field: String,
+    /// Whether an entry with no argument is keyed by its name (`DP-1 { … }` in `output { … }`): true for a table of entries,
+    /// false for a list.
+    pub keyed_by_name: bool,
+    /// Whether `field "inherit"` may stand for the entries.
+    pub inherit: bool,
+}
+
+/// The schema's collections: `collections(path, name)` is the collection that a node `name` in the block at `path` belongs to,
+/// if it belongs to one. `path` is the names of the blocks above the node, with `*` for an entry of a collection
+/// (`["input", "tablets", "*"]`).
+pub type Collections = fn(&[String], &str) -> Option<Collection>;
+
+/// No collections: the merge by syntax alone.
+#[must_use]
+pub fn no_collections(_: &[String], _: &str) -> Option<Collection> {
+    None
+}
+
+/// Applies `stream` in order to an empty tree, by the rules above. `includes` are the `include` lines that were expanded. A
+/// problem is pushed to `diagnostics`.
+pub(crate) fn merge_all(
+    stream: Vec<Node>,
+    collections: Collections,
+    includes: &[Span],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Node> {
+    let mut merger = Merger {
+        collections,
+        diagnostics,
+        written: HashMap::new(),
+        stretch: 0,
+    };
     let mut merged: Vec<Node> = Vec::new();
-    for node in incoming {
-        merge_top(&mut merged, node);
+    for node in stream {
+        merger.stretch = includes
+            .iter()
+            .filter(|include| include.file == node.span.file && include.start < node.span.start)
+            .count();
+        merger.top(&mut merged, node);
     }
     merged
 }
 
-/// A top-level node: a shorthand and a block of one name are merged as the shorthand's block.
-fn merge_top(target: &mut Vec<Node>, node: Node) {
-    let earlier = target
-        .iter_mut()
-        .find(|earlier| earlier.name == node.name && key_of(earlier).is_none() && key_of(&node).is_none());
-    let node = match earlier {
-        Some(earlier) if is_block(earlier) && is_shorthand(&node) => as_block(node),
-        Some(earlier) if is_shorthand(earlier) && is_block(&node) => {
-            *earlier = as_block(earlier.clone());
-            node
+/// Where the merge is: the schema path the collections are asked about, and the place of the block, keys included, under which
+/// the files that wrote each entry are kept.
+#[derive(Clone, Default)]
+struct Here {
+    schema: Vec<String>,
+    place: Vec<String>,
+}
+
+impl Here {
+    /// Inside the block `name` with the key `key`.
+    fn block(&self, name: &str, key: Option<&str>) -> Here {
+        let mut here = self.clone();
+        here.schema.push(name.to_owned());
+        here.place.push(match key {
+            Some(key) => format!("{name}\0{key}"),
+            None => name.to_owned(),
+        });
+        here
+    }
+
+    /// Inside the entry `key` of the collection `field`.
+    fn entry(&self, field: &str, key: &str) -> Here {
+        let mut here = self.clone();
+        here.schema.extend([field.to_owned(), "*".to_owned()]);
+        here.place.extend([field.to_owned(), key.to_owned()]);
+        here
+    }
+}
+
+/// What an entry of a collection is known by.
+#[derive(Clone, PartialEq, Eq)]
+enum Identity {
+    /// Its key: the first argument, or the name in a table of entries.
+    Key(String),
+    /// Its name: an entry of a list with no key.
+    Name(String),
+}
+
+struct Merger<'a> {
+    collections: Collections,
+    diagnostics: &'a mut Vec<Diagnostic>,
+    /// The stretches of files that wrote each entry with a key, by the place of the entry.
+    written: HashMap<Vec<String>, Vec<(FileId, usize)>>,
+    /// The stretch of the file of the top-level node being applied: how many `include` lines of that file stand before it. The
+    /// node's descendants are in the same file and stretch.
+    stretch: usize,
+}
+
+impl Merger<'_> {
+    /// A top-level node: a shorthand and a block of one name are merged as the shorthand's block.
+    fn top(&mut self, target: &mut Vec<Node>, node: Node) {
+        let earlier = target
+            .iter_mut()
+            .find(|earlier| earlier.name == node.name && key_of(earlier).is_none() && key_of(&node).is_none());
+        let node = match earlier {
+            Some(earlier) if is_block(earlier) && is_shorthand(&node) => as_block(node),
+            Some(earlier) if is_shorthand(earlier) && is_block(&node) => {
+                *earlier = as_block(earlier.clone());
+                node
+            }
+            _ => node,
+        };
+        self.one(target, node, &Here::default());
+    }
+
+    /// Applies `node` to the children `target` of the block at `here`.
+    fn one(&mut self, target: &mut Vec<Node>, node: Node, here: &Here) {
+        match (self.collections)(&here.schema, &node.name) {
+            // A node with no key beside a table of entries is no entry; the reader of the tree refuses it.
+            Some(collection)
+                if !(collection.keyed_by_name && node.name != collection.field && node.args.is_empty()) =>
+            {
+                self.collection(target, node, &collection, here);
+            }
+            _ => self.plain(target, node, here),
         }
-        _ => node,
-    };
-    merge_one(target, node);
+    }
+
+    fn plain(&mut self, target: &mut Vec<Node>, node: Node, here: &Here) {
+        let key = key_of(&node);
+        let inner = here.block(&node.name, key.as_deref());
+        let position = target
+            .iter()
+            .position(|earlier| earlier.name == node.name && key_of(earlier) == key);
+        match position {
+            None => {
+                let node = self.settle(node, &inner);
+                target.push(node);
+            }
+            Some(index) if target[index].children.is_some() && node.children.is_some() => {
+                let key_len = usize::from(key.is_some());
+                self.merge_block(&mut target[index], node, &inner, key_len, key_len);
+            }
+            Some(index) => target[index] = self.settle(node, &inner),
+        }
+    }
+
+    /// Applies `node`, which writes the collection `collection` or one entry of it.
+    fn collection(&mut self, target: &mut Vec<Node>, node: Node, collection: &Collection, here: &Here) {
+        let field = collection.field.as_str();
+        let holds = |earlier: &Node| earlier.name == field && (earlier.args.is_empty() || is_inherit(earlier));
+        if collection.inherit && node.name == field && is_inherit(&node) {
+            match target.iter().position(holds) {
+                Some(index) => target[index] = node,
+                None => target.push(node),
+            }
+            return;
+        }
+        let block_form = node.name == field && node.args.is_empty();
+        let span = node.span;
+        let entries = if block_form {
+            node.children.unwrap_or_default()
+        } else {
+            vec![node]
+        };
+        let index = match target.iter().position(holds) {
+            Some(index) if target[index].children.is_some() => index,
+            found => {
+                let block = Node {
+                    name: field.to_owned(),
+                    ty: None,
+                    span,
+                    args: Vec::new(),
+                    props: Vec::new(),
+                    children: Some(Vec::new()),
+                };
+                match found {
+                    Some(index) => {
+                        target[index] = block;
+                        index
+                    }
+                    None => {
+                        target.push(block);
+                        target.len() - 1
+                    }
+                }
+            }
+        };
+        let block = &mut target[index];
+        block.span = span;
+        let mut children = block.children.take().unwrap_or_default();
+        for entry in entries {
+            self.entry(&mut children, entry, collection, here);
+        }
+        target[index].children = Some(children);
+    }
+
+    /// Applies the entry `node` to the entries `target` of `collection`.
+    fn entry(&mut self, target: &mut Vec<Node>, node: Node, collection: &Collection, here: &Here) {
+        let wanted = identity(&node, collection);
+        let key = match &wanted {
+            Identity::Key(key) | Identity::Name(key) => key.clone(),
+        };
+        let inner = here.entry(&collection.field, &key);
+        if let Identity::Key(key) = &wanted {
+            let files = self.written.entry(inner.place.clone()).or_default();
+            let writer = (node.span.file, self.stretch);
+            if files.contains(&writer) {
+                self.diagnostics.push(Diagnostic::error(
+                    Some(node.span),
+                    format!("`{key}` is written twice in `{}`", collection.field),
+                ));
+                return;
+            }
+            files.push(writer);
+        }
+        let position = target
+            .iter()
+            .position(|earlier| identity(earlier, collection) == wanted);
+        match position {
+            None => {
+                let node = self.settle(node, &inner);
+                target.push(node);
+            }
+            Some(index) if target[index].children.is_some() && node.children.is_some() => {
+                let later_key = usize::from(!node.args.is_empty());
+                let earlier_key = usize::from(!target[index].args.is_empty());
+                self.merge_block(&mut target[index], node, &inner, later_key, earlier_key);
+            }
+            Some(index) => target[index] = self.settle(node, &inner),
+        }
+    }
+
+    /// Merges the block `later` into the block `earlier`, child by child. The merged block takes `later`'s name, key and place;
+    /// the arguments after the key are `later`'s when it writes any, and `earlier`'s otherwise.
+    fn merge_block(&mut self, earlier: &mut Node, later: Node, inner: &Here, later_key: usize, earlier_key: usize) {
+        let mut args = later.args;
+        if args.len() <= later_key {
+            args.extend(earlier.args.drain(earlier_key.min(earlier.args.len())..));
+        }
+        earlier.name = later.name;
+        earlier.ty = later.ty;
+        earlier.span = later.span;
+        earlier.args = args;
+        let mut children = earlier.children.take().unwrap_or_default();
+        for child in later.children.unwrap_or_default() {
+            self.one(&mut children, child, inner);
+        }
+        earlier.children = Some(children);
+    }
+
+    /// A node that goes in as it is: its own children are applied in turn, so a key written twice inside one block is one node.
+    fn settle(&mut self, mut node: Node, inner: &Here) -> Node {
+        if let Some(children) = node.children.take() {
+            let mut merged = Vec::new();
+            for child in children {
+                self.one(&mut merged, child, inner);
+            }
+            node.children = Some(merged);
+        }
+        node
+    }
+}
+
+/// What the entry `node` of `collection` is known by.
+fn identity(node: &Node, collection: &Collection) -> Identity {
+    match node.args.first() {
+        Some(arg) => Identity::Key(arg.value.key_text()),
+        None if collection.keyed_by_name => Identity::Key(node.name.clone()),
+        None => Identity::Name(node.name.clone()),
+    }
+}
+
+/// `name "inherit"`: the word in place of a collection's entries.
+fn is_inherit(node: &Node) -> bool {
+    node.children.is_none()
+        && node.props.is_empty()
+        && matches!(node.args.as_slice(), [arg] if arg.value.as_str() == Some("inherit"))
 }
 
 /// A block with no key.
@@ -68,53 +348,8 @@ fn as_block(mut node: Node) -> Node {
         args: vec![value],
         props: Vec::new(),
         children: None,
-        order: node.order,
     }]);
     node
-}
-
-fn merge_list(target: &mut Vec<Node>, incoming: Vec<Node>) {
-    for node in incoming {
-        merge_one(target, node);
-    }
-}
-
-fn merge_one(target: &mut Vec<Node>, mut node: Node) {
-    let key = key_of(&node);
-    let position = target
-        .iter()
-        .position(|earlier| earlier.name == node.name && key_of(earlier) == key);
-    match position {
-        None => {
-            settle(&mut node);
-            target.push(node);
-        }
-        Some(index) if target[index].children.is_some() && node.children.is_some() => {
-            let earlier = &mut target[index];
-            // The key is the first argument and is the same on both sides; what follows it is replaced.
-            if node.args.len() > 1 {
-                earlier.args.truncate(1);
-                earlier.args.extend(node.args.into_iter().skip(1));
-            }
-            let mut children = earlier.children.take().unwrap_or_default();
-            merge_list(&mut children, node.children.unwrap_or_default());
-            earlier.children = Some(children);
-        }
-        Some(index) => {
-            settle(&mut node);
-            target[index] = node;
-        }
-    }
-}
-
-/// A node that goes in as it is: its own children are merged among themselves, so a key written twice inside one block is one
-/// node.
-fn settle(node: &mut Node) {
-    if let Some(children) = node.children.take() {
-        let mut merged = Vec::new();
-        merge_list(&mut merged, children);
-        node.children = Some(merged);
-    }
 }
 
 /// The key of a node: its first argument, when it is a block.

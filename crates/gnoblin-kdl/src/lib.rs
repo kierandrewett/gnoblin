@@ -6,12 +6,13 @@
 //! 1. Each file is parsed with spans ([`ast`]). A node with a block takes no properties.
 //! 2. `include` lines are expanded in place: paths, globs, optional files, cycles ([`load`]).
 //! 3. Key chords in node names and key arguments are put in one written form ([`chord`]).
-//! 4. The nodes are merged by their syntax alone (`merge`).
+//! 4. The nodes are applied in the order they are written, includes expanded, to one tree (`merge`): a leaf replaces, a block
+//!    merges child by child. The syntax decides, except where the caller names the schema's collections
+//!    ([`Options::collections`]), whose entries are one whichever form wrote them.
 //!
 //! This crate knows no setting. What a section means, and how a tree becomes the configuration document, is
 //! `gnoblin-config`'s; what a plugin section does is the plugin host's, and [`plugins`] reads the keys of it that are the
-//! host's. They share this crate so that `gnoblinctl config validate` offline, the running session and shell discovery read
-//! one document.
+//! host's. They share this crate so that `gnoblinctl config validate` offline and the running session read one document.
 //!
 //! # The one deviation from KDL 2.0
 //!
@@ -37,5 +38,6 @@ pub mod source;
 pub use ast::{Arg, Node, Prop, Scalar};
 pub use diagnostic::{Diagnostic, Severity};
 pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchDirectory, WatchSet, lexically, load};
+pub use merge::{Collection, Collections, no_collections};
 pub use plugins::{BUNDLED, PluginSection, RESERVED_KEYS, is_enabled, read_sections};
 pub use source::{FileId, Position, Sources, Span};
