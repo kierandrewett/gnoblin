@@ -203,6 +203,7 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
     let mut found = Vec::new();
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
         let mut canonical = expanded;
+        number(&mut canonical, &mut 0);
         canonicalise_chords(&mut canonical, &mut found);
         nodes = merge::merge_all(canonical);
     }
@@ -549,6 +550,17 @@ impl Loader<'_> {
                 Some(span),
                 format!("cannot include `{shown}`: no such file; add `optional=true` if it may be missing"),
             ));
+        }
+    }
+}
+
+/// Numbers the nodes in the order they are written, includes expanded in place, parents before their children.
+fn number(nodes: &mut [Node], next: &mut usize) {
+    for node in nodes {
+        node.order = *next;
+        *next += 1;
+        if let Some(children) = &mut node.children {
+            number(children, next);
         }
     }
 }

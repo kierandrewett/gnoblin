@@ -136,6 +136,10 @@ pub struct Node {
     pub props: Vec<Prop>,
     /// The child block: `None` for a node with no braces, `Some` (possibly empty) for one with.
     pub children: Option<Vec<Node>>,
+    /// Where the node stands in the document as written, with every include expanded in place: a node written later has a
+    /// higher number. A merge keeps the number of the node that stays (the first of two blocks, the later of two leaves), so a
+    /// consumer that has to apply nodes in the order they were written can sort by it.
+    pub order: usize,
 }
 
 impl Node {
@@ -225,6 +229,7 @@ fn convert_node(node: &KdlNode, file: FileId, map: &Rewritten) -> Node {
         args,
         props,
         children: node.children().map(|children| convert(children, file, map)),
+        order: 0,
     }
 }
 

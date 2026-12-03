@@ -68,6 +68,7 @@ fn as_block(mut node: Node) -> Node {
         args: vec![value],
         props: Vec::new(),
         children: None,
+        order: node.order,
     }]);
     node
 }

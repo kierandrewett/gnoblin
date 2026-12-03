@@ -529,6 +529,10 @@ impl Lowerer {
             }
             items.push((key.clone(), node, usize::from(key.is_some())));
         }
+        // The entries go in the order they were written: a block entry (`output { DP-1 { … } }`) is merged into the first
+        // block of its name, which may stand before a keyed node (`output "DP-1" { … }`) that a file wrote earlier than the
+        // entry, and the later file must win whichever form it used.
+        items.sort_by_key(|(_, node, _)| node.order);
         let mut item_schema = schema.to_vec();
         item_schema.push("*".to_owned());
         // An entry written in the block form in one place and as a keyed node in another file is one entry: the later settings
@@ -560,12 +564,21 @@ impl Lowerer {
         let mut list: Vec<Value> = Vec::new();
         let mut by_key: HashMap<String, (usize, Vec<FileId>)> = HashMap::new();
         for (key, node, skip) in items {
-            let at = path.entry(list.len());
+            let keyed = key.zip(shape.key_field);
+            // The same key again in another file is the same entry, so its values are written under the entry's index and
+            // a problem with one names the file that wrote it; in one file it is a duplicate, which the list's own rules
+            // report.
+            let earlier = keyed
+                .as_ref()
+                .and_then(|(key, _)| by_key.get(key))
+                .filter(|(_, files)| !files.contains(&node.span.file))
+                .map(|(index, _)| *index);
+            let at = path.entry(earlier.unwrap_or(list.len()));
             self.spans.name(at.clone(), node.span);
             let Some(mut item) = self.block_map(node, &item_schema, &at, skip) else {
                 continue;
             };
-            if let (Some(key), Some(key_field)) = (key, shape.key_field) {
+            if let Some((key, key_field)) = keyed {
                 if item.contains_key(key_field) {
                     self.error(
                         node.span,
@@ -580,16 +593,14 @@ impl Lowerer {
                     key_field.to_owned(),
                     number.map_or_else(|| Value::String(key.clone()), Value::Integer),
                 );
-                // The same key again in another file is the same entry; in one file it is a duplicate, which the list's own
-                // rules report.
-                match by_key.get_mut(&key) {
-                    Some((earlier, files)) if !files.contains(&node.span.file) => {
+                match (earlier, by_key.get_mut(&key)) {
+                    (Some(earlier), Some((_, files))) => {
                         files.push(node.span.file);
-                        merge_into(&mut list[*earlier], Value::Map(item));
+                        merge_into(&mut list[earlier], Value::Map(item));
                         continue;
                     }
-                    Some(_) => {}
-                    None => {
+                    (_, Some(_)) => {}
+                    (_, None) => {
                         by_key.insert(key, (list.len(), vec![node.span.file]));
                     }
                 }

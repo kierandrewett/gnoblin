@@ -1071,6 +1071,52 @@ fn an_output_written_as_a_block_entry_in_one_file_and_as_a_keyed_node_in_another
 }
 
 #[test]
+fn the_later_file_wins_whichever_form_each_file_wrote_an_output_in() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "output {\n    eDP-1 {\n        scale 1\n    }\n}\noutput \"DP-1\" {\n    scale 2\n}\ninclude \"later.kdl\"\n",
+    );
+    home.write("later.kdl", "output {\n    DP-1 {\n        scale 1.5\n    }\n}\n");
+    let document = home.read();
+    let config = document
+        .accepted()
+        .unwrap_or_else(|| panic!("{:?}", document.messages()));
+    let outputs = &config.output.as_ref().expect("outputs").output;
+    assert_eq!(outputs["DP-1"].scale, Some(1.5), "the included file is later");
+    assert_eq!(outputs["eDP-1"].scale, Some(1.0));
+
+    // And the other way round: the block first, the keyed node in the later file.
+    home.write(
+        "config.kdl",
+        "output {\n    DP-1 {\n        scale 2\n    }\n}\ninclude \"later.kdl\"\n",
+    );
+    home.write("later.kdl", "output \"DP-1\" {\n    scale 1.5\n}\n");
+    let document = home.read();
+    let config = document
+        .accepted()
+        .unwrap_or_else(|| panic!("{:?}", document.messages()));
+    assert_eq!(config.output.as_ref().expect("outputs").output["DP-1"].scale, Some(1.5));
+}
+
+#[test]
+fn a_problem_in_a_list_entry_merged_across_files_names_the_file_that_wrote_the_value() {
+    let home = Home::new();
+    home.write(
+        "config.kdl",
+        "input-sources {\n    source \"gb\" {\n        type \"xkb\"\n    }\n}\ninclude \"more.kdl\"\n",
+    );
+    home.write(
+        "more.kdl",
+        "input-sources {\n    sources {\n        source \"gb\" {\n            type \"nonsense\"\n        }\n    }\n}\n",
+    );
+    let document = home.read();
+    let found = errors(&document);
+    assert_eq!(found.len(), 1, "{:?}", document.messages());
+    assert!(found[0].starts_with("more.kdl:4:18: "), "{found:?}");
+}
+
+#[test]
 fn a_list_written_more_than_once_in_a_plugin_free_section_is_an_error_not_a_dropped_value() {
     let document = document(
         "input {\n    keyboard {\n        xkb-options \"a\"\n        xkb-options \"b\" {\n            x 1\n        }\n    }\n}\n",
