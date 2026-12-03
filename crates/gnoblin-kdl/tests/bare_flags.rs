@@ -197,6 +197,8 @@ fn a_property_name_with_spaces_before_the_equals_sign_is_not_a_value() {
         "a true= \"hello\"\n",
         "a true /* why */ = \"hello\"\n",
         "a true \\\n  = \"hello\"\n",
+        "a true \\ /* c */\n  = \"hello\"\n",
+        "a true \\ /* c */ /* d */ // e\n  = \"hello\"\n",
     ] {
         let (_home, loaded) = load(text);
         assert!(!errors(&loaded).is_empty(), "{text:?}: {:?}", errors(&loaded));
@@ -208,4 +210,15 @@ fn a_property_name_with_spaces_before_the_equals_sign_is_not_a_value() {
     assert_eq!(node.prop("y").expect("y").value, Scalar::Bare(true));
     assert_eq!(node.prop("z").expect("z").value, Scalar::Bare(false));
     assert_eq!(node.prop("w").expect("w").value, Scalar::Str("hello".to_owned()));
+}
+
+#[test]
+fn a_raw_string_that_starts_with_two_quotes_on_one_line_ends_where_it_ends() {
+    // `#"""foo"#` is the raw string `""foo`: no newline follows the three quotes, so it is no multi-line string, and the bare
+    // words after it are values.
+    let (_home, loaded) = load("a #\"\"\"foo\"# true\nb false\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Str("\"\"foo".to_owned()));
+    assert_eq!(loaded.nodes[0].args[1].value, Scalar::Bare(true));
+    assert_eq!(loaded.nodes[1].args[0].value, Scalar::Bare(false));
 }

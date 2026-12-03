@@ -2,9 +2,10 @@
 //!
 //! KDL 2.0 writes booleans `#true` and `#false` and refuses the bare words (the `kdl` crate stops with "Expected identifier
 //! string"). A config file is written by hand, so `config.kdl` accepts the bare words too: before the text goes to the parser,
-//! each bare `true` or `false` that is a whole argument or property value is put in quotes, which makes it the string `"true"`
-//! or `"false"`, the same value a quoted one has. Wherever a boolean is expected, [`crate::Scalar::flag`] casts that string to a
-//! boolean and refuses every other word; where a string is expected it is the string.
+//! each bare `true` or `false` that is a whole argument or property value is put in quotes so the parser takes it, and the
+//! tree records that it was bare ([`crate::Scalar::Bare`]). A bare word is a boolean, as `#true` is; a quoted `"true"` is a
+//! string and is never cast. Wherever a boolean is expected, [`crate::Scalar::flag`] accepts the bare words and the hash
+//! keywords and refuses every other value, a quoted `"true"` included.
 //!
 //! The rewrite is narrow on purpose. It leaves alone:
 //!
@@ -156,31 +157,7 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
                 index += 1;
                 next = Next::Name;
             }
-            '\\' => {
-                // A line continuation: the backslash, spaces and block comments, an optional line comment and one newline.
-                index += 1;
-                loop {
-                    while at(index).is_some_and(is_space) {
-                        index += 1;
-                    }
-                    if at(index) == Some('/') && at(index + 1) == Some('*') {
-                        index = skip_block_comment(&at, index);
-                    } else {
-                        break;
-                    }
-                }
-                if at(index) == Some('/') && at(index + 1) == Some('/') {
-                    while at(index).is_some_and(|next| !is_newline(next)) {
-                        index += 1;
-                    }
-                }
-                if at(index) == Some('\r') && at(index + 1) == Some('\n') {
-                    index += 1;
-                }
-                if at(index).is_some_and(is_newline) {
-                    index += 1;
-                }
-            }
+            '\\' => index = skip_continuation(&at, index).0,
             '/' if at(index + 1) == Some('/') => {
                 while at(index).is_some_and(|next| !is_newline(next)) {
                     index += 1;
@@ -257,27 +234,41 @@ fn precedes_equals(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> boo
             Some('=') => return true,
             Some(character) if is_space(character) => index += 1,
             Some('/') if at(index + 1) == Some('*') => index = skip_block_comment(at, index),
-            Some('\\') => {
-                index += 1;
-                while at(index).is_some_and(is_space) {
-                    index += 1;
-                }
-                if at(index) == Some('/') && at(index + 1) == Some('/') {
-                    while at(index).is_some_and(|next| !is_newline(next)) {
-                        index += 1;
-                    }
-                }
-                if at(index) == Some('\r') && at(index + 1) == Some('\n') {
-                    index += 1;
-                }
-                if at(index).is_some_and(is_newline) {
-                    index += 1;
-                } else {
-                    return false;
-                }
-            }
+            Some('\\') => match skip_continuation(at, index) {
+                (after, true) => index = after,
+                (_, false) => return false,
+            },
             _ => return false,
         }
+    }
+}
+
+/// The index after the line continuation whose `\` is at `index` (spaces and block comments, an optional line comment and
+/// one newline), and whether a newline ended it, which makes it a continuation.
+fn skip_continuation(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> (usize, bool) {
+    index += 1;
+    loop {
+        while at(index).is_some_and(is_space) {
+            index += 1;
+        }
+        if at(index) == Some('/') && at(index + 1) == Some('*') {
+            index = skip_block_comment(at, index);
+        } else {
+            break;
+        }
+    }
+    if at(index) == Some('/') && at(index + 1) == Some('/') {
+        while at(index).is_some_and(|next| !is_newline(next)) {
+            index += 1;
+        }
+    }
+    if at(index) == Some('\r') && at(index + 1) == Some('\n') {
+        index += 1;
+    }
+    if at(index).is_some_and(is_newline) {
+        (index + 1, true)
+    } else {
+        (index, false)
     }
 }
 
@@ -301,9 +292,15 @@ fn skip_block_comment(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> 
     index
 }
 
+/// Whether the `"` at `index` opens a multi-line string: `"""` and then a newline at once, as KDL 2.0 has it. `"""` followed by
+/// anything else is no multi-line string (`#"""x"#` is the raw string `""x`).
+fn opens_multi_line(at: &impl Fn(usize) -> Option<char>, index: usize) -> bool {
+    at(index + 1) == Some('"') && at(index + 2) == Some('"') && at(index + 3).is_some_and(is_newline)
+}
+
 /// The index after the `"…"` or `"""…"""` string that starts at `index`.
 fn skip_string(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> usize {
-    let multi = at(index + 1) == Some('"') && at(index + 2) == Some('"');
+    let multi = opens_multi_line(at, index);
     index += if multi { 3 } else { 1 };
     while let Some(character) = at(index) {
         match character {
@@ -329,7 +326,7 @@ fn skip_hash_token(at: &impl Fn(usize) -> Option<char>, mut index: usize) -> usi
         }
         return index;
     }
-    let multi = at(index + 1) == Some('"') && at(index + 2) == Some('"');
+    let multi = opens_multi_line(at, index);
     let quotes = if multi { 3 } else { 1 };
     index += quotes;
     while at(index).is_some() {
@@ -432,6 +429,28 @@ mod tests {
         assert_eq!(
             rewritten("a 1 \\ /* x */ /* /* y */ */ // z\n  false\n"),
             "a 1 \\ /* x */ /* /* y */ */ // z\n  \"false\"\n"
+        );
+    }
+
+    #[test]
+    fn a_word_before_an_equals_sign_past_a_continuation_with_block_comments_is_a_property_name() {
+        for text in [
+            "a true \\ /* c */\n = \"hello\"\n",
+            "a true \\ /* c */ /* d */ // e\n = \"hello\"\n",
+        ] {
+            assert_eq!(rewritten(text), text, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn three_quotes_with_no_newline_after_them_open_no_multi_line_string() {
+        assert_eq!(
+            rewritten("a #\"\"\"foo\"# true\nb false\n"),
+            "a #\"\"\"foo\"# \"true\"\nb \"false\"\n"
+        );
+        assert_eq!(
+            rewritten("a #\"\"\"\nx\"# true\n\"\"\"#\n"),
+            "a #\"\"\"\nx\"# true\n\"\"\"#\n"
         );
     }
 
