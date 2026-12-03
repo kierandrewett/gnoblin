@@ -187,6 +187,24 @@ fn a_new_file_in_a_glob_directory_applies_and_a_removed_one_takes_its_settings_b
 }
 
 #[test]
+fn a_file_in_a_new_subdirectory_of_a_deep_glob_applies_when_a_file_one_level_down_is_read_too() {
+    let files = Files::new();
+    files.write("config.kdl", "include \"conf.d/**/*.kdl\"\n");
+    // A file one level down: its directory is watched as the parent of a file read, and is part of the deep glob's tree too.
+    files.write("conf.d/sub/10-a.kdl", "// nothing yet\n");
+    let (_session, tap) = files.start();
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[]);
+
+    // A new directory below it is followed by the deep glob's watch, so a file created in it is read. The pause lets the
+    // watcher add the new directory before the file is in it.
+    fs::create_dir(files.path("conf.d/sub/nested")).expect("the new directory");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    files.write("conf.d/sub/nested/20-b.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+}
+
+#[test]
 fn a_symlinked_drop_in_directory_pointed_at_another_profile_applies_that_profiles_files() {
     let files = Files::new();
     files.write("config.kdl", "include \"conf.d/*.kdl\"\n");
