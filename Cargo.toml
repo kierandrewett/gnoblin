@@ -35,7 +35,6 @@ members = [
     "crates/gnoblin-core-abi",
     "crates/gnoblin-core-impl",
     "crates/gnoblin-core-impl/fixtures/launcher",
-    "crates/gnoblin-core-impl/fixtures/runtime-test",
     "crates/gnoblin-core-impl/fixtures/shell-fault",
     "crates/gnoblin-core-impl/fixtures/shell-hot",
     "crates/gnoblin-core-impl/fixtures/shell-min",
@@ -63,7 +62,6 @@ members = [
     "crates/protocols/*",
     "crates/gnoblin-input",
     "crates/gnoblin-input-eis",
-    "crates/gnoblin-js-types",
     "crates/gnoblin-kdl",
     "crates/gnoblin-keyring-store",
     "crates/gnoblin-keyring-handoff",
@@ -72,7 +70,6 @@ members = [
     "crates/gnoblin-lock",
     "crates/gnoblin-lock-auth",
     "crates/gnoblin-log",
-    "crates/gnoblin-js",
     "crates/gnoblin-model",
     "crates/gnoblin-object",
     "crates/gnoblin-object/fixtures/probe",
@@ -90,8 +87,6 @@ members = [
     "crates/gnoblin-schema",
     "crates/gnoblin-sdkgen",
     "crates/gnoblin-secret",
-    "crates/gnoblin-runtime-js",
-    "crates/gnoblin-runtime-python",
     "crates/gnoblin-service-core",
     "crates/gnoblin-service-location",
     "crates/gnoblin-service-notifications",
@@ -110,7 +105,6 @@ members = [
     "crates/gnoblin-std-wm",
     "crates/gnoblin-std",
     "crates/gnoblin-std-abi",
-    "crates/gnoblin-std-dyn",
     "crates/gnoblin-std-impl",
     "crates/gnoblin-testkit",
     "crates/gnoblin-tree-client",
@@ -197,8 +191,7 @@ all = { level = "deny", priority = -1 }
 
 # Panics unwind, stated here because the plan depends on it rather than on Cargo's default.
 # The shell host catches a panic at every boundary it calls (a shell callback, a window-manager
-# provider, a runtime module) and counts it as a strike instead of ending the session, and
-# `gnoblin-js`'s supervisor already relies on unwinding through host frames. `panic = "abort"` in
+# provider) and counts it as a strike instead of ending the session. `panic = "abort"` in
 # any profile would turn the first such panic into a process abort, so `cargo xtask deps` fails
 # a workspace that sets it. `test` and `bench` inherit these.
 [profile.dev]
@@ -313,27 +306,7 @@ wayland-client = "0.31.15"
 wayland-scanner = "0.31.11"
 wayland-backend = "0.3.17"
 
-# The JavaScript engine the JS shell runtime embeds,
-# QuickJS-ng through its Rust bindings. Only `gnoblin-js` names it. `std` gives the
-# libc allocator, which the memory limit needs; `loader` gives the module resolver
-# and loader traits. No `dyn-load`, `parallel` or `futures`: the runtime owns its own
-# job loop and loads no native code from scripts.
-rquickjs = { version = "0.14.0", default-features = false, features = ["std", "loader"] }
-# The TypeScript transformer, pinned exactly because the 0.x releases break their
-# API. `oxc_transformer` strips types, `oxc_codegen` prints the result and its source
-# map, `oxc_diagnostics` is the error type the parser reports through, and
-# `oxc_sourcemap` is the map type `gnoblin-js` remaps stack frames through. All
-# are the same release, and `oxc_sourcemap` must match the version `oxc_codegen`
-# depends on (9.0.0 at 0.158.0), or the map types would not unify.
-oxc_allocator = "=0.158.0"
-oxc_codegen = "=0.158.0"
-oxc_diagnostics = "=0.158.0"
-oxc_parser = "=0.158.0"
-oxc_semantic = "=0.158.0"
-oxc_span = "=0.158.0"
-oxc_sourcemap = "=9.0.0"
-oxc_transformer = "=0.158.0"
-# The file watcher behind JS hot reload: inotify on Linux, CC0-1.0.
+# The file watcher behind hot reload of a native module: inotify on Linux, CC0-1.0.
 # No default features: they only add the macOS FSEvents backend, which this workspace does not
 # target.
 notify = { version = "8.2.1", default-features = false }
@@ -376,8 +349,6 @@ gnoblin-secret = { path = "crates/gnoblin-secret" }
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
 # The Canvas paint list: its encoding, the deterministic CPU rasteriser with text and icons, and text measurement.
 gnoblin-paint = { path = "crates/gnoblin-paint" }
-# The JavaScript shell runtime: TypeScript stripping, the module loader, and one QuickJS generation with its budgets.
-gnoblin-js = { path = "crates/gnoblin-js" }
 # The Rust shell SDK, published to crates.io so a shell builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,

@@ -26,15 +26,6 @@ pub mod api {
     include!(concat!(env!("OUT_DIR"), "/rust-objects/probe_api.rs"));
 }
 
-/// The classes of the `probe` namespace as the JavaScript runtime carries them, rendered from the same catalog.
-pub const OBJECTS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/script-objects/probe.js"));
-
-/// The declarations of [`OBJECTS_JS`].
-pub const OBJECTS_DTS: &str = include_str!(concat!(env!("OUT_DIR"), "/script-objects/probe.d.ts"));
-
-/// The classes of the `probe` namespace as the Python runtime carries them.
-pub const OBJECTS_PY: &str = include_str!(concat!(env!("OUT_DIR"), "/script-objects/probe.py"));
-
 use catalog::{CATALOG, CATALOG_HASH};
 
 /// The generation the tests run in.

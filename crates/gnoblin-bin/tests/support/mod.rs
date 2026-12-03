@@ -1,6 +1,6 @@
-//! What the tests that run the JavaScript shell against a real compositor share: a real Wayland client that maps
-//! toplevels with a buffer, and the scene read back through a tree observer connection, so a test asserts what the
-//! compositor holds and not what the shell believes.
+//! What the tests that run a shell against a real compositor share: a real Wayland client that maps toplevels with a
+//! buffer, and the scene read back through a tree observer connection, so a test asserts what the compositor holds and
+//! not what the shell believes.
 //!
 //! Each test crate uses its own part of this, so what one does not call is not dead.
 #![allow(dead_code)]
@@ -27,7 +27,6 @@ use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xd
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
-pub mod core_rig;
 pub mod elf;
 pub mod lock_session;
 
@@ -44,15 +43,6 @@ pub fn stock_providers() -> gnoblin_compositor::providers::ProviderSlots {
     slots
 }
 pub mod native_shell;
-
-/// The stock JavaScript library of the source tree: what a prefix's `share/gnoblin/js` is made from. The tests that run the engine
-/// over a real compositor read it as the runtime does, from files.
-pub fn stock_dir() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/js")
-}
-
-/// The starter, `shells/default/shell.ts`: the file `cargo xtask dist` installs as the packaged default shell.
-pub const STARTER_CONFIG: &str = include_str!("../../../../shells/default/shell.ts");
 
 /// Ends a thread a harness started (the compositor's, the shell's) and returns what it returned.
 ///

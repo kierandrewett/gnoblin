@@ -1,4 +1,4 @@
-//! Example 41 run for real from the three languages against a private PipeWire: the shipped binary serving a shell that binds volume keys
+//! Example 41 run for real against a private PipeWire: the shipped binary serving a shell that binds volume keys
 //! on the services library's `audio`, with a `pipewire` daemon of its own (`PIPEWIRE_RUNTIME_DIR`) that holds two null sinks and the
 //! `default` metadata object. No session manager runs: the test writes `default.audio.sink` itself, as WirePlumber would.
 //!
@@ -9,9 +9,7 @@
 //! 3. `Super+Down` lowers its volume one step: the node's `channelVolumes` are the cube of 0.95 on both channels;
 //! 4. `Super+m` mutes it: the node's `mute` is true;
 //! 5. `Super+n` makes the next output the default: `audio.set_default`'s operation succeeds and the `default` metadata's
-//!    `default.configured.audio.sink` names `gnoblin-test-b`; once the test makes it the default the shell is told;
-//! 6. the script shells are reloaded: the new generation reads the graph at once (the client kept its connection, so no `starting`),
-//!    with what the old one wrote, and its own binding writes too.
+//!    `default.configured.audio.sink` names `gnoblin-test-b`; once the test makes it the default the shell is told.
 //!
 //! The suite needs the `pipewire`, `pw-dump` and `pw-metadata` programs. Without `pipewire` each test says so on stderr and returns.
 
@@ -25,7 +23,6 @@ use serde_json::Value;
 use crate::support::native_shell::{
     Gnoblin, Home, KEY_DOWN, KEY_M, KEY_N, Launch, Typist, services_shells, staged_library_path,
 };
-use crate::{first_after, save_again, services_script};
 
 /// A minimal daemon: the native protocol, the access check that lets a local client in, the adapter that makes the null sinks, the
 /// metadata and link factories, a `default` metadata object and two stereo null sinks.
@@ -219,9 +216,9 @@ fn environment<'a>(pipewire: &'a PipeWire, bus: &'a Bus) -> [(&'static str, &'a 
     ]
 }
 
-/// Steps 1 to 5 of the module's list, then (with `reload`) step 6.
+/// Steps 1 to 5 of the module's list.
 #[track_caller]
-fn assert_the_volume_keys_write_to_pipewire(session: &mut Gnoblin, pipewire: &PipeWire, reload: Option<&dyn Fn()>) {
+fn assert_the_volume_keys_write_to_pipewire(session: &mut Gnoblin, pipewire: &PipeWire) {
     session.wait_log("the shell read both sinks", |line| {
         line.contains("audio ")
             && line.contains("available=true")
@@ -265,24 +262,6 @@ fn assert_the_volume_keys_write_to_pipewire(session: &mut Gnoblin, pipewire: &Pi
     session.wait_log("the shell was told the new default", |line| {
         line.contains("audio default_changed: output gnoblin-test-b")
     });
-
-    if let Some(reload) = reload {
-        let first = first_after(session, "audio read:", reload);
-        assert!(
-            first.contains("available=true")
-                && first.contains("gnoblin-test-a:0.95:true")
-                && first.contains("default=gnoblin-test-b"),
-            "a reload keeps the library's PipeWire client, so the new generation reads the graph at once: {first}"
-        );
-        let mut typist = Typist::connect(&session.wayland());
-        typist.super_plus(KEY_M);
-        session.wait_log("the new generation muted the new default", |line| {
-            line.contains("audio muted: gnoblin-test-b true")
-        });
-        pipewire.wait("its mute reached PipeWire", |pipewire| {
-            pipewire.props("gnoblin-test-b").1
-        });
-    }
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
@@ -298,26 +277,5 @@ fn example_41_a_rust_shell_writes_volume_mute_and_default_to_pipewire() {
     }
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    assert_the_volume_keys_write_to_pipewire(&mut session, &pipewire, None);
-}
-
-/// A script shell of example 41, and a reload of it.
-fn script(file: &str) {
-    let Some(pipewire) = PipeWire::start() else { return };
-    let bus = Bus::start();
-    let (dir, mut session) = services_script("41-services-audio", file, &environment(&pipewire, &bus));
-    let path = dir.path().join(file);
-    let reload = || save_again(Path::new(&path));
-    assert_the_volume_keys_write_to_pipewire(&mut session, &pipewire, Some(&reload));
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
-}
-
-#[test]
-fn example_41_a_typescript_shell_writes_to_pipewire_and_keeps_the_client_across_a_reload() {
-    script("shell.ts");
-}
-
-#[test]
-fn example_41_a_python_shell_writes_to_pipewire_and_keeps_the_client_across_a_reload() {
-    script("shell.py");
+    assert_the_volume_keys_write_to_pipewire(&mut session, &pipewire);
 }

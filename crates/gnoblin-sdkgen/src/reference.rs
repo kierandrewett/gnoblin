@@ -1,18 +1,18 @@
 //! Target `reference`: `reference.json`, the machine-readable reference of the object model.
 //!
 //! One file with every namespace a library serves, and in each every class, property, method, signal, enum, record and callback, with what
-//! the schema says about it (description, `since`, range, unit, default, the error codes it raises, an example) and how each language
-//! spells it. The reference of the website is built from this file, so it needs nothing the schema does not say.
+//! the schema says about it (description, `since`, range, unit, default, the error codes it raises, an example) and how the Rust SDK
+//! spells it. The reference of the website is built from this file, so it needs nothing the schema does not say. Every spelling is keyed
+//! by the language id `languages` lists.
 //!
-//! The declarations are the lines the generated SDK files have: the target renders the TypeScript declarations, the Python stubs and the
-//! Rust API with a sink, and each of them tells the sink what it wrote for each member as it writes it (`declarations.rs`). Nothing here
-//! spells a type or a signature by a rule of its own.
+//! The declarations are the lines the generated SDK files have: the target renders the Rust API with a sink, and it tells the sink what it
+//! wrote for each member as it writes it (`declarations.rs`). Nothing here spells a type or a signature by a rule of its own.
 //!
 //! ```text
 //! { "format": 1,
 //!   "languages": [ { "id", "label", ... } ],
 //!   "namespaces": [ {
-//!       "name", "version", "fingerprint", "package": { "typescript", "python", "rust" },
+//!       "name", "version", "fingerprint", "package": { "rust" },
 //!       "counts": { "objects", "properties", "methods", "signals", "enums", "parameters", "callbacks" },
 //!       "areas": [ { "id", "title", "file", "classes", "enums", "callbacks", "augments" } ],
 //!       "classes": [ { "name", "names", "area", "kind", "base", "since", "description", "import", "example",
@@ -34,10 +34,9 @@ use gnoblin_schema::{
 use crate::declarations::Declarations;
 use crate::describe::{DocLanguageExt, number};
 use crate::docs::{DocLanguage, NamespaceDocs, base_of};
-use crate::object_script::{ScriptView, package_of};
 use crate::objects::{ctor_properties, slots_of, stem_of};
 use crate::text::pascal;
-use crate::{COMMAND, File, SdkSpec, Target, object_api, object_js, object_py, values};
+use crate::{COMMAND, File, SdkSpec, Target, object_api, values};
 
 /// The format version of the file.
 pub const FORMAT: u32 = 1;
@@ -175,29 +174,17 @@ pub(crate) fn reference(spec: &SdkSpec) -> Result<Json, String> {
         ("catalog", Json::str(format!("0x{:016x}", spec.catalog_hash))),
         (
             "languages",
-            Json::Arr(vec![
-                Json::obj(vec![
-                    ("id", Json::str("typescript")),
-                    ("label", Json::str("TypeScript")),
-                    ("result", Json::Null),
-                ]),
-                Json::obj(vec![
-                    ("id", Json::str("python")),
-                    ("label", Json::str("Python")),
-                    ("result", Json::Null),
-                ]),
-                Json::obj(vec![
-                    ("id", Json::str("rust")),
-                    ("label", Json::str("Rust")),
-                    (
-                        "result",
-                        Json::obj(vec![
-                            ("type", Json::str("Result<T, Fail>")),
-                            ("import", Json::str("use gnoblin::Fail;")),
-                        ]),
-                    ),
-                ]),
-            ]),
+            Json::Arr(vec![Json::obj(vec![
+                ("id", Json::str("rust")),
+                ("label", Json::str("Rust")),
+                (
+                    "result",
+                    Json::obj(vec![
+                        ("type", Json::str("Result<T, Fail>")),
+                        ("import", Json::str("use gnoblin::Fail;")),
+                    ]),
+                ),
+            ])]),
         ),
         ("namespaces", Json::Arr(namespaces)),
     ]))
@@ -225,32 +212,14 @@ struct ReferenceContext<'a> {
     namespace: &'a Namespace,
     docs: &'a NamespaceDocs,
     objects: BTreeMap<&'a str, &'a ObjectType>,
-    ts: ScriptView<'a>,
-    py: ScriptView<'a>,
     rust: object_api::Spelling<'a>,
-    ts_lines: &'a Declarations,
-    py_lines: &'a Declarations,
     rust_lines: &'a Declarations,
 }
 
 fn namespace_json(spec: &SdkSpec, namespace: &Namespace) -> Result<Json, String> {
     let docs = spec.docs.namespace(namespace);
-    let ts_lines = Declarations::default();
-    let py_lines = Declarations::default();
     let rust_lines = Declarations::default();
-    // The three targets write their files with a sink, and the model reads what they said.
-    object_js::render_dts(
-        &ScriptView::new(&spec.objects, namespace)
-            .with_docs(docs)
-            .with_declarations(&ts_lines),
-    )?;
-    object_py::render(
-        &ScriptView::new(&spec.objects, namespace)
-            .with_docs(docs)
-            .with_flavor(DocLanguage::Python)
-            .with_declarations(&py_lines),
-        true,
-    )?;
+    // The target writes its files with a sink, and the model reads what it said.
     object_api::render_described(&spec.objects, namespace, docs, Some(&rust_lines))?;
 
     let context = ReferenceContext {
@@ -262,13 +231,7 @@ fn namespace_json(spec: &SdkSpec, namespace: &Namespace) -> Result<Json, String>
             .objects(namespace)
             .map(|object| (object.name.as_str(), object))
             .collect(),
-        ts: ScriptView::new(&spec.objects, namespace).with_docs(docs),
-        py: ScriptView::new(&spec.objects, namespace)
-            .with_docs(docs)
-            .with_flavor(DocLanguage::Python),
         rust: object_api::Spelling::new(&spec.objects, namespace, docs)?,
-        ts_lines: &ts_lines,
-        py_lines: &py_lines,
         rust_lines: &rust_lines,
     };
     context.json()
@@ -284,7 +247,6 @@ impl<'a> ReferenceContext<'a> {
             .iter()
             .filter(|schema| &schema.namespace == namespace)
             .collect();
-        let stem = stem_of(namespace)?;
         let mut areas = Vec::new();
         let mut classes = Vec::new();
         let mut enums = Vec::new();
@@ -346,29 +308,13 @@ impl<'a> ReferenceContext<'a> {
             ),
             (
                 "package",
-                Json::obj(vec![
-                    (
-                        "typescript",
-                        Json::obj(vec![
-                            ("package", Json::str(package_of(namespace)?)),
-                            (
-                                "module",
-                                Json::str(format!("{}/generated/objects", package_of(namespace)?)),
-                            ),
-                        ]),
-                    ),
-                    (
-                        "python",
-                        Json::obj(vec![("module", Json::str(format!("gnoblin.objects.{stem}")))]),
-                    ),
-                    (
-                        "rust",
-                        Json::obj(vec![
-                            ("crate", Json::str(rust)),
-                            ("module", Json::str(format!("{rust}::objects"))),
-                        ]),
-                    ),
-                ]),
+                Json::obj(vec![(
+                    "rust",
+                    Json::obj(vec![
+                        ("crate", Json::str(rust)),
+                        ("module", Json::str(format!("{rust}::objects"))),
+                    ]),
+                )]),
             ),
             ("counts", counts.json()),
             ("areas", Json::Arr(areas)),
@@ -381,29 +327,10 @@ impl<'a> ReferenceContext<'a> {
 
     /// The names of a class in each language, and the line that imports it.
     fn class_names(&self, object: &ObjectType) -> Result<(Json, Json), String> {
-        let (ts, py, rust) = (
-            values::js_class(&object.name, &object.export),
-            values::py_class(&object.name, &object.export),
-            values::rust_class(&object.name, &object.export),
-        );
-        let package = package_of(self.namespace)?;
-        let stem = stem_of(self.namespace)?;
+        let rust = values::rust_class(&object.name, &object.export);
         let crate_name = rust_crate(self.namespace)?;
-        // The root of each language's package re-exports the classes: `gnoblin` for the core, `gnoblin.std` for the std library.
-        let python_module = if stem == "model" {
-            "gnoblin".to_owned()
-        } else {
-            format!("gnoblin.{stem}")
-        };
-        let import = Json::obj(vec![
-            (
-                "typescript",
-                Json::str(format!("import {{ {ts} }} from \"{package}\";")),
-            ),
-            ("python", Json::str(format!("from {python_module} import {py}"))),
-            ("rust", Json::str(format!("use {crate_name}::{rust};"))),
-        ]);
-        Ok((names(&ts, &py, &rust), import))
+        let import = Json::obj(vec![("rust", Json::str(format!("use {crate_name}::{rust};")))]);
+        Ok((names(&rust), import))
     }
 
     /// The description of the member `member` of `class`, from the class or the nearest base that has one.
@@ -467,7 +394,7 @@ impl<'a> ReferenceContext<'a> {
     }
 
     /// The constructor of a class that names its `ctor`: the properties it takes in order, the fields of the options record it takes
-    /// after them, and the declarations of each SDK.
+    /// after them, and the declarations of the SDK.
     fn constructor_json(&self, object: &ObjectType) -> Result<Json, String> {
         if object.ctor.is_none() {
             return Ok(Json::Null);
@@ -495,14 +422,7 @@ impl<'a> ReferenceContext<'a> {
         Ok(Json::obj(vec![
             ("positional", take(&ctor.positional)?),
             ("options", take(&ctor.options)?),
-            (
-                "declarations",
-                Json::obj(vec![
-                    ("typescript", strings(self.ts_lines.get(&object.name, "#new"))),
-                    ("python", strings(self.py_lines.get(&object.name, "#new"))),
-                    ("rust", strings(rust)),
-                ]),
-            ),
+            ("declarations", Json::obj(vec![("rust", strings(rust))])),
         ]))
     }
 
@@ -545,47 +465,24 @@ impl<'a> ReferenceContext<'a> {
         Json::Arr(found)
     }
 
-    /// The `<property>Changed` events the SDKs write for the properties a class declares: the library tells each, and the schema has no
-    /// signal for it. The names are read from the declarations the emitters wrote, so an event an SDK leaves out is left out here.
+    /// The `<property>Changed` events the SDK writes for the properties a class declares: the library tells each, and the schema has no
+    /// signal for it. The names are read from the declarations the emitter wrote, so an event the SDK leaves out is left out here.
     fn events_json(&self, object: &ObjectType, own: &OwnMembers<'_>) -> Result<Json, String> {
         let mut events = Vec::new();
         for property in &own.properties {
             let key = format!("{}#changed", property.name);
-            let (ts, py, rust) = (
-                self.ts_lines.get(&object.name, &key),
-                self.py_lines.get(&object.name, &key),
-                self.rust_lines.get(&object.name, &key),
-            );
-            let (Some(ts_name), Some(py_name), Some(rust_name)) = (
-                ts.first().and_then(|line| line.split(':').next()),
-                py.first().and_then(|line| between(line, "Literal[\"", "\"]")),
-                rust.first().and_then(|line| between(line, "pub fn ", "(")),
-            ) else {
+            let rust = self.rust_lines.get(&object.name, &key);
+            let Some(rust_name) = rust.first().and_then(|line| between(line, "pub fn ", "(")) else {
                 continue;
             };
-            let payload = self.type_json(
-                &property.ty,
-                &object_js::spelling::property(&self.ts, property)?,
-                &object_py::spelling::property(&self.py, object, property)?,
-                &self.rust.property(property)?,
-            );
+            let payload = self.type_json(&property.ty, &self.rust.property(property)?);
             events.push(Json::obj(vec![
                 ("name", Json::str(format!("{}_changed", property.name))),
                 ("generated", Json::Bool(true)),
                 ("property", Json::str(property.name.as_str())),
                 (
                     "listener",
-                    Json::obj(vec![
-                        (
-                            "typescript",
-                            Json::obj(vec![("method", Json::str("on")), ("event", Json::str(ts_name))]),
-                        ),
-                        (
-                            "python",
-                            Json::obj(vec![("method", Json::str("on")), ("event", Json::str(py_name))]),
-                        ),
-                        ("rust", Json::obj(vec![("method", Json::str(rust_name))])),
-                    ]),
+                    Json::obj(vec![("rust", Json::obj(vec![("method", Json::str(rust_name))]))]),
                 ),
                 (
                     "payload",
@@ -636,8 +533,8 @@ impl<'a> ReferenceContext<'a> {
         ]))
     }
 
-    /// The type of a value in each language: the schema's spelling, the three declarations' and the classes and enums it names.
-    fn type_json(&self, ty: &Type, ts: &str, py: &str, rust: &str) -> Json {
+    /// The type of a value in each language: the schema's spelling, the declaration's and the classes and enums it names.
+    fn type_json(&self, ty: &Type, rust: &str) -> Json {
         let mut refs = Vec::new();
         for name in ty.referenced_objects() {
             refs.push(Json::obj(vec![("kind", Json::str("class")), ("name", Json::str(name))]));
@@ -653,33 +550,18 @@ impl<'a> ReferenceContext<'a> {
         }
         Json::obj(vec![
             ("schema", Json::str(ty.to_string())),
-            ("typescript", Json::str(ts)),
-            ("python", Json::str(py)),
             ("rust", Json::str(rust)),
             ("refs", Json::Arr(refs)),
         ])
     }
 
     fn lines(&self, class: &str, member: &str) -> Json {
-        Json::obj(vec![
-            ("typescript", strings(self.ts_lines.get(class, member))),
-            ("python", strings(self.py_lines.get(class, member))),
-            ("rust", strings(self.rust_lines.get(class, member))),
-        ])
+        Json::obj(vec![("rust", strings(self.rust_lines.get(class, member)))])
     }
 
     fn property_json(&self, object: &ObjectType, property: &Property) -> Result<Json, String> {
-        let names = names(
-            &values::js_field(property),
-            &values::py_field(property),
-            &values::rust_field(property),
-        );
-        let ty = self.type_json(
-            &property.ty,
-            &object_js::spelling::property(&self.ts, property)?,
-            &object_py::spelling::property(&self.py, object, property)?,
-            &self.rust.property(property)?,
-        );
+        let names = names(&values::rust_field(property));
+        let ty = self.type_json(&property.ty, &self.rust.property(property)?);
         Ok(Json::obj(vec![
             ("name", Json::str(property.name.as_str())),
             ("names", names),
@@ -705,20 +587,14 @@ impl<'a> ReferenceContext<'a> {
 
     /// A parameter or a field of a signal or a callback.
     fn field_json(&self, field: &Field, description: &str) -> Result<Json, String> {
-        let ts = object_js::spelling::input(&self.ts, field)?;
-        let py = object_py::spelling::input(&self.py, field)?;
         let rust = self.rust.input(field)?;
-        let names = names(
-            &DocLanguage::TypeScript.param_name(&field.name),
-            &DocLanguage::Python.param_name(&field.name),
-            &DocLanguage::Rust.param_name(&field.name),
-        );
+        let names = names(&DocLanguage::Rust.param_name(&field.name));
         Ok(Json::obj(vec![
             ("name", Json::str(field.name.as_str())),
             ("names", names),
             ("since", Json::str(field.since.to_string())),
             ("description", Json::str(description)),
-            ("type", self.type_json(&field.ty, &ts, &py, &rust)),
+            ("type", self.type_json(&field.ty, &rust)),
             ("optional", Json::Bool(field.optional)),
             ("secret", Json::Bool(field.secret)),
             ("default", field.default.as_ref().map_or(Json::Null, default_json)),
@@ -742,11 +618,7 @@ impl<'a> ReferenceContext<'a> {
     }
 
     fn method_json(&self, object: &ObjectType, method: &Method) -> Result<Json, String> {
-        let names = names(
-            &object_js::member_name(&method.name, &method.extras.export.js),
-            &object_py::member_name(&method.name, &method.extras.export.py),
-            &object_api::member_ident(&method.name, &method.extras.export.rust),
-        );
+        let names = names(&object_api::member_ident(&method.name, &method.extras.export.rust));
         let mut params = Vec::new();
         for param in &method.params {
             params.push(self.field_json(param, self.child_doc(object, &method.name, param))?);
@@ -754,15 +626,7 @@ impl<'a> ReferenceContext<'a> {
         let returns = match &method.returns {
             None => Json::Null,
             Some(ty) => Json::obj(vec![
-                (
-                    "type",
-                    self.type_json(
-                        ty,
-                        &object_js::spelling::returns(&self.ts, method)?,
-                        &object_py::spelling::returns(&self.py, method)?,
-                        &self.rust.returns(method)?,
-                    ),
-                ),
+                ("type", self.type_json(ty, &self.rust.returns(method)?)),
                 ("optional", Json::Bool(method.optional)),
             ]),
         };
@@ -790,13 +654,9 @@ impl<'a> ReferenceContext<'a> {
     }
 
     fn signal_json(&self, object: &ObjectType, signal: &Signal) -> Result<Json, String> {
-        let (ts, py, rust) = (
-            object_js::member_name(&signal.name, &signal.extras.export.js),
-            object_py::member_name(&signal.name, &signal.extras.export.py),
-            format!(
-                "on_{}",
-                object_api::member_ident(&signal.name, &signal.extras.export.rust)
-            ),
+        let rust = format!(
+            "on_{}",
+            object_api::member_ident(&signal.name, &signal.extras.export.rust)
         );
         let mut payload = Vec::new();
         for field in &signal.fields {
@@ -810,17 +670,7 @@ impl<'a> ReferenceContext<'a> {
             ("payload", Json::Arr(payload)),
             (
                 "listener",
-                Json::obj(vec![
-                    (
-                        "typescript",
-                        Json::obj(vec![("method", Json::str("on")), ("event", Json::str(ts))]),
-                    ),
-                    (
-                        "python",
-                        Json::obj(vec![("method", Json::str("on")), ("event", Json::str(py))]),
-                    ),
-                    ("rust", Json::obj(vec![("method", Json::str(rust))])),
-                ]),
+                Json::obj(vec![("rust", Json::obj(vec![("method", Json::str(rust))]))]),
             ),
             ("example", example_json(signal.notes.example.as_ref())),
             ("declarations", self.lines(&object.name, &signal.name)),
@@ -858,10 +708,7 @@ impl<'a> ReferenceContext<'a> {
             values.push(Json::obj(vec![
                 ("name", Json::str(value.as_str())),
                 ("id", Json::num(index + 1)),
-                (
-                    "names",
-                    names(&format!("\"{value}\""), &object_py::enum_member(value), &pascal(value)),
-                ),
+                ("names", names(&pascal(value))),
                 ("description", Json::str(self.docs.enum_value(&declared.name, value))),
                 ("declarations", self.lines(&declared.name, value)),
             ]));
@@ -869,7 +716,7 @@ impl<'a> ReferenceContext<'a> {
         let name = pascal(&declared.name);
         Json::obj(vec![
             ("name", Json::str(declared.name.as_str())),
-            ("names", names(&name, &name, &name)),
+            ("names", names(&name)),
             ("area", Json::str(area)),
             ("since", Json::str(declared.since.to_string())),
             ("description", Json::str(self.docs.enum_doc(&declared.name))),
@@ -899,17 +746,7 @@ impl<'a> ReferenceContext<'a> {
             ("description", Json::str(self.docs.callback(&declared.name))),
             (
                 "type",
-                Json::obj(vec![
-                    (
-                        "typescript",
-                        Json::str(object_js::spelling::callback(&self.ts, &declared.name)?),
-                    ),
-                    (
-                        "python",
-                        Json::str(object_py::spelling::callback(&self.py, &declared.name)?),
-                    ),
-                    ("rust", Json::str(self.rust.callback(&declared.name)?)),
-                ]),
+                Json::obj(vec![("rust", Json::str(self.rust.callback(&declared.name)?))]),
             ),
             ("params", Json::Arr(params)),
             (
@@ -930,12 +767,9 @@ fn between<'t>(text: &'t str, start: &str, end: &str) -> Option<&'t str> {
     Some(&rest[..rest.find(end)?])
 }
 
-fn names(typescript: &str, python: &str, rust: &str) -> Json {
-    Json::obj(vec![
-        ("typescript", Json::str(typescript)),
-        ("python", Json::str(python)),
-        ("rust", Json::str(rust)),
-    ])
+/// The names of a member in each language the reference spells.
+fn names(rust: &str) -> Json {
+    Json::obj(vec![("rust", Json::str(rust))])
 }
 
 fn strings(lines: Vec<String>) -> Json {
@@ -953,11 +787,7 @@ fn range_json(notes: &Notes) -> Json {
 
 fn example_json(example: Option<&SchemaExample>) -> Json {
     example.map_or(Json::Null, |example| {
-        Json::obj(vec![
-            ("typescript", Json::opt_str(example.typescript.as_deref())),
-            ("python", Json::opt_str(example.python.as_deref())),
-            ("rust", Json::opt_str(example.rust.as_deref())),
-        ])
+        Json::obj(vec![("rust", Json::opt_str(example.rust.as_deref()))])
     })
 }
 
@@ -1061,15 +891,6 @@ mod tests {
     use super::*;
     use crate::model::MODEL_DIRS;
     use crate::{render, workspace_root};
-
-    /// The directory the declarations of the namespace whose stem is `stem` are written under (`js/<directory>/generated/`).
-    fn package_dir_of_stem(stem: &str) -> &'static str {
-        match stem {
-            "model" => "gnoblin-core",
-            "services" => "gnoblin-services",
-            _ => "gnoblin-std",
-        }
-    }
 
     fn get<'a>(json: &'a Json, key: &str) -> &'a Json {
         let Json::Obj(fields) = json else {
@@ -1197,9 +1018,6 @@ mod tests {
                 .next()
                 .expect("a stem")
                 .to_owned();
-            let package = package_dir_of_stem(&stem);
-            let ts = lines_of(&files, &format!("js/{package}/generated/objects.d.ts"));
-            let py = lines_of(&files, &format!("python/gnoblin/objects/{stem}.pyi"));
             let rust: Vec<String> = lines_of(&files, &format!("rust-objects/{stem}_api.rs"))
                 .iter()
                 .map(|line| object_api::public_result(line))
@@ -1210,18 +1028,6 @@ mod tests {
                     .flat_map(|key| items(get(class, key)));
                 for member in members {
                     let declarations = get(member, "declarations");
-                    for line in items(get(declarations, "typescript")) {
-                        assert!(ts.iter().any(|have| have == text(line)), "TypeScript: `{}`", text(line));
-                        checked += 1;
-                    }
-                    for line in items(get(declarations, "python")) {
-                        assert!(
-                            py.iter().any(|have| have.starts_with(text(line))),
-                            "Python: `{}`",
-                            text(line)
-                        );
-                        checked += 1;
-                    }
                     for line in items(get(declarations, "rust")) {
                         assert!(
                             rust.iter().any(|have| have.starts_with(text(line))),
@@ -1235,20 +1041,10 @@ mod tests {
             for declared in items(get(namespace, "enums")) {
                 for value in items(get(declared, "values")) {
                     let declarations = get(value, "declarations");
-                    for line in items(get(declarations, "typescript")) {
-                        assert!(
-                            ts.iter().any(|have| have.contains(text(line))),
-                            "TypeScript: `{}`",
-                            text(line)
-                        );
-                    }
-                    for line in items(get(declarations, "python")) {
-                        assert!(py.iter().any(|have| have == text(line)), "Python: `{}`", text(line));
-                    }
                     for line in items(get(declarations, "rust")) {
                         assert!(rust.iter().any(|have| have == text(line)), "Rust: `{}`", text(line));
+                        checked += 1;
                     }
-                    checked += 3;
                 }
             }
         }
@@ -1270,8 +1066,6 @@ mod tests {
             .expect("the method reset");
         let rust = items(get(get(method, "declarations"), "rust"));
         assert_eq!(text(&rust[0]), "pub fn reset(&self, name: &str) -> Result<(), Fail>");
-        let python = items(get(get(method, "declarations"), "python"));
-        assert_eq!(text(&python[0]), "def reset(self, name: str) -> None");
     }
 
     #[test]
@@ -1286,24 +1080,11 @@ mod tests {
                 .next()
                 .expect("a stem")
                 .to_owned();
-            let package = package_dir_of_stem(&stem);
-            let ts = lines_of(&files, &format!("js/{package}/generated/objects.d.ts"));
-            let py = lines_of(&files, &format!("python/gnoblin/objects/{stem}.pyi"));
             let rust: Vec<String> = lines_of(&files, &format!("rust-objects/{stem}_api.rs"))
                 .iter()
                 .map(|line| object_api::public_result(line))
                 .collect();
             let declared = |declarations: &Json| {
-                for line in items(get(declarations, "typescript")) {
-                    assert!(ts.iter().any(|have| have == text(line)), "TypeScript: `{}`", text(line));
-                }
-                for line in items(get(declarations, "python")) {
-                    assert!(
-                        py.iter().any(|have| have.starts_with(text(line))),
-                        "Python: `{}`",
-                        text(line)
-                    );
-                }
                 for line in items(get(declarations, "rust")) {
                     assert!(
                         rust.iter().any(|have| have.starts_with(text(line))),
@@ -1316,16 +1097,6 @@ mod tests {
                 let constructor = get(class, "constructor");
                 if !matches!(constructor, Json::Null) {
                     let declarations = get(constructor, "declarations");
-                    assert!(
-                        !items(get(declarations, "typescript")).is_empty(),
-                        "{}",
-                        text(get(class, "name"))
-                    );
-                    assert!(
-                        !items(get(declarations, "python")).is_empty(),
-                        "{}",
-                        text(get(class, "name"))
-                    );
                     assert!(
                         !items(get(declarations, "rust")).is_empty(),
                         "{}",
@@ -1343,11 +1114,7 @@ mod tests {
             for callback in items(get(namespace, "callbacks")) {
                 let kind = get(callback, "type");
                 assert!(
-                    ts.iter().any(|have| have.contains(text(get(kind, "typescript")))),
-                    "{callback:?}"
-                );
-                assert!(
-                    py.iter().any(|have| have.contains(text(get(kind, "python")))),
+                    rust.iter().any(|have| have.contains(text(get(kind, "rust")))),
                     "{callback:?}"
                 );
                 callbacks += 1;

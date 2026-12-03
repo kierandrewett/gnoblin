@@ -32,12 +32,7 @@ gnoblin-schema = { path = "../gnoblin-schema" }
 gnoblin-config = { path = "../gnoblin-config" }
 # `config validate` reads the files with the reader's options, so an include's `~/` expands as it does in a session.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
-# `check` on a `shell.ts` loads the module graph through the runtime's own loader, so a
-# file that checks here is one the shell runtime loads; `types init` writes the editor files.
-gnoblin-js = { path = "../gnoblin-js" }
-gnoblin-js-types = { path = "../gnoblin-js-types" }
-# `config init` refuses to write a shell file beside another shell of the conventional names, which
-# discovery would then call equally preferred.
+# `shell list` walks the native module lookup that the session walks, so the two cannot disagree.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 serde_json.workspace = true
 
@@ -49,17 +44,8 @@ gnoblin-schema = { path = "../gnoblin-schema" }
 [dev-dependencies]
 # The window fixture builds a window's full property set from the schema.
 gnoblin-testkit = { path = "../gnoblin-testkit" }
-# The console tests listen on a socket in a directory of their own.
+# The tests write configuration files in a directory of their own.
 tempfile.workspace = true
-# `check` runs a config over the real libraries, as a session runs it: a config that imports `gnoblin-std` runs the std library, which
-# is a guest of a core generation. The implementation crates are loaded by file name in a session and are development
-# dependencies only.
-gnoblin-core-impl = { path = "../gnoblin-core-impl" }
-gnoblin-core-abi = { path = "../gnoblin-core-abi" }
-gnoblin-std-impl = { path = "../gnoblin-std-impl" }
-gnoblin-std-dyn = { path = "../gnoblin-std-dyn" }
-gnoblin-runtime-js = { path = "../gnoblin-runtime-js" }
-gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 
 [lints]
 workspace = true

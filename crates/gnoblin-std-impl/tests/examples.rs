@@ -19,7 +19,6 @@ mod support;
 use support::*;
 
 mod reference;
-use reference::Reference;
 
 const STD_FILE: &str = "libgnoblin-std.so.1";
 
@@ -415,124 +414,49 @@ fn a_core_only_shell_never_loads_the_std_library_even_from_a_prefix_that_has_it(
 
 // ---- parity with the reference ----------------------------------------------------------------------------------------------
 //
-// The TypeScript std (`data/js/gnoblin-std`) is the reference for what the native one does. The same script of the compositor, run
-// once over the TypeScript std in this process and once over the native shell in the launcher, must leave the windows where the other
-// left them.
+// The committed fixtures under `fixtures/reference` hold where the former TypeScript std, the specification of this behaviour, left
+// the windows for the same script of the compositor. The native shell in the launcher must leave them there too.
 
-use std::time::Duration;
+use gnoblin_testkit::oracle::Value;
 
-use gnoblin_js::JsShellConfig;
-use gnoblin_plugin_host::supervisor::ManualClock;
-use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
-use gnoblin_testkit::oracle::{self, Value, json};
-use gnoblin_tree_client::tree_mirror::MirrorValue;
-
-/// The world of the launcher's scenarios (`driver_examples::world`): a 1000 by 800 screen, a seat and the window 40, with both spellings
-/// of the screen's geometry because the two libraries read the rectangle by different keys.
-fn reference_world() -> FakeCompositor {
-    let comp = FakeCompositor::new();
-    let double = MirrorValue::Double;
-    comp.add_node(
-        20,
-        ROOT,
-        "screen",
-        vec![
-            ("screen_x", double(0.0)),
-            ("screen_y", double(0.0)),
-            ("screen_width", double(1000.0)),
-            ("screen_height", double(800.0)),
-            ("x", double(0.0)),
-            ("y", double(0.0)),
-            ("width", double(1000.0)),
-            ("height", double(800.0)),
-            ("primary", MirrorValue::Bool(true)),
-        ],
-    );
-    comp.add_node(21, ROOT, "seat", vec![("name", text("seat0"))]);
-    comp.add_window(40, "Terminal", "foot");
-    comp
-}
-
-/// Runs the TypeScript shell `source` over `comp`: the frames before and after each step of `steps`, which may create windows.
-fn reference_run(comp: &FakeCompositor, source: &str, mut steps: impl FnMut(&FakeCompositor, &mut Reference)) {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let root = fs::canonicalize(dir.path()).expect("the temp dir exists");
-    fs::write(root.join("shell.ts"), source).expect("shell.ts is written");
-    let clock = ManualClock::default();
-    let mut config =
-        JsShellConfig::new(&root).with_stock(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/js"));
-    config.entry_budget = Duration::from_secs(5);
-    config.frame_budget = Duration::from_secs(10);
-    config.clock = std::sync::Arc::new(clock);
-    let mut shell = Reference::new(comp, config);
-    let diagnostics = shell.load_entry(Path::new("shell.ts")).expect("shell.ts loads");
-    assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    for _ in 0..6 {
-        shell.frame().expect("a frame");
-    }
-    steps(comp, &mut shell);
-}
-
-fn settle(shell: &mut Reference) {
-    for _ in 0..6 {
-        let diagnostics = shell.frame().expect("a frame").diagnostics;
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    }
-}
-
-fn rect_of(comp: &FakeCompositor, id: u64) -> Option<[f64; 4]> {
-    comp.exists(id).then(|| {
-        [
-            comp.number(id, "x"),
-            comp.number(id, "y"),
-            comp.number(id, "width"),
-            comp.number(id, "height"),
-        ]
-    })
-}
-
-/// What a step shows, as a fixture holds it.
-fn rects_json(rects: &[(u64, Option<[f64; 4]>)]) -> Value {
-    Value::Array(
-        rects
+/// The steps of the fixture `name`: each step's name and the windows it shows.
+fn reference_steps(name: &str) -> Vec<(String, Rects)> {
+    let fixture = reference::fixtures().read_json(name);
+    let rect = |value: &Value| -> Option<[f64; 4]> {
+        let numbers: Vec<f64> = value
+            .as_array()?
             .iter()
-            .map(|(id, rect)| json!({ "id": id, "rect": rect }))
-            .collect(),
-    )
+            .map(|number| number.as_f64().expect("a number"))
+            .collect();
+        <[f64; 4]>::try_from(numbers).ok()
+    };
+    fixture["steps"]
+        .as_array()
+        .expect("the steps")
+        .iter()
+        .map(|step| {
+            let windows = step["windows"]
+                .as_array()
+                .expect("the windows")
+                .iter()
+                .map(|window| (window["id"].as_u64().expect("an id"), rect(&window["rect"])))
+                .collect();
+            (step["step"].as_str().expect("a name").to_owned(), windows)
+        })
+        .collect()
 }
 
 #[test]
-fn floating_placement_matches_the_typescript_std() {
-    let comp = reference_world();
-    let seen = std::cell::RefCell::new(Vec::new());
-    reference_run(
-        &comp,
-        "import \"gnoblin/std\";\nimport \"gnoblin/std/layout\";\nexport {};\n",
-        |comp, shell| {
-            settle(shell);
-            comp.create_window(41, "Files", "nautilus");
-            settle(shell);
-            comp.create_window(42, "Editor", "code");
-            settle(shell);
-            *seen.borrow_mut() = [40, 41, 42].map(|id| (id, rect_of(comp, id))).to_vec();
-        },
-    );
-    let reference = seen.into_inner();
-    reference::fixtures().json(
-        "examples_floating_placement",
-        &json!({ "steps": [{ "step": "three", "windows": rects_json(&reference) }] }),
-    );
-    if oracle::recording() {
-        return;
-    }
-
+fn floating_placement_matches_the_reference() {
+    let reference = reference_steps("examples_floating_placement");
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02", &stage.std_shell);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     let native = step(&stdout, "three");
     assert_eq!(
-        native, reference,
-        "the native std places the first three windows as the TypeScript std does\nnative: {stdout}"
+        (String::from("three"), native),
+        reference[0],
+        "the native std places the first three windows as the reference says\nnative: {stdout}"
     );
 }
 
@@ -597,76 +521,9 @@ fn example_6_arranges_the_clients_of_a_workspace_in_columns_as_they_open_and_clo
 
 // ---- the tiling layouts against the reference ------------------------------------------------------------------------------
 
-/// The TypeScript std on the same four windows and the same six layouts, switched the way the fixture's chords switch them.
-fn reference_layouts() -> Vec<(String, Rects)> {
-    let comp = reference_world();
-    let seen = std::cell::RefCell::new(Vec::new());
-    // `gnoblin/std/layout` is only in the TypeScript library, which is what picks it as the reference over the generated classes
-    // (`crates/gnoblin-js/src/choice.rs`).
-    let source = "import \"gnoblin/std\";\n\
-        import \"gnoblin/std/layout\";\n\
-        import { Workspace, MasterStackLayout, GridLayout, MonocleLayout } from \"gnoblin/std\";\n\
-        const g = globalThis as any;\n\
-        g.g = g;\n\
-        g.main = new Workspace({ id: \"main\", layout: new MasterStackLayout(), gaps: { inner: 6, outer: 12 } });\n\
-        gnoblin.workspaces.add(g.main);\n\
-        g.MasterStackLayout = MasterStackLayout; g.GridLayout = GridLayout; g.MonocleLayout = MonocleLayout;\n";
-    reference_run(&comp, source, |comp, shell| {
-        settle(shell);
-        for (id, title) in [(41, "Files"), (42, "Editor"), (43, "Browser")] {
-            comp.create_window(id, title, "app");
-            settle(shell);
-        }
-        comp.external_set(42, "focused", MirrorValue::Bool(true));
-        settle(shell);
-        let layouts = [
-            ("Super+1", "new MasterStackLayout()"),
-            (
-                "Super+2",
-                "new MasterStackLayout({ ratio: 0.6, masterCount: 2, gap: 4, orientation: 'right' })",
-            ),
-            ("Super+3", "new GridLayout()"),
-            ("Super+4", "new GridLayout({ columns: 3, fill: 'column' })"),
-            ("Super+5", "new MonocleLayout()"),
-            ("Super+6", "new MasterStackLayout({ orientation: 'top' })"),
-        ];
-        for (chord, layout) in layouts {
-            shell
-                .eval(&format!("g.main.layout = {layout};"))
-                .expect("the layout is set");
-            settle(shell);
-            seen.borrow_mut().push((
-                chord.to_owned(),
-                [40, 41, 42, 43].map(|id| (id, rect_of(comp, id))).to_vec(),
-            ));
-        }
-        shell
-            .eval("g.main.layout = new MasterStackLayout();")
-            .expect("the layout is set");
-        settle(shell);
-        comp.destroy(41);
-        settle(shell);
-        seen.borrow_mut().push((
-            "closed".to_owned(),
-            [40, 41, 42, 43].map(|id| (id, rect_of(comp, id))).to_vec(),
-        ));
-    });
-    seen.into_inner()
-}
-
 #[test]
-fn the_native_tiling_layouts_match_the_typescript_std() {
-    let reference = reference_layouts();
-    reference::fixtures().json(
-        "examples_tiling_layouts",
-        &json!({ "steps": reference.iter().map(|(name, rects)| json!({
-            "step": name,
-            "windows": rects_json(rects),
-        })).collect::<Vec<_>>() }),
-    );
-    if oracle::recording() {
-        return;
-    }
+fn the_native_tiling_layouts_match_the_reference() {
+    let reference = reference_steps("examples_tiling_layouts");
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "std_layouts", &stage.layouts);
     assert_eq!(code, 0, "{stdout}\n{stderr}");

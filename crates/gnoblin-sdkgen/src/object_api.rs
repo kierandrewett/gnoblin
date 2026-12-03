@@ -697,7 +697,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
         if let (Some(slots), Some((family, variant))) = (&slots, class.of) {
             let tag_at = slots
                 .iter()
-                .position(|slot| matches!(slot.slot, CarrySlot::Tag(_)))
+                .position(|slot| matches!(slot.slot, CarrySlot::Tag))
                 .ok_or_else(|| format!("the family `{}` has no `tag` property", family.name))?;
             let Type::Enum(tag_enum) = &slots[tag_at].field.ty else {
                 return Err(format!("the `tag` of the family `{}` is not an enum", family.name));
@@ -710,7 +710,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
             );
             for (index, slot) in slots.iter().enumerate() {
                 match &slot.slot {
-                    CarrySlot::Tag(_) => writes.push(format!("go::typed::ToVal::to_val(&{tag_value})")),
+                    CarrySlot::Tag => writes.push(format!("go::typed::ToVal::to_val(&{tag_value})")),
                     CarrySlot::Whole(own) => {
                         writes.push(format!("go::typed::ToVal::to_val(&self.{})", values::rust_field(own)));
                         reads.push(format!(

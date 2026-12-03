@@ -1,3 +1,0 @@
-const floating = new FloatingLayout({
-  triggers: { move: "Alt+MouseLeft+Drag", resize: null },
-});

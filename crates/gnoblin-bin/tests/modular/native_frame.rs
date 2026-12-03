@@ -1,4 +1,4 @@
-//! Example 27 run for real from the three languages: the shipped binary serving a shell that starts the decorations and fills each frame
+//! Example 27 run for real: the shipped binary serving a shell that starts the decorations and fills each frame
 //! with the stock titlebar, with real Wayland clients that map windows asking for server-side decorations.
 //!
 //! What is asserted is what the compositor's tree holds: the titlebar of the framed window is a canvas under the window whose paint list
@@ -7,9 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use crate::support::native_shell::{Gnoblin, Start, start_script, std_shells, wait_for_nodes};
+use crate::support::native_shell::{Gnoblin, std_shells, wait_for_nodes};
 use crate::support::{Mapper, scene};
-use crate::{copy_example, serving};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -93,24 +92,4 @@ fn the_shell_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) 
 fn example_27_a_std_shell_frames_windows_and_closes_one_with_the_fade() {
     let mut session = start_std(&std_shells().frame);
     the_shell_frames_windows_and_closes_one_with_the_fade(&mut session);
-}
-
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
-#[test]
-fn example_27_a_typescript_shell_frames_windows_and_closes_one_with_the_fade() {
-    let (_dir, mut session) = script_session("27-native-frame", "shell.ts");
-    the_shell_frames_windows_and_closes_one_with_the_fade(&mut session);
-}
-
-#[test]
-fn example_27_a_python_shell_frames_windows_and_closes_one_with_the_fade() {
-    let (_dir, mut session) = script_session("27-native-frame", "shell.py");
-    the_shell_frames_windows_and_closes_one_with_the_fade(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

@@ -1,6 +1,6 @@
-//! The plus form of a chord (`Super+Return`) claimed by a Rust, a Python and a TypeScript shell in a real session.
+//! The plus form of a chord (`Super+Return`) claimed by a Rust shell in a real session.
 //!
-//! The compositor's chord parser reads `Super+Return` as it reads `<Super>Return`, and no SDK rewrites the text on the way. So each shell below claims the chord as written, in a session that is the shipped binary on a
+//! The compositor's chord parser reads `Super+Return` as it reads `<Super>Return`, and no SDK rewrites the text on the way. So the shell below claims the chord as written, in a session that is the shipped binary on a
 //! headless backend, and the proof is what a user would see: the chord typed on a virtual keyboard reaches the shell, which starts
 //! the stand-in terminal that leaves a file behind. A claim the compositor refused would leave no file.
 
@@ -35,31 +35,4 @@ fn the_chord_starts_a_terminal(mut session: Gnoblin) {
 #[test]
 fn a_rust_shell_claims_the_plus_form_and_the_chord_reaches_it() {
     the_chord_starts_a_terminal(Gnoblin::start(Start::Compositor, &shells().plus, &[], &[]));
-}
-
-#[test]
-fn a_python_shell_claims_the_plus_form_and_the_chord_reaches_it() {
-    let directory = tempfile::tempdir().expect("a directory for the shell");
-    let shell = directory.path().join("shell.py");
-    std::fs::write(
-        &shell,
-        "from gnoblin import gnoblin\n\n\n@gnoblin.bind(\"Super+Return\")\ndef terminal():\n    gnoblin.spawn(\"foot\")\n\n\n\
-         gnoblin.log(\"python shell claimed Super+Return\", \"info\")\n",
-    )
-    .expect("the shell");
-    the_chord_starts_a_terminal(start_script(Start::Compositor, &shell, &[]));
-}
-
-#[test]
-fn a_typescript_shell_claims_the_plus_form_and_the_chord_reaches_it() {
-    let directory = tempfile::tempdir().expect("a directory for the shell");
-    let shell = directory.path().join("shell.ts");
-    std::fs::write(
-        &shell,
-        "import { gnoblin } from \"gnoblin\";\n\n\
-         gnoblin.input.primary.bind(\"Super+Return\", () => {\n    gnoblin.spawn([\"foot\"]);\n});\n\
-         console.log(\"typescript shell claimed Super+Return\");\n",
-    )
-    .expect("the shell");
-    the_chord_starts_a_terminal(start_script(Start::Compositor, &shell, &[]));
 }

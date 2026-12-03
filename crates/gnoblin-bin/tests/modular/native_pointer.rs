@@ -1,4 +1,4 @@
-//! Example 30, run for real from Rust and from Python: the shipped binary on a headless backend serving a shell that binds a pointer drag and
+//! Example 30, run for real: the shipped binary on a headless backend serving a shell that binds a pointer drag and
 //! a click on the seat's input context of the core. A virtual keyboard holds `Super` and a virtual pointer presses, moves and lets go of a
 //! button, as a device would. What is asserted is what the shell logs:
 //!
@@ -8,15 +8,12 @@
 //! - generation 2 then follows a drag of its own.
 //!
 //! The tiers, scopes, a window that closes under a drag, the threshold and the objects a shell implements are tested against a fake
-//! compositor in `crates/gnoblin-core-impl/tests/input.rs`, which also replays the fixtures of the TypeScript matcher.
+//! compositor in `crates/gnoblin-core-impl/tests/input.rs`, which also replays the matcher's recorded fixtures.
 
 use std::fs;
 use std::path::Path;
 
-use crate::support::native_shell::{
-    Gnoblin, Home, Launch, Pointer, Start, Typist, pointer_generations, screen_size, shells, start_script,
-};
-use crate::{copy_example, save, serving};
+use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Typist, pointer_generations, screen_size, shells};
 
 /// The evdev codes of the buttons the test presses.
 const BTN_LEFT: u32 = 272;
@@ -168,19 +165,4 @@ fn example_30_a_rust_shell_follows_a_drag_and_a_reload_cancels_the_drag_in_fligh
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     assert_the_drag_is_cancelled_by_a_reload(&mut session, || swap_in(&built.v2, &live));
-}
-
-#[test]
-fn example_30_a_python_shell_follows_a_drag_and_a_reload_cancels_the_drag_in_flight() {
-    let dir = copy_example("30-native-pointer");
-    let path = dir.path().join("shell.py");
-    let mut session = start_script(Start::Compositor, &path, &[]);
-    serving(&mut session);
-    let text = fs::read_to_string(&path).expect("the shell");
-    assert_the_drag_is_cancelled_by_a_reload(&mut session, || {
-        let next = text.replace("GENERATION = 1", "GENERATION = 2");
-        assert_ne!(next, text, "the example has the constant this test edits");
-        save(&path, &next);
-    });
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

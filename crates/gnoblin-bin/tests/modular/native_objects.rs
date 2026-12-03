@@ -1,4 +1,4 @@
-//! Example 26 run for real from the three languages: the shipped binary serving a shell that makes a workspace through the classes of
+//! Example 26 run for real: the shipped binary serving a shell that makes a workspace through the classes of
 //! `libgnoblin-std`, with real Wayland clients that map windows.
 //!
 //! The shell gives its workspace the library's master and stack layout, then, when a third window joins, a layout of its own (equal
@@ -8,9 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::support::native_shell::{Gnoblin, Start, start_script, std_shells};
+use crate::support::native_shell::{Gnoblin, std_shells};
 use crate::support::{Mapper, scene, snapshot};
-use crate::{copy_example, serving};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -87,24 +86,4 @@ fn the_workspace_is_laid_out_by_the_library_and_by_the_shell(session: &mut Gnobl
 fn example_26_a_std_shell_lays_out_a_workspace_with_its_own_layout_and_moves_a_divider() {
     let mut session = start_std(&std_shells().objects);
     the_workspace_is_laid_out_by_the_library_and_by_the_shell(&mut session);
-}
-
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
-#[test]
-fn example_26_a_typescript_shell_lays_out_a_workspace_with_its_own_layout_and_moves_a_divider() {
-    let (_dir, mut session) = script_session("26-native-objects", "shell.ts");
-    the_workspace_is_laid_out_by_the_library_and_by_the_shell(&mut session);
-}
-
-#[test]
-fn example_26_a_python_shell_lays_out_a_workspace_with_its_own_layout_and_moves_a_divider() {
-    let (_dir, mut session) = script_session("26-native-objects", "shell.py");
-    the_workspace_is_laid_out_by_the_library_and_by_the_shell(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

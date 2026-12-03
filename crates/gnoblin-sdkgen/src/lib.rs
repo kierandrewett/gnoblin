@@ -1,12 +1,11 @@
-//! `gnoblin-sdkgen`: every language SDK, generated from one description.
+//! `gnoblin-sdkgen`: the Rust SDK, its C header and the reference, generated from one description.
 //!
 //! The sources of truth are the schema catalog and the two ABI crates; [`SdkSpec`] is what they add up to, and a [`Target`]
 //! turns a spec into files. Nothing the generator writes is committed. Three call sites render it:
 //!
 //! | call site                                  | when                | what it does                                                            |
 //! | ------------------------------------------ | ------------------- | ----------------------------------------------------------------------- |
-//! | `build.rs` of an SDK or runtime crate      | every build         | [`emit_for_build`] writes that crate's targets into `OUT_DIR`             |
-//! | `cargo xtask dist install`                 | install             | writes the editor files into the prefix                                 |
+//! | `build.rs` of an SDK or library crate      | every build         | [`emit_for_build`] writes that crate's targets into `OUT_DIR`             |
 //! | `cargo xtask gen-sdks [--out DIR] [--check]` | by hand, in CI    | writes a readable copy (`target/sdk`), or checks the generator's output |
 //!
 //! The generator reads no clock, no environment variable and no locale, and orders everything by name, so two renders are
@@ -16,20 +15,15 @@
 //! Adding a language is one [`Target`] implementation and one line in [`targets`]; `contributing/sdk-generator.md` is the contract.
 //!
 //! The descriptions of the classes (the comments above each class, property, method, parameter, signal, signal field, enum and enum value
-//! in the schema files) are read once into [`SdkSpec::docs`], and the declaration targets (`object-types`, `object-api`) write them, with
-//! the range, unit, default, error codes and example of a member, as the doc comments of their language (`/** */`, a docstring, `///`).
-//! The generated reference of the website is the tool of each language run over those declarations, so a description is the same sentence
-//! in an editor, in TypeDoc, in Sphinx and in rustdoc. The `reference` target writes the same facts, and the declarations the other
-//! targets wrote, as one JSON file.
+//! in the schema files) are read once into [`SdkSpec::docs`], and the declaration target (`object-api`) writes them, with the range, unit,
+//! default, error codes and example of a member, as `///` doc comments. The `reference` target writes the same facts, and the declarations
+//! the Rust target wrote, as one JSON file, which the website's reference is built from.
 //!
 //! The targets, and the logical paths they write (relative to the output directory):
 //!
 //! | target       | writes                                                                                        |
 //! | ------------ | --------------------------------------------------------------------------------------------- |
 //! | `rust`       | `rust-core/generated.rs`: schema names, typed node classes, the error kinds, as one file       |
-//! | `std-dyn`    | `rust-std-dyn/generated.rs`: the dynamic call of every std table function                      |
-//! | `python`     | `python/gnoblin/`: typed node classes and `.pyi`, ABI constants, verbs, the std bindings       |
-//! | `typescript` | `js/gnoblin-core/generated/` and `js/gnoblin-std/generated/`: types, schema table, ABI, verbs  |
 //! | `reference`  | `reference/reference.json`: every class, member, enum and callback of the libraries, with its docs |
 
 pub mod abi_c;
@@ -39,26 +33,15 @@ mod coverage;
 mod declarations;
 mod describe;
 mod docs;
-#[cfg(test)]
-mod engines;
 mod layout_schema;
-mod layouts;
 mod model;
 mod object_api;
-mod object_js;
-mod object_py;
-mod object_script;
 mod objects;
-mod python;
 mod reference;
 mod rust;
-mod std_dyn;
 mod surface;
 mod text;
-mod typescript;
-mod typescript_std;
 mod values;
-mod verbs;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -75,15 +58,15 @@ pub const COMMAND: &str = "cargo xtask gen-sdks";
 /// The comment syntax of a generated file's banner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Comment {
-    /// `// text`: Rust, TypeScript, C.
+    /// `// text`: Rust, C.
     Slashes,
-    /// `# text`: Python, TOML, shell.
+    /// `# text`: TOML, shell.
     Hash,
 }
 
 /// One generated file.
 pub struct File {
-    /// The logical path, relative to the output directory (`python/gnoblin/std.py`).
+    /// The logical path, relative to the output directory (`reference/reference.json`).
     pub path: String,
     /// The comment syntax of the banner this file gets; `None` for a file that must not start with one.
     pub comment: Option<Comment>,
@@ -104,14 +87,8 @@ pub trait Target {
 pub fn targets() -> Vec<Box<dyn Target>> {
     vec![
         Box::new(rust::RustTarget),
-        Box::new(std_dyn::StdDynTarget),
-        Box::new(python::PythonTarget),
-        Box::new(typescript::TypeScriptTarget),
         Box::new(objects::ObjectsTarget),
         Box::new(object_api::ObjectApiTarget),
-        Box::new(object_script::ObjectJsTarget),
-        Box::new(object_script::ObjectPyTarget),
-        Box::new(object_script::ObjectTypesTarget),
         Box::new(reference::ReferenceTarget),
     ]
 }
@@ -293,7 +270,7 @@ pub fn emit_for_build(wanted: &[&str]) -> Vec<String> {
 
 /// What the `build.rs` of a crate that serves a catalog of its own calls (a test fixture, not a library of the desktop): renders the
 /// static catalog (`rust-objects/<stem>_catalog.rs`) and the typed API (`rust-objects/<stem>_api.rs`) of the namespace in the schema
-/// files under `dirs`, relative to the crate, into `OUT_DIR`, and its classes for the script languages (`script-objects/<stem>.{js,d.ts,py,pyi}`). The namespace is the one `dirs` declare.
+/// files under `dirs`, relative to the crate, into `OUT_DIR`. The namespace is the one `dirs` declare.
 pub fn emit_catalog_for_build(dirs: &[&str], stem: &str) {
     if let Err(error) = emit_catalog(dirs, stem) {
         eprintln!("[sdkgen] {error}");
@@ -328,15 +305,6 @@ fn emit_catalog(dirs: &[&str], stem: &str) -> Result<(), String> {
             object_api::render(&catalog, namespace)?,
         ),
     ];
-    // The classes of the same catalog for the script languages, so the fixture's tests can run a script against the library it serves.
-    let view = object_script::ScriptView::new(&catalog, namespace);
-    let mut files = files;
-    files.extend([
-        (format!("script-objects/{stem}.js"), object_js::render_js(&view)?),
-        (format!("script-objects/{stem}.d.ts"), object_js::render_dts(&view)?),
-        (format!("script-objects/{stem}.py"), object_py::render(&view, false)?),
-        (format!("script-objects/{stem}.pyi"), object_py::render(&view, true)?),
-    ]);
     write_files(Path::new(&out), &files)?;
     Ok(())
 }
@@ -418,10 +386,7 @@ mod tests {
             assert!(
                 [
                     "rust-core/",
-                    "rust-std-dyn/",
                     "rust-objects/",
-                    "python/",
-                    "js/",
                     "reference/"
                 ]
                 .iter()
@@ -451,24 +416,6 @@ mod tests {
             .1
     }
 
-    #[test]
-    fn a_python_stub_reads_an_object_as_absent_only_where_the_catalog_says_optional() {
-        let model = generated("object-types", "python/gnoblin/objects/model.pyi");
-        // `launches` is declared with no `optional`: a type checker must not make a script test it for `None`.
-        let launches = model
-            .lines()
-            .find(|line| line.contains("def launches(self) ->"))
-            .expect("the property is declared");
-        assert!(!launches.contains("None"), "{launches}");
-        // A member the catalog marks optional still answers `| None`.
-        // (A member the schema describes has its docstring under the header, so the line ends at the colon.)
-        assert!(
-            model.lines().any(|line| line.contains("def ")
-                && line.contains("-> ")
-                && (line.ends_with("| None: ...") || line.ends_with("| None:"))),
-            "an optional answer is `| None`"
-        );
-    }
 
     /// The lines of `text` that declare `member` (a getter, a property or an event), each of which a test then reads.
     fn declaring<'a>(text: &'a str, member: &str) -> Vec<&'a str> {
@@ -493,32 +440,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn typescript_reads_an_optional_scalar_property_as_possibly_undefined() {
-        let ts = generated("object-types", "js/gnoblin-core/generated/objects.d.ts");
-        for line in declaring(&ts, "readonly exitCode:") {
-            assert!(line.contains("number | undefined"), "{line}");
-        }
-        for line in declaring(&ts, "exitCodeChanged: [") {
-            assert!(line.contains("number | undefined"), "{line}");
-        }
-        for line in declaring(&ts, "repeatRate:") {
-            if !line.contains("Changed") && !line.contains("?:") {
-                assert!(line.contains("number | undefined"), "{line}");
-            }
-        }
-    }
-
-    #[test]
-    fn python_reads_an_optional_scalar_property_as_possibly_none() {
-        let py = generated("object-types", "python/gnoblin/objects/model.pyi");
-        for line in declaring(&py, "def exit_code(self) ->") {
-            assert!(line.contains("-> int | None"), "{line}");
-        }
-        for line in declaring(&py, "def repeat_rate(self) ->") {
-            assert!(line.contains("-> float | None"), "{line}");
-        }
-    }
 
     #[test]
     fn a_rust_change_event_of_an_optional_property_hands_the_closure_an_option() {
@@ -540,19 +461,12 @@ mod tests {
     }
 
     #[test]
-    fn a_schema_description_is_the_comment_of_its_member_in_every_language() {
+    fn a_schema_description_is_the_doc_comment_of_its_member() {
         let sentence = "True while the session has been idle for `ms` with no inhibitor.";
-        let typescript = generated("object-types", "js/gnoblin-core/generated/objects.d.ts");
-        assert!(typescript.contains(&format!("/** {sentence}")), "a TSDoc comment");
-        let python = generated("object-types", "python/gnoblin/objects/model.pyi");
-        assert!(python.contains(&format!("\"\"\"{sentence}")), "a docstring");
         let rust = generated("object-api", "rust-objects/model_api.rs");
         assert!(rust.contains(&format!("/// {sentence}")), "a doc comment");
-        // A class has its description as well, and a member an augment adds to a core class has the augment's.
-        assert!(typescript.contains("/** One idle watch."), "{}", &typescript[..400]);
+        // A member an augment adds to a core class has the augment's description.
         let moved = "Starts moving the window with the arrow keys.";
-        let std = generated("object-types", "js/gnoblin-std/generated/objects.d.ts");
-        assert!(std.contains(&format!("/** {moved}")), "the augment's member in TSDoc");
         let rust_std = generated("object-api", "rust-objects/std_api.rs");
         assert!(
             rust_std.contains(&format!("/// {moved}")),
@@ -589,26 +503,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_description_that_would_end_a_comment_does_not() {
-        let mut code = crate::text::CodeWriter::new("  ");
-        code.jsdoc("A star-slash */ in the text.");
-        code.pydoc("A \"\"\" in the text, and a quote at the end\"");
-        let text = code.finish();
-        assert_eq!(text.matches("*/").count(), 1, "only the comment's own end: {text}");
-        assert!(text.contains("\\\"\\\"\\\""), "{text}");
-        assert!(text.trim_end().ends_with("end\\\"\"\"\""), "{text}");
-    }
 
-    #[test]
-    fn a_python_stub_names_the_base_of_a_derived_class() {
-        let std = generated("object-types", "python/gnoblin/objects/std.pyi");
-        assert!(std.contains("class Camera3D(SceneNode):"), "a camera is a scene node");
-        assert!(std.contains("class View(SceneNode):"), "a view is a scene node");
-    }
-
-    /// A service is reached with `get`, in Rust as in TypeScript and Python, so a failure to reach it names `Class.get`: the target a
-    /// script reads must be the same word in all three languages.
+    /// A service is reached with `get`, so a failure to reach it names `Class.get`.
     #[test]
     fn a_rust_service_names_get_as_the_target_of_a_failed_get() {
         let model = generated("object-api", "rust-objects/model_api.rs");

@@ -1,7 +1,7 @@
-//! Example 42 run for real from the three languages: the shipped binary serving a shell that reads the services library's `media`, with two
+//! Example 42 run for real: the shipped binary serving a shell that reads the services library's `media`, with two
 //! fake `org.mpris.MediaPlayer2.*` players on a private session bus (`DBUS_SESSION_BUS_ADDRESS`).
 //!
-//! What is asserted is what each shell logs and what the fakes record:
+//! What is asserted is what the shell logs and what the fakes record:
 //!
 //! 1. the shell reads both players: their identity, playback, title and artists, and no active player while neither has played;
 //! 2. the first fake starts playing: the shell is told its playback, and it is the active player;
@@ -10,9 +10,7 @@
 //! 4. the second fake (paused at 5 s) says it sought to 90 s with `Seeked`: the shell is told its position, 90;
 //! 5. the second fake starts playing: it is the active player, and `Super+p` now reaches it and not the first;
 //! 6. the first fake's track changes: the shell is told the new track;
-//! 7. the script shells are reloaded: the new generation reads both players at once, with their states and the active player (the
-//!    library's client kept its connection), and is told the next change;
-//! 8. the second fake leaves the bus: the shell is told it left and the first player is active again; then the first leaves too, and no
+//! 7. the second fake leaves the bus: the shell is told it left and the first player is active again; then the first leaves too, and no
 //!    player is active.
 
 use std::collections::HashMap;
@@ -28,7 +26,6 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 use crate::support::native_shell::{
     Gnoblin, Home, KEY_P, KEY_RIGHT, Launch, Typist, services_shells, staged_library_path,
 };
-use crate::{first_after, save_again, services_script};
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -335,14 +332,9 @@ fn wait_count(session: &mut Gnoblin, what: &str, marker: &str, count: usize) {
     });
 }
 
-/// Steps 1 to 6 and 8 of the module's list, with `reload` (step 7) between 6 and 8 for the script shells.
+/// Steps 1 to 7 of the module's list.
 #[track_caller]
-fn assert_the_media_keys_drive_the_active_player(
-    session: &mut Gnoblin,
-    first: Fake,
-    second: Fake,
-    reload: Option<&dyn Fn()>,
-) {
+fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: Fake, second: Fake) {
     session.wait_log("the shell read both players", |line| {
         line.contains("media ")
             && line.contains("available=true")
@@ -406,23 +398,6 @@ fn assert_the_media_keys_drive_the_active_player(
         line.contains("media track: Fake A Alpha Two by Ann")
     });
 
-    if let Some(reload) = reload {
-        let read = first_after(session, "media read:", reload);
-        assert!(
-            read.contains("available=true")
-                && reads(&read, "Fake A:playing:Alpha Two:Ann")
-                && reads(&read, "Fake B:playing:Beta One:Bob+Bea")
-                && read.contains("Fake A=200")
-                && read.contains("Fake B=none")
-                && read.contains("active=Fake B"),
-            "a reload keeps the library's client, so the new generation reads the players at once: {read}"
-        );
-        first.next_track("Alpha Three");
-        session.wait_log("the new generation was told the next change", |line| {
-            line.contains("media track: Fake A Alpha Three by Ann")
-        });
-    }
-
     drop(second);
     session.wait_log("the shell was told the second player left", |line| {
         line.contains("media left: Fake B")
@@ -457,29 +432,5 @@ fn example_42_a_rust_shell_reads_players_drives_the_active_one_and_hears_them_le
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    assert_the_media_keys_drive_the_active_player(&mut session, first, second, None);
-}
-
-/// A script shell of example 42 with the fakes, and a reload of it.
-fn script(file: &str) {
-    let bus = Bus::start();
-    let (first, second) = fakes(&bus);
-    let (dir, mut session) = services_script(
-        "42-services-media",
-        file,
-        &[("DBUS_SESSION_BUS_ADDRESS", bus.address())],
-    );
-    let path = dir.path().join(file);
-    assert_the_media_keys_drive_the_active_player(&mut session, first, second, Some(&|| save_again(&path)));
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
-}
-
-#[test]
-fn example_42_a_typescript_shell_drives_the_active_player_across_a_reload_and_hears_players_leave() {
-    script("shell.ts");
-}
-
-#[test]
-fn example_42_a_python_shell_drives_the_active_player_across_a_reload_and_hears_players_leave() {
-    script("shell.py");
+    assert_the_media_keys_drive_the_active_player(&mut session, first, second);
 }

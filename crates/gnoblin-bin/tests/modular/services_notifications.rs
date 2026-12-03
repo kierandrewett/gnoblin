@@ -1,8 +1,8 @@
-//! Example 43 run for real from the three languages: the shipped binary as a guardian session, so the services role runs and serves its
+//! Example 43 run for real: the shipped binary as a guardian session, so the services role runs and serves its
 //! notification agent on a private session bus (`DBUS_SESSION_BUS_ADDRESS`), a shell that serves notifications, and a `Notify` client on the
 //! same bus.
 //!
-//! What is asserted is what each shell logs and what the client receives:
+//! What is asserted is what the shell logs and what the client receives:
 //!
 //! 1. the shell serves: it logs that `serve` succeeded, and the client finds `org.freedesktop.Notifications` owned and the capabilities
 //!    the shell asked for;
@@ -10,12 +10,10 @@
 //!    client receives `ActionInvoked` and then `NotificationClosed` (dismissed), and the shell is told it closed;
 //! 3. the client replaces a notification (the shell is told, with the property that changed) and closes it (reason 3);
 //! 4. `Super+r` replies to a notification: the client receives `NotificationReplied`;
-//! 5. a notification that asked for 300 ms expires, and the shell is told;
-//! 6. the script shells are reloaded with a notification open: the name stays owned, the new generation lists the notification at once,
-//!    and `Super+d` dismisses it from the new generation.
+//! 5. a notification that asked for 300 ms expires, and the shell is told.
 //!
-//! A second test per language holds the name with another program first: `serve` fails `busy` and names it, `owner` reads it, and once
-//! it left, `Super+s` serves.
+//! A second test holds the name with another program first: `serve` fails `busy` and names it, `owner` reads it, and once it left,
+//! `Super+s` serves.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -29,10 +27,8 @@ use zbus::proxy::SignalStream;
 use zbus::{Connection, Proxy};
 
 use crate::support::native_shell::{
-    Gnoblin, Home, KEY_D, KEY_ENTER, KEY_R, KEY_S, Launch, Start, Typist, services_shells, staged_library_path,
-    start_script,
+    Gnoblin, Home, KEY_ENTER, KEY_R, KEY_S, Launch, Typist, services_shells, staged_library_path,
 };
-use crate::{copy_example, first_after, save_again};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -176,31 +172,18 @@ impl Client {
     }
 }
 
-/// A session of example 43's `file` (its Rust shell when there is none) on `bus`: the guardian, with its services role.
-fn start(bus: &Bus, file: Option<&str>) -> (Option<tempfile::TempDir>, Gnoblin) {
-    match file {
-        Some(file) => {
-            let dir = copy_example("43-services-notifications");
-            let session = start_script(
-                Start::Guardian,
-                &dir.path().join(file),
-                &[("DBUS_SESSION_BUS_ADDRESS", bus.address())],
-            );
-            (Some(dir), session)
-        }
-        None => {
-            let launch = Launch::guardian(&[])
-                .with_arg(services_shells().notifications.clone())
-                .with_env("LD_LIBRARY_PATH", &staged_library_path())
-                .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
-            (None, Gnoblin::launch(Home::new(), launch))
-        }
-    }
+/// A session of example 43 on `bus`: the guardian, with its services role.
+fn start(bus: &Bus) -> Gnoblin {
+    let launch = Launch::guardian(&[])
+        .with_arg(services_shells().notifications.clone())
+        .with_env("LD_LIBRARY_PATH", &staged_library_path())
+        .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+    Gnoblin::launch(Home::new(), launch)
 }
 
-/// Steps 1 to 6 of the module's list, with `reload` (step 6) for the script shells.
+/// Steps 1 to 5 of the module's list.
 #[track_caller]
-fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus, reload: Option<&dyn Fn()>) {
+fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
     // 1. The shell serves.
     session.wait_log("the shell read the notification service", |line| {
         line.contains("notifications read:")
@@ -270,57 +253,14 @@ fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus, reload: Op
         line.contains("notifications closed: Brief expired")
     });
 
-    // 6. A reload with a notification open: the name stays, and the new generation lists it.
-    let kept = client.notify(0, "Kept", &["a", "A"], 0);
-    session.wait_log("the shell was told it arrived", |line| {
-        line.contains("notifications added: Client:Kept:a")
-    });
-    if let Some(reload) = reload {
-        let read = first_after(session, "notifications read:", reload);
-        assert!(
-            client.owned(),
-            "a reload does not give the name back: {}",
-            session.log_text()
-        );
-        assert!(
-            read.contains("available=true") && read.contains("serving=true") && read.contains("open=Client:Kept:a"),
-            "a reload keeps the library's client and the agent's notifications, so the new generation reads them at once: {read}"
-        );
-        let mut typist = Typist::connect(&session.wayland());
-        typist.super_plus(KEY_D);
-        session.wait_log("the new generation dismissed it", |line| {
-            line.contains("notifications dismiss Kept: ok")
-        });
-        client.expect_closed(kept, 2);
-    }
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]
 fn example_43_a_rust_shell_serves_notifications_and_acts_on_them() {
     let bus = Bus::start();
-    let (_, mut session) = start(&bus, None);
-    assert_the_shell_serves_and_acts(&mut session, &bus, None);
-}
-
-/// A script shell of example 43 and a reload of it.
-fn script(file: &str) {
-    let bus = Bus::start();
-    let (dir, mut session) = start(&bus, Some(file));
-    let dir = dir.expect("a copy of the example");
-    let path = dir.path().join(file);
-    assert_the_shell_serves_and_acts(&mut session, &bus, Some(&|| save_again(&path)));
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
-}
-
-#[test]
-fn example_43_a_typescript_shell_serves_notifications_and_keeps_them_across_a_reload() {
-    script("shell.ts");
-}
-
-#[test]
-fn example_43_a_python_shell_serves_notifications_and_keeps_them_across_a_reload() {
-    script("shell.py");
+    let mut session = start(&bus);
+    assert_the_shell_serves_and_acts(&mut session, &bus);
 }
 
 /// The shell's `serve` fails `busy` while another program holds the name, `owner` names it, and `Super+s` serves once it left.
@@ -359,7 +299,8 @@ fn assert_serve_is_refused_while_another_daemon_holds_the_name(session: &mut Gno
     assert_ne!(client.owner(), rival_name);
 }
 
-fn busy(file: Option<&str>) {
+#[test]
+fn example_43_a_rust_shell_is_refused_while_another_daemon_holds_the_name() {
     let bus = Bus::start();
     let rival = block_on(async {
         let connection = Builder::address(bus.address())
@@ -372,21 +313,6 @@ fn busy(file: Option<&str>) {
             .expect("the rival takes the name");
         connection
     });
-    let (_dir, mut session) = start(&bus, file);
+    let mut session = start(&bus);
     assert_serve_is_refused_while_another_daemon_holds_the_name(&mut session, rival, &bus);
-}
-
-#[test]
-fn example_43_a_rust_shell_is_refused_while_another_daemon_holds_the_name() {
-    busy(None);
-}
-
-#[test]
-fn example_43_a_typescript_shell_is_refused_while_another_daemon_holds_the_name() {
-    busy(Some("shell.ts"));
-}
-
-#[test]
-fn example_43_a_python_shell_is_refused_while_another_daemon_holds_the_name() {
-    busy(Some("shell.py"));
 }

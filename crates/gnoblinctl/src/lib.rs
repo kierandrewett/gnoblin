@@ -19,7 +19,6 @@
 //! gnoblinctl [--json] <object> call <ID> <METHOD> [NAME=VALUE ...]
 //! gnoblinctl ipc dump [FILE]
 //! gnoblinctl completions <bash|zsh|fish> [--output PATH]
-//! gnoblinctl console [--eval EXPR]
 //! gnoblinctl log [--dir DIR] [--level LEVEL] [--role ROLE] [--target TARGET] [--limit N]
 //!     [--since TIME] [--until TIME] [--follow [--interval DURATION]]
 //! ```
@@ -90,10 +89,7 @@ mod args;
 mod cli;
 mod commands;
 mod connection;
-mod console;
 mod dump;
-mod init;
-mod js;
 mod logs;
 mod output;
 mod shell;
@@ -102,7 +98,6 @@ mod value;
 mod verbs;
 
 pub use connection::{ConnectFailure, Connection, SocketConnection};
-pub use console::{ConsoleOptions, console_socket, run_console};
 // Where the socket is and the transport over it are the client library's, because
 // every client of the IPC has to find the same file and speak the same handshake.
 pub use gnoblin_client::unix::{DEFAULT_SOCKET, RUNTIME_VARIABLE, SOCKET_VARIABLE, UnixTransport, socket_path};
@@ -139,38 +134,17 @@ pub fn run(
         cli::Invocation::IpcDump { source } => dump::run(&source, out, err),
         cli::Invocation::Completions { shell, output } => completions(shell, output, out, err),
         cli::Invocation::Log { request } => logs::run(&request, out, err),
-        cli::Invocation::Check { file, types, json } => {
-            if js::runs_in_dry_run_host(&file) {
-                js::check(&file, types, json, out, err)
-            } else {
-                // Not a module the shell runtime loads: the configuration check, as `config validate`.
-                match verbs::validate(Some(&file), json, out) {
-                    Ok(code) => code,
-                    Err(failure) => failure.report(err, json),
-                }
-            }
-        }
-        cli::Invocation::TypesInit { dir, json } => js::types_init(dir.as_deref(), json, out, err),
-        cli::Invocation::ConfigInit(options) => init::config_init(&options, out, err),
         cli::Invocation::ShellList { json } => match shell::list(json, out) {
             Ok(code) => code,
             Err(failure) => failure.report(err, json),
         },
-        cli::Invocation::Console { eval, json } => console::run_process(eval.as_deref(), json, out, err),
         cli::Invocation::Verb {
             verb: verbs::Verb::ConfigValidate { path },
             json,
-        } => {
-            match path {
-                // A TypeScript or JavaScript config is checked as `check` does, in a `gnoblin --role check` process: it runs in the dry-run
-                // host, so the file is refused for the reasons the shell would give.
-                Some(path) if js::runs_in_dry_run_host(&path) => js::check(&path, false, json, out, err),
-                path => match verbs::validate(path.as_deref(), json, out) {
-                    Ok(code) => code,
-                    Err(failure) => failure.report(err, json),
-                },
-            }
-        }
+        } => match verbs::validate(path.as_deref(), json, out) {
+            Ok(code) => code,
+            Err(failure) => failure.report(err, json),
+        },
         cli::Invocation::Verb { verb, json } => match connection.connect() {
             Ok(mut client) => verbs::execute(&mut client, &verb, json, out, err),
             Err(failure) => {

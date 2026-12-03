@@ -1,4 +1,4 @@
-//! Example 29 run for real from the three languages: the shipped binary serving a shell that starts the window menu of `libgnoblin-std`,
+//! Example 29 run for real: the shipped binary serving a shell that starts the window menu of `libgnoblin-std`,
 //! with a real Wayland client that asks for its window menu.
 //!
 //! A client asks with `xdg_toplevel.show_window_menu` and the serial of a button press, which the test earns with a click of a virtual
@@ -10,10 +10,10 @@
 use gnoblin_proto::tree::snapshot_node::Properties;
 
 use crate::support::native_shell::{
-    BTN_LEFT, Gnoblin, KEY_DOWN, KEY_ENTER, KEY_G, Pointer, Start, Typist, start_script, std_shells, wait_for_nodes,
+    BTN_LEFT, Gnoblin, KEY_DOWN, KEY_ENTER, KEY_G, Pointer, Typist, std_shells, wait_for_nodes,
 };
 use crate::support::{Mapper, Window, scene};
-use crate::{copy_example, screen_of, serving};
+use crate::screen_of;
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -158,24 +158,4 @@ fn a_client_asks_for_its_menu_and_the_card_answers(session: &mut Gnoblin) {
 fn example_29_a_std_shell_starts_the_window_menu_and_a_client_asks_for_it() {
     let mut session = start_std(&std_shells().menus);
     a_client_asks_for_its_menu_and_the_card_answers(&mut session);
-}
-
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
-#[test]
-fn example_29_a_typescript_shell_starts_the_window_menu_and_a_client_asks_for_it() {
-    let (_dir, mut session) = script_session("29-native-menus", "shell.ts");
-    a_client_asks_for_its_menu_and_the_card_answers(&mut session);
-}
-
-#[test]
-fn example_29_a_python_shell_starts_the_window_menu_and_a_client_asks_for_it() {
-    let (_dir, mut session) = script_session("29-native-menus", "shell.py");
-    a_client_asks_for_its_menu_and_the_card_answers(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

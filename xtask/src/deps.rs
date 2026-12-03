@@ -125,12 +125,10 @@ const HUB_FRAME: &str = "gnoblin-render-frame";
 ///
 /// `gnoblin-plugin-host` is the language-neutral host of the shell: generations, the loader, the
 /// strike policy, the watcher and the reload protocol.
-/// The core library (`gnoblin-core-impl`) and the JavaScript runtime both consume it, so it is
-/// below both: it may name the ABI types and the log facade and no compositor or engine crate.
-/// The edge from the compositor side to it is allowed, because clients are hosted by the
-/// compositor and not the reverse.
+/// The core library (`gnoblin-core-impl`) consumes it, so it is below it: it may name the ABI types
+/// and the log facade and no compositor or engine crate. The edge from the compositor side to it is
+/// allowed, because clients are hosted by the compositor and not the reverse.
 const CLIENT_SIDE: &[&str] = &[
-    "gnoblin-js",
     "gnoblin-plugin-host",
     "gnoblin-services-role",
     "gnoblin-tree-client",
@@ -147,7 +145,6 @@ const SDK: &[&str] = &[
     "gnoblin-object",
     "gnoblin-core",
     "gnoblin-std-abi",
-    "gnoblin-std-dyn",
     "gnoblin-std",
     "gnoblin-services-abi",
     "gnoblin-services",
@@ -166,8 +163,6 @@ const IMPL: &[&str] = &[
     "gnoblin-core-impl",
     "gnoblin-std-impl",
     "gnoblin-services-impl",
-    "gnoblin-runtime-js",
-    "gnoblin-runtime-python",
 ];
 
 /// The services tier: the library of desktop services beside std (its ABI, its SDK and the library). It depends on the core only, and
@@ -180,7 +175,6 @@ const STD: &[&str] = &[
     "gnoblin-a11y",
     "gnoblin-std",
     "gnoblin-std-abi",
-    "gnoblin-std-dyn",
     "gnoblin-std-impl",
     "gnoblin-std-portal",
     "gnoblin-std-wm",
@@ -221,9 +215,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-bin",
     "gnoblin-fixture-launcher",
-    "gnoblin-fixture-runtime-test",
     "gnoblin-fixture-shell-hot",
-    "gnoblin-js",
     "gnoblin-lock-auth",
     "gnoblin-macros",
     "gnoblin-plugin-host",
@@ -233,7 +225,6 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-render-vulkan",
     "gnoblin-std",
     "gnoblin-services",
-    "gnoblin-std-dyn",
     "gnoblin-wayland",
     "gnoblin-wlcs",
     "pam-gnoblin-keyring",
@@ -280,17 +271,11 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 /// (`gnoblin_main`), reached only through the link stub and never as a Cargo edge ([`core_through_abi`]).
 ///
 /// What remains are role entry points, named because the binary is what runs a role:
-/// `gnoblin-session` for the guardian, `gnoblin-js` (until the script runtime moves into the core's
-/// shell host) and `gnoblin-services-role` for the two roles the guardian starts, and
-/// `gnoblin-plugin-lookup`, the pure rule that names the shell a start runs. Each is the top of its
-/// own process, so an edge to it decides nothing the composition root decides — the compositor, the
-/// engine and the policy crates stay out of reach either way.
-const BINARY_ROOTS: &[&str] = &[
-    "gnoblin-session",
-    "gnoblin-js",
-    "gnoblin-services-role",
-    "gnoblin-plugin-lookup",
-];
+/// `gnoblin-session` for the guardian, `gnoblin-services-role` for the services role the guardian
+/// starts, and `gnoblin-plugin-lookup`, the pure rule that names the shell a start runs. Each is the
+/// top of its own process, so an edge to it decides nothing the composition root decides — the
+/// compositor, the engine and the policy crates stay out of reach either way.
+const BINARY_ROOTS: &[&str] = &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup"];
 
 /// Foundation crates the launcher names for itself: the `logging` section it reads before it installs the log of a role
 /// that is not the compositor's (`gnoblin-config`), and the IPC version `--version` prints (`gnoblin-proto`). Both are
@@ -942,15 +927,14 @@ fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
 /// What one process may name.
 ///
 /// The rule is about a process's *own* dependencies, not about the dependencies of the
-/// crates it links. `gnoblin` may name the composition root, the guardian and the two role
+/// crates it links. `gnoblin` may name the composition root, the guardian and the role
 /// entry crates, and nothing else of the workspace: a binary that named an engine or a
 /// policy crate directly would be a second composition root — two places deciding which
 /// backend runs, which IPC server serves and how a snapshot becomes an object.
 ///
 /// A role entry crate is a *client*, and this rule does not reach through it: `gnoblin-services-role`
 /// depends on `gnoblin-client`, the object model and the primitives because that is what a
-/// services role is, and `gnoblin-js` on the client and the configuration layer for the same
-/// reason. Constraining those edges here would be a second copy of `client-side-isolation`,
+/// services role is. Constraining those edges here would be a second copy of `client-side-isolation`,
 /// written from the other end, and it would forbid the one thing the role crates exist to do.
 ///
 /// A dev-dependency is exempt for the reason the plan gives: a test target may drive the
@@ -1221,7 +1205,7 @@ const PAM_KEYRING_CRATE: &str = "pam-gnoblin-keyring";
 
 /// The core library's scenario driver (feature `test-driver`, never in a shipped build: `dist-check` rejects its export) loads
 /// shells into one process and needs a compositor to drive them against, so `gnoblin-core-impl` takes the test kit's fake
-/// compositor as an optional dependency of that feature. It is the same fake the JavaScript runtime's tests use.
+/// compositor as an optional dependency of that feature.
 const TESTKIT_IN_THE_DRIVER: &str = "gnoblin-core-impl";
 
 /// The test kit and the parity harness are development dependencies only.
@@ -1391,8 +1375,7 @@ const SDKGEN_ALLOWED: &[&str] = &[
 ];
 
 /// The services library sits beside std, both above the core: it depends on the core and its own crates only, and no crate of the core
-/// or of std names one of its crates. The runtimes' call layer (`gnoblin-std-dyn`) is the one exception: it opens the library for the
-/// script runtimes, through its ABI crate. A development dependency is exempt.
+/// or of std names one of its crates. A development dependency is exempt.
 fn services_beside_std(package: &Package, dep: &Dep) -> Option<String> {
     if dep.kind == DepKind::Dev {
         return None;
@@ -1403,9 +1386,7 @@ fn services_beside_std(package: &Package, dep: &Dep) -> Option<String> {
             package.name, dep.name
         ));
     }
-    if !SERVICES.contains(&dep.name.as_str())
-        || (package.name == "gnoblin-std-dyn" && dep.name == "gnoblin-services-abi")
-    {
+    if !SERVICES.contains(&dep.name.as_str()) {
         return None;
     }
     if is_std(&package.name)
@@ -1423,16 +1404,13 @@ fn services_beside_std(package: &Package, dep: &Dep) -> Option<String> {
     None
 }
 
-/// The crates that run the generator: the SDK and runtime crates whose `build.rs` renders what they embed or include, and the workspace
+/// The crates that run the generator: the SDK and library crates whose `build.rs` renders what they embed or include, and the workspace
 /// automation that installs and checks it. The edge is a build dependency only (a development dependency for a test that reads the
 /// rendered files), so the generator is never part of a shell, a library or the session.
 const SDKGEN_USERS: &[&str] = &[
     "gnoblin-core",
     "gnoblin-std",
     "gnoblin-fixture-object-probe",
-    "gnoblin-std-dyn",
-    "gnoblin-js",
-    "gnoblin-runtime-python",
     "gnoblin-core-impl",
     "gnoblin-std-impl",
     "gnoblin-services",
@@ -1442,7 +1420,7 @@ const SDKGEN_USERS: &[&str] = &[
 
 /// The generator names only the catalog and the ABIs, and only the crates in [`SDKGEN_USERS`] name it, as a build dependency.
 ///
-/// `gnoblin-sdkgen` must not depend on `gnoblin-core`, `gnoblin-std`, `gnoblin-std-dyn`, `gnoblin-js` or the runtimes: they consume its
+/// `gnoblin-sdkgen` must not depend on `gnoblin-core`, `gnoblin-std` or the libraries: they consume its
 /// output, so an edge back would make the build cyclic and let a generated file describe the crate that includes it.
 fn sdkgen_isolation(package: &Package, dep: &Dep) -> Option<String> {
     if package.name == SDKGEN_CRATE {
@@ -1782,7 +1760,7 @@ mod tests {
             violations(&[("gnoblin-portal-filechooser", &["gnoblin-portal-ui"])]),
             Vec::<String>::new()
         );
-        let found = violations(&[("gnoblin-js", &["gnoblin-portal-ui"])]);
+        let found = violations(&[("gnoblin-services-role", &["gnoblin-portal-ui"])]);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("[portal-layering]"), "{found:?}");
     }
@@ -1801,11 +1779,10 @@ mod tests {
     }
 
     #[test]
-    fn the_core_library_and_the_javascript_runtime_may_depend_on_the_plugin_host() {
+    fn the_core_library_and_the_compositor_may_depend_on_the_plugin_host() {
         assert_eq!(
             violations(&[
                 ("gnoblin-core-impl", &["gnoblin-plugin-host"]),
-                ("gnoblin-js", &["gnoblin-plugin-host"]),
                 ("gnoblin-compositor", &["gnoblin-plugin-host"]),
             ]),
             Vec::<String>::new()
@@ -1896,7 +1873,6 @@ mod tests {
                 "gnoblin-bin",
                 &[
                     "gnoblin-session",
-                    "gnoblin-js",
                     "gnoblin-services-role",
                     "gnoblin-plugin-lookup",
                 ],
@@ -1915,13 +1891,6 @@ mod tests {
             violations(&[(
                 "gnoblin-services-role",
                 &["gnoblin-client", "gnoblin-model", "gnoblin-proto", "gnoblin-types"],
-            )]),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            violations(&[(
-                "gnoblin-js",
-                &["gnoblin-client", "gnoblin-config", "gnoblin-model", "gnoblin-proto"],
             )]),
             Vec::<String>::new()
         );
@@ -2514,12 +2483,7 @@ mod tests {
 
     #[test]
     fn the_generator_is_a_build_dependency_of_the_crates_that_embed_its_output() {
-        for user in [
-            "gnoblin-core",
-            "gnoblin-std-dyn",
-            "gnoblin-js",
-            "gnoblin-runtime-python",
-        ] {
+        for user in ["gnoblin-core", "gnoblin-std", "gnoblin-services"] {
             assert_eq!(
                 edge_violations(user, "gnoblin-sdkgen", "build"),
                 Vec::<String>::new(),
@@ -2527,14 +2491,14 @@ mod tests {
             );
         }
         assert_eq!(
-            edge_violations("gnoblin-runtime-python", "gnoblin-sdkgen", "dev"),
+            edge_violations("gnoblin-std-impl", "gnoblin-sdkgen", "dev"),
             Vec::<String>::new()
         );
         assert_eq!(
             edge_violations("xtask", "gnoblin-sdkgen", "normal"),
             Vec::<String>::new()
         );
-        for (user, kind) in [("gnoblin-core", "normal"), ("gnoblin-js", "normal")] {
+        for (user, kind) in [("gnoblin-core", "normal"), ("gnoblin-std", "normal")] {
             let found = edge_violations(user, "gnoblin-sdkgen", kind);
             assert!(
                 found.iter().any(|line| line.contains("[sdkgen-isolation]")),
@@ -2557,13 +2521,7 @@ mod tests {
                 "{dep}"
             );
         }
-        for dep in [
-            "gnoblin-core",
-            "gnoblin-std",
-            "gnoblin-std-dyn",
-            "gnoblin-js",
-            "gnoblin-js-types",
-        ] {
+        for dep in ["gnoblin-core", "gnoblin-std", "gnoblin-services"] {
             let found = edge_violations("gnoblin-sdkgen", dep, "normal");
             assert!(
                 found.iter().any(|line| line.contains("[sdkgen-isolation]")),
@@ -2599,7 +2557,7 @@ mod tests {
         for package in [
             "gnoblin-model",
             "gnoblin-wayland",
-            "gnoblin-js",
+            "gnoblin-plugin-host",
             "gnoblin-service-core",
             "gnoblin-core",
             "gnoblin-compositor",

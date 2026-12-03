@@ -1,10 +1,8 @@
-//! Example 40 run for real from the three languages: the shipped binary serving a shell that reads the battery from the services
-//! library, with a fake UPower on a private bus that stands for the system bus (`DBUS_SYSTEM_BUS_ADDRESS`).
+//! Example 40 run for real: the shipped binary serving a shell that reads the battery from the services library, with a fake UPower on a
+//! private bus that stands for the system bus (`DBUS_SYSTEM_BUS_ADDRESS`).
 //!
-//! What is asserted is what each shell logs: the battery as the fake serves it, a change of the charge told as `changed` with the new
-//! value, and `available` going false with `not-running` when the fake leaves the bus. The script shells are also reloaded: the new
-//! generation reads the battery at once, as the library's client still has it (no `starting`, so no new connection), and is told the
-//! next change.
+//! What is asserted is what the shell logs: the battery as the fake serves it, a change of the charge told as `changed` with the new
+//! value, and `available` going false with `not-running` when the fake leaves the bus.
 
 use futures_lite::future::block_on;
 use gnoblin_service_testkit::Bus;
@@ -12,7 +10,6 @@ use zbus::Connection;
 use zbus::connection::Builder;
 
 use crate::support::native_shell::{Gnoblin, Home, Launch, services_shells, staged_library_path};
-use crate::{first_after, save_again, services_script};
 
 const MANAGER_PATH: &str = "/org/freedesktop/UPower";
 const DEVICE_PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
@@ -97,10 +94,9 @@ fn reading(percentage: u32) -> String {
     format!("available=true reason= on_battery=true percentage={percentage} state=discharging time_left=3600")
 }
 
-/// The shell read the fake, was told a change, and, after `reload` (if any), was read again by a new generation that knew the battery
-/// at once; then the fake left and the shell was told.
+/// The shell read the fake and was told a change; then the fake left and the shell was told.
 #[track_caller]
-fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: Connection, reload: Option<&dyn Fn()>) {
+fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: Connection) {
     session.wait_log("the shell read the fake's battery", |line| {
         line.contains("battery ") && line.contains(&reading(50))
     });
@@ -108,17 +104,6 @@ fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: C
     session.wait_log("the shell was told the new charge", |line| {
         line.contains("battery changed:") && line.contains(&reading(40))
     });
-    if let Some(reload) = reload {
-        let first = first_after(session, "battery read:", reload);
-        assert!(
-            first.contains(&reading(40)),
-            "a reload keeps the library's client, so the new generation reads the battery at once: {first}"
-        );
-        set_percentage(&upower, 30.0);
-        session.wait_log("the new generation was told the next change", |line| {
-            line.contains("battery changed:") && line.contains(&reading(30))
-        });
-    }
     drop(upower);
     session.wait_log("the shell was told UPower left", |line| {
         line.contains("battery changed:") && line.contains("available=false reason=not-running")
@@ -136,32 +121,5 @@ fn example_40_a_rust_shell_reads_the_battery_is_told_a_change_and_hears_upower_l
         .with_env("DBUS_SYSTEM_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    assert_the_battery_is_read_followed_and_lost(&mut session, upower, None);
-}
-
-#[test]
-fn example_40_a_typescript_shell_reads_the_battery_keeps_it_across_a_reload_and_hears_upower_leave() {
-    let bus = Bus::start();
-    let upower = fake_upower(&bus);
-    let (dir, mut session) = services_script(
-        "40-services-battery",
-        "shell.ts",
-        &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())],
-    );
-    let file = dir.path().join("shell.ts");
-    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| save_again(&file)));
-}
-
-#[test]
-fn example_40_a_python_shell_reads_the_battery_keeps_it_across_a_reload_and_hears_upower_leave() {
-    let bus = Bus::start();
-    let upower = fake_upower(&bus);
-    let (dir, mut session) = services_script(
-        "40-services-battery",
-        "shell.py",
-        &[("DBUS_SYSTEM_BUS_ADDRESS", bus.address())],
-    );
-    let file = dir.path().join("shell.py");
-    assert_the_battery_is_read_followed_and_lost(&mut session, upower, Some(&|| save_again(&file)));
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
+    assert_the_battery_is_read_followed_and_lost(&mut session, upower);
 }
