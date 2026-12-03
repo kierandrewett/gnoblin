@@ -23,12 +23,14 @@
 //!   nothing of its section applied by a transaction: what the profile store gave it at connect may be a setting short
 //!   (one it dropped), or nothing (a profile bound to the monitor that was there before). So the connect step applies
 //!   the whole section to it, and until a transaction has taken the section the connector stays marked, so every later
-//!   document (a re-save, `gnoblinctl config reload`) tries the whole section again.
+//!   step that plans tries the whole section again: the next document, a reload of the same one (a re-save of
+//!   `config.kdl`, `gnoblinctl config reload`), or an output connected or removed on any connector.
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
 //!   default, in every profile the connector holds (one for each monitor that was on it), so a monitor that returns does
 //!   not bring it back; an output the document never mentioned keeps whatever a person set with `output apply`.
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
-//!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it.
+//!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it. A
+//!   refused section is tried again by the same steps as a marked connector's.
 //!
 //! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a shell's
 //! `screen.apply` or a `zwlr_output_management_v1` client), is left alone by `monitors.global-scale`
@@ -61,7 +63,7 @@ pub(crate) struct OutputSections {
     /// The outputs the last step saw, with the EDID identity each reported, so a connect, a removal or another monitor
     /// on an output runs a step.
     seen: Vec<(OutputId, Option<String>)>,
-    /// A new document arrived and has not been applied yet.
+    /// A new document arrived, or a reload asked for the one in force again, and the next step has to plan.
     dirty: bool,
 }
 
@@ -287,6 +289,13 @@ impl OutputSections {
     /// Takes a new document, which the next [`OutputSections::step`] applies.
     pub(crate) fn accept(&mut self, request: Option<Box<Outputs>>) {
         self.wanted = request.map(|outputs| outputs.output).unwrap_or_default();
+        self.dirty = true;
+    }
+
+    /// Has the next [`OutputSections::step`] try the document in force again, as a reload of a document that says nothing
+    /// new asks: a section its output refused, or one a monitor's connect could not drive, applies if it fits now. A
+    /// section in force is left as it is, since it differs in nothing from what was done.
+    pub(crate) fn retry(&mut self) {
         self.dirty = true;
     }
 
