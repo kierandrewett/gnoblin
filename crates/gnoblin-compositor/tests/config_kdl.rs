@@ -621,3 +621,151 @@ fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on
         store.load(&files.path("config.kdl")).ok().map(|_| ())
     });
 }
+
+/// The ends of a privileged session's connections.
+type Ends = Vec<(String, std::os::unix::net::UnixStream)>;
+
+/// A session over `files` whose shell's document is filed under `shell.ts`, filing the file's own document under `home`.
+fn start_with_shell_home(files: &Files, tap: &OutputTap, home: Option<DocumentHome>) -> (Session, Ends) {
+    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.ts"));
+    Session::start_privileged_configured(&["shell"], |config| {
+        config.output_tap = Some(tap.clone());
+        StartupDocument::from_config_file(files.source().with_shell_home(Some(shell_home.clone())), home.clone())
+            .apply_with(config, Some("headless"), &HostView::default(), None)
+            .expect("the headless backend is chosen");
+    })
+}
+
+#[test]
+fn a_config_kdl_broken_at_the_first_start_with_no_shell_home_keeps_nothing() {
+    let files = Files::new();
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let (session, tap) = files.start();
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[]);
+    // A reload is answered by the dispatcher, which applied the started document before it served anything.
+    let reload = Command::run(session.socket(), &["config", "reload"]);
+    assert_ne!(reload.code, 0, "the file is still broken");
+    let store = Store::new(files.state.path());
+    assert!(
+        store.load(&files.path("config.kdl")).is_err(),
+        "the defaults a broken file falls back to are not kept as its last good document"
+    );
+}
+
+#[test]
+fn a_config_kdl_broken_at_the_first_start_leaves_an_empty_shell_store_empty() {
+    let files = Files::new();
+    files.write("config.kdl", "input {\n    mouse {\n");
+    let tap = OutputTap::new();
+    let (session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[]);
+    let reload = Command::run(session.socket(), &["config", "reload"]);
+    assert_ne!(reload.code, 0, "the file is still broken");
+    let store = Store::new(files.state.path());
+    assert!(
+        store.load(&files.path("shell.ts")).is_err(),
+        "nothing is filed for the shell before it commits"
+    );
+    assert!(store.load(&files.path("config.kdl")).is_err());
+}
+
+/// The shell's last good document, kept from an earlier session.
+fn keep_for_the_shell(files: &Files) -> Store {
+    let store = Store::new(files.state.path());
+    let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
+    store.save(&files.path("shell.ts"), &kept).expect("kept for the shell");
+    store
+}
+
+/// The cursor size the store keeps for the shell.
+fn shell_cursor(files: &Files, store: &Store) -> Option<i64> {
+    store
+        .load(&files.path("shell.ts"))
+        .ok()
+        .and_then(|kept| kept.config.cursor)
+        .and_then(|cursor| cursor.size)
+}
+
+#[test]
+fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_shell() {
+    let files = Files::new();
+    let store = keep_for_the_shell(&files);
+    files.write("config.kdl", MOUSE_FAST);
+    let tap = OutputTap::new();
+    let (session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    wait_for("the reload sees the file gone", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (reload.code == 0).then_some(())
+    });
+    wait_for_settings(&tap, MOUSE, &[]);
+    // The store keeps one document. The shell has committed nothing, so nothing is filed for it: the file's last accepted
+    // document stays, and no empty document takes its place under the shell.
+    assert!(
+        store.load(&files.path("shell.ts")).is_err(),
+        "no empty document is filed for the shell"
+    );
+    let kept = store
+        .load(&files.path("config.kdl"))
+        .expect("the file's last good document");
+    assert!(kept.config.input.is_some(), "{:?}", kept.config);
+}
+
+#[test]
+fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_shells_last_good_document() {
+    let files = Files::new();
+    let store = keep_for_the_shell(&files);
+    let shell_home = DocumentHome::new(store.clone(), files.path("shell.ts"));
+    let tap = OutputTap::new();
+    // No file at the start: the session's document is filed under the shell.
+    let (session, _ends) = start_with_shell_home(&files, &tap, Some(shell_home));
+    add_devices(&tap);
+    files.write("config.kdl", "input {\n    mouse {\n");
+    wait_for("a reload names the syntax error", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (reload.code != 0).then_some(())
+    });
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    // The file never applied, so the session is not a `config.kdl` session and the reload is no longer answered from it.
+    wait_for("the reload no longer reads the file", || {
+        let reload = Command::run(session.socket(), &["config", "reload"]);
+        (!reload.err.contains("config.kdl:")).then_some(())
+    });
+    assert_eq!(shell_cursor(&files, &store), Some(24));
+    assert!(store.load(&files.path("config.kdl")).is_err());
+}
+
+#[test]
+fn config_kdl_deleted_and_written_again_applies_the_new_file_and_files_it_under_the_file() {
+    let files = Files::new();
+    let store = keep_for_the_shell(&files);
+    files.write("config.kdl", MOUSE_FAST);
+    let tap = OutputTap::new();
+    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let mut runtime = runtime(&mut ends);
+    add_devices(&tap);
+    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+
+    // An editor that saves by deleting the file and writing it again.
+    fs::remove_file(files.path("config.kdl")).expect("delete the file");
+    files.write("config.kdl", "cursor {\n    size 48\n}\n");
+    wait_for_settings(&tap, MOUSE, &[]);
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+    wait_for("the new file is kept under the file", || {
+        store
+            .load(&files.path("config.kdl"))
+            .ok()
+            .and_then(|kept| kept.config.cursor)
+            .and_then(|cursor| cursor.size)
+            .filter(|size| *size == 48)
+    });
+    assert!(
+        store.load(&files.path("shell.ts")).is_err(),
+        "the file was never gone for longer than a save, so nothing was filed for the shell in between"
+    );
+}

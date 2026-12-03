@@ -314,6 +314,9 @@ impl IpcServer {
             .as_ref()
             .is_some_and(crate::ConfigSource::exists)
             .then(|| started_with.clone());
+        // The started document is kept only when it is the file's own (read now, or the file's last accepted document
+        // standing in for a broken one): defaults that stand in for a file nothing was ever read from are no document.
+        let started_kept = config_source.as_ref().is_some_and(|source| source.accepted().is_some());
         let mut dispatcher = Dispatcher {
             store,
             observation,
@@ -338,7 +341,7 @@ impl IpcServer {
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
         };
         if let Some(started) = started {
-            dispatcher.apply_started(started);
+            dispatcher.apply_started(started, started_kept);
         }
         let dispatcher = spawn("gnoblin-ipc-dispatch", move || dispatcher.run(received), &path)?;
         // The guardian hands each privileged child's stream over the control socket, one
@@ -1459,7 +1462,8 @@ impl Dispatcher {
         };
         let decoded = gnoblin_config::Config::from_json_bytes(&document);
         let (config, document) = self.layered(decoded, document);
-        match self.accept(config, document) {
+        let keep = self.last_good.clone();
+        match self.accept(config, document, keep.as_ref()) {
             Ok(Accepted { revision, notices }) => {
                 if let Some(connection) = self.connections.get_mut(&client) {
                     connection.send(&Envelope::reply(
@@ -1506,8 +1510,8 @@ impl Dispatcher {
     }
 
     /// Accepts `config`, which `document` is the JSON of: records it under the next revision, saves it as the last accepted
-    /// document, and applies every setting a running compositor can apply. Both the runtime's commits and a `config.kdl` read
-    /// go through here, so the two cannot apply different things.
+    /// document in `keep` (when there is one), and applies every setting a running compositor can apply. Both the runtime's
+    /// commits and a `config.kdl` read go through here, so the two cannot apply different things.
     ///
     /// A document that did not decode is recorded, so the revision counts every commit the runtime made, and applies nothing:
     /// the settings keep their last values.
@@ -1520,6 +1524,7 @@ impl Dispatcher {
         &mut self,
         config: Result<gnoblin_config::Config, String>,
         document: Vec<u8>,
+        keep: Option<&crate::DocumentHome>,
     ) -> Result<Accepted, String> {
         // The X11 session the document asks for is worked out before the document is recorded, so
         // settings this process cannot run are refused and the last accepted document stays in force.
@@ -1544,7 +1549,7 @@ impl Dispatcher {
         };
         match config {
             Ok(config) => {
-                self.persist_last_good(&config);
+                Self::persist_last_good(keep, &config);
                 self.store.publish_settings(&config);
                 self.portal.configure(&config);
                 self.secret.configure(&config);
@@ -1619,10 +1624,13 @@ impl Dispatcher {
     }
 
     /// Applies the document a session with a `config.kdl` started with, as an accepted document, so every setting a running
-    /// compositor applies live is in force before the runtime has committed anything.
-    fn apply_started(&mut self, started: gnoblin_config::Config) {
+    /// compositor applies live is in force before the runtime has committed anything. It is kept as the last accepted document
+    /// only when `kept`: when it is the file's own, not the defaults a broken file that was never read falls back to, which
+    /// would replace what the store keeps with an empty document.
+    fn apply_started(&mut self, started: gnoblin_config::Config, kept: bool) {
         let document = started.document_json().into_bytes();
-        if let Err(message) = self.accept(Ok(started), document) {
+        let keep = self.last_good.clone().filter(|_| kept);
+        if let Err(message) = self.accept(Ok(started), document, keep.as_ref()) {
             log::warn!(area = "ipc", %message, "the document the session started with was not applied");
         }
     }
@@ -1635,6 +1643,10 @@ impl Dispatcher {
     ///   under the shell again.
     /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing applies nothing
     ///   and gives no new revision.
+    ///
+    /// The session changes what it reads and where it files the document only once the new document is accepted: a file that
+    /// appears broken leaves the session as it was, and nothing that was not accepted is filed anywhere. A file that came or
+    /// went while it was read (an editor that deletes it and writes it again) applies nothing and is read again.
     ///
     /// A problem that leaves no document (a syntax error, a missing include) keeps the running configuration and is the
     /// answer. A section that does not validate keeps the value it had.
@@ -1654,12 +1666,18 @@ impl Dispatcher {
             watcher.update(&watch);
         }
         file.source.record(watch, None);
-        // The file may have come or gone between the read and the watcher following it.
+        let path = file.source.path().to_path_buf();
+        let shell = file.shell.clone();
+        let shell_home = file.source.shell_home().cloned();
+        let store = file.source.store().cloned();
         if file.source.exists() != exists {
             file.due = Some(Instant::now());
+            let (revision, _) = self.requests.configuration();
+            return Ok(Accepted {
+                revision,
+                notices: Vec::new(),
+            });
         }
-        file.active = exists;
-        let path = file.source.path().to_path_buf();
         if !exists {
             if !was_active {
                 let (revision, _) = self.requests.configuration();
@@ -1668,13 +1686,18 @@ impl Dispatcher {
                     notices: Vec::new(),
                 });
             }
-            file.source.forget();
-            let shell = file.shell.clone();
-            // With no shell home nothing is kept: what the shell commits is not filed under a file that is gone.
-            self.last_good = file.source.shell_home().cloned();
-            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the shell committed");
+            // The document is what the shell committed, filed under the shell. A shell that has committed nothing has
+            // nothing to file, and the shell's home keeps what it had; with no shell home nothing is kept at all.
             let config = layer(shell.as_ref(), None).map_err(|report| report.to_string())?;
-            return self.accept_if_changed(config);
+            let keep = shell_home.as_ref().filter(|_| shell.is_some());
+            let accepted = self.accept_if_changed(config, keep)?;
+            if let Some(file) = &mut self.file_config {
+                file.source.forget();
+                file.active = false;
+            }
+            self.last_good = shell_home;
+            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the shell committed");
+            return Ok(accepted);
         }
         if !was_active {
             log::info!(area = "config", path = %path.display(), "config.kdl appeared; the configuration is read from it");
@@ -1683,19 +1706,18 @@ impl Dispatcher {
             |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
         // The file's document is kept under the file once there is one (a file that appeared or was repaired after a broken
-        // first read); a file that appeared broken leaves the shell's document where it is. A session that kept nothing for
-        // a shell files it in its store, when it has one.
-        let store = self.file_config.as_ref().and_then(|file| file.source.store().cloned());
-        self.last_good = match self.last_good.as_ref() {
+        // first read). A session that kept nothing for a shell files it in its store, when it has one.
+        let home = match self.last_good.as_ref() {
             Some(home) if home.source() == path => Some(home.clone()),
             Some(home) => Some(home.rekeyed(path.clone())),
             None => store.map(|store| crate::DocumentHome::new(store, path.clone())),
         };
-        let shell = self.file_config.as_ref().and_then(|file| file.shell.clone());
         let layered = layer(shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
         let before = self.requests.configuration().0;
-        let accepted = self.accept_if_changed(layered)?;
+        let accepted = self.accept_if_changed(layered, home.as_ref())?;
+        self.last_good = home;
         if let Some(file) = &mut self.file_config {
+            file.active = true;
             file.source.record(file.source.watch().clone(), Some(&reading.config));
         }
         let mut notices: Vec<wire::ConfigNotice> = reading
@@ -1718,8 +1740,13 @@ impl Dispatcher {
         })
     }
 
-    /// Accepts `config` unless it is the document in force: an edit that changes nothing gives no new revision.
-    fn accept_if_changed(&mut self, config: gnoblin_config::Config) -> Result<Accepted, String> {
+    /// Accepts `config` unless it is the document in force: an edit that changes nothing gives no new revision. An accepted
+    /// document is kept in `keep`.
+    fn accept_if_changed(
+        &mut self,
+        config: gnoblin_config::Config,
+        keep: Option<&crate::DocumentHome>,
+    ) -> Result<Accepted, String> {
         let document = config.document_json().into_bytes();
         let (revision, current) = self.requests.configuration();
         if document == current {
@@ -1728,7 +1755,7 @@ impl Dispatcher {
                 notices: Vec::new(),
             });
         }
-        self.accept(Ok(config), document)
+        self.accept(Ok(config), document, keep)
     }
 
     /// Reads the files again when a change that was seen has been quiet for [`DEBOUNCE`].
@@ -1750,13 +1777,12 @@ impl Dispatcher {
         self.flush();
     }
 
-    /// Save the accepted document where the services role reads it at start. The services role
-    /// decides `keyring.enabled` and `prompts.enabled` from that file before the runtime has
-    /// committed anything, so a commit that is not saved is invisible to them. A failed save only
-    /// means a restart cannot recover this document; the session keeps running on it. The document
-    /// is kept in the home the session's start-up document was read from; a session with none keeps nothing.
-    fn persist_last_good(&self, config: &gnoblin_config::Config) {
-        let Some(home) = &self.last_good else {
+    /// Saves the accepted document in `home`, where the services role reads it at start: the services role decides
+    /// `keyring.enabled` from that file before the runtime has committed anything, so a commit that is not saved is invisible
+    /// to it. A failed save only means a restart cannot recover this document; the session keeps running on it. With no home
+    /// nothing is kept.
+    fn persist_last_good(home: Option<&crate::DocumentHome>, config: &gnoblin_config::Config) {
+        let Some(home) = home else {
             return;
         };
         if let Err(error) = home.save(config) {
