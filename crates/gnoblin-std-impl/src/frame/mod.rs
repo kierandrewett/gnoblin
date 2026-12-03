@@ -195,6 +195,8 @@ pub(crate) struct ButtonPart {
     pub(crate) restore_icon: Option<String>,
     /// The icon the button had when it was made: what the maximise button shows while the window is not maximised.
     pub(crate) base_icon: String,
+    /// Whether the pointer is over the button, which then shows a round fill behind its icon.
+    pub(crate) hovered: bool,
 }
 
 /// What a row of window buttons adds to a box.

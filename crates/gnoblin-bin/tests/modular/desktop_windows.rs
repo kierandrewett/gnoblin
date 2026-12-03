@@ -4,6 +4,7 @@
 
 use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Window, flag_of, scene, snapshot};
+use gnoblin_proto::tree::snapshot_node::Properties;
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
@@ -145,5 +146,110 @@ fn the_launcher_gives_the_keyboard_back_when_it_closes() {
     keys.tap(KEY_Q);
     keys.tap(KEY_ENTER);
     wait_focused(&mut session, "typing");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The number property `key` of `node`, 0 when it does not carry it.
+fn number(node: &Properties, key: &str) -> f64 {
+    node.props
+        .iter()
+        .find(|prop| prop.key == key)
+        .map_or(0.0, |prop| prop.value_double)
+}
+
+/// The paint list of a canvas, as text.
+fn paint_of(node: &Properties) -> String {
+    node.props
+        .iter()
+        .find(|prop| prop.key == "content")
+        .and_then(|prop| gnoblin_paint::decode(&prop.value_bytes).ok())
+        .map(|list| format!("{:?}", list.ops))
+        .unwrap_or_default()
+}
+
+/// Whether `node` hangs, at any depth, from `ancestor`.
+fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
+    let mut at = node.parent;
+    for _ in 0..nodes.len() {
+        if at == ancestor {
+            return true;
+        }
+        match nodes.iter().find(|held| held.id == at) {
+            Some(held) if held.parent != at => at = held.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output: each node's
+/// place is relative to its parent, so the places up to the root add up.
+fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
+    let window = window_of(session, app)?.id;
+    let nodes = snapshot(&session.ipc());
+    let canvas = nodes
+        .iter()
+        .find(|node| {
+            node.class == "canvas"
+                && paint_of(node).contains(&format!("name: {icon:?}"))
+                && is_under(&nodes, node, window)
+        })?
+        .clone();
+    let (mut x, mut y) = (number(&canvas, "x"), number(&canvas, "y"));
+    let mut at = canvas.parent;
+    for _ in 0..nodes.len() {
+        let Some(node) = nodes.iter().find(|held| held.id == at) else {
+            break;
+        };
+        x += number(node, "x");
+        y += number(node, "y");
+        if node.parent == at {
+            break;
+        }
+        at = node.parent;
+    }
+    let rect = (x, y, number(&canvas, "width"), number(&canvas, "height"));
+    Some((canvas, rect))
+}
+
+/// The middle of a rectangle, as pointer coordinates.
+fn middle(rect: (f64, f64, f64, f64)) -> (u32, u32) {
+    ((rect.0 + rect.2 / 2.0) as u32, (rect.1 + rect.3 / 2.0) as u32)
+}
+
+/// Whether the window of `app` fills the work area of the headless output.
+fn fills(session: &Gnoblin, app: &str) -> bool {
+    window_of(session, app)
+        .is_some_and(|window| window.width >= f64::from(SCREEN.0) * 0.9 && window.height >= f64::from(SCREEN.1) * 0.8)
+}
+
+#[test]
+fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
+    // The titlebar's maximise button wrote the flag alone: the window stayed its size. It now asks the window policy, as a client's
+    // request does, and a button the pointer is over paints a round fill behind its icon.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "big", (500, 400));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut maximise = None;
+    session.wait_for("the titlebar has a maximise button", |session| {
+        maximise = button_of(session, "big", "window-maximize-symbolic");
+        maximise.is_some()
+    });
+    let (canvas, rect) = maximise.expect("the maximise button");
+    assert!(
+        !paint_of(&canvas).contains("Rect"),
+        "no fill before the pointer is over it: {}",
+        paint_of(&canvas)
+    );
+    let (x, y) = middle(rect);
+    pointer.move_to(x, y);
+    session.wait_for("the button under the pointer paints its hover fill", |session| {
+        button_of(session, "big", "window-maximize-symbolic")
+            .is_some_and(|(canvas, _)| paint_of(&canvas).contains("Rect"))
+    });
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the maximised window fills the work area", |session| {
+        flag_of(&session.ipc(), "big", "maximised") && fills(session, "big")
+    });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

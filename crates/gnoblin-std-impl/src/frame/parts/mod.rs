@@ -107,14 +107,15 @@ pub(crate) fn natural(ui: &Ui, cid: Cid, part: &FramePart, vertical: bool) -> Op
     }
 }
 
-/// What a canvas of a frame paints by itself when it is not the toolkit's own: the tile's letter, the ring, the glow. The handles paint
-/// nothing.
+/// What a canvas of a frame paints by itself when it is not the toolkit's own: the tile's letter, the ring, the glow, a window button the
+/// pointer is over. The handles paint nothing.
 pub(crate) fn paint(ui: &Ui, cid: Cid, part: &FramePart) -> Option<Result<Vec<PaintOp>, String>> {
     match &part.role {
         PartRole::AppIcon(icon) => Some(app_icon::paint(ui, cid, icon)),
         PartRole::Border(border) => Some(rings::border(ui, cid, part.frame, border)),
         PartRole::Glow(glow) => Some(rings::glow(ui, cid, glow)),
         PartRole::Handle(_) | PartRole::Handles(_) => Some(Ok(Vec::new())),
+        PartRole::Button(button) if button.hovered => Some(buttons::paint_hovered(ui, cid)),
         _ => None,
     }
 }
@@ -144,6 +145,10 @@ pub(crate) fn pointer(ui: &Rc<Ui>, cid: Cid, part: &FramePart, kind: u32, x: f64
     match &part.role {
         PartRole::Button(held) if kind == ui_en::POINTER_PRESS => {
             buttons::press(ui, part.frame, held.name, button, title)
+        }
+        PartRole::Button(_) if kind == ui_en::POINTER_ENTER || kind == ui_en::POINTER_LEAVE => {
+            buttons::hover(ui, cid, kind == ui_en::POINTER_ENTER);
+            false
         }
         PartRole::Handle(_) => handles::pointer(ui, cid, part.frame, (kind, x, y, button), title),
         _ => false,

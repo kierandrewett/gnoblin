@@ -307,7 +307,7 @@ pub(super) fn follow_frame(ui: &Ui, client: u64, was: &crate::floating::Inset, n
 }
 
 /// Fills the work area and keeps the floating rectangle. Refused (false) when the window is maximised or fullscreen already.
-pub(super) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
+pub(crate) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
     if nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
         return false;
     }
@@ -339,7 +339,7 @@ pub(super) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
 }
 
 /// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised.
-pub(super) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
+pub(crate) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
     if !nodes::flag(&ui.g, client, "maximised") {
         return false;
     }
@@ -382,7 +382,7 @@ fn leave_fullscreen(ui: &Rc<Ui>, client: u64) -> bool {
 
 /// Hides the window and hands the keyboard on: the topmost sibling still showing, or nobody. A window that did not hold the keyboard leaves
 /// it where it is. Refused (false) when it is minimised already.
-pub(super) fn minimise(ui: &Rc<Ui>, client: u64) -> bool {
+pub(crate) fn minimise(ui: &Rc<Ui>, client: u64) -> bool {
     if nodes::flag(&ui.g, client, "minimised") {
         return false;
     }
