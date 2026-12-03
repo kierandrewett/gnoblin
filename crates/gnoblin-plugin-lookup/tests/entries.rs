@@ -10,10 +10,19 @@ use support::Sandbox;
 
 fn by_name(sandbox: &Sandbox, name: &str) -> Result<Selection, DiscoveryError> {
     discover(&sandbox.environment, &Request::Name(name.to_owned()))
+        .map(|selected| selected.expect("an explicit request selects a shell or fails"))
 }
 
 fn by_path(sandbox: &Sandbox, path: impl Into<PathBuf>) -> Result<Selection, DiscoveryError> {
     discover(&sandbox.environment, &Request::Path(path.into()))
+        .map(|selected| selected.expect("an explicit request selects a shell or fails"))
+}
+
+/// What the lookup selects when nobody asked for a shell; a test that calls it expects one.
+fn discovered(sandbox: &Sandbox) -> Selection {
+    discover(&sandbox.environment, &Request::Discover)
+        .expect("no error")
+        .expect("found")
 }
 
 // Directories.
@@ -112,10 +121,7 @@ fn a_dangling_symlink_with_another_name_is_not_a_candidate() {
     let sandbox = Sandbox::new();
     sandbox.link("home/.local/share/gnoblin/shells/notes", &sandbox.at("not/there"));
     sandbox.touch("home/.local/share/gnoblin/shells/real.so");
-    assert_eq!(
-        discover(&sandbox.environment, &Request::Discover).expect("found").name,
-        "real"
-    );
+    assert_eq!(discovered(&sandbox).name, "real");
 }
 
 #[test]
@@ -341,10 +347,7 @@ fn a_launcher_named_default_wins_over_a_broken_launcher() {
     install_launcher(&sandbox, "broken", "path = \"/opt/gone.py\"\n");
     let script = sandbox.touch("opt/shell.py");
     install_launcher(&sandbox, "default", &format!("path = \"{}\"\n", script.display()));
-    assert_eq!(
-        discover(&sandbox.environment, &Request::Discover).expect("found").path,
-        script
-    );
+    assert_eq!(discovered(&sandbox).path, script);
 }
 
 #[test]

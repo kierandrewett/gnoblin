@@ -116,6 +116,8 @@ pub struct Shells {
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
     pub pointer: PathBuf,
+    /// The built-in default desktop (`crates/gnoblin-desktop`): what the guardian runs when no tier has a shell.
+    pub desktop: PathBuf,
 }
 
 /// Builds the shells into a target directory of their own, so this does not wait for the lock of the one the test run holds.
@@ -166,6 +168,8 @@ fn build_shells() -> Result<Shells, String> {
             "gnoblin-fixture-shell-settings",
             "-p",
             "gnoblin-example-native-errors",
+            "-p",
+            "gnoblin-desktop",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -191,6 +195,7 @@ fn build_shells() -> Result<Shells, String> {
         root: debug.join("libnative_root.so"),
         settings: debug.join("libshell_settings.so"),
         errors: debug.join("libnative_errors.so"),
+        desktop: debug.join("libgnoblin_desktop.so"),
     })
 }
 
@@ -825,11 +830,11 @@ impl Default for Home {
 }
 
 /// An installed layout of the launcher in a private prefix: `<prefix>/bin/gnoblin` (a copy of the one under test), the core
-/// library linked in `<prefix>/lib`, and the places a shell can be installed: `lib/gnoblin/shells` (where a launcher's `module`
-/// is relative to) and `share/gnoblin/default-shell` (the packaged default, tier 6).
+/// library linked in `<prefix>/lib`, and the places a module can be installed: `lib/gnoblin/shells` (where a launcher's `module`
+/// is relative to) and `lib/gnoblin/libgnoblin-desktop.so` (the built-in desktop).
 ///
-/// The launcher finds the packaged default from where it is installed, so a test that needs to see it, or to prove there is
-/// none, runs this copy instead of the binary in `target/`.
+/// The launcher finds the built-in desktop beside the core it is installed with, so a test that needs to see it, or to prove
+/// there is none, runs this copy instead of the binary in `target/`.
 pub struct Prefix {
     directory: tempfile::TempDir,
 }
@@ -867,9 +872,21 @@ impl Prefix {
         self.root().join("lib/gnoblin/shells")
     }
 
-    /// `<prefix>/share/gnoblin/default-shell`: the packaged default's directory.
-    pub fn default_shell_dir(&self) -> PathBuf {
-        self.root().join("share/gnoblin/default-shell")
+    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std
+    /// library it links beside the core, as an install has it: the session needs no `LD_LIBRARY_PATH`, which would find the build
+    /// tree's core (and the desktop beside it) before the prefix's.
+    pub fn install_desktop(&self) -> PathBuf {
+        let built = Path::new(BIN).parent().expect("the binary's directory");
+        std::os::unix::fs::symlink(
+            built.join("libgnoblin-std.so.1"),
+            self.root().join("lib/libgnoblin-std.so.1"),
+        )
+        .expect("std, linked: `cargo xtask stage` puts it beside the binary");
+        self.install(
+            &shells().desktop,
+            &self.root().join("lib/gnoblin"),
+            "libgnoblin-desktop.so",
+        )
     }
 
     /// Installs `from` under `directory` as `name`.

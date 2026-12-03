@@ -1,4 +1,5 @@
-//! The lookup: six tiers, first one that yields exactly one shell wins.
+//! The lookup: five tiers, first one that yields exactly one shell wins; when none has one, the session runs its built-in
+//! desktop.
 //!
 //! | Tier | Source |
 //! | ---- | ------ |
@@ -7,22 +8,20 @@
 //! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
 //! | 4 | `$XDG_DATA_HOME/gnoblin/shells/` |
 //! | 5 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
-//! | 6 | the packaged default, `<prefix>/share/gnoblin/default-shell/shell.<ext>` |
 //!
 //! Tiers 1 and 2 are explicit requests: a request that cannot be satisfied is an error, and the lookup never falls
 //! through to a lower tier, because a person who named a shell and got a different one has been misled. A tier with
-//! nothing in it is skipped. A tier with several shells is an ambiguity error, except that inside a tier 4, 5 or 6
+//! nothing in it is skipped. A tier with several shells is an ambiguity error, except that inside a tier 4 or 5
 //! directory a shell named `default` wins over the others. The first `XDG_DATA_DIRS` directory with any shell
 //! decides, so an earlier directory shadows a later one, which is XDG precedence.
 //!
-//! A name given to `--shell` or `GNOBLIN_SHELL` is looked up in tiers 4, 5 and 6 only, in that order. The packaged
-//! default is the shell named `default`.
+//! A name given to `--shell` or `GNOBLIN_SHELL` is looked up in tiers 4 and 5 only, in that order.
 
 use std::path::{Path, PathBuf};
 
 use crate::candidate::{
     Candidate, DEFAULT_NAME, DirectoryProblem, PathOutcome, candidates_at, conventional_candidates,
-    packaged_candidates, scan_shells_directory,
+    scan_shells_directory,
 };
 use crate::environment::Environment;
 use crate::error::{DiscoveryError, Installed, Searched, nearest};
@@ -90,13 +89,10 @@ pub(crate) struct Place {
 
 /// The shells of a place, or why it cannot be listed.
 pub(crate) fn scan_place(place: &Place, environment: &Environment) -> Result<Vec<Candidate>, DirectoryProblem> {
-    match place.tier {
-        Tier::Packaged => packaged_candidates(&place.directory),
-        _ => scan_shells_directory(&place.directory, place.tier, environment),
-    }
+    scan_shells_directory(&place.directory, place.tier, environment)
 }
 
-/// The directories names are looked up in, in order: tier 4, tier 5 and tier 6.
+/// The directories names are looked up in, in order: tier 4, then tier 5.
 pub(crate) fn nameable_places(environment: &Environment) -> Vec<Place> {
     let user = environment.user_shells_dir().map(|directory| Place {
         tier: Tier::UserShells,
@@ -106,11 +102,7 @@ pub(crate) fn nameable_places(environment: &Environment) -> Vec<Place> {
         tier: Tier::SystemShells,
         directory,
     });
-    let packaged = environment.packaged_default_dir.clone().map(|directory| Place {
-        tier: Tier::Packaged,
-        directory,
-    });
-    user.into_iter().chain(system).chain(packaged).collect()
+    user.into_iter().chain(system).collect()
 }
 
 /// What a set of candidates in one directory comes to.
@@ -275,35 +267,23 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// One directory of tier 4, 5 or 6 when nobody asked for a name: `Ok(None)` when it has nothing.
+    /// One directory of tier 4 or 5 when nobody asked for a name: `Ok(None)` when it has nothing.
     fn select_in_place(
         &self,
         place: &Place,
         index: usize,
         trace: &mut Trace,
     ) -> Result<Option<Selection>, DiscoveryError> {
-        let absent = |problem: &DirectoryProblem| match (place.tier, problem) {
-            (Tier::Packaged, DirectoryProblem::Missing) => "not installed".to_owned(),
-            _ => problem.describe(),
-        };
         let candidates = match scan_place(place, self.environment) {
             Ok(candidates) => candidates,
             Err(problem) => {
-                trace.set_place(place.tier, index, absent(&problem));
+                trace.set_place(place.tier, index, problem.describe());
                 return Ok(None);
             }
         };
         match pick_default(candidates) {
             None => {
-                trace.set_place(
-                    place.tier,
-                    index,
-                    if place.tier == Tier::Packaged {
-                        "not installed"
-                    } else {
-                        "empty"
-                    },
-                );
+                trace.set_place(place.tier, index, "empty");
                 Ok(None)
             }
             Some(Pick::One(candidate)) => self.select(&candidate, place.tier, None).map(Some),
@@ -315,21 +295,20 @@ impl<'a> Context<'a> {
     }
 }
 
-/// Select the shell to run.
+/// Select the shell to run: `Ok(None)` when no tier has one, and the session runs its built-in desktop.
 ///
 /// # Errors
 ///
-/// [`DiscoveryError`] when nothing is found, when several shells are equally preferred, or when an explicit request
-/// cannot be satisfied (an explicit request never falls through to a lower tier). Its `Display` is the text to print after
-/// `gnoblin: `.
-pub fn discover(environment: &Environment, request: &Request) -> Result<Selection, DiscoveryError> {
+/// [`DiscoveryError`] when several shells are equally preferred, or when an explicit request cannot be satisfied (an
+/// explicit request never falls through to a lower tier). Its `Display` is the text to print after `gnoblin: `.
+pub fn discover(environment: &Environment, request: &Request) -> Result<Option<Selection>, DiscoveryError> {
     let context = Context::new(environment);
     let mut trace = Trace::new(environment);
 
     // Tier 1.
     match request {
-        Request::Path(path) => return context.select_path(path, Source::CommandLine),
-        Request::Name(name) => return context.select_name(name, Source::CommandLine),
+        Request::Path(path) => return context.select_path(path, Source::CommandLine).map(Some),
+        Request::Name(name) => return context.select_name(name, Source::CommandLine).map(Some),
         Request::Discover => trace.set(Tier::CommandLine, "not given"),
     }
 
@@ -339,7 +318,8 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
             context.select_path(Path::new(value), Source::Environment)
         } else {
             context.select_name(&value.to_string_lossy(), Source::Environment)
-        };
+        }
+        .map(Some);
     }
     trace.set(Tier::Environment, "not set");
 
@@ -347,7 +327,7 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
     match environment.config_dir() {
         Some(directory) => match pick_default(conventional_candidates(&directory)) {
             None => trace.set(Tier::UserConfig, "none present"),
-            Some(Pick::One(candidate)) => return context.select(&candidate, Tier::UserConfig, None),
+            Some(Pick::One(candidate)) => return context.select(&candidate, Tier::UserConfig, None).map(Some),
             Some(Pick::Many(candidates)) => {
                 trace.set(Tier::UserConfig, format!("{} shells", candidates.len()));
                 return Err(context.ambiguous(candidates, Some(trace)));
@@ -356,7 +336,7 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
         None => trace.set(Tier::UserConfig, "no home directory"),
     }
 
-    // Tiers 4, 5 and 6, each place in order.
+    // Tiers 4 and 5, each place in order.
     let places = nameable_places(environment);
     if environment.user_shells_dir().is_none() {
         trace.set(Tier::UserShells, "no home directory");
@@ -364,16 +344,13 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Selectio
     if environment.system_shells_dirs().is_empty() {
         trace.set(Tier::SystemShells, "no absolute entry in XDG_DATA_DIRS");
     }
-    if environment.packaged_default_dir.is_none() {
-        trace.set(Tier::Packaged, "location unknown");
-    }
     let mut counts = [0_usize; 8];
     for place in &places {
         let index = counts[usize::from(place.tier.number())];
         counts[usize::from(place.tier.number())] += 1;
         if let Some(selection) = context.select_in_place(place, index, &mut trace)? {
-            return Ok(selection);
+            return Ok(Some(selection));
         }
     }
-    Err(DiscoveryError::NoShell { trace })
+    Ok(None)
 }

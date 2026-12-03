@@ -60,6 +60,10 @@ const STD_BUILT_NAME: &str = "libgnoblin_std_impl.so";
 /// What cargo names the services library's `cdylib` (`libgnoblin_services_impl.so`); dist installs it under the SONAME's name too.
 const SERVICES_BUILT_NAME: &str = "libgnoblin_services_impl.so";
 
+/// What cargo names the built-in desktop's `cdylib` (`crates/gnoblin-desktop`); dist installs it as `<libdir>/gnoblin/libgnoblin-desktop.so`,
+/// where the guardian looks for it.
+pub(crate) const DESKTOP_BUILT_NAME: &str = "libgnoblin_desktop.so";
+
 /// What the manifest records for a directory the install made, where a file has its sha256: the directory is ours while it
 /// stays empty, and is removed with the install only then (another package may install into it).
 const DIR_DIGEST: &str = "dir";
@@ -363,13 +367,11 @@ const ITEMS: &[InstallItem] = &[
         kind: Generated::TypesConfig,
         requires_built: CORE_BUILT_NAME,
     },
-    // The starter is the packaged default shell (section 7.2, tier 6): what `gnoblin` runs on a fresh install, and what `gnoblinctl
-    // config init` writes.
-    InstallItem::File {
-        from: InstallSource::Repo("shells/default/shell.ts"),
-        to: "share/gnoblin/default-shell/shell.ts",
-        mode: FileMode::Data,
-        template: false,
+    // The built-in desktop: the native module the guardian runs when no tier has a shell, which it looks for beside the core. It
+    // links std, so a build that wrote it wrote std too.
+    InstallItem::BuiltIfPresent {
+        name: DESKTOP_BUILT_NAME,
+        to: "@LIBDIR@/gnoblin/libgnoblin-desktop.so",
     },
     // The Python package a `.py` shell imports (`from gnoblin import gnoblin`) is embedded in the runtime and installed as no source. What
     // is installed is its declarations, for editors and type checkers: `share/gnoblin/types/python/`, a stub package with `py.typed`.
@@ -1840,16 +1842,15 @@ mod tests {
             assert!(matches!(entry.content, PlannedContent::Bytes(_)), "{generated}");
             assert_eq!(entry.mode, FileMode::Data);
         }
-        // The starter is installed as the packaged default shell, which discovery runs on a fresh install (tier 6).
-        let shell = with
+        // The built-in desktop is installed beside the core when the build wrote it, which the guardian runs on a fresh install.
+        let release = fake_build(&dir, None, Some(&core)).join("release");
+        fs::write(release.join(DESKTOP_BUILT_NAME), b"fake desktop").unwrap();
+        let with = plan(&repo_root(), &release, "lib64").unwrap();
+        let desktop = with
             .iter()
-            .find(|entry| entry.to == "share/gnoblin/default-shell/shell.ts")
-            .expect("the packaged default shell is planned");
-        assert_eq!(
-            shell.content,
-            PlannedContent::File(repo_root().join("shells/default/shell.ts"))
-        );
-        assert_eq!(shell.mode, FileMode::Data);
+            .find(|entry| entry.to == "lib64/gnoblin/libgnoblin-desktop.so")
+            .expect("the built-in desktop is planned");
+        assert_eq!(desktop.content, PlannedContent::File(release.join(DESKTOP_BUILT_NAME)));
     }
 
     #[test]

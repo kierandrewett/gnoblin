@@ -30,6 +30,7 @@ members = [
     "crates/gnoblin-compositor",
     "crates/gnoblin-config",
     "crates/gnoblin-config-codegen",
+    "crates/gnoblin-desktop",
     "crates/gnoblin-core",
     "crates/gnoblin-core-abi",
     "crates/gnoblin-core-impl",

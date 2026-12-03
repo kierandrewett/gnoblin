@@ -4,7 +4,7 @@ mod support;
 
 use std::path::PathBuf;
 
-use gnoblin_plugin_lookup::{DiscoveryError, Language, Request, Tier, list_shells};
+use gnoblin_plugin_lookup::{BUILT_IN_DESKTOP, DiscoveryError, Language, Request, Tier, list_shells};
 use support::Sandbox;
 
 fn table(sandbox: &Sandbox, request: &Request) -> String {
@@ -12,12 +12,15 @@ fn table(sandbox: &Sandbox, request: &Request) -> String {
 }
 
 #[test]
-fn an_empty_system_lists_only_the_header() {
+fn an_empty_system_lists_the_header_and_says_the_built_in_desktop_runs() {
     let sandbox = Sandbox::new();
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert!(listing.rows.is_empty());
-    assert!(matches!(listing.selected, Err(DiscoveryError::NoShell { .. })));
-    assert_eq!(listing.render(), "NAME  TIER  LANGUAGE  DEFAULT  LOCATION");
+    assert_eq!(listing.selected, Ok(None));
+    assert_eq!(
+        listing.render(),
+        format!("NAME  TIER  LANGUAGE  DEFAULT  LOCATION\n{BUILT_IN_DESKTOP}")
+    );
 }
 
 #[test]
@@ -33,11 +36,9 @@ fn rows_come_in_precedence_order_with_the_selected_one_marked() {
         "myshell {\n    path \"/x/libtiler.so\"\n}\n",
     );
     sandbox.touch("usr/share/gnoblin/shells/lines.py");
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
-    let expected = "NAME     TIER  LANGUAGE  DEFAULT  LOCATION
-tiler    4     native    yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
-lines    5     python             <root>/usr/share/gnoblin/shells/lines.py
-default  6     ts                 <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
+    let expected = "NAME   TIER  LANGUAGE  DEFAULT  LOCATION
+tiler  4     native    yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
+lines  5     python             <root>/usr/share/gnoblin/shells/lines.py";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
@@ -45,10 +46,10 @@ default  6     ts                 <root>/prefix/share/gnoblin/default-shell/shel
 fn a_shell_hidden_by_an_earlier_tier_is_marked_shadowed() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/default.py");
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
+    sandbox.touch("usr/share/gnoblin/shells/default.so");
     let expected = "NAME     TIER  LANGUAGE  DEFAULT   LOCATION
 default  4     python    yes       <root>/home/.local/share/gnoblin/shells/default.py
-default  6     ts        shadowed  <root>/prefix/share/gnoblin/default-shell/shell.ts  (packaged)";
+default  5     native    shadowed  <root>/usr/share/gnoblin/shells/default.so";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(
@@ -57,7 +58,7 @@ default  6     ts        shadowed  <root>/prefix/share/gnoblin/default-shell/she
             .iter()
             .map(|row| (row.tier, row.is_default, row.shadowed))
             .collect::<Vec<_>>(),
-        vec![(Tier::UserShells, true, false), (Tier::Packaged, false, true)]
+        vec![(Tier::UserShells, true, false), (Tier::SystemShells, false, true)]
     );
 }
 

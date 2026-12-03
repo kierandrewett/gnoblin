@@ -5,15 +5,21 @@ mod support;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use gnoblin_plugin_lookup::{DiscoveryError, Language, Request, Selection, Source, Tier, discover};
+use gnoblin_plugin_lookup::{DiscoveryError, Environment, Language, Request, Selection, Source, Tier};
 use support::Sandbox;
 
-fn run(sandbox: &Sandbox) -> Result<Selection, DiscoveryError> {
-    discover(&sandbox.environment, &Request::Discover)
+/// The lookup when nobody asked for a shell: `Ok(None)` is the built-in desktop.
+fn run(sandbox: &Sandbox) -> Result<Option<Selection>, DiscoveryError> {
+    gnoblin_plugin_lookup::discover(&sandbox.environment, &Request::Discover)
+}
+
+/// The lookup of a request a test expects to select a shell or to fail.
+fn discover(environment: &Environment, request: &Request) -> Result<Selection, DiscoveryError> {
+    gnoblin_plugin_lookup::discover(environment, request).map(|selected| selected.expect("a shell is selected"))
 }
 
 fn chosen(sandbox: &Sandbox) -> Selection {
-    run(sandbox).unwrap_or_else(|error| panic!("a shell was expected: {error}"))
+    discover(&sandbox.environment, &Request::Discover).unwrap_or_else(|error| panic!("a shell was expected: {error}"))
 }
 
 // Tier 1: the command line.
@@ -81,15 +87,6 @@ fn a_name_found_in_an_earlier_data_tier_shadows_a_later_one() {
     let selection = discover(&sandbox.environment, &Request::Name("tiler".to_owned())).expect("found");
     assert_eq!(selection.found_in, Tier::UserShells);
     assert_eq!(selection.language, Language::Python);
-}
-
-#[test]
-fn the_packaged_default_is_the_shell_named_default() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
-    let selection = discover(&sandbox.environment, &Request::Name("default".to_owned())).expect("found");
-    assert_eq!(selection.found_in, Tier::Packaged);
-    assert_eq!(selection.language, Language::TypeScript);
 }
 
 #[test]
@@ -282,7 +279,6 @@ fn a_conventional_file_beats_the_installed_shells() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/shell.py");
     sandbox.touch("home/.local/share/gnoblin/shells/default.so");
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
     assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
 }
 
@@ -291,14 +287,14 @@ fn an_old_init_file_is_not_a_conventional_shell() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.config/gnoblin/init.ts");
     sandbox.touch("home/.config/gnoblin/init.js");
-    assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
+    assert_eq!(run(&sandbox), Ok(None));
 }
 
 #[test]
 fn a_directory_named_shell_is_not_a_conventional_shell() {
     let sandbox = Sandbox::new();
     sandbox.dir("home/.config/gnoblin/shell.ts");
-    assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
+    assert_eq!(run(&sandbox), Ok(None));
 }
 
 // Tier 4: the user's installed shells.
@@ -444,48 +440,21 @@ fn a_relative_xdg_data_dirs_entry_is_ignored() {
     assert_eq!(chosen(&sandbox).name, "absolute");
 }
 
-// Tier 6: the packaged default.
+// Nothing found.
 
 #[test]
-fn the_packaged_default_runs_on_a_fresh_install() {
+fn nothing_anywhere_selects_nothing_so_the_built_in_desktop_runs() {
     let sandbox = Sandbox::new();
-    let file = sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
-    let selection = chosen(&sandbox);
-    assert_eq!(selection.path, file);
-    assert_eq!(selection.name, "default");
-    assert_eq!(selection.chosen_by, Tier::Packaged);
-    assert_eq!(selection.language, Language::TypeScript);
+    assert_eq!(run(&sandbox), Ok(None));
 }
 
 #[test]
-fn the_packaged_default_is_the_last_resort() {
+fn a_shell_named_default_in_a_shells_directory_is_found_by_name() {
     let sandbox = Sandbox::new();
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
-    sandbox.touch("usr/share/gnoblin/shells/system.py");
-    assert_eq!(chosen(&sandbox).chosen_by, Tier::SystemShells);
-}
-
-#[test]
-fn the_packaged_default_is_not_found_through_xdg_data_dirs() {
-    let mut sandbox = Sandbox::new();
-    sandbox.touch("usr/share/gnoblin/default-shell/shell.ts");
-    sandbox.environment.packaged_default_dir = None;
-    assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
-}
-
-#[test]
-fn a_user_shell_named_default_shadows_the_packaged_default() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("prefix/share/gnoblin/default-shell/shell.ts");
+    sandbox.touch("usr/share/gnoblin/shells/default.so");
     sandbox.touch("home/.local/share/gnoblin/shells/default.py");
     let selection = discover(&sandbox.environment, &Request::Name("default".to_owned())).expect("found");
     assert_eq!(selection.found_in, Tier::UserShells);
-}
-
-#[test]
-fn nothing_anywhere_is_an_error_and_not_a_guess() {
-    let sandbox = Sandbox::new();
-    assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
 }
 
 // XDG home handling.
@@ -540,5 +509,5 @@ fn a_relative_home_is_not_a_home() {
     let mut sandbox = Sandbox::new();
     sandbox.environment.home = Some(PathBuf::from("home"));
     sandbox.touch("work/home/.config/gnoblin/shell.ts");
-    assert!(matches!(run(&sandbox), Err(DiscoveryError::NoShell { .. })));
+    assert_eq!(run(&sandbox), Ok(None));
 }

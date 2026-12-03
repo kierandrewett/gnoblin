@@ -4,11 +4,11 @@
 //! NAME     TIER  LANGUAGE  DEFAULT   LOCATION
 //! tiler    4     native    yes       /home/k/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
 //! lines    5     python              /usr/share/gnoblin/shells/lines.py
-//! default  6     ts                  /usr/share/gnoblin/default-shell/shell.ts  (packaged)
 //! ```
 //!
-//! The same name in an earlier tier shadows a later one; the shadowed copy is listed and marked `shadowed`. The row
-//! model is data ([`Row`]); [`Listing::render`] is the one text layout, so the command and its golden tests agree.
+//! The same name in an earlier tier shadows a later one; the shadowed copy is listed and marked `shadowed`. When no tier
+//! has a shell, the last line says that the built-in desktop runs. The row model is data ([`Row`]); [`Listing::render`] is
+//! the one text layout, so the command and its golden tests agree.
 
 use std::path::{Path, PathBuf};
 
@@ -36,8 +36,6 @@ pub struct Row {
     pub is_default: bool,
     /// An earlier tier has a shell of this name, so this one is never picked by name.
     pub shadowed: bool,
-    /// The packaged default.
-    pub packaged: bool,
     /// Why the shell cannot be used, one line.
     pub problem: Option<String>,
 }
@@ -47,8 +45,9 @@ pub struct Row {
 pub struct Listing {
     /// Every shell found, in precedence order.
     pub rows: Vec<Row>,
-    /// What the lookup would select now, or why it would not. A listing is not an error when the lookup is.
-    pub selected: Result<Selection, DiscoveryError>,
+    /// What the lookup would select now (`None`: the built-in desktop), or why it would not. A listing is not an error when
+    /// the lookup is.
+    pub selected: Result<Option<Selection>, DiscoveryError>,
     /// Things worth telling the user: what a launcher file warned about.
     pub warnings: Vec<Warning>,
 }
@@ -58,7 +57,7 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
     let selected = discover(environment, request);
     let mut candidates: Vec<Candidate> = Vec::new();
 
-    // Tiers 1 and 2 name a path; a name resolves to a shell that tiers 4 to 6 list.
+    // Tiers 1 and 2 name a path; a name resolves to a shell that tiers 4 and 5 list.
     let mut explicit = |given: &Path, source: Source| {
         let resolved = environment.absolute(given);
         if let PathOutcome::Found(found) = candidates_at(&resolved, source.tier(), environment) {
@@ -91,9 +90,11 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
         if nameable {
             seen.push(candidate.name.clone());
         }
-        let is_default = selected
-            .as_ref()
-            .is_ok_and(|selection| selection.found_in == candidate.tier && selection.location == candidate.location);
+        let is_default = selected.as_ref().is_ok_and(|selection| {
+            selection.as_ref().is_some_and(|selection| {
+                selection.found_in == candidate.tier && selection.location == candidate.location
+            })
+        });
         rows.push(Row {
             language: candidate.language().cloned(),
             target: candidate
@@ -101,7 +102,6 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
                 .filter(|path| *path != candidate.location)
                 .map(Path::to_path_buf),
             problem: candidate.target.as_ref().err().cloned(),
-            packaged: candidate.tier == Tier::Packaged,
             is_default,
             shadowed,
             name: candidate.name,
@@ -109,9 +109,10 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
             location: candidate.location,
         });
     }
-    let warnings = selected
-        .as_ref()
-        .map_or_else(|_| Vec::new(), |selection| selection.warnings.clone());
+    let warnings = match &selected {
+        Ok(Some(selection)) => selection.warnings.clone(),
+        _ => Vec::new(),
+    };
     Listing {
         rows,
         selected,
@@ -120,16 +121,14 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
 }
 
 impl Listing {
-    /// The table: a header and one line for each row, no trailing spaces, no trailing newline.
+    /// The table: a header and one line for each row, no trailing spaces, no trailing newline. When the lookup selects
+    /// nothing, a last line says the built-in desktop runs.
     pub fn render(&self) -> String {
         let mut table: Vec<[String; 5]> = vec![["NAME", "TIER", "LANGUAGE", "DEFAULT", "LOCATION"].map(str::to_owned)];
         for row in &self.rows {
             let mut location = row.location.display().to_string();
             if let Some(target) = &row.target {
                 location.push_str(&format!(" -> {}", target.display()));
-            }
-            if row.packaged {
-                location.push_str("  (packaged)");
             }
             if let Some(problem) = &row.problem {
                 location.push_str(&format!("  [unusable: {problem}]"));
@@ -170,6 +169,12 @@ impl Listing {
             line.push_str(&cells[4]);
             text.push_str(line.trim_end());
         }
+        if matches!(self.selected, Ok(None)) {
+            text.push_str(&format!("\n{BUILT_IN_DESKTOP}"));
+        }
         text
     }
 }
+
+/// The last line of a listing whose lookup selects nothing.
+pub const BUILT_IN_DESKTOP: &str = "No shell found in any tier: gnoblin runs its built-in desktop.";

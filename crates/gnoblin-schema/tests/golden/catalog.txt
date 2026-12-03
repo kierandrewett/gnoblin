@@ -703,6 +703,7 @@ object seat since 0.2.0 secret false
   property cursor_hotspot_x type int since 0.2.0 secret false
   property cursor_hotspot_y type int since 0.2.0 secret false
   property cursor_hidden type bool since 0.2.0 secret false
+  property shell_workspaces type list<string> since 0.2.0 secret false
   method warp since 0.2.0 secret false function false
   method claim since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
@@ -883,6 +884,8 @@ object window since 0.2.0 secret false
   property frame_rate type double since 0.2.0 secret false
   property report_presented type bool since 0.2.0 secret false
   property presented type uint since 0.2.0 secret false
+  property toplevel_id type string since 0.2.0 secret false
+  property extent type list<double> since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -2581,6 +2584,8 @@ message Seat {
     int64 cursor_hotspot_y = 48;
     // since 0.2.0
     bool cursor_hidden = 49;
+    // since 0.2.0; list
+    repeated string shell_workspaces = 50;
   }
 
   // Method `warp`, since 0.2.0.
@@ -2989,6 +2994,10 @@ message Window {
     bool report_presented = 37;
     // since 0.2.0
     uint64 presented = 38;
+    // since 0.2.0
+    string toplevel_id = 39;
+    // since 0.2.0; list
+    repeated double extent = 40;
   }
 
   // Method `focus`, since 0.2.0.

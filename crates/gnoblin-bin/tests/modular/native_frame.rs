@@ -14,7 +14,7 @@ use crate::{copy_example, serving};
 use super::native_std::{assert_one_core_one_std, start_std};
 
 /// Whether the tree holds a canvas under the window `window` whose paint list draws `text`.
-fn draws_under(nodes: &[gnoblin_proto::tree::snapshot_node::Properties], window: u64, text: &str) -> bool {
+pub(crate) fn draws_under(nodes: &[gnoblin_proto::tree::snapshot_node::Properties], window: u64, text: &str) -> bool {
     nodes.iter().any(|node| {
         node.class == "canvas"
             && node.props.iter().any(|prop| {

@@ -75,11 +75,12 @@ Which shell runs, first match wins (a tier that names a shell that is not there 
   3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}
   4. $XDG_DATA_HOME/gnoblin/shells/
   5. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
-  6. the packaged default shell, <prefix>/share/gnoblin/default-shell/
 
+With no shell in any tier, gnoblin runs its built-in desktop: four workspaces, titlebars, the window menu and the launcher \
+on Super+space.
 Several equally preferred shells in one tier are an error that lists them (a shell named `default` wins inside a shells/ \
-directory). `gnoblin --list-shells` prints every shell in every tier and marks the one that would run.
-With no shell found, gnoblin says where it looked and exits 1 before any compositor starts.";
+directory), and exits 1 before any compositor starts. `gnoblin --list-shells` prints every shell in every tier and marks the \
+one that would run.";
 
 /// The command line.
 ///

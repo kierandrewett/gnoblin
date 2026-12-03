@@ -262,12 +262,30 @@ impl State {
         self.ws.get(&shown).map(|ws| ws.id().to_owned())
     }
 
-    /// Writes the id of the workspace the primary output shows to the seat's `active_workspace`, which the compositor serves to a client of
-    /// `ext-workspace-v1` as that workspace's `active` state. It is written when it changes, and once
-    /// a shell uses the workspace classes; a seat without the property, or none, is left alone.
+    /// Writes the workspaces of the list, one `id:name` item each, to the seat's `shell_workspaces`, and the id of the workspace the
+    /// primary output shows to its `active_workspace`; the compositor serves both to a client of `ext-workspace-v1`, the list as its
+    /// workspaces and the id as the `active` state of one. Each is written when it changes, and once a shell uses the workspace
+    /// classes; a seat without the properties, or none, is left alone.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {
             return;
+        }
+        let Some(seat) = nodes::seat(&self.g) else {
+            return;
+        };
+        let listed: Vec<String> = self
+            .workspaces
+            .iter()
+            .filter_map(|handle| self.ws.get(handle))
+            .map(|ws| {
+                let name = if ws.name().is_empty() { ws.id() } else { ws.name() };
+                format!("{}:{name}", ws.id())
+            })
+            .collect();
+        if self.list_written.as_ref() != Some(&listed)
+            && seat.set("shell_workspaces", Value::Texts(listed.clone())).is_ok()
+        {
+            self.list_written = Some(listed);
         }
         let Some(id) = self.primary_workspace_id() else {
             return;
@@ -275,9 +293,7 @@ impl State {
         if self.active_written.as_deref() == Some(id.as_str()) {
             return;
         }
-        if let Some(seat) = nodes::seat(&self.g)
-            && seat.set("active_workspace", id.clone()).is_ok()
-        {
+        if seat.set("active_workspace", id.clone()).is_ok() {
             self.active_written = Some(id);
         }
     }

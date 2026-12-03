@@ -1,4 +1,4 @@
-//! The six tiers of the lookup and the way a request reached it.
+//! The five tiers of the lookup and the way a request reached it.
 
 use std::path::PathBuf;
 
@@ -15,22 +15,19 @@ pub enum Tier {
     UserShells = 4,
     /// Tier 5: `<each XDG_DATA_DIRS entry>/gnoblin/shells/`.
     SystemShells = 5,
-    /// Tier 6: the packaged default, `<prefix>/share/gnoblin/default-shell/shell.<ext>`.
-    Packaged = 6,
 }
 
 impl Tier {
     /// Every tier in precedence order.
-    pub const ALL: [Tier; 6] = [
+    pub const ALL: [Tier; 5] = [
         Tier::CommandLine,
         Tier::Environment,
         Tier::UserConfig,
         Tier::UserShells,
         Tier::SystemShells,
-        Tier::Packaged,
     ];
 
-    /// The tier's number, 1 to 6, as the error text and `--list-shells` print it.
+    /// The tier's number, 1 to 5, as the error text and `--list-shells` print it.
     pub fn number(self) -> u8 {
         self as u8
     }
@@ -43,14 +40,13 @@ impl Tier {
             Tier::UserConfig => "user-config",
             Tier::UserShells => "user-shells",
             Tier::SystemShells => "system-shells",
-            Tier::Packaged => "packaged",
         }
     }
 
     /// Whether a shell can be picked by name from this tier's directory. Tier 3 files are all called `shell`, and a
     /// name found nowhere else is not a shell.
     pub(crate) fn holds_named_shells(self) -> bool {
-        matches!(self, Tier::UserShells | Tier::SystemShells | Tier::Packaged)
+        matches!(self, Tier::UserShells | Tier::SystemShells)
     }
 }
 
@@ -101,14 +97,14 @@ mod tests {
     #[test]
     fn tiers_are_numbered_in_precedence_order() {
         let numbers: Vec<u8> = Tier::ALL.iter().map(|tier| tier.number()).collect();
-        assert_eq!(numbers, vec![1, 2, 3, 4, 5, 6]);
-        assert!(Tier::CommandLine < Tier::Packaged);
+        assert_eq!(numbers, vec![1, 2, 3, 4, 5]);
+        assert!(Tier::CommandLine < Tier::SystemShells);
     }
 
     #[test]
     fn only_the_data_tiers_are_nameable() {
         let nameable: Vec<Tier> = Tier::ALL.into_iter().filter(|tier| tier.holds_named_shells()).collect();
-        assert_eq!(nameable, vec![Tier::UserShells, Tier::SystemShells, Tier::Packaged]);
+        assert_eq!(nameable, vec![Tier::UserShells, Tier::SystemShells]);
     }
 
     #[test]

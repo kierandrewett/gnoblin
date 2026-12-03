@@ -37,11 +37,6 @@ pub struct Searched {
 /// Why no shell was selected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiscoveryError {
-    /// Every tier was empty and there is no packaged default.
-    NoShell {
-        /// Where the lookup looked.
-        trace: Trace,
-    },
     /// A tier, a directory or a name had several equally preferred shells, and none of them is named `default`.
     Ambiguous {
         /// The shells that are equally preferred, in the order found.
@@ -103,11 +98,6 @@ pub enum DiscoveryError {
 impl fmt::Display for DiscoveryError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DiscoveryError::NoShell { trace } => write!(
-                formatter,
-                "no shell found.\n\nLooked in this order:\n{}\n\n{REMEDIES}",
-                trace.render()
-            ),
             DiscoveryError::Ambiguous { candidates, trace } => {
                 write!(
                     formatter,

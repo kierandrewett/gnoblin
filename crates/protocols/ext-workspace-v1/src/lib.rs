@@ -2,16 +2,17 @@
 //! `ext_workspace_handle_v1`.
 //!
 //! A panel or an overview lists the session's workspaces and shows which one is active. This module serves that read
-//! side. The compositor keeps no workspaces of its own: the shell arranges them (the workspaces the configuration
-//! declares, `Seat.workspaces`, and the one the shell shows, `Seat.active_workspace`), so what a client hears is what
-//! those two properties say, and a session that declares none has the one implicit workspace, id `1`.
+//! side. The compositor keeps no workspaces of its own: the shell arranges them (the workspaces the shell has,
+//! `Seat.shell_workspaces`, or while it names none the ones the configuration declares, `Seat.workspaces`, and the one
+//! the shell shows, `Seat.active_workspace`), so what a client hears is what those properties say, and a session where
+//! neither lists any has the one implicit workspace, id `1`.
 //!
 //! ## What a client sees
 //!
 //! - One workspace group holding every output the session has (`output_enter` for each `wl_output` the client bound,
 //!   `output_leave` when an output goes), and every workspace: workspaces are not per output here, because the shell's
 //!   are not.
-//! - Each workspace has its `id` (the declared id), its `name`, and the `active` state when it is the one the shell
+//! - Each workspace has its `id` (the listed id), its `name`, and the `active` state when it is the one the shell
 //!   named in `Seat.active_workspace`. With no shell, or one that has not named a workspace, a session with a single
 //!   workspace reports it active and a session with several reports none, because the compositor does not know.
 //! - A client that binds late is told everything it missed in one batch ending in `done`; later changes arrive the

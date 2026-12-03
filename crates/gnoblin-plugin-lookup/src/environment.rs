@@ -21,9 +21,6 @@ pub const CONFIG_FILE_NAME: &str = "config.kdl";
 /// The directory of installed shells under a `gnoblin` data directory.
 pub const SHELLS_DIRECTORY: &str = "shells";
 
-/// The directory of the packaged default shell under the install prefix's `share/gnoblin`.
-pub const DEFAULT_SHELL_DIRECTORY: &str = "default-shell";
-
 /// The file stem of a conventional user shell and of the shell inside a shell directory: `shell.ts`.
 pub const SHELL_STEM: &str = "shell";
 
@@ -46,10 +43,6 @@ pub struct Environment {
     /// The working directory a relative path from the command line or `GNOBLIN_SHELL` is relative to. When it is
     /// `None` such a path is returned as it was given and the process's own working directory applies.
     pub working_dir: Option<PathBuf>,
-    /// The directory of the packaged default shell, `<prefix>/share/gnoblin/default-shell`, where `<prefix>` comes
-    /// from the executable's location. It is not looked up through `XDG_DATA_DIRS`, so a relocated or `/opt` prefix
-    /// still finds it. `None` means there is none to look in.
-    pub packaged_default_dir: Option<PathBuf>,
     /// The directory a launcher file's `module` key is relative to, `<core libdir>/gnoblin/shells`. Only the code
     /// that knows where the core library was loaded from can say. `None` makes a launcher with a `module` key
     /// unusable, and says so.
@@ -57,7 +50,7 @@ pub struct Environment {
 }
 
 impl Environment {
-    /// Read the variables, the working directory and the executable's location from the running process.
+    /// Read the variables and the working directory from the running process.
     ///
     /// [`module_dir`](Self::module_dir) stays `None`: the launcher sets it from where the core library is mapped.
     pub fn from_env() -> Environment {
@@ -69,9 +62,6 @@ impl Environment {
             xdg_data_dirs: variable("XDG_DATA_DIRS"),
             gnoblin_shell: variable("GNOBLIN_SHELL"),
             working_dir: std::env::current_dir().ok(),
-            packaged_default_dir: std::env::current_exe()
-                .ok()
-                .and_then(|executable| packaged_default_dir_of(&executable)),
             module_dir: None,
         }
     }
@@ -138,12 +128,6 @@ impl Environment {
             None => Some(PathBuf::from(text)),
         }
     }
-}
-
-/// `<prefix>/share/gnoblin/default-shell` for an executable at `<prefix>/bin/<name>`.
-fn packaged_default_dir_of(executable: &Path) -> Option<PathBuf> {
-    let prefix = executable.parent()?.parent()?;
-    Some(prefix.join("share").join(DIRECTORY_NAME).join(DEFAULT_SHELL_DIRECTORY))
 }
 
 /// The XDG base directory: the `*_HOME` variable when it is absolute, else `$HOME/<fallback>` when `$HOME` is.
@@ -281,15 +265,6 @@ mod tests {
             Environment::default().absolute(Path::new("./a.so")),
             PathBuf::from("a.so")
         );
-    }
-
-    #[test]
-    fn the_packaged_default_follows_the_executable() {
-        assert_eq!(
-            packaged_default_dir_of(Path::new("/opt/gnoblin/bin/gnoblin")),
-            Some(PathBuf::from("/opt/gnoblin/share/gnoblin/default-shell"))
-        );
-        assert_eq!(packaged_default_dir_of(Path::new("gnoblin")), None);
     }
 
     #[test]

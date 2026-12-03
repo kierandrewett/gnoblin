@@ -19,9 +19,10 @@
 //!
 //! # Which shell
 //!
-//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-plugin-lookup`, the six tiers of
-//! design section 7), so a session that has no shell, or an ambiguous one, ends with the reason and exit 1 instead of a blank
-//! compositor. What it resolved is passed down: the compositor child loads exactly that file (`--role compositor PATH`), or,
+//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-plugin-lookup`, the five tiers of
+//! design section 7), so an ambiguous shell, or one named that is not there, ends with the reason and exit 1 instead of a blank
+//! compositor. When no tier has a shell, the guardian runs the built-in desktop (`gnoblin-desktop`, installed beside the core
+//! library). What it resolved is passed down: the compositor child loads exactly that file (`--role compositor PATH`), or,
 //! with `--isolate`, the shell child does (`--role shell PATH`). `gnoblin ./x.so` and `gnoblin` run the same code from there on;
 //! the only difference is which tier answered.
 //!
@@ -267,32 +268,75 @@ fn discovery_environment() -> gnoblin_plugin_lookup::Environment {
     environment
 }
 
-/// Resolves the shell, once, before anything starts: the tiers of design section 7. A failure is printed as the one block it
-/// is (`gnoblin: ` before the text) and ends the start with exit 1; nothing has been started, so no compositor is left blank.
+/// Where the built-in desktop is, beside the core library: `<libdir>/gnoblin/libgnoblin-desktop.so` in an install, and the
+/// library Cargo wrote (`libgnoblin_desktop.so`) beside the staged core in a build tree.
+fn desktop_candidates(core_directory: &std::path::Path) -> [std::path::PathBuf; 2] {
+    [
+        core_directory.join("gnoblin").join("libgnoblin-desktop.so"),
+        core_directory.join("libgnoblin_desktop.so"),
+    ]
+}
+
+/// The built-in desktop's module, or the error text that says where it was looked for.
+fn built_in_desktop() -> Result<std::path::PathBuf, String> {
+    let Some(directory) = core_link::core_directory() else {
+        return Err(
+            "no shell found, and the built-in desktop cannot be found: the core library's directory is unknown"
+                .to_owned(),
+        );
+    };
+    let candidates = desktop_candidates(&directory);
+    candidates.iter().find(|path| path.is_file()).cloned().ok_or_else(|| {
+        format!(
+            "no shell found, and the built-in desktop is not installed (looked for {}); reinstall gnoblin, or run a shell: \
+             gnoblin ./myshell.so",
+            candidates.map(|path| path.display().to_string()).join(" and ")
+        )
+    })
+}
+
+/// Resolves the shell, once, before anything starts: the tiers of design section 7, and the built-in desktop when no tier has
+/// a shell. A failure is printed as the one block it is (`gnoblin: ` before the text) and ends the start with exit 1; nothing
+/// has been started, so no compositor is left blank.
 fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPlan, Exit> {
     let environment = discovery_environment();
-    let selection = gnoblin_plugin_lookup::discover(&environment, &request_from(matches)).map_err(|error| {
+    let selected = gnoblin_plugin_lookup::discover(&environment, &request_from(matches)).map_err(|error| {
         eprintln!("gnoblin: {error}");
         Exit(1)
     })?;
-    for warning in &selection.warnings {
-        log::warn!("{warning}");
-    }
-    log::info!(
-        "shell: {} ({}) {}, chosen by tier {} ({}), found in tier {}",
-        selection.name,
-        selection.language,
-        selection.path.display(),
-        selection.chosen_by.number(),
-        selection.chosen_by.as_str(),
-        selection.found_in.number()
-    );
-    let isolate = role::flag(matches, "isolate");
+    let (path, language) = match selected {
+        Some(selection) => {
+            for warning in &selection.warnings {
+                log::warn!("{warning}");
+            }
+            log::info!(
+                "shell: {} ({}) {}, chosen by tier {} ({}), found in tier {}",
+                selection.name,
+                selection.language,
+                selection.path.display(),
+                selection.chosen_by.number(),
+                selection.chosen_by.as_str(),
+                selection.found_in.number()
+            );
+            (selection.path, selection.language.as_str().to_owned())
+        }
+        None => {
+            let path = built_in_desktop().map_err(|error| {
+                eprintln!("gnoblin: {error}");
+                Exit(1)
+            })?;
+            log::info!(
+                "shell: no shell found in any tier, so the built-in desktop runs: {}",
+                path.display()
+            );
+            (path, gnoblin_plugin_lookup::Language::Native.as_str().to_owned())
+        }
+    };
     Ok(gnoblin_session::ShellPlan {
-        path: selection.path,
-        language: Some(selection.language.as_str().to_owned()),
+        path,
+        language: Some(language),
         watch: role::flag(matches, "watch"),
-        isolate,
+        isolate: role::flag(matches, "isolate"),
     })
 }
 

@@ -21,7 +21,7 @@ use crate::language::{KNOWN_EXTENSIONS, Language};
 use crate::launcher;
 use crate::tier::Tier;
 
-/// The name of the packaged default shell.
+/// The name of the shell that wins inside a `shells/` directory that holds several.
 pub const DEFAULT_NAME: &str = "default";
 
 /// The extension of a launcher file.
@@ -286,26 +286,6 @@ pub(crate) fn candidates_at(path: &Path, tier: Tier, environment: &Environment) 
         form,
         target,
     }])
-}
-
-/// The packaged default: every `shell.<ext>` of the directory, as candidates named `default`.
-pub(crate) fn packaged_candidates(directory: &Path) -> Result<Vec<Candidate>, DirectoryProblem> {
-    match fs::metadata(directory) {
-        Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return Err(DirectoryProblem::NotADirectory),
-        Err(error) if error.kind() == ErrorKind::NotFound => return Err(DirectoryProblem::Missing),
-        Err(error) => return Err(DirectoryProblem::Unreadable(error.to_string())),
-    }
-    Ok(shell_files_in(directory)
-        .iter()
-        .map(|file| Candidate {
-            name: DEFAULT_NAME.to_owned(),
-            tier: Tier::Packaged,
-            location: file.clone(),
-            form: Form::Module,
-            target: Ok(module_target(file)),
-        })
-        .collect())
 }
 
 /// The conventional user shells: every `shell.<ext>` of the config directory that is there.

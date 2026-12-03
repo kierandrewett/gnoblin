@@ -115,10 +115,12 @@ fn build(options: &StageOptions) -> Result<(), String> {
             Err(format!("`cargo build {}` failed ({status})", named.join(" ")))
         }
     };
+    // The built-in desktop is built beside the core, where the guardian of this tree finds it when no tier has a shell.
     run(&[
         "gnoblin-core-impl",
         "gnoblin-std-impl",
         "gnoblin-services-impl",
+        "gnoblin-desktop",
         "gnoblin-runtime-js",
     ])?;
     // The Python runtime links the system libpython: a machine without its development files has a tree without that runtime.

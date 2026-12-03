@@ -85,14 +85,14 @@ fn the_help_documents_only_the_flags_this_build_has() {
         ],
         "{help}"
     );
-    // The help says where the shell comes from: the tiers, in order, and what to do about an ambiguity.
+    // The help says where the shell comes from: the tiers, in order, the built-in desktop, and what to do about an ambiguity.
     for text in [
         "PATH",
         "GNOBLIN_SHELL",
         "3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}",
         "$XDG_DATA_HOME/gnoblin/shells/",
         "$XDG_DATA_DIRS",
-        "default-shell",
+        "built-in desktop",
         "equally preferred",
         "exits 1 before any compositor starts",
     ] {

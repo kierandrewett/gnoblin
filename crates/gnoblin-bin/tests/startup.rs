@@ -8,9 +8,9 @@
 //! | 13 | `gnoblin` with no arguments finds `shell.so` in the config directory (tier 3), runs it, and the log names the tier |
 //! | 14 | a launcher file in `$XDG_DATA_DIRS` is run by name (`--shell NAME`), its `module` key relative to the core's library directory; `--list-shells` prints its row |
 //! | 15 | two equal candidates are an error with the candidate list and the tiers, a shell named `default` wins, a `config.kdl` does not choose a shell, and the table is in tier order |
-//! | 16 | nothing installed: exit 1, the exact text of design 7.4, and no compositor was started |
+//! | 16 | nothing installed: the built-in desktop beside the core runs; with no built-in desktop either, exit 1 with where it looked, and no compositor was started |
 //!
-//! The packaged default (tier 6) and `--isolate` are here too: an installed layout (`Prefix`) is the only way to show what the
+//! The built-in desktop and `--isolate` are here too: an installed layout (`Prefix`) is the only way to show what the
 //! launcher finds beside itself.
 
 use std::process::Output;
@@ -185,16 +185,15 @@ fn remedies() -> &'static str {
      Pick an installed shell:  gnoblin --shell NAME    (gnoblin --list-shells)"
 }
 
-/// The "Looked in this order" block, with the lines a test changes given as `(tier 4, tier 6)` text.
-fn looked_in(home: &Home, prefix: &Prefix, user: &str) -> String {
+/// The "Looked in this order" block, with the tier 4 line a test changes given as text.
+fn looked_in(home: &Home, user: &str) -> String {
     format!(
         "Looked in this order:\n\
          \x20 1. command line            not given\n\
          \x20 2. GNOBLIN_SHELL           not set\n\
          \x20 3. {config_dir}/shell.{{so,py,js,mjs,ts,mts}}   none present\n\
          \x20 4. {user_dir}/  {user}\n\
-         \x20 5. {system}/  {system_state}\n\
-         \x20 6. {packaged}/shell.*   not installed",
+         \x20 5. {system}/  {system_state}",
         config_dir = home.config().display(),
         user_dir = home.user_shells().display(),
         system = home.system_shells().display(),
@@ -203,7 +202,6 @@ fn looked_in(home: &Home, prefix: &Prefix, user: &str) -> String {
         } else {
             "missing"
         },
-        packaged = prefix.default_shell_dir().display(),
     )
 }
 
@@ -222,15 +220,10 @@ fn example_15_two_equal_candidates_are_an_error_that_lists_them_and_where_it_loo
          \x20 tiler  {}  (native)\n\n{}\n\n{}",
         lines.display(),
         tiler.display(),
-        looked_in(&home, &prefix, "2 shells")
-            .replace(
-                &format!("{}/  missing", home.system_shells().display()),
-                &format!("{}/  not reached", home.system_shells().display())
-            )
-            .replace(
-                &format!("{}/shell.*   not installed", prefix.default_shell_dir().display()),
-                &format!("{}/shell.*   not reached", prefix.default_shell_dir().display())
-            ),
+        looked_in(&home, "2 shells").replace(
+            &format!("{}/  missing", home.system_shells().display()),
+            &format!("{}/  not reached", home.system_shells().display())
+        ),
         remedies(),
     );
     assert_eq!(stderr(&output).trim_end(), expected);
@@ -283,7 +276,6 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
     let user = home.copy(&shells().minimal, "config/gnoblin/shell.so");
     let installed = home.copy(&shells().tiler, "data/gnoblin/shells/tiler.so");
     let system = home.copy(&shells().fault, "share/gnoblin/shells/fault.so");
-    let packaged = prefix.install(&shells().minimal, &prefix.default_shell_dir(), "shell.so");
     let listing = home
         .command(&prefix.binary())
         .arg("--list-shells")
@@ -293,15 +285,13 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
     assert_eq!(
         stdout(&listing),
         format!(
-            "NAME     TIER  LANGUAGE  DEFAULT  LOCATION\n\
-             shell    3     native    yes      {}\n\
-             tiler    4     native             {}\n\
-             fault    5     native             {}\n\
-             default  6     native             {}  (packaged)\n",
+            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\n\
+             shell  3     native    yes      {}\n\
+             tiler  4     native             {}\n\
+             fault  5     native             {}\n",
             user.display(),
             installed.display(),
             system.display(),
-            packaged.display()
         )
     );
 }
@@ -309,16 +299,45 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
 // ---- example 16 ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn example_16_with_no_shell_anywhere_gnoblin_says_where_it_looked_and_starts_no_compositor() {
+fn example_16_with_no_shell_anywhere_gnoblin_runs_the_built_in_desktop_beside_the_core() {
+    let prefix = Prefix::new();
+    let desktop = prefix.install_desktop();
+    let home = Home::new();
+    let listing = home
+        .command(&prefix.binary())
+        .arg("--list-shells")
+        .output_copy()
+        .expect("the binary runs");
+    assert_eq!(listing.status.code(), Some(0), "{}", stderr(&listing));
+    assert_eq!(
+        stdout(&listing),
+        "NAME  TIER  LANGUAGE  DEFAULT  LOCATION\nNo shell found in any tier: gnoblin runs its built-in desktop.\n"
+    );
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    let chosen = started(&mut session);
+    assert!(
+        chosen.contains(&format!(
+            "no shell found in any tier, so the built-in desktop runs: {}",
+            desktop.display()
+        )),
+        "{chosen}"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn example_16_with_no_shell_and_no_built_in_desktop_gnoblin_says_where_it_looked_and_starts_no_compositor() {
     let prefix = Prefix::new();
     let home = Home::new();
     let output = home.command(&prefix.binary()).output_copy().expect("the binary runs");
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(stdout(&output), "", "the failure is on standard error");
+    let lib = prefix.root().join("lib");
     let expected = format!(
-        "gnoblin: no shell found.\n\n{}\n\n{}",
-        looked_in(&home, &prefix, "missing"),
-        remedies()
+        "gnoblin: no shell found, and the built-in desktop is not installed (looked for {} and {}); reinstall gnoblin, or run a \
+         shell: gnoblin ./myshell.so",
+        lib.join("gnoblin/libgnoblin-desktop.so").display(),
+        lib.join("libgnoblin_desktop.so").display(),
     );
     assert_eq!(stderr(&output).trim_end(), expected);
     // Nothing was started: no socket, no Wayland display, no children.
@@ -344,39 +363,6 @@ fn a_bare_word_that_is_not_a_file_asks_whether_a_name_was_meant() {
         stderr(&output).trim_end(),
         "gnoblin: tiler: no such file (from the command line).\nDid you mean --shell tiler?    (a path needs a `/`, as in ./tiler)"
     );
-}
-
-// ---- the packaged default (tier 6) -----------------------------------------------------------------------------------------
-
-#[test]
-fn a_fresh_install_runs_the_packaged_default_found_beside_the_launcher() {
-    let prefix = Prefix::new();
-    let packaged = prefix.install(&shells().minimal, &prefix.default_shell_dir(), "shell.so");
-    let home = Home::new();
-    let listing = home
-        .command(&prefix.binary())
-        .arg("--list-shells")
-        .output_copy()
-        .expect("the binary runs");
-    assert_eq!(
-        stdout(&listing),
-        format!(
-            "NAME     TIER  LANGUAGE  DEFAULT  LOCATION\ndefault  6     native    yes      {}  (packaged)\n",
-            packaged.display()
-        )
-    );
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
-    let chosen = started(&mut session);
-    assert!(chosen.contains("chosen by tier 6 (packaged)"), "{chosen}");
-    minimal_places_a_window(&mut session);
-
-    // The same shell is a name: `--shell default` is what the packaged default is called.
-    let output = Home::new()
-        .command(&prefix.binary())
-        .args(["--shell", "default", "--list-shells"])
-        .output_copy()
-        .expect("the binary runs");
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 }
 
 // ---- the one code path ------------------------------------------------------------------------------------------------------
