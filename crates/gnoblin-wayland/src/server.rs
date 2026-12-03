@@ -335,7 +335,7 @@ impl Default for Config {
 ///
 /// The session start and a live commit both run this, so a document committed after the
 /// compositor started takes the same path as one read before it.
-fn apply_global_scale(
+pub(crate) fn apply_global_scale(
     backend: &mut dyn Backend<State>,
     previous: Option<u32>,
     next: Option<u32>,
@@ -600,9 +600,8 @@ impl Server {
             queue: Mutex::new(VecDeque::new()),
             ping,
             screenshots: Screenshots::default(),
-            global_scale: Mutex::new(None),
+            monitors: Mutex::new(MonitorsRequest::default()),
             input_settings: Mutex::new(None),
-            output_sections: Mutex::new(None),
             stopping: std::sync::atomic::AtomicBool::new(false),
             logout: std::sync::atomic::AtomicBool::new(false),
             backend_lost: std::sync::atomic::AtomicBool::new(false),
@@ -857,27 +856,16 @@ impl Server {
                     state.tick_clock(milliseconds);
                     state.advance_motion(u32::try_from(milliseconds).unwrap_or(u32::MAX));
                 }
-                // The document's `output` sections are settled before the global scale moves the outputs: a section that is in
-                // force (applied, or refused and so not in force) is then known, and `pins_scale` leaves exactly the outputs
-                // whose own scale stands to the global one. The step is told the scale the turn ends with.
-                if let Some(request) = control.take_output_sections() {
-                    output_sections.accept(request);
+                // The global scale and the `output` sections of one document arrive together and are applied in one step:
+                // the outputs that follow the global scale move in the same transaction as the sections, so a section's
+                // position is checked against the scale every output ends the turn with.
+                let request = control.take_monitors();
+                if let Some(sections) = request.sections {
+                    output_sections.accept(sections);
                 }
-                let requested_scale = control.take_global_scale();
-                output_sections.step(state, backend.as_mut(), requested_scale.unwrap_or(global_scale));
-                // A global scale a control handle asked for since the last turn moves the
-                // outputs before this turn's dispatch, so the heads it publishes are the ones
-                // this turn reports.
-                let scale_changed = match requested_scale {
-                    Some(next) => {
-                        let changed = apply_global_scale(backend.as_mut(), global_scale, next, &|connector| {
-                            output_sections.pins_scale(connector)
-                        });
-                        global_scale = next;
-                        changed
-                    }
-                    None => false,
-                };
+                let next_scale = request.global_scale.unwrap_or(global_scale);
+                let outputs_moved = output_sections.step(state, backend.as_mut(), global_scale, next_scale);
+                global_scale = next_scale;
                 // A document committed since the last turn is handed to the devices here, where the backend is held.
                 if let Some(input) = control.take_input_settings() {
                     apply_input_settings(backend.as_mut(), &input);
@@ -936,7 +924,9 @@ impl Server {
                     control.backend_lost.store(true, std::sync::atomic::Ordering::SeqCst);
                     control.request_stop();
                 }
-                let outputs_changed = scale_changed || events.iter().any(is_output_change);
+                // A section that moved, turned off or mirrored an output changes the layout and the heads
+                // `zwlr_output_management_v1` publishes as much as a hotplug does.
+                let outputs_changed = outputs_moved || events.iter().any(is_output_change);
                 if outputs_changed {
                     // A hotplug, a removal or a mode change: the whole layout is
                     // recomputed from the connected set, once, rather than patched
@@ -1312,7 +1302,7 @@ impl ControlHandle {
     /// next loop turn. The outputs are moved there in place, so a document committed after
     /// the session started takes effect without a restart.
     pub fn set_global_scale(&self, scale: Option<u32>) {
-        self.control.request_global_scale(scale);
+        self.control.request_monitors(Some(scale), None);
     }
 
     /// Hands the document's `input` section to the backend's devices from the next loop turn, as a committed
@@ -1338,7 +1328,15 @@ impl ControlHandle {
     ///
     /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
     pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
-        self.control.request_output_sections(sections);
+        self.control.request_monitors(None, Some(sections));
+    }
+
+    /// Hands the loop the global scale and the `output` sections of one accepted document together, from the next loop
+    /// turn: [`ControlHandle::set_global_scale`] and [`ControlHandle::set_output_sections`] in one request, so the turn
+    /// that applies them sees both and moves the outputs to the new scale in the same transaction as the sections. A
+    /// section's position is then checked against the scale every output will have.
+    pub fn set_monitors(&self, scale: Option<u32>, sections: Option<gnoblin_config::Outputs>) {
+        self.control.request_monitors(Some(scale), Some(sections));
     }
 
     /// Sets a compositor setting from the next loop turn, as a committed document does ([`Setting`]). A change to
@@ -1717,18 +1715,13 @@ struct Control {
     queue: Mutex<VecDeque<Command>>,
     ping: Ping,
     screenshots: Screenshots,
-    /// The global scale a control handle asked for and the loop has not applied yet. The
-    /// outer [`Option`] is whether there is a request; the inner one is the scale, where
-    /// [`None`] follows the system setting. The backend is owned by the loop, so a scale
-    /// cannot be applied from the command queue, which has no backend.
-    global_scale: Mutex<Option<Option<u32>>>,
+    /// The global scale and the `output` sections a control handle asked for and the loop has not applied yet. The
+    /// backend is owned by the loop, so neither can be applied from the command queue, which has no backend. They share
+    /// one lock so that a document's two parts are taken in one turn.
+    monitors: Mutex<MonitorsRequest>,
     /// The `input` section a control handle asked for and the loop has not given the backend yet. Like the scale,
     /// it waits for the loop because the backend is the loop's, and a newer section replaces an older one.
     input_settings: Mutex<Option<Box<gnoblin_config::Input>>>,
-    /// The `output` sections a control handle asked for and the loop has not applied yet. The outer [`Option`] is
-    /// whether there is a request; the inner one is the sections, where [`None`] is a document with none. A newer
-    /// request replaces an older one that was not applied.
-    output_sections: Mutex<Option<Option<Box<gnoblin_config::Outputs>>>>,
     /// Set when anything asked the loop to end. Nothing clears it: calloop's own stop flag is cleared as the loop is
     /// entered, which loses a request made before that, and this one is read by every turn of the loop, so a request
     /// is never lost and whoever made it can rely on the loop ending.
@@ -1737,6 +1730,15 @@ struct Control {
     logout: std::sync::atomic::AtomicBool,
     /// Set when the backend reports that the device driving it is gone, which ends the loop with a failure.
     backend_lost: std::sync::atomic::AtomicBool,
+}
+
+/// What a control handle asked of the outputs and the loop has not applied yet. The outer [`Option`] of each part is
+/// whether there is a request: the global scale (where [`None`] follows the system setting), and the `output` sections
+/// (where [`None`] is a document with none). A newer request for a part replaces an older one that was not applied.
+#[derive(Default)]
+struct MonitorsRequest {
+    global_scale: Option<Option<u32>>,
+    sections: Option<Option<Box<gnoblin_config::Outputs>>>,
 }
 
 impl Control {
@@ -1760,12 +1762,21 @@ impl Control {
         self.stopping.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn take_global_scale(&self) -> Option<Option<u32>> {
-        self.global_scale.lock().unwrap_or_else(PoisonError::into_inner).take()
+    fn take_monitors(&self) -> MonitorsRequest {
+        std::mem::take(&mut *self.monitors.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn request_global_scale(&self, scale: Option<u32>) {
-        *self.global_scale.lock().unwrap_or_else(PoisonError::into_inner) = Some(scale);
+    /// Records a request for the global scale, the sections, or both; a part left `None` keeps what is pending for it.
+    fn request_monitors(&self, global_scale: Option<Option<u32>>, sections: Option<Option<gnoblin_config::Outputs>>) {
+        {
+            let mut pending = self.monitors.lock().unwrap_or_else(PoisonError::into_inner);
+            if global_scale.is_some() {
+                pending.global_scale = global_scale;
+            }
+            if let Some(sections) = sections {
+                pending.sections = Some(sections.map(Box::new));
+            }
+        }
         self.ping.ping();
     }
 
@@ -1778,18 +1789,6 @@ impl Control {
 
     fn request_input_settings(&self, input: gnoblin_config::Input) {
         *self.input_settings.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(input));
-        self.ping.ping();
-    }
-
-    fn take_output_sections(&self) -> Option<Option<Box<gnoblin_config::Outputs>>> {
-        self.output_sections
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-    }
-
-    fn request_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
-        *self.output_sections.lock().unwrap_or_else(PoisonError::into_inner) = Some(sections.map(Box::new));
         self.ping.ping();
     }
 
