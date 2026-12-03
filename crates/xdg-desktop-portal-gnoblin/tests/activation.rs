@@ -3,18 +3,21 @@
 //! This is the process a bus activation starts: the binary, the session bus it is given, and
 //! no inherited descriptor and no reachable socket. The test checks what a caller can rely
 //! on: the name is claimed, `Settings` answers, a capture is refused with a reason rather
-//! than a crash, and the process ends when the bus does.
+//! than a crash, the process ends when the bus does, and the permission store never keeps a
+//! screenshot answer for a caller with no app id.
 
 mod support;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use support::bounded;
 use support::bus::Bus;
 use zbus::connection::Builder;
+use zbus::object_server::SignalEmitter;
 use zbus::{Connection, ObjectPath, OwnedVariant, Proxy, Variant, fdo};
 
 const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.gnoblin";
@@ -241,6 +244,138 @@ fn spells_the_members_and_properties_the_frontend_looks_up() {
                     "{interface} serves ConnectToEIS, spelled as the spec does"
                 );
             }
+        });
+    });
+}
+
+const STORE_NAME: &str = "org.freedesktop.impl.portal.PermissionStore";
+const STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
+
+/// One table's rows: resource id, then app id, then the permissions stored for it.
+type Rows = HashMap<(String, String), HashMap<String, Vec<String>>>;
+
+/// xdg-permission-store as the portal frontend and this backend use it: `SetPermission`, and the `Changed` signal it
+/// sends for every write with the whole row of the resource.
+#[derive(Clone, Default)]
+struct PermissionStore {
+    rows: Arc<Mutex<Rows>>,
+}
+
+impl PermissionStore {
+    /// What is stored for `app` under the screenshot portal's one resource.
+    fn screenshot(&self, app: &str) -> Option<Vec<String>> {
+        let rows = self.rows.lock().expect("the store's rows");
+        rows.get(&("screenshot".to_owned(), "screenshot".to_owned()))
+            .and_then(|row| row.get(app).cloned())
+    }
+
+    /// Wait until `app`'s screenshot entry is `expected`, or panic naming `what` at the deadline.
+    ///
+    /// The wait yields to the executor: the store's connection serves the backend's calls on the thread that waits.
+    async fn wait_for(&self, app: &str, expected: &[&str], what: &str) {
+        let start = Instant::now();
+        loop {
+            let stored = self.screenshot(app);
+            if stored.as_deref().is_some_and(|stored| stored == expected) {
+                return;
+            }
+            assert!(start.elapsed() < DEADLINE, "{what}: `{app}` holds {stored:?}");
+            async_io::Timer::after(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.PermissionStore")]
+impl PermissionStore {
+    /// Store `permissions` for `app` and announce the resource's row.
+    async fn set_permission(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        table: String,
+        _create: bool,
+        id: String,
+        app: String,
+        permissions: Vec<String>,
+    ) -> fdo::Result<()> {
+        let row = {
+            let mut rows = self.rows.lock().expect("the store's rows");
+            let row = rows.entry((table.clone(), id.clone())).or_default();
+            row.insert(app, permissions);
+            row.clone()
+        };
+        Self::changed(&emitter, &table, &id, false, Variant::from(""), row)
+            .await
+            .map_err(|error| fdo::Error::Failed(error.to_string()))
+    }
+
+    /// A resource's row changed.
+    #[zbus(signal)]
+    async fn changed(
+        emitter: &SignalEmitter<'_>,
+        table: &str,
+        id: &str,
+        deleted: bool,
+        data: Variant<'_>,
+        permissions: HashMap<String, Vec<String>>,
+    ) -> zbus::Result<()>;
+}
+
+/// xdg-desktop-portal stores the Screenshot answer under the caller's app id when the store has none for it, and an
+/// unsandboxed caller whose app id cannot be found has the app id `""`, which every such program shares. One Allow
+/// would be a standing grant for all of them. The frontend stores nothing for an entry that says `ask`, so the backend
+/// keeps that entry at `ask`: at start, and after any write that changes it. Other apps' answers are left alone.
+#[test]
+fn keeps_an_unidentified_callers_screenshot_answer_at_ask() {
+    bounded::within("keeping the unidentified screenshot entry at ask", LIMIT, || {
+        let bus = Bus::start();
+        let directory = scratch("activation-unidentified");
+        let store = PermissionStore::default();
+        zbus::block_on(async {
+            let _store = Builder::address(bus.address())
+                .name(STORE_NAME)
+                .serve_at(STORE_PATH, store.clone())
+                .build()
+                .await
+                .expect("the store connects to the private bus");
+            let mut backend = Backend::start(&bus, &directory);
+            let connection = caller(&bus).await;
+            wait_for_name(&connection, &mut backend).await;
+            store
+                .wait_for("", &["ask"], "the backend sets the unidentified entry to ask at start")
+                .await;
+
+            // What the frontend writes after the user answers an unidentified caller's first request.
+            let frontend = Proxy::new(&connection, STORE_NAME, STORE_PATH, STORE_NAME)
+                .await
+                .expect("the store proxy");
+            let write = async |app: &str, answer: &str| {
+                frontend
+                    .call_method("SetPermission", &("screenshot", true, "screenshot", app, vec![answer]))
+                    .await
+                    .expect("SetPermission answers");
+            };
+            write("", "yes").await;
+            store
+                .wait_for(
+                    "",
+                    &["ask"],
+                    "an Allow stored for every unidentified program goes back to ask",
+                )
+                .await;
+            write("org.example.Shooter", "yes").await;
+            write("", "no").await;
+            store
+                .wait_for(
+                    "",
+                    &["ask"],
+                    "a Deny stored for every unidentified program goes back to ask",
+                )
+                .await;
+            assert_eq!(
+                store.screenshot("org.example.Shooter"),
+                Some(vec!["yes".to_owned()]),
+                "an identified app's answer is its own and stays"
+            );
         });
     });
 }

@@ -124,8 +124,11 @@ where
     }
     ready();
 
-    // The owner watch and the expiry loop run here. The bus closing is the end of the
-    // process: a bus-activated backend has no other reason to outlive its session.
-    future::or(portal.run(), connection.closed()).await;
+    // The owner watch, the expiry loop and the unidentified caller's screenshot entry run here. The bus closing is
+    // the end of the process: a bus-activated backend has no other reason to outlive its session.
+    let serving = async {
+        future::zip(portal.run(), crate::unidentified::keep_asking(&connection)).await;
+    };
+    future::or(serving, connection.closed()).await;
     Ok(())
 }
