@@ -2,8 +2,15 @@
 //! what the compositor's tree then holds (where each window is, which is on top, which has the keyboard). The tree is read rather than
 //! a picture of the output: a capture of the headless output is not reliable after a partial redraw (gnoblin-kwcs).
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix};
+use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Window, flag_of, scene, snapshot};
+
+/// The evdev codes of the keys the tests press.
+const KEY_ESCAPE: u32 = 1;
+const KEY_Q: u32 = 16;
+const KEY_ENTER: u32 = 28;
+const KEY_Z: u32 = 44;
+const KEY_SPACE: u32 = 57;
 
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
@@ -110,5 +117,33 @@ fn a_window_that_opens_focused_is_on_top() {
             .filter(|(app, _, _)| app != "third")
             .all(|(_, other_parent, other_index)| *other_parent == parent && *other_index < index)
     });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn the_launcher_gives_the_keyboard_back_when_it_closes() {
+    // gnoblin-x5wt: after Escape, or a launch, typing went nowhere until a click.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "typing", (600, 450));
+    wait_focused(&mut session, "typing");
+    let mut keys = Typist::connect(&session.wayland());
+
+    // Escape closes the launcher, and the window that had the keyboard has it again.
+    keys.super_plus(KEY_SPACE);
+    session.wait_for("the launcher takes the keyboard", |session| {
+        !flag_of(&session.ipc(), "typing", "focused")
+    });
+    keys.tap(KEY_ESCAPE);
+    wait_focused(&mut session, "typing");
+
+    // So does Return on a command that does not exist.
+    keys.super_plus(KEY_SPACE);
+    session.wait_for("the launcher takes the keyboard again", |session| {
+        !flag_of(&session.ipc(), "typing", "focused")
+    });
+    keys.tap(KEY_Z);
+    keys.tap(KEY_Q);
+    keys.tap(KEY_ENTER);
+    wait_focused(&mut session, "typing");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
