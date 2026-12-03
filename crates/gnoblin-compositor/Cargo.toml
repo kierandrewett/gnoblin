@@ -99,6 +99,9 @@ gnoblin-std-wm = { path = "../gnoblin-std-wm" }
 gnoblin-std-portal = { path = "../gnoblin-std-portal" }
 # Reads back what the compositor logs, so a test proves a typed passphrase reaches no log line.
 gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
+# The shell host's process table, which starts every program a shell starts: the children test starts one the way the
+# launcher does and reads what it inherited.
+gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 # A real client for the real Wayland socket: the end-to-end tests drive the
 # session the way another process would.
 wayland-client.workspace = true

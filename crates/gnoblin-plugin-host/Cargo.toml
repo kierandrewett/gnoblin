@@ -21,6 +21,8 @@ all = { level = "deny", priority = -1 }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 # The log facade every crate logs through.
 gnoblin-log = { path = "../gnoblin-log" }
+# What a program a shell starts inherits: the session's display variables and none of this process's descriptors.
+gnoblin-client = { path = "../gnoblin-client" }
 # The file watcher behind hot reload: inotify on Linux.
 notify.workspace = true
 # Error types: each `Display` says what failed and the `source` chain is kept.

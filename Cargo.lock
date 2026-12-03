@@ -1304,6 +1304,7 @@ dependencies = [
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-paint",
+ "gnoblin-plugin-host",
  "gnoblin-polkit-auth",
  "gnoblin-portal",
  "gnoblin-portal-core",
@@ -1933,6 +1934,7 @@ dependencies = [
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-client",
  "gnoblin-core-abi",
  "gnoblin-log",
  "gnoblin-services-abi",
@@ -2474,6 +2476,7 @@ dependencies = [
  "gnoblin-authority",
  "gnoblin-backend",
  "gnoblin-capture",
+ "gnoblin-client",
  "gnoblin-config",
  "gnoblin-cursor",
  "gnoblin-input",
