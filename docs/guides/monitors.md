@@ -56,9 +56,14 @@ monitors {
     - Outputs that swap places do not overlap on the way.
     - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
       goes up or down.
-    - If the compositor refuses a mode or a layout, no output moves in that transaction. The global scale is then applied on
-      its own and each section is tried on its own. The accepted ones apply, and each refusal is logged with the connector and
-      the setting.
+    - If the compositor refuses a mode or a layout, no output moves in that transaction. The largest group of sections that
+      applies together is then applied with the global scale, so sections placed against each other still move together.
+      Each section left out is logged with the connector and the setting. If no section applies, the global scale is
+      applied on its own.
+- **Global scale.** `monitors.global-scale` moves every output that has no scale of its own. An output has one when a
+  section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell's `screen.apply` or a
+  `zwlr_output_management_v1` tool such as `wlr-randr`. An output whose section with a scale is refused follows the global
+  scale.
 - **Other tools.** Tools that use `zwlr_output_management_v1`, such as `wlr-randr` and `kanshi`, see new positions and
   outputs turned on, off or mirrored when a section applies.
 - **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An

@@ -328,10 +328,10 @@ impl Default for Config {
 /// whether anything changed. `None` is the identity scale, which is what an output has when no
 /// global scale is set.
 ///
-/// Only outputs still at the previous scale move, so a scale a client set through
-/// `zwlr_output_management_v1` or the IPC setter is not overwritten by a global change. The
-/// backend is the one source of output scale, so the zwlr heads and the `wl_output` globals
-/// agree. A backend that refuses the change keeps its scale and says so in the log.
+/// Only outputs still at the previous scale and with no scale of their own (`own_scale`, a scale their profile names) move,
+/// so a scale a person, a client of `zwlr_output_management_v1` or a configuration section set is not overwritten by a
+/// global change. The backend is the one source of output scale, so the zwlr heads and the `wl_output` globals agree. A
+/// backend that refuses the change keeps its scale and says so in the log.
 ///
 /// The session start and a live commit both run this, so a document committed after the
 /// compositor started takes the same path as one read before it.
@@ -339,7 +339,7 @@ pub(crate) fn apply_global_scale(
     backend: &mut dyn Backend<State>,
     previous: Option<u32>,
     next: Option<u32>,
-    pinned: &dyn Fn(&str) -> bool,
+    own_scale: &dyn Fn(&gnoblin_backend::Output) -> bool,
 ) -> bool {
     if previous == next {
         return false;
@@ -349,7 +349,7 @@ pub(crate) fn apply_global_scale(
     let targets: Vec<_> = backend
         .outputs()
         .iter()
-        .filter(|output| output.scale == from && !pinned(&output.connector))
+        .filter(|output| output.scale == from && !own_scale(output))
         .map(|output| (output.id, output.mode, output.supersample))
         .collect();
     for (id, mode, supersample) in targets {

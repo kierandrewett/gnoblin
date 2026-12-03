@@ -391,3 +391,103 @@ fn positions_written_for_a_smaller_global_scale_apply_with_it() {
         wait_rect(handle, second, Rect::new(width as i32, 0, width, height));
     });
 }
+
+#[test]
+fn a_scale_set_with_output_apply_stands_when_the_global_scale_moves_alone() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+        // A person gives Virtual-2 a scale of its own, the one it has.
+        let applied = handle
+            .control
+            .output_apply(second, "scale=1")
+            .expect("the loop answers");
+        assert_eq!(applied, Ok(()));
+
+        // The global scale moves the output with no scale of its own and leaves Virtual-2's, so the profile's arrangement
+        // still resolves and is not replaced by the default row at the wrong scale.
+        commit(handle, Some(2), None);
+        let half = DEFAULT_MODE.width / 2;
+        wait_rect(handle, first, Rect::new(0, 0, half, DEFAULT_MODE.height / 2));
+        wait_rect(handle, second, Rect::new(half as i32, 0, 640, 480));
+        stays_at(handle, second, Rect::new(half as i32, 0, 640, 480));
+    });
+}
+
+#[test]
+fn a_scale_set_with_output_apply_stands_when_a_document_moves_the_global_scale_with_its_sections() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+        let applied = handle
+            .control
+            .output_apply(second, "scale=1")
+            .expect("the loop answers");
+        assert_eq!(applied, Ok(()));
+
+        // One transaction moves the global scale and applies the section: Virtual-2 is not among the outputs that follow,
+        // so its profile's scale is no reason to refuse the transaction.
+        commit(handle, Some(2), sections([(DEFAULT_CONNECTOR, placed(0, 0))]));
+        let half = DEFAULT_MODE.width / 2;
+        wait_rect(handle, first, Rect::new(0, 0, half, DEFAULT_MODE.height / 2));
+        wait_rect(handle, second, Rect::new(half as i32, 0, 640, 480));
+        stays_at(handle, second, Rect::new(half as i32, 0, 640, 480));
+    });
+}
+
+#[test]
+fn a_bad_section_does_not_drop_a_section_placed_against_another_sections_new_scale() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let first = id_of(handle, DEFAULT_CONNECTOR);
+        // Connected in this order, so Virtual-3's place in the row is to the right of the first output.
+        plug(&outputs, "Virtual-3", 640, 480, Scale::integral(1));
+        let third = id_of(handle, "Virtual-3");
+        plug(&outputs, "Virtual-2", 960, 720, Scale::integral(1));
+        let second = id_of(handle, "Virtual-2");
+        let width = DEFAULT_MODE.width;
+        commit(
+            handle,
+            None,
+            sections([("Virtual-2", placed(0, 0)), (DEFAULT_CONNECTOR, placed(960, 0))]),
+        );
+        wait_rect(handle, first, Rect::new(960, 0, width, DEFAULT_MODE.height));
+
+        // Virtual-2 takes a scale of its own and the first output, which follows the global scale, moves in against its new
+        // edge. Virtual-3's section is refused (a rotation), which refuses the transaction of all three; the two that fit
+        // together still apply together. The first output sorts before Virtual-2, so alone it would be checked against
+        // Virtual-2 at the scale it has now and be refused.
+        commit(
+            handle,
+            Some(2),
+            sections([
+                (
+                    "Virtual-2",
+                    Output {
+                        scale: Some(1.5),
+                        position: at(0, 0),
+                        ..Output::default()
+                    },
+                ),
+                (DEFAULT_CONNECTOR, placed(640, 0)),
+                (
+                    "Virtual-3",
+                    Output {
+                        transform: Some(OutputTransform::Rotate90),
+                        ..Output::default()
+                    },
+                ),
+            ]),
+        );
+        let half = width / 2;
+        wait_rect(handle, second, Rect::new(0, 0, 640, 480));
+        wait_rect(handle, first, Rect::new(640, 0, half, DEFAULT_MODE.height / 2));
+        wait_rect(handle, third, Rect::new(640 + half as i32, 0, 320, 240));
+    });
+}
