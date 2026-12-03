@@ -4,7 +4,8 @@
 //! `keyring.enabled` (`gnoblin_services_role::keyring::decide`): from the configuration the compositor accepted in this session, and from
 //! the last accepted file only when none arrives.
 
-use crate::{Config, Environment, NotificationServer, Store, locate};
+use crate::kdl::startup_document;
+use crate::{Config, Environment, NotificationServer, Store};
 
 impl Config {
     /// The value of `notifications.server`. An absent section or field is `auto`, as the schema default says.
@@ -28,23 +29,26 @@ pub fn notification_server_from_document(document: &[u8]) -> Result<Notification
         .map_err(|problem| format!("configuration not readable: {problem}"))
 }
 
-/// `notifications.server` of the last accepted configuration, or `None` when there is no last accepted file to read.
+/// `notifications.server` of the configuration this process starts from (the `config.kdl` there is, else the last accepted
+/// file), or `None` when there is none to read.
 ///
 /// # Errors
 ///
 /// A human-readable description when the last accepted configuration exists but cannot be read.
 pub fn last_good_notification_server_from_environment() -> Result<Option<NotificationServer>, String> {
-    let Some(store) = Store::from_env() else {
-        return Ok(None);
-    };
-    let Ok(path) = locate(&Environment::from_env()) else {
-        return Ok(None);
-    };
-    match store.load(path.path()) {
-        Ok(stored) => Ok(Some(stored.config.notification_server())),
-        Err(error) if error.is_absent() => Ok(None),
-        Err(error) => Err(format!("configuration not readable: {error}")),
-    }
+    notification_server_in(Store::from_env().as_ref(), &Environment::from_env())
+}
+
+/// [`last_good_notification_server_from_environment`] for a given state directory and environment.
+///
+/// # Errors
+///
+/// A human-readable description when the last accepted configuration exists but cannot be read.
+pub fn notification_server_in(
+    store: Option<&Store>,
+    environment: &Environment,
+) -> Result<Option<NotificationServer>, String> {
+    Ok(startup_document(store, environment)?.map(|config| config.notification_server()))
 }
 
 #[cfg(test)]

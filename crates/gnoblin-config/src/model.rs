@@ -179,6 +179,10 @@ pub struct Shape {
     pub kind: ShapeKind,
     /// For a list of tables: the field that the key of an item (`workspace "main" { ... }`) fills.
     pub key_field: Option<&'static str>,
+    /// Whether that field is a whole number, so the key `1` of `pad-button 1 { ... }` is the number 1.
+    pub key_integer: bool,
+    /// Whether the collection also takes the word `"inherit"` in place of its items.
+    pub inherit: bool,
 }
 
 /// One declared setting.

@@ -36,9 +36,7 @@ impl Parser {
 
     /// Whether a problem has already been reported at this exact path.
     ///
-    /// A key that is refused with an explanation (a removed setting) must not
-    /// also be reported as a spelling mistake: one mistake earns one problem, and
-    /// the explanation is the more useful of the two.
+    /// A key a validator has already reported must not also be reported as a spelling mistake: one mistake earns one problem.
     pub(crate) fn reported(&self, path: &Path) -> bool {
         self.problems.iter().any(|problem| &problem.path == path)
     }
@@ -56,8 +54,7 @@ pub(crate) fn is_inherit(value: &Value) -> bool {
 
 /// Report every key of `map` that `accepted` does not name.
 ///
-/// A key that is already reported is skipped, so a removed setting is reported
-/// once, with its explanation, instead of twice.
+/// A key that is already reported is skipped, so one mistake earns one problem.
 pub(crate) fn unknown_keys(
     map: &BTreeMap<String, Value>,
     path: &Path,
@@ -72,18 +69,6 @@ pub(crate) fn unknown_keys(
         // The path of the key itself, not of the table: a reader needs to know
         // which key is wrong, not which table.
         out.problem(&key_path, Fault::UnknownKey { accepted });
-    }
-}
-
-/// Report a key that used to exist and is now refused with an explanation.
-pub(crate) fn removed(map: &BTreeMap<String, Value>, key: &str, path: &Path, out: &mut Parser, detail: &str) {
-    if map.contains_key(key) {
-        out.problem(
-            &path.key(key),
-            Fault::Removed {
-                detail: detail.to_owned(),
-            },
-        );
     }
 }
 

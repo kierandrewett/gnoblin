@@ -23,7 +23,7 @@ use crate::appearance::Accent;
 use crate::engine::Parser;
 use crate::generated::{
     AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Gesture, GesturePoint, Output, PadButton,
-    PadButtonAction, Tablet, TouchpadGestures, WindowManagement, Workspace, Workspaces, Xwayland,
+    PadButtonAction, Tablet, TouchpadGestures, Workspace, Workspaces, Xwayland,
 };
 use crate::model::Inherit;
 use crate::path::Path;
@@ -133,44 +133,6 @@ pub(crate) fn xwayland(section: &mut Xwayland, _map: &BTreeMap<String, Value>, p
     true
 }
 
-/// `window-management`: settings that were removed rather than renamed.
-///
-/// A removed key is refused with what replaced it. Reporting it here, before the
-/// generated unknown-key pass, is what makes the explanation the only problem: a
-/// key with an explanation is not also a typo.
-pub(crate) fn window_management(
-    _section: &mut WindowManagement,
-    map: &BTreeMap<String, Value>,
-    path: &Path,
-    out: &mut Parser,
-) -> bool {
-    let detail = "declare named workspaces in the top-level workspaces field";
-    let mut valid = true;
-    for key in ["workspace-ids", "workspace-names", "num-workspaces"] {
-        if map.contains_key(key) {
-            out.problem(
-                &path.key(key),
-                Fault::Removed {
-                    detail: detail.to_owned(),
-                },
-            );
-            valid = false;
-        }
-    }
-    for key in ["center-new-windows", "new-window-placement"] {
-        if map.contains_key(key) {
-            out.problem(
-                &path.key(key),
-                Fault::Removed {
-                    detail: "the shell places new windows".to_owned(),
-                },
-            );
-            valid = false;
-        }
-    }
-    valid
-}
-
 /// `workspaces`: ids are unique, and the list is not empty.
 pub(crate) fn workspaces(section: &mut Workspaces, _value: &Value, path: &Path, out: &mut Parser) -> bool {
     // The section path *is* the list path for a section whose value is a list.
@@ -278,24 +240,8 @@ fn claims_same_movement(first: &Gesture, second: &Gesture) -> bool {
 }
 
 /// `gesture`: the rules that depend on which kind of gesture this is.
-///
-/// The built-in action names are gone: the shell binds a gesture in `keys`, which reports the
-/// movement to a function. The removed key is refused here with that migration, before the generated
-/// unknown-key pass, so the explanation is the only problem the entry reports.
 pub(crate) fn gesture(section: &mut Gesture, map: &BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> bool {
     let mut valid = true;
-    if map.contains_key("action") {
-        out.problem(
-            &path.key("action"),
-            Fault::Removed {
-                detail: "the built-in gesture actions are gone: bind the gesture in the shell, as a `Swipe3` \
-                         binding in `keys`, or use command to start a program (see touchpad_gestures in the \
-                         documentation)"
-                    .to_owned(),
-            },
-        );
-        return false;
-    }
     let Some(kind) = section.gesture else {
         return false;
     };

@@ -126,7 +126,7 @@ pub use last_good::{FORMAT, Resolution, Status, Store, StoreError, StoredDocumen
 /// Config path lookup: the located path, the tier that chose it, and the environment the lookup reads.
 pub use locate::{ConfigPath, Environment, Language, LocateError, Tier, locate, locate_shell};
 /// Reads the `logging` section from the environment before the subscriber exists.
-pub use logging::logging_from_environment;
+pub use logging::{logging_from_environment, logging_in};
 /// Merges layered documents into one, last layer wins.
 pub use merge::{merge, merge_layers};
 /// Shared model types: enum specs, settings and their kinds.

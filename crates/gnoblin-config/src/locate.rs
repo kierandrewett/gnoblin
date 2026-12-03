@@ -84,8 +84,7 @@ impl ConfigPath {
         self.language
     }
 
-    /// What did not stop the lookup but is worth a log line: a `config.toml` key that is not known, a
-    /// `config.toml` that was set aside because a higher tier chose the shell.
+    /// What did not stop the lookup but is worth a log line: a launcher file with a key that is not known.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -102,8 +101,7 @@ pub enum LocateError {
     /// Neither `XDG_CONFIG_HOME` nor `HOME` is usable, so there is no default
     /// location to fall back to.
     NoHome,
-    /// Discovery refused: an explicit request that cannot be met, several equally preferred shells, a bad
-    /// `config.toml`.
+    /// Discovery refused: an explicit request that cannot be met, or several equally preferred shells.
     Discovery(DiscoveryError),
 }
 
@@ -130,8 +128,10 @@ impl std::error::Error for LocateError {}
 /// [`LocateError`] when there is no `config.kdl` and discovery refuses, or when there is no home to build the first-login path
 /// from.
 pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
+    // A `config.kdl` that is a symlink to nothing is still the configuration: the loader says what is wrong with it, where
+    // falling through to a shell would hide it.
     if let Some(file) = environment.config_file()
-        && std::fs::metadata(&file).is_ok()
+        && std::fs::symlink_metadata(&file).is_ok()
     {
         return Ok(ConfigPath {
             path: file,

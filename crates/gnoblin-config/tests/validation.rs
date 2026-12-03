@@ -191,98 +191,55 @@ fn an_out_of_range_monitors_global_scale_is_refused_naming_the_leaf() {
 }
 
 #[test]
-fn a_removed_setting_names_what_replaced_it() {
-    let document = table([("window-management", table([("new-window-placement", text("center"))]))]);
-    let problems = problems(document);
-    assert_eq!(problems[0].0, "window-management.new-window-placement");
-    match &problems[0].1 {
-        Fault::Removed { detail } => assert!(detail.contains("the shell places new windows")),
-        other => panic!("expected a removed setting, got {other:?}"),
-    }
-}
-
-#[test]
-fn the_shell_section_is_refused_with_a_sentence_rather_than_a_typo_hint() {
-    let document = table([("shell", table([("animations", flag(true))]))]);
-    let problems = problems(document);
-    assert_eq!(problems[0].0, "shell");
-    match &problems[0].1 {
-        Fault::Removed { detail } => assert!(detail.contains("shell client")),
-        other => panic!("expected an explanation, got {other:?}"),
-    }
-}
-
-#[test]
-fn the_extensions_section_is_refused_with_the_migration_rather_than_a_typo_hint() {
-    let document = table([(
-        "extensions",
-        table([("example.ext", table([("provider", text("services"))]))]),
-    )]);
-    let problems = problems(document);
-    assert_eq!(problems.len(), 1, "one key is wrong, got {problems:?}");
-    assert_eq!(problems[0].0, "extensions");
-    match &problems[0].1 {
-        Fault::Removed { detail } => {
-            assert!(detail.contains("extension tier was removed"), "{detail}");
-            assert!(detail.contains("import"), "the replacement is named: {detail}");
-            assert!(detail.contains("owner socket"), "the replacement is named: {detail}");
-        }
-        other => panic!("expected an explanation, got {other:?}"),
-    }
-}
-
-#[test]
-fn an_extension_directory_list_is_refused_with_the_migration_in_either_spelling() {
-    // The old design searched `extension_dirs` for packages; the key never had a TOML home, so a document that
-    // carries it was written for a tier that no longer exists, and a typo hint would send it to a key that is not there.
-    for key in ["extension-dirs", "extension_dirs"] {
-        let document = table([(key, list(vec![text("/usr/share/gnoblin/extensions")]))]);
+fn a_key_an_older_release_had_is_an_unknown_key_like_any_other() {
+    let some_list = || list(vec![text("x")]);
+    let cases: Vec<(Value, &str)> = vec![
+        (
+            table([("window-management", table([("new-window-placement", text("center"))]))]),
+            "window-management.new-window-placement",
+        ),
+        (
+            table([("window-management", table([("center-new-windows", flag(true))]))]),
+            "window-management.center-new-windows",
+        ),
+        (
+            table([("window-management", table([("workspace-ids", some_list())]))]),
+            "window-management.workspace-ids",
+        ),
+        (table([("shell", table([("animations", flag(true))]))]), "shell"),
+        (
+            table([(
+                "extensions",
+                table([("example.ext", table([("provider", text("services"))]))]),
+            )]),
+            "extensions",
+        ),
+        (table([("extension-dirs", some_list())]), "extension-dirs"),
+        (table([("extension_dirs", some_list())]), "extension_dirs"),
+        (
+            table([("frame-renderers", table([("cairo", some_list())]))]),
+            "frame-renderers",
+        ),
+        (table([("window-rules", some_list())]), "window-rules"),
+        (table([("workspace-sets", some_list())]), "workspace-sets"),
+        (
+            table([("layers", table([("gnoblin.portals", table([("secure", flag(true))]))]))]),
+            "layers",
+        ),
+        (
+            table([("protocols", table([("window-frame-renderer", flag(false))]))]),
+            "protocols.window-frame-renderer",
+        ),
+    ];
+    for (document, path) in cases {
         let problems = problems(document);
-        assert_eq!(problems.len(), 1, "`{key}`: one key is wrong, got {problems:?}");
-        assert_eq!(problems[0].0, key);
-        match &problems[0].1 {
-            Fault::Removed { detail } => {
-                assert!(detail.contains("extension tier was removed"), "`{key}`: {detail}");
-                assert!(detail.contains("import"), "`{key}`: the replacement is named: {detail}");
-            }
-            other => panic!("`{key}`: expected an explanation, got {other:?}"),
-        }
-    }
-}
-
-#[test]
-fn the_frame_renderers_section_is_refused_with_the_migration_rather_than_a_typo_hint() {
-    let document = table([(
-        "frame-renderers",
-        table([("cairo", list(vec![text("gnoblin-frame-cairo")]))]),
-    )]);
-    let problems = problems(document);
-    assert_eq!(problems.len(), 1, "one key is wrong, got {problems:?}");
-    assert_eq!(problems[0].0, "frame-renderers");
-    match &problems[0].1 {
-        Fault::Removed { detail } => {
-            assert!(detail.contains("window frame protocol was deleted"), "{detail}");
-            assert!(detail.contains("Titlebar"), "the replacement is named: {detail}");
-        }
-        other => panic!("expected an explanation, got {other:?}"),
-    }
-}
-
-#[test]
-fn the_window_frame_protocol_toggle_is_refused_with_the_migration_rather_than_a_typo_hint() {
-    let document = table([("protocols", table([("window-frame-renderer", flag(false))]))]);
-    let problems = problems(document);
-    assert_eq!(problems.len(), 1, "one key is wrong, got {problems:?}");
-    assert_eq!(problems[0].0, "protocols.window-frame-renderer");
-    match &problems[0].1 {
-        Fault::Removed { detail } => {
-            assert!(detail.contains("window frame protocol was deleted"), "{detail}");
-            assert!(
-                detail.contains("decorations itself"),
-                "the replacement is named: {detail}"
-            );
-        }
-        other => panic!("expected an explanation, got {other:?}"),
+        assert_eq!(problems.len(), 1, "`{path}`: one key is wrong, got {problems:?}");
+        assert_eq!(problems[0].0, path);
+        assert!(
+            matches!(problems[0].1, Fault::UnknownKey { .. }),
+            "`{path}` is a typo-style refusal, not an explanation: {:?}",
+            problems[0].1
+        );
     }
 }
 
@@ -342,7 +299,7 @@ fn a_gesture_needs_a_command() {
 }
 
 #[test]
-fn a_gesture_that_still_names_an_action_is_refused_with_where_it_went() {
+fn a_gesture_that_still_names_an_action_is_an_unknown_key() {
     let alone = table([
         ("name", text("old")),
         ("gesture", text("swipe")),
@@ -358,15 +315,17 @@ fn a_gesture_that_still_names_an_action_is_refused_with_where_it_went() {
         ("action", text("workspace.next")),
         ("command", list(vec![text("kgx")])),
     ]);
-    for entry in [alone, with_command] {
-        let problems = problems(table([("touchpad-gestures", list(vec![entry]))]));
-        assert_eq!(problems.len(), 1, "the removed key is the only problem: {problems:?}");
-        assert_eq!(problems[0].0, "touchpad-gestures[1].action");
-        let Fault::Removed { detail } = &problems[0].1 else {
-            panic!("expected a removed key, got {:?}", problems[0].1);
-        };
-        assert!(detail.contains("binding in `keys`"), "{detail}");
-    }
+    // With a command the unknown key is the only problem; without one, the entry is refused for the missing command alone.
+    let problems_with = problems(table([("touchpad-gestures", list(vec![with_command]))]));
+    assert_eq!(problems_with.len(), 1, "{problems_with:?}");
+    assert_eq!(problems_with[0].0, "touchpad-gestures[1].action");
+    assert!(
+        matches!(problems_with[0].1, Fault::UnknownKey { .. }),
+        "{:?}",
+        problems_with[0].1
+    );
+    let problems_alone = problems(table([("touchpad-gestures", list(vec![alone]))]));
+    assert!(!problems_alone.is_empty(), "an entry with no command is refused");
 }
 
 #[test]
@@ -516,35 +475,11 @@ fn a_root_that_is_not_a_table_names_the_document() {
 }
 
 #[test]
-fn the_layers_section_is_refused_with_the_migration_rather_than_a_typo_hint() {
-    let document = table([("layers", table([("gnoblin.portals", table([("secure", flag(true))]))]))]);
-    let problems = problems(document);
-    assert_eq!(problems.len(), 1, "one key is wrong, got {problems:?}");
-    assert_eq!(problems[0].0, "layers");
-    match &problems[0].1 {
-        Fault::Removed { detail } => {
-            assert!(detail.contains("layer registry was deleted"), "{detail}");
-            assert!(detail.contains("wlr-layer-shell"), "the replacement is named: {detail}");
-        }
-        other => panic!("expected an explanation, got {other:?}"),
-    }
-}
-
-#[test]
-fn a_committed_document_that_sets_layers_is_refused_with_the_sentence_a_user_reads() {
+fn a_committed_document_that_sets_a_table_no_release_reads_is_one_unknown_setting_line() {
     // The runtime commits a document as JSON bytes, so this is the text a person who still has the table sees.
-    let error = Config::from_json_bytes(br#"{"layers":{"gnoblin.portals":{"secure":true}}}"#)
-        .expect_err("the removed table is refused");
-    assert!(
-        error.starts_with("layers: no longer supported; the layer registry was deleted"),
-        "{error}"
-    );
-    assert!(error.contains("delete it"), "what to do is said: {error}");
-    assert!(error.contains("wlr-layer-shell"), "the replacement is named: {error}");
-    assert!(
-        !error.contains("unknown setting"),
-        "it is not also reported as a typo: {error}"
-    );
+    let error =
+        Config::from_json_bytes(br#"{"layers":{"gnoblin.portals":{"secure":true}}}"#).expect_err("an unknown table");
+    assert!(error.starts_with("layers: unknown setting; accepted: "), "{error}");
     assert_eq!(
         error.lines().count(),
         1,
