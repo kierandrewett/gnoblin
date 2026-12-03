@@ -177,7 +177,7 @@ fn a_plugin_name_has_letters_digits_dashes_and_underscores() {
 }
 
 #[test]
-fn sections_merge_across_files_like_any_block_and_a_later_leaf_replaces_a_block() {
+fn sections_merge_across_files_like_any_block_and_a_later_shorthand_sets_enabled_on_the_block() {
     let (sections, errs) = sections_of(
         "dwindle {\n    ratio 0.6\n    path \"/a.so\"\n}\noverview {\n    watch true\n}\ninclude \"drop.kdl\"\n",
         &[("drop.kdl", "dwindle {\n    enabled false\n}\noverview false\n")],
@@ -191,7 +191,11 @@ fn sections_merge_across_files_like_any_block_and_a_later_leaf_replaces_a_block(
         "the main file's path is kept"
     );
     assert_eq!(sections[1].enabled, Some(false));
-    assert_eq!(sections[1].watch, None, "a leaf replaces the earlier block whole");
+    assert_eq!(
+        sections[1].watch,
+        Some(true),
+        "the shorthand sets `enabled` and keeps the block's other keys"
+    );
 }
 
 #[test]
@@ -261,4 +265,17 @@ fn a_plugin_that_is_not_bundled_is_on_when_its_section_exists() {
 fn no_plugin_is_bundled_yet() {
     assert!(gnoblin_kdl::BUNDLED.is_empty(), "phase 4 fills the list");
     assert!(!is_enabled("dwindle", None, gnoblin_kdl::BUNDLED));
+}
+
+#[test]
+fn a_quoted_true_is_a_string_and_is_refused_where_a_boolean_is_wanted() {
+    let (sections, errs) = sections_of("p {\n    enabled \"true\"\n}\nq \"false\"\n", &[]);
+    assert_eq!(
+        errs,
+        vec![
+            "config.kdl:2:13: expected true or false, not the string \"true\"; write it without quotes",
+            "config.kdl:4:3: expected true or false, not the string \"false\"; write it without quotes",
+        ]
+    );
+    assert!(sections.is_empty());
 }

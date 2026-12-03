@@ -36,7 +36,7 @@ fn blocks_merge_through_several_levels() {
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(
         tree,
-        "input {\n  keyboard {\n    delay 250\n    repeat-interval 33\n  }\n  touchpad {\n    tap \"true\"\n  }\n}\n"
+        "input {\n  keyboard {\n    delay 250\n    repeat-interval 33\n  }\n  touchpad {\n    tap #true\n  }\n}\n"
     );
 }
 
@@ -194,4 +194,41 @@ fn a_node_keeps_the_place_it_was_written_through_the_merge() {
     let height = decorations.child("height").expect("a child");
     assert_eq!(loaded.sources.locate(height.span), "config.kdl:2:5");
     assert_eq!(loaded.sources.locate(fill.args[0].span), "colours.kdl:3:18");
+}
+
+#[test]
+fn a_section_shorthand_after_its_block_sets_enabled_and_keeps_the_rest_of_the_block() {
+    let (tree, errs, _) = merged(
+        "firefox-rules {\n    path \"/a.so\"\n    depth 3\n}\ninclude \"off.kdl\"\n",
+        &[("off.kdl", "firefox-rules false\n")],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(
+        tree,
+        "firefox-rules {\n  path \"/a.so\"\n  depth 3\n  enabled #false\n}\n"
+    );
+}
+
+#[test]
+fn a_section_block_after_its_shorthand_has_the_shorthands_enabled_and_may_override_it() {
+    let (tree, errs, _) = merged("overview false\noverview {\n    depth 3\n}\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "overview {\n  enabled #false\n  depth 3\n}\n");
+    let (tree, errs, _) = merged("overview false\noverview {\n    enabled true\n}\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "overview {\n  enabled #true\n}\n");
+}
+
+#[test]
+fn two_shorthands_are_two_leaves_and_the_later_replaces_the_earlier() {
+    let (tree, errs, _) = merged("overview false\noverview true\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "overview #true\n");
+}
+
+#[test]
+fn the_shorthand_rule_is_for_the_top_level_only() {
+    let (tree, errs, _) = merged("a {\n    b {\n        c 1\n    }\n}\na {\n    b true\n}\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "a {\n  b #true\n}\n");
 }

@@ -22,7 +22,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::ast::{self, Node, Scalar};
 use crate::chord;
@@ -97,13 +97,43 @@ impl WatchSet {
     }
 
     fn add_file(&mut self, path: &Path) {
-        if !self.files.iter().any(|known| known == path) {
-            self.files.push(path.to_path_buf());
+        // The path as written, and as a watcher reports it: with each `a/..` taken out.
+        for known in [path.to_path_buf(), lexically(path)] {
+            if !self.files.contains(&known) {
+                self.files.push(known);
+            }
         }
         if let Some(parent) = path.parent() {
             self.add_directory(nearest_existing(parent), false);
         }
     }
+}
+
+/// The path as `resolve` leaves it: the directory it is relative to, which is taken literally, and the rest.
+struct Resolved {
+    base: PathBuf,
+    rest: PathBuf,
+}
+
+impl Resolved {
+    fn path(&self) -> PathBuf {
+        self.base.join(&self.rest).components().collect()
+    }
+}
+
+/// `path` with each `name/..` taken out, as a file watcher writes a path. A `..` after a symlink would lead elsewhere, which the
+/// canonical path of a file that exists covers.
+fn lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir if matches!(out.components().next_back(), Some(Component::Normal(_))) => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// The directory itself, or the nearest parent that exists.
@@ -330,6 +360,13 @@ impl Loader<'_> {
         let pattern = match node.args.as_slice() {
             [arg] => match &arg.value {
                 Scalar::Str(text) if !text.is_empty() => text.clone(),
+                Scalar::Str(_) => {
+                    self.diagnostics.push(Diagnostic::error(
+                        Some(arg.span),
+                        "`include` takes a path, and this one is empty".to_owned(),
+                    ));
+                    return;
+                }
                 other => {
                     self.diagnostics.push(Diagnostic::error(
                         Some(arg.span),
@@ -358,13 +395,13 @@ impl Loader<'_> {
         if glob::has_meta(&pattern) {
             self.include_glob(&resolved, node.span, depth, out);
         } else {
-            self.include_file(&resolved, node.span, optional, depth, out);
+            self.include_file(&resolved.path(), node.span, optional, depth, out);
         }
     }
 
     /// `~/` expanded, and a relative path joined to the including file's directory.
-    fn resolve(&mut self, pattern: &str, directory: &Path, span: Span) -> Option<PathBuf> {
-        let expanded = if pattern == "~" || pattern.starts_with("~/") {
+    fn resolve(&mut self, pattern: &str, directory: &Path, span: Span) -> Option<Resolved> {
+        if pattern == "~" || pattern.starts_with("~/") {
             let Some(home) = &self.options.home else {
                 self.diagnostics.push(Diagnostic::error(
                     Some(span),
@@ -372,30 +409,46 @@ impl Loader<'_> {
                 ));
                 return None;
             };
-            home.join(pattern.trim_start_matches('~').trim_start_matches('/'))
+            return Some(Resolved {
+                base: home.clone(),
+                rest: PathBuf::from(pattern.trim_start_matches('~').trim_start_matches('/')),
+            });
+        }
+        let written = PathBuf::from(pattern);
+        Some(if written.is_absolute() {
+            Resolved {
+                base: PathBuf::new(),
+                rest: written,
+            }
         } else {
-            PathBuf::from(pattern)
-        };
-        let joined = if expanded.is_absolute() {
-            expanded
-        } else {
-            directory.join(expanded)
-        };
-        // `a/./b` is `a/b`; `..` is left alone, because it depends on symlinks.
-        Some(joined.components().collect())
+            Resolved {
+                base: directory.to_path_buf(),
+                rest: written,
+            }
+        })
     }
 
-    fn include_glob(&mut self, pattern: &Path, span: Span, depth: usize, out: &mut Vec<Node>) {
-        let parsed = match Glob::parse(pattern) {
+    fn include_glob(&mut self, resolved: &Resolved, span: Span, depth: usize, out: &mut Vec<Node>) {
+        // The directory the pattern is relative to is taken literally: a `[` or `*` in its name is part of the name.
+        let parsed = match Glob::parse_under(&resolved.base, &resolved.rest) {
             Ok(parsed) => parsed,
             Err(message) => {
                 self.diagnostics.push(Diagnostic::error(Some(span), message));
                 return;
             }
         };
-        self.watch
-            .add_directory(nearest_existing(&parsed.base()), parsed.is_deep());
-        let matches = match parsed.expand() {
+        let base = parsed.base();
+        self.watch.add_directory(nearest_existing(&base), parsed.is_deep());
+        // A directory that is a symlink is reported under the path it was watched by or under its target; the document
+        // concerns both.
+        let alias = fs::canonicalize(&base)
+            .ok()
+            .filter(|canonical| *canonical != base)
+            .map(|canonical| parsed.rebased(&canonical));
+        let matches = parsed.expand();
+        self.watch.globs.push(parsed);
+        self.watch.globs.extend(alias);
+        let matches = match matches {
             Ok(matches) => matches,
             Err(error) => {
                 self.diagnostics.push(Diagnostic::error(
@@ -406,11 +459,9 @@ impl Loader<'_> {
                         describe(&error.error)
                     ),
                 ));
-                self.watch.globs.push(parsed);
                 return;
             }
         };
-        self.watch.globs.push(parsed);
         for path in matches {
             self.include_file(&path, span, false, depth, out);
         }
@@ -439,6 +490,7 @@ impl Loader<'_> {
                     Some(span),
                     format!("cannot read `{shown}`: {}", describe(&error)),
                 ));
+                self.watch.add_file(path);
                 return;
             }
         };

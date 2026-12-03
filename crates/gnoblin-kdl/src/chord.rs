@@ -54,14 +54,21 @@ fn split(text: &str) -> Option<(&str, &str)> {
     (!modifiers.is_empty() && !key.is_empty()).then_some((modifiers, key))
 }
 
-/// Whether `text` has the shape of a chord without a type annotation.
+/// Whether `text` has the shape of a chord without a type annotation: modifier words joined by `+`, and a key, or no key at
+/// all (`Super+` is a chord that lost its key, and is asked about so the mistake is found here).
 #[must_use]
 pub fn looks_like_chord(text: &str) -> bool {
-    split(text).is_some_and(|(modifiers, _)| {
-        modifiers
+    let all_modifiers = |words: &str| {
+        words
             .split('+')
             .all(|word| MODIFIER_WORDS.contains(&word.to_ascii_lowercase().as_str()))
-    })
+    };
+    match split(text) {
+        Some((modifiers, _)) => all_modifiers(modifiers),
+        None => text
+            .strip_suffix('+')
+            .is_some_and(|modifiers| !modifiers.is_empty() && all_modifiers(modifiers)),
+    }
 }
 
 /// The canonical text of a chord.
@@ -73,7 +80,11 @@ pub fn looks_like_chord(text: &str) -> bool {
 ///
 /// The matcher's message for text it refuses.
 pub fn canonical(text: &str) -> Result<String, String> {
-    let kind = if split(text).is_some_and(|(_, key)| key.starts_with("Button")) {
+    // A key named `Button…` is a pointer button, with or without modifiers: the matcher refuses a bare `Button1`.
+    let key = text
+        .strip_suffix("++")
+        .map_or_else(|| text.rsplit('+').next().unwrap_or(text), |_| "+");
+    let kind = if key.starts_with("Button") {
         ChordKind::Pointer
     } else {
         ChordKind::Key
@@ -146,6 +157,21 @@ mod tests {
     fn a_pointer_chord_is_read_as_one() {
         assert_eq!(canonical("Super+Button1").as_deref(), Ok("Super+Button1"));
         assert!(canonical("Button1+Super").is_err());
+    }
+
+    #[test]
+    fn a_bare_pointer_button_is_read_as_a_pointer_chord_and_so_needs_a_modifier_below_button8() {
+        assert!(canonical("Button1").is_err(), "a bare Button1 swallows every click");
+        assert_eq!(canonical("Button8").as_deref(), Ok("Button8"));
+    }
+
+    #[test]
+    fn a_chord_that_lost_its_key_has_the_shape_of_a_chord() {
+        assert!(looks_like_chord("Super+"));
+        assert!(looks_like_chord("Ctrl+Shift+"));
+        assert!(!looks_like_chord("a+"));
+        assert!(!looks_like_chord("+"));
+        assert!(!looks_like_chord("firefox+"));
     }
 
     #[test]
