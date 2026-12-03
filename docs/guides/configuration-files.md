@@ -101,20 +101,21 @@ output "DP-1" {
 }
 ```
 
-| Rule            | Behaviour                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| Where           | At the top level only. An `include` inside a section is an error.                                         |
-| Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`. |
-| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                        |
-| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                         |
-| Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.  |
-| Empty glob      | Not an error.                                                                                             |
-| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                             |
-| Unreadable file | Always an error, even with `optional`: permission denied, a directory, a named pipe or device, not UTF-8. |
-| Syntax error    | Always an error, in any file.                                                                             |
-| Nesting         | A file may include files. More than 16 levels deep is an error.                                           |
-| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                             |
-| The same file   | A second include of a file is skipped with a warning that names both lines.                               |
+| Rule            | Behaviour                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Where           | At the top level only. An `include` inside a section is an error.                                                    |
+| Paths           | Relative to the file that includes them. `~/` is your home directory. An absolute path works. No `$VARS`.            |
+| Globs           | `*`, `?` and `[abc]` within one path part, and `**` for any depth.                                                   |
+| Glob order      | By byte order of the path, so `10-a.kdl` comes before `20-b.kdl`.                                                    |
+| Hidden files    | Wildcards never match a leading `.`; write it out (`.*.kdl`) to include hidden files. Never a directory.             |
+| Empty glob      | Not an error.                                                                                                        |
+| Missing file    | An error that names the `include` line. With `optional=true` it is a warning.                                        |
+| Unreadable file | Always an error, even with `optional`: permission denied, a directory, a named pipe or device, not UTF-8.            |
+| Masked file     | A file that is a symlink to `/dev/null` reads as empty, so `ln -s /dev/null conf.d/20-b.kdl` turns that drop-in off. |
+| Syntax error    | Always an error, in any file.                                                                                        |
+| Nesting         | A file may include files. More than 16 levels deep is an error.                                                      |
+| Cycles          | An error that prints the chain, such as `config.kdl → a.kdl → b.kdl → a.kdl`.                                        |
+| The same file   | A second include of a file is skipped with a warning that names both lines.                                          |
 
 ### How sections merge
 
