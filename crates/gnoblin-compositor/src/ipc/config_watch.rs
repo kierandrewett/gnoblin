@@ -1,22 +1,22 @@
 //! The files `config.kdl` reads, watched for a live reload.
 //!
 //! The watch set `gnoblin-kdl` produces names every file the document read (or asked for and did not find), the glob of every
-//! `include` with one, and the directories to watch: the parent of each file, the nearest existing directory of each glob, and
-//! the directory that holds each symlink on the way to one. Watching directories, not files, is what makes an atomic save
-//! work: an editor that writes a temporary file and renames it over `config.kdl` replaces the inode a file watch would be
-//! holding.
+//! `include` with one, and the directories to watch: every directory on the way to each file and each glob's directory, through
+//! every symlink, and every directory a glob went into ([`WatchSet`]). Each is watched by itself, without recursion. Watching
+//! directories, not files, is what makes an atomic save work: an editor that writes a temporary file and renames it over
+//! `config.kdl` replaces the inode a file watch would be holding. Watching each directory on the way, rather than one directory
+//! recursively, is what sees a directory above a symlink's target replaced, and a file below a directory that cannot be listed.
 //!
 //! Two directories of the set may be one directory by two names (a symlinked configuration directory, `link -> .`, `conf.d` and
 //! `conf.d/sub/..`). The operating system keeps one watch per directory and reports every event under one name, so each
-//! directory is watched once, by its canonical path (recursively if any of its names needs it), and an event is mapped back to
-//! every name the set has for the directory before it is compared with the set. For the same reason a directory inside one
-//! that is watched recursively (`conf.d/sub` beside `include "conf.d/**/*.kdl"`) gets no watch of its own: that watch would
-//! replace the one the recursive watch put there, and the directories made in it later would not be followed.
+//! directory is watched once, by its canonical path, and an event is mapped back to every name the set has for the directory
+//! before it is compared with the set.
 //!
 //! The watcher tells the dispatcher that something that may matter changed, and nothing more: the dispatcher waits for the
-//! burst to go quiet ([`DEBOUNCE`]), then reads everything again, which also re-resolves every symlink, so a link pointed
-//! elsewhere is followed from the next read on. Events about files the document does not read are dropped here, so a drop-in
-//! directory that holds editor junk does not cost a reload.
+//! burst to go quiet ([`DEBOUNCE`]), then reads everything again, which also re-resolves every symlink and glob, and the watch
+//! set of that read replaces this one ([`ConfigWatcher::update`]). A directory made where a glob reads, or moved there with its
+//! files, is such a change, so it is watched from the next read on. Events about files the document does not read are dropped
+//! here, so a drop-in directory that holds editor junk does not cost a reload.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -38,8 +38,8 @@ pub(crate) struct ConfigWatcher {
     watcher: RecommendedWatcher,
     /// What an event is compared with, shared with the callback.
     watched: Arc<Mutex<Watched>>,
-    /// The directories being watched now, by canonical path, and whether each is watched recursively.
-    directories: Vec<(PathBuf, bool)>,
+    /// The directories being watched now, by canonical path.
+    directories: Vec<PathBuf>,
 }
 
 /// The set, and each of its directories beside the canonical path it is watched by.
@@ -55,7 +55,7 @@ impl Watched {
         let names = set
             .directories
             .iter()
-            .map(|directory| (directory.path.clone(), canonical(&directory.path)))
+            .map(|directory| (directory.clone(), canonical(directory)))
             .collect();
         Self {
             set: set.clone(),
@@ -121,54 +121,34 @@ impl ConfigWatcher {
     }
 
     /// Points the watcher at the directories of `set`, which a read of the files replaced: each directory once, by its
-    /// canonical path, recursively when any name the set has for it is, and none that a recursive watch already covers.
+    /// canonical path, without recursion.
     pub(crate) fn update(&mut self, set: &WatchSet) {
         let watched = Watched::new(set);
-        let mut wanted: Vec<(PathBuf, bool)> = Vec::new();
-        for (directory, (_, canonical)) in set.directories.iter().zip(&watched.names) {
-            match wanted.iter_mut().find(|(known, _)| known == canonical) {
-                Some(known) => known.1 |= directory.recursive,
-                None => wanted.push((canonical.clone(), directory.recursive)),
+        let mut wanted: Vec<PathBuf> = Vec::new();
+        for (_, canonical) in &watched.names {
+            if !wanted.contains(canonical) {
+                wanted.push(canonical.clone());
             }
         }
-        let recursive: Vec<PathBuf> = wanted
-            .iter()
-            .filter(|(_, recursive)| *recursive)
-            .map(|(path, _)| path.clone())
-            .collect();
-        wanted.retain(|(path, _)| !recursive.iter().any(|root| path != root && path.starts_with(root)));
         *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
         for gone in self
             .directories
             .iter()
-            .filter(|(known, was_recursive)| {
-                // A directory that stops being watched, or stops being watched recursively, gives up its watches: watching it
-                // again without recursion would leave the watches of its children behind.
-                !wanted
-                    .iter()
-                    .any(|(path, recursive)| path == known && (*recursive || !was_recursive))
-            })
+            .filter(|known| !wanted.contains(known))
             .cloned()
             .collect::<Vec<_>>()
         {
             // A directory that was deleted is already unwatched by the kernel.
-            let _ = self.watcher.unwatch(&gone.0);
+            let _ = self.watcher.unwatch(&gone);
             self.directories.retain(|known| *known != gone);
         }
-        for (path, recursive) in wanted {
-            let mode = if recursive {
-                RecursiveMode::Recursive
-            } else {
-                RecursiveMode::NonRecursive
-            };
-            // A watch that already exists is replaced, which is how a directory becomes recursive, and how one that was
-            // removed and made again is watched again.
-            match self.watcher.watch(&path, mode) {
+        for path in wanted {
+            // A watch that already exists is replaced, which is how a directory that was removed and made again is watched
+            // again.
+            match self.watcher.watch(&path, RecursiveMode::NonRecursive) {
                 Ok(()) => {
-                    if let Some(known) = self.directories.iter_mut().find(|(known, _)| *known == path) {
-                        known.1 = recursive;
-                    } else {
-                        self.directories.push((path, recursive));
+                    if !self.directories.contains(&path) {
+                        self.directories.push(path);
                     }
                 }
                 Err(error) => {
@@ -179,26 +159,15 @@ impl ConfigWatcher {
     }
 }
 
-/// Whether a change at `path` can change the document: it is a file the document reads, matches a glob it includes, or is a
-/// directory on the way to one (a drop-in directory created after the file was read).
+/// Whether a change at `path` can change the document ([`WatchSet::concerns`]).
 ///
 /// The operating system names one directory once, whatever it was watched as (`dir` and `dir/sub/..` are one watch), so an event
 /// may carry either spelling; the path is asked about as it came and with each `name/..` taken out.
 fn concerns(set: &WatchSet, path: &Path) -> bool {
-    concerns_as_written(set, path) || {
+    set.concerns(path) || {
         let plain = gnoblin_kdl::lexically(path);
-        plain != path && concerns_as_written(set, &plain)
+        plain != path && set.concerns(&plain)
     }
-}
-
-fn concerns_as_written(set: &WatchSet, path: &Path) -> bool {
-    if set.concerns(path) {
-        return true;
-    }
-    set.globs.iter().any(|glob| {
-        let base = glob.base();
-        base.starts_with(path) || gnoblin_kdl::lexically(&base).starts_with(path)
-    }) || set.files.iter().any(|file| file.starts_with(path) && file != path)
 }
 
 #[cfg(test)]
@@ -247,36 +216,31 @@ mod watch_tests {
     use std::fs;
     use std::sync::mpsc;
 
-    use gnoblin_kdl::WatchDirectory;
-
     use super::*;
 
-    /// A set that watches `directory` and reads `file`.
-    fn set_of(directory: &Path, recursive: bool, file: &Path) -> WatchSet {
+    /// A set that watches `directories` and reads `file`.
+    fn set_of(directories: &[&Path], file: &Path) -> WatchSet {
         WatchSet {
             files: vec![file.to_path_buf()],
-            directories: vec![WatchDirectory {
-                path: directory.to_path_buf(),
-                recursive,
-            }],
+            directories: directories.iter().map(|directory| directory.to_path_buf()).collect(),
             ..WatchSet::default()
         }
     }
 
     #[test]
-    fn a_directory_that_stops_being_watched_recursively_gives_up_its_children() {
+    fn a_directory_that_leaves_the_set_is_no_longer_watched() {
         let directory = tempfile::tempdir().expect("a directory");
         let child = directory.path().join("conf.d");
         fs::create_dir(&child).expect("the child");
         let file = child.join("10-a.kdl");
         let (events, received) = mpsc::channel();
-        let mut watcher = ConfigWatcher::start(events, &set_of(directory.path(), true, &file)).expect("a watcher");
+        let mut watcher = ConfigWatcher::start(events, &set_of(&[directory.path(), &child], &file)).expect("a watcher");
         fs::write(&file, "a\n").expect("the file");
         received
             .recv_timeout(Duration::from_secs(5))
-            .expect("the recursive watch sees a file in the child");
-        // The glob went away: the parent is watched without recursion, and the child's watch must go with it.
-        watcher.update(&set_of(directory.path(), false, &file));
+            .expect("the child's watch sees a file in it");
+        // The include went away: the parent is still watched, the child no longer.
+        watcher.update(&set_of(&[directory.path()], &file));
         while received.recv_timeout(Duration::from_millis(300)).is_ok() {}
         fs::write(&file, "b\n").expect("the file is written again");
         assert!(
@@ -361,43 +325,105 @@ mod watch_tests {
         sees(&received, "an edit of the main file");
     }
 
-    /// `conf.d` and `conf.d/sub/..` are one directory: watched recursively while one name needs it, and not once no name does.
+    /// `conf.d` and `conf.d/sub/..` are one directory: one watch, kept while either name is in the set, and gone once neither is.
     #[test]
-    fn a_directory_watched_by_two_names_is_one_watch_that_is_recursive_while_one_name_needs_it() {
+    fn a_directory_watched_by_two_names_is_one_watch_kept_while_one_name_needs_it() {
         let directory = tempfile::tempdir().expect("a directory");
         let root = directory.path();
         fs::create_dir_all(root.join("conf.d/sub")).expect("the subdirectory");
-        fs::create_dir_all(root.join("conf.d/deep")).expect("the deep directory");
-        let deep = root.join("conf.d/deep/a.kdl");
         let top = root.join("conf.d/top.kdl");
-        let set = |recursive: bool| WatchSet {
-            files: vec![deep.clone(), top.clone()],
-            directories: vec![
-                WatchDirectory {
-                    path: root.join("conf.d"),
-                    recursive,
-                },
-                WatchDirectory {
-                    path: root.join("conf.d/sub/.."),
-                    recursive: false,
-                },
-            ],
-            ..WatchSet::default()
-        };
+        let (by_name, by_dot_dot) = (root.join("conf.d"), root.join("conf.d/sub/.."));
         let (events, received) = mpsc::channel();
-        let mut watcher = ConfigWatcher::start(events, &set(true)).expect("a watcher");
+        let mut watcher = ConfigWatcher::start(events, &set_of(&[&by_name, &by_dot_dot], &top)).expect("a watcher");
         quiet(&received);
-        fs::write(&deep, "a\n").expect("the deep file");
-        sees(&received, "a file in a subdirectory of the recursive watch");
+        fs::write(&top, "a\n").expect("the file");
+        sees(&received, "a file in the directory watched by two names");
 
-        watcher.update(&set(false));
+        watcher.update(&set_of(&[&by_dot_dot], &top));
         quiet(&received);
-        fs::write(&deep, "b\n").expect("the deep file again");
+        fs::write(&top, "b\n").expect("the file again");
+        sees(&received, "a file in the directory still watched by one name");
+
+        watcher.update(&set_of(&[root], &top));
+        quiet(&received);
+        fs::write(&top, "c\n").expect("the file once more");
         assert!(
             received.recv_timeout(Duration::from_millis(500)).is_err(),
-            "the subdirectory is no longer watched"
+            "the directory is no longer watched"
         );
-        fs::write(&top, "c\n").expect("the top file");
-        sees(&received, "a file in the directory itself");
+    }
+
+    /// `include "conf.d/**/*.kdl"` beside an explicit include under a hidden directory that can be searched but not listed: the
+    /// deep glob skips the hidden directory, and nothing below it can be found by listing, so the explicit file's directory has
+    /// to be watched by its own name.
+    #[test]
+    fn a_file_below_a_directory_that_cannot_be_listed_is_watched_by_its_own_directory() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        let private = root.join("conf.d/.private");
+        let settings = private.join("known/settings.kdl");
+        fs::create_dir_all(settings.parent().expect("a parent")).expect("the directories");
+        fs::write(&settings, "a 1\n").expect("the settings");
+        fs::write(root.join("conf.d/10-a.kdl"), "b 1\n").expect("a drop-in");
+        let main = root.join("config.kdl");
+        fs::write(
+            &main,
+            "include \"conf.d/**/*.kdl\"\ninclude \"conf.d/.private/known/settings.kdl\"\n",
+        )
+        .expect("the file");
+        // Searchable, so the file opens by its name; not listable, so nothing finds `known` by listing `.private`.
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o311)).expect("permissions");
+        if fs::read_dir(&private).is_ok() {
+            // Running as root: permissions do not stop the listing, so there is nothing to check.
+            fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).expect("permissions");
+            return;
+        }
+        let set = read(&main, root);
+        let (events, received) = mpsc::channel();
+        let _watcher = ConfigWatcher::start(events, &set).expect("a watcher");
+        quiet(&received);
+        fs::write(&settings, "a 2\n").expect("the settings are edited");
+        let seen = received.recv_timeout(Duration::from_secs(5)).is_ok();
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).expect("permissions");
+        assert!(seen, "an edit of the explicitly included file is not seen");
+    }
+
+    /// `conf.d -> /outside/profiles/work`: the directory `profiles` is renamed and another `profiles/work` made. Neither the
+    /// link nor the old `work` moved within its own directory, so only a watch on the directories above the target sees it.
+    #[test]
+    fn replacing_a_directory_above_a_symlinks_target_is_seen() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        fs::create_dir_all(root.join("outside/profiles/work")).expect("the profile");
+        fs::write(root.join("outside/profiles/work/10-a.kdl"), "a 1\n").expect("a drop-in");
+        fs::create_dir_all(root.join("cfg")).expect("the configuration directory");
+        std::os::unix::fs::symlink(root.join("outside/profiles/work"), root.join("cfg/conf.d")).expect("the link");
+        let main = root.join("cfg/config.kdl");
+        fs::write(&main, "include \"conf.d/*.kdl\"\n").expect("the file");
+        let (events, received) = mpsc::channel();
+        let _watcher = ConfigWatcher::start(events, &read(&main, root)).expect("a watcher");
+        quiet(&received);
+        fs::rename(root.join("outside/profiles"), root.join("outside/old")).expect("the profiles move away");
+        fs::create_dir_all(root.join("outside/profiles/work")).expect("another profile");
+        fs::write(root.join("outside/profiles/work/10-a.kdl"), "a 2\n").expect("another drop-in");
+        sees(&received, "the replaced profiles directory");
+    }
+
+    /// A directory that already holds files, moved in where a deep glob reads: one event for the directory, none for its files.
+    #[test]
+    fn a_populated_directory_moved_under_a_deep_glob_is_seen() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path();
+        fs::create_dir_all(root.join("conf.d")).expect("the drop-in directory");
+        fs::create_dir_all(root.join("staging/nested/deep")).expect("the staging directory");
+        fs::write(root.join("staging/nested/deep/x.kdl"), "a 1\n").expect("a file in it");
+        let main = root.join("config.kdl");
+        fs::write(&main, "include \"conf.d/**/*.kdl\"\n").expect("the file");
+        let (events, received) = mpsc::channel();
+        let _watcher = ConfigWatcher::start(events, &read(&main, root)).expect("a watcher");
+        quiet(&received);
+        fs::rename(root.join("staging/nested"), root.join("conf.d/nested")).expect("the directory moves in");
+        sees(&received, "the populated directory");
     }
 }
