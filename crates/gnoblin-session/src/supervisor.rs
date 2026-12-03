@@ -70,6 +70,7 @@ use gnoblin_proto::{privilege, report};
 use rustix::io::FdFlags;
 use rustix::process::{Pid, Signal as ProcessSignal};
 
+use crate::activation::ActivationExport;
 use crate::effect::{Effect, Level};
 use crate::environment::{EnvTarget, Environment, InheritedEnvironment};
 use crate::event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason};
@@ -198,7 +199,7 @@ impl SupervisorConfig {
     /// [`SupervisorError::Plan`] when the standard plan is not a valid plan, which would mean the crate
     /// and its own defaults disagree.
     pub fn from_environment(program: PathBuf, shell: ShellPlan) -> Result<SupervisorConfig, SupervisorError> {
-        let prefix = std::env::var("GNOBLIN_PREFIX").unwrap_or_else(|_| "/usr".to_owned());
+        let prefix = install_prefix(&program, std::env::var("GNOBLIN_PREFIX").ok());
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
         let library_path = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
         let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned());
@@ -323,6 +324,8 @@ struct Supervisor {
     start: Instant,
     /// Where the raw output of the children goes, read by the logger thread.
     raw: raw::RawSink,
+    /// The bus's activation environment, sent only when the bus is this session's ([`crate::activation`]).
+    activation: ActivationExport,
 }
 
 impl Supervisor {
@@ -340,6 +343,7 @@ impl Supervisor {
             sender,
             receiver,
             start: Instant::now(),
+            activation: ActivationExport::for_this_process(),
         }
     }
 
@@ -363,16 +367,17 @@ impl Supervisor {
                 Effect::Log { level, message } => log(level, &message),
                 Effect::ExportEnv { target, environment } => match target {
                     EnvTarget::Session => apply(&mut self.base, &environment),
-                    // The activation environment belongs to the D-Bus broker, and the
-                    // guardian speaks no D-Bus. The variables still reach every child,
-                    // because `EnvTarget::Session` is what a spawn applies.
-                    EnvTarget::Activation => log(
-                        Level::Debug,
-                        &format!(
-                            "[guardian] the activation environment is not exported by this build ({} variables)",
-                            environment.set.len()
-                        ),
-                    ),
+                    // The bus's activation environment, which a service the bus starts (xdg-desktop-portal)
+                    // inherits. It is sent only to a bus that is this session's; the variables reach every child
+                    // either way, because `EnvTarget::Session` is what a spawn applies.
+                    EnvTarget::Activation => {
+                        if let Err(error) = self.activation.export(&environment) {
+                            log(
+                                Level::Warning,
+                                &format!("[guardian] the activation environment was not exported: {error}"),
+                            );
+                        }
+                    }
                 },
                 Effect::SetRecovery(recovery) => write_recovery(&self.config.recovery_path, &recovery),
             }
@@ -706,6 +711,27 @@ impl Supervisor {
 /// compositor's (`gnoblin-compositor`); this is the guardian's side of the same contract.
 fn privileged_role(role: &str) -> bool {
     matches!(role, "shell" | "services" | "portal")
+}
+
+/// The installation prefix the session runs from: `GNOBLIN_PREFIX` when it is set, otherwise the directory above the
+/// `bin` directory the guardian's own binary sits in, otherwise `/usr`.
+///
+/// A display manager starts the guardian from the session file's `Exec=<prefix>/bin/gnoblin` and sets no variable, so
+/// the binary's place is what says where the session's data is: an install under `/opt` or `~/.local/opt` has its
+/// `share` (the portal configuration, the D-Bus service files, the shells) there and not under `/usr`. A binary that is
+/// not in a `bin` directory (a build tree's `target/debug`) names no prefix, and `/usr` stands.
+fn install_prefix(program: &Path, configured: Option<String>) -> String {
+    if let Some(prefix) = configured.filter(|prefix| !prefix.is_empty()) {
+        return prefix;
+    }
+    program
+        .parent()
+        .filter(|directory| directory.file_name().is_some_and(|name| name == "bin"))
+        .and_then(Path::parent)
+        // `/bin` itself is a link to `/usr/bin` on a merged system, and a prefix of `/` would make `/share` of it.
+        .filter(|prefix| prefix.is_absolute() && prefix.parent().is_some())
+        .and_then(Path::to_str)
+        .map_or_else(|| "/usr".to_owned(), str::to_owned)
 }
 
 /// The directories an optional child's binary is looked for in: beside the guardian, in the
@@ -1497,5 +1523,38 @@ mod xr_tests {
 
         supervisor.spawn(XR, 1, "xr", &Environment::new());
         assert_eq!(next_exit(&supervisor), (XR, 1, ExitStatus::Exited(70)));
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    // The failure this prevents (gnoblin-oa9n): an install under `~/.local/opt/gnoblin` started from its session file got
+    // `/usr` as its prefix, so `XDG_DATA_DIRS` lacked the install's `share` and the portal configuration in it.
+    #[test]
+    fn the_prefix_is_the_directory_above_the_guardians_bin() {
+        assert_eq!(
+            install_prefix(Path::new("/home/user/.local/opt/gnoblin/bin/gnoblin"), None),
+            "/home/user/.local/opt/gnoblin"
+        );
+        assert_eq!(install_prefix(Path::new("/usr/bin/gnoblin"), None), "/usr");
+    }
+
+    #[test]
+    fn the_variable_wins_and_a_build_tree_or_the_root_falls_back_to_usr() {
+        assert_eq!(
+            install_prefix(Path::new("/opt/gnoblin/bin/gnoblin"), Some("/srv/gnoblin".to_owned())),
+            "/srv/gnoblin"
+        );
+        assert_eq!(
+            install_prefix(Path::new("/opt/gnoblin/bin/gnoblin"), Some(String::new())),
+            "/opt/gnoblin"
+        );
+        assert_eq!(
+            install_prefix(Path::new("/home/user/gnoblin/target/debug/gnoblin"), None),
+            "/usr"
+        );
+        assert_eq!(install_prefix(Path::new("/bin/gnoblin"), None), "/usr");
     }
 }

@@ -24,6 +24,14 @@ signal-hook = "0.3.18"
 # The names of the descriptor variables and the report lines a role child writes, which are
 # the IPC's plumbing rather than the guardian's invention.
 gnoblin-proto = { path = "../gnoblin-proto" }
+# The activation environment is sent to the session bus (`org.freedesktop.DBus.UpdateActivationEnvironment`) from a
+# worker thread that blocks on the one call; `activation.rs` says when the bus is the session's to change.
+zbus.workspace = true
+futures-lite.workspace = true
+
+[dev-dependencies]
+# `tests/activation.rs` starts private buses whose activated service writes down the environment it was given.
+tempfile.workspace = true
 
 [lints]
 workspace = true
