@@ -15,8 +15,9 @@
 //! The watcher tells the dispatcher that something that may matter changed, and nothing more: the dispatcher waits for the
 //! burst to go quiet ([`DEBOUNCE`]), then reads everything again, which also re-resolves every symlink and glob, and the watch
 //! set of that read replaces this one ([`ConfigWatcher::update`]). A directory made where a glob reads, or moved there with its
-//! files, is such a change, so it is watched from the next read on. Events about files the document does not read are dropped
-//! here, so a drop-in directory that holds editor junk does not cost a reload.
+//! files, is such a change, so it is watched from the next read on; a file written into it before that watch is placed makes
+//! no event, so a read that reached a new directory is made again once the directory is watched ([`settle`]). Events about
+//! files the document does not read are dropped here, so a drop-in directory that holds editor junk does not cost a reload.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -27,6 +28,9 @@ use gnoblin_kdl::WatchSet;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use super::server::IpcEvent;
+#[cfg(test)]
+use crate::config_source::Between;
+use crate::config_source::{ConfigSource, Reading};
 use crate::log;
 
 /// How long the files stay quiet before a change is read. A save is several events (a temporary file, a rename, a chmod),
@@ -121,8 +125,8 @@ impl ConfigWatcher {
     }
 
     /// Points the watcher at the directories of `set`, which a read of the files replaced: each directory once, by its
-    /// canonical path, without recursion.
-    pub(crate) fn update(&mut self, set: &WatchSet) {
+    /// canonical path, without recursion. Says whether a directory is watched now that was not before.
+    pub(crate) fn update(&mut self, set: &WatchSet) -> bool {
         let watched = Watched::new(set);
         let mut wanted: Vec<PathBuf> = Vec::new();
         for (_, canonical) in &watched.names {
@@ -142,6 +146,7 @@ impl ConfigWatcher {
             let _ = self.watcher.unwatch(&gone);
             self.directories.retain(|known| *known != gone);
         }
+        let mut gained = false;
         for path in wanted {
             // A watch that already exists is replaced, which is how a directory that was removed and made again is watched
             // again.
@@ -149,6 +154,7 @@ impl ConfigWatcher {
                 Ok(()) => {
                     if !self.directories.contains(&path) {
                         self.directories.push(path);
+                        gained = true;
                     }
                 }
                 Err(error) => {
@@ -156,7 +162,55 @@ impl ConfigWatcher {
                 }
             }
         }
+        gained
     }
+}
+
+/// What a steady read of `config.kdl` says: whether the file was there, the reading, and its watch set
+/// ([`ConfigSource::read_steady`]).
+pub(crate) type Steady = (bool, Result<Reading, String>, WatchSet);
+
+/// How many times a read is made again because its watch set reached a directory the watcher did not watch yet.
+const SETTLE_PASSES: usize = 3;
+
+/// Installs the watch set of `read`, a steady read of `source`, and closes the gap between the read's walk and the watch.
+///
+/// A file written into a directory the read found new, after the walk and before the directory's watch is placed, makes no
+/// event: nothing watched that directory yet. So when the set reached a directory that was not watched, the files are read
+/// again with the watch in place, and that read is the answer when it differs from the one before. A directory that keeps
+/// changing stops this after [`SETTLE_PASSES`] reads; its next change is an event like any other. With no watcher there is
+/// nothing to close and `read` is the answer.
+pub(crate) fn settle(source: &ConfigSource, watcher: Option<&mut ConfigWatcher>, mut read: Steady) -> Steady {
+    let Some(watcher) = watcher else {
+        return read;
+    };
+    for _ in 0..SETTLE_PASSES {
+        #[cfg(test)]
+        source.pause_at(Between::ReadAndWatch);
+        if !watcher.update(&read.2) {
+            return read;
+        }
+        // A file replaced during this read is a change the watcher sees, and that change is read again.
+        let Some(again) = source.read_steady(source.accepted()) else {
+            return read;
+        };
+        if same(&again, &read) {
+            return read;
+        }
+        read = again;
+    }
+    watcher.update(&read.2);
+    read
+}
+
+/// Whether two reads came to the same thing: the same files, directories and document, or the same refusal.
+fn same(one: &Steady, other: &Steady) -> bool {
+    let readings = match (&one.1, &other.1) {
+        (Ok(one), Ok(other)) => one.config.document() == other.config.document() && one.notes == other.notes,
+        (Err(one), Err(other)) => one == other,
+        _ => false,
+    };
+    one.0 == other.0 && readings && one.2.files == other.2.files && one.2.directories == other.2.directories
 }
 
 /// Whether a change at `path` can change the document ([`WatchSet::concerns`]).
@@ -425,5 +479,54 @@ mod watch_tests {
         quiet(&received);
         fs::rename(root.join("staging/nested"), root.join("conf.d/nested")).expect("the directory moves in");
         sees(&received, "the populated directory");
+    }
+
+    /// A directory made where a deep glob reads is reloaded; a file written into it after the reload's walk and before the
+    /// directory's watch is placed makes no event, so the reload itself has to read it.
+    #[test]
+    fn a_file_written_into_a_new_directory_before_its_watch_is_placed_is_read_by_that_reload() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path().to_path_buf();
+        fs::create_dir_all(root.join("conf.d")).expect("the drop-in directory");
+        let main = root.join("config.kdl");
+        fs::write(&main, "include \"conf.d/**/*.kdl\"\n").expect("the file");
+        let options = gnoblin_kdl::Options {
+            home: Some(root.clone()),
+            ..gnoblin_kdl::Options::default()
+        };
+        let source = ConfigSource::new(main, options).with_pause(|path: &Path, moment: Between| {
+            let file = path.with_file_name("conf.d/new/10-cursor.kdl");
+            if moment == Between::ReadAndWatch && !file.exists() {
+                fs::write(&file, "cursor {\n    size 48\n}\n").expect("the drop-in");
+            }
+        });
+        let (events, received) = mpsc::channel();
+        let mut watcher = ConfigWatcher::start(events, &source.read(None).1).expect("a watcher");
+        quiet(&received);
+        fs::create_dir(root.join("conf.d/new")).expect("the new directory");
+        sees(&received, "the new directory");
+        quiet(&received);
+
+        // The reload that event asks for.
+        let (sent, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let steady = source.read_steady(None).expect("a steady read");
+            let (_, read, _) = settle(&source, Some(&mut watcher), steady);
+            let _ = sent.send(read.map(|reading| reading.config.document_json()));
+            // Keep the watcher until the events have been checked.
+            std::thread::sleep(Duration::from_millis(500));
+        });
+        let json = outcome
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the reload finishes")
+            .expect("a document");
+        assert!(
+            received.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the drop-in made an event, so this does not test the gap"
+        );
+        assert!(
+            json.contains(r#""size":48"#),
+            "the drop-in written before its directory was watched is not read: {json}"
+        );
     }
 }

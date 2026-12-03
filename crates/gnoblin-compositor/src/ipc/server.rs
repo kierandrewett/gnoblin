@@ -90,7 +90,7 @@ use gnoblin_wayland::{
 };
 
 use super::applied::StartedDocuments;
-use super::config_watch::{ConfigWatcher, DEBOUNCE};
+use super::config_watch::{ConfigWatcher, DEBOUNCE, settle};
 use super::consent::Consent;
 use super::lock_card::LockCardService;
 use super::outbox::{Dropped, Outbox};
@@ -1670,7 +1670,7 @@ impl Dispatcher {
         file.due = None;
         let path = file.source.path().to_path_buf();
         let mut reads = 0;
-        let (exists, read, watch) = loop {
+        let steady = loop {
             if let Some(steady) = file.source.read_steady(file.source.accepted()) {
                 break steady;
             }
@@ -1683,9 +1683,8 @@ impl Dispatcher {
             }
         };
         let was_active = file.active;
-        if let Some(watcher) = &mut file.watcher {
-            watcher.update(&watch);
-        }
+        // The read's watch set is installed, and a file that arrived in a newly found directory meanwhile is read too.
+        let (exists, read, watch) = settle(&file.source, file.watcher.as_mut(), steady);
         file.source.record(watch, None);
         let shell = file.shell.clone();
         let shell_home = file.source.shell_home().cloned();
