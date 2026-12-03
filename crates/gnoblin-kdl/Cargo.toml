@@ -14,6 +14,9 @@ kdl = { version = "6.7.1", default-features = false, features = ["span"] }
 # The chord grammar `bind` uses, so a key written in config.kdl is the same key to the matcher. The crate holds the grammar
 # and the router over `gnoblin-types` alone.
 gnoblin-input = { path = "../gnoblin-input" }
+# `open` opens a file with O_NONBLOCK and checks what it is on the descriptor, so a named pipe or a device in place of a
+# configuration file is refused instead of holding the reader until something writes to it.
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

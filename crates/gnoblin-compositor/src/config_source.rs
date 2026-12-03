@@ -51,6 +51,19 @@ pub struct ConfigSource {
     /// The last-good store of the session, when it has one: a `config.kdl` that appears in a session that kept nothing for a
     /// shell is filed in it.
     store: Option<Store>,
+    /// Called between the steps of [`ConfigSource::read_steady`], so a test can change the file at a known moment of a read.
+    #[cfg(test)]
+    pause: Option<fn(&Path, Between)>,
+}
+
+/// The moments of [`ConfigSource::read_steady`] a test can change the file at.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Between {
+    /// After the first sighting, before the read.
+    SightingAndRead,
+    /// After the read, before the second sighting.
+    ReadAndSighting,
 }
 
 impl ConfigSource {
@@ -64,6 +77,8 @@ impl ConfigSource {
             watch: WatchSet::default(),
             shell_home: None,
             store: None,
+            #[cfg(test)]
+            pause: None,
         }
     }
 
@@ -137,7 +152,17 @@ impl ConfigSource {
     ///
     /// The errors that leave no document, one `error: place: text` line each.
     pub(crate) fn read(&self, previous: Option<&Value>) -> (Result<Reading, String>, WatchSet) {
-        let document = kdl::read(&self.path, &self.options);
+        self.read_opened(previous, gnoblin_kdl::open(&self.path).as_ref())
+    }
+
+    /// [`ConfigSource::read`], with the file already opened by [`gnoblin_kdl::open`]: `config.kdl` is read through that
+    /// descriptor, its includes by their names.
+    fn read_opened(
+        &self,
+        previous: Option<&Value>,
+        opened: Result<&std::fs::File, &std::io::Error>,
+    ) -> (Result<Reading, String>, WatchSet) {
+        let document = kdl::read_opened(&self.path, opened, &self.options);
         let mut watch = document.loaded.watch.clone();
         self.watch_the_root(&mut watch);
         let messages = document.messages();
@@ -194,14 +219,28 @@ impl ConfigSource {
     /// when the name stood for another file after the read than before it: the file was deleted, written again or created
     /// while it was read, so the read may be of either, and the caller reads again.
     ///
-    /// The file is held open through the read, so the inode it had cannot be given to a file written under its name in the
-    /// meantime: however quickly an editor deletes the file and writes it again, the two are told apart.
+    /// The file is opened once, without waiting (a named pipe or a device is refused, [`gnoblin_kdl::open`]), and the first
+    /// sighting and the read are both of that descriptor, so the document is of the file the sighting saw even when another
+    /// file stood under the name for a moment. It is held open until the second sighting, so the inode it had cannot be
+    /// given to a file written under its name in the meantime: however quickly an editor deletes the file and writes it
+    /// again, the two are told apart.
     pub(crate) fn read_steady(&self, previous: Option<&Value>) -> Option<(bool, Result<Reading, String>, WatchSet)> {
-        let held = std::fs::File::open(&self.path).ok();
-        let before = self.sighting(held.as_ref());
-        let (read, watch) = self.read(previous);
+        let held = gnoblin_kdl::open(&self.path);
+        let before = self.sighting(held.as_ref().ok());
+        #[cfg(test)]
+        self.pause_at(Between::SightingAndRead);
+        let (read, watch) = self.read_opened(previous, held.as_ref());
+        #[cfg(test)]
+        self.pause_at(Between::ReadAndSighting);
         let after = self.sighting(None);
         (before == after).then_some((before.0, read, watch))
+    }
+
+    #[cfg(test)]
+    fn pause_at(&self, moment: Between) {
+        if let Some(pause) = self.pause {
+            pause(&self.path, moment);
+        }
     }
 
     /// Whether the name is there, and the device and inode of the file it opens to: `held`'s, when it was opened.
@@ -383,69 +422,98 @@ mod tests {
         assert!(watch.directories.iter().any(|known| known.path == directory.path()));
     }
 
-    /// A read of a `config.kdl` that includes a named pipe, with `edit` done while the read waits in the pipe (after it read
-    /// `config.kdl` itself): what [`ConfigSource::read_steady`] says, as whether the file was there and whether it read.
-    fn read_across(edit: impl FnOnce(&std::path::Path)) -> Option<(bool, bool)> {
-        use std::sync::mpsc;
-        use std::time::Duration;
-        let directory = tempfile::tempdir().expect("a directory");
-        let file = directory.path().join("config.kdl");
-        let pipe = directory.path().join("pipe.kdl");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&pipe)
-            .status()
-            .expect("mkfifo runs");
-        assert!(made.success(), "mkfifo");
-        std::fs::write(&file, "include \"pipe.kdl\"\ncursor {\n    size 24\n}\n").expect("the file");
-        let source = ConfigSource::new(
-            file.clone(),
-            Options {
-                home: Some(directory.path().to_path_buf()),
-                ..Options::default()
-            },
-        );
-        let (read, outcome) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = read.send(
-                source
-                    .read_steady(None)
-                    .map(|(exists, reading, _)| (exists, reading.is_ok())),
-            );
-        });
-        // Opening the pipe for writing waits until the read has it open; a read that never gets there fails the test after
-        // the timeout instead of hanging it.
-        let (opened, writer) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = opened.send(std::fs::OpenOptions::new().write(true).open(&pipe));
-        });
-        let writer = writer
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the read reaches the pipe")
-            .expect("the pipe opens");
-        edit(&file);
-        drop(writer);
-        outcome.recv_timeout(Duration::from_secs(10)).expect("the read ends")
+    /// A read of a `config.kdl` that `pause` may change at each moment of the read: what [`ConfigSource::read_steady`] says, as
+    /// whether the file was there and whether it read.
+    fn read_across(pause: fn(&Path, Between)) -> Option<(bool, bool)> {
+        let (_directory, mut source) = source_of("cursor {\n    size 24\n}\n");
+        source.pause = Some(pause);
+        source
+            .read_steady(None)
+            .map(|(exists, reading, _)| (exists, reading.is_ok()))
     }
 
     #[test]
     fn a_file_deleted_and_written_again_during_a_read_is_read_again() {
-        let outcome = read_across(|file| {
-            std::fs::remove_file(file).expect("delete the file");
-            std::fs::write(file, "cursor {\n    size 48\n}\n").expect("write it again");
-            // The name is there before the read and after it: whether it exists cannot tell the two files apart.
-            assert!(file.exists());
+        let outcome = read_across(|file: &Path, moment: Between| {
+            if moment == Between::ReadAndSighting {
+                std::fs::remove_file(file).expect("delete the file");
+                std::fs::write(file, "cursor {\n    size 48\n}\n").expect("write it again");
+                // The name is there before the read and after it: whether it exists cannot tell the two files apart.
+                assert!(file.exists());
+            }
         });
         assert_eq!(outcome, None, "the read may be of either file");
     }
 
     #[test]
     fn a_file_deleted_during_a_read_is_read_again() {
-        let outcome = read_across(|file| std::fs::remove_file(file).expect("delete the file"));
+        let outcome = read_across(|file: &Path, moment: Between| {
+            if moment == Between::ReadAndSighting {
+                std::fs::remove_file(file).expect("delete the file");
+            }
+        });
         assert_eq!(outcome, None, "the read was of a file that is gone");
     }
 
     #[test]
     fn a_file_left_alone_during_a_read_is_a_steady_read() {
-        assert_eq!(read_across(|_| {}), Some((true, true)));
+        assert_eq!(read_across(|_: &Path, _: Between| {}), Some((true, true)));
+    }
+
+    #[test]
+    fn a_config_kdl_that_is_a_named_pipe_is_refused_without_waiting_for_a_writer() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let directory = tempfile::tempdir().expect("a directory");
+        let file = directory.path().join("config.kdl");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&file)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo");
+        let source = ConfigSource::new(file, Options::default());
+        let (sent, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sent.send(
+                source
+                    .read_steady(None)
+                    .map(|(exists, reading, _)| (exists, reading.err())),
+            );
+        });
+        // Nothing ever writes to the pipe: a read that opens it waits for ever, so the test fails at the timeout.
+        let (exists, error) = outcome
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the read does not wait for a writer")
+            .expect("nothing changed during the read");
+        assert!(exists);
+        let error = error.expect("no document");
+        assert!(
+            error.contains("cannot read it: is a named pipe, not a regular file"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_file_swapped_out_and_back_while_it_is_read_is_read_as_the_file_both_sightings_saw() {
+        let (_directory, mut source) = source_of("cursor {\n    size 24\n}\n");
+        // Another file stands under the name only while the read reads; the file is back, the same inode, for the second
+        // sighting, so the two sightings agree.
+        source.pause = Some(|path: &Path, moment: Between| {
+            let aside = path.with_extension("aside");
+            match moment {
+                Between::SightingAndRead => {
+                    std::fs::rename(path, &aside).expect("move the file aside");
+                    std::fs::write(path, "cursor {\n    size 48\n}\n").expect("another file under the name");
+                }
+                Between::ReadAndSighting => std::fs::rename(&aside, path).expect("put the file back"),
+            }
+        });
+        let (exists, read, _) = source.read_steady(None).expect("both sightings saw the same file");
+        assert!(exists);
+        let json = read.expect("a document").config.document_json();
+        assert!(
+            json.contains(r#""size":24"#),
+            "the document is of the file both sightings saw: {json}"
+        );
     }
 }
