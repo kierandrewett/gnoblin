@@ -240,8 +240,8 @@ pub(crate) struct GlowPart {
 pub(crate) struct HandlePart {
     pub(crate) side: u32,
     pub(crate) fit_parent: bool,
-    /// Where the pointer pressed, in the handle's own coordinates, while a resize is going.
-    pub(crate) from: Option<(f64, f64)>,
+    /// Where the pointer pressed on the output and the window's rectangle then, while a resize is going.
+    pub(crate) from: Option<((f64, f64), gnoblin_core::host::Rect)>,
 }
 
 /// What the eight resize handles' container adds to a box.

@@ -318,3 +318,68 @@ fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
     wait_focused(&mut session, "top");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// The theme cursor the shell shows over the desktop: the seat's `cursor_shape`, empty for none.
+fn cursor_shape(session: &Gnoblin) -> String {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "seat")
+        .flat_map(|node| node.props)
+        .find(|prop| prop.key == "cursor_shape")
+        .map(|prop| prop.value_text)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
+    // The desktop made no resize handles, so a window's edges did nothing. Its right edge and bottom-right corner now resize it, and
+    // the pointer over a handle shows the resize cursor of its side.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "edges", (400, 300));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let before = window_of(&session, "edges").expect("the window");
+    let right = (
+        (before.x + before.width + 2.0) as u32,
+        (before.y + before.height / 2.0) as u32,
+    );
+    pointer.move_to(right.0 - 30, right.1);
+    pointer.move_to(right.0, right.1);
+    session.wait_for("the right edge shows the resize cursor", |session| {
+        cursor_shape(session) == "e-resize"
+    });
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(right.0 + step * 10, right.1);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    session.wait_for("dragging the right edge widens the window", |session| {
+        window_of(session, "edges").is_some_and(|window| window.width >= before.width + 80.0 && window.x == before.x)
+    });
+
+    let before = window_of(&session, "edges").expect("the window");
+    let corner = (
+        (before.x + before.width + 2.0) as u32,
+        (before.y + before.height + 2.0) as u32,
+    );
+    pointer.move_to(corner.0 - 30, corner.1 - 30);
+    pointer.move_to(corner.0, corner.1);
+    session.wait_for("the corner shows the diagonal resize cursor", |session| {
+        cursor_shape(session) == "se-resize"
+    });
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=5 {
+        pointer.move_to(corner.0 + step * 10, corner.1 + step * 10);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    session.wait_for("dragging the corner grows the window both ways", |session| {
+        window_of(session, "edges")
+            .is_some_and(|window| window.width >= before.width + 40.0 && window.height >= before.height + 40.0)
+    });
+
+    // Off the window, the cursor is the client's again.
+    pointer.move_to(SCREEN.0 - 5, 5);
+    session.wait_for("leaving the handle gives the cursor back", |session| {
+        cursor_shape(session).is_empty()
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

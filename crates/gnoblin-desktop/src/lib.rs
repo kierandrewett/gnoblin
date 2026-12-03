@@ -9,7 +9,7 @@
 //! | part of the desktop                                              | std piece                       |
 //! | ---------------------------------------------------------------- | ------------------------------- |
 //! | the workspaces `config.kdl` declares, in order, else `1` to `4`; each floating | `Workspace`, `FloatingLayout`   |
-//! | a titlebar on every window                                       | `Decorations`                   |
+//! | a titlebar and edge and corner resize handles on every window    | `Decorations`                   |
 //! | the window menu, with Always on top                              | `WindowMenus`                   |
 //! | the not-responding alert: Wait or Force quit                     | `NotRespondingAlerts`           |
 //! | the answers to maximise, minimise, fullscreen, close, move, resize | `WindowState`                 |
@@ -39,6 +39,9 @@ const DEFAULT_WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
 
 /// The key that brings a minimised window back.
 const RESTORE_KEY: &str = "Super+Shift+H";
+
+/// How far outside a window's edges its resize handles reach, in pixels.
+const RESIZE_REACH: f64 = 6.0;
 
 /// How long showing another workspace slides, in milliseconds.
 const SHOW_MS: f64 = 250.0;
@@ -111,7 +114,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         std::mem::forget(workspace);
     }
 
-    Decorations::get(&objects)?.start()?;
+    // Every frame gets the eight resize handles, reaching this far outside the window's edges.
+    let decorations = Decorations::get(&objects)?;
+    decorations.set_resize_handles(RESIZE_REACH)?;
+    decorations.start()?;
     WindowMenus::get(&objects)?.start()?;
     NotRespondingAlerts::get(&objects)?.start()?;
     WindowState::get(&objects)?.start()?;
