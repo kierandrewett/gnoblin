@@ -941,10 +941,8 @@ fn a_bare_or_hash_true_is_accepted_where_the_schema_wants_a_boolean_and_a_quoted
 
 #[test]
 fn a_plugins_bare_words_are_booleans_to_be_and_quoted_ones_stay_strings() {
-    let document = document(
-        "my-plugin {\n    smart-split true\n    hash #true\n    quoted \"true\"\n    enabled true\n}\ncursor {\n    theme true\n}\n",
-    );
-    assert_eq!(value_at(&document.value, &["cursor", "theme"]), &Value::string("true"));
+    let document =
+        document("my-plugin {\n    smart-split true\n    hash #true\n    quoted \"true\"\n    enabled true\n}\n");
     let section = ["plugin-sections", "my-plugin"];
     for (key, expect) in [
         ("smart-split", Value::Bool(true)),
@@ -955,6 +953,35 @@ fn a_plugins_bare_words_are_booleans_to_be_and_quoted_ones_stay_strings() {
         let mut path = section.to_vec();
         path.push(key);
         assert_eq!(value_at(&document.value, &path), &expect, "{key}");
+    }
+}
+
+#[test]
+fn a_bare_word_is_refused_where_a_string_is_expected_as_a_hash_one_is() {
+    for written in ["true", "#true", "#false"] {
+        let refused = document(&format!("cursor {{\n    theme {written}\n}}\n"));
+        assert!(
+            !errors(&refused).is_empty() && refused.accepted().is_none(),
+            "{written}: {:?}",
+            refused.messages()
+        );
+    }
+    let quoted = document("cursor {\n    theme \"true\"\n}\n");
+    assert_eq!(value_at(&quoted.value, &["cursor", "theme"]), &Value::string("true"));
+    assert_eq!(errors(&quoted), Vec::<String>::new());
+}
+
+#[test]
+fn a_carried_section_keeps_a_bare_word_as_a_boolean_like_a_hash_one() {
+    let document =
+        document("animations {\n    bare true\n    hash #true\n    quoted \"true\"\n}\nportals {\n    bare false\n}\n");
+    for (path, expect) in [
+        (["animations", "bare"], Value::Bool(true)),
+        (["animations", "hash"], Value::Bool(true)),
+        (["animations", "quoted"], Value::string("true")),
+        (["portals", "bare"], Value::Bool(false)),
+    ] {
+        assert_eq!(value_at(&document.value, &path), &expect, "{path:?}");
     }
 }
 

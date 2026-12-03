@@ -20,12 +20,14 @@
 //!
 //! # Booleans
 //!
-//! A bare `true` or `false` is the string `"true"` or `"false"`, the same value as a quoted one. Where the schema declares a
-//! boolean (the generated [`FLAGS`] table) the value is cast: `true`, `"true"` and `#true` become a boolean, and any other value
-//! is an error that says `expected true or false`. A setting that also takes `"inherit"` keeps that word. A boolean setting
-//! written with no value is an error too. Everything else keeps what it was written as: a string setting given `true` holds
-//! the string, and a setting a plugin owns (a plugin section's keys other than `enabled`, `isolate` and `watch`) stays a string
-//! in this phase. The typed `Config` of the plugin host (phase 2) casts it by the type the plugin declares.
+//! A bare `true` or `false` is a boolean, the same value as `#true` and `#false`; a quoted `"true"` is a string and is never
+//! cast. Where the schema declares a boolean (the generated [`FLAGS`] table) the value is checked: `true` and `#true` are
+//! accepted, and any other value, a quoted `"true"` included, is an error that says `expected true or false`. A setting that
+//! also takes `"inherit"` keeps that word. A boolean setting written with no value is an error too. Everywhere else a boolean
+//! stays a boolean, whichever way it was written: a string setting given `true` or `#true` is refused as not a string, a
+//! carried section (`animations`, `keybindings`, `portals`) keeps it as a boolean for its consumer, and a setting a plugin owns
+//! (a plugin section's keys other than `enabled`, `isolate` and `watch`) is a boolean for the typed `Config` of the plugin host
+//! (phase 2), which checks it against the type the plugin declares. Write `"true"` in quotes for the string.
 //!
 //! # Lowering
 //!
@@ -224,11 +226,10 @@ impl Lowerer {
                 );
                 None
             }
-            Scalar::Bool(flag) => Some(Value::Bool(*flag)),
-            // Where no boolean is expected a bare word is a boolean to a plugin (its typed `Config` casts it in phase 2) and
-            // the word where a core string setting holds it.
-            Scalar::Bare(flag) if self.plugin_mode => Some(Value::Bool(*flag)),
-            Scalar::Bare(flag) => Some(Value::String(flag.to_string())),
+            // A bare `true` or `false` is a boolean here, as `#true` is: where a boolean is expected the schema casts it (see
+            // `flag`), where a string is expected validation refuses it as it refuses `#true`, in a carried section it is the
+            // boolean its consumer reads, and in a plugin section it is the boolean the plugin's typed `Config` reads (phase 2).
+            Scalar::Bool(flag) | Scalar::Bare(flag) => Some(Value::Bool(*flag)),
             Scalar::Int(number) => match i64::try_from(*number) {
                 Ok(number) => Some(Value::Integer(number)),
                 Err(_) => {

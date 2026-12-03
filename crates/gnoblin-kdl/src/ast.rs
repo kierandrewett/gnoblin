@@ -14,8 +14,8 @@ pub enum Scalar {
     Null,
     /// `#true` or `#false`.
     Bool(bool),
-    /// A bare `true` or `false`, written without the `#`: a boolean wherever one is expected, and the word to a plugin
-    /// until the phase-2 typed `Config` casts it. A quoted `"true"` is a [`Scalar::Str`] and is never cast.
+    /// A bare `true` or `false`, written without the `#`: a boolean like [`Scalar::Bool`] wherever one is read, and for a plugin
+    /// until its phase-2 typed `Config` checks it. A quoted `"true"` is a [`Scalar::Str`] and is never cast.
     Bare(bool),
     /// A whole number. KDL numbers are 128 bit; a document value is 64 bit and the lowering says so when one does not fit.
     Int(i128),

@@ -188,3 +188,24 @@ fn a_type_annotation_may_be_a_raw_string_with_a_parenthesis_in_it() {
     assert_eq!(dump(&loaded.nodes), "a \"true\"\nb \"false\"\n");
     assert_eq!(loaded.nodes[0].args[0].ty.as_deref(), Some("x)"));
 }
+
+#[test]
+fn a_property_name_with_spaces_before_the_equals_sign_is_not_a_value() {
+    // `true = "hello"` is a property called `true`, which KDL 2.0 refuses as it refuses `true=1`; the value stays what it was.
+    for text in [
+        "a true = \"hello\"\n",
+        "a true= \"hello\"\n",
+        "a true /* why */ = \"hello\"\n",
+        "a true \\\n  = \"hello\"\n",
+    ] {
+        let (_home, loaded) = load(text);
+        assert!(!errors(&loaded).is_empty(), "{text:?}: {:?}", errors(&loaded));
+    }
+    let (_home, loaded) = load("a x = \"true\" y = true z = false w = \"hello\"\n");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let node = &loaded.nodes[0];
+    assert_eq!(node.prop("x").expect("x").value, Scalar::Str("true".to_owned()));
+    assert_eq!(node.prop("y").expect("y").value, Scalar::Bare(true));
+    assert_eq!(node.prop("z").expect("z").value, Scalar::Bare(false));
+    assert_eq!(node.prop("w").expect("w").value, Scalar::Str("hello".to_owned()));
+}
