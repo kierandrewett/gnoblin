@@ -1,9 +1,10 @@
 //! `config.kdl`: from the merged KDL tree to the document.
 //!
-//! `gnoblin-kdl` reads the files, expands the includes and merges by syntax. This module is the rest of the design's
-//! "From KDL to a document": it lowers the merged tree to [`Value`], with a table that remembers the file, line and column
-//! of every value, runs the document through [`Config::from_value`], and turns every problem it reports into a message that
-//! names the place the setting was written.
+//! `gnoblin-kdl` reads the files, expands the includes and merges them, with the schema's collections and core sections that
+//! [`read`] gives it. This module is the rest of the design's "From KDL to a document": it lowers the merged tree to
+//! [`Value`], with a table that remembers the file, line and column of every value, runs the document through
+//! [`Config::from_value`], and turns every problem it reports into a message that names the place the setting was written.
+//! [`read`] is the only way in, so no tree is lowered without that merge.
 //!
 //! # Core sections and plugin sections
 //!
@@ -12,11 +13,11 @@
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
 //!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was.
 //! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
-//!   `overview { enabled false }`). `gnoblin-kdl` reads and checks the five keys that are the host's (`enabled`, `path`,
-//!   `command`, `isolate`, `watch`); every other key is the plugin's. The section is kept, lowered without a schema, in the
-//!   document's `plugin-sections` table, and a plugin reads the one with its own name. A name that is close to a core section
-//!   (or to a bundled plugin) but is neither is a warning with a suggestion, as that is a typing mistake; any other name may be
-//!   an installed plugin and is accepted.
+//!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the five keys that
+//!   are the host's (`enabled`, `path`, `command`, `isolate`, `watch`); every other key is the plugin's. The section is kept,
+//!   lowered without a schema, in the document's `plugin-sections` table, and a plugin reads the one with its own name. A
+//!   name that is close to a core section (or to a bundled plugin) but is neither is a warning with a suggestion, as that is
+//!   a typing mistake; any other name may be an installed plugin and is accepted.
 //!
 //! # Booleans
 //!
@@ -38,7 +39,7 @@
 //! | Leaf with no argument and no property         | `true`, except for a boolean setting, which needs its value |
 //! | Leaf with properties only: `position x=0 y=0` | A table of the properties                             |
 //! | Leaf with arguments and properties            | A table: the properties, and `args` with the list     |
-//! | Block: `master { … }`                         | A table of its children, and of its properties        |
+//! | Block: `master { … }`                         | A table of its children (a block has no properties)   |
 //! | Keyed blocks of one name in a plugin section  | A list of tables, each with its key in `key`          |
 //! | A property and a child of one name            | An error                                              |
 //!
@@ -51,14 +52,14 @@
 //!
 //! The items of a collection are written as the children of a block of its name (`workspaces { workspace "1" { … } }`), as
 //! keyed blocks of its name (`output "DP-2" { … }`), or as keyed blocks of its singular name (`source "gb" { … }` in
-//! `input-sources`). The key of an item is its first argument, or for a table its node name, and it fills the item's key
-//! field (`id` of a workspace and of an input source, `name` of a gesture, `button` of a pad button).
+//! `input-sources`). The key of an item is its first argument, a string or a whole number, or for a table its node name, and
+//! it fills the item's key field (`id` of a workspace and of an input source, `name` of a gesture, `button` of a pad button).
 //!
 //! The forms are one: [`read`] gives the merge in `gnoblin-kdl` the schema's collections, so the merge, which applies every
 //! node in the order it is written (an include's nodes where the include line is), merges an item with the item of the same
 //! key whichever form either is written in, and a later setting replaces an earlier one at any depth. By the time a tree is
-//! lowered each collection is one block of its name with one node per key. An item with a key written twice in one file is
-//! an error. Every value keeps the place of the node that wrote it last.
+//! lowered each collection is one block of its name with one node per key. An item with a key written twice in one stretch of
+//! a file (with no `include` line between the two) is an error. Every value keeps the place of the node that wrote it last.
 //!
 //! `args` and `key` are the two names this module makes up. A property or child of the same name beside the thing they stand
 //! for is an error.
@@ -144,7 +145,7 @@ impl SpanTable {
 
 /// The result of lowering: the document and where it came from.
 #[derive(Debug)]
-pub struct Lowered {
+struct Lowered {
     /// The document: core sections and `plugin-sections`.
     pub value: Value,
     /// Where each value was written.
@@ -556,6 +557,21 @@ impl Lowerer {
                         );
                         continue;
                     };
+                    // In a table an entry is named by its name, or by an argument when its name is the collection's own
+                    // (`output "DP-1"`, `shortcut "files"`); a name and an argument both would be two keys.
+                    if let Some(arg) = entry.args.first()
+                        && entry.name != field
+                        && field_name(&schema[..schema.len() - 1], &entry.name) != field
+                    {
+                        self.error(
+                            arg.span,
+                            format!(
+                                "`{}` and \"{key}\" both name this entry of `{field}`; write one",
+                                entry.name
+                            ),
+                        );
+                        continue;
+                    }
                     let at = path.key(&key);
                     self.spans.name(at.clone(), entry.span);
                     if let Some(item) = self.block_map(entry, &item_schema, &at, skip) {
@@ -628,9 +644,9 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
-/// Lowers the merged tree of `loaded`.
-#[must_use]
-pub fn lower(loaded: &Loaded) -> Lowered {
+/// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
+/// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
+fn lower(loaded: &Loaded) -> Lowered {
     let mut core: Vec<&Node> = Vec::new();
     let mut foreign: Vec<&Node> = Vec::new();
     let mut lowerer = Lowerer {
@@ -768,11 +784,13 @@ pub struct Document {
     pub config: Option<Result<Config, Report>>,
 }
 
-/// Reads the file at `path` and everything it includes, and validates the result.
+/// Reads the file at `path` and everything it includes, and validates the result. The merge is given the schema's collections
+/// and core sections whatever `options` says.
 #[must_use]
 pub fn read(path: &FilePath, options: &Options) -> Document {
     let options = Options {
         collections: collection_of,
+        core: TOP_LEVEL_KEYS,
         ..options.clone()
     };
     let loaded = gnoblin_kdl::load(path, &options);

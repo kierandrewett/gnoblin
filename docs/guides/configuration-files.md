@@ -146,7 +146,12 @@ overview false
 ```
 
 A node that has a block takes no properties: `output "DP-1" scale=2 { }` is an error that says `properties are not allowed on a
-block`. Write them as settings inside the block. A node without a block may have them (`position x=0 y=0`).
+block`. Write them as settings inside the block. A node without a block may have them (`position x=0 y=0`). A node that has a
+block also takes one argument at most, its key, so `output "DP-1" "extra" { }` is an error.
+
+An entry's key is a string or a whole number, so `output false` is an error, not an output named `false`. A list or table
+such as `output` takes its entries in a block and no properties: `output x=1` is an error. In the block of a table, an entry
+is keyed by its name (`DP-1 { }`) and takes no second key, so `DP-1 "x" { }` is an error.
 
 Key chords in a node name or a key are written in one form before the merge, so `Shift+Super+1` and `Super+Shift+1` are one
 key. Write the logo key as `Super`: `Mod4` (and `Logo`) are refused with a message, not read as `Super`.
@@ -163,7 +168,8 @@ are checked, but `path`, `command`, `isolate` and `watch` start and reload nothi
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// `overview false` is the short form of `overview { enabled false }`.
+// `overview false` is the short form of `overview { enabled false }`. Only a plugin section has it: write a compositor
+// section as a block, such as `keyring { enabled false }`.
 overview false
 
 // A section with settings. The plugin will read its own keys; the five below are Gnoblin's.
@@ -218,9 +224,11 @@ profiles/home conf.d`) applies the files it points to now. A link to a file that
   the error with its file, line and column and exits 1. These are:
     - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
       nested too deep, a malformed `include` line or one inside a section
-    - shape: a property on a node that has a block, an entry of a list or table written twice in one stretch of a file, a
-      table entry with no key, a list setting written more than once or with a block, a key and an `id` (or other key field)
-      that both name one entry, a family written with a key and without one, `args` or `key` used beside what they stand for
+    - shape: a property or a second argument on a node that has a block, a property on a list or table such as `output`, an
+      entry key that is not a string or a whole number, a table entry with a name and a key, an entry of a list or table
+      written twice in one stretch of a file, a table entry with no key, a list setting written more than once or with a
+      block, a key and an `id` (or other key field) that both name one entry, a family written with a key and without one,
+      `args` or `key` used beside what they stand for
     - a value that cannot be read into the document: a quoted `"true"` where a boolean belongs, a boolean setting with no
       value, `#null`, a number too large for a setting, a key chord that does not parse, or a key written both as a property
       and as a child

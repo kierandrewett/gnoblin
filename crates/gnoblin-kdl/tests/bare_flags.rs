@@ -15,11 +15,12 @@ fn load(text: &str) -> (Home, Loaded) {
 
 #[test]
 fn a_bare_true_and_false_are_read_as_arguments_and_property_values() {
-    let (_home, loaded) = load("a true\nb false\nc x=true y=false\nd 1 true {\n    e false\n}\n");
+    // A block takes one argument at most, so the bare word after another argument is on a leaf, and a block's key is one too.
+    let (_home, loaded) = load("a true\nb false\nc x=true y=false\nd 1 true\nf true {\n    e false\n}\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
     assert_eq!(
         dump(&loaded.nodes),
-        "a \"true\"\nb \"false\"\nc x=\"true\" y=\"false\"\nd 1 \"true\" {\n  e \"false\"\n}\n"
+        "a \"true\"\nb \"false\"\nc x=\"true\" y=\"false\"\nd 1 \"true\"\nf \"true\" {\n  e \"false\"\n}\n"
     );
     assert_eq!(loaded.nodes[0].args[0].value, Scalar::Bare(true));
     assert_eq!(loaded.nodes[0].args[0].value.flag(), Ok(true));
