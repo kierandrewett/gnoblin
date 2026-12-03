@@ -16,9 +16,9 @@
 //! # The one deviation from KDL 2.0
 //!
 //! KDL 2.0 writes booleans `#true` and `#false` and refuses the bare words. `config.kdl` is written by hand, so a bare `true` or
-//! `false` that is a whole argument or property value is accepted: before parsing, it is put in quotes (`flags`), which makes it
-//! the string `"true"` or `"false"`. Wherever a boolean is expected, [`Scalar::flag`] turns the two words into booleans (and
-//! keeps `#true` and `#false`), and refuses anything else. Strings, raw strings, comments, slashdashed parts, node names and
+//! `false` that is a whole argument or property value is accepted: before parsing, it is written as `#true` or `#false` (`flags`),
+//! so it is the boolean everywhere, in a core section and in a plugin section. A quoted `"true"` stays a string, and
+//! [`Scalar::flag`], which a setting that wants a boolean asks, refuses it. Strings, raw strings, comments, node names and
 //! property names are never rewritten, and every span points at the file as written.
 
 pub mod ast;

@@ -65,8 +65,8 @@ impl Scalar {
         }
     }
 
-    /// The boolean this value is where a boolean is expected: `#true` or `#false`, or the bare words `true` and `false`,
-    /// which KDL 2.0 parses as strings. Anything else is an error that names what is accepted.
+    /// The boolean this value is where a boolean is expected: `#true` or `#false`, which is also what a bare `true` or `false`
+    /// is read as. A quoted `"true"` is a string and is refused, as is anything else; the error names what is accepted.
     ///
     /// # Errors
     ///
@@ -74,8 +74,9 @@ impl Scalar {
     pub fn flag(&self) -> Result<bool, String> {
         match self {
             Scalar::Bool(flag) => Ok(*flag),
-            Scalar::Str(text) if text == "true" => Ok(true),
-            Scalar::Str(text) if text == "false" => Ok(false),
+            Scalar::Str(text) if text == "true" || text == "false" => Err(format!(
+                "expected true or false, not the string \"{text}\"; write it without quotes"
+            )),
             other => Err(format!("expected true or false, not {}", other.quoted())),
         }
     }

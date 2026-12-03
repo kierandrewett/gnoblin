@@ -7,20 +7,69 @@
 //! | Keyed block (children, first argument) | Merged with a block of the same name and key                                 |
 //! | Leaf (no children)           | A later leaf of the same name replaces it whole                                        |
 //! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                               |
+//! | Top level: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
 //!
 //! A merged node keeps the place where it first appeared. There is no way to delete an earlier node: a thing is turned off
 //! with its own setting (`enabled false` on a plugin), which a later file can set.
 //!
+//! The last rule is the plugin section's shorthand (`overview false` is `overview { enabled false }`, see [`crate::plugins`]):
+//! a shorthand written after a section's block sets its `enabled` and keeps the rest of the block, and a block written after a
+//! shorthand has the shorthand's `enabled` under it. Two shorthands are two leaves, and the later replaces the earlier.
+//!
 //! A block has no properties (the loader refuses them), so a merge has nothing to do with them; a leaf that replaces another
 //! brings its own.
 
-use crate::ast::Node;
+use crate::ast::{Node, Scalar};
 
 /// Merges `incoming` into one list by the rules above.
 pub(crate) fn merge_all(incoming: Vec<Node>) -> Vec<Node> {
-    let mut merged = Vec::new();
-    merge_list(&mut merged, incoming);
+    let mut merged: Vec<Node> = Vec::new();
+    for node in incoming {
+        merge_top(&mut merged, node);
+    }
     merged
+}
+
+/// A top-level node: a shorthand and a block of one name are merged as the shorthand's block.
+fn merge_top(target: &mut Vec<Node>, node: Node) {
+    let earlier = target
+        .iter_mut()
+        .find(|earlier| earlier.name == node.name && key_of(earlier).is_none() && key_of(&node).is_none());
+    let node = match earlier {
+        Some(earlier) if is_block(earlier) && is_shorthand(&node) => as_block(node),
+        Some(earlier) if is_shorthand(earlier) && is_block(&node) => {
+            *earlier = as_block(earlier.clone());
+            node
+        }
+        _ => node,
+    };
+    merge_one(target, node);
+}
+
+/// A block with no key.
+fn is_block(node: &Node) -> bool {
+    node.children.is_some() && node.args.is_empty()
+}
+
+/// `name true` or `name false`: one boolean argument, no property, no block.
+fn is_shorthand(node: &Node) -> bool {
+    node.children.is_none()
+        && node.props.is_empty()
+        && matches!(node.args.as_slice(), [arg] if matches!(arg.value, Scalar::Bool(_)))
+}
+
+/// The shorthand `name value` as the block `name { enabled value }`.
+fn as_block(mut node: Node) -> Node {
+    let value = node.args.remove(0);
+    node.children = Some(vec![Node {
+        name: "enabled".to_owned(),
+        ty: None,
+        span: value.span,
+        args: vec![value],
+        props: Vec::new(),
+        children: None,
+    }]);
+    node
 }
 
 fn merge_list(target: &mut Vec<Node>, incoming: Vec<Node>) {

@@ -2,9 +2,9 @@
 //!
 //! KDL 2.0 writes booleans `#true` and `#false` and refuses the bare words (the `kdl` crate stops with "Expected identifier
 //! string"). A config file is written by hand, so `config.kdl` accepts the bare words too: before the text goes to the parser,
-//! each bare `true` or `false` that is a whole argument or property value is put in quotes, which makes it the string `"true"`
-//! or `"false"`. Wherever a boolean is expected, [`crate::Scalar::flag`] turns that string into a boolean, and refuses every
-//! other word; where a string is expected it is the string.
+//! each bare `true` or `false` that is a whole argument or property value gets the `#` of the keyword (`true` becomes
+//! `#true`), so it is a real boolean everywhere, in a core section and in a plugin section alike. A quoted `"true"` stays the
+//! string it is, and a core setting that wants a boolean refuses it ([`crate::Scalar::flag`]).
 //!
 //! The rewrite is narrow on purpose. It leaves alone:
 //!
@@ -14,10 +14,11 @@
 //! * the keywords `#true`, `#false`, `#null`, which are not bare.
 //!
 //! A part commented out with a slashdash (`/-`) is still read by the parser, which refuses a bare `true` in it, so it is
-//! rewritten like any other value; the parser then drops it.
+//! rewritten like any other value; the parser then drops it. A slashdash may be followed by a newline, and the word after it
+//! is read as what it would have been without the slashdash.
 //!
-//! The rewritten text is longer, so every span the parser reports is mapped back to the file as written: a message points at the
-//! original line and column ([`Rewritten::original`]).
+//! The rewritten text is one byte longer for each word, so every span the parser reports is mapped back to the file as written:
+//! a message points at the original line and column ([`Rewritten::original`]).
 
 /// One rewritten word: where it started in the original and how long it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,25 +30,25 @@ struct Edit {
 /// The text to parse, and how to find a place in the original again.
 #[derive(Debug)]
 pub(crate) struct Rewritten {
-    /// The text with each bare `true` or `false` value in quotes.
+    /// The text with each bare `true` or `false` value written as the keyword `#true` or `#false`.
     pub(crate) text: String,
     edits: Vec<Edit>,
 }
 
 impl Rewritten {
-    /// The offset in the original text of `offset` in [`Rewritten::text`]. An offset inside a quoted word maps into the word.
+    /// The offset in the original text of `offset` in [`Rewritten::text`]. An offset inside a rewritten word maps into the word.
     pub(crate) fn original(&self, offset: usize) -> usize {
         let mut shift = 0;
         for edit in &self.edits {
             let start = edit.start + shift;
-            let end = start + edit.len + 2;
+            let end = start + edit.len + 1;
             if offset <= start {
                 break;
             }
             if offset < end {
                 return edit.start + (offset - start - 1).min(edit.len);
             }
-            shift += 2;
+            shift += 1;
         }
         offset - shift
     }
@@ -73,7 +74,55 @@ fn ends_word(character: char) -> bool {
         )
 }
 
-/// Puts each bare `true` and `false` value of `text` in quotes.
+/// What the next word of the text is, as far as the rewrite needs to know.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    /// A node's name: at the start, and after a newline, a `;`, a `{` or a `}`.
+    Name,
+    /// An argument or a property value.
+    Entry,
+    /// A name or an entry that follows a `/-`, with only space, comments and newlines between: such a newline does not end
+    /// the node, and the word is what it would have been without the slashdash.
+    Slashdashed(Part),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Name,
+    Entry,
+}
+
+impl Next {
+    fn slashdashed(self) -> Self {
+        match self {
+            Next::Name => Next::Slashdashed(Part::Name),
+            Next::Entry => Next::Slashdashed(Part::Entry),
+            slashed @ Next::Slashdashed(_) => slashed,
+        }
+    }
+
+    /// Something that is not space, a comment or a newline has come: the slashdash, if any, is over.
+    fn settled(self) -> Self {
+        match self {
+            Next::Slashdashed(Part::Name) => Next::Name,
+            Next::Slashdashed(Part::Entry) => Next::Entry,
+            plain => plain,
+        }
+    }
+
+    fn newline(self) -> Self {
+        match self {
+            Next::Slashdashed(_) => self,
+            _ => Next::Name,
+        }
+    }
+
+    fn is_name(self) -> bool {
+        matches!(self, Next::Name | Next::Slashdashed(Part::Name))
+    }
+}
+
+/// Writes each bare `true` and `false` value of `text` as the keyword `#true` or `#false`.
 pub(crate) fn rewrite(text: &str) -> Rewritten {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let at = |index: usize| chars.get(index).map(|(_, character)| *character);
@@ -82,21 +131,31 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
     let mut edits = Vec::new();
     let mut copied = 0;
     let mut index = 0;
-    // Whether the next word is a node's name: at the start, and after a newline, a `;`, a `{` or a `}`.
-    let mut expect_name = true;
+    let mut next = Next::Name;
     while let Some(character) = at(index) {
         match character {
             '\u{feff}' if index == 0 => index += 1,
             _ if is_space(character) => index += 1,
-            _ if is_newline(character) || character == ';' || character == '{' || character == '}' => {
+            _ if is_newline(character) => {
                 index += 1;
-                expect_name = true;
+                next = next.newline();
+            }
+            ';' | '{' | '}' => {
+                index += 1;
+                next = Next::Name;
             }
             '\\' => {
-                // A line continuation: the backslash, spaces, an optional comment and one newline.
+                // A line continuation: the backslash, spaces and block comments, an optional line comment and one newline.
                 index += 1;
-                while at(index).is_some_and(is_space) {
-                    index += 1;
+                loop {
+                    while at(index).is_some_and(is_space) {
+                        index += 1;
+                    }
+                    if at(index) == Some('/') && at(index + 1) == Some('*') {
+                        index = skip_block_comment(&at, index);
+                    } else {
+                        break;
+                    }
                 }
                 if at(index) == Some('/') && at(index + 1) == Some('/') {
                     while at(index).is_some_and(|next| !is_newline(next)) {
@@ -116,29 +175,40 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
                 }
             }
             '/' if at(index + 1) == Some('*') => index = skip_block_comment(&at, index),
-            '/' if at(index + 1) == Some('-') => index += 2,
+            '/' if at(index + 1) == Some('-') => {
+                index += 2;
+                next = next.slashdashed();
+            }
             '(' => {
-                // A type annotation: skip to its `)`, past any string inside it.
+                // A type annotation: skip to its `)`, past any string, raw string or comment inside it.
                 index += 1;
-                while let Some(next) = at(index) {
-                    if next == ')' {
+                while let Some(inside) = at(index) {
+                    if inside == ')' {
                         index += 1;
                         break;
                     }
-                    index = if next == '"' {
-                        skip_string(&at, index)
-                    } else {
-                        index + 1
+                    index = match inside {
+                        '"' => skip_string(&at, index),
+                        '#' => skip_hash_token(&at, index),
+                        '/' if at(index + 1) == Some('*') => skip_block_comment(&at, index),
+                        '/' if at(index + 1) == Some('/') => {
+                            while at(index).is_some_and(|after| !is_newline(after)) {
+                                index += 1;
+                            }
+                            index
+                        }
+                        _ => index + 1,
                     };
                 }
+                next = next.settled();
             }
             '"' => {
                 index = skip_string(&at, index);
-                expect_name = false;
+                next = Next::Entry;
             }
             '#' => {
                 index = skip_hash_token(&at, index);
-                expect_name = false;
+                next = Next::Entry;
             }
             _ if ends_word(character) => index += 1,
             _ => {
@@ -149,18 +219,17 @@ pub(crate) fn rewrite(text: &str) -> Rewritten {
                 let word = &text[offset(start)..offset(index)];
                 let is_flag = word == "true" || word == "false";
                 let is_property_name = at(index) == Some('=');
-                if is_flag && !expect_name && !is_property_name {
+                if is_flag && !next.is_name() && !is_property_name {
                     out.push_str(&text[copied..offset(start)]);
-                    out.push('"');
+                    out.push('#');
                     out.push_str(word);
-                    out.push('"');
                     copied = offset(index);
                     edits.push(Edit {
                         start: offset(start),
                         len: word.len(),
                     });
                 }
-                expect_name = false;
+                next = Next::Entry;
             }
         }
     }
@@ -240,15 +309,15 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_value_is_quoted_as_an_argument_and_as_a_property_value() {
-        assert_eq!(rewritten("a true\n"), "a \"true\"\n");
-        assert_eq!(rewritten("a x=false y=true\n"), "a x=\"false\" y=\"true\"\n");
+    fn a_bare_value_becomes_a_keyword_as_an_argument_and_as_a_property_value() {
+        assert_eq!(rewritten("a true\n"), "a #true\n");
+        assert_eq!(rewritten("a x=false y=true\n"), "a x=#false y=#true\n");
         assert_eq!(
             rewritten("a 1 false {\n    b true\n}\n"),
-            "a 1 \"false\" {\n    b \"true\"\n}\n"
+            "a 1 #false {\n    b #true\n}\n"
         );
-        assert_eq!(rewritten("a (flag)true\n"), "a (flag)\"true\"\n");
-        assert_eq!(rewritten("a {\n    b true }\n"), "a {\n    b \"true\" }\n");
+        assert_eq!(rewritten("a (flag)true\n"), "a (flag)#true\n");
+        assert_eq!(rewritten("a {\n    b true }\n"), "a {\n    b #true }\n");
     }
 
     #[test]
@@ -294,20 +363,47 @@ mod tests {
 
     #[test]
     fn a_slashdashed_value_is_rewritten_because_the_parser_still_reads_it() {
-        assert_eq!(rewritten("a /- true false\n"), "a /- \"true\" \"false\"\n");
-        assert_eq!(rewritten("/- a true\nb true\n"), "/- a \"true\"\nb \"true\"\n");
+        assert_eq!(rewritten("a /- true false\n"), "a /- #true #false\n");
+        assert_eq!(rewritten("/- a true\nb true\n"), "/- a #true\nb #true\n");
+    }
+
+    #[test]
+    fn a_slashdash_may_be_followed_by_a_newline_and_the_word_after_it_keeps_its_part() {
+        // An entry of `a`, not the name of a node.
+        assert_eq!(rewritten("a /-\n  true\nb\n"), "a /-\n  #true\nb\n");
+        assert_eq!(rewritten("a /- // why\n  false 1\n"), "a /- // why\n  #false 1\n");
+        // The name of a node, so it is left alone.
+        assert_eq!(rewritten("/-\ntrue 1\nb true\n"), "/-\ntrue 1\nb #true\n");
+        assert_eq!(rewritten("/- \n\n true 1\n"), "/- \n\n true 1\n");
     }
 
     #[test]
     fn a_line_continuation_keeps_the_node_going() {
-        assert_eq!(rewritten("a 1 \\\n  true\n"), "a 1 \\\n  \"true\"\n");
+        assert_eq!(rewritten("a 1 \\\n  true\n"), "a 1 \\\n  #true\n");
+    }
+
+    #[test]
+    fn a_line_continuation_may_carry_block_comments() {
+        assert_eq!(rewritten("a 1 \\ /* x */\n  true\n"), "a 1 \\ /* x */\n  #true\n");
+        assert_eq!(
+            rewritten("a 1 \\ /* x */ /* /* y */ */ // z\n  false\n"),
+            "a 1 \\ /* x */ /* /* y */ */ // z\n  #false\n"
+        );
+    }
+
+    #[test]
+    fn a_type_annotation_may_hold_raw_strings_and_comments() {
+        assert_eq!(rewritten("a (#\"x)\"#)true\n"), "a (#\"x)\"#)#true\n");
+        assert_eq!(rewritten("a (\"x)\")true\n"), "a (\"x)\")#true\n");
+        assert_eq!(rewritten("a (/* ) */x)true\n"), "a (/* ) */x)#true\n");
+        assert_eq!(rewritten("a (#\"\"\"x)\"\"\"#)false\n"), "a (#\"\"\"x)\"\"\"#)#false\n");
     }
 
     #[test]
     fn offsets_map_back_to_the_original_text() {
         let text = "a true\nb x=false 7\n";
         let result = rewrite(text);
-        assert_eq!(result.text, "a \"true\"\nb x=\"false\" 7\n");
+        assert_eq!(result.text, "a #true\nb x=#false 7\n");
         assert_eq!(
             result.original(result.text.find('b').expect("b")),
             text.find('b').expect("b")
@@ -318,10 +414,14 @@ mod tests {
         );
         // The start and end of each rewritten word.
         assert_eq!(result.original(2), 2);
-        assert_eq!(result.original(8), 6);
+        assert_eq!(result.original(7), 6);
         assert_eq!(
-            result.original(result.text.find("\"false\"").expect("false")),
+            result.original(result.text.find("#false").expect("false")),
             text.find("false").expect("false")
+        );
+        assert_eq!(
+            result.original(result.text.find("#false").expect("false") + "#false".len()),
+            text.find("false").expect("false") + "false".len()
         );
     }
 }

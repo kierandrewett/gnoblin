@@ -56,8 +56,22 @@ pub struct GlobError {
 impl Glob {
     /// Reads a pattern. `Err` is a message for a class that never closes.
     pub fn parse(pattern: &Path) -> Result<Glob, String> {
+        Glob::parse_under(Path::new(""), pattern)
+    }
+
+    /// Reads `pattern` as written under `literal`: every name of `literal` is a plain name, whatever characters it holds, so a
+    /// directory called `my[dir]` is that directory and not a class. `pattern` is read as a pattern.
+    pub fn parse_under(literal: &Path, pattern: &Path) -> Result<Glob, String> {
         let mut root = PathBuf::new();
         let mut segments = Vec::new();
+        for component in literal.components() {
+            match component {
+                Component::Prefix(_) | Component::RootDir => root.push(component.as_os_str()),
+                Component::CurDir => {}
+                Component::ParentDir => segments.push(Segment::Plain("..".to_owned())),
+                Component::Normal(name) => segments.push(Segment::Plain(name.to_string_lossy().into_owned())),
+            }
+        }
         for component in pattern.components() {
             match component {
                 Component::Prefix(_) | Component::RootDir => root.push(component.as_os_str()),
@@ -80,6 +94,29 @@ impl Glob {
             segments.push(Segment::Pattern(vec![Token::Any]));
         }
         Ok(Glob { root, segments })
+    }
+
+    /// The same pattern with its [`Glob::base`] replaced by `base`, which names the same directory by another path (its
+    /// canonical one, when the written one goes through a symlink): a watcher reports the path it was given, and that is either.
+    #[must_use]
+    pub fn rebased(&self, base: &Path) -> Glob {
+        let plain = self
+            .segments
+            .iter()
+            .take_while(|segment| matches!(segment, Segment::Plain(_)))
+            .count();
+        let mut root = PathBuf::new();
+        let mut segments = Vec::new();
+        for component in base.components() {
+            match component {
+                Component::Prefix(_) | Component::RootDir => root.push(component.as_os_str()),
+                Component::CurDir => {}
+                Component::ParentDir => segments.push(Segment::Plain("..".to_owned())),
+                Component::Normal(name) => segments.push(Segment::Plain(name.to_string_lossy().into_owned())),
+            }
+        }
+        segments.extend(self.segments[plain..].iter().cloned());
+        Glob { root, segments }
     }
 
     /// The directory a watcher needs: the part of the pattern before its first glob segment.
@@ -115,7 +152,11 @@ impl Glob {
                 Component::ParentDir => names.push("..".to_owned()),
             }
         }
-        root == self.root && matches_segments(&self.segments, &names)
+        if root != self.root {
+            return false;
+        }
+        // A watcher reports a path with its `..` already resolved, and the pattern may have been written with one.
+        matches_segments(&self.segments, &names) || matches_segments(&lexical(&self.segments), &names)
     }
 
     /// The files the pattern names now, sorted by the byte order of their path.
@@ -131,6 +172,23 @@ impl Glob {
         paths.sort_by(|left, right| left.as_os_str().as_bytes().cmp(right.as_os_str().as_bytes()));
         Ok(paths)
     }
+}
+
+/// `segments` with each `..` that follows a plain name taken together with it: the path as a watcher writes it.
+fn lexical(segments: &[Segment]) -> Vec<Segment> {
+    let mut out: Vec<Segment> = Vec::new();
+    for segment in segments {
+        match segment {
+            Segment::Plain(name) if name == ".." => match out.last() {
+                Some(Segment::Plain(last)) if last != ".." => {
+                    out.pop();
+                }
+                _ => out.push(segment.clone()),
+            },
+            other => out.push(other.clone()),
+        }
+    }
+    out
 }
 
 fn tokens(name: &str) -> Result<Vec<Token>, String> {

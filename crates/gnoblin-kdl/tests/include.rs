@@ -576,3 +576,112 @@ fn a_property_on_a_leaf_is_still_fine() {
         "position x=0 y=0\noutput \"DP-2\" {\n  position x=1 y=2\n}\n"
     );
 }
+
+#[test]
+fn an_empty_path_is_said_to_be_empty_and_not_a_string_that_is_not_a_string() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"\"\n");
+    assert_eq!(
+        errors(&home.load()),
+        vec!["config.kdl:1:9: `include` takes a path, and this one is empty"]
+    );
+}
+
+/// A read of `main` (a path under `home`) with `home` as the home directory.
+fn load_at(home: &Home, main: &str) -> gnoblin_kdl::Loaded {
+    gnoblin_kdl::load(
+        &home.path(main),
+        &gnoblin_kdl::Options {
+            home: Some(home.dir.path().join("home")),
+            ..gnoblin_kdl::Options::default()
+        },
+    )
+}
+
+#[test]
+fn a_glob_in_a_directory_whose_name_has_glob_characters_reads_that_directory() {
+    let home = Home::new();
+    home.write("my[dir]*/config.kdl", "include \"conf.d/*.kdl\"\ninclude \"*.extra\"\n");
+    home.write("my[dir]*/conf.d/10-a.kdl", "a 1\n");
+    home.write("my[dir]*/conf.d/20-b.kdl", "b 1\n");
+    home.write("my[dir]*/x.extra", "c 1\n");
+    let loaded = load_at(&home, "my[dir]*/config.kdl");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\nb 1\nc 1\n");
+    let root = home.dir.path();
+    assert!(loaded.watch.concerns(&root.join("my[dir]*/conf.d/30-c.kdl")));
+}
+
+#[test]
+fn a_glob_with_a_parent_directory_is_concerned_with_the_path_a_watcher_reports() {
+    let home = Home::new();
+    home.write(
+        "sub/config.kdl",
+        "include \"../shared/*.kdl\"\ninclude optional=true \"../gone.kdl\"\n",
+    );
+    home.write("shared/10-a.kdl", "a 1\n");
+    let loaded = load_at(&home, "sub/config.kdl");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\n");
+    let root = home.dir.path();
+    assert!(
+        loaded.watch.concerns(&root.join("shared/20-new.kdl")),
+        "the watcher writes the path with the `..` taken out"
+    );
+    assert!(!loaded.watch.concerns(&root.join("shared/20-new.txt")));
+    assert!(
+        loaded.watch.concerns(&root.join("gone.kdl")),
+        "so is a file that is not there yet"
+    );
+}
+
+#[test]
+fn a_glob_through_a_symlinked_directory_is_concerned_with_its_target_too() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"link/*.kdl\"\n");
+    home.write("real/10-a.kdl", "a 1\n");
+    std::os::unix::fs::symlink(home.path("real"), home.path("link")).expect("a symlink");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "a 1\n");
+    let root = home.dir.path();
+    assert!(loaded.watch.concerns(&root.join("link/20-new.kdl")));
+    assert!(loaded.watch.concerns(&root.join("real/20-new.kdl")));
+    assert!(!loaded.watch.concerns(&root.join("real/20-new.txt")));
+}
+
+#[test]
+fn a_dangling_symlink_a_glob_matches_is_a_missing_file_naming_it() {
+    let home = Home::new();
+    home.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    home.write("conf.d/10-a.kdl", "a 1\n");
+    std::os::unix::fs::symlink(home.path("nowhere.kdl"), home.path("conf.d/20-b.kdl")).expect("a symlink");
+    let found = errors(&home.load());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("20-b.kdl") && found[0].contains("no such file"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_file_behind_a_directory_that_cannot_be_searched_is_still_watched() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.write("config.kdl", "include \"shut/x.kdl\"\n");
+    home.write("shut/x.kdl", "x 1\n");
+    let shut = home.path("shut");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).expect("permissions");
+    if std::fs::metadata(shut.join("x.kdl")).is_ok() {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).expect("permissions");
+        return;
+    }
+    let loaded = home.load();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).expect("permissions");
+    assert_eq!(errors(&loaded).len(), 1, "{:?}", errors(&loaded));
+    assert!(
+        loaded.watch.files.contains(&shut.join("x.kdl")),
+        "its repair has to be noticed: {:?}",
+        loaded.watch.files
+    );
+}
