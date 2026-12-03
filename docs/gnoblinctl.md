@@ -227,7 +227,7 @@ built-in configuration. A file you name must exist.
 
 Other files `config validate` is given:
 
-- A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it. A syntax error exits 1 with the `error:` block
+- A `.ts`, `.mts`, `.js`, `.mjs` or `.py` file is checked as `gnoblinctl check` checks it. A syntax error exits 1 with the `error:` block
   shown under [What a module check finds](#what-a-module-check-finds).
 - A Rust library is not checked: a `.so` is read as a configuration file and refused.
 
@@ -256,8 +256,11 @@ request reloads the document alone.
 A session that has a `config.kdl` answers `config reload` itself and leaves the shell alone. It reads `config.kdl` and its
 includes again, applies what changed and replies with the revision:
 
-- A syntax error, an unreadable include, or a value that cannot be read into the document at all (a quoted `"true"` where a
-  boolean belongs, `#null`, a chord that does not parse) keeps the running configuration, and the command exits 1 with the error.
+- An error that leaves no document keeps the running configuration, and the command exits 1 with the error: a syntax error,
+  an unreadable include, a value that cannot be read into the document (a quoted `"true"` where a boolean belongs, `#null`,
+  a chord that does not parse), a structural mistake (a property on a block, an entry written twice in one stretch of a
+  file), or a plugin section with a bad name or a bad `enabled`, `path`, `command`, `isolate` or `watch`. The full list is
+  in [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 - A section that reads but does not validate keeps the value it had and is reported as a note, and the command exits 0.
 
 See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
@@ -331,7 +334,7 @@ ok  tsconfig.json created: /home/me/.config/gnoblin/tsconfig.json
 Next:
   1. Open /home/me/.config/gnoblin/shell.ts in your editor.
   2. Check it with `gnoblinctl check --types /home/me/.config/gnoblin/shell.ts`.
-  3. Save it: a running shell reloads the file on save, and `gnoblinctl config reload` does it on request.
+  3. Save it: a running shell reloads the file on save, and `gnoblinctl shell reload` does it on request.
 ```
 
 #### Python
@@ -352,7 +355,7 @@ ok  pyrightconfig.json created: /home/me/.config/gnoblin/pyrightconfig.json (fin
 Next:
   1. Open /home/me/.config/gnoblin/shell.py in your editor.
   2. Check it with `gnoblinctl check /home/me/.config/gnoblin/shell.py`.
-  3. Save it: a running shell reloads the file on save, and `gnoblinctl config reload` does it on request.
+  3. Save it: a running shell reloads the file on save, and `gnoblinctl shell reload` does it on request.
 ```
 
 #### Rust
@@ -384,7 +387,8 @@ Next:
 ```
 
 A shell that loads `shell.so` from the config directory is the [shell discovery](/starting-gnoblin) of tier 3. Rebuild with
-the same `cargo build` line, and a running shell reloads the library.
+the same `cargo build` line and run `gnoblinctl shell reload`, or keep `gnoblinctl shell watch` running to reload the shell each
+time its library is rebuilt.
 
 #### Refusals and `--force`
 

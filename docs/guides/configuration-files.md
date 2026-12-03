@@ -194,7 +194,8 @@ clock-sync {
 | `isolate` | boolean | Run the plugin in a child process                    |
 | `watch`   | boolean | Reload the plugin when its file changes              |
 
-The five keys are checked now: `enabled`, `isolate` and `watch` must be booleans, and `path` and `command` strings. Every other
+The five keys are checked now: `enabled`, `isolate` and `watch` must be booleans, and `path` and `command` non-empty strings; a
+mistake in one is an error that leaves no document (see [Reload config.kdl](#reload-config-kdl)). Every other
 key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled yet, so a section with no
 settings of its own is only kept.
 
@@ -216,9 +217,17 @@ profiles/home conf.d`) applies the files it points to now. A link to a file that
   that has such a setting to apply says so in a note.
 - Some errors leave no document at all. The running configuration stays as it was, and `gnoblinctl config reload` prints
   the error with its file, line and column and exits 1. These are:
-    - a syntax error, an include that cannot be read, or a missing non-optional include
-    - a value that cannot be read into the document: a quoted `"true"` where a boolean belongs, `#null`, a number too large
-      for a setting, a key chord that does not parse, or a key written both as a property and as a child
+    - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
+      nested too deep, a malformed `include` line or one inside a section
+    - shape: a property on a node that has a block, an entry of a list or table written twice in one stretch of a file, a
+      table entry with no key, a list setting written more than once or with a block, a key and an `id` (or other key field)
+      that both name one entry, a family written with a key and without one, `args` or `key` used beside what they stand for
+    - a value that cannot be read into the document: a quoted `"true"` where a boolean belongs, a boolean setting with no
+      value, `#null`, a number too large for a setting, a key chord that does not parse, or a key written both as a property
+      and as a child
+    - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
+      shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
+      not `true` or `false`, or a `path` or `command` that is not a non-empty string
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
@@ -275,18 +284,19 @@ command prints the `cargo build` line and how to make `gnoblin` find the library
 ## Check and reload
 
 ```sh
-gnoblinctl check shell.ts       # run a .ts, .py or .js file without a session
+gnoblinctl check shell.ts       # run a .ts, .mts, .py, .js or .mjs file without a session
 gnoblinctl config get           # print what the compositor last accepted
 gnoblinctl config reload        # reload now
 ```
 
-`gnoblinctl check` takes a `.ts`, `.py` or `.js` file. It does not check a Rust library (`.so`): the file is read as a
+`gnoblinctl check` takes a `.ts`, `.mts`, `.py`, `.js` or `.mjs` file. It does not check a Rust library (`.so`): the file is read as a
 configuration file and refused.
 
 - Saving the file reloads a running TypeScript or Python shell. The shell watches the config directory, so a change to
   any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
   watched.
-- A Rust shell reloads when you rebuild its library or run `gnoblinctl shell reload`.
+- A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, or on every rebuild while `gnoblinctl shell
+  watch` runs.
 - `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
   reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
   `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it

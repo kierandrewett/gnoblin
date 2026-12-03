@@ -162,7 +162,7 @@ pub fn run(
             json,
         } => {
             match path {
-                // A TypeScript or JavaScript config is checked in process, as `check` does: it runs in the dry-run
+                // A TypeScript or JavaScript config is checked as `check` does, in a `gnoblin --role check` process: it runs in the dry-run
                 // host, so the file is refused for the reasons the shell would give.
                 Some(path) if js::runs_in_dry_run_host(&path) => js::check(&path, false, json, out, err),
                 path => match verbs::validate(path.as_deref(), json, out) {

@@ -8,7 +8,7 @@
 //! with the member that answers it.
 //!
 //! `config validate` is the one verb that never opens a connection: it checks a file on
-//! disk. A `shell.ts` or `shell.js` goes to the in-process check `gnoblinctl check` runs (`js.rs`, routed
+//! disk. A `shell.ts` or `shell.js` goes to the check `gnoblinctl check` runs in a `gnoblin --role check` process (`js.rs`, routed
 //! in `lib.rs`); anything else is a `config.kdl`, read with its includes and checked by the configuration layer, as the
 //! session reads it. None needs a session.
 

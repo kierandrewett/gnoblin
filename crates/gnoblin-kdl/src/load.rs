@@ -7,7 +7,7 @@
 //! | Paths           | Relative to the including file's directory. `~/` expands. Absolute paths work. No `$VARS`.    |
 //! | Globs           | `*`, `?` and `[abc]` within one path segment. `**` matches any depth.                         |
 //! | Glob order      | Matches sorted by byte order of the path: `10-a.kdl` before `20-b.kdl`.                       |
-//! | Hidden files    | `*` does not match a leading `.`. Directories are never included.                             |
+//! | Hidden files    | No wildcard (`*`, `?`, `[...]`, `**`) matches a leading `.`; write it out. Directories are never included. |
 //! | Empty glob      | Not an error. A drop-in directory may be empty or missing. A directory that exists and cannot be listed is an error. |
 //! | Missing file    | An error naming the include line. With `optional=true`, a missing file is a warning. A dangling symlink is a missing file. |
 //! | Unreadable file | Always an error, even with `optional=true`: permission denied, a directory, invalid UTF-8.    |

@@ -966,8 +966,9 @@ fn render_shapes(schema: &Schema, text: &mut String) {
 /// Every place in the document that holds a boolean, by its path with `*` for a map entry, a list item or any name in a map of
 /// booleans, for the KDL front end.
 ///
-/// KDL 2.0 has no bare booleans, so a file writes `true` and `false` and the front end turns the words into booleans only where
-/// this table says one is expected. The flag says whether the setting also takes `"inherit"`.
+/// A bare `true` or `false` is a boolean everywhere, as `#true` is. Where this table says a boolean is expected the front end
+/// checks the value: the bare words and the hash keywords are accepted, and anything else, a quoted `"true"` included, is an
+/// error. The flag says whether the setting also takes `"inherit"`.
 fn render_flags(schema: &Schema, text: &mut String) {
     let records: BTreeMap<&str, &TableDecl> = schema.record.iter().map(|decl| (decl.rust_name(), decl)).collect();
     let mut flags: Vec<(String, bool)> = Vec::new();
