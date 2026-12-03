@@ -326,6 +326,49 @@ fn a_masked_file_is_watched_by_its_links_and_not_by_the_null_device() {
     assert!(loaded.watch.directories.contains(&home.path("masks")));
 }
 
+/// A file masked through a directory link (`off -> /dev`, `include "links/off/null"`) is watched by the name it was written
+/// as and by the directory that holds the link, so pointing the link elsewhere is seen; the null device, `/dev` and the
+/// link that leads there are not watched.
+#[test]
+fn a_file_masked_through_a_directory_link_is_watched_by_its_name_and_the_links_directory() {
+    use std::path::Path;
+    let home = Home::new();
+    home.write("config.kdl", "include \"links/off/null\"\nkept 1\n");
+    home.write("links/.keep", "");
+    std::os::unix::fs::symlink("/dev", home.path("links/off")).expect("a link to /dev");
+    let loaded = home.load();
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    assert_eq!(dump(&loaded.nodes), "kept 1\n");
+    assert!(
+        loaded.watch.files.contains(&home.path("links/off/null")),
+        "the include is watched by its name: {:?}",
+        loaded.watch.files
+    );
+    assert!(
+        loaded.watch.directories.contains(&home.path("links")),
+        "the directory that holds the link is watched: {:?}",
+        loaded.watch.directories
+    );
+    assert!(
+        loaded.watch.concerns(&home.path("links/off")),
+        "pointing the link elsewhere concerns the document"
+    );
+    let link = home.path("links/off");
+    for watched in [Path::new("/dev"), link.as_path()] {
+        assert!(
+            !loaded.watch.directories.iter().any(|directory| directory == watched),
+            "{} is watched: {:?}",
+            watched.display(),
+            loaded.watch.directories
+        );
+    }
+    assert!(
+        !loaded.watch.files.iter().any(|file| file == Path::new("/dev/null")),
+        "the null device is watched: {:?}",
+        loaded.watch.files
+    );
+}
+
 #[test]
 fn a_drop_in_linked_to_any_other_device_is_refused_without_reading_it() {
     use std::sync::mpsc;

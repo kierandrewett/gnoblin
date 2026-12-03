@@ -124,8 +124,9 @@ impl WatchSet {
 
     /// Watches the file at `path`, whether it exists or not: the path as written and as a watcher reports it, its canonical
     /// path, the directory each is in, and the path as each symlink on the way to it leads to it
-    /// ([`WatchSet::through_first_link`]). A link to the null device masks the file (`ln -s /dev/null conf.d/20-x.kdl`):
-    /// the links are watched and the device node is not, so the session does not watch `/dev`.
+    /// ([`WatchSet::through_first_link`]). A link to the null device masks the file (`ln -s /dev/null conf.d/20-x.kdl`, or
+    /// `include "off/null"` through `off -> /dev`): the file is watched by its name and its links, and the device node and
+    /// the directory it is in are not, so the session does not watch `/dev`.
     pub fn add_file(&mut self, path: &Path) {
         self.add_file_through(path, 0);
         if let Ok(canonical) = fs::canonicalize(path)
@@ -136,7 +137,16 @@ impl WatchSet {
     }
 
     fn add_file_through(&mut self, path: &Path, links: usize) {
-        if is_null_node(path) {
+        let masked = is_null_node(path);
+        // The file again as the first symlink on the way leads to it, until no link is left. It is found first, with the
+        // directory that holds the link, so a file masked through a directory link keeps both.
+        let next = if links < MAX_LINKS {
+            self.through_first_link(path)
+        } else {
+            None
+        };
+        // The null device's own node: no link is left on the way to it.
+        if masked && next.is_none() {
             return;
         }
         // The path as written, and as a watcher reports it: with each `a/..` taken out.
@@ -145,13 +155,11 @@ impl WatchSet {
                 self.files.push(known);
             }
         }
-        if let Some(parent) = path.parent() {
+        // A masked file's directory is the null device's by another name (`off` in `off/null`, a link to `/dev`).
+        if !masked && let Some(parent) = path.parent() {
             self.add_directory(&nearest_existing(parent));
         }
-        // The file again as the first symlink on the way leads to it, until no link is left.
-        if links < MAX_LINKS
-            && let Some(next) = self.through_first_link(path)
-        {
+        if let Some(next) = next {
             self.add_file_through(&next, links + 1);
         }
     }
