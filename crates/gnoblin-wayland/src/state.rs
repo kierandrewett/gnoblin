@@ -1996,6 +1996,20 @@ impl State {
     /// The serial is remembered because a client names it in a grab or an activation
     /// request, which is the same rule a button follows.
     pub(crate) fn move_pointer(&mut self, position: SmithayPoint<f64, Logical>, time: InputTime) {
+        self.move_pointer_by(position, None, time);
+    }
+
+    /// [`move_pointer`](Self::move_pointer) for a motion a device made, whose vector `delta` a client that asked for relative
+    /// motion hears in the same `wl_pointer.frame` as the position. A frame that carried the vector alone would be a second
+    /// motion: Xwayland moves its pointer by a vector that comes without a position, so an X11 client saw every move twice and
+    /// its presses at a point the pointer never was. A move that enters a surface carries its position in the enter, which
+    /// Xwayland does not count as one, so that frame carries no vector.
+    pub(crate) fn move_pointer_by(
+        &mut self,
+        position: SmithayPoint<f64, Logical>,
+        delta: Option<SmithayPoint<f64, Logical>>,
+        time: InputTime,
+    ) {
         self.pointer_position = position;
         // The magnifier centres on the pointer, so a moved pointer changes every magnified
         // output. Each output is repainted rather than waiting for other damage to reach it.
@@ -2007,6 +2021,7 @@ impl State {
         // client hears it. The pointer is given the surface under it when the drag ends.
         if self.pointer_captured() {
             self.note_capture_motion(time);
+            self.send_held_relative_motion(delta, time);
             return;
         }
         // A shell's grab of the pointer holds it the same way: its node hears the motion wherever the pointer goes. A
@@ -2015,12 +2030,14 @@ impl State {
             if let Some((node, local)) = self.pointer_grab_target() {
                 self.tree.input(node, TreeInput::Motion { x: local.x, y: local.y });
             }
+            self.send_held_relative_motion(delta, time);
             return;
         }
         // A shell node that a press holds hears the motion wherever the pointer goes, and no client hears it.
         if let Some((node, _)) = self.shell_grab {
             if let Some(local) = self.grab_local(node) {
                 self.tree.input(node, TreeInput::Motion { x: local.x, y: local.y });
+                self.send_held_relative_motion(delta, time);
                 return;
             }
             self.shell_grab = None;
@@ -2030,22 +2047,42 @@ impl State {
         self.pointer_origin = focus.as_ref().map(|(_, origin)| *origin);
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
+        let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(surface, _)| surface);
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
             self,
-            focus,
+            focus.clone(),
             &MotionEvent {
                 location: position,
                 serial,
                 time,
             },
         );
-        // The enter, leave and motion of one move are a group: a client that bound `wl_pointer` at version 5 or
-        // later (GTK and Qt both do) applies none of them before the frame that closes it.
+        if let Some(delta) = delta
+            && focus.is_some()
+            && !entering
+        {
+            let event = RelativeMotionEvent {
+                delta,
+                delta_unaccel: delta,
+                time,
+            };
+            pointer.relative_motion(self, focus, &event);
+        }
+        // The enter, leave, motion and relative motion of one move are a group: a client that bound `wl_pointer` at version
+        // 5 or later (GTK, Qt and Xwayland all do) applies none of them before the frame that closes it.
         pointer.frame(self);
         // The pointer's focus may have just moved, which is what starts and ends a constraint.
         self.update_pointer_constraints();
+    }
+
+    /// The vector of a motion no client hears the position of (a shell holds the pointer), for the client under it that asked
+    /// for relative motion, as it was sent before.
+    fn send_held_relative_motion(&mut self, delta: Option<SmithayPoint<f64, Logical>>, time: InputTime) {
+        if let Some(delta) = delta {
+            self.send_relative_motion(delta, time);
+        }
     }
 
     /// What every input event meets before it is routed; `true` means the event is spent.
@@ -4295,12 +4332,9 @@ impl Host for State {
                     return;
                 }
                 let position = self.confine(position);
-                self.move_pointer(position, time);
-                // The vector goes out with the position, so a client that only wants
+                // The vector goes out with the position, in its frame, so a client that only wants
                 // relative motion does not have to difference two positions.
-                if travelled {
-                    self.send_relative_motion(delta, time);
-                }
+                self.move_pointer_by(position, travelled.then_some(delta), time);
             }
             InputEvent::PointerMotionRelative { dx, dy, .. } => {
                 // A relative device states a delta rather than a position, which is what
@@ -4318,8 +4352,7 @@ impl Host for State {
                 // output, and then inside the region a client confined the pointer to.
                 let wanted = self.pointer_position + delta;
                 let position = self.confine(self.within_layout(wanted));
-                self.move_pointer(position, time);
-                self.send_relative_motion(delta, time);
+                self.move_pointer_by(position, Some(delta), time);
             }
             InputEvent::PointerLeave => {
                 self.shell_pointer(None);
