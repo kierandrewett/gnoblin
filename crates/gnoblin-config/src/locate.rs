@@ -4,7 +4,7 @@
 //!    kept for (the last-good store is keyed by its path). It has no [`ConfigPath::language`]: no script is evaluated for it. The
 //!    answer does not depend on which shell runs, and a `config.kdl` that cannot be read is still the answer: the loader says
 //!    what is wrong with it.
-//! 2. Without one, the shell that discovery selects (`gnoblin-shell-discovery`, which owns the tiers and the error text). The
+//! 2. Without one, the shell that discovery selects (`gnoblin-plugin-lookup`, which owns the tiers and the error text). The
 //!    runtime of a TypeScript or JavaScript shell commits the document its script builds, and the core commits what a Python or a
 //!    native shell wrote to the settings; the file the document is kept for is that shell. A selected shell in another
 //!    language (Python, a native module) has no script this runtime evaluates, so its [`ConfigPath::language`] is none.
@@ -20,9 +20,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gnoblin_shell_discovery::{DiscoveryError, Language as ShellLanguage, Request, discover};
+use gnoblin_plugin_lookup::{DiscoveryError, Language as ShellLanguage, Request, discover};
 /// The environment a lookup reads, and the tier of the lookup that chose the file.
-pub use gnoblin_shell_discovery::{Environment, Tier};
+pub use gnoblin_plugin_lookup::{Environment, Tier};
 
 /// The file a new user is told to create.
 const NEW_FILE_EXTENSION: &str = "ts";

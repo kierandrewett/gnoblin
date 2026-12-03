@@ -10,13 +10,13 @@ use std::path::Path;
 
 use gnoblin_compositor::inproc_shell::ShellReports;
 use gnoblin_core_abi::{GnoblinApi, GnoblinCtx};
-use gnoblin_shell_host::native::NativeLoader;
-pub use gnoblin_shell_host::native::{Copying, LoadError, UnloadRefused};
-pub use gnoblin_shell_host::reload::{
+use gnoblin_plugin_host::native::NativeLoader;
+pub use gnoblin_plugin_host::native::{Copying, LoadError, UnloadRefused};
+pub use gnoblin_plugin_host::reload::{
     BuildFailure, BuildStep, Built, ModuleWatch, ReloadController, ReloadError, ReloadFailure, ReloadRecord,
     ReloadStatus, ReloadTrigger, Reloaded,
 };
-pub use gnoblin_shell_host::retire::{RetainedStats, RetirePolicy};
+pub use gnoblin_plugin_host::retire::{RetainedStats, RetirePolicy};
 
 use crate::catalog;
 use crate::registry;
@@ -26,10 +26,10 @@ pub use crate::registry::{GenerationState, OwnedValue, ShellEvent, SignalDeliver
 pub use crate::session::{AttachMode, TreeLinkProvider};
 
 /// One loaded generation of a native shell, in this core's host.
-pub type Module = gnoblin_shell_host::native::NativeModule<ShellEvent>;
+pub type Module = gnoblin_plugin_host::native::NativeModule<ShellEvent>;
 
 /// The native shell of this core: a running generation and the reload protocol over it.
-pub type NativeShell = gnoblin_shell_host::reload::NativeShell<ShellEvent>;
+pub type NativeShell = gnoblin_plugin_host::reload::NativeShell<ShellEvent>;
 
 /// The one loader of the process: it loads native shell modules into the host this core owns, initialises them with this
 /// core's function table, and keeps what it cannot unmap on the bounded retire list.
@@ -88,7 +88,7 @@ pub fn set_slot_timings(timings: crate::slots::SlotTimings) {
 }
 
 /// Replaces the clock this thread's timers read. Tests give a manual one so that no assertion rests on how fast the machine is.
-pub fn set_clock(clock: std::sync::Arc<dyn gnoblin_shell_host::supervisor::Clock>) {
+pub fn set_clock(clock: std::sync::Arc<dyn gnoblin_plugin_host::supervisor::Clock>) {
     crate::session::with(|session| session.set_clock(clock));
 }
 

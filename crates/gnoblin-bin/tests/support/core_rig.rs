@@ -13,8 +13,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_core_impl::host::{self, AttachMode, TreeLinkProvider};
 use gnoblin_js::{JsRole, JsShell, ReloadReport};
+use gnoblin_plugin_host::supervisor::Clock;
 use gnoblin_runtime_js::embed::Embedded;
-use gnoblin_shell_host::supervisor::Clock;
 use gnoblin_std_dyn::StdLib;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 

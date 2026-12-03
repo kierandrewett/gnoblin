@@ -14,8 +14,8 @@ use gnoblin_core_abi::{
     self as abi, GnoblinClaim, GnoblinClaimEvent, GnoblinClaimFn, GnoblinCtx, GnoblinDropFn, GnoblinNodeEvent,
     GnoblinNodeFn, GnoblinReg, GnoblinStr, GnoblinTimerFn,
 };
-use gnoblin_shell_host::generation::{CallbackOutcome, Release};
-use gnoblin_shell_host::handle::{KIND_REG, encode};
+use gnoblin_plugin_host::generation::{CallbackOutcome, Release};
+use gnoblin_plugin_host::handle::{KIND_REG, encode};
 
 use crate::catalog;
 use crate::events::ShellEvent;

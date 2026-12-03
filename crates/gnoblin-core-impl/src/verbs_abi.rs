@@ -9,7 +9,7 @@ use gnoblin_core_abi::{
     self as abi, GnoblinAnswerFn, GnoblinCtx, GnoblinDropFn, GnoblinEventFn, GnoblinPending, GnoblinReg, GnoblinValue,
 };
 use gnoblin_model::{Fields, Value};
-use gnoblin_shell_host::handle::{KIND_PENDING, encode};
+use gnoblin_plugin_host::handle::{KIND_PENDING, encode};
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 
 use crate::catalog::{self, ClassDef};

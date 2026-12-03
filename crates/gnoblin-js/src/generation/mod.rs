@@ -31,7 +31,7 @@ use crate::loader::{JsLoadState, JsLoader, JsResolver, JsTypeScriptModule};
 use crate::natives::SafePoints;
 use crate::script_console::{JsConsoleLine, JsScriptConsole};
 use crate::stock::StockLibrary;
-use gnoblin_shell_host::supervisor::{Clock, SystemClock};
+use gnoblin_plugin_host::supervisor::{Clock, SystemClock};
 
 /// What a generation is built from. Cheap to clone, so a host builds every generation from one value.
 #[derive(Debug, Clone)]

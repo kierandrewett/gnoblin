@@ -8,7 +8,7 @@
 //!
 //! The library is found through `$GNOBLIN_STD_DIR`, then beside the core (`<libdir>/libgnoblin-std.so.1`, which is where an
 //! install and a build tree put it), then by its name through the dynamic loader's own search
-//! (`gnoblin_shell_host::std_library::candidates`, the rule a native shell that links std is loaded by too). A session that
+//! (`gnoblin_plugin_host::std_library::candidates`, the rule a native shell that links std is loaded by too). A session that
 //! cannot find it runs core-only, says so once, and works: `NullWm` and `no-ui` are the safe defaults, not failures.
 //!
 //! This module names no std crate. It opens a library by name and calls the one function the library exports for this
@@ -20,7 +20,7 @@ use std::ffi::CString;
 use std::path::PathBuf;
 
 use gnoblin_core_abi::{GnoblinCtx, LANG_NATIVE};
-use gnoblin_shell_host::std_library;
+use gnoblin_plugin_host::std_library;
 
 use crate::log;
 use crate::registry;

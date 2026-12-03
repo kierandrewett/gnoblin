@@ -1,6 +1,6 @@
 //! `processes` and `process`: the programs a shell starts, and how each one ended.
 //!
-//! The children are the session's (`gnoblin-shell-host`'s `Processes`: one waiter thread per child, a process group of its own, a timeout
+//! The children are the session's (`gnoblin-plugin-host`'s `Processes`: one waiter thread per child, a process group of its own, a timeout
 //! and bounded capture), so a program a generation's `init` starts waits until that generation takes over, and one a reload starts again with
 //! the same arguments is adopted. This module is the object a shell holds for each of them: the end of a program arrives as an event of the
 //! host's mailbox, and is told from the turn after it was seen, to the process's own `exited` signal and to `processes`.
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use gnoblin_core_abi::{self as abi, GnoblinCtx};
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
-use gnoblin_shell_host::process::{ProcessCode, ProcessError, SpawnOptions, StreamMode};
+use gnoblin_plugin_host::process::{ProcessCode, ProcessError, SpawnOptions, StreamMode};
 
 use super::glue::{self, PerGeneration};
 use super::listener::{self, Registered};

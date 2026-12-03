@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use gnoblin_shell_host::generation::{
+use gnoblin_plugin_host::generation::{
     CallbackOutcome, CtxError, GenerationHost, GenerationId, GenerationInfo, GenerationState, Listener, Release,
     RemoveError, Work,
 };
-use gnoblin_shell_host::guard::PANICS;
+use gnoblin_plugin_host::guard::PANICS;
 
 /// An event with a number, enough to tell deliveries apart.
 type Event = u32;
@@ -461,7 +461,7 @@ fn the_mailbox_drops_the_oldest_event_when_nobody_dispatches() {
     let owner = active(&host, "shell");
     let probe = Probe::default();
     listen(&host, owner, &probe);
-    let cap = gnoblin_shell_host::generation::MAILBOX_CAP;
+    let cap = gnoblin_plugin_host::generation::MAILBOX_CAP;
     for event in 0..(cap + 3) {
         host.publish(u32::try_from(event).expect("fits"));
     }

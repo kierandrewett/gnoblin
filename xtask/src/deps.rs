@@ -43,9 +43,9 @@ const FOUNDATION: &[&str] = &[
     "gnoblin-model",
     "gnoblin-output",
     "gnoblin-paint",
+    "gnoblin-plugin-lookup",
     "gnoblin-proto",
     "gnoblin-schema",
-    "gnoblin-shell-discovery",
     "gnoblin-types",
     "gnoblin-wm-api",
 ];
@@ -123,7 +123,7 @@ const HUB_FRAME: &str = "gnoblin-render-frame";
 /// what hosts these crates, and a crate that named it would make that edge a
 /// cycle.
 ///
-/// `gnoblin-shell-host` is the language-neutral host of the shell: generations, the loader, the
+/// `gnoblin-plugin-host` is the language-neutral host of the shell: generations, the loader, the
 /// strike policy, the watcher and the reload protocol.
 /// The core library (`gnoblin-core-impl`) and the JavaScript runtime both consume it, so it is
 /// below both: it may name the ABI types and the log facade and no compositor or engine crate.
@@ -131,8 +131,8 @@ const HUB_FRAME: &str = "gnoblin-render-frame";
 /// compositor and not the reverse.
 const CLIENT_SIDE: &[&str] = &[
     "gnoblin-js",
+    "gnoblin-plugin-host",
     "gnoblin-services-role",
-    "gnoblin-shell-host",
     "gnoblin-tree-client",
     "xdg-desktop-portal-gnoblin",
 ];
@@ -226,11 +226,11 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-js",
     "gnoblin-lock-auth",
     "gnoblin-macros",
+    "gnoblin-plugin-host",
     "gnoblin-provider-wire",
     "gnoblin-render-frame",
     "gnoblin-render-gles",
     "gnoblin-render-vulkan",
-    "gnoblin-shell-host",
     "gnoblin-std",
     "gnoblin-services",
     "gnoblin-std-dyn",
@@ -282,14 +282,14 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 /// What remains are role entry points, named because the binary is what runs a role:
 /// `gnoblin-session` for the guardian, `gnoblin-js` (until the script runtime moves into the core's
 /// shell host) and `gnoblin-services-role` for the two roles the guardian starts, and
-/// `gnoblin-shell-discovery`, the pure rule that names the shell a start runs. Each is the top of its
+/// `gnoblin-plugin-lookup`, the pure rule that names the shell a start runs. Each is the top of its
 /// own process, so an edge to it decides nothing the composition root decides — the compositor, the
 /// engine and the policy crates stay out of reach either way.
 const BINARY_ROOTS: &[&str] = &[
     "gnoblin-session",
     "gnoblin-js",
     "gnoblin-services-role",
-    "gnoblin-shell-discovery",
+    "gnoblin-plugin-lookup",
 ];
 
 /// Foundation crates the launcher names for itself: the `logging` section it reads before it installs the log of a role
@@ -1628,25 +1628,25 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_shell_discovery_rule() {
+    fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_plugin_lookup_rule() {
         assert_eq!(
             violations(&[(
                 "gnoblin-bin",
-                &["gnoblin-config", "gnoblin-proto", "gnoblin-shell-discovery"]
+                &["gnoblin-config", "gnoblin-plugin-lookup", "gnoblin-proto"]
             )]),
             Vec::<String>::new()
         );
     }
 
     #[test]
-    fn the_core_library_may_link_the_composition_root_the_compat_host_and_the_shell_host() {
+    fn the_core_library_may_link_the_composition_root_the_compat_host_and_the_plugin_host() {
         assert_eq!(
             violations(&[(
                 "gnoblin-core-impl",
                 &[
                     "gnoblin-compositor",
                     "gnoblin-compat-host",
-                    "gnoblin-shell-host",
+                    "gnoblin-plugin-host",
                     "gnoblin-services-role",
                     "gnoblin-core-abi",
                     "gnoblin-log",
@@ -1788,25 +1788,25 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_host_may_not_link_the_compositor_or_the_engine() {
+    fn the_plugin_host_may_not_link_the_compositor_or_the_engine() {
         for forbidden in ["gnoblin-compositor", "gnoblin-wayland", "gnoblin-backend"] {
-            let found = violations(&[("gnoblin-shell-host", &[forbidden])]);
+            let found = violations(&[("gnoblin-plugin-host", &[forbidden])]);
             assert_eq!(found.len(), 1, "{forbidden}: {found:?}");
             assert!(found[0].contains("[client-side-isolation]"), "{found:?}");
         }
         assert_eq!(
-            violations(&[("gnoblin-shell-host", &["gnoblin-core-abi", "gnoblin-log"])]),
+            violations(&[("gnoblin-plugin-host", &["gnoblin-core-abi", "gnoblin-log"])]),
             Vec::<String>::new()
         );
     }
 
     #[test]
-    fn the_core_library_and_the_javascript_runtime_may_depend_on_the_shell_host() {
+    fn the_core_library_and_the_javascript_runtime_may_depend_on_the_plugin_host() {
         assert_eq!(
             violations(&[
-                ("gnoblin-core-impl", &["gnoblin-shell-host"]),
-                ("gnoblin-js", &["gnoblin-shell-host"]),
-                ("gnoblin-compositor", &["gnoblin-shell-host"]),
+                ("gnoblin-core-impl", &["gnoblin-plugin-host"]),
+                ("gnoblin-js", &["gnoblin-plugin-host"]),
+                ("gnoblin-compositor", &["gnoblin-plugin-host"]),
             ]),
             Vec::<String>::new()
         );
@@ -1898,7 +1898,7 @@ mod tests {
                     "gnoblin-session",
                     "gnoblin-js",
                     "gnoblin-services-role",
-                    "gnoblin-shell-discovery",
+                    "gnoblin-plugin-lookup",
                 ],
             )]),
             Vec::<String>::new()
@@ -2011,7 +2011,7 @@ mod tests {
     fn only_the_core_librarys_test_driver_may_take_the_test_kit_as_a_normal_dependency() {
         let allowed = violations(&[("gnoblin-core-impl", &["gnoblin-testkit"])]);
         assert!(allowed.is_empty(), "{allowed:?}");
-        let refused = violations(&[("gnoblin-shell-host", &["gnoblin-testkit"])]);
+        let refused = violations(&[("gnoblin-plugin-host", &["gnoblin-testkit"])]);
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert!(refused[0].contains("[dev-crates]"), "{refused:?}");
     }
@@ -2765,7 +2765,7 @@ mod tests {
             "gnoblin-macros",
             "gnoblin-core-impl",
             "gnoblin-std-impl",
-            "gnoblin-shell-host",
+            "gnoblin-plugin-host",
             "gnoblin-fixture-shell-hot",
         ] {
             assert_eq!(with_lints(name, restated("deny", true)), Vec::<String>::new(), "{name}");

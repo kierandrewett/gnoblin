@@ -16,7 +16,7 @@ use gnoblin_core_abi::{
     self as abi, GnoblinAnswer, GnoblinBuf, GnoblinClaim, GnoblinClaimEvent, GnoblinCtx, GnoblinNodeEvent,
     GnoblinNodes, GnoblinPending, GnoblinProcessExit, GnoblinSpawn, GnoblinStr, GnoblinValue,
 };
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink};
 

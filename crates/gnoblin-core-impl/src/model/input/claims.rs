@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gnoblin_core_abi as abi;
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res};
-use gnoblin_shell_host::generation::CallbackOutcome;
+use gnoblin_plugin_host::generation::CallbackOutcome;
 
 use super::trigger::{self, SeatClaim};
 use super::{BindingRegistration, BindingTier, ClaimEntry, ContextRec, InputTable, Life, matchers};

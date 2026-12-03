@@ -3,7 +3,7 @@
 //! Native code cannot be interrupted. A callback that runs for longer than [`CALLBACK_BUDGET`] (2 s) is therefore *observed*: a
 //! watchdog thread sees it run past the budget, logs it once with the registration and the generation, and counts a **strike**
 //! against the generation while the callback is still running, so a callback that never returns is counted all the same. The
-//! policy is the script runtimes' (`gnoblin_shell_host::supervisor`): three strikes within 30 s latch `Degraded`.
+//! policy is the script runtimes' (`gnoblin_plugin_host::supervisor`): three strikes within 30 s latch `Degraded`.
 //!
 //! What a strike changes:
 //!
@@ -27,7 +27,7 @@ use std::fmt;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Once, PoisonError};
 use std::time::Duration;
 
-use gnoblin_shell_host::supervisor::{
+use gnoblin_plugin_host::supervisor::{
     Clock, FaultAction, GenerationFault, Health, StrikePolicy, StrikeSupervisor, SystemClock,
 };
 
@@ -504,7 +504,7 @@ pub fn reset() {
 mod tests {
     use std::time::Duration;
 
-    use gnoblin_shell_host::supervisor::ManualClock;
+    use gnoblin_plugin_host::supervisor::ManualClock;
 
     use super::{BudgetLimits, BudgetTracker};
 

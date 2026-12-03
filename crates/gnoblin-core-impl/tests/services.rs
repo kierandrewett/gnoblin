@@ -20,7 +20,7 @@ use gnoblin_core_impl::verbs::{self, OwnerRequest, VerbCall, VerbLink, VerbLinkP
 use gnoblin_model::Value;
 use gnoblin_object::client::{Api, closure};
 use gnoblin_object::{ClassId, Fail, MemberId, Obj, Res, Val};
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
 use gnoblin_tree_client::slot_link::{SlotEvent, SlotLink};
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink};

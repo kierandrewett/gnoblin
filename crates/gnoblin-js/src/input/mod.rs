@@ -37,7 +37,7 @@ use rquickjs::{Array, Ctx, Object};
 
 pub(crate) use self::claims::StagedClaim;
 use crate::bindings::NodeHandles;
-use gnoblin_shell_host::supervisor::Clock;
+use gnoblin_plugin_host::supervisor::Clock;
 
 mod claims;
 mod install;

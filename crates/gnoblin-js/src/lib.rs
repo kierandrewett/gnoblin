@@ -10,7 +10,7 @@
 //! - [`JsHost`] stages a new generation, keeps the current one on failure, and commits on success.
 //! - [`JsReloader`] stages and commits on a request from the shell host's file watcher and reports failures at the
 //!   author's `.ts` line; the host's supervisor counts interrupts and panics and decides between restaging and giving up
-//!   (`gnoblin-shell-host` holds the watcher, the strike policy, the process table and the reload protocol, which are the
+//!   (`gnoblin-plugin-host` holds the watcher, the strike policy, the process table and the reload protocol, which are the
 //!   same for every language).
 //! - [`stock_sources_in`] reads the TypeScript stock library (`data/js/gnoblin-core/` and `data/js/gnoblin-std/`, installed as data
 //!   under `share/gnoblin/js/`) as the `gnoblin-core` and `gnoblin-std` modules, found by [`stock_search_path`]; nothing is compiled

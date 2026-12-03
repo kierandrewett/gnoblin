@@ -422,7 +422,7 @@ fn a_core_only_shell_never_loads_the_std_library_even_from_a_prefix_that_has_it(
 use std::time::Duration;
 
 use gnoblin_js::JsShellConfig;
-use gnoblin_shell_host::supervisor::ManualClock;
+use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_testkit::compositor::{FakeCompositor, ROOT, text};
 use gnoblin_testkit::oracle::{self, Value, json};
 use gnoblin_tree_client::tree_mirror::MirrorValue;

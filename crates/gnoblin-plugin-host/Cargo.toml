@@ -1,5 +1,5 @@
 [package]
-name = "gnoblin-shell-host"
+name = "gnoblin-plugin-host"
 description = "The language-neutral shell host: generation contexts and the registrations they own, the dispatch loop, the native module loader with its bounded retire list, the strike policy, the file watcher, spawn ownership and the stage, commit and swap protocol. The core library and the JavaScript runtime both consume it."
 version.workspace = true
 edition.workspace = true

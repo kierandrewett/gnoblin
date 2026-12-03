@@ -45,8 +45,8 @@ use rquickjs::convert::Coerced;
 use rquickjs::{FromJs, Function, Module, Object, Value};
 use thiserror::Error;
 
-use gnoblin_shell_host::stage::{RollbackSlot, StepError, SwapHost, swap};
-use gnoblin_shell_host::supervisor::{Clock, SystemClock};
+use gnoblin_plugin_host::stage::{RollbackSlot, StepError, SwapHost, swap};
+use gnoblin_plugin_host::supervisor::{Clock, SystemClock};
 
 use crate::bindings::{HostState, SharedState, StageMark};
 use crate::budget::{ENTRY_BUDGET, FRAME_BUDGET};
@@ -647,7 +647,7 @@ impl JsShell {
 }
 
 /// The steps of a swap in this shell's terms. The order they run in, and what a failure of each one means, is the shell
-/// host's protocol (`gnoblin_shell_host::stage::swap`); this says what each step does to the JavaScript shell. A step that
+/// host's protocol (`gnoblin_plugin_host::stage::swap`); this says what each step does to the JavaScript shell. A step that
 /// fails inside script counts a strike and becomes a diagnostic.
 struct ShellSwap<'a> {
     shell: &'a mut JsShell,

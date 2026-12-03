@@ -16,7 +16,7 @@ rustix.workspace = true
 # rather than written as a tagged tree.
 serde_json.workspace = true
 # Which file is the configuration is which shell discovery selects: the tiers, the XDG rules and the error text.
-gnoblin-shell-discovery = { path = "../gnoblin-shell-discovery" }
+gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 # The window management options and their names, which the configuration observer's settings (`src/observer.rs`) carry.
 # The crate holds only those types and the provider trait, over `gnoblin-types`; the other way round would pull this
 # crate's JSON store into every window manager.

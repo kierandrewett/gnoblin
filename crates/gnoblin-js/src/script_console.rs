@@ -26,7 +26,7 @@ use rquickjs::{Ctx, Function, Object};
 
 use crate::generation::{JsConfig, remap_stack, split_frame};
 use crate::loader::JsLoadState;
-use gnoblin_shell_host::supervisor::Clock;
+use gnoblin_plugin_host::supervisor::Clock;
 
 gnoblin_log::logger!(log = "js");
 

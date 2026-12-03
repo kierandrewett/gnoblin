@@ -16,8 +16,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use gnoblin_shell_host::reload::{BuildStep, ReloadController};
-use gnoblin_shell_host::watch::ConfigWatcher;
+use gnoblin_plugin_host::reload::{BuildStep, ReloadController};
+use gnoblin_plugin_host::watch::ConfigWatcher;
 
 const USAGE: &str = "usage: cargo xtask watch-shell PROJECT [--once] [--release] [--debounce MS] [-- CARGO_ARGS...]";
 

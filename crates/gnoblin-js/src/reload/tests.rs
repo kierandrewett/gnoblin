@@ -11,8 +11,8 @@ use tempfile::TempDir;
 use super::{JsReloader, SCRIPT_EXTENSIONS};
 use crate::error::JsErrorKind;
 use crate::generation::{JsConfig, JsGeneration};
-use gnoblin_shell_host::supervisor::{GenerationFault, Health, ManualClock, StrikePolicy, StrikeSupervisor};
-use gnoblin_shell_host::watch::{ConfigWatcher, with_extensions};
+use gnoblin_plugin_host::supervisor::{GenerationFault, Health, ManualClock, StrikePolicy, StrikeSupervisor};
+use gnoblin_plugin_host::watch::{ConfigWatcher, with_extensions};
 
 /// The quiet time that ends a burst of saves. A test writes its burst in microseconds, but a loaded machine can
 /// stall the writing thread for far longer than a short debounce, and the stalled burst would split in two. The

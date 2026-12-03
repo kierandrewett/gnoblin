@@ -19,8 +19,8 @@ use gnoblin_core_abi::{
     self as abi, GnoblinConfigVtable, GnoblinCtx, GnoblinDropFn, GnoblinReg, GnoblinUiVtable, GnoblinValue,
     GnoblinWmVtable,
 };
+use gnoblin_plugin_host::handle::{KIND_REG, encode};
 use gnoblin_provider_wire::{ForeignConfig, ForeignUi, ForeignWm, Report};
-use gnoblin_shell_host::handle::{KIND_REG, encode};
 
 use crate::guard::set_code_error;
 use crate::log;
@@ -183,7 +183,7 @@ pub(crate) fn register_in(
     let (end_slots, end_cell) = (slots.clone(), Arc::clone(&cell));
     let subscription = Subscription {
         matches: Box::new(|_| false),
-        call: Arc::new(|_| gnoblin_shell_host::generation::CallbackOutcome::Handled),
+        call: Arc::new(|_| gnoblin_plugin_host::generation::CallbackOutcome::Handled),
         cleanup: Some(Box::new(move || ended(&end_slots, kind, owner, &end_cell))),
     };
     let Ok(reg_id) = registry::subscribe(ctx, what, subscription, core::ptr::null_mut(), None) else {

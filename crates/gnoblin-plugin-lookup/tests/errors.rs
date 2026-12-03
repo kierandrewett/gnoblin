@@ -6,7 +6,7 @@ mod support;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use gnoblin_shell_discovery::{Request, discover};
+use gnoblin_plugin_lookup::{Request, discover};
 use support::Sandbox;
 
 /// The error text of a request that must fail, with the sandbox root replaced.

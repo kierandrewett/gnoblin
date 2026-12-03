@@ -1,7 +1,7 @@
 //! Config discovery: one order, one file name, and no dependence on who asked.
 //!
 //! The configuration file is the shell that discovery selects, so the tiers themselves are tested in
-//! `gnoblin-shell-discovery`; what these tests pin is what this crate adds on top: the first-login path
+//! `gnoblin-plugin-lookup`; what these tests pin is what this crate adds on top: the first-login path
 //! and which selected shells are configuration sources at all. The environment is supplied, not read, so a
 //! test proves each branch without touching the test runner's environment. The temporary directory is the test
 //! kit's, so a failed run leaves nothing behind.

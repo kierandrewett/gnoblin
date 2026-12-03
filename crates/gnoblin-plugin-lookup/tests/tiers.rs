@@ -5,7 +5,7 @@ mod support;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use gnoblin_shell_discovery::{DiscoveryError, Language, Request, Selection, Source, Tier, discover};
+use gnoblin_plugin_lookup::{DiscoveryError, Language, Request, Selection, Source, Tier, discover};
 use support::Sandbox;
 
 fn run(sandbox: &Sandbox) -> Result<Selection, DiscoveryError> {

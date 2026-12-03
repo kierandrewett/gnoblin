@@ -19,7 +19,7 @@
 //!
 //! # Which shell
 //!
-//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-shell-discovery`, the six tiers of
+//! The guardian resolves the shell **once, before it starts anything** (`gnoblin-plugin-lookup`, the six tiers of
 //! design section 7), so a session that has no shell, or an ambiguous one, ends with the reason and exit 1 instead of a blank
 //! compositor. What it resolved is passed down: the compositor child loads exactly that file (`--role compositor PATH`), or,
 //! with `--isolate`, the shell child does (`--role shell PATH`). `gnoblin ./x.so` and `gnoblin` run the same code from there on;
@@ -251,18 +251,18 @@ fn log_options(logging: &gnoblin_config::Logging) -> gnoblin_log::init::LogOptio
 }
 
 /// What discovery should look for, from the command line.
-fn request_from(matches: &clap::ArgMatches) -> gnoblin_shell_discovery::Request {
+fn request_from(matches: &clap::ArgMatches) -> gnoblin_plugin_lookup::Request {
     match (role::path_from_matches(matches), role::name_from_matches(matches)) {
-        (Some(path), _) => gnoblin_shell_discovery::Request::Path(path),
-        (None, Some(name)) => gnoblin_shell_discovery::Request::Name(name),
-        (None, None) => gnoblin_shell_discovery::Request::Discover,
+        (Some(path), _) => gnoblin_plugin_lookup::Request::Path(path),
+        (None, Some(name)) => gnoblin_plugin_lookup::Request::Name(name),
+        (None, None) => gnoblin_plugin_lookup::Request::Discover,
     }
 }
 
 /// The facts discovery reads: the environment, and the directory launcher files' `module` keys are relative to, which only
 /// the code that knows where the core library was mapped from can say.
-fn discovery_environment() -> gnoblin_shell_discovery::Environment {
-    let mut environment = gnoblin_shell_discovery::Environment::from_env();
+fn discovery_environment() -> gnoblin_plugin_lookup::Environment {
+    let mut environment = gnoblin_plugin_lookup::Environment::from_env();
     environment.module_dir = core_link::core_directory().map(|directory| directory.join("gnoblin").join("shells"));
     environment
 }
@@ -271,7 +271,7 @@ fn discovery_environment() -> gnoblin_shell_discovery::Environment {
 /// is (`gnoblin: ` before the text) and ends the start with exit 1; nothing has been started, so no compositor is left blank.
 fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPlan, Exit> {
     let environment = discovery_environment();
-    let selection = gnoblin_shell_discovery::discover(&environment, &request_from(matches)).map_err(|error| {
+    let selection = gnoblin_plugin_lookup::discover(&environment, &request_from(matches)).map_err(|error| {
         eprintln!("gnoblin: {error}");
         Exit(1)
     })?;
@@ -298,7 +298,7 @@ fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPla
 
 /// Prints every shell discovery can see and the one that would run.
 fn list_shells(matches: &clap::ArgMatches) -> Result<(), Exit> {
-    let listing = gnoblin_shell_discovery::list_shells(&discovery_environment(), &request_from(matches));
+    let listing = gnoblin_plugin_lookup::list_shells(&discovery_environment(), &request_from(matches));
     println!("{}", listing.render());
     Ok(())
 }
