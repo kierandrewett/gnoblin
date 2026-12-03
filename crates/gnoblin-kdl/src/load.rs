@@ -41,10 +41,6 @@ pub struct Options {
     pub home: Option<PathBuf>,
     /// How deep includes may nest. [`MAX_INCLUDE_DEPTH`] unless a test says otherwise.
     pub max_depth: usize,
-    /// Whether key chords in node names and key arguments are put in canonical form (a chord that cannot be read is then an
-    /// error). True unless a reader needs one setting and a bad bind must not stop it: shell discovery reads `config.kdl`
-    /// this way, so a typo in a key chord cannot stop a login.
-    pub canonicalise_chords: bool,
 }
 
 impl Default for Options {
@@ -54,7 +50,6 @@ impl Default for Options {
                 .filter(|home| !home.is_empty())
                 .map(PathBuf::from),
             max_depth: MAX_INCLUDE_DEPTH,
-            canonicalise_chords: true,
         }
     }
 }
@@ -208,9 +203,7 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
     let mut found = Vec::new();
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
         let mut canonical = expanded;
-        if options.canonicalise_chords {
-            canonicalise_chords(&mut canonical, &mut found);
-        }
+        canonicalise_chords(&mut canonical, &mut found);
         nodes = merge::merge_all(canonical);
     }
     loader.diagnostics.extend(found);

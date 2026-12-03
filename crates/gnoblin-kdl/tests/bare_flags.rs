@@ -19,9 +19,9 @@ fn a_bare_true_and_false_are_read_as_arguments_and_property_values() {
     assert_eq!(errors(&loaded), Vec::<String>::new());
     assert_eq!(
         dump(&loaded.nodes),
-        "a #true\nb #false\nc x=#true y=#false\nd 1 #true {\n  e #false\n}\n"
+        "a \"true\"\nb \"false\"\nc x=\"true\" y=\"false\"\nd 1 \"true\" {\n  e \"false\"\n}\n"
     );
-    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Bool(true));
+    assert_eq!(loaded.nodes[0].args[0].value, Scalar::Str("true".to_owned()));
     assert_eq!(loaded.nodes[0].args[0].value.flag(), Ok(true));
     assert_eq!(loaded.nodes[1].args[0].value.flag(), Ok(false));
 }
@@ -69,7 +69,10 @@ fn comments_are_left_alone_and_a_slashdashed_value_is_read_then_dropped_by_the_p
         "a 1 // true\nb /* true */ 2 /* x /* false */ y */ 3\n/- c true\nd /- true false\ne /-x=true y=false\nf /- { g true }\nh true\n",
     );
     assert_eq!(errors(&loaded), Vec::<String>::new());
-    assert_eq!(dump(&loaded.nodes), "a 1\nb 2 3\nd #false\ne y=#false\nf\nh #true\n");
+    assert_eq!(
+        dump(&loaded.nodes),
+        "a 1\nb 2 3\nd \"false\"\ne y=\"false\"\nf\nh \"true\"\n"
+    );
 }
 
 #[test]
@@ -136,22 +139,25 @@ fn an_error_on_the_line_after_a_rewritten_value_has_the_right_column() {
 fn a_value_after_a_type_annotation_and_over_a_continued_line_is_rewritten() {
     let (_home, loaded) = load("a (flag)true \\\n  false\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
-    assert_eq!(dump(&loaded.nodes), "a #true #false\n");
+    assert_eq!(dump(&loaded.nodes), "a \"true\" \"false\"\n");
     assert_eq!(loaded.sources.locate(loaded.nodes[0].args[1].span), "config.kdl:2:3");
 }
 
 #[test]
-fn a_bare_word_is_a_boolean_and_a_quoted_one_is_a_string() {
-    let (_home, loaded) = load("a true \"true\" x=false y=\"false\"\n");
+fn a_bare_word_and_a_quoted_one_are_the_same_string_and_both_cast_to_a_boolean() {
+    let (_home, loaded) = load("a true \"true\" x=false y=\"false\" z=\"yes\"\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
     let node = &loaded.nodes[0];
-    assert_eq!(node.args[0].value, Scalar::Bool(true));
-    assert_eq!(node.args[1].value, Scalar::Str("true".to_owned()));
-    assert_eq!(node.prop("x").expect("x").value, Scalar::Bool(false));
-    assert_eq!(node.prop("y").expect("y").value, Scalar::Str("false".to_owned()));
+    assert_eq!(node.args[0].value, Scalar::Str("true".to_owned()));
+    assert_eq!(node.args[1].value, node.args[0].value);
+    assert_eq!(node.prop("x").expect("x").value, Scalar::Str("false".to_owned()));
+    assert_eq!(node.prop("y").expect("y").value, node.prop("x").expect("x").value);
+    assert_eq!(node.args[0].value.flag(), Ok(true));
+    assert_eq!(node.args[1].value.flag(), Ok(true));
+    assert_eq!(node.prop("x").expect("x").value.flag(), Ok(false));
     assert_eq!(
-        node.args[1].value.flag(),
-        Err("expected true or false, not the string \"true\"; write it without quotes".to_owned())
+        node.prop("z").expect("z").value.flag(),
+        Err("expected true or false, not \"yes\"".to_owned())
     );
 }
 
@@ -159,14 +165,14 @@ fn a_bare_word_is_a_boolean_and_a_quoted_one_is_a_string() {
 fn a_slashdash_followed_by_a_newline_still_has_its_value_read_as_a_value() {
     let (_home, loaded) = load("a /-\n  true\nb 1\n/-\nt 2\nc true\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
-    assert_eq!(dump(&loaded.nodes), "a\nb 1\nc #true\n");
+    assert_eq!(dump(&loaded.nodes), "a\nb 1\nc \"true\"\n");
 }
 
 #[test]
 fn a_line_continuation_may_carry_a_block_comment() {
     let (_home, loaded) = load("a 1 \\ /* why */\n  true\nb false\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
-    assert_eq!(dump(&loaded.nodes), "a 1 #true\nb #false\n");
+    assert_eq!(dump(&loaded.nodes), "a 1 \"true\"\nb \"false\"\n");
     assert_eq!(loaded.sources.locate(loaded.nodes[0].args[1].span), "config.kdl:2:3");
 }
 
@@ -174,6 +180,6 @@ fn a_line_continuation_may_carry_a_block_comment() {
 fn a_type_annotation_may_be_a_raw_string_with_a_parenthesis_in_it() {
     let (_home, loaded) = load("a (#\"x)\"#)true\nb false\n");
     assert_eq!(errors(&loaded), Vec::<String>::new());
-    assert_eq!(dump(&loaded.nodes), "a #true\nb #false\n");
+    assert_eq!(dump(&loaded.nodes), "a \"true\"\nb \"false\"\n");
     assert_eq!(loaded.nodes[0].args[0].ty.as_deref(), Some("x)"));
 }

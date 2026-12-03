@@ -16,10 +16,13 @@
 //! # The one deviation from KDL 2.0
 //!
 //! KDL 2.0 writes booleans `#true` and `#false` and refuses the bare words. `config.kdl` is written by hand, so a bare `true` or
-//! `false` that is a whole argument or property value is accepted: before parsing, it is written as `#true` or `#false` (`flags`),
-//! so it is the boolean everywhere, in a core section and in a plugin section. A quoted `"true"` stays a string, and
-//! [`Scalar::flag`], which a setting that wants a boolean asks, refuses it. Strings, raw strings, comments, node names and
-//! property names are never rewritten, and every span points at the file as written.
+//! `false` that is a whole argument or property value is accepted: before parsing, it is put in quotes (`flags`), which makes it
+//! the string `"true"` or `"false"`, the same value a quoted one has. Wherever a boolean is expected, [`Scalar::flag`] casts the
+//! two words to booleans (and keeps `#true` and `#false`), and refuses anything else. The casting points are every boolean of
+//! a core section (the schema's), the reserved keys of a plugin section (`enabled`, `isolate`, `watch`) and `include`'s
+//! `optional`. A setting a plugin owns stays a string in this crate (`smart-split true` is `"true"`): the typed `Config` of the
+//! plugin host (phase 2) casts it by the type the plugin declares. Strings, raw strings, comments, node names and property
+//! names are never rewritten, and every span points at the file as written.
 
 pub mod ast;
 pub mod chord;

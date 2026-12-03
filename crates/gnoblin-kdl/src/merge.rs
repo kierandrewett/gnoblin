@@ -19,7 +19,7 @@
 //! A block has no properties (the loader refuses them), so a merge has nothing to do with them; a leaf that replaces another
 //! brings its own.
 
-use crate::ast::{Node, Scalar};
+use crate::ast::Node;
 
 /// Merges `incoming` into one list by the rules above.
 pub(crate) fn merge_all(incoming: Vec<Node>) -> Vec<Node> {
@@ -51,11 +51,11 @@ fn is_block(node: &Node) -> bool {
     node.children.is_some() && node.args.is_empty()
 }
 
-/// `name true` or `name false`: one boolean argument, no property, no block.
+/// `name true` or `name false`: one value that casts to a boolean, no property, no block.
 fn is_shorthand(node: &Node) -> bool {
     node.children.is_none()
         && node.props.is_empty()
-        && matches!(node.args.as_slice(), [arg] if matches!(arg.value, Scalar::Bool(_)))
+        && matches!(node.args.as_slice(), [arg] if arg.value.flag().is_ok())
 }
 
 /// The shorthand `name value` as the block `name { enabled value }`.
