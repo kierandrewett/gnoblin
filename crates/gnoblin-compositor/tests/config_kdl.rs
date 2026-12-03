@@ -187,6 +187,30 @@ fn a_new_file_in_a_glob_directory_applies_and_a_removed_one_takes_its_settings_b
 }
 
 #[test]
+fn a_symlinked_drop_in_directory_pointed_at_another_profile_applies_that_profiles_files() {
+    let files = Files::new();
+    files.write("config.kdl", "include \"conf.d/*.kdl\"\n");
+    files.write("profiles/work/10-input.kdl", MOUSE_FAST);
+    files.write("profiles/home/10-input.kdl", TOUCHPAD_TAP);
+    std::os::unix::fs::symlink("profiles/work", files.path("conf.d")).expect("the link");
+    let (_session, tap) = files.start();
+    add_devices(&tap);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+
+    // Pointed at the other profile the way `ln -sfn` does it: a new link renamed over the old one.
+    let temporary = files.path("conf.d.new");
+    std::os::unix::fs::symlink("profiles/home", &temporary).expect("the new link");
+    fs::rename(&temporary, files.path("conf.d")).expect("the rename over the link");
+    wait_for_settings(&tap, MOUSE, &[]);
+    wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
+
+    // The new target's files are the ones watched now: an edit there applies.
+    files.save("profiles/home/10-input.kdl", MOUSE_FAST);
+    wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
+    wait_for_settings(&tap, TOUCHPAD, &[]);
+}
+
+#[test]
 fn a_syntax_error_keeps_the_running_configuration_and_repairing_the_file_applies_it() {
     let files = Files::new();
     files.write("config.kdl", MOUSE_FAST);

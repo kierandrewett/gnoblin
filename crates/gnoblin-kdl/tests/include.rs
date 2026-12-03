@@ -685,3 +685,44 @@ fn a_file_behind_a_directory_that_cannot_be_searched_is_still_watched() {
         loaded.watch.files
     );
 }
+
+#[test]
+fn the_watch_set_follows_symlinks_to_their_targets_and_watches_the_directory_that_holds_each_link() {
+    let home = Home::new();
+    let root = home.dir.path();
+    home.write(
+        "dotfiles/config.kdl",
+        "include \"extra.kdl\" optional=true\ninclude \"links/conf.d/*.kdl\"\n",
+    );
+    home.write("profiles/work/10-a.kdl", "a 1\n");
+    std::fs::create_dir_all(root.join("cfg/links")).expect("the directories");
+    std::os::unix::fs::symlink(root.join("dotfiles/config.kdl"), root.join("cfg/config.kdl")).expect("a symlink");
+    // An include that is a symlink to a file that does not exist yet, in a directory that does not exist yet.
+    std::os::unix::fs::symlink(root.join("later/target.kdl"), root.join("cfg/extra.kdl")).expect("a symlink");
+    // A drop-in directory that is a symlink, in a directory nothing else is read from.
+    std::os::unix::fs::symlink(root.join("profiles/work"), root.join("cfg/links/conf.d")).expect("a symlink");
+    let loaded = load_at(&home, "cfg/config.kdl");
+    assert_eq!(errors(&loaded), Vec::<String>::new());
+    let watch = &loaded.watch;
+    let watches = |directory: &str| watch.directories.iter().any(|known| known.path == root.join(directory));
+    assert!(
+        watch.files.contains(&root.join("dotfiles/config.kdl")),
+        "{:?}",
+        watch.files
+    );
+    assert!(watches("dotfiles"), "the directory of what config.kdl points to");
+    assert!(
+        watch.files.contains(&root.join("later/target.kdl")),
+        "the file a dangling include points to: {:?}",
+        watch.files
+    );
+    assert!(
+        watches(""),
+        "the nearest directory of that file, where `later/` will appear"
+    );
+    assert!(
+        watches("cfg/links"),
+        "the directory that holds the drop-in link, so pointing it elsewhere is seen: {:?}",
+        watch.directories
+    );
+}
