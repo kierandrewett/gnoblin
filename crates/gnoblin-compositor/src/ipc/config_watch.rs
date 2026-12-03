@@ -9,7 +9,9 @@
 //! Two directories of the set may be one directory by two names (a symlinked configuration directory, `link -> .`, `conf.d` and
 //! `conf.d/sub/..`). The operating system keeps one watch per directory and reports every event under one name, so each
 //! directory is watched once, by its canonical path (recursively if any of its names needs it), and an event is mapped back to
-//! every name the set has for the directory before it is compared with the set.
+//! every name the set has for the directory before it is compared with the set. For the same reason a directory inside one
+//! that is watched recursively (`conf.d/sub` beside `include "conf.d/**/*.kdl"`) gets no watch of its own: that watch would
+//! replace the one the recursive watch put there, and the directories made in it later would not be followed.
 //!
 //! The watcher tells the dispatcher that something that may matter changed, and nothing more: the dispatcher waits for the
 //! burst to go quiet ([`DEBOUNCE`]), then reads everything again, which also re-resolves every symlink, so a link pointed
@@ -119,7 +121,7 @@ impl ConfigWatcher {
     }
 
     /// Points the watcher at the directories of `set`, which a read of the files replaced: each directory once, by its
-    /// canonical path, recursively when any name the set has for it is.
+    /// canonical path, recursively when any name the set has for it is, and none that a recursive watch already covers.
     pub(crate) fn update(&mut self, set: &WatchSet) {
         let watched = Watched::new(set);
         let mut wanted: Vec<(PathBuf, bool)> = Vec::new();
@@ -129,6 +131,12 @@ impl ConfigWatcher {
                 None => wanted.push((canonical.clone(), directory.recursive)),
             }
         }
+        let recursive: Vec<PathBuf> = wanted
+            .iter()
+            .filter(|(_, recursive)| *recursive)
+            .map(|(path, _)| path.clone())
+            .collect();
+        wanted.retain(|(path, _)| !recursive.iter().any(|root| path != root && path.starts_with(root)));
         *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
         for gone in self
             .directories
