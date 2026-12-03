@@ -126,3 +126,81 @@ fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// An autostart program is an ordinary application of the session: it gets the session's display, not the display of whatever
+/// started the session, and only its standard streams: no report pipe, no privileged connection and no variable that names one.
+#[test]
+fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_session() {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/config.kdl",
+        "autostart {\n    probe {\n        command \"sleep\" \"30\"\n    }\n}\n",
+    );
+    // The X server of the host this session was started from, which a program of the session must not reach.
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("DISPLAY", ":4242");
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    let started = session.wait_log("the probe starts", |line| line.contains("[guardian] started probe ("));
+    let pid: u32 = started
+        .text
+        .rsplit_once("pid ")
+        .and_then(|(_, rest)| rest.split(')').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in {:?}", started.text));
+    let proc = std::path::PathBuf::from(format!("/proc/{pid}"));
+    let environ = std::fs::read(proc.join("environ")).expect("the probe's environment");
+    let environment: std::collections::BTreeMap<String, String> = environ
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            String::from_utf8_lossy(entry)
+                .split_once('=')
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        })
+        .collect();
+    let mut descriptors: Vec<(u32, String)> = std::fs::read_dir(proc.join("fd"))
+        .expect("the probe's descriptors")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let number = entry.file_name().to_str()?.parse().ok()?;
+            let target = std::fs::read_link(entry.path()).map_or_else(|_| "?".to_owned(), |t| t.display().to_string());
+            Some((number, target))
+        })
+        .collect();
+    descriptors.sort();
+    // The probe is stopped here so a failed assertion below leaves nothing running.
+    let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+
+    let numbers: Vec<u32> = descriptors.iter().map(|(number, _)| *number).collect();
+    assert_eq!(
+        numbers,
+        [0, 1, 2],
+        "the probe holds only its standard streams: {descriptors:?}"
+    );
+    let display = session.wayland();
+    assert_eq!(
+        environment.get("WAYLAND_DISPLAY").map(String::as_str),
+        display.file_name().and_then(|name| name.to_str()),
+        "the probe reaches the session's display: {environment:?}"
+    );
+    // The host's X server is not passed on: the probe has the session's own `DISPLAY` once its X server is ready, else none.
+    assert_ne!(
+        environment.get("DISPLAY").map(String::as_str),
+        Some(":4242"),
+        "{environment:?}"
+    );
+    for variable in [
+        "GNOBLIN_READY_FD",
+        "GNOBLIN_IPC_FD",
+        "GNOBLIN_IPC_CONTROL_FD",
+        "WAYLAND_SOCKET",
+    ] {
+        assert!(
+            !environment.contains_key(variable),
+            "{variable} names a descriptor of the session: {environment:?}"
+        );
+    }
+}
