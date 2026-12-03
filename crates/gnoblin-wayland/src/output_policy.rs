@@ -219,9 +219,10 @@ fn sighting(output: &Output) -> OutputSighting<'_> {
 pub(crate) struct TransactionRefusal {
     /// Why, by key and output.
     pub(crate) reason: String,
-    /// Whether the refusal comes from how the outputs stand together (the layout, a mirror's source, the memory budget), so
-    /// that other changes in the same transaction could lift it. Otherwise one output cannot take its own change, whatever
-    /// the other outputs do: a transform, its mode, scale or supersample factor.
+    /// Whether the refusal could be lifted by changing the transaction: it comes from how the outputs stand together
+    /// (the layout, a mirror's source, the memory budget), or from an output none of the transaction's changes name.
+    /// Otherwise one output the transaction changes cannot take its own change, whatever the other outputs do: a
+    /// transform, its mode, scale or supersample factor.
     pub(crate) together: bool,
 }
 
@@ -235,6 +236,12 @@ impl TransactionRefusal {
 
     fn together(reason: String) -> Self {
         Self { reason, together: true }
+    }
+
+    /// A refusal that names one output: its own when the transaction changes that output (`own`), otherwise one the
+    /// other changes may lift.
+    fn of(reason: String, own: bool) -> Self {
+        Self { reason, together: !own }
     }
 }
 
@@ -285,6 +292,9 @@ fn target_bytes(mode: DisplayMode, supersample: gnoblin_types::Scale) -> u64 {
         .map_or(shown, |size| gnoblin_render_frame::footprint::image_bytes(size, colour));
     virtual_bytes.saturating_add(shown)
 }
+
+/// The settings a connect drives for a stored profile, in the order it tries them.
+const STORED_KEYS: [&str; 3] = ["mode", "scale", "supersample"];
 
 impl State {
     /// Takes the shell's `apply` calls on screen nodes, to be run by the loop once it holds the backend.
@@ -481,15 +491,22 @@ impl State {
                 descriptor
             })
             .collect();
+        // A refusal is the transaction's own only when it names an output the transaction changes: an output no change
+        // names refuses for what it held before (a stored setting a connect could not drive), which no other section's
+        // refusal should be blamed on.
+        let changed = |id: OutputId| changes.iter().any(|(output, _)| *output == id);
         if let Err(error) = compute(&descriptors, &candidate.layout(&sightings)) {
             let reason = match changes.iter().find_map(|(_, change)| attribute(&error, change)) {
                 Some(key) => format!("{key}: {error}"),
                 None => error.to_string(),
             };
             // A mode or a scale the output does not list is the output's own; everything else is where it stands.
-            return Err(match error {
-                LayoutError::ModeNotSupported { .. } | LayoutError::ScaleNotSupported { .. } => {
-                    TransactionRefusal::own(reason)
+            return Err(match &error {
+                LayoutError::ModeNotSupported { output, .. } | LayoutError::ScaleNotSupported { output, .. } => {
+                    let own = outputs
+                        .iter()
+                        .any(|candidate_output| &candidate_output.connector == output && changed(candidate_output.id));
+                    TransactionRefusal::of(reason, own)
                 }
                 _ => TransactionRefusal::together(reason),
             });
@@ -504,10 +521,10 @@ impl State {
             }
             let limit = backend.max_virtual_edge(candidate_output.id);
             if let Err(error) = gnoblin_output::supersample::virtual_size(mode, supersample, limit) {
-                return Err(TransactionRefusal::own(format!(
-                    "supersample: {}: {error}",
-                    candidate_output.connector
-                )));
+                return Err(TransactionRefusal::of(
+                    format!("supersample: {}: {error}", candidate_output.connector),
+                    changed(candidate_output.id),
+                ));
             }
         }
 
@@ -565,9 +582,10 @@ impl State {
             "scale"
         };
         if !steps.is_empty() && !backend.output_controls().configure {
-            return Err(TransactionRefusal::own(format!(
-                "{key}: this backend cannot change an output's mode, scale or supersample factor"
-            )));
+            return Err(TransactionRefusal::of(
+                format!("{key}: this backend cannot change an output's mode, scale or supersample factor"),
+                steps.iter().any(|step| changed(step.id)),
+            ));
         }
         // Every change is tested before the first is driven, so a configuration one output cannot take is refused
         // without any output having flickered through a modeset it then has to undo.
@@ -575,10 +593,10 @@ impl State {
             backend
                 .test_output(step.id, step.mode, step.after, step.supersample)
                 .map_err(|error| {
-                    TransactionRefusal::own(format!(
-                        "{key}: {}: the backend refused the change: {error}",
-                        name(step.id)
-                    ))
+                    TransactionRefusal::of(
+                        format!("{key}: {}: the backend refused the change: {error}", name(step.id)),
+                        changed(step.id),
+                    )
                 })?;
         }
         if test_only {
@@ -589,7 +607,11 @@ impl State {
                 .configure_output(id, mode, scale, supersample)
                 .map_err(|error| error.to_string())
         }) {
-            return Err(TransactionRefusal::own(format!("{key}: {}", failure.describe(name))));
+            let own = changed(failure.output);
+            return Err(TransactionRefusal::of(
+                format!("{key}: {}", failure.describe(name)),
+                own,
+            ));
         }
         for (_, change) in changes {
             if let Some(Some(supersample)) = change.supersample
@@ -607,8 +629,10 @@ impl State {
     /// output that has just connected, then recomputes the layout.
     ///
     /// Only a newly connected output is driven: one that has been here keeps what it is driven at, so a change made
-    /// elsewhere (the output management protocol) is not undone by an unrelated hotplug. A mode the backend refuses
-    /// leaves that output at what it drives, and the layout falls back to the row if the profile then fails to resolve.
+    /// elsewhere (the output management protocol) is not undone by an unrelated hotplug. A stored mode, scale or
+    /// supersample factor the backend refuses is dropped from the profile and logged, and the output keeps what it
+    /// drives for it: a profile that kept it would ask for it again in every later transaction, which would then be
+    /// refused for a setting none of its changes name.
     pub(crate) fn settle_outputs(&mut self, backend: &mut dyn Backend<State>) {
         let outputs: Vec<Output> = backend.outputs().to_vec();
         let steps: Vec<OutputChange> = outputs
@@ -634,13 +658,78 @@ impl State {
             })
             .collect();
         for step in steps {
-            if let Err(failure) = apply_in_order(&[step], |id, mode, scale, supersample| {
-                backend
-                    .configure_output(id, mode, scale, supersample)
-                    .map_err(|error| error.to_string())
-            }) {
-                log::warn!(area = "output", reason = %failure.reason, "a stored mode could not be restored");
+            let configure = |backend: &mut dyn Backend<State>, step: OutputChange| {
+                apply_in_order(&[step], |id, mode, scale, supersample| {
+                    backend
+                        .configure_output(id, mode, scale, supersample)
+                        .map_err(|error| error.to_string())
+                })
+            };
+            let Err(failure) = configure(backend, step) else {
+                continue;
+            };
+            let Some(output) = outputs.iter().find(|candidate| candidate.id == step.id) else {
+                continue;
+            };
+            // What the backend can drive is found field by field (mode, scale, supersample factor), the mode first
+            // because a factor's surface depends on it; a field it cannot drive stays at what the output has.
+            let differs = [
+                step.mode != step.before_mode,
+                step.after != step.before,
+                step.supersample != step.before_supersample,
+            ];
+            let with = |taken: [bool; 3]| OutputChange {
+                mode: if taken[0] { step.mode } else { step.before_mode },
+                after: if taken[1] { step.after } else { step.before },
+                supersample: if taken[2] {
+                    step.supersample
+                } else {
+                    step.before_supersample
+                },
+                ..step
+            };
+            let mut taken = [false; 3];
+            for (field, _) in differs.iter().enumerate().filter(|(_, differs)| **differs) {
+                let mut trial = taken;
+                trial[field] = true;
+                let change = with(trial);
+                if backend
+                    .test_output(change.id, change.mode, change.after, change.supersample)
+                    .is_ok()
+                {
+                    taken = trial;
+                }
             }
+            if taken.contains(&true) && configure(backend, with(taken)).is_err() {
+                taken = [false; 3];
+            }
+            let dropped: Vec<&str> = STORED_KEYS
+                .iter()
+                .zip(differs.iter().zip(taken))
+                .filter(|(_, (differs, taken))| **differs && !taken)
+                .map(|(key, _)| *key)
+                .collect();
+            if dropped.is_empty() {
+                continue;
+            }
+            if let Some(profile) = self.output_policy.profiles.find(sighting(output)) {
+                let mut profile = profile.clone();
+                for key in &dropped {
+                    match *key {
+                        "mode" => profile.mode = None,
+                        "scale" => profile.scale = None,
+                        _ => profile.supersample = None,
+                    }
+                }
+                self.output_policy.profiles.keep(profile);
+            }
+            log::warn!(
+                area = "output",
+                connector = %output.connector,
+                dropped = %dropped.join(", "),
+                reason = %failure.reason,
+                "a stored output setting could not be restored and was dropped; the output keeps what it drives for it"
+            );
         }
         self.sync_outputs(backend.outputs());
     }

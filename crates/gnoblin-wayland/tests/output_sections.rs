@@ -643,6 +643,114 @@ fn of_two_sections_that_only_conflict_with_each_other_the_earlier_connectors_app
     assert_eq!(refusals, ["Virtual-3"], "only the later section is logged as left out");
 }
 
+/// A section for Virtual-2, parked while it is unplugged, that a 640x480 output cannot take: supersample 16 needs a
+/// 10240x7680 surface, past the renderer's limit, so the connect cannot drive it.
+fn undrivable() -> Output {
+    Output {
+        supersample: Some(16),
+        ..Output::default()
+    }
+}
+
+/// Commits the undrivable section while Virtual-2 is unplugged, then plugs Virtual-2 (640x480) and Virtual-3 (320x240).
+fn park_undrivable(handle: &Handle, outputs: &HeadlessHandle) -> (OutputId, OutputId) {
+    id_of(handle, DEFAULT_CONNECTOR);
+    commit(handle, None, sections([("Virtual-2", undrivable())]));
+    plug(outputs, "Virtual-2", 640, 480, Scale::integral(1));
+    let second = id_of(handle, "Virtual-2");
+    wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
+    plug(outputs, "Virtual-3", 320, 240, Scale::integral(1));
+    let third = id_of(handle, "Virtual-3");
+    (second, third)
+}
+
+#[test]
+fn a_parked_setting_its_output_cannot_take_holds_back_no_other_section() {
+    let (session, outputs) = Session::start_detached();
+    let events = gnoblin_log::event::capture::logged(move || {
+        session.run(move |handle| {
+            let (second, third) = park_undrivable(handle, &outputs);
+            assert_eq!(
+                handle
+                    .windows()
+                    .output_details()
+                    .iter()
+                    .find(|output| output.id == second)
+                    .map(|output| output.supersample),
+                Some(Scale::IDENTITY),
+                "the connect could not drive the parked factor"
+            );
+
+            // A later save that keeps Virtual-2's section and places Virtual-3: Virtual-2's parked factor is no part of
+            // it, so Virtual-3 moves.
+            commit(
+                handle,
+                None,
+                sections([
+                    ("Virtual-2", undrivable()),
+                    ("Virtual-3", placed(0, i64::from(DEFAULT_MODE.height))),
+                ]),
+            );
+            wait_rect(handle, third, Rect::new(0, DEFAULT_MODE.height as i32, 320, 240));
+        });
+    });
+    let dropped: Vec<String> = events
+        .iter()
+        .filter(|event| {
+            event
+                .message
+                .starts_with("a stored output setting could not be restored")
+        })
+        .flat_map(|event| event.fields.iter().map(|(name, value)| format!("{name}={value}")))
+        .collect();
+    assert!(
+        dropped.iter().any(|field| field == "connector=Virtual-2")
+            && dropped.iter().any(|field| field == "dropped=supersample"),
+        "the connect logs the factor it dropped: {dropped:?}"
+    );
+}
+
+#[test]
+fn correcting_an_undrivable_parked_setting_in_the_same_save_as_another_section_applies_both() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let (second, third) = park_undrivable(handle, &outputs);
+
+        // One save corrects Virtual-2, places Virtual-3 and rotates the first output. The rotation is refused, which
+        // refuses the transaction of all three; the other two still apply.
+        commit(
+            handle,
+            None,
+            sections([
+                (
+                    "Virtual-2",
+                    Output {
+                        supersample: Some(2),
+                        ..Output::default()
+                    },
+                ),
+                ("Virtual-3", placed(0, i64::from(DEFAULT_MODE.height))),
+                (
+                    DEFAULT_CONNECTOR,
+                    Output {
+                        transform: Some(OutputTransform::Rotate90),
+                        ..Output::default()
+                    },
+                ),
+            ]),
+        );
+        wait_rect(handle, third, Rect::new(0, DEFAULT_MODE.height as i32, 320, 240));
+        until("Virtual-2 supersampled twice", || {
+            handle
+                .windows()
+                .output_details()
+                .iter()
+                .any(|output| output.id == second && output.supersample == Scale::integral(2))
+                .then_some(())
+        });
+    });
+}
+
 #[test]
 fn a_section_applies_at_the_scale_in_force_when_the_backend_refuses_the_global_scale() {
     nested_host::Session::start().run(|host| {
