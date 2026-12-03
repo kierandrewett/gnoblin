@@ -857,15 +857,18 @@ impl Server {
                     state.tick_clock(milliseconds);
                     state.advance_motion(u32::try_from(milliseconds).unwrap_or(u32::MAX));
                 }
-                // The document's `output` sections are taken before the global scale moves the outputs, so a scale a
-                // section sets is already known to be the section's.
+                // The document's `output` sections are settled before the global scale moves the outputs: a section that is in
+                // force (applied, or refused and so not in force) is then known, and `pins_scale` leaves exactly the outputs
+                // whose own scale stands to the global one. The step is told the scale the turn ends with.
                 if let Some(request) = control.take_output_sections() {
                     output_sections.accept(request);
                 }
+                let requested_scale = control.take_global_scale();
+                output_sections.step(state, backend.as_mut(), requested_scale.unwrap_or(global_scale));
                 // A global scale a control handle asked for since the last turn moves the
                 // outputs before this turn's dispatch, so the heads it publishes are the ones
                 // this turn reports.
-                let scale_changed = match control.take_global_scale() {
+                let scale_changed = match requested_scale {
                     Some(next) => {
                         let changed = apply_global_scale(backend.as_mut(), global_scale, next, &|connector| {
                             output_sections.pins_scale(connector)
@@ -879,9 +882,6 @@ impl Server {
                 if let Some(input) = control.take_input_settings() {
                     apply_input_settings(backend.as_mut(), &input);
                 }
-                // The outputs that came or went since the last turn, and a new document, are settled here, after
-                // the global scale so a section's scale wins over it.
-                output_sections.step(state, backend.as_mut(), global_scale);
                 state.poll_liveness();
                 state.flush();
                 // A locker that dies sends no request, so the lock is told to look for

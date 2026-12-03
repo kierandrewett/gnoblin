@@ -181,15 +181,14 @@ fn lines(
 impl OutputSections {
     /// Whether the document gives `connector` its own scale, which `monitors.global-scale` must then leave alone.
     ///
-    /// A document that has not been applied yet is taken at its word, so a global scale in the same turn leaves the outputs
-    /// it names alone. Once a step has run, only a section that is in force pins: one that was refused (a transform the
-    /// engine does not draw) changed nothing, so it does not hold the global scale back.
+    /// Only a section that is in force pins, so this is asked after [`OutputSections::step`] has settled the document: a
+    /// section that was refused (a transform the engine does not draw) changed nothing, so it does not hold the global scale
+    /// back.
     pub(crate) fn pins_scale(&self, connector: &str) -> bool {
-        let sections = if self.dirty { &self.wanted } else { &self.done };
-        sections.get(connector).is_some_and(|section| section.scale.is_some())
+        self.done.get(connector).is_some_and(|section| section.scale.is_some())
     }
 
-    /// Takes a new document, so a global scale in the same turn already leaves the outputs it names alone.
+    /// Takes a new document, which the next [`OutputSections::step`] applies.
     pub(crate) fn accept(&mut self, request: Option<Box<Outputs>>) {
         self.wanted = request.map(|outputs| outputs.output).unwrap_or_default();
         self.dirty = true;
@@ -473,18 +472,16 @@ mod tests {
     }
 
     #[test]
-    fn a_section_with_a_scale_pins_it_against_the_global_scale() {
+    fn a_section_in_force_with_a_scale_pins_it_against_the_global_scale() {
         let mut sections = OutputSections::default();
-        sections.wanted.insert(
+        sections.done.insert(
             "DP-1".to_owned(),
             Section {
                 scale: Some(1.5),
                 ..section()
             },
         );
-        sections.wanted.insert("DP-2".to_owned(), section());
-        // A document that has just arrived pins what it names, before the step has applied it.
-        sections.dirty = true;
+        sections.done.insert("DP-2".to_owned(), section());
         assert!(sections.pins_scale("DP-1"));
         assert!(!sections.pins_scale("DP-2"));
         assert!(!sections.pins_scale("HDMI-A-1"));
