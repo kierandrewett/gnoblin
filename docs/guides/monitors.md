@@ -52,13 +52,15 @@ monitors {
 - **When it applies.** A section applies when its connector appears and again when the section changes. A section for a
   monitor that is not plugged in waits for it. A `WIDTHxHEIGHT` mode with no rate takes the highest rate the monitor lists at
   that size.
-- **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction, so outputs that
-  swap places do not overlap on the way, and a position is checked against the scale every output will have: write positions
-  for the new global scale, whether it goes up or down. If the compositor refuses a mode or a layout, no output moves in that
-  transaction; the global scale is then applied on its own and each section is tried on its own: the ones it accepts apply,
-  and the refusal of the others is written to the log with the connector and the setting. Tools that use
-  `zwlr_output_management_v1`, such as `wlr-randr` and `kanshi`, see the new positions, and outputs turned on, off or
-  mirrored, as soon as a section applies.
+- **Applying.** The sections of one document and its `monitors.global-scale` are tried as one transaction:
+    - Outputs that swap places do not overlap on the way.
+    - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
+      goes up or down.
+    - If the compositor refuses a mode or a layout, no output moves in that transaction. The global scale is then applied on
+      its own and each section is tried on its own. The accepted ones apply, and each refusal is logged with the connector and
+      the setting.
+- **Other tools.** Tools that use `zwlr_output_management_v1`, such as `wlr-randr` and `kanshi`, see new positions and
+  outputs turned on, off or mirrored when a section applies.
 - **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload. An
   output the file never names keeps what you set with `gnoblinctl output call ID apply`.
 - **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
