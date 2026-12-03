@@ -293,6 +293,29 @@ impl Keysyms for SeatKeysyms {
         }
         Some(Symbol::new(Keysym::new(symbol.raw()), name))
     }
+
+    /// A letter's other case through the character the keysym types: a letter with a one-character capital and small form
+    /// (`e` and `E`, `é` and `É`, `ж` and `Ж`) has two keysyms, and xkbcommon names the one for each character.
+    fn letter_case(&self, symbol: &Symbol, upper: bool) -> Option<Symbol> {
+        let letter = char::from_u32(xkb::keysym_to_utf32(SmithayKeysym::new(symbol.symbol().get())))?;
+        let cased: String = if upper {
+            letter.to_uppercase().collect()
+        } else {
+            letter.to_lowercase().collect()
+        };
+        let mut chars = cased.chars();
+        let (Some(cased), None) = (chars.next(), chars.next()) else {
+            return None;
+        };
+        if cased == letter {
+            return None;
+        }
+        let other = xkb::utf32_to_keysym(u32::from(cased));
+        if other == SmithayKeysym::NoSymbol {
+            return None;
+        }
+        Some(Symbol::new(Keysym::new(other.raw()), &xkb::keysym_get_name(other)))
+    }
 }
 
 /// The modifier bits the router matches against, from Smithay's own view of the state.
