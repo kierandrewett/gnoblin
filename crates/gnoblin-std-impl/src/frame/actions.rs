@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use gnoblin_core::host::Value;
 use gnoblin_object::Val;
 use gnoblin_std_abi as abi;
 
@@ -185,7 +184,8 @@ pub(crate) fn wake_in(ui: &Rc<Ui>) -> Option<u64> {
         .min()
 }
 
-/// Maximises the window, or restores it, as the decorations' `maximise` hook does it, else by writing the flag.
+/// Maximises the window, or restores it, as the decorations' `maximise` hook does it, else as the window policy answers a maximise
+/// request: the window fills the work area and is put back where it floated.
 pub(crate) fn toggle_maximise(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String> {
     let Some(node) = ui.frame_node_alive(frame) else {
         return Ok(());
@@ -196,11 +196,19 @@ pub(crate) fn toggle_maximise(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String>
             .call(0, &[Win::of(ui, node).record(), Val::Bool(on)])
             .map(drop)
             .map_err(|fail| fail.message),
-        None => write_flag(ui, node, "maximised", on),
+        None => {
+            if on {
+                crate::policy::maximise(ui, node);
+            } else {
+                crate::policy::unmaximise(ui, node);
+            }
+            Ok(())
+        }
     }
 }
 
-/// Minimises the window as the decorations' `minimise` hook does it, else by writing the flag.
+/// Minimises the window as the decorations' `minimise` hook does it, else as the window policy answers a minimise request: the window
+/// is hidden and the keyboard goes on.
 pub(crate) fn minimise(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String> {
     let Some(node) = ui.frame_node_alive(frame) else {
         return Ok(());
@@ -210,7 +218,10 @@ pub(crate) fn minimise(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String> {
             .call(0, &[Win::of(ui, node).record()])
             .map(drop)
             .map_err(|fail| fail.message),
-        None => write_flag(ui, node, "minimised", true),
+        None => {
+            crate::policy::minimise(ui, node);
+            Ok(())
+        }
     }
 }
 
@@ -249,12 +260,6 @@ pub(crate) fn lower(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String> {
                 .map_err(|error| error.to_string())
         }
     }
-}
-
-fn write_flag(ui: &Ui, node: u64, key: &str, on: bool) -> Result<(), String> {
-    ui.node(node)
-        .set(key, Value::Bool(on))
-        .map_err(|error| format!("the host refused {key} ({error})"))
 }
 
 /// Runs what the seat says the click `gesture` does. An action the schema does not name is an error.
