@@ -17,7 +17,9 @@
 //!   grants it a capability on. Each spawn makes a stream of its own, so a restarted child
 //!   never inherits what its predecessor left unread;
 //! - the report descriptor it writes readiness and configuration revisions on
-//!   ([`gnoblin_proto::report`]);
+//!   ([`gnoblin_proto::report`]), for every child but an autostart program. That is an
+//!   ordinary application: it gets its standard streams and nothing else, and of the display
+//!   variables only the ones the compositor published, never the ones the session was started with;
 //! - for the XR extension alone, its Wayland connection as `WAYLAND_SOCKET`, one end of a socket
 //!   pair made for the spawn. The compositor gets the other end over the same control socket, tagged
 //!   [`privilege::VIEW_ROLE`], and serves it with the `view` role, so the extension's registry is the
@@ -476,8 +478,19 @@ impl Supervisor {
         if let Some(number) = view_number {
             command.env(WAYLAND_SOCKET, number.to_string());
         }
-        // The report descriptor, which every child gets.
-        if let Ok(number) = inheritable(&writer) {
+        if spec.kind == ChildKind::Autostart {
+            // An autostart program is an ordinary application of the session. Its display is the session's: a display variable
+            // the compositor has not published is removed rather than inherited from whatever started the session (a nested
+            // session's `DISPLAY` names its host's X server). It reports nothing, so it gets no report descriptor, and the
+            // variables that name a descriptor of the session go too; its standard streams are all it holds.
+            for forwarded in &self.guardian.rules().environment.forwarded {
+                if environment.get(forwarded).is_none() {
+                    command.env_remove(forwarded);
+                }
+            }
+            command.env_remove(WAYLAND_SOCKET);
+        } else if let Ok(number) = inheritable(&writer) {
+            // The report descriptor, which every role gets.
             command.env(report::READY_VARIABLE, number.to_string());
         }
         // The privileged connection, for the role that owns one. Each spawn makes a pair of its
