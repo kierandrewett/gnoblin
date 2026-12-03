@@ -21,8 +21,6 @@ use support::*;
 
 mod reference;
 
-
-
 /// What a run printed: the writes of each step, in the order the steps ran, and what the steps logged.
 struct Run {
     steps: Vec<(String, Vec<String>)>,
@@ -93,16 +91,15 @@ fn normalise(run: Run) -> Run {
             // The library writes the seat's `active_workspace` and `desktop_workspaces` for a shell that makes workspaces through the
             // classes, which the shell of this scenario does; the reference has no such writes (allowance of the replay).
             .map(|(name, lines)| {
-                let kept = lines
-                    .iter()
-                    .filter(|line| !line.contains(" key=active_workspace ") && !line.contains(" key=desktop_workspaces "));
+                let kept = lines.iter().filter(|line| {
+                    !line.contains(" key=active_workspace ") && !line.contains(" key=desktop_workspaces ")
+                });
                 (name, kept.map(|line| rename(line)).collect())
             })
             .collect(),
         log: run.log.iter().map(|line| path_digits(line)).collect(),
     }
 }
-
 
 struct Stage {
     dir: PathBuf,
@@ -214,7 +211,12 @@ fn reference() -> Run {
             .as_array()
             .expect("the steps")
             .iter()
-            .map(|step| (step["step"].as_str().expect("a name").to_owned(), texts(&step["writes"])))
+            .map(|step| {
+                (
+                    step["step"].as_str().expect("a name").to_owned(),
+                    texts(&step["writes"]),
+                )
+            })
             .collect(),
         log: texts(&fixture["log"]),
     }

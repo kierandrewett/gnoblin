@@ -23,8 +23,8 @@ use std::time::Duration;
 
 use crate::support::lock_session::view;
 use crate::support::native_shell::{
-    Gnoblin, Home, KEY_A, KEY_B, KEY_ENTER, KEY_ESC, KEY_O, KEY_SPACE, KEY_T, KEY_TAB, Launch, Typist, staged_library_path,
-    std_shells,
+    Gnoblin, Home, KEY_A, KEY_B, KEY_ENTER, KEY_ESC, KEY_O, KEY_SPACE, KEY_T, KEY_TAB, Launch, Typist,
+    staged_library_path, std_shells,
 };
 use crate::support::{Mapper, snapshot, take_lock};
 

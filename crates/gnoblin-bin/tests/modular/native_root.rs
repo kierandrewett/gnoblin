@@ -127,4 +127,3 @@ pub(crate) fn seat_asks_for_reduced_motion(ipc: &Path) -> bool {
                 .any(|prop| prop.key == "reduced_motion" && prop.value_bool)
         })
 }
-

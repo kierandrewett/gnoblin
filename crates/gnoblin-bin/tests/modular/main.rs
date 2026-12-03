@@ -87,4 +87,3 @@ pub fn near(a: f64, b: f64) -> bool {
 pub fn screen_of(session: &Gnoblin) -> (f64, f64) {
     screen_size(&session.ipc())
 }
-

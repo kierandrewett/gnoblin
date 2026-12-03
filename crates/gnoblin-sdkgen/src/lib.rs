@@ -384,13 +384,9 @@ mod tests {
         let spec = SdkSpec::load(&root()).expect("the specification loads");
         for (path, _) in files_of(&render(&spec, None).expect("every target renders")) {
             assert!(
-                [
-                    "rust-core/",
-                    "rust-objects/",
-                    "reference/"
-                ]
-                .iter()
-                .any(|prefix| path.starts_with(prefix)),
+                ["rust-core/", "rust-objects/", "reference/"]
+                    .iter()
+                    .any(|prefix| path.starts_with(prefix)),
                 "{path}"
             );
         }
@@ -416,7 +412,6 @@ mod tests {
             .1
     }
 
-
     /// The lines of `text` that declare `member` (a getter, a property or an event), each of which a test then reads.
     fn declaring<'a>(text: &'a str, member: &str) -> Vec<&'a str> {
         let lines: Vec<&str> = text.lines().filter(|line| line.contains(member)).collect();
@@ -439,7 +434,6 @@ mod tests {
             assert!(line.contains(", Option<i64>)"), "{line}");
         }
     }
-
 
     #[test]
     fn a_rust_change_event_of_an_optional_property_hands_the_closure_an_option() {
@@ -502,7 +496,6 @@ mod tests {
             "bind_with takes both"
         );
     }
-
 
     /// A service is reached with `get`, so a failure to reach it names `Class.get`.
     #[test]

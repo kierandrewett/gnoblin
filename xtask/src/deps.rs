@@ -159,11 +159,7 @@ const SDK_CORE: &[&str] = &["gnoblin-core-abi", "gnoblin-macros", "gnoblin-objec
 /// existing FFI shims that may contain `unsafe` (see [`impl_unsafe`]). Nothing links one as a normal
 /// dependency: the loader reaches them by file name, and the launcher through a link stub
 /// ([`impl_sealed`]).
-const IMPL: &[&str] = &[
-    "gnoblin-core-impl",
-    "gnoblin-std-impl",
-    "gnoblin-services-impl",
-];
+const IMPL: &[&str] = &["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-services-impl"];
 
 /// The services tier: the library of desktop services beside std (its ABI, its SDK and the library). It depends on the core only, and
 /// nothing of the core or of std names it (see [`services_beside_std`]).
@@ -1871,11 +1867,7 @@ mod tests {
         assert_eq!(
             violations(&[(
                 "gnoblin-bin",
-                &[
-                    "gnoblin-session",
-                    "gnoblin-services-role",
-                    "gnoblin-plugin-lookup",
-                ],
+                &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup",],
             )]),
             Vec::<String>::new()
         );

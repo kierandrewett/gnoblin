@@ -959,7 +959,7 @@ impl Rig {
             }));
         }
         let name = format!("{}.{label}", self.name);
-        let committed = Fixtures::new("crates/gnoblin-js/tests/fixtures/paint").read_bytes(&name);
+        let committed = Fixtures::new("crates/gnoblin-std-impl/tests/fixtures/paint").read_bytes(&name);
         assert_eq!(
             hex(&file),
             hex(&committed),

@@ -13,7 +13,6 @@
 //!
 //! The suite needs the `pipewire`, `pw-dump` and `pw-metadata` programs. Without `pipewire` each test says so on stderr and returns.
 
-use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 

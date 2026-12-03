@@ -345,10 +345,7 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
             problems.push(format!("{file} is missing"));
         }
     }
-    for dir in [
-        "share/gnoblin/shells".to_owned(),
-        format!("{libdir}/gnoblin/shells"),
-    ] {
+    for dir in ["share/gnoblin/shells".to_owned(), format!("{libdir}/gnoblin/shells")] {
         if !root.join(&dir).is_dir() {
             problems.push(format!("{dir}/ is missing"));
         }

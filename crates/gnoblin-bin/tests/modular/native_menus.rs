@@ -9,11 +9,11 @@
 
 use gnoblin_proto::tree::snapshot_node::Properties;
 
+use crate::screen_of;
 use crate::support::native_shell::{
     BTN_LEFT, Gnoblin, KEY_DOWN, KEY_ENTER, KEY_G, Pointer, Typist, std_shells, wait_for_nodes,
 };
 use crate::support::{Mapper, Window, scene};
-use crate::screen_of;
 
 use super::native_std::{assert_one_core_one_std, start_std};
 

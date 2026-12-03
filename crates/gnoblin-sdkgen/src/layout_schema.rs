@@ -252,10 +252,10 @@ mod tests {
         }
     }
 
-    /// A class that extends the interface `layout` is a class in every language, with the interface's methods and its own options, and
+    /// A class that extends the interface `layout` is a class of the Rust SDK, with the interface's methods and its own options, and
     /// the interface itself is what a shell implements.
     #[test]
-    fn a_class_that_extends_an_interface_is_rendered_in_every_language() {
+    fn a_class_that_extends_an_interface_is_rendered_in_rust() {
         let spec = crate::SdkSpec::load(&crate::workspace_root()).expect("the specification loads");
         let files = crate::files_of(&crate::render(&spec, None).expect("every target renders"));
         let text = |path: &str| {
@@ -266,22 +266,13 @@ mod tests {
                 .1
                 .clone()
         };
-        let python = text("python/gnoblin/objects/std.py");
-        assert!(python.contains("class DwindleLayout(_B.Object):"));
-        assert!(python.contains("class Layout(_B.Implementor):"));
-        assert!(python.contains("def toggle_split(self)"));
-        assert!(python.contains("def compute(self, context: LayoutContext)"));
-        let types = text("js/gnoblin-std/generated/objects.d.ts");
-        assert!(types.contains("export declare class DwindleLayout {"));
-        assert!(types.contains("export declare abstract class Layout {"));
-        assert!(types.contains("toggleSplit("));
-        let script = text("js/native/gnoblin-std/generated/objects.js");
-        assert!(script.contains("export class DwindleLayout {"));
         let rust = text("rust-objects/std_api.rs");
         assert!(rust.contains("pub struct DwindleLayout"));
         assert!(rust.contains("pub struct LayoutHandlers"));
+        assert!(rust.contains("pub fn toggle_split("));
+        assert!(rust.contains("pub fn compute(&self, context: &LayoutContext)"));
         // The handle keeps clear of the setter of the dwindle's `split`; the handlers struct, which has no setters, names the method as the
-        // other languages do.
+        // schema does.
         assert!(rust.contains("pub fn move_split"));
         assert!(rust.contains("pub set_split: Option<"));
         assert!(!rust.contains("pub move_split: Option<"));

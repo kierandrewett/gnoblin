@@ -308,7 +308,6 @@ fn examples_command(args: &[String]) -> Result<ExitCode, String> {
 /// The findings of one run, by the id of the example they belong to. Findings that belong to no example (the tool itself failed) are under `""`.
 type Findings = BTreeMap<String, Vec<Finding>>;
 
-
 fn check_rust(repo: &Path, dir: &Path, units: &[Unit<'_>]) -> Result<Findings, String> {
     let sources = dir.join("src/examples");
     fs::create_dir_all(&sources).map_err(|error| format!("cannot create {}: {error}", sources.display()))?;
@@ -479,7 +478,6 @@ mod tests {
             "{found:?}"
         );
     }
-
 
     #[test]
     fn a_rustc_diagnostic_is_found_in_its_example() {
