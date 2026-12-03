@@ -95,13 +95,13 @@ fn example_35_a_core_shell_reads_the_root_members_with_the_defaults() {
 
 /// A home whose last accepted document switches the shaders off.
 fn home_with_settings() -> Home {
-    home_with_document(json!({"compositor": {"user-shaders": false}}), "").0
+    home_with_document(json!({"compositor": {"user-shaders": false}})).0
 }
 
 /// A home whose last accepted document asks for reduced motion (`appearance.reduced-motion`). A Rust shell commits no document, so the
 /// compositor applies it from the document it started with and the seat asks for it before any window exists.
 fn home_with_reduced_motion() -> Home {
-    home_with_document(json!({"appearance": {"reduced-motion": true}}), "").0
+    home_with_document(json!({"appearance": {"reduced-motion": true}})).0
 }
 
 #[test]

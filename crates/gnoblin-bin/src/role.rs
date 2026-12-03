@@ -72,7 +72,7 @@ const AFTER_HELP: &str = "\
 Which shell runs, first match wins (a tier that names a shell that is not there is an error, never a fall-through):
   1. the command line: PATH, or --shell NAME
   2. GNOBLIN_SHELL: a path when it contains '/', else a name
-  3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}
+  3. $XDG_CONFIG_HOME/gnoblin/shell.so
   4. $XDG_DATA_HOME/gnoblin/shells/
   5. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
 

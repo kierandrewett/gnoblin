@@ -2,8 +2,8 @@
 //!
 //! In a `shells/` directory a shell is one of
 //!
-//! - a module file: `name.so`, `name.py`, `name.js`, `name.mjs`, `name.ts` or `name.mts`;
-//! - a directory `name/` that contains `shell.<ext>`, for a shell of several files;
+//! - a module file: `name.so`;
+//! - a directory `name/` that contains `shell.so`, for a shell built with other files beside it;
 //! - a launcher file `name.toml` (see [`crate::launcher`]);
 //! - a symlink to any of these. The name is the link's own name, so a link can rename what it points to.
 //!
@@ -16,8 +16,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::environment::{Environment, SHELL_STEM};
-use crate::language::{KNOWN_EXTENSIONS, Language};
+use crate::environment::{Environment, MODULE_EXTENSION, SHELL_STEM};
 use crate::launcher;
 use crate::tier::Tier;
 
@@ -30,21 +29,19 @@ const LAUNCHER_EXTENSION: &str = "toml";
 /// How a candidate is laid out on disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// A module file or script: `name.so`, `name.py`, ...
+    /// A module file: `name.so`.
     Module,
-    /// A directory `name/` holding `shell.<ext>`.
+    /// A directory `name/` holding `shell.so`.
     Directory,
     /// A launcher file `name.toml`.
     Launcher,
 }
 
-/// The module or script a candidate runs, with everything the loader needs to know about it.
+/// The module a candidate runs, with everything the loader needs to know about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// The file to load. For a launcher it is the file the launcher names, not the launcher.
     pub path: PathBuf,
-    /// How to load it.
-    pub language: Language,
     /// The launcher file that named the target, when one did.
     pub launcher: Option<PathBuf>,
     /// The launcher's `description`.
@@ -72,11 +69,6 @@ impl Candidate {
     /// The file the loader opens, when the candidate can be used.
     pub fn path(&self) -> Option<&Path> {
         self.target.as_ref().ok().map(|target| target.path.as_path())
-    }
-
-    /// The language, when the candidate can be used.
-    pub fn language(&self) -> Option<&Language> {
-        self.target.as_ref().ok().map(|target| &target.language)
     }
 }
 
@@ -128,16 +120,15 @@ pub(crate) fn scan_shells_directory(
     Ok(candidates)
 }
 
-/// The candidates of one directory entry: none when it is not a shell, one for a file, one for each `shell.<ext>`
-/// of a directory.
+/// The candidates of one directory entry: none when it is not a shell, one for a file, one for a directory holding `shell.so`.
 fn entry_candidates(location: &Path, tier: Tier, environment: &Environment) -> Vec<Candidate> {
     let Some(file_name) = location.file_name().map(|name| name.to_string_lossy().into_owned()) else {
         return Vec::new();
     };
     match fs::metadata(location) {
-        Ok(metadata) if metadata.is_dir() => shell_files_in(location)
-            .into_iter()
+        Ok(metadata) if metadata.is_dir() => shell_file_in(location)
             .map(|file| directory_candidate(&file, location, &file_name, tier))
+            .into_iter()
             .collect(),
         Ok(metadata) if metadata.is_file() => file_candidate(location, tier, environment).into_iter().collect(),
         Ok(_) => Vec::new(),
@@ -146,7 +137,7 @@ fn entry_candidates(location: &Path, tier: Tier, environment: &Environment) -> V
     }
 }
 
-/// The candidate for a regular file (after symlinks), or `None` when its extension is not one a shell has.
+/// The candidate for a regular file (after symlinks), or `None` when it is neither a module nor a launcher.
 fn file_candidate(location: &Path, tier: Tier, environment: &Environment) -> Option<Candidate> {
     let extension = location.extension()?.to_str()?;
     let name = location.file_stem()?.to_string_lossy().into_owned();
@@ -160,7 +151,9 @@ fn file_candidate(location: &Path, tier: Tier, environment: &Environment) -> Opt
             target,
         });
     }
-    Language::of_known_extension(extension)?;
+    if extension != MODULE_EXTENSION {
+        return None;
+    }
     Some(Candidate {
         name,
         tier,
@@ -170,11 +163,11 @@ fn file_candidate(location: &Path, tier: Tier, environment: &Environment) -> Opt
     })
 }
 
-/// A broken symlink whose name ends in a shell extension or `.toml`.
+/// A broken symlink whose name ends in `.so` or `.toml`.
 fn dangling_candidate(location: &Path, tier: Tier) -> Option<Candidate> {
     fs::symlink_metadata(location).ok()?.is_symlink().then_some(())?;
     let extension = location.extension()?.to_str()?;
-    if extension != LAUNCHER_EXTENSION && Language::of_known_extension(extension).is_none() {
+    if extension != LAUNCHER_EXTENSION && extension != MODULE_EXTENSION {
         return None;
     }
     let destination = fs::read_link(location)
@@ -193,7 +186,7 @@ fn dangling_candidate(location: &Path, tier: Tier) -> Option<Candidate> {
     })
 }
 
-/// The candidate for a `shell.<ext>` inside the directory `name/`.
+/// The candidate for the `shell.so` inside the directory `name/`.
 fn directory_candidate(file: &Path, directory: &Path, name: &str, tier: Tier) -> Candidate {
     Candidate {
         name: name.to_owned(),
@@ -204,38 +197,33 @@ fn directory_candidate(file: &Path, directory: &Path, name: &str, tier: Tier) ->
     }
 }
 
-/// A plain module or script.
+/// A plain module.
 fn module_target(file: &Path) -> Target {
     Target {
         path: file.to_path_buf(),
-        language: Language::detect(file),
         launcher: None,
         description: None,
         warnings: Vec::new(),
     }
 }
 
-/// The `shell.<ext>` files of a directory that are there, in the order of [`KNOWN_EXTENSIONS`].
-pub(crate) fn shell_files_in(directory: &Path) -> Vec<PathBuf> {
-    KNOWN_EXTENSIONS
-        .iter()
-        .map(|extension| directory.join(format!("{SHELL_STEM}.{extension}")))
-        .filter(|file| file.is_file())
-        .collect()
+/// The `shell.so` of a directory, when it is there.
+pub(crate) fn shell_file_in(directory: &Path) -> Option<PathBuf> {
+    Some(directory.join(format!("{SHELL_STEM}.{MODULE_EXTENSION}"))).filter(|file| file.is_file())
 }
 
 /// What a path given by a person names.
 pub(crate) enum PathOutcome {
-    /// A file, or the `shell.<ext>` files of a directory.
-    Found(Vec<Candidate>),
+    /// A file, or the `shell.so` of a directory.
+    Found(Candidate),
     /// There is nothing at the path.
     Missing,
     /// There is something and it is not a shell: the sentence says what.
     Unusable(String),
 }
 
-/// Resolve a path from the command line or `GNOBLIN_SHELL`: a module or script, a launcher file, or a
-/// directory holding `shell.<ext>`. Its name is the file stem or directory name.
+/// Resolve a path from the command line or `GNOBLIN_SHELL`: a module, a launcher file, or a directory holding `shell.so`. Its
+/// name is the file stem or directory name.
 pub(crate) fn candidates_at(path: &Path, tier: Tier, environment: &Environment) -> PathOutcome {
     let metadata = match fs::metadata(path) {
         Ok(metadata) => metadata,
@@ -255,17 +243,9 @@ pub(crate) fn candidates_at(path: &Path, tier: Tier, environment: &Environment) 
         let directory_name = path
             .file_name()
             .map_or_else(|| name.clone(), |name| name.to_string_lossy().into_owned());
-        let candidates: Vec<Candidate> = shell_files_in(path)
-            .iter()
-            .map(|file| directory_candidate(file, path, &directory_name, tier))
-            .collect();
-        return if candidates.is_empty() {
-            PathOutcome::Unusable(format!(
-                "is a directory with no {SHELL_STEM}.{{{}}} in it",
-                KNOWN_EXTENSIONS.join(",")
-            ))
-        } else {
-            PathOutcome::Found(candidates)
+        return match shell_file_in(path) {
+            Some(file) => PathOutcome::Found(directory_candidate(&file, path, &directory_name, tier)),
+            None => PathOutcome::Unusable(format!("is a directory with no {SHELL_STEM}.{MODULE_EXTENSION} in it")),
         };
     }
     if !metadata.is_file() {
@@ -279,25 +259,22 @@ pub(crate) fn candidates_at(path: &Path, tier: Tier, environment: &Environment) 
     } else {
         (Form::Module, Ok(module_target(path)))
     };
-    PathOutcome::Found(vec![Candidate {
+    PathOutcome::Found(Candidate {
         name,
         tier,
         location: path.to_path_buf(),
         form,
         target,
-    }])
+    })
 }
 
-/// The conventional user shells: every `shell.<ext>` of the config directory that is there.
-pub(crate) fn conventional_candidates(directory: &Path) -> Vec<Candidate> {
-    shell_files_in(directory)
-        .iter()
-        .map(|file| Candidate {
-            name: SHELL_STEM.to_owned(),
-            tier: Tier::UserConfig,
-            location: file.clone(),
-            form: Form::Module,
-            target: Ok(module_target(file)),
-        })
-        .collect()
+/// The conventional user shell: the `shell.so` of the config directory, when it is there.
+pub(crate) fn conventional_candidate(directory: &Path) -> Option<Candidate> {
+    shell_file_in(directory).map(|file| Candidate {
+        name: SHELL_STEM.to_owned(),
+        tier: Tier::UserConfig,
+        location: file.clone(),
+        form: Form::Module,
+        target: Ok(module_target(&file)),
+    })
 }

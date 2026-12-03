@@ -26,20 +26,17 @@ const KEY_W: u32 = 17;
 /// The tint of the example, as its `params` say: orange, a quarter of the way.
 const TINT_PARAMS: [f64; 4] = [1.0, 0.55, 0.2, 0.25];
 
-/// A home whose last accepted configuration document says `compositor.user-shaders = user_shaders`, for the configuration file `config_text`
-/// (`shell.ts` of the configuration directory, which the binary discovers). Returns the home and that file's path.
-fn home_with(user_shaders: bool, config_text: &str) -> (Home, PathBuf) {
-    home_with_document(
-        serde_json::json!({"compositor": {"user-shaders": user_shaders}}),
-        config_text,
-    )
+/// A home whose last accepted configuration document says `compositor.user-shaders = user_shaders`, kept for the `config.kdl` of the
+/// configuration directory, which does not exist. Returns the home and that file's path.
+fn home_with(user_shaders: bool) -> (Home, PathBuf) {
+    home_with_document(serde_json::json!({"compositor": {"user-shaders": user_shaders}}))
 }
 
-/// A home whose last accepted configuration document is `document`, for the configuration file `config_text` (`shell.ts` of the configuration
-/// directory, which the binary discovers). Returns the home and that file's path.
-pub(crate) fn home_with_document(document: serde_json::Value, config_text: &str) -> (Home, PathBuf) {
+/// A home whose last accepted configuration document is `document`, kept for the `config.kdl` of the configuration directory, which
+/// does not exist (the path the binary locates when no shell is discovered). Returns the home and that file's path.
+pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf) {
     let home = Home::new();
-    let source = home.write("config/gnoblin/shell.ts", config_text);
+    let source = home.root().join("config/gnoblin/config.kdl");
     let state = home.root().join("state");
     fs::create_dir(&state).expect("the state directory");
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).expect("the state mode");
@@ -171,7 +168,7 @@ fn a_rust_shell_tints_a_window_with_a_shader_filter_by_default() {
 #[test]
 fn with_the_setting_switched_off_a_rust_shell_reads_why_from_the_style_warnings() {
     // What an earlier login committed: `compositor.user-shaders = false`.
-    let (home, _) = home_with(false, "// the settings file; the shell is the library\n");
+    let (home, _) = home_with(false);
     let mut session = start_native(home, &std_shells().shader_tint);
     let ipc = session.ipc();
     let mut mapper = Mapper::connect(&session.wayland());

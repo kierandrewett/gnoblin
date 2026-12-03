@@ -125,7 +125,7 @@ pub use keyring::{
 /// The last-good store, its on-disk format version and its load result.
 pub use last_good::{FORMAT, Resolution, Status, Store, StoreError, StoredDocument};
 /// Config path lookup: the located path, the tier that chose it, and the environment the lookup reads.
-pub use locate::{ConfigPath, Environment, Language, LocateError, Tier, locate, locate_shell};
+pub use locate::{ConfigPath, Environment, LocateError, Tier, locate, locate_shell};
 /// Reads the `logging` section from the environment before the subscriber exists.
 pub use logging::{logging_from_environment, logging_in};
 /// Merges layered documents into one, last layer wins.

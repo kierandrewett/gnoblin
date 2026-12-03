@@ -1,16 +1,12 @@
 //! The one place that decides which file is the configuration.
 //!
 //! 1. `$XDG_CONFIG_HOME/gnoblin/config.kdl`, when it exists. It is the configuration, and the file the last accepted document is
-//!    kept for (the last-good store is keyed by its path). It has no [`ConfigPath::language`]: no script is evaluated for it. The
-//!    answer does not depend on which shell runs, and a `config.kdl` that cannot be read is still the answer: the loader says
-//!    what is wrong with it.
-//! 2. Without one, the shell that discovery selects (`gnoblin-plugin-lookup`, which owns the tiers and the error text). The
-//!    runtime of a TypeScript or JavaScript shell commits the document its script builds, and the core commits what a Python or a
-//!    native shell wrote to the settings; the file the document is kept for is that shell. A selected shell in another
-//!    language (Python, a native module) has no script this runtime evaluates, so its [`ConfigPath::language`] is none.
-//! 3. When discovery finds no shell at all (the session runs its built-in desktop), the answer is the file a
-//!    new user is told to create, `$XDG_CONFIG_HOME/gnoblin/shell.ts`, and [`ConfigPath::exists`] is false: the session starts
-//!    from the built-in configuration and `gnoblinctl config init` can write a copy there.
+//!    kept for (the last-good store is keyed by its path). The answer does not depend on which shell runs, and a `config.kdl`
+//!    that cannot be read is still the answer: the loader says what is wrong with it.
+//! 2. Without one, the shell that discovery selects (`gnoblin-plugin-lookup`, which owns the tiers and the error text). The core
+//!    commits what the shell wrote to the settings; the file the document is kept for is that shell.
+//! 3. When discovery finds no shell at all (the session runs its built-in desktop), the answer is the `config.kdl` a new user
+//!    creates, and [`ConfigPath::exists`] is false: the session starts from the built-in configuration.
 //!
 //! The environment is passed in rather than read from the process: `set_var` is unsafe in edition 2024 and this
 //! workspace forbids unsafe, so a test supplies an [`Environment`] instead of mutating the test runner's environment.
@@ -20,31 +16,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gnoblin_plugin_lookup::{DiscoveryError, Language as ShellLanguage, Request, discover};
+use gnoblin_plugin_lookup::{DiscoveryError, Request, discover};
 /// The environment a lookup reads, and the tier of the lookup that chose the file.
 pub use gnoblin_plugin_lookup::{Environment, Tier};
-
-/// The file a new user is told to create.
-const NEW_FILE_EXTENSION: &str = "ts";
-
-/// The language a configuration file is written in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Language {
-    /// `shell.ts`: TypeScript.
-    TypeScript,
-    /// `shell.js`: JavaScript.
-    JavaScript,
-}
-
-impl Language {
-    /// The name a log line uses.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Language::TypeScript => "typescript",
-            Language::JavaScript => "javascript",
-        }
-    }
-}
 
 /// The selected configuration file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +26,6 @@ pub struct ConfigPath {
     path: PathBuf,
     tier: Option<Tier>,
     exists: bool,
-    language: Option<Language>,
     warnings: Vec<String>,
 }
 
@@ -62,9 +35,8 @@ impl ConfigPath {
         &self.path
     }
 
-    /// The discovery tier that chose the file; for a first login it is [`Tier::UserConfig`], the tier the new file
-    /// would be found in. `None` for `config.kdl`, which is the configuration whichever shell runs and is no tier of the
-    /// shell lookup.
+    /// The discovery tier that chose the file. `None` for `config.kdl`, which is the configuration whichever shell runs and is no
+    /// tier of the shell lookup, whether it is there or is the file a first login would create.
     pub fn tier(&self) -> Option<Tier> {
         self.tier
     }
@@ -75,13 +47,6 @@ impl ConfigPath {
     /// configuration and `gnoblinctl config init` can write a copy at this path.
     pub fn exists(&self) -> bool {
         self.exists
-    }
-
-    /// The language of the file, from its extension: none for a shell this runtime does not evaluate (a Python shell, a native module),
-    /// which is the file the last accepted document is kept for and nothing more. For a file that is not there it is the language of the
-    /// name that would be created.
-    pub fn language(&self) -> Option<Language> {
-        self.language
     }
 
     /// What did not stop the lookup but is worth a log line: a launcher file with a key that is not known.
@@ -137,48 +102,33 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
             path: file,
             tier: None,
             exists: true,
-            language: None,
             warnings: Vec::new(),
         });
     }
     locate_shell(environment)
 }
 
-/// The file the last accepted document is kept for when there is no `config.kdl`: the shell that discovery selects, or the file a
-/// new user is told to create. A session that has a `config.kdl` uses this to know where its document goes back to when the file
-/// is deleted.
+/// The file the last accepted document is kept for when there is no `config.kdl`: the shell that discovery selects, or the
+/// `config.kdl` a new user creates. A session that has a `config.kdl` uses this to know where its document goes back to when the
+/// file is deleted.
 ///
 /// # Errors
 ///
 /// [`LocateError`] when discovery refuses, or when there is no home to build the first-login path from.
 pub fn locate_shell(environment: &Environment) -> Result<ConfigPath, LocateError> {
     match discover(environment, &Request::Discover) {
-        Ok(Some(selection)) => {
-            let language = match &selection.language {
-                ShellLanguage::TypeScript => Some(Language::TypeScript),
-                ShellLanguage::JavaScript => Some(Language::JavaScript),
-                _ => None,
-            };
-            Ok(ConfigPath {
-                tier: Some(selection.chosen_by),
-                path: selection.path,
-                exists: true,
-                language,
-                warnings: selection.warnings.iter().map(ToString::to_string).collect(),
-            })
-        }
-        Ok(None) => {
-            let path = environment
-                .user_shell_file(NEW_FILE_EXTENSION)
-                .ok_or(LocateError::NoHome)?;
-            Ok(ConfigPath {
-                path,
-                tier: Some(Tier::UserConfig),
-                exists: false,
-                language: Some(Language::TypeScript),
-                warnings: Vec::new(),
-            })
-        }
+        Ok(Some(selection)) => Ok(ConfigPath {
+            tier: Some(selection.chosen_by),
+            path: selection.path,
+            exists: true,
+            warnings: selection.warnings.iter().map(ToString::to_string).collect(),
+        }),
+        Ok(None) => Ok(ConfigPath {
+            path: environment.config_file().ok_or(LocateError::NoHome)?,
+            tier: None,
+            exists: false,
+            warnings: Vec::new(),
+        }),
         Err(error) => Err(LocateError::Discovery(error)),
     }
 }
@@ -203,8 +153,8 @@ mod tests {
     #[test]
     fn a_relative_config_home_is_ignored() {
         let found = locate(&environment(Some("/home/user"), Some("relative/config"))).expect("home fallback");
-        assert_eq!(found.path(), Path::new("/home/user/.config/gnoblin/shell.ts"));
-        assert_eq!(found.tier(), Some(Tier::UserConfig));
+        assert_eq!(found.path(), Path::new("/home/user/.config/gnoblin/config.kdl"));
+        assert_eq!(found.tier(), None);
         assert!(!found.exists());
     }
 

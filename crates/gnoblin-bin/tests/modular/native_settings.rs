@@ -37,8 +37,8 @@ fn switched_off(ipc: &Path) -> bool {
     accepted_document(ipc).is_some_and(|document| document["compositor"]["user-shaders"] == false)
 }
 
-/// A home whose last accepted document is `document`, kept for the `shell.ts` of its configuration directory, which does not exist: the file
-/// is nobody's, as on a first login, so a shell run by path may write it.
+/// A home whose last accepted document is `document`, kept for the `config.kdl` of its configuration directory, which does not exist: the
+/// file is nobody's, as on a first login, so a shell run by path may write it.
 fn home_with_stored(document: &serde_json::Value) -> Home {
     let home = Home::new();
     let state = home.root().join("state");
@@ -46,7 +46,7 @@ fn home_with_stored(document: &serde_json::Value) -> Home {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).expect("the state mode");
     let config = Config::from_value(Value::from_json(document).expect("a document")).expect("a valid document");
     Store::new(&state)
-        .save(&home.root().join("config/gnoblin/shell.ts"), &config)
+        .save(&home.root().join("config/gnoblin/config.kdl"), &config)
         .expect("the stored document");
     home
 }
@@ -135,7 +135,14 @@ fn a_rust_shell_makes_one_revision_for_its_write_and_none_for_the_same_write_at_
 /// path must not write over it. The commit is skipped, the log says so, and the stored document is byte for byte what it was.
 #[test]
 fn a_shell_run_by_path_does_not_write_over_the_document_of_the_shell_the_configuration_belongs_to() {
-    let (home, _) = home_with_document(json!({"cursor": {"size": 32}}), "");
+    // The configuration belongs to the conventional shell of the configuration directory, `shell.so`, whose document is kept.
+    let (home, _) = home_with_document(json!({"cursor": {"size": 32}}));
+    let owner = home.write("config/gnoblin/shell.so", "");
+    let document = Config::from_value(Value::from_json(&json!({"cursor": {"size": 32}})).expect("a document"))
+        .expect("a valid document");
+    Store::new(&home.root().join("state"))
+        .save(&owner, &document)
+        .expect("the stored document");
     let stored = Store::new(&home.root().join("state")).path();
     let before = fs::read(&stored).expect("the stored document");
     let mut session = start_native(home, &shells().settings);

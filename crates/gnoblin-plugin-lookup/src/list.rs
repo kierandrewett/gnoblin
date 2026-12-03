@@ -1,9 +1,9 @@
 //! `--list-shells`: one row for every shell in every tier, in precedence order, with the one that would run marked.
 //!
 //! ```text
-//! NAME     TIER  LANGUAGE  DEFAULT   LOCATION
-//! tiler    4     native    yes       /home/k/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
-//! lines    5     python              /usr/share/gnoblin/shells/lines.py
+//! NAME     TIER  DEFAULT   LOCATION
+//! tiler    4     yes       /home/k/.local/share/gnoblin/shells/tiler.toml -> /opt/tiler/libtiler.so
+//! lines    5               /usr/share/gnoblin/shells/lines.so
 //! ```
 //!
 //! The same name in an earlier tier shadows a later one; the shadowed copy is listed and marked `shadowed`. When no tier
@@ -12,11 +12,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::candidate::{Candidate, PathOutcome, candidates_at, conventional_candidates};
+use crate::candidate::{Candidate, PathOutcome, candidates_at, conventional_candidate};
 use crate::discover::{Selection, Warning, discover, nameable_places, scan_place};
 use crate::environment::Environment;
 use crate::error::DiscoveryError;
-use crate::language::Language;
 use crate::tier::{Request, Source, Tier};
 
 /// One shell in the listing.
@@ -26,8 +25,6 @@ pub struct Row {
     pub name: String,
     /// The tier it was found in.
     pub tier: Tier,
-    /// How it is loaded, or `None` when it cannot be used.
-    pub language: Option<Language>,
     /// What was found: the file, the directory, the launcher or the link.
     pub location: PathBuf,
     /// The file a launcher or a directory leads to, when it is not the location itself.
@@ -61,7 +58,7 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
     let mut explicit = |given: &Path, source: Source| {
         let resolved = environment.absolute(given);
         if let PathOutcome::Found(found) = candidates_at(&resolved, source.tier(), environment) {
-            candidates.extend(found);
+            candidates.push(found);
         }
     };
     if let Request::Path(path) = request {
@@ -76,7 +73,7 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
     }
 
     if let Some(directory) = environment.config_dir() {
-        candidates.extend(conventional_candidates(&directory));
+        candidates.extend(conventional_candidate(&directory));
     }
     for place in nameable_places(environment) {
         candidates.extend(scan_place(&place, environment).unwrap_or_default());
@@ -96,7 +93,6 @@ pub fn list_shells(environment: &Environment, request: &Request) -> Listing {
             })
         });
         rows.push(Row {
-            language: candidate.language().cloned(),
             target: candidate
                 .path()
                 .filter(|path| *path != candidate.location)
@@ -124,7 +120,7 @@ impl Listing {
     /// The table: a header and one line for each row, no trailing spaces, no trailing newline. When the lookup selects
     /// nothing, a last line says the built-in desktop runs.
     pub fn render(&self) -> String {
-        let mut table: Vec<[String; 5]> = vec![["NAME", "TIER", "LANGUAGE", "DEFAULT", "LOCATION"].map(str::to_owned)];
+        let mut table: Vec<[String; 4]> = vec![["NAME", "TIER", "DEFAULT", "LOCATION"].map(str::to_owned)];
         for row in &self.rows {
             let mut location = row.location.display().to_string();
             if let Some(target) = &row.target {
@@ -143,12 +139,11 @@ impl Listing {
             table.push([
                 row.name.clone(),
                 row.tier.number().to_string(),
-                row.language.as_ref().map_or("?", Language::as_str).to_owned(),
                 marker.to_owned(),
                 location,
             ]);
         }
-        let widths: Vec<usize> = (0..4)
+        let widths: Vec<usize> = (0..3)
             .map(|column| {
                 table
                     .iter()
@@ -166,7 +161,7 @@ impl Listing {
             for (column, &width) in widths.iter().enumerate() {
                 line.push_str(&format!("{:<width$}  ", cells[column]));
             }
-            line.push_str(&cells[4]);
+            line.push_str(&cells[3]);
             text.push_str(line.trim_end());
         }
         if matches!(self.selected, Ok(None)) {

@@ -1635,9 +1635,9 @@ mod startup {
     fn a_config_kdl_never_accepted_is_read_as_the_shells_kept_document_the_session_starts_from() {
         let root = tempfile::tempdir().expect("a directory");
         let store = Store::new(&root.path().join("state"));
-        let shell = root.path().join("config/gnoblin/shell.ts");
+        let shell = root.path().join("config/gnoblin/shell.so");
         fs::create_dir_all(shell.parent().expect("a parent")).expect("the directory");
-        fs::write(&shell, "// a shell\n").expect("the shell");
+        fs::write(&shell, "").expect("the shell");
         let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
         store.save(&shell, &kept).expect("kept for the shell");
         // The session now reads a `config.kdl`, which cannot be read at all and was never accepted: the compositor starts from

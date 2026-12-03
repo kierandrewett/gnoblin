@@ -5,7 +5,7 @@
 //! | ---- | ------ |
 //! | 1 | the command line: a `PATH`, or `--shell NAME` |
 //! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
+//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.so` |
 //! | 4 | `$XDG_DATA_HOME/gnoblin/shells/` |
 //! | 5 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
 //!
@@ -20,12 +20,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::candidate::{
-    Candidate, DEFAULT_NAME, DirectoryProblem, PathOutcome, candidates_at, conventional_candidates,
+    Candidate, DEFAULT_NAME, DirectoryProblem, PathOutcome, candidates_at, conventional_candidate,
     scan_shells_directory,
 };
 use crate::environment::Environment;
 use crate::error::{DiscoveryError, Installed, Searched, nearest};
-use crate::language::Language;
 use crate::tier::{Request, Source, Tier};
 use crate::trace::Trace;
 
@@ -51,8 +50,6 @@ pub struct Selection {
     pub name: String,
     /// The file the loader opens. For a launcher it is the file the launcher names.
     pub path: PathBuf,
-    /// How to load it.
-    pub language: Language,
     /// The launcher file that named [`path`](Self::path), when one did.
     pub launcher: Option<PathBuf>,
     /// The launcher's `description`.
@@ -71,9 +68,8 @@ impl std::fmt::Display for Selection {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
-            "{} ({}) {}, chosen by tier {} ({})",
+            "{} {}, chosen by tier {} ({})",
             self.name,
-            self.language,
             self.path.display(),
             self.chosen_by.number(),
             self.chosen_by.as_str()
@@ -114,7 +110,7 @@ pub(crate) enum Pick {
 /// The shell a directory's candidates name when nobody asked for one by name: the only one; else the one named
 /// `default`; else none of them, and the caller reports an ambiguity. `None` for an empty list.
 ///
-/// Two forms of one name (`foo.so` and `foo.py`) are two candidates and so an ambiguity, as are two forms of
+/// Two forms of one name (`foo.so` and `foo.toml`) are two candidates and so an ambiguity, as are two forms of
 /// `default`.
 pub(crate) fn pick_default(candidates: Vec<Candidate>) -> Option<Pick> {
     if candidates.is_empty() {
@@ -172,7 +168,6 @@ impl<'a> Context<'a> {
         Ok(Selection {
             name: candidate.name.clone(),
             path: target.path.clone(),
-            language: target.language.clone(),
             launcher: target.launcher.clone(),
             description: target.description.clone(),
             chosen_by,
@@ -201,12 +196,7 @@ impl<'a> Context<'a> {
                 path: shown,
                 reason,
             }),
-            PathOutcome::Found(mut candidates) if candidates.len() == 1 => {
-                let candidate = candidates.remove(0);
-                let tier = source.tier();
-                self.select(&candidate, tier, Some(source))
-            }
-            PathOutcome::Found(candidates) => Err(self.ambiguous(candidates, None)),
+            PathOutcome::Found(candidate) => self.select(&candidate, source.tier(), Some(source)),
         }
     }
 
@@ -325,13 +315,9 @@ pub fn discover(environment: &Environment, request: &Request) -> Result<Option<S
 
     // Tier 3.
     match environment.config_dir() {
-        Some(directory) => match pick_default(conventional_candidates(&directory)) {
+        Some(directory) => match conventional_candidate(&directory) {
             None => trace.set(Tier::UserConfig, "none present"),
-            Some(Pick::One(candidate)) => return context.select(&candidate, Tier::UserConfig, None).map(Some),
-            Some(Pick::Many(candidates)) => {
-                trace.set(Tier::UserConfig, format!("{} shells", candidates.len()));
-                return Err(context.ambiguous(candidates, Some(trace)));
-            }
+            Some(candidate) => return context.select(&candidate, Tier::UserConfig, None).map(Some),
         },
         None => trace.set(Tier::UserConfig, "no home directory"),
     }

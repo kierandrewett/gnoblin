@@ -3,8 +3,7 @@
 //! ```toml
 //! # /usr/share/gnoblin/shells/tiler.toml
 //! module = "tiler/libtiler.so"     # relative to <core libdir>/gnoblin/shells/ (arch-correct, multiarch-safe)
-//! # path = "/opt/tiler/shell.py"   # alternative: absolute, `~/...`, or relative to this file
-//! # language = "native"            # only to override detection
+//! # path = "/opt/tiler/libtiler.so" # alternative: absolute, `~/...`, or relative to this file
 //! description = "A tiling shell"
 //! ```
 //!
@@ -18,19 +17,17 @@ use std::path::Path;
 
 use crate::candidate::Target;
 use crate::environment::Environment;
-use crate::language::Language;
 
 /// The parsed keys of a launcher file.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Launcher {
     module: Option<String>,
     path: Option<String>,
-    language: Option<Language>,
     description: Option<String>,
     warnings: Vec<String>,
 }
 
-/// Read the launcher file and find the module or script it names.
+/// Read the launcher file and find the module it names.
 ///
 /// The error is one line that says what is wrong with the launcher or its target; the caller adds the file name.
 pub(crate) fn resolve(file: &Path, environment: &Environment) -> Result<Target, String> {
@@ -72,10 +69,8 @@ pub(crate) fn resolve(file: &Path, environment: &Environment) -> Result<Target, 
     if path.extension().is_some_and(|extension| extension == "toml") {
         return Err(format!("its target {} is another launcher file", path.display()));
     }
-    let language = launcher.language.unwrap_or_else(|| Language::detect(&path));
     Ok(Target {
         path,
-        language,
         launcher: Some(file.to_path_buf()),
         description: launcher.description,
         warnings: launcher.warnings,
@@ -106,7 +101,6 @@ fn parse(text: &str) -> Result<Launcher, String> {
         match key.as_str() {
             "module" => launcher.module = Some(non_empty(key, string()?)?),
             "path" => launcher.path = Some(non_empty(key, string()?)?),
-            "language" => launcher.language = Some(Language::from_name(&non_empty(key, string()?)?)),
             "description" => launcher.description = Some(string()?),
             other => launcher.warnings.push(format!("unknown key `{other}`")),
         }
@@ -128,10 +122,8 @@ mod tests {
 
     #[test]
     fn every_key_is_read() {
-        let launcher =
-            parse("module = \"t/libt.so\"\nlanguage = \"native\"\ndescription = \"A tiler\"\n").expect("valid");
+        let launcher = parse("module = \"t/libt.so\"\ndescription = \"A tiler\"\n").expect("valid");
         assert_eq!(launcher.module.as_deref(), Some("t/libt.so"));
-        assert_eq!(launcher.language, Some(Language::Native));
         assert_eq!(launcher.description.as_deref(), Some("A tiler"));
     }
 

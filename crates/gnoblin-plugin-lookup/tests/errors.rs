@@ -50,7 +50,7 @@ fn without_a_home_nothing_is_selected() {
 #[test]
 fn an_ambiguity_lists_the_candidates_then_where_it_looked_then_the_remedies() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/lines.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/lines.so");
     let module = sandbox.touch("opt/tiler/libtiler.so");
     sandbox.write(
         "home/.local/share/gnoblin/shells/tiler.toml",
@@ -58,13 +58,13 @@ fn an_ambiguity_lists_the_candidates_then_where_it_looked_then_the_remedies() {
     );
     let expected = format!(
         "several shells are equally preferred:
-  lines  <root>/home/.local/share/gnoblin/shells/lines.py  (python)
-  tiler  <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so  (native)
+  lines  <root>/home/.local/share/gnoblin/shells/lines.so
+  tiler  <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
 
 Looked in this order:
   1. command line            not given
   2. GNOBLIN_SHELL           not set
-  3. <root>/home/.config/gnoblin/shell.{{so,py,js,mjs,ts,mts}}   none present
+  3. <root>/home/.config/gnoblin/shell.so   none present
   4. <root>/home/.local/share/gnoblin/shells/  2 shells
   5. <root>/usr-local/share/gnoblin/shells/  not reached;  <root>/usr/share/gnoblin/shells/  not reached
 
@@ -74,37 +74,14 @@ Looked in this order:
 }
 
 #[test]
-fn an_ambiguity_among_the_conventional_files_names_both() {
-    let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.so");
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    let text = failure(&sandbox, &Request::Discover);
-    assert!(
-        text.starts_with(
-            "several shells are equally preferred:
-  shell  <root>/home/.config/gnoblin/shell.so  (native)
-  shell  <root>/home/.config/gnoblin/shell.ts  (ts)
-
-Looked in this order:
-"
-        ),
-        "{text}"
-    );
-    assert!(
-        text.contains("  3. <root>/home/.config/gnoblin/shell.{so,py,js,mjs,ts,mts}   2 shells\n"),
-        "{text}"
-    );
-}
-
-#[test]
 fn an_ambiguous_name_has_no_trace_because_it_looked_nowhere_else() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/foo.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/foo.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/foo/shell.so");
     let expected = format!(
         "several shells are equally preferred:
-  foo  <root>/home/.local/share/gnoblin/shells/foo.py  (python)
-  foo  <root>/home/.local/share/gnoblin/shells/foo.so  (native)
+  foo  <root>/home/.local/share/gnoblin/shells/foo -> <root>/home/.local/share/gnoblin/shells/foo/shell.so
+  foo  <root>/home/.local/share/gnoblin/shells/foo.so
 
 {REMEDIES}"
     );
@@ -115,12 +92,12 @@ fn an_ambiguous_name_has_no_trace_because_it_looked_nowhere_else() {
 fn a_missing_name_lists_what_is_installed_and_the_nearest_match() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/tiler.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/lines.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/lines.so");
     let expected = "no shell named \"tilr\" (from the command line).
 Did you mean \"tiler\"?
 
 Installed shells:
-  lines  <root>/home/.local/share/gnoblin/shells/lines.py
+  lines  <root>/home/.local/share/gnoblin/shells/lines.so
   tiler  <root>/home/.local/share/gnoblin/shells/tiler.so
 
 Looked in:
@@ -178,16 +155,16 @@ Did you mean --shell tiler?    (a path needs a `/`, as in ./tiler)"
 #[test]
 fn an_unusable_shell_says_what_is_wrong_with_it() {
     let sandbox = Sandbox::new();
-    sandbox.write("usr/share/gnoblin/shells/tiler.toml", "path = \"/opt/gone/shell.py\"\n");
+    sandbox.write("usr/share/gnoblin/shells/tiler.toml", "path = \"/opt/gone/shell.so\"\n");
     assert_eq!(
         failure(&sandbox, &Request::Name("tiler".to_owned())),
         "the shell \"tiler\" cannot be used (from the command line):
-  <root>/usr/share/gnoblin/shells/tiler.toml: its target /opt/gone/shell.py does not exist"
+  <root>/usr/share/gnoblin/shells/tiler.toml: its target /opt/gone/shell.so does not exist"
     );
     assert_eq!(
         failure(&sandbox, &Request::Discover),
         "the shell \"tiler\" cannot be used:
-  <root>/usr/share/gnoblin/shells/tiler.toml: its target /opt/gone/shell.py does not exist"
+  <root>/usr/share/gnoblin/shells/tiler.toml: its target /opt/gone/shell.so does not exist"
     );
 }
 
@@ -197,7 +174,7 @@ fn a_directory_without_a_shell_file_says_what_to_put_in_it() {
     sandbox.dir("work/mine");
     assert_eq!(
         failure(&sandbox, &Request::Path(PathBuf::from("mine"))),
-        "mine: is a directory with no shell.{so,py,js,mjs,ts,mts} in it (from the command line)."
+        "mine: is a directory with no shell.so in it (from the command line)."
     );
 }
 
@@ -213,14 +190,14 @@ fn a_name_that_cannot_be_a_name_says_to_give_a_path() {
 #[test]
 fn an_ambiguity_whose_candidate_is_broken_says_so_in_the_list() {
     let sandbox = Sandbox::new();
-    sandbox.write("usr/share/gnoblin/shells/broken.toml", "path = \"/opt/gone.py\"\n");
+    sandbox.write("usr/share/gnoblin/shells/broken.toml", "path = \"/opt/gone.so\"\n");
     sandbox.touch("usr/share/gnoblin/shells/fine.so");
     let text = failure(&sandbox, &Request::Discover);
     assert!(
         text.starts_with(
             "several shells are equally preferred:
-  broken  <root>/usr/share/gnoblin/shells/broken.toml  (unusable: its target /opt/gone.py does not exist)
-  fine    <root>/usr/share/gnoblin/shells/fine.so  (native)
+  broken  <root>/usr/share/gnoblin/shells/broken.toml  (unusable: its target /opt/gone.so does not exist)
+  fine    <root>/usr/share/gnoblin/shells/fine.so
 "
         ),
         "{text}"
