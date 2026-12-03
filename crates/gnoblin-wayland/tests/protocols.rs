@@ -310,6 +310,10 @@ struct App {
     scroll_steps: Vec<(wl_pointer::Axis, i32)>,
     /// The motion vectors a relative pointer received.
     relative: Vec<(f64, f64)>,
+    /// Whether the pointer frame being received carries a motion, and a relative motion.
+    frame_moves: (bool, bool),
+    /// The same two for each pointer frame received.
+    framed_moves: Vec<(bool, bool)>,
     // Touch.
     /// The `wl_touch` this connection created, once the seat offered touch.
     touch: Option<wl_touch::WlTouch>,
@@ -643,6 +647,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 surface_x, surface_y, ..
             } => {
                 state.pointer_motions += 1;
+                state.frame_moves.0 = true;
                 state.pointer_x = surface_x;
                 state.pointer_y = surface_y;
             }
@@ -654,7 +659,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                     .pointer_button_edges
                     .push((button, edge == WEnum::Value(wl_pointer::ButtonState::Pressed)));
             }
-            wl_pointer::Event::Frame => state.pointer_frames += 1,
+            wl_pointer::Event::Frame => {
+                state.pointer_frames += 1;
+                let moves = std::mem::take(&mut state.frame_moves);
+                state.framed_moves.push(moves);
+            }
             wl_pointer::Event::Axis {
                 axis: WEnum::Value(axis),
                 value,
@@ -759,6 +768,7 @@ impl Dispatch<zwp_relative_pointer_v1::ZwpRelativePointerV1, ()> for App {
     ) {
         if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } = event {
             state.relative.push((dx, dy));
+            state.frame_moves.1 = true;
         }
     }
 }
@@ -1233,6 +1243,48 @@ fn a_locked_pointer_reports_a_mouse_as_relative_motion() {
             (state.pointer_x, state.pointer_y),
             (105.0, 80.0),
             "and moves the pointer by it"
+        );
+    });
+}
+
+/// A pointer that is not locked sends each move's vector in the frame that carries its position. The failure this prevents:
+/// the vector went out in a frame of its own after the position's, and Xwayland, which moves its pointer by a vector that
+/// comes without a position, moved the X11 pointer a second time, so an X11 client saw its presses at points the pointer
+/// never was (a click at (1000, 600) after a move of (700, 200) was also a press at (1700, 800)).
+#[test]
+fn an_unlocked_pointer_sends_each_vector_in_the_frame_of_its_position() {
+    let session = Session::start();
+    session.run(|session| {
+        let mut held = Pointed::map(session, "org.gnoblin.Vectors");
+        let relatives: zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1 = held
+            .client
+            .globals
+            .bind(&held.client.qh, 1..=1, ())
+            .expect("the session advertises zwp_relative_pointer_manager_v1");
+        let _relative = relatives.get_relative_pointer(&held.pointer, &held.client.qh, ());
+        session.move_pointer(held.at(100, 75));
+        held.client.wait_for(|state| state.pointer_enters == 1);
+        held.client.roundtrip();
+        held.client.state.relative.clear();
+        held.client.state.framed_moves.clear();
+
+        // A device that states a place (a tablet, a virtual pointer), then one that states a distance (a mouse).
+        session.move_pointer(held.at(120, 85));
+        session.move_pointer_by(5, 5);
+        let state = held.client.wait_for(|state| {
+            state.relative.len() == 2 && state.framed_moves.iter().filter(|moves| moves.1).count() == 2
+        });
+        assert_eq!(state.relative, vec![(20.0, 10.0), (5.0, 5.0)]);
+        let moves: Vec<(bool, bool)> = state
+            .framed_moves
+            .iter()
+            .copied()
+            .filter(|moves| moves.0 || moves.1)
+            .collect();
+        assert_eq!(
+            moves,
+            vec![(true, true), (true, true)],
+            "each frame that moves the pointer carries the position and the vector together"
         );
     });
 }

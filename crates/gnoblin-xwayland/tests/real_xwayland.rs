@@ -27,7 +27,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, CreateGCAux, CreateWindowAux, EventMask, PropMode,
-    Rectangle, WindowClass,
+    Rectangle, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, WindowClass,
 };
 use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
@@ -46,6 +46,9 @@ use gnoblin_xwayland::{Capabilities, Handle, Settings, Status, Xwayland};
 /// The stand-in shell the window-request tests of `gnoblin-wayland` use: it holds the tree, reads what the compositor
 /// publishes and writes the answers a real shell writes. It is the same code, so the two suites cannot drift apart.
 use gnoblin_wayland_testkit::session::shell::Shell;
+
+/// The real Wayland client of the testkit, which copies for an X11 client to paste.
+use gnoblin_wayland_testkit::session::{CLIPBOARD_BYTES, Client as WaylandClient};
 
 /// How long a test waits for a state before failing.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -106,6 +109,8 @@ struct SessionHandle {
     control: ControlHandle,
     observation: std::sync::Arc<std::sync::Mutex<SessionSnapshot>>,
     xwayland: Handle,
+    /// The session's Wayland socket, for a Wayland client beside the X11 ones.
+    socket: PathBuf,
 }
 
 impl SessionHandle {
@@ -187,7 +192,7 @@ impl Session {
         settings.runtime_dir = Some(runtime);
         let socket = directory.path().join("wayland-0.sock");
         let config = Config {
-            socket_path: Some(socket),
+            socket_path: Some(socket.clone()),
             tree,
             window_manager: Some(gnoblin_std_wm::factory()),
             ..Config::default()
@@ -205,6 +210,7 @@ impl Session {
             control: server.control(),
             observation: server.observation(),
             xwayland: handle,
+            socket,
         };
         Self {
             directory,
@@ -1771,11 +1777,7 @@ impl SessionHandle {
 
     /// Moves the pointer to the middle of `window` once it is drawn, and clicks the left button there.
     fn click_middle_of(&self, window: &ObservedWindow) {
-        let deadline = Instant::now() + TIMEOUT;
-        while !matches!(self.control.drawn_node(window.id), Some(Some(_))) {
-            assert!(Instant::now() < deadline, "the window {} was never drawn", window.title);
-            thread::sleep(Duration::from_millis(10));
-        }
+        self.wait_drawn(window);
         let geometry = window.geometry;
         let middle = |start: i32, length: u32| start + i32::try_from(length / 2).expect("a length that fits");
         self.control.inject_input(InputEvent::PointerMotion {
@@ -1967,5 +1969,362 @@ fn an_x11_window_the_shell_focuses_and_raises_gets_the_keys_and_the_clicks_on_it
         client.wait_for_event("the left button pressed on the window the shell raised", |event| {
             matches!(event, Event::ButtonPress(button) if button.event == lower && button.detail == X_BUTTON_LEFT)
         });
+    });
+}
+
+/// `BTN_MIDDLE` from `linux/input-event-codes.h`, which an X server calls button 2.
+const BTN_MIDDLE: u32 = 0x112;
+const X_BUTTON_MIDDLE: u8 = 2;
+
+/// The pointer events a toolkit reads to select text with a drag and to paste with the middle button.
+impl XClient {
+    /// Selects the window's button, motion-with-a-button-held and focus events on top of the ones it was created with.
+    fn listen_for_pointer(&self, window: u32) {
+        self.connection
+            .change_window_attributes(
+                window,
+                &ChangeWindowAttributesAux::new().event_mask(
+                    EventMask::STRUCTURE_NOTIFY
+                        | EventMask::EXPOSURE
+                        | EventMask::PROPERTY_CHANGE
+                        | EventMask::BUTTON_PRESS
+                        | EventMask::BUTTON_RELEASE
+                        | EventMask::BUTTON_MOTION
+                        | EventMask::FOCUS_CHANGE,
+                ),
+            )
+            .expect("an event mask request");
+        self.connection.flush().expect("the request reaches the server");
+    }
+
+    /// Every button and motion event the client hears up to and including the one `last` picks, which fails the test
+    /// with `what` and the events heard when it never comes.
+    #[track_caller]
+    fn pointer_events_until(&self, what: &str, last: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let mut heard = Vec::new();
+        let deadline = Instant::now() + TIMEOUT;
+        while Instant::now() < deadline {
+            while let Some(event) = self.connection.poll_for_event().expect("an event") {
+                let done = last(&event);
+                if matches!(
+                    event,
+                    Event::ButtonPress(_) | Event::ButtonRelease(_) | Event::MotionNotify(_)
+                ) {
+                    heard.push(event);
+                }
+                if done {
+                    return heard;
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!(
+            "the client never heard {what}; it heard {:#?}",
+            heard.iter().map(describe_pointer).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// A button or motion event as its kind, button and place in its window, which is what the drag test compares.
+fn describe_pointer(event: &Event) -> String {
+    match event {
+        Event::ButtonPress(press) => format!("press {} at ({}, {})", press.detail, press.event_x, press.event_y),
+        Event::ButtonRelease(release) => format!(
+            "release {} at ({}, {})",
+            release.detail, release.event_x, release.event_y
+        ),
+        Event::MotionNotify(motion) => format!("motion at ({}, {})", motion.event_x, motion.event_y),
+        other => describe(other),
+    }
+}
+
+impl SessionHandle {
+    /// Waits until `window` is drawn, so the pointer over it finds its surface.
+    fn wait_drawn(&self, window: &ObservedWindow) {
+        let deadline = Instant::now() + TIMEOUT;
+        while !matches!(self.control.drawn_node(window.id), Some(Some(_))) {
+            assert!(Instant::now() < deadline, "the window {} was never drawn", window.title);
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Moves the pointer to `offset` from the top left corner of `window`.
+    fn point_into(&self, window: &ObservedWindow, offset: (i32, i32)) {
+        self.control.inject_input(InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output: OutputId::new(0),
+            position: Point {
+                x: window.geometry.x + offset.0,
+                y: window.geometry.y + offset.1,
+            },
+        });
+    }
+
+    fn button(&self, button: u32, pressed: bool) {
+        self.control.inject_input(InputEvent::PointerButton {
+            device: DeviceId::VIRTUAL,
+            button,
+            pressed,
+        });
+    }
+}
+
+/// An X11 client hears a click where the pointer is, a drag that selects text as one press, its moves and one release
+/// where the pointer is, and a middle click in another X11 window pastes the text the drag selected.
+#[test]
+fn an_x11_client_hears_a_click_and_a_drag_where_they_are_and_a_middle_click_pastes_its_selection() {
+    // The failure this prevents (gnoblin-9ie6, the 2026-12-03 human-input run): every pointer move reached Xwayland as a
+    // position and then, in a frame of its own, its vector, which Xwayland applied as a second move. An X11 client heard
+    // its presses at points the pointer never was, so a click missed, a drag selected the wrong text and the middle
+    // click pasted somewhere else.
+    let Some(path) = xwayland_with_surfaces() else {
+        return;
+    };
+    let session = Session::start(real_settings(), Some(path));
+    let xwayland = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        let display = wait_ready(&xwayland);
+        let selecting = XClient::connect(display);
+        let source = selecting.create_window("selecting window", "Selecting", false);
+        selecting.listen_for_pointer(source);
+        selecting.map(source);
+        let source_managed = handle.wait_for_focused("selecting window");
+        selecting.paint(source);
+        handle.wait_drawn(&source_managed);
+
+        // A click, after a move from elsewhere on the window.
+        handle.point_into(&source_managed, (250, 170));
+        handle.point_into(&source_managed, (40, 30));
+        handle.button(BTN_LEFT, true);
+        handle.button(BTN_LEFT, false);
+        let click = selecting.pointer_events_until(
+            "the click's release",
+            |event| matches!(event, Event::ButtonRelease(release) if release.detail == X_BUTTON_LEFT),
+        );
+        let presses: Vec<String> = click
+            .iter()
+            .filter(|event| matches!(event, Event::ButtonPress(_) | Event::ButtonRelease(_)))
+            .map(describe_pointer)
+            .collect();
+        assert_eq!(
+            presses,
+            ["press 1 at (40, 30)", "release 1 at (40, 30)"],
+            "the click is one press and one release where the pointer is"
+        );
+
+        // A drag that selects: press, move with the button held, release further on.
+        handle.button(BTN_LEFT, true);
+        handle.point_into(&source_managed, (100, 60));
+        handle.point_into(&source_managed, (160, 90));
+        handle.button(BTN_LEFT, false);
+        let drag = selecting.pointer_events_until(
+            "the drag's release",
+            |event| matches!(event, Event::ButtonRelease(release) if release.detail == X_BUTTON_LEFT),
+        );
+        let described: Vec<String> = drag.iter().map(describe_pointer).collect();
+        assert_eq!(
+            described,
+            [
+                "press 1 at (40, 30)",
+                "motion at (100, 60)",
+                "motion at (160, 90)",
+                "release 1 at (160, 90)"
+            ],
+            "the drag is heard where the pointer went"
+        );
+        let Some(Event::ButtonRelease(release)) = drag.last() else {
+            unreachable!("the events end with the release");
+        };
+        // The client owns PRIMARY with the text it selected, as a terminal does at the end of a drag.
+        let primary = u32::from(AtomEnum::PRIMARY);
+        selecting
+            .connection
+            .set_selection_owner(source, primary, release.time)
+            .expect("a selection owner request");
+        selecting.connection.flush().expect("the request reaches the server");
+        assert_eq!(
+            selecting
+                .connection
+                .get_selection_owner(primary)
+                .expect("an owner request")
+                .reply()
+                .expect("the owner")
+                .owner,
+            source,
+            "the selecting window owns PRIMARY"
+        );
+
+        // A second X11 client's window takes the focus, and a middle click on it asks for PRIMARY.
+        let pasting = XClient::connect(display);
+        let target = pasting.create_window("pasting window", "Pasting", false);
+        pasting.listen_for_pointer(target);
+        pasting.map(target);
+        let target_managed = handle.wait_for_focused("pasting window");
+        pasting.paint(target);
+        handle.wait_drawn(&target_managed);
+
+        // The selecting client answers the request.
+        let text = b"selected by a drag";
+        let utf8 = selecting.atom("UTF8_STRING");
+        let pasted = middle_click_paste(handle, &pasting, &target_managed, target, |heard| {
+            while let Some(event) = selecting.connection.poll_for_event().expect("an event") {
+                if let Event::SelectionRequest(request) = event {
+                    let property = if request.target == utf8 {
+                        selecting
+                            .connection
+                            .change_property8(PropMode::REPLACE, request.requestor, request.property, utf8, text)
+                            .expect("a property");
+                        request.property
+                    } else {
+                        x11rb::NONE
+                    };
+                    let notify = SelectionNotifyEvent {
+                        response_type: SELECTION_NOTIFY_EVENT,
+                        sequence: 0,
+                        time: request.time,
+                        requestor: request.requestor,
+                        selection: request.selection,
+                        target: request.target,
+                        property,
+                    };
+                    selecting
+                        .connection
+                        .send_event(false, request.requestor, EventMask::NO_EVENT, notify)
+                        .expect("a selection notify");
+                    selecting.connection.flush().expect("the answer reaches the server");
+                    heard.push(format!(
+                        "selecting: a request for {:#x} from {:#x}",
+                        request.target, request.requestor
+                    ));
+                } else {
+                    heard.push(format!("selecting: {}", describe(&event)));
+                }
+            }
+        });
+        assert_eq!(
+            String::from_utf8_lossy(&pasted),
+            String::from_utf8_lossy(text),
+            "the middle click pastes the text the drag selected"
+        );
+    });
+}
+
+/// Middle-clicks `target` (the X11 window `window` of `pasting`) and pastes PRIMARY into it as a terminal does: it asks for
+/// `UTF8_STRING` at the time of the press and reads the property it is given. `serve` runs while the paste is waiting, for
+/// whichever client owns the selection to answer, and notes what it heard for the failure message.
+#[track_caller]
+fn middle_click_paste(
+    handle: &SessionHandle,
+    pasting: &XClient,
+    target: &ObservedWindow,
+    window: u32,
+    mut serve: impl FnMut(&mut Vec<String>),
+) -> Vec<u8> {
+    handle.point_into(target, (50, 50));
+    handle.button(BTN_MIDDLE, true);
+    handle.button(BTN_MIDDLE, false);
+    let middle = pasting.pointer_events_until(
+        "the middle button pressed",
+        |event| matches!(event, Event::ButtonPress(press) if press.detail == X_BUTTON_MIDDLE),
+    );
+    let Some(Event::ButtonPress(press)) = middle.last() else {
+        unreachable!("the events end with the press");
+    };
+    assert_eq!(
+        (press.event, press.event_x, press.event_y),
+        (window, 50, 50),
+        "the middle click is on the pasting window where the pointer is"
+    );
+    let primary = u32::from(AtomEnum::PRIMARY);
+    let utf8 = pasting.atom("UTF8_STRING");
+    let into = pasting.atom("GNOBLIN_PASTE");
+    pasting
+        .connection
+        .convert_selection(window, primary, utf8, into, press.time)
+        .expect("a convert request");
+    pasting.connection.flush().expect("the request reaches the server");
+
+    let deadline = Instant::now() + TIMEOUT;
+    let mut heard = Vec::new();
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "the middle click pasted nothing; the clients heard {heard:#?}"
+        );
+        serve(&mut heard);
+        while let Some(event) = pasting.connection.poll_for_event().expect("an event") {
+            if let Event::SelectionNotify(notify) = event
+                && notify.requestor == window
+            {
+                assert_eq!(notify.property, into, "the selection was converted, not refused");
+                return pasting
+                    .connection
+                    .get_property(true, window, into, AtomEnum::ANY, 0, 1024)
+                    .expect("a property request")
+                    .reply()
+                    .expect("the pasted property")
+                    .value;
+            }
+            heard.push(format!("pasting: {}", describe(&event)));
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A middle click in an X11 window pastes the primary selection a Wayland client made, as text selected in foot pastes
+/// into an X11 terminal.
+#[test]
+fn a_middle_click_in_an_x11_window_pastes_the_primary_selection_of_a_wayland_client() {
+    // The failure this prevents (gnoblin-9ie6, F3 of the 2026-12-03 human-input run): text selected in foot pasted
+    // nothing into an X11 window with the middle button.
+    use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1;
+
+    let Some(path) = xwayland_with_surfaces() else {
+        return;
+    };
+    let session = Session::start(real_settings(), Some(path));
+    let xwayland = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        let display = wait_ready(&xwayland);
+        let mut wayland = WaylandClient::connect(&handle.socket);
+        let _devices = wayland.seat_devices();
+        let manager: ZwpPrimarySelectionDeviceManagerV1 = wayland
+            .globals
+            .bind(&wayland.qh, 1..=1, ())
+            .expect("the session serves the primary selection");
+        let device = manager.get_device(&wayland.seat, &wayland.qh, ());
+        let _window = wayland.map_solid_window(
+            "org.gnoblin.Selecting",
+            "wayland selecting window",
+            (300, 200),
+            [0, 0, 0, 255],
+        );
+        handle.wait_for_focused("wayland selecting window");
+        wayland.wait_until("the keyboard's enter", |state| state.keyboard_enters > 0);
+        let source = manager.create_source(&wayland.qh, ());
+        source.offer("text/plain;charset=utf-8".to_owned());
+        device.set_selection(Some(&source), wayland.state.last_serial);
+        wayland.roundtrip();
+
+        let pasting = XClient::connect(display);
+        let target = pasting.create_window("x11 pasting window", "Pasting", false);
+        pasting.listen_for_pointer(target);
+        pasting.map(target);
+        let target_managed = handle.wait_for_focused("x11 pasting window");
+        pasting.paint(target);
+        handle.wait_drawn(&target_managed);
+        let pasted = middle_click_paste(handle, &pasting, &target_managed, target, |heard| {
+            wayland.roundtrip();
+            if let Some(sent) = wayland.state.primary_sends.last()
+                && heard.last() != Some(&format!("wayland: sent {sent}"))
+            {
+                heard.push(format!("wayland: sent {sent}"));
+            }
+        });
+        assert_eq!(
+            String::from_utf8_lossy(&pasted),
+            String::from_utf8_lossy(CLIPBOARD_BYTES),
+            "the middle click pastes what the Wayland client selected"
+        );
     });
 }
