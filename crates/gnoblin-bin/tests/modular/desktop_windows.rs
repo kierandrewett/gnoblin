@@ -1,0 +1,114 @@
+//! The window management of the built-in desktop, driven the way a person drives it: real windows, a virtual pointer and keyboard, and
+//! what the compositor's tree then holds (where each window is, which is on top, which has the keyboard). The tree is read rather than
+//! a picture of the output: a capture of the headless output is not reliable after a partial redraw (gnoblin-kwcs).
+
+use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix};
+use crate::support::{Mapper, Window, flag_of, scene, snapshot};
+
+/// The left pointer button.
+const BUTTON_LEFT: u32 = 0x110;
+
+/// The size of the headless output.
+const SCREEN: (u32, u32) = (1024, 768);
+
+/// Starts the session with the built-in desktop and waits until it serves. The prefix is the session's install: keep it for the session's
+/// life, bound before the session so it is dropped after it.
+fn start() -> (Prefix, Gnoblin) {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the desktop serves in process", |line| {
+        line.contains("serves in process")
+    });
+    (prefix, session)
+}
+
+/// The window of `app` as the compositor holds it.
+fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
+    scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
+}
+
+/// Maps one window of `app` from a client of its own that asks for the desktop's titlebar, and waits until the tree holds it placed.
+fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
+    let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+    client.map_window_sized(app, app, size.0, size.1);
+    session.wait_for(&format!("{app} is in the tree"), |session| {
+        window_of(session, app).is_some_and(|window| window.width > 0.0)
+    });
+    client
+}
+
+/// Waits until the window of `app` has the keyboard.
+fn wait_focused(session: &mut Gnoblin, app: &str) {
+    session.wait_for(&format!("{app} has the keyboard"), |session| {
+        flag_of(&session.ipc(), app, "focused")
+    });
+}
+
+/// Each window's parent node and place among its siblings, by app id: the stacking order the tree holds, back to front within a parent.
+fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "window")
+        .map(|node| (node.app_id, node.parent, node.index))
+        .collect()
+}
+
+#[test]
+fn new_windows_do_not_land_on_one_another() {
+    // gnoblin-sn3p: ten terminals opened one after another all landed on one rectangle. A window is placed before its titlebar exists,
+    // so its frame's corner sat a titlebar away from the corner of the one before, and the check for a taken corner never matched.
+    let (_prefix, mut session) = start();
+    let apps = ["one", "two", "three", "four", "five", "six"];
+    let mut clients = Vec::new();
+    for app in apps {
+        clients.push(open(&mut session, app, (700, 500)));
+    }
+    let windows = scene(&session.ipc());
+    for (at, first) in windows.iter().enumerate() {
+        for second in &windows[at + 1..] {
+            assert!(
+                (first.x - second.x).abs() >= 16.0 || (first.y - second.y).abs() >= 16.0,
+                "{} at ({}, {}) and {} at ({}, {}) are on one another: {windows:?}",
+                first.app_id,
+                first.x,
+                first.y,
+                second.app_id,
+                second.x,
+                second.y
+            );
+        }
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_window_that_opens_focused_is_on_top() {
+    // gnoblin-sn3p reported the first of ten windows drawn on top while the newest held the keyboard. The tree puts the window that
+    // opens focused last under the root, above one a person clicked before; this keeps it so.
+    let (_prefix, mut session) = start();
+    let _first = open(&mut session, "first", (600, 450));
+    let _second = open(&mut session, "second", (600, 450));
+    wait_focused(&mut session, "second");
+    // A click on the first window focuses and raises it.
+    let first = window_of(&session, "first").expect("the first window");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to((first.x + 20.0) as u32, (first.y + 20.0) as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "first");
+
+    let _third = open(&mut session, "third", (600, 450));
+    wait_focused(&mut session, "third");
+    session.wait_for("the window that opened focused is on top of the others", |session| {
+        let order = stacking(session);
+        let Some((_, parent, index)) = order.iter().find(|(app, _, _)| app == "third").cloned() else {
+            return false;
+        };
+        order
+            .iter()
+            .filter(|(app, _, _)| app != "third")
+            .all(|(_, other_parent, other_index)| *other_parent == parent && *other_index < index)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

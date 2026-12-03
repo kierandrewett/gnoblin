@@ -16,6 +16,7 @@
 mod support;
 
 mod default_desktop;
+mod desktop_windows;
 mod document;
 mod js_esm;
 mod motion;

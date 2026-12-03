@@ -707,8 +707,8 @@ name = "occupied"
 type = "list<object:layout_rect>"
 since = "0.2.0"
 
-# After the spot is chosen, a window that would sit exactly on the top-left corner of another is moved back toward the area's origin one
-# step at a time, so a cascade that ran out of room does not pile windows on one point.
+# After the spot is chosen, a window whose top-left corner would be less than a step from another's on both axes is moved back toward the
+# area's origin one step at a time, so a cascade that ran out of room does not pile windows on one point.
 [[object.property]]
 name = "apart"
 type = "bool"
