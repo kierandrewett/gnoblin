@@ -14,8 +14,10 @@ use gnoblin_backend::headless::{DEFAULT_CONNECTOR, DEFAULT_MODE, HeadlessHandle}
 use gnoblin_backend::nested::{Nested, NestedConfig};
 use gnoblin_config::{Output, OutputPosition, OutputTransform, Outputs};
 use gnoblin_output::DisplayMode;
-use gnoblin_types::{OutputId, Rect, Scale};
+use gnoblin_render::transaction::TreeValue;
+use gnoblin_types::{NodeId, OutputId, Rect, Scale};
 use gnoblin_wayland::{Config, Server};
+use session::shell::Shell;
 use session::{Handle, Session};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -854,6 +856,168 @@ fn a_section_applied_to_one_monitor_reaches_the_next_monitor_on_its_connector() 
             .expect("a mode that covers pixels");
         let second = id_of(handle, "Virtual-2");
         wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 320, 240));
+    });
+}
+
+/// Plugs the 640x480 monitor that reports `identity` into Virtual-2.
+fn plug_monitor(outputs: &HeadlessHandle, identity: &str) {
+    outputs
+        .connect_identified_output(
+            "Virtual-2",
+            DisplayMode::new(640, 480, 60_000),
+            Scale::integral(1),
+            identity,
+        )
+        .expect("a mode that covers pixels");
+}
+
+/// Waits until the session presents on Virtual-2, then checks for a while that it composes it at its mode: how a factor
+/// a stored profile brings back is told from one that is slow to arrive.
+#[track_caller]
+fn stays_unsupersampled(handle: &Handle) {
+    let output = id_of(handle, "Virtual-2");
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        assert_eq!(
+            supersample_of(handle, output),
+            Some(Scale::IDENTITY),
+            "the factor the document no longer names came back"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Plugs monitor A into Virtual-2 and gives it `supersample 2` from the document, then swaps it for monitor B, which
+/// takes the section as well: each has a profile that holds the factor. Returns B's output.
+fn supersample_two_monitors(handle: &Handle, outputs: &HeadlessHandle) -> OutputId {
+    id_of(handle, DEFAULT_CONNECTOR);
+    plug_monitor(outputs, "AAA:1:1");
+    let first = id_of(handle, "Virtual-2");
+    commit(
+        handle,
+        None,
+        sections([(
+            "Virtual-2",
+            Output {
+                supersample: Some(2),
+                ..Output::default()
+            },
+        )]),
+    );
+    until("monitor A supersampled twice", || {
+        (supersample_of(handle, first) == Some(Scale::integral(2))).then_some(())
+    });
+    unplug(handle, outputs, first);
+    plug_monitor(outputs, "BBB:2:2");
+    let second = id_of(handle, "Virtual-2");
+    until("monitor B supersampled twice", || {
+        (supersample_of(handle, second) == Some(Scale::integral(2))).then_some(())
+    });
+    second
+}
+
+#[test]
+fn a_setting_deleted_from_a_section_does_not_come_back_with_an_earlier_monitor() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let second = supersample_two_monitors(handle, &outputs);
+
+        // The section leaves the document while B is on the connector.
+        commit(handle, None, None);
+        until("monitor B composed at its mode", || {
+            (supersample_of(handle, second) == Some(Scale::IDENTITY)).then_some(())
+        });
+
+        // A comes back: the document has not named the factor since it was deleted.
+        unplug(handle, &outputs, second);
+        plug_monitor(&outputs, "AAA:1:1");
+        stays_unsupersampled(handle);
+    });
+}
+
+#[test]
+fn a_setting_deleted_while_its_connector_is_unplugged_comes_back_with_no_monitor() {
+    let (session, outputs) = Session::start_detached();
+    session.run(move |handle| {
+        let second = supersample_two_monitors(handle, &outputs);
+
+        // The section leaves the document while nothing is on the connector. Two syncs are a whole turn of the loop,
+        // so the commit is taken before the next monitor is plugged in.
+        unplug(handle, &outputs, second);
+        commit(handle, None, None);
+        assert!(handle.control.sync() && handle.control.sync(), "the loop turns");
+
+        for identity in ["BBB:2:2", "AAA:1:1"] {
+            plug_monitor(&outputs, identity);
+            stays_unsupersampled(handle);
+            let output = id_of(handle, "Virtual-2");
+            unplug(handle, &outputs, output);
+        }
+    });
+}
+
+/// The screen node announced after the first `after` for the monitor that reports `identity`.
+#[track_caller]
+fn screen_of(shell: &Shell, identity: &str, after: usize) -> NodeId {
+    until(&format!("a screen node for {identity}"), || {
+        shell
+            .screen_nodes()
+            .into_iter()
+            .skip(after)
+            .find(|node| shell.published(*node, "identity") == Some(TreeValue::Text(identity.to_owned())))
+    })
+}
+
+#[test]
+fn a_monitor_a_deleted_section_turned_off_comes_back_on() {
+    let (shell, hooks) = Shell::new();
+    let (session, outputs) = Session::start_shelled_detached(hooks);
+    session.run(move |handle| {
+        shell.attach();
+        id_of(handle, DEFAULT_CONNECTOR);
+        let row = Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480);
+
+        // Monitor A is turned off by the section, so its profile holds `enabled false`.
+        plug_monitor(&outputs, "AAA:1:1");
+        let first = id_of(handle, "Virtual-2");
+        commit(
+            handle,
+            None,
+            sections([(
+                "Virtual-2",
+                Output {
+                    enabled: Some(false),
+                    ..Output::default()
+                },
+            )]),
+        );
+        until("monitor A off", || {
+            handle
+                .windows()
+                .output_details()
+                .iter()
+                .all(|details| details.id != first)
+                .then_some(())
+        });
+
+        // Monitor B takes A's place and the section turns it off too.
+        outputs.disconnect_output(first);
+        let announced = shell.screen_nodes().len();
+        plug_monitor(&outputs, "BBB:2:2");
+        let node = screen_of(&shell, "BBB:2:2", announced);
+        shell.wait_published(node, "enabled", &TreeValue::Bool(false));
+
+        // The section leaves the document while B is on the connector, and B comes on.
+        commit(handle, None, None);
+        let second = id_of(handle, "Virtual-2");
+        wait_rect(handle, second, row);
+
+        // A comes back on, and stays on.
+        unplug(handle, &outputs, second);
+        plug_monitor(&outputs, "AAA:1:1");
+        let again = id_of(handle, "Virtual-2");
+        wait_rect(handle, again, row);
+        stays_at(handle, again, row);
     });
 }
 
