@@ -42,7 +42,8 @@
 //! 10. **The stored document is readable by another user.** `0700` directory,
 //!     `0600` file, owned by this user, or the load refuses.
 //! 11. **The config path depends on who asked.** One [`locate`] answers with one
-//!     order and one file name, which is the shell that discovery selects.
+//!     order and one file name: a `config.kdl` is preferred over the shell's file, and only without one does shell
+//!     discovery select the file.
 //! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
 //!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
