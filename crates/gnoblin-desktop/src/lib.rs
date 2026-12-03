@@ -8,7 +8,7 @@
 //!
 //! | part of the desktop                                              | std piece                       |
 //! | ---------------------------------------------------------------- | ------------------------------- |
-//! | four floating workspaces, `1` to `4`                             | `Workspace`, `FloatingLayout`   |
+//! | the workspaces `config.kdl` declares, in order, else `1` to `4`; each floating | `Workspace`, `FloatingLayout`   |
 //! | a titlebar on every window                                       | `Decorations`                   |
 //! | the window menu, with Always on top                              | `WindowMenus`                   |
 //! | the not-responding alert: Wait or Force quit                     | `NotRespondingAlerts`           |
@@ -33,8 +33,8 @@ use gnoblin::std::{
     WorkspaceSlideBinding, WorkspaceSlideBindingOptions, Workspaces,
 };
 
-/// The workspaces the desktop starts with, by id. The first is shown until another is selected.
-const WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
+/// The workspaces the desktop makes when the configuration declares none, by id. The first is shown until another is selected.
+const DEFAULT_WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
 
 /// How long showing another workspace slides, in milliseconds.
 const SHOW_MS: f64 = 250.0;
@@ -62,6 +62,31 @@ const MEDIA_KEYS: [(&str, &[&str]); 7] = [
     ("XF86AudioPrev", &["playerctl", "previous"]),
 ];
 
+/// The desktop's workspaces as (id, name), in order: the ones `config.kdl` declares (`workspaces { workspace "main" { name "Main" } }`),
+/// read from the seat's `workspaces` (one `id:name` item each), or `1` to `4` when it declares none. A declared workspace without a name
+/// is named by its id.
+fn workspace_list(g: &Gnoblin) -> gnoblin::Result<Vec<(String, String)>> {
+    let seat = g.host().node(gnoblin::host::NodeId(g.input()?.primary()?.seat()?));
+    let declared = match seat.get("workspaces") {
+        Ok(gnoblin::host::Value::Texts(items)) => items,
+        _ => Vec::new(),
+    };
+    if declared.is_empty() {
+        return Ok(DEFAULT_WORKSPACES
+            .iter()
+            .map(|id| ((*id).to_owned(), format!("Workspace {id}")))
+            .collect());
+    }
+    Ok(declared
+        .into_iter()
+        .map(|item| match item.split_once(':') {
+            Some((id, name)) if !name.is_empty() => (id.to_owned(), name.to_owned()),
+            Some((id, _)) => (id.to_owned(), id.to_owned()),
+            None => (item.clone(), item),
+        })
+        .collect())
+}
+
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
@@ -69,14 +94,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // A handle releases its object when it is dropped, so what the desktop leaves in place (a layout, a workspace, a binding) is
     // forgotten: the object then lasts as long as the generation.
     let workspaces = Workspaces::get(&objects)?;
-    for id in WORKSPACES {
+    for (id, name) in workspace_list(g)? {
         let floating = FloatingLayout::new(&objects)?;
         let options = WorkspaceOptions {
-            name: Some(format!("Workspace {id}")),
+            name: Some(name),
             gaps: None,
             layout: Some(floating.as_layout()?),
         };
-        let workspace = Workspace::new_with(&objects, id, options)?;
+        let workspace = Workspace::new_with(&objects, &id, options)?;
         workspaces.add(&workspace)?;
         std::mem::forget(floating);
         std::mem::forget(workspace);

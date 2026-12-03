@@ -88,3 +88,34 @@ fn with_no_shell_named_the_session_runs_the_built_in_desktop() {
     assert_eq!(panel.active(), ["4"], "there is no fifth workspace");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// A configuration that declares three workspaces with names.
+const DECLARED: &str = r#"workspaces {
+    workspace "main" { name "Main" }
+    workspace "web" { name "Web" }
+    workspace "code" { name "Code" }
+}
+"#;
+
+#[test]
+fn the_desktop_has_the_workspaces_the_configuration_declares() {
+    // E2E E3: the config's Main/Web/Code were shown nowhere; the desktop always made `1` to `4`.
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", DECLARED);
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the desktop serves in process", |line| {
+        line.contains("serves in process")
+    });
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    // Super+2 shows the second declared workspace: the desktop's own list is the configuration's, not one the compositor serves while
+    // the desktop names none.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows web", |_| panel.active() == ["web"]);
+    assert_eq!(panel.workspaces(), ["main", "web", "code"]);
+    assert_eq!(panel.names(), ["Main", "Web", "Code"]);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
