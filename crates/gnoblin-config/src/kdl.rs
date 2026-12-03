@@ -493,7 +493,7 @@ impl Lowerer {
         path: &Path,
     ) -> Option<Value> {
         let map_shape = shape.kind == ShapeKind::RecordMap;
-        let mut items: Vec<(Option<String>, &Node, usize)> = Vec::new();
+        let mut items: Vec<Item> = Vec::new();
         for node in nodes {
             self.spans.name(path.clone(), node.span);
             let block_form = node.name == field && node.args.is_empty();
@@ -512,7 +512,7 @@ impl Lowerer {
                     let key = child.args.first().map(|arg| arg.value.key_text());
                     let skip = usize::from(key.is_some());
                     let key = key.or_else(|| map_shape.then(|| child.name.clone()));
-                    items.push((key, child, skip));
+                    push_item(&mut items, key, child, skip);
                 }
                 continue;
             }
@@ -527,12 +527,13 @@ impl Lowerer {
                 );
                 continue;
             }
-            items.push((key.clone(), node, usize::from(key.is_some())));
+            push_item(&mut items, key.clone(), node, usize::from(key.is_some()));
         }
         // The entries go in the order they were written: a block entry (`output { DP-1 { … } }`) is merged into the first
         // block of its name, which may stand before a keyed node (`output "DP-1" { … }`) that a file wrote earlier than the
-        // entry, and the later file must win whichever form it used.
-        items.sort_by_key(|(_, node, _)| node.order);
+        // entry, and the later file must win whichever form it used. Keyed nodes of one key merge into one node whose
+        // children come from several files, so an entry is applied one file's children at a time.
+        items.sort_by_key(|(_, node, _, _)| node.order);
         let mut item_schema = schema.to_vec();
         item_schema.push("*".to_owned());
         // An entry written in the block form in one place and as a keyed node in another file is one entry: the later settings
@@ -540,17 +541,17 @@ impl Lowerer {
         if map_shape {
             let mut table = BTreeMap::new();
             let mut written_in: HashMap<String, Vec<FileId>> = HashMap::new();
-            for (key, node, skip) in items {
+            for (key, node, skip, file) in items {
                 let key = key.unwrap_or_default();
                 let at = path.key(&key);
                 self.spans.name(at.clone(), node.span);
                 let files = written_in.entry(key.clone()).or_default();
-                if files.contains(&node.span.file) {
+                if files.contains(&file) {
                     self.error(node.span, format!("`{key}` is written twice in `{field}`"));
                     continue;
                 }
-                files.push(node.span.file);
-                if let Some(item) = self.block_map(node, &item_schema, &at, skip) {
+                files.push(file);
+                if let Some(item) = self.block_map(&node, &item_schema, &at, skip) {
                     match table.entry(key) {
                         Entry::Occupied(mut earlier) => merge_into(earlier.get_mut(), Value::Map(item)),
                         Entry::Vacant(slot) => {
@@ -563,7 +564,7 @@ impl Lowerer {
         }
         let mut list: Vec<Value> = Vec::new();
         let mut by_key: HashMap<String, (usize, Vec<FileId>)> = HashMap::new();
-        for (key, node, skip) in items {
+        for (key, node, skip, file) in items {
             let keyed = key.zip(shape.key_field);
             // The same key again in another file is the same entry, so its values are written under the entry's index and
             // a problem with one names the file that wrote it; in one file it is a duplicate, which the list's own rules
@@ -571,11 +572,11 @@ impl Lowerer {
             let earlier = keyed
                 .as_ref()
                 .and_then(|(key, _)| by_key.get(key))
-                .filter(|(_, files)| !files.contains(&node.span.file))
+                .filter(|(_, files)| !files.contains(&file))
                 .map(|(index, _)| *index);
             let at = path.entry(earlier.unwrap_or(list.len()));
             self.spans.name(at.clone(), node.span);
-            let Some(mut item) = self.block_map(node, &item_schema, &at, skip) else {
+            let Some(mut item) = self.block_map(&node, &item_schema, &at, skip) else {
                 continue;
             };
             if let Some((key, key_field)) = keyed {
@@ -595,7 +596,7 @@ impl Lowerer {
                 );
                 match (earlier, by_key.get_mut(&key)) {
                     (Some(earlier), Some((_, files))) => {
-                        files.push(node.span.file);
+                        files.push(file);
                         merge_into(&mut list[earlier], Value::Map(item));
                         continue;
                     }
@@ -608,6 +609,38 @@ impl Lowerer {
             list.push(Value::Map(item));
         }
         Some(Value::List(list))
+    }
+}
+
+/// One entry of a collection: its key, its node, how many arguments the key takes, and the file that wrote the node's settings.
+type Item = (Option<String>, Node, usize, FileId);
+
+/// Adds the entry `node`. Nodes of one key that several files wrote were merged into one node whose children come from
+/// those files in turn; the entry goes in as one piece per file, ordered by where that file's children stand, so a later
+/// file's setting beats an earlier one's whichever form (keyed block or block entry) either used.
+fn push_item(items: &mut Vec<Item>, key: Option<String>, node: &Node, skip: usize) {
+    let mut files: Vec<FileId> = Vec::new();
+    for child in node.children.iter().flatten() {
+        if !files.contains(&child.span.file) {
+            files.push(child.span.file);
+        }
+    }
+    if files.len() < 2 {
+        items.push((key, node.clone(), skip, node.span.file));
+        return;
+    }
+    for file in files {
+        let children: Vec<Node> = node
+            .children
+            .iter()
+            .flatten()
+            .filter(|child| child.span.file == file)
+            .cloned()
+            .collect();
+        let mut piece = node.clone();
+        piece.order = children.iter().map(|child| child.order).min().unwrap_or(node.order);
+        piece.children = Some(children);
+        items.push((key.clone(), piece, skip, file));
     }
 }
 
