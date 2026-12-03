@@ -28,10 +28,13 @@ The built-in desktop is what a fresh install runs:
 - **New windows.** Each new window opens a step below and to the right of the one before it, so none covers another
   exactly.
 - **Moving and resizing.** `Super` and a left drag moves a window. `Super` and a right drag resizes it from the nearest
-  corner.
+  corner. Every window also resizes from its edges and corners, which show the resize cursor.
 - **Touchpad.** A three-finger swipe slides between workspaces.
-- **Titlebars.** Every window gets a titlebar. A right click on it opens the [window menu](/guides/window-menu), which has
+- **Titlebars.** Every window gets a titlebar. Its minimise, maximise and close buttons light up under the pointer, and a
+  double click maximises or restores the window. A right click opens the [window menu](/guides/window-menu), which has
   Always on top.
+- **Minimised windows.** A minimised window is hidden completely. `Super+Shift+H` brings back the newest minimised window,
+  with the keyboard focus.
 - **Window requests.** A window that asks to be maximised, minimised, made fullscreen, closed, moved or resized gets it.
 - **Unresponsive windows.** A window that stops answering gets an alert with Wait and Force quit.
 - **Media keys.** The volume, microphone and media keys run `wpctl` and `playerctl`.

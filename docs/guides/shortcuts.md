@@ -89,6 +89,7 @@ The [built-in desktop](/starting-gnoblin#the-built-in-desktop) binds these. A sh
 | `Super+1` to `Super+9`                 | Shows the workspace at that position on the monitor under the pointer |
 | `Super+Left`, `Super+Right`            | Moves the focus between the columns of a strip workspace      |
 | `Super+space`                          | Opens the launcher                                            |
+| `Super+Shift+H`                        | Brings back the newest minimised window, focused              |
 | `Alt+space`                            | Opens the [window menu](/guides/window-menu) of the focused window |
 | `Super` and a left drag                | Moves the window under the pointer                            |
 | `Super` and a right drag               | Resizes it from the nearest corner                            |
