@@ -2099,6 +2099,19 @@ impl Composer {
         self.windows.get(&window).and_then(|entry| entry.node)
     }
 
+    /// Whether `node` and every node above it are visible: false for a window node the shell hid, or one under a hidden node (the
+    /// windows of a workspace that is not shown). Opacity is not asked, so a window fading in from transparent is still drawn.
+    fn shown_in_tree(&self, node: NodeId) -> bool {
+        let mut current = Some(node);
+        while let Some(at) = current {
+            if self.scene.visible(at) == Some(false) {
+                return false;
+            }
+            current = self.scene.parent(at);
+        }
+        true
+    }
+
     /// Adds the compositor's seat node for the main wl_seat, a child of the root. The shell
     /// cannot destroy or move it. Its name is text only, so it is not a second wl_seat global.
     pub fn add_main_seat(&mut self, name: &str) -> Option<NodeId> {
@@ -3046,6 +3059,10 @@ impl Composer {
                 .iter()
                 .filter_map(|window| {
                     let node = self.windows.get(window)?.node?;
+                    // A hidden window has no ring, as it has no content.
+                    if !self.shown_in_tree(node) {
+                        return None;
+                    }
                     self.scene.effects(node)?.has("border").then_some((*window, node))
                 })
                 .collect()
@@ -3092,6 +3109,11 @@ impl Composer {
                 while let Some((_, item)) = waiting.next_if(|(key, _)| *key < u64::from(*rank) * 2) {
                     self.push_waiting(item, rect, frame, &mut spatial);
                 }
+            }
+            // A window whose node the shell hid, or that hangs under a hidden node (the windows of a workspace that is not shown),
+            // is not drawn: its content goes with the titlebar and the other canvases under it, which `drawn` already leaves out.
+            if !self.shown_in_tree(window_node) {
+                continue;
             }
             for canvas in under.get(&window_node).into_iter().flatten() {
                 if self.canvases.get(canvas).is_some_and(|picture| picture.image.is_some()) && self.scene.drawn(*canvas)
