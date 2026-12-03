@@ -11,8 +11,9 @@
 //! 4. the thread turns the dispatch loop, serving reload requests between turns, until the compositor asks it to stop, the shell
 //!    asks to exit, or the tree link ends. Its end is the shell's end and nothing more: the compositor keeps serving with its fallback window manager.
 //!
-//! A shell has no configuration document of its own to report, so the revision it reports is `0`: the guardian records an accepted
-//! revision, which is what lets it note that the shell came up, and no autostart entry, which is what a shell that reads no document has.
+//! A shell has no configuration document of its own to report, so the revision it reports is `0`, which is what lets the guardian note
+//! that the shell came up. The autostart entries are the compositor's to report: it tells the guardian each document it accepts (the
+//! `config.kdl` the session started with, a reload of it, a commit) with its entries, and a report of revision zero leaves those as they are.
 //! The settings it writes to the devices and to the compositor are another matter: the host commits them (`document`), after the start
 //! and after each turn, and the compositor applies them from the next login.
 

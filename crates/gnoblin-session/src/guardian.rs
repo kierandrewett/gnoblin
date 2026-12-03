@@ -1286,8 +1286,17 @@ impl Guardian {
         }
     }
 
+    /// A configuration revision was accepted.
+    ///
+    /// Revision zero is no document: a shell that has none of its own (a native one) reports it to say it came up. The compositor
+    /// numbers the documents it accepts from one and reports each of them with its autostart entries, so once one of those is in
+    /// force a report of revision zero leaves its revision and its autostart children as they are; before one, it is the
+    /// revision in force as it always was.
     fn config_accepted(&mut self, revision: u64, autostart: Vec<AutostartEntry>, now: Tick, effects: &mut Vec<Effect>) {
-        self.recovery.config.last_good = Some(revision);
+        let document_in_force = revision == 0 && self.accepted_revision.is_some_and(|accepted| accepted > 0);
+        if !document_in_force {
+            self.recovery.config.last_good = Some(revision);
+        }
         self.recovery.config.status = ConfigStatus::Accepted;
         note(
             Level::Info,
@@ -1303,6 +1312,9 @@ impl Guardian {
             );
         }
         self.persist(effects);
+        if document_in_force {
+            return;
+        }
         self.accepted_revision = Some(revision);
         self.reconcile_autostart(&autostart, now, effects);
     }

@@ -515,6 +515,7 @@ impl Compositor {
                 polkit_helper: config.polkit_helper.take(),
                 shell: config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
                 providers: config.providers.clone(),
+                reporter: Arc::clone(&reporter),
             },
         )
         .map_err(Error::Ipc)?;

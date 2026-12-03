@@ -88,3 +88,41 @@ fn with_no_shell_named_the_session_runs_the_built_in_desktop() {
     assert_eq!(panel.active(), ["4"], "there is no fifth workspace");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// `config.kdl` with one autostart entry for each named marker file, which runs `touch` on it.
+fn autostart_config(markers: &[(&str, &std::path::Path)]) -> String {
+    let mut text = String::from("autostart {\n");
+    for (name, marker) in markers {
+        text.push_str(&format!(
+            "    {name} {{\n        command \"touch\" \"{}\"\n    }}\n",
+            marker.display()
+        ));
+    }
+    text.push_str("}\n");
+    text
+}
+
+/// The autostart entries of `config.kdl` start with a session that runs the built-in desktop, which commits no document of its own,
+/// and an entry added to the file while the session runs starts too: the compositor, which reads the file, tells the guardian each
+/// document it accepts.
+#[test]
+fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    let fixture = home.root().join("fixture");
+    let (first, second) = (fixture.join("welcome"), fixture.join("later"));
+    home.write("config/gnoblin/config.kdl", &autostart_config(&[("welcome", &first)]));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_for("the autostart entry of config.kdl runs", |_| first.exists());
+
+    session.home().write(
+        "config/gnoblin/config.kdl",
+        &autostart_config(&[("welcome", &first), ("later", &second)]),
+    );
+    session.wait_for("the entry added to config.kdl while the session runs runs", |_| {
+        second.exists()
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

@@ -240,6 +240,8 @@ pub(crate) struct Services {
     pub(crate) shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
     /// The providers registered through the C ABI.
     pub(crate) providers: crate::providers::ProviderSlots,
+    /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
+    pub(crate) reporter: Arc<Mutex<gnoblin_client::Reporter>>,
 }
 
 /// The IPC socket server of one compositor process.
@@ -296,6 +298,7 @@ impl IpcServer {
             polkit_helper,
             shell,
             providers,
+            reporter,
         } = services;
         let path = prepared.path().to_path_buf();
         let listener = UnixListener::bind(&path).map_err(|source| IpcError::Bind {
@@ -328,6 +331,7 @@ impl IpcServer {
             applied: StartedDocuments::new(started_with),
             last_good,
             providers: providers.clone(),
+            reporter,
             portal: PortalService::with_ui(Box::new(providers.ui_handle())),
             secret: SecretService::new().with_helper(polkit_helper.map(HelperPath::fixed).unwrap_or_default()),
             lock_card: LockCardService::new(),
@@ -823,6 +827,8 @@ struct Dispatcher {
     portal: PortalService,
     /// Where the providers registered through the C ABI are, and what they are told of an accepted document.
     providers: crate::providers::ProviderSlots,
+    /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
+    reporter: Arc<Mutex<gnoblin_client::Reporter>>,
     /// The built-in passphrase dialog: it serves a `prompt.secret` request no shell claimed.
     secret: SecretService,
     /// The built-in lock card: it serves a locked session whose shell does not hold the lock screen.
@@ -1617,6 +1623,10 @@ impl Dispatcher {
                 self.control.set_cursor_settings(crate::cursor::cursor_settings(
                     config.cursor.clone().unwrap_or_default(),
                 ));
+                // The guardian starts what the `autostart` entries name, and stops what a new document took out. It hears every
+                // document the compositor accepts (a `config.kdl` read and a commit alike), after the X11 state of the revision
+                // (`apply` above), so an entry that waits for `DISPLAY` knows what it waits for.
+                self.report_accepted(revision, &config);
             }
             Err(reason) => {
                 log::warn!(area = "ipc", revision, %reason, "the configuration did not decode; the settings object keeps its last values");
@@ -1629,6 +1639,28 @@ impl Dispatcher {
             "a configuration document was accepted; it stays in force until the next one"
         );
         Ok(Accepted { revision, notices })
+    }
+
+    /// Tells the guardian that `config` is in force as configuration `revision`: one `autostart` line for each enabled entry,
+    /// then `config-accepted`, written as one report so no other report falls between them. A document whose entries are refused
+    /// (one that would start a second keyring) starts none of them, and says why.
+    fn report_accepted(&self, revision: u64, config: &gnoblin_config::Config) {
+        let mut report = String::new();
+        match gnoblin_config::enabled_autostart(config) {
+            Ok(entries) => {
+                for (name, command) in entries {
+                    report.push_str(&gnoblin_proto::report::autostart(revision, name, command));
+                }
+            }
+            Err(problem) => {
+                log::warn!(area = "ipc", revision, %problem, "the autostart entries of the accepted document start nothing");
+            }
+        }
+        report.push_str(&gnoblin_proto::report::config_accepted(revision));
+        self.reporter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write(&report);
     }
 
     /// Applies the document a session with a `config.kdl` started with, as an accepted document, so every setting a running
