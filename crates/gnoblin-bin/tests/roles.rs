@@ -89,8 +89,7 @@ fn the_help_documents_only_the_flags_this_build_has() {
     for text in [
         "PATH",
         "GNOBLIN_SHELL",
-        "config.kdl",
-        "shell.{so,py,js,mjs,ts,mts}",
+        "3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}",
         "$XDG_DATA_HOME/gnoblin/shells/",
         "$XDG_DATA_DIRS",
         "default-shell",
