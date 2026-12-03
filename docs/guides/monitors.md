@@ -56,15 +56,19 @@ monitors {
     - Outputs that swap places do not overlap on the way.
     - A position is checked against the scale every output will have, so write positions for the new global scale, whether it
       goes up or down.
-    - If the compositor refuses a mode or a layout, no output moves in that transaction. A section its own monitor cannot
-      take, such as a rotation or a mode the monitor cannot drive, is then left out, and the other sections are tried
-      together with the global scale, so sections placed against each other still move together. If they are refused
-      too, they are taken one at a time in connector order, and each one that fits beside the ones taken before it is
-      applied. Each section left out is logged with the connector and the setting. If no section applies, the global
-      scale is applied on its own.
-    - Before a section left out is logged, it is tried once more on its own, at the scale each output really has. A global
-      scale the monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a
-      position.
+- **When the compositor refuses.** If the compositor refuses a mode or a layout, no output moves in that transaction. The
+  sections are then tried in these steps:
+    1. A section its own monitor cannot take, such as a rotation or a mode the monitor cannot drive, is left out.
+    2. The other sections are tried together with the global scale, so sections placed against each other still move
+       together.
+    3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
+       before it is applied.
+    4. A section left out is tried once more on its own, at the scale each output really has. A global scale the monitor
+       refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position.
+
+    Each section still left out is logged with the connector and the setting. If no section applies, the global scale is
+    applied on its own.
+
 - **Global scale.** `monitors.global-scale` moves every output that has no scale of its own. An output has one when a
   section gives it a scale, or when you set one with `gnoblinctl output call ID apply`, a shell's `screen.apply` or a
   `zwlr_output_management_v1` tool such as `wlr-randr`. An output whose section with a scale is refused follows the global
