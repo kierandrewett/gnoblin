@@ -3,64 +3,34 @@
 //! [`Lifecycle`] holds the generation that serves and the ones that retired, and is the only code that moves a generation of a
 //! shell from one phase to the next. Its participants hear each phase through the host's
 //! [`LifecycleObserver`](crate::generation::LifecycleObserver) (the core's session, its object library, the callback budget)
-//! and through the runtime entry (`start`, `activate`, `abandon`, `shutdown`) of a script's language.
+//! and through the module's entry (`init`, `shutdown`).
 //!
-//! **Stage.** [`Lifecycle::stage`] loads the module into a new generation and runs its `init` (or its runtime's `start`) while
-//! the old one serves. Its registrations receive nothing, its claims and programs wait, what it writes is held in a rollback mark.
-//! The result is a [`Staged`] token: [`Lifecycle::commit`] or [`Lifecycle::abandon`] consumes it, and a token that is dropped
-//! unconsumed abandons its generation, so a stage cannot leak.
+//! **Stage.** [`Lifecycle::stage`] loads the module into a new generation and runs its `init` while the old one serves. Its
+//! registrations receive nothing, its claims and programs wait, what it writes is held in a rollback mark. The result is a
+//! [`Staged`] token: [`Lifecycle::commit`] or [`Lifecycle::abandon`] consumes it, and a token that is dropped unconsumed abandons
+//! its generation, so a stage cannot leak.
 //!
 //! **Commit.** The order lives in [`Lifecycle::commit`] and nowhere else:
 //!
 //! 1. `vet(new)`: the host may refuse a generation whose `init` held the shell thread past the init budget. A refusal abandons
-//!    `new`; the old generation is untouched.
-//! 2. The runtime's `activate(new)`: a script's runtime makes the new generation its serving one. A refusal abandons `new`; the
-//!    old generation is untouched. This is the **point of no return**. A native shell, and a runtime that serves from `start`,
-//!    have no step here, and the end of their `init` or `start` is the point of no return.
-//! 3. The old generation ends: observers hear `ending(old, Some(new))`, its shutdown hooks run, then its entry's `shutdown`,
-//!    which a runtime sees for a generation that no longer serves.
-//! 4. The new generation takes over (`activated`): the old claims are released and the new ones sent behind them in one
+//!    `new`; the old generation is untouched. This is the last refusal: past it is the **point of no return**.
+//! 2. The old generation ends: observers hear `ending(old, Some(new))`, its shutdown hooks run, then its entry's `shutdown`.
+//! 3. The new generation takes over (`activated`): the old claims are released and the new ones sent behind them in one
 //!    transaction, the programs it asked for start, and its registrations receive events from now.
-//! 5. The old generation retires: its registrations go and each release runs once, observers hear `retired(old, Active)`, and a
-//!    native library joins the retire list without being unmapped.
+//! 4. The old generation retires: its registrations go and each release runs once, observers hear `retired(old, Active)`, and
+//!    its library joins the retire list without being unmapped.
 //!
-//! Every refusal (the load, `init`, `vet`, the runtime's `activate`) comes before the first shutdown hook. Every generation, an
-//! abandoned one included, ends `Retired`: an abandoned one is heard as `retired(id, Staged)` and never as `ending`.
+//! Every refusal (the load, `init`, `vet`) comes before the first shutdown hook. Every generation, an abandoned one included,
+//! ends `Retired`: an abandoned one is heard as `retired(id, Staged)` and never as `ending`.
 //!
 //! The tests are in `tests.rs`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::generation::{GenerationId, GenerationState};
 use crate::log;
 use crate::native::{Copying, LoadError, NativeLoader, NativeModule};
 use crate::reload::{ReloadError, ReloadFailure, Reloaded};
-
-/// What a shell is loaded from: the module's path, and the language a launcher file named for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModuleSource {
-    /// The module file.
-    pub path: PathBuf,
-    /// The language the launcher file named (`language = "..."`), which wins over the file's content and extension.
-    pub language: Option<String>,
-}
-
-impl ModuleSource {
-    /// The module at `path`, its language told by its content and extension (`runtime::detect`).
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            language: None,
-        }
-    }
-
-    /// Names the module's language.
-    #[must_use]
-    pub fn with_language(mut self, language: impl Into<String>) -> Self {
-        self.language = Some(language.into());
-        self
-    }
-}
 
 /// A generation that is staged and waits for [`Lifecycle::commit`] or [`Lifecycle::abandon`]. A token is consumed once; one
 /// that is dropped instead abandons its generation: what its `init` registered is removed without a callback and what it
@@ -149,51 +119,42 @@ impl<E: 'static> Lifecycle<E> {
     /// # Errors
     ///
     /// [`LoadError`]: nothing was loaded and nothing is left behind.
-    pub fn start(&mut self, source: &ModuleSource) -> Result<GenerationId, LoadError> {
+    pub fn start(&mut self, path: &Path) -> Result<GenerationId, LoadError> {
         if let Some(current) = &self.current {
             return Ok(current.generation());
         }
-        let module = self
-            .loader
-            .load_as(&source.path, source.language.as_deref(), Copying::Unique, 0)
-            .inspect_err(|error| {
-                log::error!("{}: the shell did not start: {error}", source.path.display());
-            })?;
+        let module = self.loader.load(path, Copying::Unique, 0).inspect_err(|error| {
+            log::error!("{}: the shell did not start: {error}", path.display());
+        })?;
         if let Err(message) = module.activate() {
             module.abandon();
             let error = LoadError::Init {
-                path: source.path.clone(),
+                path: path.to_owned(),
                 code: gnoblin_core_abi::E_ERR,
                 message: format!("the staged generation could not take over: {message}"),
             };
-            log::error!("{}: the shell did not start: {error}", source.path.display());
+            log::error!("{}: the shell did not start: {error}", path.display());
             return Err(error);
         }
         let generation = module.generation();
         log::info!(
             generation = generation,
             "{}: generation {generation} ({}) is running",
-            source.path.display(),
+            path.display(),
             module.label()
         );
         self.current = Some(module);
         Ok(generation)
     }
 
-    /// Stages a fresh load of `source` beside the generation that serves: the file is copied to a private path and opened,
-    /// and the new generation's `init` (or its runtime's `start`) runs. Past the retire limit the load is refused before the
-    /// library is copied.
+    /// Stages a fresh load of `path` beside the generation that serves: the file is copied to a private path and opened, and the
+    /// new generation's `init` runs. Past the retire limit the load is refused before the library is copied.
     ///
     /// # Errors
     ///
     /// [`LoadError`]: nothing is left behind, and the generation that serves is untouched.
-    pub fn stage(&mut self, source: &ModuleSource) -> Result<Staged<E>, LoadError> {
-        let module = self.loader.load_as(
-            &source.path,
-            source.language.as_deref(),
-            Copying::Unique,
-            self.committed + 1,
-        )?;
+    pub fn stage(&mut self, path: &Path) -> Result<Staged<E>, LoadError> {
+        let module = self.loader.load(path, Copying::Unique, self.committed + 1)?;
         Ok(Staged { module: Some(module) })
     }
 
@@ -211,27 +172,23 @@ impl<E: 'static> Lifecycle<E> {
             return Err(self.refuse(new, |id| format!("generation {id} is {state:?}, not staged")));
         }
         // 1. A generation whose `init` misbehaved (it held the shell thread past its budget) does not replace the last good one.
-        // A script's `start` is not timed, so the host has nothing against a script generation here (owner question 2).
+        // Past this check is the point of no return.
         if running.is_some()
             && let Err(reason) = self.loader.host().vet(new.generation())
         {
             return Err(self.refuse(new, |id| format!("generation {id} {reason}")));
         }
-        // 2. The point of no return: the runtime serves the new generation from here.
-        if let Err(message) = new.activate_runtime() {
-            return Err(self.refuse(new, |_| message));
-        }
-        // 3. The old generation finishes: its hooks may write what its successor reads, and it must not be called again once the
+        // 2. The old generation finishes: its hooks may write what its successor reads, and it must not be called again once the
         // new one has its chords.
         if let Some(old) = &self.current {
             old.end_for(Some(new.generation()));
         }
-        // 4. The takeover. The generation was checked staged above, on this thread, so a refusal is a host bug; the old
+        // 3. The takeover. The generation was checked staged above, on this thread, so a refusal is a host bug; the old
         // generation, ended, is kept as the one that serves.
         if let Err(message) = self.loader.host().activate(new.generation()) {
             return Err(self.refuse(new, |_| message));
         }
-        // 5. The old generation retires.
+        // 4. The old generation retires.
         let (previous, removed) = match self.current.take() {
             Some(old) => {
                 let removed = old.retire();

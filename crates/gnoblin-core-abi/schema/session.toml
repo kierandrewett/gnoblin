@@ -94,12 +94,6 @@ name = "mutter"
 type = "string"
 since = "0.2.0"
 
-# The script engine of the generation that asks: `quickjs-ng` for a JavaScript shell, `unknown` for any other.
-[[object.property]]
-name = "js"
-type = "string"
-since = "0.2.0"
-
 # The control API version, `major.minor.patch`.
 [[object.property]]
 name = "api"

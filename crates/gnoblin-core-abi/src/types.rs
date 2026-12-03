@@ -250,26 +250,12 @@ abi_consts! {
     pub const CATALOG_MEMBER: u32 = 2;
     /// `GnoblinFailure.kind`: no call of the table has failed on this thread since the last that succeeded.
     pub const FAIL_NONE: u32 = 0;
-    /// `GnoblinFailure.kind`: a value of the wrong kind, or a call the class does not take. The script's mistake, with no code; a
-    /// script runtime raises its language's type error.
+    /// `GnoblinFailure.kind`: a value of the wrong kind, or a call the class does not take. The caller's mistake, with no code.
     pub const FAIL_TYPE: u32 = 1;
-    /// `GnoblinFailure.kind`: a number outside the range the member takes. The script's mistake, with no code; a script runtime raises
-    /// its language's range error (`RangeError`).
+    /// `GnoblinFailure.kind`: a number outside the range the member takes. The caller's mistake, with no code.
     pub const FAIL_RANGE: u32 = 2;
     /// `GnoblinFailure.kind`: any other failure, which `GnoblinFailure.reason` says the reason of (`not_found`, `read_only`, ...).
     pub const FAIL_STATE: u32 = 3;
-
-    /// `GnoblinCtxInfo.language`: a native shell module.
-    pub const LANG_NATIVE: u32 = 1;
-    /// `GnoblinCtxInfo.language`: a Python shell.
-    pub const LANG_PYTHON: u32 = 2;
-    /// `GnoblinCtxInfo.language`: a JavaScript shell.
-    pub const LANG_JS: u32 = 3;
-    /// `GnoblinCtxInfo.language`: a TypeScript shell.
-    pub const LANG_TS: u32 = 4;
-    /// `GnoblinCtxInfo.language`: a script of a language no other constant names, run by a runtime library that handles its
-    /// extension (`libgnoblin-runtime-<extension>.so`).
-    pub const LANG_OTHER: u32 = 5;
 
     /// `GnoblinShellEntry.flags`: the shell runs its own event loop and drives `dispatch` itself.
     pub const SHELL_FLAG_FOREIGN_LOOP: u32 = 1;
@@ -550,8 +536,6 @@ abi_structs! {
     pub struct GnoblinCtxInfo {
         /// Size of this struct, set by the caller.
         pub size: u32,
-        /// One of the `LANG_*` constants.
-        pub language: u32,
         /// The generation number of this load.
         pub generation: u64,
         /// How many times this shell has been reloaded before this load.
@@ -1024,43 +1008,6 @@ abi_structs! {
         pub label: GnoblinStr,
     }
 
-    /// What a language runtime exports through its one symbol, `gnoruntime_entry_v1`. A runtime is a library that runs scripts
-    /// of one language: the loader opens it once, by the script's extension, and calls `start` for each generation of each
-    /// script. The runtime keeps the interpreter; a reload is a new `start` with a new context while the old one still serves
-    /// (design section 8.2).
-    pub struct GnoblinRuntimeEntry {
-        /// Size of this struct, set by the runtime.
-        pub size: u32,
-        /// The ABI major the runtime was built against.
-        pub abi_major: u32,
-        /// The ABI minor the runtime was built against.
-        pub abi_minor_built: u32,
-        /// Zero.
-        pub flags: u32,
-        /// The runtime's name (`js`), valid for the life of the module.
-        pub name: GnoblinStr,
-        /// The extensions it runs, without dots, separated by spaces (`js mjs ts mts`), valid for the life of the module.
-        pub extensions: GnoblinStr,
-        /// The runtime's version string, with the versions of the engines baked into it. Caches the runtime makes key on it.
-        pub version: GnoblinStr,
-        /// Stages a generation of the script at `script`, on the shell thread, with the context made for it: the first
-        /// generation runs it and serves; a later one evaluates it beside the generation that serves and waits for `activate`.
-        /// Returns `E_OK` or an error code and says why through `set_last_error`; a failed `start` leaves the serving
-        /// generation as it was.
-        pub start: unsafe extern "C" fn(api: *const GnoblinApi, ctx: GnoblinCtx, script: GnoblinStr) -> i32,
-        /// Ends a generation: its listeners and timers are gone when this returns. Runs when the generation retires, after
-        /// its shutdown hooks and before its registrations are removed.
-        pub shutdown: unsafe extern "C" fn(ctx: GnoblinCtx),
-        /// Makes a staged generation the serving one. Absent for a runtime that serves from `start`.
-        pub activate: Option<unsafe extern "C" fn(ctx: GnoblinCtx) -> i32>,
-        /// Throws a staged generation away unserved. Absent for a runtime that has nothing to undo.
-        pub abandon: Option<unsafe extern "C" fn(ctx: GnoblinCtx)>,
-        /// One turn of the runtime's own loop: waits up to `timeout_ms` for work the runtime owns (its connections, its
-        /// timers), does it, and returns the number of callbacks run, or a negative error code when the runtime cannot go on.
-        /// Absent for a runtime that is driven by the core's `dispatch` alone.
-        pub turn: Option<unsafe extern "C" fn(ctx: GnoblinCtx, timeout_ms: u32) -> i32>,
-    }
-
     /// A closure the shell gives the library: the payload of a `VALUE_CLOSURE`. Borrowed for the call; the library copies the three
     /// fields when it keeps the closure. A struct that starts with `size` may grow.
     pub struct GnoblinClosure {
@@ -1264,7 +1211,7 @@ abi_structs! {
         /// Zero.
         pub reserved: u32,
 
-        /// The generation number, module path, language and reload count of `ctx`. Shell thread.
+        /// The generation number, module path and reload count of `ctx`. Shell thread.
         pub ctx_info: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinCtxInfo) -> i32,
         /// Writes one line to the core's log, tagged with the generation. Any thread.
         pub log: unsafe extern "C" fn(ctx: GnoblinCtx, level: u32, msg: *const u8, len: usize) -> i32,

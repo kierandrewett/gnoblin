@@ -407,7 +407,7 @@ fn sidecar_paths(
 }
 
 /// The build identity from the sidecar's text: a field it does not give is `unknown`.
-fn version_fields(sidecar: &str, engine: &str) -> Vec<String> {
+fn version_fields(sidecar: &str) -> Vec<String> {
     let values = version_values(sidecar);
     let field = |key: &str| {
         values
@@ -420,7 +420,6 @@ fn version_fields(sidecar: &str, engine: &str) -> Vec<String> {
         field("gnoblin"),
         field("gnome"),
         field("mutter"),
-        engine.to_owned(),
         format!("{major}.{minor}.{patch}"),
         public_remote(
             values
@@ -436,7 +435,7 @@ fn version_fields(sidecar: &str, engine: &str) -> Vec<String> {
 fn read_sidecar() -> String {
     let env = |name: &str| std::env::var(name).ok();
     let executable = std::env::current_exe().ok();
-    let library = gnoblin_plugin_host::runtime::library_containing(read_sidecar as fn() -> String as *const ());
+    let library = gnoblin_plugin_host::native::library_containing(read_sidecar as fn() -> String as *const ());
     let paths = sidecar_paths(
         env("GNOBLIN_VERSION_METADATA_FILE").as_deref(),
         library.as_deref(),
@@ -452,17 +451,10 @@ fn read_sidecar() -> String {
 
 /// The `gnoblin.version` record of the generation `cx` is in.
 pub(super) fn version(cx: &Cx<'_>) -> Res<Val> {
-    let engine = match crate::registry::ctx_info(cx.ctx()) {
-        Ok(info) if info.language == abi::LANG_JS || info.language == abi::LANG_TS => "quickjs-ng",
-        _ => UNKNOWN,
-    };
     glue::record(
         cx,
         "build_version",
-        version_fields(&read_sidecar(), engine)
-            .into_iter()
-            .map(Val::Text)
-            .collect(),
+        version_fields(&read_sidecar()).into_iter().map(Val::Text).collect(),
     )
 }
 

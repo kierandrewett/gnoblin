@@ -285,7 +285,7 @@ impl Rig {
             grace: Duration::from_millis(900),
             after_grace: gnoblin_core_impl::slots::AFTER_GRACE,
         });
-        let ctx = host::open_generation("services", abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation("services").expect("a generation opens");
         // SAFETY: `tree_attach` is a function of the core's table.
         assert_eq!(unsafe { (host::api().tree_attach)(ctx, abi::ATTACH_HOLDER) }, abi::E_OK);
         let api = api_of(ctx);
@@ -620,10 +620,10 @@ fn version_is_the_build_identity_with_unknown_for_what_the_build_lacks() {
         .record()
         .expect("a record")
         .to_vec();
-    assert_eq!(version.len(), 8);
+    // gnoblin, gnome, mutter, api, ...: the `js` field went with the script engines.
+    assert_eq!(version.len(), 7);
     let (major, minor, patch) = gnoblin_proto::IPC_VERSION;
-    assert_eq!(version[4].text(), Ok(format!("{major}.{minor}.{patch}").as_str()));
-    assert_eq!(version[3].text(), Ok("unknown"), "a native shell has no script engine");
+    assert_eq!(version[3].text(), Ok(format!("{major}.{minor}.{patch}").as_str()));
 }
 
 // ---- processes -----------------------------------------------------------------------------------------------------------
@@ -1479,7 +1479,7 @@ struct Generation {
 
 impl Generation {
     fn start(label: &str) -> Generation {
-        let ctx = host::open_generation(label, abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation(label).expect("a generation opens");
         Generation { ctx, api: api_of(ctx) }
     }
 }

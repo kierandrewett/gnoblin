@@ -122,9 +122,6 @@ const WAYLAND_SOCKET: &str = "WAYLAND_SOCKET";
 pub struct ShellPlan {
     /// The module file to load, absolute.
     pub path: PathBuf,
-    /// The language discovery named for it (`native`, `python`, `js`, `ts` or another), so a launcher file's `language =` is
-    /// honoured; `None` lets the loader detect it.
-    pub language: Option<String>,
     /// Reload the shell when its files change (`--watch`).
     pub watch: bool,
     /// Run the shell in a process of its own instead of the compositor's (`--isolate`).
@@ -132,12 +129,11 @@ pub struct ShellPlan {
 }
 
 impl ShellPlan {
-    /// A shell to run in the compositor's process, detected by the loader and not watched.
+    /// A shell to run in the compositor's process, not watched.
     #[must_use]
     pub fn in_process(path: PathBuf) -> Self {
         Self {
             path,
-            language: None,
             watch: false,
             isolate: false,
         }
@@ -148,10 +144,6 @@ impl ShellPlan {
         let mut words: Vec<std::ffi::OsString> = Vec::new();
         if self.watch {
             words.push("--watch".into());
-        }
-        if let Some(language) = &self.language {
-            words.push("--language".into());
-            words.push(language.into());
         }
         words.push(self.path.clone().into());
         words
@@ -1279,21 +1271,13 @@ mod xr_tests {
             ["--role", "compositor", "/shells/libshell.so"]
         );
         supervisor.config.shell = ShellPlan {
-            path: PathBuf::from("/shells/shell.py"),
-            language: Some("python".to_owned()),
+            path: PathBuf::from("/shells/libshell.so"),
             watch: true,
             isolate: false,
         };
         assert_eq!(
             arguments(&supervisor, ChildKind::Compositor),
-            [
-                "--role",
-                "compositor",
-                "--watch",
-                "--language",
-                "python",
-                "/shells/shell.py"
-            ],
+            ["--role", "compositor", "--watch", "/shells/libshell.so"],
             "the flags come before the path"
         );
     }
@@ -1317,7 +1301,6 @@ mod xr_tests {
             xr_program: None,
             shell: ShellPlan {
                 path: PathBuf::from("/shells/libshell.so"),
-                language: None,
                 watch: false,
                 isolate: true,
             },

@@ -18,7 +18,6 @@ member | build_version.git_remote | property string rw | 0.2.0
 member | build_version.git_sha | property string rw | 0.2.0
 member | build_version.gnoblin | property string rw | 0.2.0
 member | build_version.gnome | property string rw | 0.2.0
-member | build_version.js | property string rw | 0.2.0
 member | build_version.mutter | property string rw | 0.2.0
 member | compositor_settings.reset | method (name:string) | 0.2.0
 member | compositor_settings.user_shaders | property bool rw | 0.2.0

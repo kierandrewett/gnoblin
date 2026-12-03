@@ -1,6 +1,6 @@
 //! Std in the compositor's own process, for the stock session.
 //!
-//! A session whose shell is not a native module run in process (the script runtime is a child process of the guardian) has no
+//! A session whose shell is not a native module run in process has no
 //! shell that links std, so nothing would register the stock window manager, portal dialogs or configuration observer, and the
 //! desktop users get would run `NullWm` and refuse every portal request `no-ui`. The compositor role therefore opens
 //! `libgnoblin-std.so.1` itself, when the library is installed, and asks it to register its defaults on a context of the
@@ -19,7 +19,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use std::ffi::CString;
 use std::path::PathBuf;
 
-use gnoblin_core_abi::{GnoblinCtx, LANG_NATIVE};
+use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_plugin_host::std_library;
 
 use crate::log;
@@ -105,7 +105,7 @@ pub fn install() -> StdHostOutcome {
 /// A context for the std library: a generation of the host's own that is active from the start and never retires, so what
 /// std registers on it lives as long as the process.
 fn new_context(path: &std::path::Path) -> GnoblinCtx {
-    let ctx = registry::new_context(&path.display().to_string(), LANG_NATIVE, 0, false);
+    let ctx = registry::new_context(&path.display().to_string(), 0, false);
     // An active generation is one whose registrations receive events; this one registers no listener, but a context that is
     // staged forever would be refused by the checks that tell a live generation from one being built.
     if let Err(why) = registry::activate(ctx) {

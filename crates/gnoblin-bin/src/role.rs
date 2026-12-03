@@ -6,10 +6,10 @@
 //! gnoblin [--shell NAME] [--watch] [--isolate] [--list-shells] [PATH]
 //! ```
 //!
-//! `PATH` is always a path (so `./myshell.so` and `myshell.py` both work); `--shell` is always a name; the two together are a
-//! usage error. Everything else is the guardian's own business: `--role` and `--language` are what the guardian starts its
-//! children with, and they are the only two flags that are not about choosing and running a shell. A role is a word a supervisor
-//! passes, not a configuration surface, and every other knob belongs to the configuration a role reads.
+//! `PATH` is always a path (so `./myshell.so` works); `--shell` is always a name; the two together are a usage error. Everything
+//! else is the guardian's own business: `--role` is what the guardian starts its children with, and it is the only flag that is
+//! not about choosing and running a shell. A role is a word a supervisor passes, not a configuration surface, and every other
+//! knob belongs to the configuration a role reads.
 //!
 //! A role name this build does not have is a command line error, the same as any other unknown word: the supervisor's exit 2
 //! names the roles that exist.
@@ -30,8 +30,8 @@ pub enum Role {
     Shell,
     /// The D-Bus agents: polkit, GeoClue, prompts, privacy, screen saver, idle.
     Services,
-    /// The dry run of a shell module over a tree with nothing in it, which is what `gnoblinctl check` asks for. It prints its verdict
-    /// and exits; it starts no session.
+    /// The dry run of a shell module over a tree with nothing in it, which is what `cargo xtask dist-check` asks for. It
+    /// prints its verdict and exits; it starts no session.
     Check,
 }
 
@@ -61,7 +61,7 @@ impl Role {
         Role::ALL.into_iter().find(|role| role.name() == name)
     }
 
-    /// Whether this role loads a shell module, and so takes `--watch`, `--language` and a `PATH`.
+    /// Whether this role loads a shell module, and so takes `--watch` and a `PATH`.
     pub fn loads_shell(self) -> bool {
         matches!(self, Role::Guardian | Role::Compositor | Role::Shell | Role::Check)
     }
@@ -84,8 +84,8 @@ one that would run.";
 
 /// The command line.
 ///
-/// `--version` prints the version the IPC serves. `--role` and `--language` are the guardian's children's flags and are shown
-/// under their own heading, not among the shell options.
+/// `--version` prints the version the IPC serves. `--role` is the guardian's children's flag and is shown under its own
+/// heading, not among the shell options.
 pub fn command() -> Command {
     Command::new("gnoblin")
         .about("Gnoblin session entry point: starts the compositor and the shell you choose.")
@@ -96,8 +96,8 @@ pub fn command() -> Command {
                 .value_name("PATH")
                 .value_parser(value_parser!(PathBuf))
                 .help(
-                    "Run this shell: a module (`./libmyshell.so`, `shell.py`, `shell.ts`, ...), a directory holding \
-                     `shell.<ext>`, or a `name.toml` launcher. Relative to the working directory.",
+                    "Run this shell: a module (`./libmyshell.so`), a directory holding `shell.so`, or a `name.toml` \
+                     launcher. Relative to the working directory.",
                 ),
         )
         .arg(
@@ -112,8 +112,8 @@ pub fn command() -> Command {
                 .long("watch")
                 .action(ArgAction::SetTrue)
                 .help(
-                    "Reload the shell when its files change: the module (and a launcher's target) for a native shell, every \
-                     file the script imported for a script. Watches the shell discovery selects when no PATH is given.",
+                    "Reload the shell when its module (and a launcher's target) changes. Watches the shell discovery \
+                     selects when no PATH is given.",
                 ),
         )
         .arg(
@@ -142,17 +142,7 @@ pub fn command() -> Command {
                 .help(
                     "The role this process plays. The default, `guardian`, supervises the session; `compositor` runs it \
                      in the foreground (with PATH, running that shell in its process; with none, alone); `shell` is the \
-                     isolated shell host, `services` the D-Bus agents and `check` the dry run of a shell module \
-                     (what `gnoblinctl check` asks for).",
-                ),
-        )
-        .arg(
-            Arg::new("language")
-                .long("language")
-                .value_name("LANGUAGE")
-                .help(
-                    "How to load the module, instead of detecting it: `native`, `python`, `js`, `ts`, or any language \
-                     with a `libgnoblin-runtime-<LANGUAGE>.so`. The guardian passes it for a launcher file's `language =`.",
+                     isolated shell host, `services` the D-Bus agents and `check` the dry run of a shell module.",
                 ),
         )
 }
@@ -170,11 +160,6 @@ pub fn name_from_matches(matches: &ArgMatches) -> Option<String> {
 /// Whether a boolean flag was given.
 pub fn flag(matches: &ArgMatches, name: &str) -> bool {
     matches.get_flag(name)
-}
-
-/// The `--language` the command line forces, if any.
-pub fn language_from_matches(matches: &ArgMatches) -> Option<String> {
-    matches.get_one::<String>("language").cloned()
 }
 
 /// The version `--version` prints.
@@ -213,9 +198,7 @@ pub fn from_matches(matches: &ArgMatches) -> Result<Role, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Role, command, flag, from_matches, language_from_matches, name_from_matches, path_from_matches, version_line,
-    };
+    use super::{Role, command, flag, from_matches, name_from_matches, path_from_matches, version_line};
 
     #[test]
     fn every_role_round_trips_through_its_name() {
@@ -274,9 +257,13 @@ mod tests {
             .expect("the list flag is accepted");
         assert!(flag(&matches, "list"));
         let matches = command()
-            .try_get_matches_from(["gnoblin", "--role", "shell", "--language", "python", "a.py"])
-            .expect("the children's flags are accepted");
-        assert_eq!(language_from_matches(&matches).as_deref(), Some("python"));
+            .try_get_matches_from(["gnoblin", "--role", "shell", "./libshell.so"])
+            .expect("the children's flag is accepted");
+        assert_eq!(from_matches(&matches), Ok(Role::Shell));
+        assert_eq!(
+            path_from_matches(&matches),
+            Some(std::path::PathBuf::from("./libshell.so"))
+        );
     }
 
     #[test]

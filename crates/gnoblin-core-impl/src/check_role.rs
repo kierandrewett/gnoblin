@@ -3,13 +3,11 @@
 //! A shell is a module the core loads, so what a module would do when the session starts it is found out by starting it: this role
 //! loads `PATH` the way the shell role does, in a core generation of its own, over a compositor with nothing in it. The tree has the
 //! root and one seat, which every compositor has, and no window, output or device; it answers every attach and accepts every
-//! transaction. Nothing is spawned, no claim is made, no connection is opened. The shell's libraries are the installed ones (a
-//! script that imports the std package runs it over the std library, as in a session), so a refusal the library makes is made here too.
+//! transaction. Nothing is spawned, no claim is made, no connection is opened. The shell's libraries are the installed ones (a shell
+//! that links std runs over the installed std library, as in a session), so a refusal the library makes is made here too.
 //!
 //! The answer is on standard output: a first line, `ok` or `error`, and for an error the words the loader gave, as many lines as
-//! they take. The exit code is 0 for `ok` and 1 for `error`. A host that wants the failure of a script as data sets
-//! `GNOBLIN_START_FAILURE=json` in the environment of this process: the words are then the JSON object the JavaScript runtime
-//! describes (`gnoblin-runtime-js`, `instance.rs`).
+//! they take. The exit code is 0 for `ok` and 1 for `error`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -97,9 +95,6 @@ pub(crate) fn serve(module: &ShellModule) -> i32 {
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(Box::<InertTree>::default())))));
     host::set_reports(Arc::new(Nobody));
     let mut shell = host::native_shell(&module.path);
-    if let Some(language) = &module.language {
-        shell = shell.with_language(language);
-    }
     let code = match shell.start() {
         Ok(_) => {
             shell.stop();

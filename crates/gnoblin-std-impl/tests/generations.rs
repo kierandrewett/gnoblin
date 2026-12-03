@@ -234,10 +234,10 @@ fn stale_calls(ctx: GnoblinCtx) -> u64 {
 #[test]
 fn an_abandoned_generation_is_retired_in_the_library() {
     let session = Session::new();
-    let serving = host::open_generation("serving", abi::LANG_NATIVE).expect("a generation opens");
+    let serving = host::open_generation("serving").expect("a generation opens");
     session.open_desktop(serving);
     // A reload: the new generation opens the library in its `init`, and then fails.
-    let staged = host::stage_generation("staged", abi::LANG_NATIVE);
+    let staged = host::stage_generation("staged");
     session.open_desktop(staged);
     session.hold_one_of_each(staged);
     assert_eq!(session.stats_code(staged), abi::E_OK);
@@ -261,18 +261,18 @@ fn an_abandoned_generation_is_retired_in_the_library() {
 #[test]
 fn a_retiring_generation_hands_its_windows_to_its_successor_and_not_to_an_abandoned_one() {
     let session = Session::new();
-    let old = host::open_generation("old", abi::LANG_NATIVE).expect("a generation opens");
+    let old = host::open_generation("old").expect("a generation opens");
     session.open_desktop(old);
     let away = session.workspace(old, "away");
     // SAFETY: plain values.
     let moved = unsafe { (session.std.client_move_to_workspace)(old, WINDOW, away) };
     assert_eq!(moved, 1, "the window moved: {}", last_error());
     // A reload that failed after its `init` opened the library.
-    let failed = host::stage_generation("failed", abi::LANG_NATIVE);
+    let failed = host::stage_generation("failed");
     session.open_desktop(failed);
     host::abandon_generation(failed);
     // The next reload commits: the new generation declares the same workspace, the old one ends and retires.
-    let new = host::stage_generation("new", abi::LANG_NATIVE);
+    let new = host::stage_generation("new");
     // SAFETY: `open` takes only the context.
     assert_eq!(unsafe { (session.std.open)(new) }, abi::E_OK, "{}", last_error());
     let away_again = session.workspace(new, "away");
@@ -304,7 +304,7 @@ fn a_retiring_generation_hands_its_windows_to_its_successor_and_not_to_an_abando
 /// shutdown hooks run, then its registrations go. Returns what the library still keeps for it.
 fn kept_after_retire() -> Vec<(&'static str, usize)> {
     let session = Session::new();
-    let ctx = host::open_generation("retiring", abi::LANG_NATIVE).expect("a generation opens");
+    let ctx = host::open_generation("retiring").expect("a generation opens");
     session.open_desktop(ctx);
     session.hold_one_of_each(ctx);
     let before = gnoblin_std_impl::kept_for(ctx);

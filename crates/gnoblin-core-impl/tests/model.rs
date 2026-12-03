@@ -107,7 +107,7 @@ impl Rig {
         host::set_tree_link_provider(Box::new(Provider(comp.clone())));
         let clock = ManualClock::default();
         host::set_clock(Arc::new(clock.clone()));
-        let ctx = host::open_generation("model", abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation("model").expect("a generation opens");
         // SAFETY: `tree_attach` is a function of the core's table.
         assert_eq!(unsafe { (host::api().tree_attach)(ctx, abi::ATTACH_HOLDER) }, abi::E_OK);
         let mut raw: *const abi::GnoblinObjectApi = std::ptr::null();

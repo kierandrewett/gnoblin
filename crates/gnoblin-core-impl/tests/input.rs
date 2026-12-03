@@ -155,18 +155,13 @@ impl Rig {
 
     /// A shell over the world `setup` makes in the fake compositor.
     fn over(setup: impl FnOnce(&FakeCompositor)) -> Rig {
-        Rig::in_language(abi::LANG_NATIVE, setup)
-    }
-
-    /// A shell written in `language` over the world `setup` makes in the fake compositor.
-    fn in_language(language: u32, setup: impl FnOnce(&FakeCompositor)) -> Rig {
         let lock = process_lock();
         host::reset_session();
         let comp = FakeCompositor::new();
         setup(&comp);
         host::set_tree_link_provider(Box::new(Provider(comp.clone())));
         host::set_clock(Arc::new(ManualClock::default()));
-        let ctx = host::open_generation("input", language).expect("a generation opens");
+        let ctx = host::open_generation("input").expect("a generation opens");
         // SAFETY: `tree_attach` is a function of the core's table.
         assert_eq!(unsafe { (host::api().tree_attach)(ctx, abi::ATTACH_HOLDER) }, abi::E_OK);
         let api = api_of(ctx);
@@ -186,7 +181,7 @@ impl Rig {
 
     /// A generation of the same session that is only staged, as a reload makes while the old one serves.
     fn staged(&self) -> Rig {
-        let ctx = host::stage_generation("input-next", abi::LANG_NATIVE);
+        let ctx = host::stage_generation("input-next");
         let api = api_of(ctx);
         let input = gnoblin_input(api);
         Rig {
@@ -2470,9 +2465,9 @@ impl DocumentLink for Document {
     }
 }
 
-/// A shell written in `language` over the devices of the seat, whose host commits to `document`.
-fn rig_with_document(language: u32, document: &Document) -> Rig {
-    let rig = Rig::in_language(language, |comp| world_with(comp, false, &DEVICES));
+/// A shell over the devices of the seat, whose host commits to `document`.
+fn rig_with_document(document: &Document) -> Rig {
+    let rig = Rig::over(|comp| world_with(comp, false, &DEVICES));
     host::set_document_link_provider(Box::new(document.clone()));
     rig
 }
@@ -2495,33 +2490,31 @@ fn write_settings(rig: &Rig) {
 
 #[test]
 fn the_settings_a_shell_wrote_are_committed_over_the_document_in_force_with_no_call_of_its_own() {
-    for language in [abi::LANG_NATIVE, abi::LANG_PYTHON] {
-        let document =
-            Document::holding(r#"{"appearance":{"reduced-motion":true},"input":{"mouse":{"accel-profile":"flat"}}}"#);
-        let rig = rig_with_document(language, &document);
-        write_settings(&rig);
-        assert_eq!(
-            document.commits(),
-            0,
-            "a write sends nothing: the host commits after the turn that made it"
-        );
+    let document =
+        Document::holding(r#"{"appearance":{"reduced-motion":true},"input":{"mouse":{"accel-profile":"flat"}}}"#);
+    let rig = rig_with_document(&document);
+    write_settings(&rig);
+    assert_eq!(
+        document.commits(),
+        0,
+        "a write sends nothing: the host commits after the turn that made it"
+    );
 
-        host::commit_document_changes(rig.ctx);
-        assert_eq!(document.commits(), 1, "language {language}");
-        document.assert_holds(
-            r#"{"appearance":{"reduced-motion":true},"input":{"mouse":{"accel-profile":"flat","speed":0.5},"keyboard":{"delay":250}},"compositor":{"user-shaders":false}}"#,
-        );
+    host::commit_document_changes(rig.ctx);
+    assert_eq!(document.commits(), 1);
+    document.assert_holds(
+        r#"{"appearance":{"reduced-motion":true},"input":{"mouse":{"accel-profile":"flat","speed":0.5},"keyboard":{"delay":250}},"compositor":{"user-shaders":false}}"#,
+    );
 
-        // A turn that wrote nothing commits nothing.
-        host::commit_document_changes(rig.ctx);
-        assert_eq!(document.commits(), 1);
-    }
+    // A turn that wrote nothing commits nothing.
+    host::commit_document_changes(rig.ctx);
+    assert_eq!(document.commits(), 1);
 }
 
 #[test]
 fn the_writes_of_one_turn_are_one_commit_and_a_later_write_is_the_next() {
     let document = Document::holding("{}");
-    let rig = rig_with_document(abi::LANG_NATIVE, &document);
+    let rig = rig_with_document(&document);
     write_settings(&rig);
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 1, "three writes, one commit");
@@ -2550,7 +2543,7 @@ fn the_writes_of_one_turn_are_one_commit_and_a_later_write_is_the_next() {
 #[test]
 fn a_shell_that_wrote_nothing_commits_nothing_and_does_not_reach_the_compositor() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
-    let rig = rig_with_document(abi::LANG_NATIVE, &document);
+    let rig = rig_with_document(&document);
     host::commit_document_changes(rig.ctx);
     // Reading a setting is not writing one.
     assert!(rig.prop(device(&rig, "2"), "sensitivity").is_none());
@@ -2564,7 +2557,7 @@ fn a_shell_that_wrote_nothing_commits_nothing_and_does_not_reach_the_compositor(
 #[test]
 fn a_write_of_what_the_document_already_says_is_not_committed() {
     let document = Document::holding(r#"{"compositor":{"user-shaders":false},"cursor":{"size":24}}"#);
-    let rig = rig_with_document(abi::LANG_NATIVE, &document);
+    let rig = rig_with_document(&document);
     rig.set(compositor_of(&rig), "user_shaders", &Val::Bool(false))
         .expect("written");
     host::commit_document_changes(rig.ctx);
@@ -2575,7 +2568,7 @@ fn a_write_of_what_the_document_already_says_is_not_committed() {
 #[test]
 fn a_reload_takes_back_what_its_new_generation_does_not_write_and_a_staged_generation_commits_nothing() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
-    let mut first = rig_with_document(abi::LANG_NATIVE, &document);
+    let mut first = rig_with_document(&document);
     write_settings(&first);
     host::commit_document_changes(first.ctx);
     assert_eq!(document.commits(), 1);
@@ -2607,27 +2600,9 @@ fn a_reload_takes_back_what_its_new_generation_does_not_write_and_a_staged_gener
 }
 
 #[test]
-fn the_javascript_runtime_commits_its_own_document_so_the_core_leaves_its_generation_alone() {
-    for language in [abi::LANG_JS, abi::LANG_TS] {
-        let document = Document::holding(r#"{"cursor":{"size":24}}"#);
-        let rig = rig_with_document(language, &document);
-        write_settings(&rig);
-        host::commit_document_changes(rig.ctx);
-        assert_eq!(
-            (document.commits(), document.opens()),
-            (0, 0),
-            "a second commit would be a second revision, and the ledger alone would take the script's sections out"
-        );
-        // The runtime reads the ledger it commits from the input manager.
-        let ledger = rig.prop(rig.input, "document").text().expect("text").to_owned();
-        assert!(ledger.contains(r#""user-shaders":false"#), "{ledger}");
-    }
-}
-
-#[test]
 fn a_commit_the_compositor_refuses_leaves_the_shell_running_and_the_next_write_commits_again() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
-    let rig = rig_with_document(abi::LANG_NATIVE, &document);
+    let rig = rig_with_document(&document);
     document.state().refuse = true;
     write_settings(&rig);
     host::commit_document_changes(rig.ctx);
@@ -2663,7 +2638,7 @@ fn a_core_with_no_connection_for_the_document_keeps_what_the_shell_wrote_readabl
 #[test]
 fn a_commit_that_fails_is_tried_again_after_a_wait_and_not_on_every_turn() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
-    let rig = rig_with_document(abi::LANG_NATIVE, &document);
+    let rig = rig_with_document(&document);
     let clock = ManualClock::default();
     host::set_clock(Arc::new(clock.clone()));
     document.state().refuse = true;

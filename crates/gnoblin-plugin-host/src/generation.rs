@@ -1,12 +1,11 @@
 //! Generation contexts, the registrations they own, the event queue and the dispatch loop.
 //!
 //! One [`GenerationHost`] holds every generation of a shell and every registration a generation made, plus the queues the
-//! compositor side publishes into. It knows nothing of a language or of the C ABI: a registration is a boxed function and
-//! a boxed release, so a native shell's `extern "C"` callbacks, a script's functions and a test's closures are all the
-//! same thing to it. The invariants this module keeps:
+//! compositor side publishes into. It knows nothing of the C ABI: a registration is a boxed function and a boxed release, so a
+//! native shell's `extern "C"` callbacks and a test's closures are the same thing to it. The invariants this module keeps:
 //!
 //! - Each registration is owned by the generation that made it, and removed with it. Its release (a native shell's
-//!   `drop_user`, a script's handle) runs exactly once, on the shell thread, before the generation's code can go away.
+//!   `drop_user`) runs exactly once, on the shell thread, before the generation's code can go away.
 //! - A retired generation's calls are refused with [`CtxError::Retired`] and do nothing. Its record is kept so the answer
 //!   stays "retired" rather than becoming "no such generation".
 //! - A registration of a generation that is not active (staged for a reload) receives nothing, and abandoning the stage
@@ -54,8 +53,6 @@ pub struct GenerationInfo {
     pub module_path: String,
     /// The shell's private state directory, empty when it has none.
     pub state_dir: String,
-    /// The language constant of the module (`LANG_NATIVE`, ...).
-    pub language: u32,
     /// How many reloads preceded this load.
     pub reload_count: u32,
     /// Whether the host runs isolated in a child process.
@@ -215,16 +212,15 @@ pub trait LifecycleObserver: Send + Sync {
     /// A staged generation became active. `on_shell_thread` is whether the caller is the generation's own thread.
     fn activated(&self, _id: GenerationId, _on_shell_thread: bool) {}
     /// A generation that served is ending: its shutdown hooks and then its entry's `shutdown` run next, while everything it
-    /// registered is still in place. `successor` is the generation that replaces it in a reload, which its runtime already serves
+    /// registered is still in place. `successor` is the generation that replaces it in a reload, which passed every check
     /// and which takes over (`activated`) once the old one has ended; `None` when the shell stops. A generation that never served
     /// (an abandoned stage) does not end: it only retires.
     fn ending(&self, _old: GenerationId, _successor: Option<GenerationId>) {}
     /// A generation retired, after every registration it owned was removed. `was` is its state before: a generation that was
     /// still staged was abandoned or failed its `init`.
     fn retired(&self, _id: GenerationId, _was: GenerationState, _on_shell_thread: bool) {}
-    /// The generation's `init` is about to run, on the shell thread. The loader calls it for a native generation, and
-    /// [`init_ended`](LifecycleObserver::init_ended) when `init` has returned or failed, so a host can time it. A script's
-    /// `start` is not timed.
+    /// The generation's `init` is about to run, on the shell thread. The loader calls it, and
+    /// [`init_ended`](LifecycleObserver::init_ended) when `init` has returned or failed, so a host can time it.
     fn init_begun(&self, _id: GenerationId) {}
     /// The generation's `init` returned (or failed or panicked).
     fn init_ended(&self, _id: GenerationId) {}

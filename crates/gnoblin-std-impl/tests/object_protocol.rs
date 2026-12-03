@@ -40,7 +40,7 @@ impl Rig {
     fn new() -> Rig {
         let lock = process_lock();
         host::reset_session();
-        let ctx = host::open_generation("object-protocol", abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation("object-protocol").expect("a generation opens");
         let mut table: *const GnoblinStdApi = std::ptr::null();
         // SAFETY: `table` is a live local the library writes.
         let code = unsafe { gnoblin_std_impl::gnoblin_std_get_api(ABI_MAJOR, ABI_MINOR, &raw mut table) };

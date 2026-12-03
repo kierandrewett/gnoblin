@@ -1,10 +1,10 @@
 //! The strike policy for a generation that was interrupted or that panicked.
 //!
-//! An interrupted script skipped its cleanup and a panic unwound through the host's frames, so the generation it ran in
+//! An interrupted callback skipped its cleanup and a panic unwound through the host's frames, so the generation it ran in
 //! is suspect. The recovery is to stage a fresh generation from the
 //! files on disk. A shell that always trips the budget would then trip it again, so the supervisor counts strikes:
 //! `max_strikes` faults within `window` latch [`Health::Degraded`] and the caller stops restaging until the `cool_down`
-//! has passed or the user reloads on purpose. The policy is the same for every language the host runs.
+//! has passed or the user reloads on purpose.
 //!
 //! This is pure logic. It reads a [`Clock`] and nothing else: it spawns nothing and touches no file,
 //! so the strike counting and the cool-down are tested with a clock the test moves.
@@ -88,7 +88,7 @@ pub enum GenerationFault {
     Panic,
 }
 
-/// Whether the runtime may keep restaging itself.
+/// Whether the host may keep restaging the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     /// Faults, if any, are within the policy.

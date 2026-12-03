@@ -76,7 +76,6 @@ fn the_help_documents_only_the_flags_this_build_has() {
         [
             "--help",
             "--isolate",
-            "--language",
             "--list-shells",
             "--role",
             "--shell",
@@ -123,7 +122,7 @@ fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
         &["--role", "compositor", "--shell", "tiler"][..],
         &["--role", "services", "./x.so"][..],
         &["--role", "services", "--watch"][..],
-        &["--role", "services", "--language", "python"][..],
+        &["--role", "services", "--isolate"][..],
         &["--role", "shell"][..],
     ] {
         let output = gnoblin(arguments);

@@ -32,7 +32,7 @@ pub(crate) struct Gen {
 impl Gen {
     pub(crate) fn staged() -> Gen {
         Gen {
-            ctx: registry::new_context("tests", abi::LANG_NATIVE, 0, false),
+            ctx: registry::new_context("tests", 0, false),
         }
     }
 
@@ -497,7 +497,7 @@ fn ctx_info_follows_the_size_convention() {
     full.size = size_of::<GnoblinCtxInfo>() as u32;
     // SAFETY: `ctx_info` fills the struct it is given.
     assert_eq!(unsafe { (api().ctx_info)(generation.ctx, &raw mut full) }, abi::E_OK);
-    assert_eq!(full.language, abi::LANG_NATIVE);
+    assert_eq!(full.reload_count, 0);
     assert_eq!(full.generation, registry::generation_of(generation.ctx).unwrap());
     assert_eq!(full.module_path.len, "tests".len());
 

@@ -66,8 +66,6 @@ impl LogLevel {
 pub struct ModuleInfo {
     /// The generation number of this load.
     pub generation: u64,
-    /// One of the `LANG_*` constants of the ABI.
-    pub language: u32,
     /// How many times this shell was reloaded before this load.
     pub reload_count: u32,
     /// Whether the shell host runs in the isolated child process.
@@ -230,11 +228,10 @@ impl Host {
         self.poster().log_at(level, message);
     }
 
-    /// What the core says about this generation: its number, module path and language.
+    /// What the core says about this generation: its number, module path and reload count.
     pub fn info(&self) -> Result<ModuleInfo> {
         let mut raw = GnoblinCtxInfo {
             size: size_of::<GnoblinCtxInfo>() as u32,
-            language: 0,
             generation: 0,
             reload_count: 0,
             isolate: 0,
@@ -245,7 +242,6 @@ impl Host {
         check(unsafe { (self.api().ctx_info)(self.ctx(), &mut raw) })?;
         Ok(ModuleInfo {
             generation: raw.generation,
-            language: raw.language,
             reload_count: raw.reload_count,
             isolate: raw.isolate != 0,
             module_path: copy_str(&raw.module_path),

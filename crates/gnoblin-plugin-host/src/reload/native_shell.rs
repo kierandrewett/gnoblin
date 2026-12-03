@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::generation::GenerationId;
-use crate::lifecycle::{Lifecycle, ModuleSource};
+use crate::lifecycle::Lifecycle;
 use crate::log;
 use crate::native::{LoadError, NativeLoader, NativeModule};
 use crate::retire::RetainedStats;
@@ -101,7 +101,7 @@ pub struct Reloaded {
 ///
 /// Not `Send`: it lives on the thread that loaded the shell, which is the shell thread, and every method runs there.
 pub struct NativeShell<E: 'static> {
-    source: ModuleSource,
+    path: PathBuf,
     lifecycle: Lifecycle<E>,
     controller: ReloadController,
 }
@@ -111,23 +111,15 @@ impl<E: 'static> NativeShell<E> {
     /// [`start`](Self::start).
     pub fn new(loader: &'static NativeLoader<E>, path: impl Into<PathBuf>, controller: ReloadController) -> Self {
         Self {
-            source: ModuleSource::new(path),
+            path: path.into(),
             lifecycle: Lifecycle::new(loader),
             controller,
         }
     }
 
-    /// Names the language of the module, as a launcher file's `language = "..."` does. Without it the content and the extension
-    /// decide (`runtime::detect`).
-    #[must_use]
-    pub fn with_language(mut self, language: impl Into<String>) -> Self {
-        self.source = self.source.with_language(language);
-        self
-    }
-
     /// The module path.
     pub fn path(&self) -> &Path {
-        &self.source.path
+        &self.path
     }
 
     /// The controller reloads are requested through and reported to.
@@ -159,7 +151,7 @@ impl<E: 'static> NativeShell<E> {
         if let Some(current) = self.current() {
             return Ok(current.generation());
         }
-        let generation = self.lifecycle.start(&self.source)?;
+        let generation = self.lifecycle.start(&self.path)?;
         self.controller
             .record_started(generation, self.lifecycle.loader().retained_stats());
         Ok(generation)
@@ -183,10 +175,10 @@ impl<E: 'static> NativeShell<E> {
     ///
     /// [`ReloadFailure`]: the running generation (if any) is still the running generation.
     pub fn reload(&mut self, trigger: ReloadTrigger) -> Result<Reloaded, ReloadFailure> {
-        log::info!("reloading {} ({trigger})", self.source.path.display());
-        let outcome = match self.lifecycle.stage(&self.source) {
+        log::info!("reloading {} ({trigger})", self.path.display());
+        let outcome = match self.lifecycle.stage(&self.path) {
             Ok(staged) => self.lifecycle.commit(staged),
-            Err(error) => Err(self.lifecycle.failed(&self.source.path, ReloadError::Load(error))),
+            Err(error) => Err(self.lifecycle.failed(&self.path, ReloadError::Load(error))),
         };
         match &outcome {
             Ok(reloaded) => self

@@ -490,7 +490,7 @@ impl Rig {
         let fixed = Rc::new(Fixed::default());
         ui_testing::set_measurer(Rc::clone(&fixed) as Rc<dyn Measurer>);
         let _ = ui_testing::take_diagnostics();
-        let ctx = host::open_generation(name, abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation(name).expect("a generation opens");
         let mut table: *const GnoblinStdApi = std::ptr::null();
         // SAFETY: `table` is a live local the library writes.
         let code = unsafe { gnoblin_std_impl::gnoblin_std_get_api(ABI_MAJOR, ABI_MINOR, &raw mut table) };
