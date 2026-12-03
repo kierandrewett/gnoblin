@@ -56,14 +56,16 @@ pub struct ConfigSource {
     pause: Option<fn(&Path, Between)>,
 }
 
-/// The moments of [`ConfigSource::read_steady`] a test can change the file at.
+/// The moments of a read a test can change the files at.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Between {
+pub(crate) enum Between {
     /// After the first sighting, before the read.
     SightingAndRead,
     /// After the read, before the second sighting.
     ReadAndSighting,
+    /// After a reload's read, before its watch set is installed (`ipc::config_watch::settle`).
+    ReadAndWatch,
 }
 
 impl ConfigSource {
@@ -237,10 +239,17 @@ impl ConfigSource {
     }
 
     #[cfg(test)]
-    fn pause_at(&self, moment: Between) {
+    pub(crate) fn pause_at(&self, moment: Between) {
         if let Some(pause) = self.pause {
             pause(&self.path, moment);
         }
+    }
+
+    /// Calls `pause` at each [`Between`] moment of a read.
+    #[cfg(test)]
+    pub(crate) fn with_pause(mut self, pause: fn(&Path, Between)) -> Self {
+        self.pause = Some(pause);
+        self
     }
 
     /// Whether the name is there, and the device and inode of the file it opens to: `held`'s, when it was opened.
@@ -506,6 +515,7 @@ mod tests {
                     std::fs::write(path, "cursor {\n    size 48\n}\n").expect("another file under the name");
                 }
                 Between::ReadAndSighting => std::fs::rename(&aside, path).expect("put the file back"),
+                Between::ReadAndWatch => {}
             }
         });
         let (exists, read, _) = source.read_steady(None).expect("both sightings saw the same file");
