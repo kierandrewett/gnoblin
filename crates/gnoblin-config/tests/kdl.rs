@@ -1632,24 +1632,44 @@ mod startup {
     }
 
     #[test]
-    fn a_document_kept_for_another_file_is_no_error_for_the_readers_of_a_session_that_changed_file() {
+    fn a_config_kdl_never_accepted_is_read_as_the_shells_kept_document_the_session_starts_from() {
         let root = tempfile::tempdir().expect("a directory");
         let store = Store::new(&root.path().join("state"));
         let shell = root.path().join("config/gnoblin/shell.ts");
         fs::create_dir_all(shell.parent().expect("a parent")).expect("the directory");
         fs::write(&shell, "// a shell\n").expect("the shell");
-        let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
+        let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
         store.save(&shell, &kept).expect("kept for the shell");
-        // The session now reads a `config.kdl`, which cannot be read at all: what is kept is for the shell.
-        fs::write(root.path().join("config/gnoblin/config.kdl"), "cursor {\n").expect("the file");
+        // The session now reads a `config.kdl`, which cannot be read at all and was never accepted: the compositor starts from
+        // what is kept for the shell, and so does every process that reads the document before the compositor accepts one.
+        let file = root.path().join("config/gnoblin/config.kdl");
+        fs::write(&file, "cursor {\n").expect("the file");
         let environment = environment(root.path());
+        assert_eq!(startup_document(Some(&store), &environment), Ok(Some(kept)));
+        assert_eq!(
+            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
+            Ok(Some(false))
+        );
+        assert!(matches!(
+            gnoblin_config::notifications::notification_server_in(Some(&store), &environment),
+            Ok(Some(_))
+        ));
+        assert!(logging_in(Some(&store), &environment).is_ok());
+
+        // A document kept for the file itself stands for it, as the compositor's does.
+        let own = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":true}}"#).expect("a document");
+        store.save(&file, &own).expect("kept for the file");
+        assert_eq!(
+            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
+            Ok(Some(true))
+        );
+
+        // With the file gone the session is the shell's again, and a document kept for the file is no document for the shell,
+        // and no error.
+        fs::remove_file(&file).expect("the file removed");
         assert_eq!(startup_document(Some(&store), &environment), Ok(None));
         assert_eq!(
             gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
-            Ok(None)
-        );
-        assert_eq!(
-            gnoblin_config::notifications::notification_server_in(Some(&store), &environment),
             Ok(None)
         );
         assert!(logging_in(Some(&store), &environment).is_ok());

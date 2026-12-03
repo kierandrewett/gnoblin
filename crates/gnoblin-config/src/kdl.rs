@@ -869,12 +869,14 @@ impl Document {
     }
 }
 
-/// The document a process that starts before the compositor has accepted anything reads: the `config.kdl` the environment
-/// locates, read as a login reads it (a section with a problem is dropped and the rest is used), or else the last accepted
-/// document `store` keeps for the configuration it locates. `None` when there is neither.
+/// The document a process that starts before the compositor has accepted anything reads: the document the session starts
+/// from. That is the `config.kdl` the environment locates, read as a login reads it (a section with a problem is dropped and the
+/// rest is used); else the last accepted document `store` keeps for it; else, for a `config.kdl` that was never accepted, the
+/// last accepted document of the shell, which is the one the session runs on until the file is repaired. `None` when there is
+/// none of these.
 ///
 /// A document kept for another configuration file (the session changed from a shell to `config.kdl` or back) is no document for
-/// this one, the same as a document that was never kept.
+/// that file, the same as a document that was never kept.
 ///
 /// # Errors
 ///
@@ -884,7 +886,8 @@ pub fn startup_document(store: Option<&Store>, environment: &Environment) -> Res
         return Ok(None);
     };
     // `config.kdl` has no discovery tier. One that cannot be read at all falls back to what was last accepted.
-    if path.tier().is_none() {
+    let kdl = path.tier().is_none();
+    if kdl {
         let options = Options {
             home: environment.home.clone(),
             ..Options::default()
@@ -900,10 +903,19 @@ pub fn startup_document(store: Option<&Store>, environment: &Environment) -> Res
     let Some(store) = store else {
         return Ok(None);
     };
-    match store.load(path.path()) {
+    let kept = |source: &std::path::Path| match store.load(source) {
         Ok(stored) => Ok(Some(stored.config)),
         Err(error) if error.is_absent() || error.is_other_source() => Ok(None),
         Err(error) => Err(format!("configuration not readable: {error}")),
+    };
+    match kept(path.path())? {
+        Some(config) => Ok(Some(config)),
+        // The compositor starts from the shell's last accepted document then (`StartupDocument::from_config_file`).
+        None if kdl => match crate::locate_shell(environment) {
+            Ok(shell) => kept(shell.path()),
+            Err(_) => Ok(None),
+        },
+        None => Ok(None),
     }
 }
 
