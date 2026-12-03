@@ -38,10 +38,16 @@
 //!    sections only: `a_namespace_glob_matches_only_a_prefix`.
 //! 6. **An object's end leaves its values behind.** A closed `settings` object empties
 //!    the table rather than keeping the last values: `a_closed_settings_object_publishes_nothing`.
+//! 7. **The values a session starts with never arrive.** The settings object exists before the
+//!    portal subscribes, so its values are in the subscription's snapshot and in no later event;
+//!    the IPC loop applies the snapshot as the objects' openings (gnoblin-prlg). Another object
+//!    opening, changing or closing is not the settings object's event and changes nothing:
+//!    `the_settings_held_when_the_portal_subscribes_are_published_and_only_their_object_changes_them`
+//!    in `tests/ipc_deferral.rs`.
 
 use std::collections::BTreeMap;
 
-use gnoblin_model::{Observation, Value};
+use gnoblin_model::{ObjectId, Observation, TypeKey, Value};
 
 use crate::log;
 
@@ -180,6 +186,9 @@ pub struct Table {
     /// The accent's components as they have been seen, so a triple is published only when
     /// all three are known.
     accent: [Option<f64>; 3],
+    /// The `settings` object the values are from. A subscriber sees every object, and another
+    /// object's events say nothing about the settings.
+    object: Option<ObjectId>,
 }
 
 impl Table {
@@ -227,12 +236,16 @@ impl Table {
     }
 
     /// Apply one observation and return the changes a subscriber must be told.
+    ///
+    /// Only the `settings` object's own observations count: it is the one opened last, and its
+    /// identity is what a change or an end must name.
     pub fn apply(&mut self, observation: &Observation) -> Vec<Change> {
         match observation {
-            Observation::Opened { view, .. } => {
+            Observation::Opened { view, .. } if is_settings(view.ty()) => {
                 // The snapshot is the whole state, and a subscriber that starts from it is
                 // current: a property the object does not carry is not published, so the
                 // table starts empty rather than keeping what a previous object said.
+                self.object = Some(view.id());
                 self.values.clear();
                 self.accent = [None; 3];
                 let mut changes = Vec::new();
@@ -241,8 +254,14 @@ impl Table {
                 }
                 changes
             }
-            Observation::Changed { property, value, .. } => self.publish(property, value),
-            Observation::Closed { .. } => {
+            Observation::Changed {
+                object,
+                property,
+                value,
+                ..
+            } if self.object == Some(*object) => self.publish(property, value),
+            Observation::Closed { object, .. } if self.object == Some(*object) => {
+                self.object = None;
                 let had_values = !self.values.is_empty();
                 self.values.clear();
                 self.accent = [None; 3];
@@ -309,6 +328,11 @@ impl Table {
             value: published,
         }]
     }
+}
+
+/// Whether an object is the `settings` object, the one the compositor states the appearance values on.
+fn is_settings(ty: &TypeKey) -> bool {
+    ty.namespace() == "gnoblin" && ty.name() == "settings"
 }
 
 /// The published names for a namespace and key, if this backend publishes it.
@@ -382,6 +406,8 @@ mod tests {
     #[test]
     fn announces_a_changed_value_once() {
         let mut table = Table::new();
+        // A change counts only from the settings object, which a subscriber has seen opened.
+        table.apply(&opened(Vec::new()));
         let first = table.apply(&changed("color_scheme", Value::Uint(1)));
         assert_eq!(first.len(), 1, "a new value is announced");
         assert_eq!(first[0].key, "color-scheme");
@@ -427,6 +453,7 @@ mod tests {
     #[test]
     fn a_reduced_motion_toggle_is_announced_and_read_back() {
         let mut table = Table::new();
+        table.apply(&opened(Vec::new()));
         table.apply(&changed("reduced_motion", Value::Uint(0)));
         let changes = table.apply(&changed("reduced_motion", Value::Uint(1)));
         assert_eq!(changes.len(), 1, "turning the preference on is one change");
