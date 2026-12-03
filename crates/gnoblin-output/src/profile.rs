@@ -77,6 +77,12 @@ impl OutputProfile {
     /// This profile with `change` applied over it.
     #[must_use]
     pub fn with(mut self, change: &ProfileChange) -> Self {
+        self.change(change);
+        self
+    }
+
+    /// Applies `change` over this profile.
+    pub fn change(&mut self, change: &ProfileChange) {
         if let Some(mode) = change.mode {
             self.mode = mode;
         }
@@ -98,7 +104,6 @@ impl OutputProfile {
         if let Some(mirror) = &change.mirror_of {
             self.mirror_of.clone_from(mirror);
         }
-        self
     }
 }
 
@@ -279,15 +284,16 @@ impl ProfileStore {
         }
     }
 
-    /// Makes every profile of `connector` forget its scale: the connector may hold one per monitor identity that was ever
-    /// plugged into it, and each would bring its scale back when that monitor returns.
-    pub fn forget_scale(&mut self, connector: &str) {
+    /// Applies `change` over every profile of `connector`, whichever monitor each was made for: the connector may hold one
+    /// per monitor identity that was ever plugged into it, and a setting put back to its default in only one of them would
+    /// come back with the monitor of another.
+    pub fn change_connector(&mut self, connector: &str, change: &ProfileChange) {
         for profile in self
             .profiles
             .iter_mut()
             .filter(|profile| profile.connector == connector)
         {
-            profile.scale = None;
+            profile.change(change);
         }
     }
 

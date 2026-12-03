@@ -392,10 +392,11 @@ impl State {
         self.output_policy.profiles.keep(profile);
     }
 
-    /// Makes the stored profiles of `connector` forget their scale, so the output follows the default again whichever
-    /// monitor is on it.
-    pub(crate) fn forget_profile_scale(&mut self, connector: &str) {
-        self.output_policy.profiles.forget_scale(connector);
+    /// Applies `defaults` over every stored profile of `connector`, whichever monitor each was made for: a setting that
+    /// left the configuration goes back to its default for every monitor that was on the connector, so none brings it back
+    /// when it returns.
+    pub(crate) fn forget_output_settings(&mut self, connector: &str, defaults: &ProfileChange) {
+        self.output_policy.profiles.change_connector(connector, defaults);
     }
 
     /// Whether `output` has a scale of its own, which `monitors.global-scale` leaves alone: one its profile names, from a

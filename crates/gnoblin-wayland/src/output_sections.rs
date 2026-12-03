@@ -25,7 +25,8 @@
 //!   the whole section to it, and until a transaction has taken the section the connector stays marked, so every later
 //!   document (a re-save, `gnoblinctl config reload`) tries the whole section again.
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
-//!   default; an output the document never mentioned keeps whatever a person set with `output apply`.
+//!   default, in every profile the connector holds (one for each monitor that was on it), so a monitor that returns does
+//!   not bring it back; an output the document never mentioned keeps whatever a person set with `output apply`.
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
 //!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it.
 //!
@@ -41,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gnoblin_backend::{Backend, Output};
 use gnoblin_config::{Output as Section, OutputTransform, Outputs};
 use gnoblin_output::{DisplayMode, ProfileChange};
-use gnoblin_types::OutputId;
+use gnoblin_types::{Orientation, OutputId};
 
 use crate::output_policy::TransactionRefusal;
 use crate::{State, log};
@@ -77,7 +78,8 @@ struct Planned {
     connector: String,
     change: ProfileChange,
     section: Option<Section>,
-    scale_reset: bool,
+    /// The settings that left the section, at their defaults, for every profile of the connector once it is applied.
+    forgotten: ProfileChange,
 }
 
 fn transform_text(transform: OutputTransform) -> &'static str {
@@ -135,8 +137,9 @@ fn resolve_mode(spelling: &str, modes: Option<&[DisplayMode]>, connector: &str) 
     Ok(Some(mode_text(DisplayMode::new(width, height, rate))))
 }
 
-/// The `key=value` lines that take an output from `before` to `after`, and the section that is in force once they are
-/// applied.
+/// The `key=value` lines that take an output from `before` to `after`, the section that is in force once they are
+/// applied, and the settings that left the section, each at its default, which every profile of the connector takes once
+/// the lines are applied.
 ///
 /// A setting `after` leaves out and `before` had goes back to its default. `modes` is the output's mode list, or
 /// `None` when it is not connected. `fresh` is set for a monitor no transaction has applied the section to yet: every
@@ -148,12 +151,12 @@ fn lines(
     modes: Option<&[DisplayMode]>,
     global_scale: Option<u32>,
     fresh: bool,
-) -> Result<(Vec<String>, Section, bool), String> {
+) -> Result<(Vec<String>, Section, ProfileChange), String> {
     let empty = Section::default();
     let (old, new) = (before.unwrap_or(&empty), after.unwrap_or(&empty));
     let mut out = Vec::new();
     let mut in_force = new.clone();
-    let mut scale_reset = false;
+    let mut forgotten = ProfileChange::default();
     let write = |differs: bool, named: bool| differs || (fresh && named);
 
     if write(new.mode != old.mode, new.mode.is_some()) {
@@ -162,34 +165,44 @@ fn lines(
                 Some(text) => out.push(format!("mode={text}")),
                 None => in_force.mode.clone_from(&old.mode),
             },
-            None => match modes {
-                Some(_) => out.push(format!(
-                    "mode={}",
-                    resolve_mode("preferred", modes, connector)?.unwrap_or_default()
-                )),
-                None => out.push("mode=preferred".to_owned()),
-            },
+            None => {
+                match modes {
+                    Some(_) => out.push(format!(
+                        "mode={}",
+                        resolve_mode("preferred", modes, connector)?.unwrap_or_default()
+                    )),
+                    None => out.push("mode=preferred".to_owned()),
+                }
+                forgotten.mode = Some(None);
+            }
         }
     }
     if write(new.scale != old.scale, new.scale.is_some()) {
         match new.scale {
             Some(scale) => out.push(format!("scale={scale}")),
             // The engine reads "default" as "leave as it is", so a scale that left the document is put back to the
-            // one the output would have without a section, which is the global scale.
+            // one the output would have without a section, which is the global scale; the profiles then forget it, so
+            // the output follows the global scale again.
             None => {
                 out.push(format!("scale={}", global_scale.unwrap_or(1)));
-                scale_reset = true;
+                forgotten.scale = Some(None);
             }
         }
     }
     if write(new.supersample != old.supersample, new.supersample.is_some()) {
         out.push(format!("supersample={}", new.supersample.unwrap_or(1)));
+        if new.supersample.is_none() {
+            forgotten.supersample = Some(None);
+        }
     }
     if write(new.transform != old.transform, new.transform.is_some()) {
         out.push(format!(
             "transform={}",
             transform_text(new.transform.unwrap_or(OutputTransform::Normal))
         ));
+        if new.transform.is_none() {
+            forgotten.orientation = Some(Orientation::Normal);
+        }
     }
     if write(new.position != old.position, new.position.is_some()) {
         match &new.position {
@@ -197,16 +210,25 @@ fn lines(
                 (Some(x), Some(y)) => out.push(format!("position={x},{y}")),
                 _ => return Err("position: needs both x and y".to_owned()),
             },
-            None => out.push("position=auto".to_owned()),
+            None => {
+                out.push("position=auto".to_owned());
+                forgotten.position = Some(None);
+            }
         }
     }
     if write(new.enabled != old.enabled, new.enabled.is_some()) {
         out.push(format!("enabled={}", new.enabled.unwrap_or(true)));
+        if new.enabled.is_none() {
+            forgotten.enabled = Some(true);
+        }
     }
     if write(new.mirror_of != old.mirror_of, new.mirror_of.is_some()) {
         out.push(format!("mirror_of={}", new.mirror_of.as_deref().unwrap_or("")));
+        if new.mirror_of.is_none() {
+            forgotten.mirror_of = Some(None);
+        }
     }
-    Ok((out, in_force, scale_reset))
+    Ok((out, in_force, forgotten))
 }
 
 /// The outputs that move with the global scale from `from` to `to` when the sections `group` of `planned` apply: those at
@@ -394,13 +416,13 @@ impl OutputSections {
                     }
                     let modes = backend.output_modes(output.id);
                     match lines(&name, before, after, Some(&modes), global_scale, fresh) {
-                        Ok((text, _, scale_reset)) => match ProfileChange::parse(&text.join("\n")) {
+                        Ok((text, _, forgotten)) => match ProfileChange::parse(&text.join("\n")) {
                             Ok(change) => planned.push(Planned {
                                 id: output.id,
                                 connector: name,
                                 change,
                                 section: after.cloned(),
-                                scale_reset,
+                                forgotten,
                             }),
                             Err(error) => refused(&name, &error.to_string()),
                         },
@@ -413,11 +435,9 @@ impl OutputSections {
         planned
     }
 
-    /// Records an applied section, and makes the profile forget a scale that went back to its default.
+    /// Records an applied section, and makes every profile of its connector forget the settings that left it.
     fn settle(&mut self, state: &mut State, entry: Planned) {
-        if entry.scale_reset {
-            state.forget_profile_scale(&entry.connector);
-        }
+        state.forget_output_settings(&entry.connector, &entry.forgotten);
         self.fresh.remove(&entry.connector);
         match entry.section {
             Some(section) => {
@@ -429,7 +449,9 @@ impl OutputSections {
         }
     }
 
-    /// Writes the section of an output that is not connected into the profile store, which applies it on connect.
+    /// Writes the section of an output that is not connected into the profile store, which applies it on connect, and
+    /// makes every profile of the connector forget the settings that left it: the store applies the section to the first
+    /// profile only.
     fn park(&mut self, state: &mut State, name: &str, global_scale: Option<u32>) {
         let after = self.wanted.get(name);
         let before = self.done.get(name);
@@ -443,16 +465,14 @@ impl OutputSections {
             refused(name, "transform: this compositor draws only `normal`");
             return;
         }
-        let parked = lines(name, before, after, None, global_scale, false).and_then(|(text, in_force, scale_reset)| {
+        let parked = lines(name, before, after, None, global_scale, false).and_then(|(text, in_force, forgotten)| {
             let change = ProfileChange::parse(&text.join("\n")).map_err(|error| error.to_string())?;
-            Ok((change, in_force, scale_reset))
+            Ok((change, in_force, forgotten))
         });
         match parked {
-            Ok((change, in_force, scale_reset)) => {
+            Ok((change, in_force, forgotten)) => {
                 state.park_output_profile(name, &change);
-                if scale_reset {
-                    state.forget_profile_scale(name);
-                }
+                state.forget_output_settings(name, &forgotten);
                 if after.is_some() {
                     self.done.insert(name.to_owned(), in_force);
                 } else {
@@ -548,7 +568,7 @@ mod tests {
             enabled: Some(false),
             mirror_of: Some("DP-1".to_owned()),
         };
-        let (text, _, scale_reset) = lines("DP-2", Some(&old), None, Some(&modes()), Some(2), false).expect("lines");
+        let (text, _, forgotten) = lines("DP-2", Some(&old), None, Some(&modes()), Some(2), false).expect("lines");
         assert_eq!(
             text,
             [
@@ -561,7 +581,19 @@ mod tests {
                 "mirror_of="
             ]
         );
-        assert!(scale_reset);
+        assert_eq!(
+            forgotten,
+            ProfileChange {
+                mode: Some(None),
+                scale: Some(None),
+                supersample: Some(None),
+                orientation: Some(Orientation::Normal),
+                position: Some(None),
+                enabled: Some(true),
+                mirror_of: Some(None),
+            },
+            "every profile of the connector forgets each setting that left the section"
+        );
     }
 
     #[test]
@@ -641,13 +673,20 @@ mod tests {
             supersample: Some(16),
             ..section()
         };
-        let (text, _, scale_reset) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None, true).expect("lines");
+        let (text, _, forgotten) = lines("DP-2", Some(&old), Some(&new), Some(&modes()), None, true).expect("lines");
         assert_eq!(
             text,
             ["scale=2", "supersample=16", "enabled=true"],
             "what the section names is written whatever was done before, and what left it goes back to its default"
         );
-        assert!(!scale_reset);
+        assert_eq!(
+            forgotten,
+            ProfileChange {
+                enabled: Some(true),
+                ..ProfileChange::default()
+            },
+            "only what left the section is forgotten"
+        );
     }
 
     #[test]
