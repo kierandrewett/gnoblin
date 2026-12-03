@@ -5,10 +5,11 @@
 //! output that was connected or removed) runs one step here:
 //!
 //! * A section for a connected output is laid over the output's profile as `key=value` text and goes through
-//!   [`State::apply_output_changes`], the engine a shell's `screen.apply` uses, so a section is refused by name and
-//!   nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next to
-//!   each other overlap while only one of them has moved; when that transaction is refused each section is tried alone,
-//!   so one bad section does not hold back the rest.
+//!   [`State::apply_output_changes_following`], the engine a shell's `screen.apply` uses, so a section is refused by name
+//!   and nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next
+//!   to each other overlap while only one of them has moved. When that transaction is refused, the largest group of the
+//!   sections that applies together is applied (among groups of one size, the one of the earliest connectors), so one bad
+//!   section does not hold back the rest, and sections placed against each other still move together.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
 //!   resolved without the output; it is applied on the connect step that follows.
@@ -17,10 +18,12 @@
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
 //!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it.
 //!
-//! A scale in a section wins over `monitors.global-scale`: [`OutputSections::pins_scale`] tells the global scale to leave
-//! that output alone. A document brings its global scale and its sections together, and one step applies both: the outputs
-//! that follow the global scale move in the same transaction as the sections, so a section's position is checked against the
-//! scale every output will have, whether the global scale goes up or down.
+//! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a shell's
+//! `screen.apply` or a `zwlr_output_management_v1` client), is left alone by `monitors.global-scale`
+//! ([`State::has_own_scale`]). A document brings its global scale and its sections together, and one step applies both:
+//! the outputs that follow the global scale move in the same transaction as the sections, so a section's position is
+//! checked against the scale every output will have, whether the global scale goes up or down. An output whose section
+//! with a scale is refused has no scale of its own, and follows the global scale in the same transaction.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -180,15 +183,54 @@ fn lines(
     Ok((out, in_force, scale_reset))
 }
 
-impl OutputSections {
-    /// Whether the document gives `connector` its own scale, which `monitors.global-scale` must then leave alone.
-    ///
-    /// Only a section that is in force pins: a section that was refused (a transform the engine does not draw) changed
-    /// nothing, so it does not hold the global scale back.
-    pub(crate) fn pins_scale(&self, connector: &str) -> bool {
-        self.done.get(connector).is_some_and(|section| section.scale.is_some())
+/// The outputs that move with the global scale from `from` to `to` when the sections `group` of `planned` apply: those at
+/// `from` with no scale of their own and none in the group.
+fn following(
+    state: &State,
+    outputs: &[Output],
+    planned: &[Planned],
+    group: &[usize],
+    from: Option<u32>,
+    to: Option<u32>,
+) -> Vec<(OutputId, gnoblin_types::Scale)> {
+    if from == to {
+        return Vec::new();
     }
+    let (old, new) = (
+        gnoblin_types::Scale::integral(from.unwrap_or(1)),
+        gnoblin_types::Scale::integral(to.unwrap_or(1)),
+    );
+    outputs
+        .iter()
+        .filter(|output| {
+            output.scale == old
+                && !state.has_own_scale(output)
+                && !group
+                    .iter()
+                    .any(|&index| planned[index].id == output.id && planned[index].change.scale.is_some())
+        })
+        .map(|output| (output.id, new))
+        .collect()
+}
 
+/// Every group of `size` indices below `count`, in order: the earlier indices first.
+fn groups(count: usize, size: usize) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    let mut group: Vec<usize> = (0..size).collect();
+    loop {
+        out.push(group.clone());
+        // The last index that can still move up, and every index after it just above the one before.
+        let Some(at) = (0..size).rev().find(|&at| group[at] < count - size + at) else {
+            return out;
+        };
+        group[at] += 1;
+        for next in at + 1..size {
+            group[next] = group[next - 1] + 1;
+        }
+    }
+}
+
+impl OutputSections {
     /// Takes a new document, which the next [`OutputSections::step`] applies.
     pub(crate) fn accept(&mut self, request: Option<Box<Outputs>>) {
         self.wanted = request.map(|outputs| outputs.output).unwrap_or_default();
@@ -196,12 +238,13 @@ impl OutputSections {
     }
 
     /// Runs one step: moves the global scale from `from` to `to` and applies what differs from the document for the outputs
-    /// as they stand, as one transaction. An output follows the global scale when it is at `from` and no section in force or
-    /// in this step gives it a scale of its own.
+    /// as they stand, as one transaction. An output follows the global scale when it is at `from` and has no scale of its
+    /// own and none in this step.
     ///
-    /// When the transaction is refused, the global scale moves on its own first and each section is then tried alone, so one
-    /// bad section does not hold back the rest or the scale. Returns whether an output was changed, so the caller lays the
-    /// outputs out again and publishes them to `zwlr_output_management_v1`.
+    /// When the transaction is refused, the largest group of the sections that applies together, with the global scale,
+    /// is applied, and each other section is refused with its own reason; when no section applies the global scale moves on
+    /// its own. Returns whether an output was changed, so the caller lays the outputs out again and publishes them to
+    /// `zwlr_output_management_v1`.
     pub(crate) fn step(
         &mut self,
         state: &mut State,
@@ -209,13 +252,12 @@ impl OutputSections {
         from: Option<u32>,
         to: Option<u32>,
     ) -> bool {
-        let scale_moves = from != to;
         let unchanged = backend
             .outputs()
             .iter()
             .map(|output| output.id)
             .eq(self.seen.iter().copied());
-        if !self.dirty && unchanged && !scale_moves {
+        if !self.dirty && unchanged && from == to {
             return false;
         }
         let planned = if self.dirty || !unchanged {
@@ -225,61 +267,45 @@ impl OutputSections {
         } else {
             Vec::new()
         };
-        if planned.is_empty() {
-            return crate::server::apply_global_scale(backend, from, to, &|connector| self.pins_scale(connector));
-        }
-        let following: Vec<(OutputId, gnoblin_types::Scale)> = if scale_moves {
-            let (old, new) = (
-                gnoblin_types::Scale::integral(from.unwrap_or(1)),
-                gnoblin_types::Scale::integral(to.unwrap_or(1)),
-            );
-            backend
-                .outputs()
-                .iter()
-                .filter(|output| {
-                    output.scale == old
-                        && !self.pins_scale(&output.connector)
-                        && !planned
-                            .iter()
-                            .any(|entry| entry.id == output.id && entry.change.scale.is_some())
-                })
-                .map(|output| (output.id, new))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let batch: Vec<(OutputId, ProfileChange)> =
-            planned.iter().map(|entry| (entry.id, entry.change.clone())).collect();
-        if state
-            .apply_output_changes_following(backend, &batch, false, &following)
-            .is_ok()
-        {
-            for entry in planned {
-                self.settle(state, entry);
-            }
-            return true;
-        }
-        // The scale moves first, so each section alone is checked against the scale the outputs end with; a section that
-        // sets a scale is left out of the move, and if it is refused its output follows the global scale after all.
-        let sets_scale = |connector: &str| {
-            planned
-                .iter()
-                .any(|entry| entry.connector == connector && entry.change.scale.is_some())
-        };
-        let mut changed = crate::server::apply_global_scale(backend, from, to, &|connector| {
-            self.pins_scale(connector) || sets_scale(connector)
-        });
-        for entry in planned {
-            match state.apply_output_changes(backend, &[(entry.id, entry.change.clone())], false) {
-                Ok(()) => {
-                    self.settle(state, entry);
-                    changed = true;
+        // The groups of sections, largest first: all of them is the one transaction, and a group that leaves out the
+        // sections that cannot apply is tried before any smaller one, so sections placed against each other move together.
+        let mut applied: Vec<usize> = Vec::new();
+        'groups: for size in (1..=planned.len()).rev() {
+            for group in groups(planned.len(), size) {
+                let following = following(state, backend.outputs(), &planned, &group, from, to);
+                let batch: Vec<(OutputId, ProfileChange)> = group
+                    .iter()
+                    .map(|&index| (planned[index].id, planned[index].change.clone()))
+                    .collect();
+                if state
+                    .apply_output_changes_following(backend, &batch, false, &following)
+                    .is_ok()
+                {
+                    applied = group;
+                    break 'groups;
                 }
-                Err(reason) => refused(&entry.connector, &reason),
             }
         }
-        crate::server::apply_global_scale(backend, from, to, &|connector| self.pins_scale(connector));
-        changed
+        let moved = applied.is_empty()
+            && crate::server::apply_global_scale(backend, from, to, &|output| state.has_own_scale(output));
+        let mut refused_entries = Vec::new();
+        for (index, entry) in planned.into_iter().enumerate() {
+            if applied.contains(&index) {
+                self.settle(state, entry);
+            } else {
+                refused_entries.push(entry);
+            }
+        }
+        // Each section left out is tried alone against what now stands, for the reason it is refused.
+        for entry in refused_entries {
+            let following = following(state, backend.outputs(), std::slice::from_ref(&entry), &[0], from, to);
+            let reason = state
+                .apply_output_changes_following(backend, &[(entry.id, entry.change.clone())], true, &following)
+                .err()
+                .unwrap_or_else(|| "it does not fit beside the sections that applied".to_owned());
+            refused(&entry.connector, &reason);
+        }
+        !applied.is_empty() || moved
     }
 
     /// The sections to apply to connected outputs, and the sections of the others written into the profile store.
@@ -534,37 +560,10 @@ mod tests {
     }
 
     #[test]
-    fn a_section_in_force_with_a_scale_pins_it_against_the_global_scale() {
-        let mut sections = OutputSections::default();
-        sections.done.insert(
-            "DP-1".to_owned(),
-            Section {
-                scale: Some(1.5),
-                ..section()
-            },
-        );
-        sections.done.insert("DP-2".to_owned(), section());
-        assert!(sections.pins_scale("DP-1"));
-        assert!(!sections.pins_scale("DP-2"));
-        assert!(!sections.pins_scale("HDMI-A-1"));
-    }
-
-    #[test]
-    fn once_applied_only_a_section_in_force_pins_the_scale_and_a_refused_one_does_not() {
-        let scaled = Section {
-            scale: Some(1.5),
-            ..section()
-        };
-        let mut sections = OutputSections::default();
-        sections.wanted.insert("DP-1".to_owned(), scaled.clone());
-        sections.wanted.insert("DP-2".to_owned(), scaled.clone());
-        // DP-1 was applied; DP-2 was refused (a transform the engine does not draw) and so is not in force.
-        sections.done.insert("DP-1".to_owned(), scaled);
-        sections.dirty = false;
-        assert!(sections.pins_scale("DP-1"));
-        assert!(
-            !sections.pins_scale("DP-2"),
-            "a refused section changed nothing, so it pins nothing"
-        );
+    fn the_groups_of_one_size_come_earlier_indices_first() {
+        assert_eq!(groups(3, 3), [vec![0, 1, 2]]);
+        assert_eq!(groups(3, 2), [vec![0, 1], vec![0, 2], vec![1, 2]]);
+        assert_eq!(groups(3, 1), [vec![0], vec![1], vec![2]]);
+        assert_eq!(groups(4, 2).len(), 6);
     }
 }

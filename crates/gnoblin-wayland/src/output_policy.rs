@@ -356,6 +356,15 @@ impl State {
         self.output_policy.profiles.forget_scale(connector);
     }
 
+    /// Whether `output` has a scale of its own, which `monitors.global-scale` leaves alone: one its profile names, from a
+    /// configuration section, an `output apply`, a shell's `screen.apply` or a `zwlr_output_management_v1` client.
+    pub(crate) fn has_own_scale(&self, output: &Output) -> bool {
+        self.output_policy
+            .profiles
+            .find(sighting(output))
+            .is_some_and(|profile| profile.scale.is_some())
+    }
+
     /// Applies changes to one or more outputs as one transaction, or only checks them when `test_only` is set.
     ///
     /// This is the one engine behind a shell's `screen.apply`, the IPC's `output.apply` and a
