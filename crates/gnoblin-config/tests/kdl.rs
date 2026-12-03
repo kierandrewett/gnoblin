@@ -1544,6 +1544,26 @@ fn a_table_entry_named_in_its_block_takes_no_second_key() {
     assert!(config.shortcuts.expect("shortcuts").shortcuts.contains_key("files"));
 }
 
+#[test]
+fn a_table_entry_with_a_second_key_is_an_error_before_a_later_file_can_merge_into_it() {
+    let named = "output {\n    DP-1 \"DP-2\" {\n        scale 2\n    }\n}\n";
+    let keyed = "output \"DP-2\" {\n}\n";
+    for (first, second, place) in [(named, keyed, "config.kdl:2:10"), (keyed, named, "b.kdl:2:10")] {
+        let document = files(&[
+            ("config.kdl", &format!("{first}include \"b.kdl\"\n")),
+            ("b.kdl", second),
+        ]);
+        assert_eq!(
+            errors(&document),
+            vec![format!(
+                "{place}: `DP-1` and \"DP-2\" both name this entry of `output`; write one"
+            )],
+            "{first}{second}"
+        );
+        assert!(document.accepted().is_none(), "DP-2 never takes DP-1's scale");
+    }
+}
+
 // --- The configuration a process reads before the compositor has accepted anything ------------------------------------
 
 mod startup {

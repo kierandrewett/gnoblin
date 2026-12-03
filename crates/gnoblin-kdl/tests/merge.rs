@@ -116,6 +116,7 @@ fn a_key_written_twice_inside_one_new_block_is_one_node() {
 fn outputs(path: &[String], name: &str) -> Option<gnoblin_kdl::Collection> {
     (path.is_empty() && name == "output").then(|| gnoblin_kdl::Collection {
         field: "output".to_owned(),
+        singular: "output".to_owned(),
         keyed_by_name: true,
         inherit: true,
     })
@@ -203,6 +204,27 @@ fn an_argument_after_the_key_never_becomes_the_key_of_an_entry_written_in_the_ot
         );
         assert_eq!(tree, "", "no entry keyed \"extra\"");
     }
+}
+
+#[test]
+fn a_table_entry_named_in_its_block_takes_no_second_key_and_merges_with_nothing() {
+    let named = "output {\n    DP-1 \"DP-2\" {\n        x 2\n    }\n}\n";
+    let keyed = "output \"DP-2\" {\n}\n";
+    for (first, second, place) in [(named, keyed, "config.kdl:2:10"), (keyed, named, "b.kdl:2:10")] {
+        let (tree, errs) = with_outputs(&format!("{first}include \"b.kdl\"\n"), &[("b.kdl", second)]);
+        assert_eq!(
+            errs,
+            vec![format!(
+                "{place}: `DP-1` and \"DP-2\" both name this entry of `output`; write one"
+            )],
+            "{first}{second}"
+        );
+        assert_eq!(tree, "", "DP-2 takes nothing the entry with two keys wrote");
+    }
+    // The collection's own name has its key as the argument.
+    let (tree, errs) = with_outputs("output {\n    output \"DP-2\" {\n        x 1\n    }\n}\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "output {\n  output \"DP-2\" {\n    x 1\n  }\n}\n");
 }
 
 #[test]

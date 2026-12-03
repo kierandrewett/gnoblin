@@ -194,8 +194,16 @@ fn collection_of(schema: &[String], name: &str) -> Option<Collection> {
     let mut here = schema.to_vec();
     here.push(field.clone());
     let shape = shape_at(&here)?;
+    // The singular is the name `field_name` takes back to the field: `shortcut` for `shortcuts`, `stylus` for `styluses`.
+    let singular = [field.strip_suffix("es"), field.strip_suffix('s')]
+        .into_iter()
+        .flatten()
+        .find(|singular| field_name(schema, singular) == field)
+        .unwrap_or(&field)
+        .to_owned();
     (shape.kind != ShapeKind::Scalars).then(|| Collection {
         field,
+        singular,
         keyed_by_name: shape.kind == ShapeKind::RecordMap,
         inherit: shape.inherit,
     })
@@ -557,21 +565,6 @@ impl Lowerer {
                         );
                         continue;
                     };
-                    // In a table an entry is named by its name, or by an argument when its name is the collection's own
-                    // (`output "DP-1"`, `shortcut "files"`); a name and an argument both would be two keys.
-                    if let Some(arg) = entry.args.first()
-                        && entry.name != field
-                        && field_name(&schema[..schema.len() - 1], &entry.name) != field
-                    {
-                        self.error(
-                            arg.span,
-                            format!(
-                                "`{}` and \"{key}\" both name this entry of `{field}`; write one",
-                                entry.name
-                            ),
-                        );
-                        continue;
-                    }
                     let at = path.key(&key);
                     self.spans.name(at.clone(), entry.span);
                     if let Some(item) = self.block_map(entry, &item_schema, &at, skip) {
