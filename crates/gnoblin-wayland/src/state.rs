@@ -3071,7 +3071,10 @@ impl State {
             | InputEvent::Touch { .. }
             | InputEvent::Tablet(_)
             | InputEvent::Touchpad(_) => {}
-            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } => return None,
+            InputEvent::DeviceAdded { .. }
+            | InputEvent::DeviceRemoved { .. }
+            | InputEvent::Keymap { .. }
+            | InputEvent::Modifiers { .. } => return None,
         }
         Some(events)
     }
@@ -4232,6 +4235,19 @@ impl Host for State {
 
     fn input(&mut self, event: InputEvent) {
         let time = InputTime::now();
+        // A keyboard's layout and modifier state are not input a person made: they are the seat's, applied whatever takes
+        // the keys now (a modal, the lock card), and they count as no activity.
+        let event = match event {
+            InputEvent::Keymap { keymap, .. } => return self.set_device_keymap(keymap),
+            InputEvent::Modifiers {
+                depressed,
+                latched,
+                locked,
+                group,
+                ..
+            } => return self.set_device_modifiers(depressed, latched, locked, group),
+            event => event,
+        };
         if self.intercept_input(&event) {
             return;
         }
@@ -4438,6 +4454,8 @@ impl Host for State {
             // it held came before this event.
             InputEvent::DeviceAdded { device } => self.device_added(device),
             InputEvent::DeviceRemoved { id } => self.device_removed(id),
+            // Taken before the gates, above.
+            InputEvent::Keymap { .. } | InputEvent::Modifiers { .. } => {}
             // A drawing tablet's tool goes to the client under it and its pad to the client with the keyboard; a tool
             // moves no pointer.
             InputEvent::Tablet(event) => gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event),

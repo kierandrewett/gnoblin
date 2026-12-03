@@ -21,9 +21,12 @@
 //!   buffer and ignored by the one that replaced it.
 //! - **Input.** The seat's keyboard, pointer and touch objects are created from
 //!   `wl_seat.capabilities` and their events are converted in [`super::input`]. The
-//!   keyboard's keymap is read out of the file descriptor the parent sends and kept
-//!   for the caller: the backend's [`InputEvent`](crate::InputEvent) states scan
-//!   codes, so the layout has to be applied by whoever owns the keymap.
+//!   keyboard's keymap is read out of the file descriptor the parent sends and handed to
+//!   the session as [`InputEvent::Keymap`](crate::InputEvent::Keymap), each time the parent
+//!   sends one, with the parent's modifier and group state as
+//!   [`InputEvent::Modifiers`](crate::InputEvent::Modifiers): a key event states the
+//!   parent's scan code, which means what the parent's layout says, so the session reads
+//!   it against that layout and follows the parent's layout changes.
 //!
 //! # What is bridged and what is not
 //!
@@ -54,7 +57,7 @@ mod host_frame;
 pub(super) mod host_selection;
 mod host_tablet;
 
-use std::io::Read;
+use std::io::{Read, Seek};
 
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::GlobalListContents;
@@ -674,7 +677,8 @@ impl Handler {
         }
     }
 
-    /// Reads the keymap out of the descriptor the parent sent.
+    /// Reads the keymap out of the descriptor the parent sent, and hands it to the session's seat: the parent's key codes
+    /// mean what its keymap says, so the session reads them against it, not against a layout of its own.
     ///
     /// A keymap that is not `xkb_v1`, or one that cannot be read, is left unset: the
     /// backend states scan codes either way, and a session with no keymap is a
@@ -683,14 +687,21 @@ impl Handler {
         if !matches!(format, WEnum::Value(wl_keyboard::KeymapFormat::XkbV1)) {
             return;
         }
-        let file = std::fs::File::from(fd);
+        let mut file = std::fs::File::from(fd);
+        // The descriptor may share its file position with the parent's own copy, so the read starts from the beginning.
+        // A descriptor that cannot seek is read from where it is.
+        let _ = file.seek(std::io::SeekFrom::Start(0));
         let mut text = String::new();
         // The size is the parent's, so it is capped rather than trusted: a keymap
         // larger than this is a bug or an attack, and neither should be a read of
         // whatever the descriptor points at.
         let limit = size.min(MAX_KEYMAP_BYTES);
         if file.take(u64::from(limit)).read_to_string(&mut text).is_ok() {
-            self.keymap = Some(text.trim_end_matches('\0').to_owned());
+            let keymap = text.trim_end_matches('\0').to_owned();
+            if !keymap.is_empty() {
+                self.table.seat().keymap(keymap.clone());
+            }
+            self.keymap = Some(keymap);
         }
     }
 
@@ -1070,6 +1081,18 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Handler {
             // focus arrives belong to the person, not to a press the session saw. What does arrive with it is the
             // parent's selection, which is offered to the session from here on.
             wl_keyboard::Event::Enter { serial, .. } => state.selection.focus_in(serial),
+            // The parent's modifier and layout state: a layout the parent switched to (another group of its keymap) or a
+            // lock it set is told here, not by a key the session saw.
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => state
+                .table
+                .seat()
+                .modifiers(mods_depressed, mods_latched, mods_locked, group),
             _ => {}
         }
     }

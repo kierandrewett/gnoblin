@@ -268,3 +268,103 @@ fn a_session_nested_two_deep_behaves_like_one() {
         );
     });
 }
+
+/// `KEY_Y` and `KEY_Q` from `linux/input-event-codes.h`: `y` and `q` on a `us` keyboard, `z` and `q` on a `de` one, `y`
+/// and `a` on a `fr` one.
+const KEY_Y: u32 = 21;
+const KEY_Q: u32 = 16;
+
+/// The keysyms of the letters the test types.
+const KEYSYM_A: u32 = 0x61;
+const KEYSYM_Y: u32 = 0x79;
+const KEYSYM_Z: u32 = 0x7a;
+
+/// The input sources that make `layout` the seat's only layout.
+fn only_layout(layout: &str) -> gnoblin_config::InputSources {
+    gnoblin_config::InputSources {
+        sources: Some(vec![gnoblin_config::InputSource {
+            r#type: Some(gnoblin_config::InputSourceType::Xkb),
+            id: Some(layout.to_owned()),
+        }]),
+        per_window: Some(false),
+    }
+}
+
+/// The keysym the evdev `code` types, unshifted, under the `xkb_v1` keymap `keymap`: what a client that was sent the
+/// keymap reads a `wl_keyboard.key` of that code as.
+fn keysym(keymap: Option<&String>, code: u32) -> Option<u32> {
+    use smithay::input::keyboard::xkb;
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkb::Keymap::new_from_string(
+        &context,
+        keymap?.clone(),
+        xkb::KEYMAP_FORMAT_TEXT_V1,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )?;
+    Some(xkb::State::new(&keymap).key_get_one_sym((code + 8).into()).raw())
+}
+
+#[test]
+fn a_session_types_what_its_hosts_layout_says_and_follows_the_hosts_layout_change() {
+    // The failure this prevents (gnoblin-61hb, the 2026-12-03 human-input run, D0): the session read the host's key codes
+    // against a `us` keymap of its own, so on a host whose layout is not `us` (or a host fed by `wtype`, which sends its own
+    // keymap) a client of the session got other letters than the host's user typed.
+    HostSession::start_with(|config| Config {
+        input_sources: Some(only_layout("de")),
+        ..config
+    })
+    .run(|host| {
+        let first = Level::start(host.socket());
+        let session_window = host
+            .wait_for(|observation| {
+                observation
+                    .windows()
+                    .any(|window| window.app_id == SESSION_APP_ID && window.mapped)
+            })
+            .windows()
+            .find(|window| window.app_id == SESSION_APP_ID)
+            .map(|window| window.id)
+            .expect("the session's window");
+        let mut typist = Client::connect(&first.socket);
+        let _window = typist.map_solid_window("org.example.Typist", "Typist", (200, 150), RED_BGRA);
+        first.wait_for("the typist's window with the keyboard", |windows| {
+            windows.iter().any(|window| window.title == "Typist" && window.focused)
+        });
+        host.control.focus(session_window).expect("the host answers the focus");
+        let tap = |code: u32| {
+            for pressed in [true, false] {
+                host.control.inject_input(InputEvent::Key {
+                    device: DeviceId::VIRTUAL,
+                    keycode: code,
+                    pressed,
+                });
+            }
+        };
+
+        // `Y` on the host's German keyboard is `z`, and so it is for the session's client.
+        tap(KEY_Y);
+        typist.wait_until("the typed key", |state| state.keys.len() >= 2);
+        assert_eq!(typist.state.keys[0], (KEY_Y, true));
+        assert_eq!(
+            keysym(typist.state.keymaps.last(), KEY_Y),
+            Some(KEYSYM_Z),
+            "the client reads the host's key with the host's layout, not `y` of a `us` one"
+        );
+
+        // The host's layout changes to French: the session follows it, and `Q` types `a`.
+        host.control.set_input_sources(only_layout("fr"));
+        typist.wait_until("the host's new layout", |state| {
+            keysym(state.keymaps.last(), KEY_Q) == Some(KEYSYM_A)
+        });
+        tap(KEY_Q);
+        typist.wait_until("the second typed key", |state| state.keys.len() >= 4);
+        assert_eq!(typist.state.keys[2], (KEY_Q, true));
+        assert_eq!(keysym(typist.state.keymaps.last(), KEY_Q), Some(KEYSYM_A));
+        assert_ne!(
+            keysym(typist.state.keymaps.last(), KEY_Y),
+            Some(KEYSYM_Z),
+            "the German layout is gone with the host's change"
+        );
+        assert_eq!(keysym(typist.state.keymaps.last(), KEY_Y), Some(KEYSYM_Y));
+    });
+}

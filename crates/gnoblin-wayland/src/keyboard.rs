@@ -176,6 +176,9 @@ pub(crate) struct KeyboardTables {
     pub(crate) keymap_owner: KeymapOwner,
     /// The keymap text each virtual keyboard sent, by its id, while it holds one.
     pub(crate) virtual_keymaps: BTreeMap<u64, String>,
+    /// The layout the keyboards brought with them, from the backend: a nested session's host keyboard, whose key codes
+    /// mean what the host's keymap says. While it is set it is the seat's layout, in place of [`Self::sources`].
+    pub(crate) device_keymap: Option<String>,
     /// The id the next virtual keyboard takes.
     pub(crate) next_virtual_id: u64,
     /// The seat claims the shell holds, by their router binding's name.
@@ -228,6 +231,7 @@ impl Default for KeyboardTables {
             shortcut_commands: BTreeMap::new(),
             keymap_owner: KeymapOwner::Layout,
             virtual_keymaps: BTreeMap::new(),
+            device_keymap: None,
             next_virtual_id: 0,
             claims: BTreeMap::new(),
             pressed_claims: BTreeMap::new(),
@@ -469,11 +473,31 @@ impl State {
         self.rebuild_keymap();
     }
 
-    /// The keymap for the active source, compiled into the seat.
+    /// The keymap for the active source, compiled into the seat: the keyboards' own layout when the backend gave one,
+    /// otherwise the active configured source.
     fn rebuild_keymap(&mut self) {
         // A virtual keyboard's keymap is the seat's until that keyboard releases it.
         if self.keyboard_tables.keymap_owner != KeymapOwner::Layout {
             return;
+        }
+        if let Some(text) = self.keyboard_tables.device_keymap.clone() {
+            let handle = self.keyboard.clone();
+            match handle.set_keymap_from_string(self, text) {
+                Ok(()) => {
+                    log::debug!(area = "keyboard", "the keyboard's own keymap is the seat's");
+                    self.keymap_changed();
+                    return;
+                }
+                // A keymap xkbcommon refuses cannot be the layout: the configured one is used instead.
+                Err(error) => {
+                    log::warn!(
+                        area = "keyboard",
+                        ?error,
+                        "the keyboard's own keymap was refused; the configured layout is used"
+                    );
+                    self.keyboard_tables.device_keymap = None;
+                }
+            }
         }
         let index = self.keyboard_tables.active;
         let Some(source) = self.keyboard_tables.sources.get(index).cloned() else {
@@ -567,7 +591,7 @@ impl State {
             return;
         }
         self.keyboard_tables.keymap_owner = KeymapOwner::Layout;
-        if self.keyboard_tables.sources.is_empty() {
+        if self.keyboard_tables.sources.is_empty() && self.keyboard_tables.device_keymap.is_none() {
             let handle = self.keyboard.clone();
             if let Err(error) = handle.set_xkb_config(self, XkbConfig::default()) {
                 log::warn!(area = "keyboard", ?error, "the default keymap was refused");
@@ -595,6 +619,27 @@ impl State {
         handle.with_xkb_state(self, |mut context| {
             context.set_modifier_mask(depressed, latched, locked, group);
         });
+    }
+
+    /// The layout the keyboards' backend gave, a nested session's host keyboard's keymap: it becomes the seat's layout,
+    /// in place of the configured input sources, because the key codes are the host's and mean what its keymap says. A
+    /// later one (the host's layout changed) replaces it, and the session's clients are sent it.
+    pub(crate) fn set_device_keymap(&mut self, text: String) {
+        if self.keyboard_tables.device_keymap.as_ref() == Some(&text) {
+            return;
+        }
+        self.keyboard_tables.device_keymap = Some(text);
+        self.rebuild_keymap();
+    }
+
+    /// The modifier and layout state the keyboards' backend reports (a nested session's host: a group it switched to, a
+    /// lock it set), in the masks of the keymap it gave. A virtual keyboard's keymap in the seat has other masks, so the
+    /// state is applied only while the seat holds the backend's own.
+    pub(crate) fn set_device_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+        if self.keyboard_tables.keymap_owner != KeymapOwner::Layout || self.keyboard_tables.device_keymap.is_none() {
+            return;
+        }
+        self.set_modifier_state(depressed, latched, locked, group);
     }
 
     /// Drops a closed window's layout memory.
