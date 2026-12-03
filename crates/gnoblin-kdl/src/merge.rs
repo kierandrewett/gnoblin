@@ -127,7 +127,7 @@ impl Here {
 
 /// What an entry of a collection is known by.
 #[derive(Clone, PartialEq, Eq)]
-enum Identity {
+enum EntryId {
     /// Its key: the first argument, or the name in a table of entries.
     Key(String),
     /// Its name: an entry of a list with no key.
@@ -247,10 +247,10 @@ impl Merger<'_> {
     fn entry(&mut self, target: &mut Vec<Node>, node: Node, collection: &Collection, here: &Here) {
         let wanted = identity(&node, collection);
         let key = match &wanted {
-            Identity::Key(key) | Identity::Name(key) => key.clone(),
+            EntryId::Key(key) | EntryId::Name(key) => key.clone(),
         };
         let inner = here.entry(&collection.field, &key);
-        if let Identity::Key(key) = &wanted {
+        if let EntryId::Key(key) = &wanted {
             let files = self.written.entry(inner.place.clone()).or_default();
             let writer = (node.span.file, self.stretch);
             if files.contains(&writer) {
@@ -311,11 +311,11 @@ impl Merger<'_> {
 }
 
 /// What the entry `node` of `collection` is known by.
-fn identity(node: &Node, collection: &Collection) -> Identity {
+fn identity(node: &Node, collection: &Collection) -> EntryId {
     match node.args.first() {
-        Some(arg) => Identity::Key(arg.value.key_text()),
-        None if collection.keyed_by_name => Identity::Key(node.name.clone()),
-        None => Identity::Name(node.name.clone()),
+        Some(arg) => EntryId::Key(arg.value.key_text()),
+        None if collection.keyed_by_name => EntryId::Key(node.name.clone()),
+        None => EntryId::Name(node.name.clone()),
     }
 }
 
