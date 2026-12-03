@@ -1,17 +1,21 @@
 //! The `output` sections of a configuration, on the real compositor: `ControlHandle::set_output_sections` against
-//! virtual (headless) outputs.
+//! virtual (headless) outputs, and against the outputs of a nested session, whose host decides their scale.
 //!
 //! Everything here runs the real `State`, the real frame loop and the real output engine. What it does not prove: a DRM
 //! modeset on hardware, or the parsing of the document (`gnoblin-config`'s own tests do that).
 
 use gnoblin_wayland_testkit::session;
+use gnoblin_wayland_testkit::stock;
+mod nested_host;
 
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::{DEFAULT_CONNECTOR, DEFAULT_MODE, HeadlessHandle};
+use gnoblin_backend::nested::{Nested, NestedConfig};
 use gnoblin_config::{Output, OutputPosition, OutputTransform, Outputs};
 use gnoblin_output::DisplayMode;
 use gnoblin_types::{OutputId, Rect, Scale};
+use gnoblin_wayland::{Config, Server};
 use session::{Handle, Session};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -584,5 +588,101 @@ fn a_bad_section_does_not_drop_a_section_placed_against_another_sections_new_sca
         wait_rect(handle, second, Rect::new(0, 0, 640, 480));
         wait_rect(handle, first, Rect::new(640, 0, half, DEFAULT_MODE.height / 2));
         wait_rect(handle, third, Rect::new(640 + half as i32, 0, 320, 240));
+    });
+}
+
+#[test]
+fn of_two_sections_that_only_conflict_with_each_other_the_earlier_connectors_applies() {
+    let (session, outputs) = Session::start_detached();
+    let events = gnoblin_log::event::capture::logged(move || {
+        session.run(move |handle| {
+            plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
+            let second = id_of(handle, "Virtual-2");
+            plug(&outputs, "Virtual-3", 320, 240, Scale::integral(1));
+            let third = id_of(handle, "Virtual-3");
+            let width = DEFAULT_MODE.width as i32;
+            // Virtual-2 to the right of the first output and Virtual-3 below Virtual-2, against both.
+            commit(
+                handle,
+                None,
+                sections([
+                    ("Virtual-2", placed(i64::from(width), 0)),
+                    ("Virtual-3", placed(i64::from(width), 480)),
+                ]),
+            );
+            let kept = Rect::new(width, 480, 320, 240);
+            wait_rect(handle, third, kept);
+
+            // Each alone fits below the first output; together they overlap there. The fallback takes the sections in
+            // connector order and keeps each that fits beside those kept before it: Virtual-2's.
+            let below = i64::from(DEFAULT_MODE.height);
+            commit(
+                handle,
+                None,
+                sections([("Virtual-2", placed(0, below)), ("Virtual-3", placed(0, below))]),
+            );
+            wait_rect(handle, second, Rect::new(0, DEFAULT_MODE.height as i32, 640, 480));
+            stays_at(handle, third, kept);
+        });
+    });
+    let refusals: Vec<String> = events
+        .iter()
+        .filter(|event| {
+            event
+                .message
+                .starts_with("the configuration's output section was refused")
+        })
+        .flat_map(|event| {
+            event
+                .fields
+                .iter()
+                .filter(|(name, _)| name == "connector")
+                .map(|(_, value)| value.clone())
+        })
+        .collect();
+    assert_eq!(refusals, ["Virtual-3"], "only the later section is logged as left out");
+}
+
+#[test]
+fn a_section_applies_at_the_scale_in_force_when_the_backend_refuses_the_global_scale() {
+    nested_host::Session::start().run(|host| {
+        // The session is a compositor on a nested backend: its output keeps the scale its host gives it, so it refuses
+        // any other.
+        let socket = host.socket().to_path_buf();
+        let (up, ready) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let directory = tempfile::tempdir().expect("a temporary directory");
+            let nested = Nested::connect(&NestedConfig::new(&socket)).expect("the session connects to its host");
+            let config = Config {
+                socket_path: Some(directory.path().join("session-0.sock")),
+                ..stock::config()
+            };
+            let server = Server::new(Box::new(nested), config).expect("the session starts");
+            up.send((server.control(), server.observation()))
+                .expect("the test is waiting");
+            let _ = server.run();
+        });
+        let (control, observation) = ready.recv_timeout(WAIT).expect("the session came up");
+        let _stop = nested_host::StopOnDrop(control.clone());
+        let rect = || {
+            let snapshot = observation.lock().expect("the session's observation");
+            let output = snapshot
+                .output_details()
+                .iter()
+                .find(|output| output.name == gnoblin_backend::nested::DEFAULT_CONNECTOR)?;
+            snapshot.output_rect(output.id)
+        };
+        let before = until("the nested output's place", rect);
+
+        // The global scale is refused for the nested output; the position does not depend on it and applies at the scale
+        // the output keeps.
+        control.set_monitors(
+            Some(2),
+            sections([(gnoblin_backend::nested::DEFAULT_CONNECTOR, placed(20, 0))]),
+        );
+        let moved = Rect::new(20, 0, before.width, before.height);
+        until(&format!("the nested output at {moved:?}"), || {
+            (rect() == Some(moved)).then_some(())
+        });
     });
 }
