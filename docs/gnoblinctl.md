@@ -225,9 +225,11 @@ Some findings are warnings. They print after `valid`, and the exit code stays 0:
 A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the
 built-in configuration. A file you name must exist.
 
-A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it, so a syntax error exits 1 with the
-`error: file:line:column` block shown under [What a module check finds](#what-a-module-check-finds). `check` does not take a
-Rust library: a `.so` is read as a configuration file and refused.
+Other files `config validate` is given:
+
+- A `.ts`, `.py` or `.js` file is checked as `gnoblinctl check` checks it. A syntax error exits 1 with the `error:` block
+  shown under [What a module check finds](#what-a-module-check-finds).
+- A Rust library is not checked: a `.so` is read as a configuration file and refused.
 
 With no `config.kdl`, `config reload` with a shell file reloads the shell first and then the configuration document, and the
 reply is one answer for both:
@@ -251,10 +253,13 @@ A document that is refused after the shell reloaded leaves the new shell config 
 and the shell cannot take its swap back. A session with no shell file has nothing to reload on the shell side, and the
 request reloads the document alone.
 
-A session that has a `config.kdl` answers `config reload` itself and leaves the shell alone: it reads `config.kdl` and its
-includes again, applies what changed and replies with the revision. A syntax error or an unreadable include keeps the running
-configuration and exits 1 with the error. A section that does not validate keeps the value it had and is reported as a
-note, with exit 0. See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
+A session that has a `config.kdl` answers `config reload` itself and leaves the shell alone. It reads `config.kdl` and its
+includes again, applies what changed and replies with the revision:
+
+- A syntax error or an unreadable include keeps the running configuration, and the command exits 1 with the error.
+- A section that does not validate keeps the value it had and is reported as a note, and the command exits 0.
+
+See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 
 ## Shell
 

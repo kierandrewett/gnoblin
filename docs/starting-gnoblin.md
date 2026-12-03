@@ -169,9 +169,9 @@ there. Tier 6 is the packaged default, described under [The packaged default](#t
 
 ### config.kdl
 
-`config.kdl` does not choose a shell, and nothing loads a plugin from it yet. Its plugin sections are read and checked, and
-they are the syntax the plugin host will read once it exists: whether a plugin is on, where its file is, and whether it runs
-in a process of its own. See [Plugin sections](/guides/configuration-files#plugin-sections) for what each key will mean:
+`config.kdl` does not choose a shell, and Gnoblin does not load plugins from it. Its plugin sections are read and checked:
+whether a plugin is on, where its file is, and whether it runs in a process of its own. See
+[Plugin sections](/guides/configuration-files#plugin-sections) for each key:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl

@@ -9,10 +9,13 @@ variable is an absolute path:
 - A shell file is a program. It runs from top to bottom against live objects such as `gnoblin.input`, `gnoblin.workspaces`
   and `gnoblin.clients`, and what it sets is what the desktop does.
 
-Both are optional. A shell can commit a document of its own. The session applies that document with each top-level section of
-`config.kdl` laid over it, and a section is replaced whole, not setting by setting: a section `config.kdl` names is
-`config.kdl`'s entirely, and a section it leaves out is the shell's. So `config.kdl` is the place for what you always want and
-the shell file is the place for behaviour.
+Both are optional, and they work together:
+
+- A shell can commit a document of its own, and the session lays `config.kdl` over it.
+- Each top-level section is replaced whole, not setting by setting. A section `config.kdl` names is entirely `config.kdl`'s,
+  and a section it leaves out is the shell's.
+
+So `config.kdl` is the place for what you always want, and the shell file is the place for behaviour.
 
 ## Write config.kdl
 
@@ -46,10 +49,12 @@ output "DP-1" {
 }
 ```
 
-A line starts a comment with `//`, and `/-` in front of a node turns the whole node off. Strings are written in double quotes.
-A boolean is written `true` or `false` bare, or `#true` or `#false` (the KDL spelling); both mean the same. A quoted `"true"`
-is a string, and where a boolean belongs it is an error that says `expected true or false; "true" in quotes is a string, write
-true`, as is any other word. A bare `true` or `false` where a string belongs is refused too.
+The syntax to know:
+
+- `//` starts a comment, and `/-` in front of a node turns the whole node off.
+- Strings are written in double quotes.
+- A boolean is `true` or `false`, written bare. KDL's own `#true` and `#false` mean the same.
+- A quoted `"true"` is a string. Where a boolean belongs it is an error that tells you to drop the quotes.
 
 Check a file without starting a session:
 
@@ -142,10 +147,11 @@ key. Write the logo key as `Super`: `Mod4` (and `Logo`) are refused with a messa
 ## Plugin sections
 
 A top-level node that is not one of the compositor's own sections (`input`, `output`, `window-management` and so on) is a
-plugin section: it is read, checked and kept whole in the document, so a mistake in one is reported with its file, line and
-column. **Nothing loads plugins yet.** The plugin host arrives in a later phase, so today a plugin section changes nothing
-about the running desktop. What follows is the syntax that host will read; write it now and it will be checked, but do not
-expect `path`, `command`, `isolate` or `watch` to start or reload anything.
+plugin section. Gnoblin reads it, checks it and keeps it whole in the document, so a mistake in one is reported with its file,
+line and column.
+
+Gnoblin does not load plugins from these sections: a plugin section changes nothing about the running desktop. The keys below
+are checked, but `path`, `command`, `isolate` and `watch` start and reload nothing.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -173,13 +179,13 @@ clock-sync {
 }
 ```
 
-| Key       | Value   | Meaning for the plugin host                           |
-| --------- | ------- | ----------------------------------------------------- |
-| `enabled` | boolean | `false` turns the plugin off, `true` turns it on      |
-| `path`    | string  | The file to load instead of searching for the plugin  |
-| `command` | string  | The program of a plugin that runs as one              |
-| `isolate` | boolean | Run the plugin in a child process                     |
-| `watch`   | boolean | Reload the plugin when its file changes               |
+| Key       | Value   | Meaning for the plugin host                          |
+| --------- | ------- | ---------------------------------------------------- |
+| `enabled` | boolean | `false` turns the plugin off, `true` turns it on     |
+| `path`    | string  | The file to load instead of searching for the plugin |
+| `command` | string  | The program of a plugin that runs as one             |
+| `isolate` | boolean | Run the plugin in a child process                    |
+| `watch`   | boolean | Reload the plugin when its file changes              |
 
 The five keys are checked now: `enabled`, `isolate` and `watch` must be booleans, and `path` and `command` strings. Every other
 key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled yet, so a section with no

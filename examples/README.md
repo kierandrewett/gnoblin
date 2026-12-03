@@ -72,13 +72,13 @@ Example 19 sets a custom shader. A window draws it unless the compositor's `comp
 
 The numbers 11 to 18 are behaviours, not shells, and run on the examples above:
 
-| #   | Behaviour                                  | What runs it                                                                                                              |
-| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| 11  | Python and TypeScript hot reload           | edit `03-python-std/shell.py` or `05-ts-types/shell.ts`, or a module either imports, while `gnoblin` runs it              |
-| 12  | Library upgrade without recompiling        | the stored shells of `tests/modular/golden` (built once against ABI 1.0) on the libraries of a later minor                |
-| 13  | `gnoblin` discovers a user shell           | put `shell.so`, `shell.py`, `shell.js` or `shell.ts` in `~/.config/gnoblin/` and run `gnoblin`                            |
-| 14  | A system-installed shell by name           | a launcher file `tiler.toml` in `/usr/share/gnoblin/shells/`, then `gnoblin --shell tiler` (`gnoblin --list-shells`)      |
-| 15  | Several shells discovered                  | two shells in one tier are an error that lists them; a shell named `default` wins                                         |
-| 16  | Clear failure when there is no shell       | `gnoblin` with no shell anywhere says where it looked and starts no compositor                                            |
-| 17  | Correct operation without `libgnoblin-std` | examples 1, 4 and 8 on an install with no std library; a shell that imports std is told which library is missing          |
-| 18  | Recovery from a failed reload              | build a broken `10-hot-reload` while it runs: the running shell keeps serving and the log gives the reason                |
+| #   | Behaviour                                  | What runs it                                                                                                         |
+| --- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| 11  | Python and TypeScript hot reload           | edit `03-python-std/shell.py` or `05-ts-types/shell.ts`, or a module either imports, while `gnoblin` runs it         |
+| 12  | Library upgrade without recompiling        | the stored shells of `tests/modular/golden` (built once against ABI 1.0) on the libraries of a later minor           |
+| 13  | `gnoblin` discovers a user shell           | put `shell.so`, `shell.py`, `shell.js` or `shell.ts` in `~/.config/gnoblin/` and run `gnoblin`                       |
+| 14  | A system-installed shell by name           | a launcher file `tiler.toml` in `/usr/share/gnoblin/shells/`, then `gnoblin --shell tiler` (`gnoblin --list-shells`) |
+| 15  | Several shells discovered                  | two shells in one tier are an error that lists them; a shell named `default` wins                                    |
+| 16  | Clear failure when there is no shell       | `gnoblin` with no shell anywhere says where it looked and starts no compositor                                       |
+| 17  | Correct operation without `libgnoblin-std` | examples 1, 4 and 8 on an install with no std library; a shell that imports std is told which library is missing     |
+| 18  | Recovery from a failed reload              | build a broken `10-hot-reload` while it runs: the running shell keeps serving and the log gives the reason           |

@@ -148,12 +148,12 @@ Lines that start with `// ` or `# ` in the starter are examples. Remove the mark
 
 ## Run it
 
-| To run the shell          | Do this                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| Once, from a terminal     | `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin ./target/debug/libmyshell.so`              |
-| At every start            | Save it as `~/.config/gnoblin/shell.ts` or `shell.py`; copy the Rust library to `shell.so`        |
-| By name                   | Save it as `~/.local/share/gnoblin/shells/tiler.ts` (`.py`, `.so`), then `gnoblin --shell tiler`  |
-| Chosen by the environment | `GNOBLIN_SHELL=~/dev/tiler/shell.ts gnoblin`                                                      |
+| To run the shell          | Do this                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| Once, from a terminal     | `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin ./target/debug/libmyshell.so`             |
+| At every start            | Save it as `~/.config/gnoblin/shell.ts` or `shell.py`; copy the Rust library to `shell.so`       |
+| By name                   | Save it as `~/.local/share/gnoblin/shells/tiler.ts` (`.py`, `.so`), then `gnoblin --shell tiler` |
+| Chosen by the environment | `GNOBLIN_SHELL=~/dev/tiler/shell.ts gnoblin`                                                     |
 
 The Rust library is named `lib` plus the crate name, with dashes turned to underscores, plus `.so`. Build it with
 `cargo build`. `gnoblin --list-shells` shows which shell would run and why. [Start Gnoblin](/starting-gnoblin) lists every
@@ -213,9 +213,13 @@ gnoblinctl check ~/.config/gnoblin/shell.py
 gnoblinctl check --types ~/.config/gnoblin/shell.ts
 ```
 
-`check` loads a `.ts`, `.py` or `.js` file in a dry-run shell, with no session. It reports a syntax error, an import that does
-not resolve, a refused value or trigger, or a top-level throw at the line you wrote. It does not check a Rust library: a
-`.so` is read as a configuration file and refused, so build it and run it with `gnoblin ./target/debug/libmyshell.so`.
+`check` loads a `.ts`, `.py` or `.js` file in a dry-run shell, with no session, and reports at the line you wrote:
+
+- a syntax error or an import that does not resolve
+- a refused value or trigger
+- a top-level throw
+
+It does not check a Rust library. Build the library and run it with `gnoblin ./target/debug/libmyshell.so`.
 
 `--types` is for `.ts` files: it also runs a TypeScript compiler when one is installed, which finds a member that does not
 exist or a value of the wrong type. `gnoblinctl config validate FILE` runs the same check. See [`gnoblinctl`](/gnoblinctl).
