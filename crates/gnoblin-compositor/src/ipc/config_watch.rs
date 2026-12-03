@@ -19,6 +19,7 @@
 //! no event, so a read that reached a new directory is made again once the directory is watched ([`settle`]). Events about
 //! files the document does not read are dropped here, so a drop-in directory that holds editor junk does not cost a reload.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -42,8 +43,19 @@ pub(crate) struct ConfigWatcher {
     watcher: RecommendedWatcher,
     /// What an event is compared with, shared with the callback.
     watched: Arc<Mutex<Watched>>,
-    /// The directories being watched now, by canonical path.
-    directories: Vec<PathBuf>,
+    /// The directories being watched now, by canonical path, each with the directory it was when its watch was placed.
+    directories: HashMap<PathBuf, Option<Identity>>,
+}
+
+/// Which directory a path names: its device and inode. A directory removed and made again at the same path is another one,
+/// and the kernel dropped the watch of the old one with it.
+type Identity = (u64, u64);
+
+fn identity(directory: &Path) -> Option<Identity> {
+    use std::os::unix::fs::MetadataExt as _;
+    std::fs::metadata(directory)
+        .ok()
+        .map(|metadata| (metadata.dev(), metadata.ino()))
 }
 
 /// The set, and each of its directories beside the canonical path it is watched by.
@@ -118,14 +130,15 @@ impl ConfigWatcher {
         let mut this = Self {
             watcher,
             watched: shared,
-            directories: Vec::new(),
+            directories: HashMap::new(),
         };
         this.update(set);
         Some(this)
     }
 
     /// Points the watcher at the directories of `set`, which a read of the files replaced: each directory once, by its
-    /// canonical path, without recursion. Says whether a directory is watched now that was not before.
+    /// canonical path, without recursion. Says whether a directory is watched now that was not before: a new path, or a
+    /// directory made again at a path already watched.
     pub(crate) fn update(&mut self, set: &WatchSet) -> bool {
         let watched = Watched::new(set);
         let mut wanted: Vec<PathBuf> = Vec::new();
@@ -135,29 +148,31 @@ impl ConfigWatcher {
             }
         }
         *self.watched.lock().unwrap_or_else(PoisonError::into_inner) = watched;
-        for gone in self
+        let gone: Vec<PathBuf> = self
             .directories
-            .iter()
+            .keys()
             .filter(|known| !wanted.contains(known))
             .cloned()
-            .collect::<Vec<_>>()
-        {
+            .collect();
+        for gone in gone {
             // A directory that was deleted is already unwatched by the kernel.
             let _ = self.watcher.unwatch(&gone);
-            self.directories.retain(|known| *known != gone);
+            self.directories.remove(&gone);
         }
         let mut gained = false;
         for path in wanted {
             // A watch that already exists is replaced, which is how a directory that was removed and made again is watched
-            // again.
+            // again. The directory is told apart from the one watched before by its identity, taken once the watch is placed.
             match self.watcher.watch(&path, RecursiveMode::NonRecursive) {
                 Ok(()) => {
-                    if !self.directories.contains(&path) {
-                        self.directories.push(path);
+                    let now = identity(&path);
+                    if self.directories.insert(path, now) != Some(now) {
                         gained = true;
                     }
                 }
                 Err(error) => {
+                    // Whatever was watched at this path before is not watched now, so a later watch of it is a gain.
+                    self.directories.remove(&path);
                     log::warn!(area = "config", directory = %path.display(), %error, "a configuration directory cannot be watched");
                 }
             }
@@ -176,10 +191,11 @@ const SETTLE_PASSES: usize = 3;
 /// Installs the watch set of `read`, a steady read of `source`, and closes the gap between the read's walk and the watch.
 ///
 /// A file written into a directory the read found new, after the walk and before the directory's watch is placed, makes no
-/// event: nothing watched that directory yet. So when the set reached a directory that was not watched, the files are read
-/// again with the watch in place, and that read is the answer when it differs from the one before. A directory that keeps
-/// changing stops this after [`SETTLE_PASSES`] reads; its next change is an event like any other. With no watcher there is
-/// nothing to close and `read` is the answer.
+/// event: nothing watched that directory yet. That is a new path, or a directory removed and made again at a path watched
+/// before (`rm -r conf.d && mkdir conf.d`), whose old watch went with the old directory. So when the set reached a directory
+/// that was not watched, the files are read again with the watch in place, and that read is the answer when it differs
+/// from the one before. A directory that keeps changing stops this after [`SETTLE_PASSES`] reads; its next change is an
+/// event like any other. With no watcher there is nothing to close and `read` is the answer.
 pub(crate) fn settle(source: &ConfigSource, watcher: Option<&mut ConfigWatcher>, mut read: Steady) -> Steady {
     let Some(watcher) = watcher else {
         return read;
@@ -527,6 +543,57 @@ mod watch_tests {
         assert!(
             json.contains(r#""size":48"#),
             "the drop-in written before its directory was watched is not read: {json}"
+        );
+    }
+
+    /// `rm -r conf.d && mkdir conf.d`: the kernel dropped the watch of the old directory with it, and the new one has the same
+    /// path. A file written into it after the reload's walk and before its watch is placed makes no event, so the reload itself
+    /// has to read it, as for a new path.
+    #[test]
+    fn a_file_written_into_a_directory_made_again_at_the_same_path_before_its_watch_is_placed_is_read_by_that_reload() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let root = directory.path().to_path_buf();
+        fs::create_dir_all(root.join("conf.d")).expect("the drop-in directory");
+        let main = root.join("config.kdl");
+        fs::write(&main, "include \"conf.d/*.kdl\"\n").expect("the file");
+        let options = gnoblin_kdl::Options {
+            home: Some(root.clone()),
+            ..gnoblin_kdl::Options::default()
+        };
+        let source = ConfigSource::new(main, options).with_pause(|path: &Path, moment: Between| {
+            let file = path.with_file_name("conf.d/10-cursor.kdl");
+            if moment == Between::ReadAndWatch && !file.exists() {
+                fs::write(&file, "cursor {\n    size 48\n}\n").expect("the drop-in");
+            }
+        });
+        let (events, received) = mpsc::channel();
+        let mut watcher = ConfigWatcher::start(events, &source.read(None).1).expect("a watcher");
+        quiet(&received);
+        fs::remove_dir_all(root.join("conf.d")).expect("the directory goes");
+        fs::create_dir(root.join("conf.d")).expect("the directory is made again");
+        sees(&received, "the directory made again");
+        quiet(&received);
+
+        // The reload that event asks for.
+        let (sent, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let steady = source.read_steady(None).expect("a steady read");
+            let (_, read, _) = settle(&source, Some(&mut watcher), steady);
+            let _ = sent.send(read.map(|reading| reading.config.document_json()));
+            // Keep the watcher until the events have been checked.
+            std::thread::sleep(Duration::from_millis(500));
+        });
+        let json = outcome
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the reload finishes")
+            .expect("a document");
+        assert!(
+            received.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the drop-in made an event, so this does not test the gap"
+        );
+        assert!(
+            json.contains(r#""size":48"#),
+            "the drop-in written before the remade directory was watched is not read: {json}"
         );
     }
 }
