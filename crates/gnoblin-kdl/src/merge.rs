@@ -24,9 +24,11 @@
 //! beside the collection (`output "DP-1" { … }`, `source "gb" { … }` in `input-sources`) or as a child of the block of the
 //! collection's name (`output { DP-1 { … } }`, `sources { source "gb" { … } }`). The merge puts every entry in that block, so
 //! the two forms are one: an entry's key is its first argument, or in a table of entries its name, and an entry merges with the
-//! entry of the same key like a block. A key is a string or a whole number (`"1"` and `1` are one key); any other value is an
-//! error, so `output false` is no output named "false". The block of the collection's name holds entries only: a property
-//! on it is an error, and the leaf `output` with nothing else is the collection with no entries.
+//! entry of the same key like a block. In a table, an entry with a name of its own takes no argument: `DP-1 "DP-2" { … }` in
+//! `output { … }` names the entry twice, and is an error before it can merge with the entry `DP-2`. A key is a string or a
+//! whole number (`"1"` and `1` are one key); any other value is an error, so `output false` is no output named "false". The
+//! block of the collection's name holds entries only: a property on it is an error, and the leaf `output` with nothing else
+//! is the collection with no entries.
 //!
 //! An entry with a key written twice in one stretch of a file (between two `include` lines, or before the first or after the
 //! last) is an error: one of the two is a mistake. Written again after an `include` line, it is applied over what came before,
@@ -57,6 +59,9 @@ use crate::source::{FileId, Span};
 pub struct Collection {
     /// The name of the block that holds the entries (`output`, `sources`).
     pub field: String,
+    /// The name of one entry written with its key as the argument: the singular of `field` when the schema has one (`shortcut`
+    /// in `shortcuts`, `source` in `sources`), `field` otherwise (`output`).
+    pub singular: String,
     /// Whether an entry with no argument is keyed by its name (`DP-1 { … }` in `output { … }`): true for a table of entries,
     /// false for a list.
     pub keyed_by_name: bool,
@@ -272,6 +277,25 @@ impl Merger<'_> {
                 Some(arg.span),
                 format!(
                     "the key of an entry of `{}` is a string or a whole number, not {kind}",
+                    collection.field
+                ),
+            ));
+            return;
+        }
+        // In a table an entry is named by its name, or by its argument when its name is the collection's own (`output
+        // "DP-1"`, `shortcut "files"`). A name and an argument both are two keys: refused here, before the entry is matched
+        // by its argument and merged with the entry that argument names, which would take its settings and lose its name.
+        if collection.keyed_by_name
+            && let Some(arg) = node.args.first()
+            && node.name != collection.field
+            && node.name != collection.singular
+        {
+            self.diagnostics.push(Diagnostic::error(
+                Some(arg.span),
+                format!(
+                    "`{}` and \"{}\" both name this entry of `{}`; write one",
+                    node.name,
+                    arg.value.key_text(),
                     collection.field
                 ),
             ));
