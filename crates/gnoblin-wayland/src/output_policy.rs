@@ -216,7 +216,7 @@ fn sighting(output: &Output) -> OutputSighting<'_> {
 
 /// A transaction the output engine refused.
 #[derive(Debug)]
-pub(crate) struct Refusal {
+pub(crate) struct TransactionRefusal {
     /// Why, by key and output.
     pub(crate) reason: String,
     /// Whether the refusal comes from how the outputs stand together (the layout, a mirror's source, the memory budget), so
@@ -225,7 +225,7 @@ pub(crate) struct Refusal {
     pub(crate) together: bool,
 }
 
-impl Refusal {
+impl TransactionRefusal {
     fn own(reason: String) -> Self {
         Self {
             reason,
@@ -415,7 +415,7 @@ impl State {
         changes: &[(OutputId, ProfileChange)],
         test_only: bool,
         following: &[(OutputId, gnoblin_types::Scale)],
-    ) -> Result<(), Refusal> {
+    ) -> Result<(), TransactionRefusal> {
         let driven = |output: &Output, profile: Option<&OutputProfile>| {
             let (mode, scale, supersample) = wanted(output, profile);
             let scale = following
@@ -430,7 +430,7 @@ impl State {
                 .is_some_and(|orientation| orientation != Orientation::Normal)
         }) {
             // The renderers draw an output upright only; accepting a rotation would report one the pixels do not show.
-            return Err(Refusal::own(
+            return Err(TransactionRefusal::own(
                 "transform: this compositor draws only `normal`".to_owned(),
             ));
         }
@@ -441,7 +441,7 @@ impl State {
             let target = outputs
                 .iter()
                 .find(|candidate_output| candidate_output.id == *output)
-                .ok_or_else(|| Refusal::own("the output is not connected".to_owned()))?;
+                .ok_or_else(|| TransactionRefusal::own("the output is not connected".to_owned()))?;
             let next = candidate
                 .find(sighting(target))
                 .cloned()
@@ -452,16 +452,18 @@ impl State {
                     .iter()
                     .find(|candidate_output| &candidate_output.connector == source);
                 let Some(named) = named.filter(|named| named.id != *output) else {
-                    return Err(Refusal::together(format!(
+                    return Err(TransactionRefusal::together(format!(
                         "mirror_of: {source} is not another connected output"
                     )));
                 };
                 let source_profile = candidate.find(sighting(named));
                 if source_profile.is_some_and(|profile| !profile.enabled) {
-                    return Err(Refusal::together(format!("mirror_of: {source} is off")));
+                    return Err(TransactionRefusal::together(format!("mirror_of: {source} is off")));
                 }
                 if source_profile.is_some_and(|profile| profile.mirror_of.is_some()) {
-                    return Err(Refusal::together(format!("mirror_of: {source} is itself a mirror")));
+                    return Err(TransactionRefusal::together(format!(
+                        "mirror_of: {source} is itself a mirror"
+                    )));
                 }
             }
             candidate.keep(next);
@@ -486,8 +488,10 @@ impl State {
             };
             // A mode or a scale the output does not list is the output's own; everything else is where it stands.
             return Err(match error {
-                LayoutError::ModeNotSupported { .. } | LayoutError::ScaleNotSupported { .. } => Refusal::own(reason),
-                _ => Refusal::together(reason),
+                LayoutError::ModeNotSupported { .. } | LayoutError::ScaleNotSupported { .. } => {
+                    TransactionRefusal::own(reason)
+                }
+                _ => TransactionRefusal::together(reason),
             });
         }
 
@@ -500,7 +504,7 @@ impl State {
             }
             let limit = backend.max_virtual_edge(candidate_output.id);
             if let Err(error) = gnoblin_output::supersample::virtual_size(mode, supersample, limit) {
-                return Err(Refusal::own(format!(
+                return Err(TransactionRefusal::own(format!(
                     "supersample: {}: {error}",
                     candidate_output.connector
                 )));
@@ -522,7 +526,7 @@ impl State {
                 Ok(MemoryAdmission::Evict { .. }) if test_only => {}
                 Ok(MemoryAdmission::Evict { .. }) => self.settle_gpu_memory(backend),
                 Err(refusal) => {
-                    return Err(Refusal::together(format!(
+                    return Err(TransactionRefusal::together(format!(
                         "memory: the output would hold {growth} bytes more: {refusal}"
                     )));
                 }
@@ -561,7 +565,7 @@ impl State {
             "scale"
         };
         if !steps.is_empty() && !backend.output_controls().configure {
-            return Err(Refusal::own(format!(
+            return Err(TransactionRefusal::own(format!(
                 "{key}: this backend cannot change an output's mode, scale or supersample factor"
             )));
         }
@@ -571,7 +575,7 @@ impl State {
             backend
                 .test_output(step.id, step.mode, step.after, step.supersample)
                 .map_err(|error| {
-                    Refusal::own(format!(
+                    TransactionRefusal::own(format!(
                         "{key}: {}: the backend refused the change: {error}",
                         name(step.id)
                     ))
@@ -585,7 +589,7 @@ impl State {
                 .configure_output(id, mode, scale, supersample)
                 .map_err(|error| error.to_string())
         }) {
-            return Err(Refusal::own(format!("{key}: {}", failure.describe(name))));
+            return Err(TransactionRefusal::own(format!("{key}: {}", failure.describe(name))));
         }
         for (_, change) in changes {
             if let Some(Some(supersample)) = change.supersample

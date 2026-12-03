@@ -36,7 +36,7 @@ use gnoblin_config::{Output as Section, OutputTransform, Outputs};
 use gnoblin_output::{DisplayMode, ProfileChange};
 use gnoblin_types::OutputId;
 
-use crate::output_policy::Refusal;
+use crate::output_policy::TransactionRefusal;
 use crate::{State, log};
 
 /// The sections the document holds, and what has been done about them.
@@ -235,7 +235,7 @@ fn attempt(
     group: &[usize],
     (from, to): (Option<u32>, Option<u32>),
     test_only: bool,
-) -> Result<(), Refusal> {
+) -> Result<(), TransactionRefusal> {
     let following = following(state, backend.outputs(), planned, group, from, to);
     state.apply_output_changes_following(backend, &batch(planned, group), test_only, &following)
 }
