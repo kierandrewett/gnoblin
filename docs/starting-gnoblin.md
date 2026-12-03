@@ -33,8 +33,8 @@ The built-in desktop is what a fresh install runs:
 - **Titlebars.** Every window gets a titlebar. Its minimise, maximise and close buttons light up under the pointer, and a
   double click maximises or restores the window. A right click opens the [window menu](/guides/window-menu), which has
   Always on top.
-- **Minimised windows.** A minimised window is hidden completely. `Super+Shift+H` brings back the newest minimised window,
-  with the keyboard focus.
+- **Minimised windows.** A minimised window is hidden completely. `Super+Shift+H` brings back the window minimised last, with
+  the keyboard focus.
 - **Window requests.** A window that asks to be maximised, minimised, made fullscreen, closed, moved or resized gets it.
 - **Unresponsive windows.** A window that stops answering gets an alert with Wait and Force quit.
 - **Media keys.** The volume, microphone and media keys run `wpctl` and `playerctl`.
@@ -71,12 +71,12 @@ Did you mean --shell tiler?    (a path needs a `/`, as in ./tiler)
 Gnoblin takes its screens and input from a backend, chosen once at start. Set `GNOBLIN_BACKEND` to one of these values; it wins
 over the `compositor.backend` setting.
 
-| Value      | What it does                                                                   | Use it for                                    |
-| ---------- | ------------------------------------------------------------------------------ | --------------------------------------------- |
-| `auto`     | Picks one of the three below (the default)                                     | Everything                                    |
-| `nested`   | A window of another Wayland compositor, one window for each output             | Trying Gnoblin on the desktop you have now    |
-| `drm`      | Your GPU and monitors, with libinput for keyboard, mouse and touch             | Running Gnoblin as your desktop               |
-| `headless` | Virtual outputs with no window and no hardware; what it draws can be read back | Servers, containers and tests                 |
+| Value      | What it does                                                                   | Use it for                                 |
+| ---------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
+| `auto`     | Picks one of the three below (the default)                                     | Everything                                 |
+| `nested`   | A window of another Wayland compositor, one window for each output             | Trying Gnoblin on the desktop you have now |
+| `drm`      | Your GPU and monitors, with libinput for keyboard, mouse and touch             | Running Gnoblin as your desktop            |
+| `headless` | Virtual outputs with no window and no hardware; what it draws can be read back | Servers, containers and tests              |
 
 `auto` takes the first that holds:
 
@@ -102,13 +102,13 @@ that output. If the host is not reachable, the start stops and names the socket.
 The `compositor.nested-*` settings choose the host socket, the number of windows, the starting size and the frame. They are
 read at start, so a change needs a new session.
 
-| Setting              | Accepted values                                  | Default                    |
-| -------------------- | ------------------------------------------------ | -------------------------- |
-| `nested-display`     | A Wayland socket name, or an absolute path       | The `WAYLAND_DISPLAY` used |
-| `nested-outputs`     | `1` to `8` windows                               | `1`                        |
-| `nested-width`       | `64` to `16384` pixels                           | `1024`                     |
-| `nested-height`      | `64` to `16384` pixels                           | `768`                      |
-| `nested-decorations` | `auto` (draw a frame when the host draws none), `off` (never draw one) | `auto` |
+| Setting              | Accepted values                                                        | Default                    |
+| -------------------- | ---------------------------------------------------------------------- | -------------------------- |
+| `nested-display`     | A Wayland socket name, or an absolute path                             | The `WAYLAND_DISPLAY` used |
+| `nested-outputs`     | `1` to `8` windows                                                     | `1`                        |
+| `nested-width`       | `64` to `16384` pixels                                                 | `1024`                     |
+| `nested-height`      | `64` to `16384` pixels                                                 | `768`                      |
+| `nested-decorations` | `auto` (draw a frame when the host draws none), `off` (never draw one) | `auto`                     |
 
 The session asks the host to draw each window's frame and follows the answer. A host that draws its own frame gets none from
 Gnoblin. Otherwise Gnoblin draws a small one with a title, minimise, maximise and close buttons, and a border to resize from.
@@ -141,10 +141,10 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
   bus.
 - **Clipboard and primary selection** are shared both ways only while the window has the host's keyboard. A copy made
   elsewhere never reaches the host. Nothing crosses while the session is locked.
-    - Only `text/plain`, `UTF8_STRING`, `STRING`, `TEXT`, `text/html`, `image/png` and `image/jpeg` cross, at most 16 MiB a paste.
-    - File lists and application types stay where they were made.
-    - A copy marked secret by a password manager (`x-kde-passwordManagerHint`) is not shared at all.
-    - Any program in the focused window can read what crosses, so do not copy what you would not paste there.
+  - Only `text/plain`, `UTF8_STRING`, `STRING`, `TEXT`, `text/html`, `image/png` and `image/jpeg` cross, at most 16 MiB a paste.
+  - File lists and application types stay where they were made.
+  - A copy marked secret by a password manager (`x-kde-passwordManagerHint`) is not shared at all.
+  - Any program in the focused window can read what crosses, so do not copy what you would not paste there.
 
 ### On hardware
 
@@ -174,16 +174,16 @@ renderer is refused, because the CPU cannot scan out.
 The `compositor` section of `config.kdl` holds the settings above and the compositor's memory limits. Every setting in it
 except the visual bell is read when the compositor starts, so a change applies at the next login.
 
-| Setting                   | Accepted values                                                   | Default            |
-| ------------------------- | ----------------------------------------------------------------- | ------------------ |
-| `backend`                 | `auto`, `nested`, `drm`, `headless` (see the table above)         | `auto`             |
-| `renderer`                | `auto`, `gles`, `vulkan`, `software`                              | `auto`             |
-| `user-shaders`            | `true`, `false`                                                   | `true`             |
-| `gpu-memory-budget-mib`   | `0` to `16777216` mebibytes; `0` turns the budget off             | `6144`             |
-| `client-memory-limit-mib` | `0` to `16777216` mebibytes; `0` turns the limit off              | `2048`             |
-| `client-surface-limit`    | `0` to `1000000` surfaces; `0` turns the limit off                | `4096`             |
-| `visual-bell`             | `true`, `false`                                                   | `false`            |
-| `visual-bell-type`        | `fullscreen-flash`, `frame-flash`                                 | `fullscreen-flash` |
+| Setting                   | Accepted values                                           | Default            |
+| ------------------------- | --------------------------------------------------------- | ------------------ |
+| `backend`                 | `auto`, `nested`, `drm`, `headless` (see the table above) | `auto`             |
+| `renderer`                | `auto`, `gles`, `vulkan`, `software`                      | `auto`             |
+| `user-shaders`            | `true`, `false`                                           | `true`             |
+| `gpu-memory-budget-mib`   | `0` to `16777216` mebibytes; `0` turns the budget off     | `6144`             |
+| `client-memory-limit-mib` | `0` to `16777216` mebibytes; `0` turns the limit off      | `2048`             |
+| `client-surface-limit`    | `0` to `1000000` surfaces; `0` turns the limit off        | `4096`             |
+| `visual-bell`             | `true`, `false`                                           | `false`            |
+| `visual-bell-type`        | `fullscreen-flash`, `frame-flash`                         | `fullscreen-flash` |
 
 The renderers:
 
@@ -221,13 +221,13 @@ compositor {
 The first place in this list that gives exactly one shell module wins. When none of them has one, Gnoblin runs the
 built-in desktop.
 
-| Tier | Source                                             | What it names                                                    |
-| ---- | -------------------------------------------------- | ---------------------------------------------------------------- |
-| 1    | The command line: `PATH`, or `--shell NAME`        | The path as given, or the installed shell module of that name.   |
-| 2    | `GNOBLIN_SHELL`                                    | A path when the value has a `/`, else a name. Empty is ignored.  |
-| 3    | `shell.so` in the config directory                 | That file.                                                       |
-| 4    | `$XDG_DATA_HOME/gnoblin/shells/`                   | An [installed shell module](#installed-shell-modules).           |
-| 5    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry   | An installed shell module. The first directory that has one decides. |
+| Tier | Source                                           | What it names                                                        |
+| ---- | ------------------------------------------------ | -------------------------------------------------------------------- |
+| 1    | The command line: `PATH`, or `--shell NAME`      | The path as given, or the installed shell module of that name.       |
+| 2    | `GNOBLIN_SHELL`                                  | A path when the value has a `/`, else a name. Empty is ignored.      |
+| 3    | `shell.so` in the config directory               | That file.                                                           |
+| 4    | `$XDG_DATA_HOME/gnoblin/shells/`                 | An [installed shell module](#installed-shell-modules).               |
+| 5    | `gnoblin/shells/` in each `$XDG_DATA_DIRS` entry | An installed shell module. The first directory that has one decides. |
 
 The config directory is `$XDG_CONFIG_HOME/gnoblin` when that is an absolute path, else `~/.config/gnoblin`. Without the XDG
 variables, tier 4 is `~/.local/share/gnoblin/shells/`, and tier 5 is `/usr/local/share/gnoblin/shells/` then
@@ -266,11 +266,11 @@ In a `shells/` directory a shell module is one of:
 
 A launcher file sets exactly one of `module` and `path`:
 
-| Key           | Accepted values                                               | Effect                                                     |
-| ------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
-| `module`      | A path relative to `<libdir>/gnoblin/shells/`                 | A library installed for this architecture.                 |
-| `path`        | An absolute path, `~/...`, or a path relative to the launcher | A library anywhere on disk.                                |
-| `description` | Any text                                                      | A note for people reading the file.                        |
+| Key           | Accepted values                                               | Effect                                     |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------ |
+| `module`      | A path relative to `<libdir>/gnoblin/shells/`                 | A library installed for this architecture. |
+| `path`        | An absolute path, `~/...`, or a path relative to the launcher | A library anywhere on disk.                |
+| `description` | Any text                                                      | A note for people reading the file.        |
 
 ```toml
 # /usr/share/gnoblin/shells/tiler.toml
@@ -305,9 +305,12 @@ One row for each shell module in every place, in the order Gnoblin looks:
 ## When Gnoblin cannot choose
 
 Several shell modules in one tier, such as `tiler.so` and `lines.so` in `~/.local/share/gnoblin/shells/`, stop the start
-before the compositor opens. Gnoblin prints `gnoblin: several shells are equally preferred:` with each candidate, then where it
-looked, and exits 1. The tier that holds them says how many, and later tiers say `not reached`. Run one by path, pick one by
-name, or name one of them `default`.
+before the compositor opens:
+
+- Gnoblin prints `gnoblin: several shells are equally preferred:` with each candidate, then where it looked, and exits 1.
+- The tier that holds them says how many, and later tiers say `not reached`.
+
+Run one by path, pick one by name, or name one of them `default`.
 
 A name that is not installed says so, offers the nearest installed name when one is within two edits, and lists what is
 installed and where Gnoblin looked. The first line ends with where the name came from: `(from the command line)` or
@@ -373,12 +376,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 Build it with `cargo build`. The library is named `lib` plus the crate name, with dashes turned to underscores, plus
 `.so`:
 
-| To run the module         | Do this                                                                    |
-| ------------------------- | -------------------------------------------------------------------------- |
-| Once, from a terminal     | `gnoblin ./target/debug/libmyshell.so`                                     |
-| At every start            | Copy it to `~/.config/gnoblin/shell.so`                                    |
+| To run the module         | Do this                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| Once, from a terminal     | `gnoblin ./target/debug/libmyshell.so`                                                |
+| At every start            | Copy it to `~/.config/gnoblin/shell.so`                                               |
 | By name                   | Copy it to `~/.local/share/gnoblin/shells/myshell.so`, then `gnoblin --shell myshell` |
-| Chosen by the environment | `GNOBLIN_SHELL=$HOME/dev/myshell/target/debug/libmyshell.so gnoblin`       |
+| Chosen by the environment | `GNOBLIN_SHELL=$HOME/dev/myshell/target/debug/libmyshell.so gnoblin`                  |
 
 `cargo check` finds a name that does not exist, and `rust-analyzer` completes the members and shows their documentation.
 The [API reference](/reference) lists every class, member and event, and the guides show one task each.
@@ -387,15 +390,17 @@ The [API reference](/reference) lists every class, member and event, and the gui
 
 Gnoblin has three libraries, and a shell module chooses which it uses:
 
-| Library               | Rust path                    | Required | What it provides                                                       |
-| --------------------- | ---------------------------- | -------- | ---------------------------------------------------------------------- |
-| `libgnoblin-core`     | `gnoblin`                    | Yes      | Windows, outputs, input claims, programs, timers and the lock card     |
-| `libgnoblin-std`      | `gnoblin::std`               | No       | Workspaces, layouts, move and resize bindings, snapping and decorations |
-| `libgnoblin-services` | `gnoblin::services::power`   | No       | Desktop services read from the system, such as the battery             |
+| Library               | Rust path                  | Required | What it provides                                                        |
+| --------------------- | -------------------------- | -------- | ----------------------------------------------------------------------- |
+| `libgnoblin-core`     | `gnoblin`                  | Yes      | Windows, outputs, input claims, programs, timers and the lock card      |
+| `libgnoblin-std`      | `gnoblin::std`             | No       | Workspaces, layouts, move and resize bindings, snapping and decorations |
+| `libgnoblin-services` | `gnoblin::services::power` | No       | Desktop services read from the system, such as the battery              |
 
 With only the core, windows open at the top-left corner and nothing arranges them until your module places them. Use the core
-alone for a window manager with its own rules, such as a tiler. Add std for workspaces and ready-made layouts, and services
-for what a bar shows about the machine. A module that uses a library that is not installed fails to load and names it.
+alone for a window manager with its own rules, such as a tiler.
+
+Add std for workspaces and ready-made layouts, and services for what a bar shows about the machine. A module that uses a
+library that is not installed fails to load and names it.
 
 ### React to events
 

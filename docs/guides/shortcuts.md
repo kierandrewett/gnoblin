@@ -48,24 +48,24 @@ Replace `foot`, `fuzzel` and the other programs with ones you have installed. Sa
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the shortcut in the log.
 
-| Setting   | Accepted values                                                          | Default |
-| --------- | ------------------------------------------------------------------------ | ------- |
-| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)         | none    |
-| `command` | The program, then each argument as a separate string (required)          | none    |
+| Setting   | Accepted values                                                                | Default |
+| --------- | ------------------------------------------------------------------------------ | ------- |
+| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)               | none    |
+| `command` | The program, then each argument as a separate string (required)                | none    |
 | `trigger` | `press` runs the command when the chord goes down, `release` when it is let go | `press` |
-| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound      | `true`  |
+| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound            | `true`  |
 
 ## Chord syntax
 
 A chord is modifiers and one key, joined by `+`:
 
-| Chord              | Keys                           |
-| ------------------ | ------------------------------ |
-| `Super+Return`     | Super + Enter                  |
-| `Super+Shift+q`    | Super + Shift + Q              |
-| `Alt+F8`           | Alt + F8                       |
-| `Control+minus`    | Ctrl + the minus key           |
-| `XF86AudioMute`    | The mute key, with no modifier |
+| Chord           | Keys                           |
+| --------------- | ------------------------------ |
+| `Super+Return`  | Super + Enter                  |
+| `Super+Shift+q` | Super + Shift + Q              |
+| `Alt+F8`        | Alt + F8                       |
+| `Control+minus` | Ctrl + the minus key           |
+| `XF86AudioMute` | The mute key, with no modifier |
 
 - The key is an XKB keysym name, such as `Return`, `F9`, `q` or `XF86AudioMute`. A letter can be written in either case:
   `Super+Shift+e` and `Super+Shift+E` are the same chord.
@@ -84,18 +84,18 @@ press, run `wev` or `xev` and read the `sym` it prints.
 The [built-in desktop](/starting-gnoblin#the-built-in-desktop) binds these. A shortcut cannot use one of its chords: see
 [When a shortcut is refused](#when-a-shortcut-is-refused).
 
-| Chord                                  | What it does                                                  |
-| -------------------------------------- | ------------------------------------------------------------- |
-| `Super+1` to `Super+9`                 | Shows the workspace at that position on the monitor under the pointer |
-| `Super+Left`, `Super+Right`            | Moves the focus between the columns of a strip workspace      |
-| `Super+space`                          | Opens the launcher                                            |
-| `Super+Shift+H`                        | Brings back the newest minimised window, focused              |
-| `Alt+space`                            | Opens the [window menu](/guides/window-menu) of the focused window |
-| `Super` and a left drag                | Moves the window under the pointer                            |
-| `Super` and a right drag               | Resizes it from the nearest corner                            |
-| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`             |
-| `XF86AudioMicMute`                     | Mutes the microphone with `wpctl`                             |
-| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev` | Control the media player with `playerctl`          |
+| Chord                                                           | What it does                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer |
+| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              |
+| `Super+space`                                                   | Opens the launcher                                                    |
+| `Super+Shift+H`                                                 | Brings back the window minimised last, focused                        |
+| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window    |
+| `Super` and a left drag                                         | Moves the window under the pointer                                    |
+| `Super` and a right drag                                        | Resizes it from the nearest corner                                    |
+| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        |
+| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     |
+| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             |
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
@@ -180,9 +180,10 @@ A module's triggers also name pointer buttons and touchpad gestures:
 | `"WheelUp"`              | The scroll wheel up                        |
 | `"Swipe3"`               | A three-finger swipe                       |
 
-A pointer trigger is a button, `MouseLeft`, `MouseMiddle` or `MouseRight`, and `Click` or `Drag`. A gesture is `Swipe` or
-`Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`. The
-[triggers](/reference/core/triggers) page has the whole grammar.
+Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
+
+- A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
+- A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
 
 ### Minimise and restore
 

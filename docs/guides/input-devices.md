@@ -37,13 +37,13 @@ word `"inherit"`, which does the same as leaving the setting out.
 
 ## Mouse
 
-| Setting                  | Accepted values                              | Default   |
-| ------------------------ | -------------------------------------------- | --------- |
-| `speed`                  | A number from `-1` (slowest) to `1`          | `0`       |
-| `accel-profile`          | `default`, `flat`, `adaptive`                | `default` |
-| `left-handed`            | `true`, `false`                              | `false`   |
-| `natural-scroll`         | `true`, `false`                              | `false`   |
-| `middle-click-emulation` | `true`, `false`                              | `false`   |
+| Setting                  | Accepted values                     | Default   |
+| ------------------------ | ----------------------------------- | --------- |
+| `speed`                  | A number from `-1` (slowest) to `1` | `0`       |
+| `accel-profile`          | `default`, `flat`, `adaptive`       | `default` |
+| `left-handed`            | `true`, `false`                     | `false`   |
+| `natural-scroll`         | `true`, `false`                     | `false`   |
+| `middle-click-emulation` | `true`, `false`                     | `false`   |
 
 - `accel-profile`: `default` is the device's own profile, `flat` moves the pointer the same distance at every speed, and
   `adaptive` moves it further when you move the mouse faster.
@@ -54,22 +54,22 @@ word `"inherit"`, which does the same as leaving the setting out.
 
 Each setting defaults to the touchpad's own value.
 
-| Setting                        | Accepted values                                    |
-| ------------------------------ | -------------------------------------------------- |
-| `speed`                        | A number from `-1` to `1`                          |
-| `scroll-speed`                 | A number from `0` to `2`                           |
-| `accel-profile`                | `default`, `flat`, `adaptive`                      |
-| `left-handed`                  | `right`, `left`, `follow-mouse`                    |
-| `natural-scroll`               | `true`, `false`                                    |
-| `middle-click-emulation`       | `true`, `false`                                    |
-| `tap-to-click`                 | `true`, `false`                                    |
+| Setting                        | Accepted values                                     |
+| ------------------------------ | --------------------------------------------------- |
+| `speed`                        | A number from `-1` to `1`                           |
+| `scroll-speed`                 | A number from `0` to `2`                            |
+| `accel-profile`                | `default`, `flat`, `adaptive`                       |
+| `left-handed`                  | `right`, `left`, `follow-mouse`                     |
+| `natural-scroll`               | `true`, `false`                                     |
+| `middle-click-emulation`       | `true`, `false`                                     |
+| `tap-to-click`                 | `true`, `false`                                     |
 | `tap-button-map`               | `default`, `left-right-middle`, `left-middle-right` |
-| `tap-and-drag`                 | `true`, `false`                                    |
-| `tap-and-drag-lock`            | `true`, `false`                                    |
-| `disable-while-typing`         | `true`, `false`                                    |
-| `edge-scrolling-enabled`       | `true`, `false`                                    |
-| `two-finger-scrolling-enabled` | `true`, `false`                                    |
-| `click-method`                 | `default`, `none`, `areas`, `fingers`              |
+| `tap-and-drag`                 | `true`, `false`                                     |
+| `tap-and-drag-lock`            | `true`, `false`                                     |
+| `disable-while-typing`         | `true`, `false`                                     |
+| `edge-scrolling-enabled`       | `true`, `false`                                     |
+| `two-finger-scrolling-enabled` | `true`, `false`                                     |
+| `click-method`                 | `default`, `none`, `areas`, `fingers`               |
 
 - `left-handed`: `right` and `left` set the hand, and `follow-mouse` takes the mouse's `left-handed` setting.
 - `tap-button-map` says what a tap with one, two and three fingers is: `left-right-middle` makes a two-finger tap a right
@@ -84,15 +84,15 @@ Each setting defaults to the touchpad's own value.
 
 Each setting defaults to the device's own value.
 
-| Device           | Setting                              | Accepted values                       |
-| ---------------- | ------------------------------------ | ------------------------------------- |
-| `trackball`      | `accel-profile`                      | `default`, `flat`, `adaptive`         |
-| `trackball`      | `middle-click-emulation`             | `true`, `false`                       |
-| `trackball`      | `scroll-wheel-emulation-button`      | A button number from `0` to `24`      |
-| `trackball`      | `scroll-wheel-emulation-button-lock` | `true`, `false`                       |
-| `pointing-stick` | `speed`                              | A number from `-1` to `1`             |
-| `pointing-stick` | `accel-profile`                      | `default`, `flat`, `adaptive`         |
-| `pointing-stick` | `scroll-method`                      | `default`, `none`, `on-button-down`   |
+| Device           | Setting                              | Accepted values                     |
+| ---------------- | ------------------------------------ | ----------------------------------- |
+| `trackball`      | `accel-profile`                      | `default`, `flat`, `adaptive`       |
+| `trackball`      | `middle-click-emulation`             | `true`, `false`                     |
+| `trackball`      | `scroll-wheel-emulation-button`      | A button number from `0` to `24`    |
+| `trackball`      | `scroll-wheel-emulation-button-lock` | `true`, `false`                     |
+| `pointing-stick` | `speed`                              | A number from `-1` to `1`           |
+| `pointing-stick` | `accel-profile`                      | `default`, `flat`, `adaptive`       |
+| `pointing-stick` | `scroll-method`                      | `default`, `none`, `on-button-down` |
 
 - `scroll-wheel-emulation-button` makes moving the ball scroll while that button is held. With
   `scroll-wheel-emulation-button-lock`, one click of the button turns scrolling on and the next turns it off.
@@ -113,14 +113,14 @@ input {
 
 ## Keyboard
 
-| Setting                  | Accepted values                       | Default                    |
-| ------------------------ | ------------------------------------- | -------------------------- |
-| `repeat`                 | `true`, `false`                       | `true`                     |
-| `delay`                  | `1` to `10000` milliseconds           | `200`                      |
-| `repeat-interval`        | `1` to `10000` milliseconds           | `40`                       |
-| `xkb-options`            | A list of XKB option strings          | the layout's own           |
-| `remember-numlock-state` | `true`, `false`                       | the system's               |
-| `numlock-state`          | `true`, `false`                       | the system's               |
+| Setting                  | Accepted values              | Default          |
+| ------------------------ | ---------------------------- | ---------------- |
+| `repeat`                 | `true`, `false`              | `true`           |
+| `delay`                  | `1` to `10000` milliseconds  | `200`            |
+| `repeat-interval`        | `1` to `10000` milliseconds  | `40`             |
+| `xkb-options`            | A list of XKB option strings | the layout's own |
+| `remember-numlock-state` | `true`, `false`              | the system's     |
+| `numlock-state`          | `true`, `false`              | the system's     |
 
 - `delay` is how long a held key waits before it repeats, and `repeat-interval` the time between repeats: `25` is 40
   repeats a second.
@@ -156,13 +156,13 @@ input {
 }
 ```
 
-| Feature        | What it does                                            | Its settings                                                                    |
-| -------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `sticky-keys`  | A modifier applies to the next key, so no chord is held | `enabled`, `two-key-off`, `beep-on-modifier`                                    |
-| `slow-keys`    | A press counts only after the key is held a while       | `enabled`, `delay-ms`, `beep-on-press`, `beep-on-accept`, `beep-on-reject`      |
-| `bounce-keys`  | A second press of one key soon after the first is ignored | `enabled`, `delay-ms`, `beep-on-reject`                                       |
-| `mouse-keys`   | The number pad moves the pointer                        | `enabled`, `max-speed`, `acceleration-time-ms`, `initial-delay-ms`              |
-| `toggle-keys`  | A beep when Caps Lock or Num Lock changes               | `enabled`                                                                       |
+| Feature       | What it does                                                        | Its settings                                                               |
+| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `sticky-keys` | A modifier applies to the next key, so no chord is held             | `enabled`, `two-key-off`, `beep-on-modifier`                               |
+| `slow-keys`   | A press counts only after the key is held a while                   | `enabled`, `delay-ms`, `beep-on-press`, `beep-on-accept`, `beep-on-reject` |
+| `bounce-keys` | A second press of one key within `delay-ms` of the first is ignored | `enabled`, `delay-ms`, `beep-on-reject`                                    |
+| `mouse-keys`  | The number pad moves the pointer                                    | `enabled`, `max-speed`, `acceleration-time-ms`, `initial-delay-ms`         |
+| `toggle-keys` | A beep when Caps Lock or Num Lock changes                           | `enabled`                                                                  |
 
 - `delay-ms` is `0` to `10000` milliseconds: how long a key is held for Slow Keys, or the shortest time between two
   accepted presses for Bounce Keys.
@@ -193,10 +193,10 @@ input-sources {
 }
 ```
 
-| Setting      | Accepted values                                                           | Default |
-| ------------ | ------------------------------------------------------------------------- | ------- |
+| Setting      | Accepted values                                                                 | Default |
+| ------------ | ------------------------------------------------------------------------------- | ------- |
 | `source`     | A layout id, with `type "xkb"` for an XKB layout or `"ibus"` for an IBus engine | none    |
-| `per-window` | `true` remembers the layout of each window, `false` uses one for all       | `false` |
+| `per-window` | `true` remembers the layout of each window, `false` uses one for all            | `false` |
 
 - An XKB layout id is the layout, or the layout and a variant joined by `+`, such as `gb+dvorak`.
   `localectl list-x11-keymap-layouts` and `localectl list-x11-keymap-variants LAYOUT` list them.
@@ -237,16 +237,16 @@ touchpad-gestures {
 }
 ```
 
-| Setting     | Accepted values                                              | Default                 |
-| ----------- | ------------------------------------------------------------ | ----------------------- |
-| name        | The key after `gesture`: 1 to 64 letters, digits, `_` or `-` | none                    |
-| `gesture`   | `swipe`, `pinch` (required)                                  | none                    |
-| `fingers`   | `2` to `5` (required)                                        | none                    |
-| `path`      | A swipe's shape: 2 to 16 points (required for a swipe)        | none                    |
-| `direction` | A pinch's direction: `in` or `out` (required for a pinch)     | none                    |
-| `command`   | The program, then each argument as a separate string (required) | none                 |
-| `threshold` | For a swipe, `16` to `240`: how far the fingers move first   | `48`                    |
-| `tolerance` | For a swipe, `0.05` to `0.5`: how closely it must follow the path | `0.22`             |
+| Setting     | Accepted values                                                   | Default |
+| ----------- | ----------------------------------------------------------------- | ------- |
+| name        | The key after `gesture`: 1 to 64 letters, digits, `_` or `-`      | none    |
+| `gesture`   | `swipe`, `pinch` (required)                                       | none    |
+| `fingers`   | `2` to `5` (required)                                             | none    |
+| `path`      | A swipe's shape: 2 to 16 points (required for a swipe)            | none    |
+| `direction` | A pinch's direction: `in` or `out` (required for a pinch)         | none    |
+| `command`   | The program, then each argument as a separate string (required)   | none    |
+| `threshold` | For a swipe, `16` to `240`: how far the fingers move first        | `48`    |
+| `tolerance` | For a swipe, `0.05` to `0.5`: how closely it must follow the path | `0.22`  |
 
 - A path starts at `x 0` and `y 0`, and each point is from `-1` to `1`: `x` grows to the right and `y` grows downwards, so
   `y -0.6` is up. A path with a bend, such as down then right, matches only a swipe that bends the same way.
@@ -304,10 +304,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-A value outside its range is refused, and the error names the device and the property. `reset(name)` takes a setting back
-to the system's value; it takes the name in snake case, such as `"tap_to_click"`. A setting that is left to the system reads
-as `None`. The reference lists each device: [Keyboard](/reference/core/keyboard), [Mouse](/reference/core/mouse),
-[Touchpad](/reference/core/touchpad) and [Device](/reference/core/device).
+A value outside its range is refused, and the error names the device and the property. A setting left to the system reads as
+`None`.
+
+- `reset(name)` takes a setting back to the system's value. It takes the name in snake case, such as `"tap_to_click"`.
+- The reference lists each device: [Keyboard](/reference/core/keyboard), [Mouse](/reference/core/mouse),
+  [Touchpad](/reference/core/touchpad) and [Device](/reference/core/device).
 
 ### Gestures with actions
 

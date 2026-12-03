@@ -4,9 +4,11 @@ Locking covers every output, stops normal input, refuses screen capture and stay
 that boundary through the standard `ext-session-lock-v1` Wayland protocol.
 
 The locker is a separate client that owns the appearance and the password check. Third-party lockers such as hyprlock,
-swaylock, gtklock and waylock connect to that protocol. When no locker draws the lock, the compositor draws a
-[lock card](#the-compositor-s-lock-card) of its own, which is what the built-in desktop shows. Gnoblin binds no lock key,
-sets no timeout and starts no locker: a shortcut, a shell module or an idle daemon decides when to lock.
+swaylock, gtklock and waylock connect to that protocol.
+
+When no locker draws the lock, the compositor draws a [lock card](#the-compositor-s-lock-card) of its own, which is what the
+built-in desktop shows. Gnoblin binds no lock key, sets no timeout and starts no locker: a shortcut, a shell module or an idle
+daemon decides when to lock.
 
 ## Lock the session
 
@@ -114,8 +116,10 @@ the messages for the hint, checking, denied and busy states. The reference has e
 ### The compositor's lock card
 
 The built-in desktop, a shell module with no std library, and one that does not draw a lock screen are never a black screen
-with no way back. The compositor draws a lock card of its own over the cover: a padlock, the time, a masked entry and one
-line for the last attempt. Enter sends the password to the same PAM check.
+with no way back.
+
+The compositor draws a lock card of its own over the cover: a padlock, the time, a masked entry and one line for the last
+attempt. Enter sends the password to the same PAM check.
 
 The card also takes over when a shell module's screen stops working:
 

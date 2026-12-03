@@ -112,9 +112,12 @@ module: the panic is logged and the next event is delivered. The [Reference](/re
 
 ## My shell module prints nothing
 
-Read the log with `gnoblinctl log --follow` (see [Logging](/guides/logging)), or run `gnoblin ./libmyshell.so` in a
-terminal. `g.log(&str)` writes a line to the log, and `println!` shows on the terminal that ran `gnoblin`. `GNOBLIN_LOG=debug`
-shows each generation's life.
+Read the log in one of these ways:
+
+- `gnoblinctl log --follow` (see [Logging](/guides/logging)).
+- Run `gnoblin ./libmyshell.so` in a terminal: `println!` shows there.
+
+`g.log(&str)` writes a line to the log, and `GNOBLIN_LOG=debug` shows each generation's life.
 
 ## `gnoblinctl` cannot connect
 

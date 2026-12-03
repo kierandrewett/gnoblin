@@ -2,8 +2,9 @@
 
 A window's opacity, corners, shadows, borders, blur and shaders come from its style. A
 [shell module](/starting-gnoblin#run-your-own-shell-module) sets the style on every window, on a workspace, on the windows a
-query selects, or on one window. A property you do not set is inherited from the scope below. The built-in desktop draws
-windows with the stock style, and `config.kdl` has no style settings.
+query selects, or on one window. A property you do not set is inherited from the scope below.
+
+The built-in desktop draws windows with the stock style, and `config.kdl` has no style settings.
 
 ## Set an effect
 
@@ -59,13 +60,13 @@ The reference lists every field: [Style](/reference/std/style), [Shadow](/refere
 
 A window takes, for each property, the highest of these scopes that sets it. From lowest to highest:
 
-| Scope                                         | Applies to                                |
-| --------------------------------------------- | ----------------------------------------- |
-| The built-in defaults                         | Every window.                             |
-| `ClientStyle::of_clients`                     | Every window, current and future.         |
-| `ClientStyle::of_workspace`                   | The windows of that workspace.            |
-| `where_` on a style, with a `StyleQuery`      | The windows that match, while they match. |
-| `ClientStyle::of_client`                      | That one window.                          |
+| Scope                                    | Applies to                                |
+| ---------------------------------------- | ----------------------------------------- |
+| The built-in defaults                    | Every window.                             |
+| `ClientStyle::of_clients`                | Every window, current and future.         |
+| `ClientStyle::of_workspace`              | The windows of that workspace.            |
+| `where_` on a style, with a `StyleQuery` | The windows that match, while they match. |
+| `ClientStyle::of_client`                 | That one window.                          |
 
 A workspace that sets only `corner_radius` leaves the shadows to the global style, and a list you assign replaces the
 inherited list whole. Of two `where_with` selections the higher `priority` wins, and of equal ones the one whose style was
