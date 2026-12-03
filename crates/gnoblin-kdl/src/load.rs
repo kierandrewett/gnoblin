@@ -28,7 +28,7 @@ use crate::ast::{self, Node, Scalar};
 use crate::chord;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::glob::{self, Glob};
-use crate::merge;
+use crate::merge::{self, Collections};
 use crate::source::{Sources, Span};
 
 /// How deep includes may nest: the main file is level 0, so level 17 is an error.
@@ -41,6 +41,9 @@ pub struct Options {
     pub home: Option<PathBuf>,
     /// How deep includes may nest. [`MAX_INCLUDE_DEPTH`] unless a test says otherwise.
     pub max_depth: usize,
+    /// The schema's collections, whose entries the merge takes as one whichever form wrote them: `gnoblin-config` fills them in
+    /// when it reads a document. None by default ([`crate::no_collections`]), which merges by syntax alone.
+    pub collections: Collections,
 }
 
 impl Default for Options {
@@ -50,6 +53,7 @@ impl Default for Options {
                 .filter(|home| !home.is_empty())
                 .map(PathBuf::from),
             max_depth: MAX_INCLUDE_DEPTH,
+            collections: merge::no_collections,
         }
     }
 }
@@ -150,7 +154,7 @@ fn nearest_existing(path: &Path) -> PathBuf {
 pub struct Loaded {
     /// Every file read, for turning spans into places.
     pub sources: Sources,
-    /// The merged top-level nodes, in order. Empty when [`Loaded::has_errors`].
+    /// The merged top-level nodes, in the order each first appeared. Empty when [`Loaded::has_errors`].
     pub nodes: Vec<Node>,
     /// What was found: errors and warnings, in the order they were found.
     pub diagnostics: Vec<Diagnostic>,
@@ -182,7 +186,8 @@ impl Loaded {
     }
 }
 
-/// Reads the file at `root`, its includes and their includes, and merges them into one tree.
+/// Reads the file at `root`, its includes and their includes, and merges them into one tree: the includes are expanded in place
+/// and the nodes applied in the order they are written.
 ///
 /// A problem is in [`Loaded::diagnostics`]; the tree is left empty when there is an error, because a document with an error
 /// in any file is not used.
@@ -197,15 +202,15 @@ pub fn load(root: &Path, options: &Options) -> Loaded {
         chain: Vec::new(),
         watch: WatchSet::default(),
         files: Vec::new(),
+        includes: Vec::new(),
     };
     let expanded = loader.read_root(root);
     let mut nodes = Vec::new();
     let mut found = Vec::new();
     if !loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
         let mut canonical = expanded;
-        number(&mut canonical, &mut 0);
         canonicalise_chords(&mut canonical, &mut found);
-        nodes = merge::merge_all(canonical);
+        nodes = merge::merge_all(canonical, options.collections, &loader.includes, &mut found);
     }
     loader.diagnostics.extend(found);
     if loader.diagnostics.iter().any(|d| d.severity == Severity::Error) {
@@ -230,6 +235,8 @@ struct Loader<'a> {
     chain: Vec<(PathBuf, PathBuf)>,
     watch: WatchSet,
     files: Vec<PathBuf>,
+    /// Every `include` line expanded, so the merge can tell the stretches of a file between them apart.
+    includes: Vec<Span>,
 }
 
 /// Why a file could not be read.
@@ -301,6 +308,7 @@ impl Loader<'_> {
         reject_block_properties(&nodes, &mut self.diagnostics);
         for node in nodes {
             if node.name == "include" && node.ty.is_none() {
+                self.includes.push(node.span);
                 self.include(&node, &directory, depth, &mut out);
             } else {
                 self.reject_nested_includes(&node);
@@ -550,17 +558,6 @@ impl Loader<'_> {
                 Some(span),
                 format!("cannot include `{shown}`: no such file; add `optional=true` if it may be missing"),
             ));
-        }
-    }
-}
-
-/// Numbers the nodes in the order they are written, includes expanded in place, parents before their children.
-fn number(nodes: &mut [Node], next: &mut usize) {
-    for node in nodes {
-        node.order = *next;
-        *next += 1;
-        if let Some(children) = &mut node.children {
-            number(children, next);
         }
     }
 }

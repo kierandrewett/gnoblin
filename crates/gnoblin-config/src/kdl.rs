@@ -54,6 +54,12 @@
 //! `input-sources`). The key of an item is its first argument, or for a table its node name, and it fills the item's key
 //! field (`id` of a workspace and of an input source, `name` of a gesture, `button` of a pad button).
 //!
+//! The forms are one: [`read`] gives the merge in `gnoblin-kdl` the schema's collections, so the merge, which applies every
+//! node in the order it is written (an include's nodes where the include line is), merges an item with the item of the same
+//! key whichever form either is written in, and a later setting replaces an earlier one at any depth. By the time a tree is
+//! lowered each collection is one block of its name with one node per key. An item with a key written twice in one file is
+//! an error. Every value keeps the place of the node that wrote it last.
+//!
 //! `args` and `key` are the two names this module makes up. A property or child of the same name beside the thing they stand
 //! for is an error.
 //!
@@ -66,7 +72,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path as FilePath;
 
 use gnoblin_kdl::{
-    BUNDLED, Diagnostic, FileId, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span,
+    BUNDLED, Collection, Diagnostic, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span,
 };
 
 use crate::document::{Config, Salvaged, TOP_LEVEL_KEYS, salvage};
@@ -152,6 +158,46 @@ pub struct Lowered {
 fn shape_at(schema: &[String]) -> Option<&'static Shape> {
     let joined = schema.join(".");
     SHAPES.iter().find(|shape| shape.path == joined)
+}
+
+/// The name a child `name` of the core block at `schema` is stored under: a singular name is the collection it feeds (`source`
+/// in `input-sources`).
+fn field_name(schema: &[String], name: &str) -> String {
+    let mut here = schema.to_vec();
+    here.push(name.to_owned());
+    if shape_at(&here).is_some() {
+        return name.to_owned();
+    }
+    here.pop();
+    // `stylus` feeds `styluses`, `source` feeds `sources`.
+    let plural = if name.ends_with('s') {
+        format!("{name}es")
+    } else {
+        format!("{name}s")
+    };
+    here.push(plural.clone());
+    match shape_at(&here) {
+        Some(shape) if shape.kind != ShapeKind::Scalars => plural,
+        _ => name.to_owned(),
+    }
+}
+
+/// The collections of the schema, for the merge: the record collection a node `name` in the block at `schema` writes, in a
+/// core section. A plugin section has none.
+fn collection_of(schema: &[String], name: &str) -> Option<Collection> {
+    let section = schema.first().map_or(name, String::as_str);
+    if !TOP_LEVEL_KEYS.contains(&section) {
+        return None;
+    }
+    let field = field_name(schema, name);
+    let mut here = schema.to_vec();
+    here.push(field.clone());
+    let shape = shape_at(&here)?;
+    (shape.kind != ShapeKind::Scalars).then(|| Collection {
+        field,
+        keyed_by_name: shape.kind == ShapeKind::RecordMap,
+        inherit: shape.inherit,
+    })
 }
 
 struct Lowerer {
@@ -341,23 +387,7 @@ impl Lowerer {
         if self.plugin_mode {
             return name.to_owned();
         }
-        let mut here = schema.to_vec();
-        here.push(name.to_owned());
-        if shape_at(&here).is_some() {
-            return name.to_owned();
-        }
-        here.pop();
-        // `stylus` feeds `styluses`, `source` feeds `sources`.
-        let plural = if name.ends_with('s') {
-            format!("{name}es")
-        } else {
-            format!("{name}s")
-        };
-        here.push(plural.clone());
-        match shape_at(&here) {
-            Some(shape) if shape.kind != ShapeKind::Scalars => plural,
-            _ => name.to_owned(),
-        }
+        field_name(schema, name)
     }
 
     fn children(&mut self, children: &[&Node], schema: &[String], path: &Path, map: &mut BTreeMap<String, Value>) {
@@ -484,6 +514,9 @@ impl Lowerer {
         }
     }
 
+    /// The entries of a record collection. The merge has applied every file in the order written and put each entry, whichever
+    /// form wrote it, in the block of the collection's name, one node per key; the only other node here is an entry of a table
+    /// with no key, which is refused.
     fn records(
         &mut self,
         shape: &Shape,
@@ -493,171 +526,80 @@ impl Lowerer {
         path: &Path,
     ) -> Option<Value> {
         let map_shape = shape.kind == ShapeKind::RecordMap;
-        let mut items: Vec<Item> = Vec::new();
-        for node in nodes {
-            self.spans.name(path.clone(), node.span);
-            let block_form = node.name == field && node.args.is_empty();
-            if block_form {
-                if let Some(prop) = node.props.first() {
-                    self.error(
-                        prop.span,
-                        format!(
-                            "`{field}` is a block of its entries and has no property `{}`",
-                            prop.name
-                        ),
-                    );
-                    continue;
-                }
-                for child in node.children.iter().flatten() {
-                    let key = child.args.first().map(|arg| arg.value.key_text());
-                    let skip = usize::from(key.is_some());
-                    let key = key.or_else(|| map_shape.then(|| child.name.clone()));
-                    push_item(&mut items, key, child, skip);
-                }
-                continue;
-            }
-            let key = node.args.first().map(|arg| arg.value.key_text());
-            if key.is_none() && map_shape {
-                self.error(
-                    node.span,
-                    format!(
-                        "an entry of `{field}` needs a key: write `{} \"KEY\" {{ … }}`",
-                        node.name
-                    ),
-                );
-                continue;
-            }
-            push_item(&mut items, key.clone(), node, usize::from(key.is_some()));
-        }
-        // The entries go in the order they were written: a block entry (`output { DP-1 { … } }`) is merged into the first
-        // block of its name, which may stand before a keyed node (`output "DP-1" { … }`) that a file wrote earlier than the
-        // entry, and the later file must win whichever form it used. Keyed nodes of one key merge into one node whose
-        // children come from several files, so an entry is applied one file's children at a time.
-        items.sort_by_key(|(_, node, _, _)| node.order);
         let mut item_schema = schema.to_vec();
         item_schema.push("*".to_owned());
-        // An entry written in the block form in one place and as a keyed node in another file is one entry: the later settings
-        // replace the earlier, key by key. Written twice in one file it is a mistake.
-        if map_shape {
-            let mut table = BTreeMap::new();
-            let mut written_in: HashMap<String, Vec<FileId>> = HashMap::new();
-            for (key, node, skip, file) in items {
-                let key = key.unwrap_or_default();
-                let at = path.key(&key);
-                self.spans.name(at.clone(), node.span);
-                let files = written_in.entry(key.clone()).or_default();
-                if files.contains(&file) {
-                    self.error(node.span, format!("`{key}` is written twice in `{field}`"));
-                    continue;
-                }
-                files.push(file);
-                if let Some(item) = self.block_map(&node, &item_schema, &at, skip) {
-                    match table.entry(key) {
-                        Entry::Occupied(mut earlier) => merge_into(earlier.get_mut(), Value::Map(item)),
-                        Entry::Vacant(slot) => {
-                            slot.insert(Value::Map(item));
-                        }
-                    }
-                }
-            }
-            return Some(Value::Map(table));
-        }
+        let mut table = BTreeMap::new();
         let mut list: Vec<Value> = Vec::new();
-        let mut by_key: HashMap<String, (usize, Vec<FileId>)> = HashMap::new();
-        for (key, node, skip, file) in items {
-            let keyed = key.zip(shape.key_field);
-            // The same key again in another file is the same entry, so its values are written under the entry's index and
-            // a problem with one names the file that wrote it; in one file it is a duplicate, which the list's own rules
-            // report.
-            let earlier = keyed
-                .as_ref()
-                .and_then(|(key, _)| by_key.get(key))
-                .filter(|(_, files)| !files.contains(&file))
-                .map(|(index, _)| *index);
-            let at = path.entry(earlier.unwrap_or(list.len()));
-            self.spans.name(at.clone(), node.span);
-            let Some(mut item) = self.block_map(&node, &item_schema, &at, skip) else {
-                continue;
+        for node in nodes {
+            self.spans.name(path.clone(), node.span);
+            let entries: Vec<(&Node, Option<String>)> = if node.name == field && node.args.is_empty() {
+                node.kids()
+                    .iter()
+                    .map(|entry| {
+                        let key = entry.args.first().map(|arg| arg.value.key_text());
+                        (entry, key.or_else(|| map_shape.then(|| entry.name.clone())))
+                    })
+                    .collect()
+            } else {
+                vec![(*node, node.args.first().map(|arg| arg.value.key_text()))]
             };
-            if let Some((key, key_field)) = keyed {
-                if item.contains_key(key_field) {
-                    self.error(
-                        node.span,
-                        format!("the key \"{key}\" and `{key_field}` both name this entry's {key_field}; write one"),
-                    );
+            for (entry, key) in entries {
+                let skip = usize::from(!entry.args.is_empty());
+                if map_shape {
+                    let Some(key) = key else {
+                        self.error(
+                            entry.span,
+                            format!(
+                                "an entry of `{field}` needs a key: write `{} \"KEY\" {{ … }}`",
+                                entry.name
+                            ),
+                        );
+                        continue;
+                    };
+                    let at = path.key(&key);
+                    self.spans.name(at.clone(), entry.span);
+                    if let Some(item) = self.block_map(entry, &item_schema, &at, skip) {
+                        table.insert(key, Value::Map(item));
+                    }
                     continue;
                 }
-                self.spans
-                    .value(at.key(key_field), node.args.first().map_or(node.span, |arg| arg.span));
-                let number = shape.key_integer.then(|| key.parse::<i64>().ok()).flatten();
-                item.insert(
-                    key_field.to_owned(),
-                    number.map_or_else(|| Value::String(key.clone()), Value::Integer),
-                );
-                match (earlier, by_key.get_mut(&key)) {
-                    (Some(earlier), Some((_, files))) => {
-                        files.push(file);
-                        merge_into(&mut list[earlier], Value::Map(item));
+                let at = path.entry(list.len());
+                self.spans.name(at.clone(), entry.span);
+                let Some(mut item) = self.block_map(entry, &item_schema, &at, skip) else {
+                    continue;
+                };
+                if let (Some(key), Some(key_field)) = (key, shape.key_field) {
+                    if item.contains_key(key_field) {
+                        // The place of the setting that names the entry a second time, in the file that wrote it.
+                        let written = entry
+                            .child(key_field)
+                            .map(|child| child.span)
+                            .or_else(|| entry.prop(key_field).map(|prop| prop.span))
+                            .unwrap_or(entry.span);
+                        self.error(
+                            written,
+                            format!(
+                                "the key \"{key}\" and `{key_field}` both name this entry's {key_field}; write one"
+                            ),
+                        );
                         continue;
                     }
-                    (_, Some(_)) => {}
-                    (_, None) => {
-                        by_key.insert(key, (list.len(), vec![node.span.file]));
-                    }
+                    self.spans
+                        .value(at.key(key_field), entry.args.first().map_or(entry.span, |arg| arg.span));
+                    let number = shape.key_integer.then(|| key.parse::<i64>().ok()).flatten();
+                    item.insert(
+                        key_field.to_owned(),
+                        number.map_or_else(|| Value::String(key), Value::Integer),
+                    );
                 }
-            }
-            list.push(Value::Map(item));
-        }
-        Some(Value::List(list))
-    }
-}
-
-/// One entry of a collection: its key, its node, how many arguments the key takes, and the file that wrote the node's settings.
-type Item = (Option<String>, Node, usize, FileId);
-
-/// Adds the entry `node`. Nodes of one key that several files wrote were merged into one node whose children come from
-/// those files in turn; the entry goes in as one piece per file, ordered by where that file's children stand, so a later
-/// file's setting beats an earlier one's whichever form (keyed block or block entry) either used.
-fn push_item(items: &mut Vec<Item>, key: Option<String>, node: &Node, skip: usize) {
-    let mut files: Vec<FileId> = Vec::new();
-    for child in node.children.iter().flatten() {
-        if !files.contains(&child.span.file) {
-            files.push(child.span.file);
-        }
-    }
-    if files.len() < 2 {
-        items.push((key, node.clone(), skip, node.span.file));
-        return;
-    }
-    for file in files {
-        let children: Vec<Node> = node
-            .children
-            .iter()
-            .flatten()
-            .filter(|child| child.span.file == file)
-            .cloned()
-            .collect();
-        let mut piece = node.clone();
-        piece.order = children.iter().map(|child| child.order).min().unwrap_or(node.order);
-        piece.children = Some(children);
-        items.push((key.clone(), piece, skip, file));
-    }
-}
-
-/// `later` laid over `earlier`: tables are merged key by key, any other value is replaced.
-fn merge_into(earlier: &mut Value, later: Value) {
-    match (earlier, later) {
-        (Value::Map(earlier), Value::Map(later)) => {
-            for (key, value) in later {
-                match earlier.entry(key) {
-                    Entry::Occupied(mut slot) => merge_into(slot.get_mut(), value),
-                    Entry::Vacant(slot) => {
-                        slot.insert(value);
-                    }
-                }
+                list.push(Value::Map(item));
             }
         }
-        (earlier, later) => *earlier = later,
+        Some(if map_shape {
+            Value::Map(table)
+        } else {
+            Value::List(list)
+        })
     }
 }
 
@@ -829,7 +771,11 @@ pub struct Document {
 /// Reads the file at `path` and everything it includes, and validates the result.
 #[must_use]
 pub fn read(path: &FilePath, options: &Options) -> Document {
-    let loaded = gnoblin_kdl::load(path, options);
+    let options = Options {
+        collections: collection_of,
+        ..options.clone()
+    };
+    let loaded = gnoblin_kdl::load(path, &options);
     let mut diagnostics = loaded.diagnostics.clone();
     if loaded.has_errors() {
         return Document {

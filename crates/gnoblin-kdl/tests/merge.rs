@@ -59,7 +59,8 @@ fn a_key_is_its_text_so_a_number_and_a_string_are_one_key() {
         "workspace 1 {\n    name \"a\"\n}\nworkspace \"1\" {\n    layout \"b\"\n}\n",
         &[],
     );
-    assert_eq!(tree, "workspace 1 {\n  name \"a\"\n  layout \"b\"\n}\n");
+    // One node, which takes the name and key of the node that wrote it last.
+    assert_eq!(tree, "workspace \"1\" {\n  name \"a\"\n  layout \"b\"\n}\n");
 }
 
 #[test]
@@ -109,6 +110,59 @@ fn a_key_written_twice_inside_one_new_block_is_one_node() {
     );
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(tree, "w {\n  rule \"a\" {\n    x 1\n    y 2\n  }\n}\n");
+}
+
+/// `output` is a table of entries at the top level; `inherit` stands for its entries.
+fn outputs(path: &[String], name: &str) -> Option<gnoblin_kdl::Collection> {
+    (path.is_empty() && name == "output").then(|| gnoblin_kdl::Collection {
+        field: "output".to_owned(),
+        keyed_by_name: true,
+        inherit: true,
+    })
+}
+
+fn with_outputs(main: &str, files: &[(&str, &str)]) -> (String, Vec<String>) {
+    let home = Home::new();
+    home.write("config.kdl", main);
+    for (name, text) in files {
+        home.write(name, text);
+    }
+    let loaded = gnoblin_kdl::load(
+        &home.path("config.kdl"),
+        &gnoblin_kdl::Options {
+            collections: outputs,
+            ..gnoblin_kdl::Options::default()
+        },
+    );
+    (dump(&loaded.nodes), errors(&loaded))
+}
+
+#[test]
+fn an_entry_of_a_collection_is_one_node_whichever_form_wrote_it_and_the_last_write_wins() {
+    let (tree, errs) = with_outputs(
+        "output \"A\" {\n    x 1\n}\ninclude \"b.kdl\"\noutput \"A\" {\n    y 3\n}\n",
+        &[("b.kdl", "output {\n    A {\n        x 2\n        y 2\n    }\n}\n")],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "output {\n  output \"A\" {\n    x 2\n    y 3\n  }\n}\n");
+    let (tree, _) = with_outputs("output \"A\" {\n    x 1\n}\noutput \"inherit\"\n", &[]);
+    assert_eq!(tree, "output \"inherit\"\n", "the word replaces the entries");
+}
+
+#[test]
+fn an_entry_written_twice_in_one_stretch_of_a_file_is_an_error_and_after_an_include_line_is_not() {
+    let (_, errs) = with_outputs(
+        "output \"A\" {\n    x 1\n}\noutput {\n    A {\n        x 2\n    }\n}\n",
+        &[],
+    );
+    assert_eq!(errs, vec!["config.kdl:5:5: `A` is written twice in `output`"]);
+    // An include that writes nothing still separates the two.
+    let (tree, errs) = with_outputs(
+        "output \"A\" {\n    x 1\n}\ninclude \"empty.d/*.kdl\"\noutput \"A\" {\n    x 2\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "output {\n  output \"A\" {\n    x 2\n  }\n}\n");
 }
 
 #[test]
@@ -188,7 +242,8 @@ fn a_node_keeps_the_place_it_was_written_through_the_merge() {
     );
     let loaded = home.load();
     let decorations = &loaded.nodes[0];
-    assert_eq!(loaded.sources.locate(decorations.span), "config.kdl:1:1");
+    // A merged block has the place of the block that wrote it last; each child keeps its own.
+    assert_eq!(loaded.sources.locate(decorations.span), "colours.kdl:2:1");
     let fill = decorations.child("focused-fill").expect("a child");
     assert_eq!(loaded.sources.locate(fill.span), "colours.kdl:3:5");
     let height = decorations.child("height").expect("a child");

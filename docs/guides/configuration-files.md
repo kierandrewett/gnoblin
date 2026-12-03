@@ -118,13 +118,18 @@ output "DP-1" {
 
 ### How sections merge
 
-Files are merged by what they say, whatever the setting means, so `gnoblinctl config validate` and the session read one
-document.
+The includes are expanded first: an included file's nodes stand where its `include` line is. The nodes are then applied in
+that order, one after the other, so a line after an `include` beats what the include wrote, and a line before it loses to it.
+`gnoblinctl config validate` and the session read one document.
 
-- **A block** (`input { ... }`) merges with an earlier block of the same name, setting by setting.
+- **A block** (`input { ... }`) merges with an earlier block of the same name, setting by setting, at any depth.
 - **A keyed block** (`output "DP-1" { ... }`) merges with the earlier block of the same name and key.
 - **A setting** (`scale 1.5`) replaces the earlier setting of that name whole.
-- A merged node keeps the place where it first appeared.
+- **An entry of a list or table**, such as an output, is one entry whichever way it is written: `output "DP-1" { ... }` and
+  `output { DP-1 { ... } }` merge with each other like two keyed blocks.
+- Writing one entry twice in the same stretch of a file (with no `include` line between the two) is an error, because one of
+  them is a mistake. After an `include` line, writing it again applies over what came before.
+- A merged node stays where it first appeared, and a message about it names the file and line that wrote it last.
 
 There is no way to delete an earlier node. A thing is turned off with its own setting, which a later file can set, as in
 `overview false` for a plugin.
