@@ -44,7 +44,7 @@ pub(crate) struct ConfigWatcher {
     /// What an event is compared with, shared with the callback.
     watched: Arc<Mutex<Watched>>,
     /// The directories being watched now, by canonical path, each with the directory it was when its watch was placed.
-    directories: HashMap<PathBuf, Option<Identity>>,
+    directories: HashMap<PathBuf, Option<DirectoryIdentity>>,
     /// The directories already reported as unwatchable: every reload places the watches again, and one report a session
     /// says it.
     reported: HashSet<PathBuf>,
@@ -55,16 +55,16 @@ pub(crate) struct ConfigWatcher {
 /// a filesystem that hands a freed inode number straight back (ext4, XFS) can give `rm -r conf.d && mkdir conf.d` the old
 /// directory's number, but not its birth time. A filesystem that records no birth time leaves the device and number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Identity {
+struct DirectoryIdentity {
     device: u64,
     inode: u64,
     born: Option<SystemTime>,
 }
 
-fn identity(directory: &Path) -> Option<Identity> {
+fn identity(directory: &Path) -> Option<DirectoryIdentity> {
     use std::os::unix::fs::MetadataExt as _;
     let metadata = std::fs::metadata(directory).ok()?;
-    Some(Identity {
+    Some(DirectoryIdentity {
         device: metadata.dev(),
         inode: metadata.ino(),
         born: metadata.created().ok(),
@@ -626,7 +626,7 @@ mod watch_tests {
         let born = now
             .born
             .map_or(SystemTime::UNIX_EPOCH, |born| born - Duration::from_secs(1));
-        let old = Identity {
+        let old = DirectoryIdentity {
             born: Some(born),
             ..now
         };
