@@ -1,15 +1,17 @@
 //! The permission store entry the portal frontend would share between every unidentified program.
 //!
-//! xdg-desktop-portal asks through `Access` before a non-interactive screenshot, and when the permission store has no
-//! answer for the caller it writes the user's answer there, under the caller's app id (`get_permission` in
-//! `desktop-portal/screenshot.c`). An unsandboxed caller whose app id cannot be found has the app id `""`, and every
-//! such program has it too, so one Allow would be a standing grant for all of them, and one Deny a standing refusal.
+//! xdg-desktop-portal asks through `Access` before a non-interactive screenshot when the backend's `Screenshot` version is
+//! 2 or more, and when the permission store has no answer for the caller it writes the user's answer there, under the
+//! caller's app id (`get_permission` in `desktop-portal/screenshot.c`). An unsandboxed caller whose app id cannot be found
+//! has the app id `""`, and every such program has it too, so one Allow would be a standing grant for all of them, and
+//! one Deny a standing refusal.
 //!
-//! The backend's reply cannot stop that write: the frontend stores `yes` for response 0 and `no` for any other, and the
-//! `Screenshot` interface version it reads is never below 2, so the question is always asked. What the backend can do
-//! is the one thing the frontend reads before it writes: an entry that says `ask` makes the frontend ask each time and
-//! store nothing. [`keep_asking`] keeps the entry for `""` at `ask`, once at start and again whenever the store says
-//! the screenshot entry changed. The answers of apps with an app id are their own and are never touched.
+//! This backend serves version 1, so a frontend that reads the version asks nothing and stores nothing (gnoblin-n8te).
+//! A frontend that does not read it takes version 2, asks, and writes. The backend's reply cannot stop that write: the
+//! frontend stores `yes` for response 0 and `no` for any other. What the backend can do is the one thing the frontend
+//! reads before it writes: an entry that says `ask` makes the frontend ask each time and store nothing. [`keep_asking`]
+//! keeps the entry for `""` at `ask`, once at start and again whenever the store says the screenshot entry changed. The
+//! answers of apps with an app id are their own and are never touched.
 //!
 //! The store belongs to whoever owns the bus, so this runs only when the guardian says the bus is this session's
 //! ([`crate::serve::BUS_OWNED_ARGUMENT`]); a nested session on the host's bus, or a bus-activated backend, leaves the

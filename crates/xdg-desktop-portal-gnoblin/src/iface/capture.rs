@@ -90,8 +90,13 @@ pub const CURSOR_METADATA: u32 = 4;
 /// The options dictionary every method of the impl interfaces carries.
 pub type Options = BTreeMap<String, OwnedVariant>;
 
-/// The version of the `Screenshot` interface this build serves.
-const SCREENSHOT_VERSION: u32 = 2;
+/// The version of the `Screenshot` interface this build serves. Version 2 makes xdg-desktop-portal ask its own question through
+/// `Access` before a non-interactive screenshot (`handle_screenshot_in_thread_func`: only when the backend's `version` is 2 or
+/// more), and this backend then asks its own consent for the same request, so one screenshot asked twice (gnoblin-n8te). This
+/// backend's consent is the question: at version 1 the frontend calls `Screenshot` straight away and the user is asked once. The
+/// options version 2 added, `modal` and `permission_store_checked`, change nothing here: the consent is asked whatever the store
+/// holds.
+const SCREENSHOT_VERSION: u32 = 1;
 /// The version of the `ScreenCast` interface: streams with `mapping_id`, which 5 added,
 /// are not served, so the reported version is the last one this build is complete for.
 const SCREENCAST_VERSION: u32 = 3;
