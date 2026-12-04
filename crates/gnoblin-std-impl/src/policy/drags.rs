@@ -72,6 +72,7 @@ impl Stock {
         let ctx = ui.ctx;
         let weak = Rc::downgrade(ui);
         let for_start = (Rc::clone(&held), weak.clone());
+        let moves = self.rule == StockRule::Move;
         drag_handlers(
             move |event| {
                 let (held, weak) = &for_start;
@@ -79,6 +80,14 @@ impl Stock {
                     return Ok(false);
                 };
                 let std = lookup_quiet(ctx).map_err(Fail::from)?;
+                // A maximised window taken to be moved leaves maximised first, held at the press, and the drag moves it from there.
+                if moves && let Some(client) = event.client.as_ref().and_then(node_of) {
+                    let press = (
+                        event.position.x - event.dx.unwrap_or(0.0),
+                        event.position.y - event.dy.unwrap_or(0.0),
+                    );
+                    super::requests::unmaximise_under(&ui, client, press);
+                }
                 let step = step_of(&ui, event);
                 Ok(held.borrow_mut().start(&std, &step))
             },

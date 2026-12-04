@@ -19,7 +19,7 @@ use gnoblin_core::host::Rect;
 use super::steps::{ClientView, DragAnswer, DragInput, DragRule, Sides, SplitView, Tile};
 use super::{DragCtx, DragHandler, with_state};
 use crate::nodes;
-use crate::state::{NodeId, State, Std};
+use crate::state::{NodeId, ResizeAnchor, State, Std};
 
 /// The `STD_DRAG_CLIENT_*` flags of a client, as the library knows it.
 fn flags_of(st: &State, client: NodeId) -> u32 {
@@ -130,12 +130,26 @@ impl RuleDrag {
             return;
         };
         let (client, workspace) = (held.client, held.workspace);
+        let resizes = matches!(self.rule, DragRule::Resize { .. });
+        let sides = held.sides;
         with_state(std, |st| {
             if outcome.forget_snap {
                 st.unsnap_client(client, true);
             }
             if let Some(bounds) = outcome.bounds {
                 nodes::write_rect(&st.g, client, &bounds);
+                // The sides the drag does not move stay where it put them, whatever size the client draws.
+                if resizes
+                    && (sides.moves_left() || sides.moves_top())
+                    && let Some(rec) = st.rec.get_mut(&client)
+                {
+                    rec.anchor = Some(ResizeAnchor {
+                        right: sides.moves_left().then_some(bounds.x + bounds.width),
+                        bottom: sides.moves_top().then_some(bounds.y + bounds.height),
+                        at: (bounds.x, bounds.y),
+                        ended: false,
+                    });
+                }
             }
             if let Some(floating) = outcome.floating
                 && let Some(rec) = st.rec.get_mut(&client)
@@ -203,6 +217,18 @@ impl RuleDrag {
             }
         });
     }
+
+    /// The drag is over: the edges it holds are held once more, for the size the client draws for its last step.
+    fn let_go_of_edges(&self, std: &Rc<Std>) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        with_state(std, |st| {
+            if let Some(anchor) = st.rec.get_mut(&held.client).and_then(|rec| rec.anchor.as_mut()) {
+                anchor.ended = true;
+            }
+        });
+    }
 }
 
 impl DragHandler for RuleDrag {
@@ -228,6 +254,11 @@ impl DragHandler for RuleDrag {
             start: nodes::rect_of(&std.st.borrow().g, client),
             sides: Sides::from_flags(0),
             split: split.as_ref().map(SplitView::of),
+        });
+        with_state(std, |st| {
+            if let Some(rec) = st.rec.get_mut(&client) {
+                rec.anchor = None;
+            }
         });
         let outcome = self.run(std, STD_DRAG_START, event, &[]);
         if !outcome.took {
@@ -258,6 +289,7 @@ impl DragHandler for RuleDrag {
         let outcome = self.run(std, STD_DRAG_END, &event, &tiles);
         self.apply(std, &event, &outcome);
         self.rehome(std, &event);
+        self.let_go_of_edges(std);
         // The release trades places with the tile it was dropped on, when the dragged window is still on the workspace it started on.
         if let (Some(held), Some(over)) = (&self.held, outcome.swap)
             && let Some(workspace) = held.workspace
@@ -275,6 +307,7 @@ impl DragHandler for RuleDrag {
     fn cancel(&mut self, std: &Rc<Std>, event: &DragCtx) {
         let outcome = self.run(std, STD_DRAG_CANCEL, event, &[]);
         self.apply(std, event, &outcome);
+        self.let_go_of_edges(std);
         self.held = None;
     }
 }

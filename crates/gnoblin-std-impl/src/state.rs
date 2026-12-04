@@ -79,6 +79,25 @@ pub(crate) struct ClientRec {
     pub(crate) parent: Option<NodeId>,
     /// Where the window was when it last changed, so a dialog follows its parent by the distance it moved.
     pub(crate) last_pos: (f64, f64),
+    /// The edges a pointer resize holds where it put them, until the client has drawn its size.
+    pub(crate) anchor: Option<ResizeAnchor>,
+}
+
+/// The edges a pointer resize holds: the right edge when the drag moves the left one, the bottom edge when it moves the top one.
+///
+/// A resize writes the window's corner with its size, and the compositor keeps the corner when the client draws another size than the
+/// one it was given (a terminal rounds its size to whole character cells): the held edges would move by what the client took off. When
+/// the client's width or height comes, the window is moved so the held edge stays where the drag put it (gnoblin-06sn).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ResizeAnchor {
+    /// Where the right edge stays, when the drag moves the left one.
+    pub(crate) right: Option<f64>,
+    /// Where the bottom edge stays, when the drag moves the top one.
+    pub(crate) bottom: Option<f64>,
+    /// The corner last written. A window somebody else moved since is not held any more.
+    pub(crate) at: (f64, f64),
+    /// The drag is over: each edge is held once more, for the size the client draws for the last step, and then let go.
+    pub(crate) ended: bool,
 }
 
 /// A change that is waiting to be told to the plugin's listeners.

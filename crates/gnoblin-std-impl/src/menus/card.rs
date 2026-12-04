@@ -69,6 +69,10 @@ pub(crate) struct MenuPart {
     pub(crate) sub: Option<Cid>,
     pub(crate) nav: Nav,
     pub(crate) nav_obj: Obj,
+    /// The row the pointer is on. The pointer moving between the parts of one row (its edges, marks and label) enters each of them;
+    /// only coming onto another row selects it and opens its submenu, so a submenu the keyboard closed stays closed until the
+    /// pointer goes to another row.
+    pub(crate) hovered: Option<Cid>,
 }
 
 /// A row as the navigator asks about it.
@@ -265,6 +269,7 @@ pub(crate) fn build(
             sub: None,
             nav: Nav::new(rows),
             nav_obj,
+            hovered: None,
         }));
     });
     Ok((me, menu))
@@ -330,6 +335,30 @@ fn menu_over(ui: &Ui, cid: Cid) -> Option<Cid> {
         at = widget.parent;
     }
     None
+}
+
+/// The row a canvas is part of: itself, or the nearest row above it below its menu.
+fn row_containing(ui: &Ui, cid: Cid) -> Option<Cid> {
+    let w = ui.w.borrow();
+    let mut at = Some(cid);
+    while let Some(next) = at {
+        let widget = w.get(next)?;
+        match widget.kind {
+            WidgetKind::MenuItem => return Some(next),
+            WidgetKind::Menu => return None,
+            _ => at = widget.parent,
+        }
+    }
+    None
+}
+
+/// Records the row the pointer is on, or that it is on none.
+fn set_hovered(ui: &Ui, menu: Cid, row: Option<Cid>) {
+    ui.tweak(menu, |widget| {
+        if let Special::Menu(part) = &mut widget.sp {
+            part.hovered = row;
+        }
+    });
 }
 
 // ---- what a row does -----------------------------------------------------------------------------------------------------------------
@@ -486,19 +515,39 @@ pub(crate) fn on_pointer(ui: &Rc<Ui>, cid: Cid, kind: u32, raw: &CanvasEvent) ->
             windows::close(ui);
             true
         }
+        WidgetKind::Menu if kind == en::POINTER_ENTER => {
+            // The pointer came onto the layer or a card away from every row (a separator, a card's edge): the next row it enters is
+            // one it comes onto.
+            let target = ui.w.borrow().by_node.get(&raw.node).copied();
+            if target.and_then(|target| row_containing(ui, target)).is_none() {
+                set_hovered(ui, cid, None);
+            }
+            false
+        }
         WidgetKind::MenuPanel if kind == en::POINTER_PRESS => true,
         WidgetKind::MenuItem if kind == en::POINTER_ENTER => {
+            let Some(menu) = menu_over(ui, cid) else {
+                return false;
+            };
+            // Each part of a row (its edges, marks and label) is entered as the pointer crosses it: only coming from elsewhere is
+            // coming onto the row.
+            if part(ui, menu).is_none_or(|held| held.hovered == Some(cid)) {
+                return false;
+            }
+            set_hovered(ui, menu, Some(cid));
             let enabled = ui
                 .read(
                     cid,
                     |widget| matches!(&widget.sp, Special::Item(item) if item.entry.enabled),
                 )
                 .unwrap_or(false);
-            if let Some(menu) = menu_over(ui, cid)
-                && enabled
-            {
+            if enabled {
                 let _ = with_nav(ui, menu, |nav| nav.select(cid));
                 end_orphaned_submenu(ui, menu);
+                // A row that opens a submenu opens it when the pointer comes onto it, as a press does.
+                if item_entry(ui, cid).is_some_and(|entry| entry.opens()) {
+                    open_submenu(ui, menu, cid);
+                }
             }
             false
         }
