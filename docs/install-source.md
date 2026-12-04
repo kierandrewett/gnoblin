@@ -53,6 +53,8 @@ just dist /usr/local
 `cargo xtask dist install --prefix PREFIX`. It installs:
 
 - The `gnoblin` and `gnoblinctl` programs, the core, std and services libraries, and the bundled plugins
+- `gnoblin-devkit`, which runs a separate headless session and shows each of its outputs in a window on your desktop,
+  for trying plugins and settings without logging in to Gnoblin
 - The portal backend, the PAM module and the lock screen's PAM service
 - The **Gnoblin** login entry, `share/wayland-sessions/gnoblin.desktop`, and the systemd user target
 

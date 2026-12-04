@@ -171,6 +171,13 @@ const ITEMS: &[InstallItem] = &[
         mode: FileMode::Program,
         template: false,
     },
+    // The developer viewer: a client of the session with a window of its own, which finds `bin/gnoblin` beside it.
+    InstallItem::File {
+        from: InstallSource::Built("gnoblin-devkit"),
+        to: "bin/gnoblin-devkit",
+        mode: FileMode::Program,
+        template: false,
+    },
     InstallItem::File {
         from: InstallSource::Built("xdg-desktop-portal-gnoblin"),
         to: "libexec/xdg-desktop-portal-gnoblin",
@@ -1195,6 +1202,7 @@ mod tests {
         for expected in [
             "bin/gnoblin",
             "bin/gnoblinctl",
+            "bin/gnoblin-devkit",
             "libexec/xdg-desktop-portal-gnoblin",
             "lib/security/pam_gnoblin_keyring.so",
             "lib/pam.d/gnoblin-lock",
@@ -1294,7 +1302,12 @@ mod tests {
     fn fake_build(dir: &Path, launcher: Option<&Path>, core: Option<&Path>) -> PathBuf {
         let built = dir.join("target/release");
         fs::create_dir_all(&built).unwrap();
-        for name in ["gnoblinctl", "xdg-desktop-portal-gnoblin", "libpam_gnoblin_keyring.so"] {
+        for name in [
+            "gnoblinctl",
+            "gnoblin-devkit",
+            "xdg-desktop-portal-gnoblin",
+            "libpam_gnoblin_keyring.so",
+        ] {
             fs::write(built.join(name), format!("fake {name}")).unwrap();
         }
         match launcher {

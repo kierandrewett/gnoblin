@@ -200,8 +200,8 @@ const STD_PORTAL_ALLOWED: &[&str] = &[
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
 /// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros` and `gnoblin-std` of the SDK, the
 /// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
-/// `native` module is the one loader and is the only module that opens libraries), and every [`IMPL`] crate. An addition here
-/// is a reviewed change.
+/// `native` module is the one loader and is the only module that opens libraries), the developer viewer `gnoblin-devkit` (whose `host`
+/// module adopts winit's `wl_display` with one call), and every [`IMPL`] crate. An addition here is a reviewed change.
 const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-client",
     "gnoblin-object",
@@ -209,6 +209,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-compat-wayland-mutter-x11-interop",
     "gnoblin-core",
     "gnoblin-core-abi",
+    "gnoblin-devkit",
     "gnoblin-bin",
     "gnoblin-fixture-launcher",
     "gnoblin-fixture-plugin-hot",
@@ -342,6 +343,10 @@ const RULES: &[Rule] = &[
     Rule {
         id: "pipewire-export-isolation",
         check: pipewire_export_isolation,
+    },
+    Rule {
+        id: "devkit-isolation",
+        check: devkit_isolation,
     },
     Rule {
         id: "dev-crates",
@@ -875,9 +880,10 @@ const PIPEWIRE_EXPORT_ALLOWED: &[&str] = &[
 /// Crates allowed to link `pipewire` directly. `gnoblin-pipewire-export` is the frame export;
 /// `gnoblin-service-privacy` reads capture-node state from the registry; `gnoblin-services-impl`
 /// is the plugin's audio client (devices, streams, volumes, defaults; design/contrib-services.md,
-/// phase 2). Each is listed here so that a new PipeWire user is a reviewed change to this rule,
-/// not an accident.
+/// phase 2); `gnoblin-devkit` reads an output's screen cast to show it in its window. Each is listed here so that a new
+/// PipeWire user is a reviewed change to this rule, not an accident.
 const PIPEWIRE_LINKERS: &[&str] = &[
+    "gnoblin-devkit",
     "gnoblin-pipewire-export",
     "gnoblin-service-privacy",
     "gnoblin-services-impl",
@@ -917,6 +923,60 @@ fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
         ));
     }
     None
+}
+
+/// The developer viewer (`crates/gnoblin-devkit`): a separate application with a window of its own, a client of the session
+/// like `gnoblinctl`.
+const DEVKIT_CRATE: &str = "gnoblin-devkit";
+
+/// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader and the
+/// plugin lookup's directories. No compositor, engine, core, std, services or plugin-host crate: it reaches the session
+/// through the IPC, the screen cast and the EIS socket like any client.
+const DEVKIT_DEPS: &[&str] = &[
+    "gnoblin-client",
+    "gnoblin-kdl",
+    "gnoblin-model",
+    "gnoblin-plugin-lookup",
+    "gnoblin-proto",
+];
+
+/// The window stack the devkit brings: a window toolkit, a GL context and the window handles between them. Gnoblin draws
+/// no UI, so only [`DEVKIT_CRATE`] may name them.
+const DEVKIT_WINDOW_CRATES: &[&str] = &[
+    "eframe",
+    "egui-winit",
+    "egui_glow",
+    "glutin",
+    "glutin-winit",
+    "raw-window-handle",
+    "winit",
+];
+
+/// Keeps the devkit apart from the session it shows: it names only [`DEVKIT_DEPS`] among workspace crates, no crate names
+/// it, and its window stack ([`DEVKIT_WINDOW_CRATES`]) reaches no other crate, so no Gnoblin crate gains a window or a
+/// renderer through it. Development edges count too: a test that needs the devkit or a window belongs in the devkit.
+fn devkit_isolation(package: &Package, dep: &Dep) -> Option<String> {
+    if package.name == DEVKIT_CRATE {
+        return (is_workspace_crate(&dep.name) && !DEVKIT_DEPS.contains(&dep.name.as_str())).then(|| {
+            format!(
+                "`{DEVKIT_CRATE}` is a client of the session and may depend only on {} among workspace crates, not `{}`",
+                DEVKIT_DEPS.join(", "),
+                dep.name
+            )
+        });
+    }
+    if dep.name == DEVKIT_CRATE {
+        return Some(format!(
+            "nothing may depend on `{DEVKIT_CRATE}`, a developer application; `{}` does",
+            package.name
+        ));
+    }
+    DEVKIT_WINDOW_CRATES.contains(&dep.name.as_str()).then(|| {
+        format!(
+            "`{}` may not depend on `{}`: Gnoblin draws no UI, and the window stack is `{DEVKIT_CRATE}`'s alone",
+            package.name, dep.name
+        )
+    })
 }
 
 /// What one process may name.
@@ -2100,6 +2160,47 @@ mod tests {
                     .to_owned(),
                 "gnoblin-services-role -> gnoblin-cursor [cursor-isolation]: only the pointer's users may depend on \
                  `gnoblin-cursor`; `gnoblin-services-role` is not one of them"
+                    .to_owned(),
+            ]
+        );
+    }
+
+    /// The devkit names only the client half among workspace crates, nothing names it, and its window stack is its own.
+    #[test]
+    fn the_devkit_is_a_client_with_a_window_stack_no_other_crate_shares() {
+        assert_eq!(
+            violations(&[(
+                "gnoblin-devkit",
+                &[
+                    "gnoblin-client",
+                    "gnoblin-kdl",
+                    "gnoblin-model",
+                    "gnoblin-plugin-lookup",
+                    "gnoblin-proto",
+                    "eframe",
+                    "raw-window-handle",
+                    "pipewire",
+                    "reis",
+                ],
+            )]),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            violations(&[
+                ("gnoblin-devkit", &["gnoblin-compositor"]),
+                ("gnoblinctl", &["gnoblin-devkit"]),
+                ("gnoblin-wayland", &["winit"]),
+            ]),
+            vec![
+                "gnoblin-devkit -> gnoblin-compositor [devkit-isolation]: `gnoblin-devkit` is a client of the session and \
+                 may depend only on gnoblin-client, gnoblin-kdl, gnoblin-model, gnoblin-plugin-lookup, gnoblin-proto among \
+                 workspace crates, not `gnoblin-compositor`"
+                    .to_owned(),
+                "gnoblinctl -> gnoblin-devkit [devkit-isolation]: nothing may depend on `gnoblin-devkit`, a developer \
+                 application; `gnoblinctl` does"
+                    .to_owned(),
+                "gnoblin-wayland -> winit [devkit-isolation]: `gnoblin-wayland` may not depend on `winit`: Gnoblin draws \
+                 no UI, and the window stack is `gnoblin-devkit`'s alone"
                     .to_owned(),
             ]
         );

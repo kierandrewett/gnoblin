@@ -49,6 +49,8 @@ members = [
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
+    # The developer viewer: a client of the session with a window of its own (crates/gnoblin-devkit/src/main.rs).
+    "crates/gnoblin-devkit",
     "crates/gnoblin-portal",
     "crates/gnoblin-portal-appchooser",
     "crates/gnoblin-portal-consent",

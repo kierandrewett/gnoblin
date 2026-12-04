@@ -41,11 +41,12 @@ library links against, and that no library is missing.
 
 ## Programs
 
-| Path                                 | What it is                                     |
-| ------------------------------------ | ---------------------------------------------- |
-| `bin/gnoblin`                        | The session entry point. Starts the session.   |
-| `bin/gnoblinctl`                     | The command-line client for a running session. |
-| `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                            |
+| Path                                 | What it is                                                                        |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `bin/gnoblin`                        | The session entry point. Starts the session.                                      |
+| `bin/gnoblinctl`                     | The command-line client for a running session.                                    |
+| `bin/gnoblin-devkit`                 | The developer viewer: a nested headless session shown in windows on your desktop. |
+| `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                                                               |
 
 ## Libraries
 

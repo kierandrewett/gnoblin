@@ -1,0 +1,427 @@
+//! The host desktop's keyboard, read beside winit on winit's own Wayland connection.
+//!
+//! egui reports keys after a layout and has no Super key, and winit has no keyboard-shortcuts inhibitor, so the devkit
+//! opens a second event queue on the `wl_display` winit already has (the same client, so the same surfaces) and binds
+//! its own `wl_seat` and `wl_keyboard`. A compositor sends every keyboard object of the focused client the same events,
+//! so this one sees the raw evdev code of every key pressed while a devkit window has the keyboard, and:
+//!
+//! - while [`HostFlags::forward`] is set (the stream of the focused window has the egui focus), sends each press and
+//!   release to the session through the session thread; keys it pressed there are released when the window loses the
+//!   keyboard or the stream loses the focus, so none stays held in the session;
+//! - while [`HostFlags::grab`] is set, asks the desktop to inhibit its own shortcuts on the focused devkit surface
+//!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
+//!   reports whether it granted that in [`HostFlags::grab_active`].
+//!
+//! The one `unsafe` call of the crate is here: adopting winit's `wl_display` ([`adopt`]).
+
+use std::collections::BTreeSet;
+use std::ptr::NonNull;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::thread::JoinHandle;
+
+use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
+use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
+use wayland_client::protocol::wl_seat::{self, WlSeat};
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle, WEnum};
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1 as InhibitManager;
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::{
+    self, ZwpKeyboardShortcutsInhibitorV1 as Inhibitor,
+};
+
+use crate::worker::{SessionCommand, SessionInput};
+
+/// The `wl_seat` version bound: 5 has every keyboard event the devkit reads.
+const SEAT_VERSION: u32 = 5;
+
+/// How long the reader waits for the desktop before it looks at the flags again, in nanoseconds.
+const TURN_NANOS: i64 = 50_000_000;
+
+/// What the window and the key reader share.
+#[derive(Debug, Default)]
+pub struct HostFlags {
+    /// Keys go to the session: the focused window's stream has the focus.
+    pub forward: AtomicBool,
+    /// The window asks for the desktop's shortcuts.
+    pub grab: AtomicBool,
+    /// The desktop granted the shortcuts to the focused devkit surface.
+    pub grab_active: AtomicBool,
+    /// The desktop offers the shortcut inhibitor.
+    pub can_grab: AtomicBool,
+}
+
+/// The running key reader; dropping it stops its thread.
+pub struct HostInput {
+    quit: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl HostInput {
+    /// Starts reading the host keyboard on the display of `window` (the root window's creation context), sharing
+    /// `flags` with the window and sending keys as `commands`.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot: the window is not on Wayland, or the registry could not be read.
+    pub fn start(
+        window: &eframe::CreationContext<'_>,
+        flags: Arc<HostFlags>,
+        commands: Sender<SessionCommand>,
+    ) -> Result<Self, String> {
+        let handle = window
+            .display_handle()
+            .map_err(|error| format!("the window has no display handle: {error}"))?;
+        let RawDisplayHandle::Wayland(wayland) = handle.as_raw() else {
+            return Err("the window is not on Wayland".to_owned());
+        };
+        let connection = adopt(wayland.display);
+        let mut queue: EventQueue<HostState> = connection.new_event_queue();
+        let handle = queue.handle();
+        connection.display().get_registry(&handle, ());
+        let mut state = HostState {
+            flags,
+            commands,
+            handle,
+            seat: None,
+            keyboard: None,
+            manager: None,
+            focus: None,
+            inhibitors: Vec::new(),
+            held: BTreeSet::new(),
+        };
+        queue
+            .roundtrip(&mut state)
+            .map_err(|error| format!("the desktop's registry could not be read: {error}"))?;
+        state.flags.can_grab.store(state.manager.is_some(), Ordering::Relaxed);
+        if state.seat.is_none() {
+            return Err("the desktop has no seat".to_owned());
+        }
+        let quit = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::Builder::new()
+            .name("devkit-keys".to_owned())
+            .spawn({
+                let quit = Arc::clone(&quit);
+                move || read_keys(&connection, &mut queue, &mut state, &quit)
+            })
+            .map_err(|error| format!("the key reader could not start: {error}"))?;
+        Ok(Self {
+            quit,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for HostInput {
+    fn drop(&mut self) {
+        self.quit.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A connection on winit's `wl_display`, which winit keeps owning (it is not closed when this connection drops).
+#[allow(unsafe_code)]
+fn adopt(display: NonNull<std::ffi::c_void>) -> Connection {
+    // SAFETY: `display` is the `wl_display` of winit's event loop, which the window's display handle names. It stays
+    // valid until the event loop is dropped, which is after the application is dropped; the application drops its
+    // `HostInput` first, which joins the only thread that uses this connection. libwayland allows a second queue and a
+    // second reader on one display, which is what `prepare_read` below does.
+    let backend = unsafe { wayland_client::backend::Backend::from_foreign_display(display.as_ptr().cast()) };
+    Connection::from_backend(backend)
+}
+
+/// The reader's loop: dispatch what arrived, wait for the desktop up to [`TURN_NANOS`], read, and follow the flags.
+fn read_keys(connection: &Connection, queue: &mut EventQueue<HostState>, state: &mut HostState, quit: &AtomicBool) {
+    while !quit.load(Ordering::Relaxed) {
+        if queue.dispatch_pending(state).is_err() {
+            break;
+        }
+        state.follow_flags();
+        if connection.flush().is_err() {
+            break;
+        }
+        let Some(guard) = queue.prepare_read() else {
+            continue;
+        };
+        let readable = {
+            let fd = guard.connection_fd();
+            let mut fds = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
+            let timeout = rustix::event::Timespec {
+                tv_sec: 0,
+                tv_nsec: TURN_NANOS,
+            };
+            matches!(rustix::event::poll(&mut fds, Some(&timeout)), Ok(count) if count > 0)
+        };
+        if readable {
+            // A read another reader (winit) already did answers nothing new; the events for this queue are queued.
+            let _ = guard.read();
+        }
+    }
+    state.release_held();
+    state.drop_inhibitors();
+    let _ = connection.flush();
+}
+
+/// The key reader's objects and what it holds in the session.
+struct HostState {
+    flags: Arc<HostFlags>,
+    commands: Sender<SessionCommand>,
+    handle: QueueHandle<HostState>,
+    seat: Option<WlSeat>,
+    keyboard: Option<WlKeyboard>,
+    manager: Option<InhibitManager>,
+    /// The devkit surface that has the keyboard.
+    focus: Option<WlSurface>,
+    /// The inhibitors made, by surface.
+    inhibitors: Vec<(WlSurface, Inhibitor)>,
+    /// The keys pressed in the session and not released yet.
+    held: BTreeSet<u32>,
+}
+
+impl HostState {
+    fn send_key(&self, code: u32, pressed: bool) {
+        let _ = self
+            .commands
+            .send(SessionCommand::Input(SessionInput::Key { code, pressed }));
+    }
+
+    /// A key of the host keyboard: a press goes to the session while keys go there, and a release goes after a press
+    /// that went, whatever the flags say now.
+    fn key(&mut self, code: u32, pressed: bool) {
+        if pressed {
+            if self.flags.forward.load(Ordering::Relaxed) && self.held.insert(code) {
+                self.send_key(code, true);
+            }
+        } else if self.held.remove(&code) {
+            self.send_key(code, false);
+        }
+    }
+
+    /// Releases every key held in the session.
+    fn release_held(&mut self) {
+        for code in std::mem::take(&mut self.held) {
+            self.send_key(code, false);
+        }
+    }
+
+    fn drop_inhibitors(&mut self) {
+        for (_, inhibitor) in self.inhibitors.drain(..) {
+            inhibitor.destroy();
+        }
+        self.flags.grab_active.store(false, Ordering::Relaxed);
+    }
+
+    /// Releases held keys once keys stop going to the session, and makes or drops the inhibitor as the grab says.
+    fn follow_flags(&mut self) {
+        if !self.flags.forward.load(Ordering::Relaxed) && !self.held.is_empty() {
+            self.release_held();
+        }
+        if !self.flags.grab.load(Ordering::Relaxed) {
+            if !self.inhibitors.is_empty() {
+                self.drop_inhibitors();
+            }
+            return;
+        }
+        let (Some(manager), Some(seat), Some(focus)) = (&self.manager, &self.seat, &self.focus) else {
+            return;
+        };
+        if self.inhibitors.iter().any(|(surface, _)| surface.id() == focus.id()) {
+            return;
+        }
+        let inhibitor = manager.inhibit_shortcuts(focus, seat, &self.handle, ());
+        self.inhibitors.push((focus.clone(), inhibitor));
+    }
+}
+
+impl Dispatch<WlRegistry, ()> for HostState {
+    fn event(
+        state: &mut Self,
+        registry: &WlRegistry,
+        event: wl_registry::Event,
+        _: &(),
+        _: &Connection,
+        handle: &QueueHandle<Self>,
+    ) {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
+            if interface == WlSeat::interface().name && state.seat.is_none() {
+                state.seat = Some(registry.bind(name, version.min(SEAT_VERSION), handle, ()));
+            } else if interface == InhibitManager::interface().name && state.manager.is_none() {
+                state.manager = Some(registry.bind(name, 1, handle, ()));
+            }
+        }
+    }
+}
+
+impl Dispatch<WlSeat, ()> for HostState {
+    fn event(
+        state: &mut Self,
+        seat: &WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        handle: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities {
+            capabilities: WEnum::Value(capabilities),
+        } = event
+        {
+            let has_keyboard = capabilities.contains(wl_seat::Capability::Keyboard);
+            if has_keyboard && state.keyboard.is_none() {
+                state.keyboard = Some(seat.get_keyboard(handle, ()));
+            } else if !has_keyboard && let Some(keyboard) = state.keyboard.take() {
+                state.release_held();
+                if keyboard.version() >= 3 {
+                    keyboard.release();
+                }
+            }
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for HostState {
+    fn event(
+        state: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { surface, .. } => {
+                state.focus = Some(surface);
+                state.follow_flags();
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                state.focus = None;
+                state.release_held();
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(key_state),
+                ..
+            } => match key_state {
+                wl_keyboard::KeyState::Pressed => state.key(key, true),
+                wl_keyboard::KeyState::Released => state.key(key, false),
+                _ => {}
+            },
+            // The keymap's file is closed as the event drops; modifiers follow from the keys in the session.
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<InhibitManager, ()> for HostState {
+    fn event(
+        _: &mut Self,
+        _: &InhibitManager,
+        _: <InhibitManager as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<Inhibitor, ()> for HostState {
+    fn event(
+        state: &mut Self,
+        inhibitor: &Inhibitor,
+        event: zwp_keyboard_shortcuts_inhibitor_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let owned = state.inhibitors.iter().any(|(_, held)| held == inhibitor);
+        match event {
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Active if owned => {
+                state.flags.grab_active.store(true, Ordering::Relaxed);
+            }
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => {
+                state.flags.grab_active.store(false, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> (HostState, std::sync::mpsc::Receiver<SessionCommand>, Arc<HostFlags>) {
+        let (commands, received) = std::sync::mpsc::channel();
+        let flags = Arc::new(HostFlags::default());
+        // A queue handle needs a connection; the tests never send a request, so a closed socket pair serves.
+        let (ours, _theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let connection = Connection::from_socket(ours).expect("a connection");
+        let queue: EventQueue<HostState> = connection.new_event_queue();
+        let state = HostState {
+            flags: Arc::clone(&flags),
+            commands,
+            handle: queue.handle(),
+            seat: None,
+            keyboard: None,
+            manager: None,
+            focus: None,
+            inhibitors: Vec::new(),
+            held: [30, 42].into_iter().collect(),
+        };
+        (state, received, flags)
+    }
+
+    #[test]
+    fn held_keys_are_released_once_keys_stop_going_to_the_session() {
+        let (mut state, received, flags) = state();
+        flags.forward.store(true, Ordering::Relaxed);
+        state.follow_flags();
+        assert!(
+            received.try_recv().is_err(),
+            "nothing is released while keys go to the session"
+        );
+        flags.forward.store(false, Ordering::Relaxed);
+        state.follow_flags();
+        let released: Vec<SessionCommand> = received.try_iter().collect();
+        assert_eq!(
+            released,
+            vec![
+                SessionCommand::Input(SessionInput::Key {
+                    code: 30,
+                    pressed: false
+                }),
+                SessionCommand::Input(SessionInput::Key {
+                    code: 42,
+                    pressed: false
+                }),
+            ]
+        );
+        assert!(state.held.is_empty());
+    }
+
+    #[test]
+    fn a_key_goes_to_the_session_only_while_keys_go_there_and_its_release_always_follows() {
+        let (mut state, received, flags) = state();
+        state.held.clear();
+        state.key(30, true);
+        state.key(30, false);
+        assert!(received.try_recv().is_err(), "a key typed into the toolbar stays there");
+        flags.forward.store(true, Ordering::Relaxed);
+        state.key(30, true);
+        flags.forward.store(false, Ordering::Relaxed);
+        state.key(30, false);
+        assert_eq!(
+            received.try_iter().collect::<Vec<_>>(),
+            [true, false].map(|pressed| SessionCommand::Input(SessionInput::Key { code: 30, pressed })),
+            "the release of a key the session has goes to it after keys stopped going there"
+        );
+    }
+}
