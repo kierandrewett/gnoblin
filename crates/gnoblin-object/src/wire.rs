@@ -92,14 +92,18 @@ unsafe extern "C" fn drop_rust_closure(user: *mut c_void) {
 
 /// A shared closure as the three parts the ABI takes: the `invoke` that runs it, a `user` that owns one reference to it, and the
 /// `drop_user` that frees that. The caller hands them over together, and frees `user` itself when the call that carried them fails.
-pub(crate) fn export_closure(closure: &Rc<dyn Callable>) -> (GnoblinInvokeFn, *mut c_void, GnoblinDropFn) {
+pub fn export_closure(closure: &Rc<dyn Callable>) -> (GnoblinInvokeFn, *mut c_void, GnoblinDropFn) {
     let user = Box::into_raw(Box::new(Rc::clone(closure))).cast::<c_void>();
     (invoke_rust_closure, user, drop_rust_closure)
 }
 
 /// Frees a `user` made by [`export_closure`] that no library adopted.
-pub(crate) fn free_closure_user(user: *mut c_void) {
-    // SAFETY: `user` came from `export_closure` and nobody adopted it, so this is its one free.
+///
+/// # Safety
+///
+/// `user` came from [`export_closure`] and was never adopted (the call that carried it failed), and is freed only this once.
+pub unsafe fn free_closure_user(user: *mut c_void) {
+    // SAFETY: the caller promises `user` came from `export_closure` and nobody adopted it, so this is its one free.
     unsafe { drop_rust_closure(user) };
 }
 

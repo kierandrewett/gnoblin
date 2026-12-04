@@ -102,6 +102,7 @@ pub fn reset_session() {
     crate::registry::discard_events();
     crate::budget::reset();
     crate::document::reset();
+    crate::plugin_exports::reset();
 }
 
 /// What the callback budget has seen of `plugin`: the limits, its strikes, whether it is degraded, and what of it ran past its limit
@@ -261,9 +262,11 @@ pub fn native_plugin(plugin: PluginRef, path: impl Into<std::path::PathBuf>) -> 
     NativePlugin::new(&LOADER, plugin, path, controller)
 }
 
-/// Delivery order across plugins: the generations of the plugins in `order` are served in that order, then registration order.
+/// Delivery order across plugins: the generations of the plugins in `order` are served in that order, then registration order. The
+/// same order decides which plugin holds an export two of them claim: the earlier one.
 pub fn set_plugin_order(order: &[PluginId]) {
     registry::HOST.set_order(order);
+    crate::plugin_exports::set_order(order);
 }
 
 /// The plugins that asked to exit since the last call, each with the code it asked for, in the order they asked.

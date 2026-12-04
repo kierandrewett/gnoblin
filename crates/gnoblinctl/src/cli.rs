@@ -385,12 +385,37 @@ fn verb_commands() -> Vec<Command> {
         Command::new("lock").about("Lock the session and wait until the cover is up."),
         Command::new("version").about("The Gnoblin version and the IPC version this connection speaks."),
         Command::new("plugin")
-            .about("The session's plugins, read-only: edit config.kdl to switch one on or off; the session applies it live.")
+            .about(
+                "The session's plugins: list them or call a function one exports. Edit config.kdl to switch one on or off; the \
+                 session applies it live.",
+            )
             .subcommand_required(true)
             .arg_required_else_help(true)
             .subcommand(
                 Command::new("list")
                     .about("Every plugin in load order: its state, where its file came from, its generation and its last error."),
+            )
+            .subcommand(
+                Command::new("call")
+                    .about("Call the function a plugin exports as NAME and print its answer.")
+                    .long_about(
+                        "Call the function a plugin exports as NAME and print its answer. Each ARG is read as a bare value is \
+                         in config.kdl: true, false, an integer, a decimal number, or else text. When two plugins export one \
+                         name, the one earlier in load order runs it. Needs the session owner's connection.",
+                    )
+                    .arg(
+                        Arg::new("name")
+                            .value_name("NAME")
+                            .required(true)
+                            .help("The export's name, such as osd::show (`plugin list` shows each plugin's exports)."),
+                    )
+                    .arg(
+                        Arg::new("arguments")
+                            .value_name("ARG")
+                            .num_args(0..)
+                            .action(ArgAction::Append)
+                            .help("The export's arguments, in order; put `--` before one that starts with a dash, such as -5."),
+                    ),
             ),
         Command::new("config")
             .about("Read or reload the configuration, or check a file against the runtime's parser.")
@@ -509,11 +534,18 @@ fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usa
     Ok(Invocation::Verb { verb, json })
 }
 
-/// The `plugin` subcommands: `list`, which asks the session.
+/// The `plugin` subcommands: `list` and `call`, which ask the session.
 fn plugin_invocation(matches: &ArgMatches, json: bool) -> Invocation {
-    let (name, _) = matches.subcommand().expect("a subcommand is required");
+    let (name, sub) = matches.subcommand().expect("a subcommand is required");
     let verb = match name {
         "list" => verbs::Verb::PluginList,
+        "call" => verbs::Verb::PluginCall {
+            name: sub.get_one::<String>("name").cloned().expect("clap requires NAME"),
+            arguments: sub
+                .get_many::<String>("arguments")
+                .map(|values| values.cloned().collect())
+                .unwrap_or_default(),
+        },
         other => unreachable!("clap refuses `plugin {other}`"),
     };
     Invocation::Verb { verb, json }

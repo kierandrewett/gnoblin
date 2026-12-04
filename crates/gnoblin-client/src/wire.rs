@@ -103,6 +103,10 @@ pub mod member {
     /// Privileged client to compositor: every plugin of the session in load order, with its state, where its file came from, its
     /// running generation and its last error (`gnoblinctl plugin list`). Read-only: `config.kdl` is the only control.
     pub const PLUGIN_LIST: &str = "plugin.list";
+    /// Privileged client to compositor: call a function a plugin exports, by its name in the session's one table of exports, with
+    /// arguments as text (`gnoblinctl plugin call`). The reply is the export's answer; a refusal says no plugin holds the name, or
+    /// how the export failed.
+    pub const PLUGIN_CALL: &str = "plugin.call";
     /// Privileged client to compositor: ask the built-in portal UI to decide a
     /// request. The answer comes later, as the reply to this request.
     pub const PORTAL_UI: &str = "portal.ui";
@@ -164,8 +168,10 @@ pub mod code {
     pub const CONFIG_REJECTED: &str = "config-rejected";
     /// No runtime role is connected, so nothing can reload the configuration.
     pub const NO_RUNTIME: &str = "no-runtime";
-    /// The session runs no plugin host in the compositor's process, so there is no plugin to list.
+    /// The session runs no plugin host in the compositor's process, so there is no plugin to list or call.
     pub const NO_PLUGIN_HOST: &str = "no-plugin-host";
+    /// No plugin holds the export a `plugin.call` named, or the export failed; the message says which, naming the plugin.
+    pub const PLUGIN_CALL_FAILED: &str = "plugin-call-failed";
     /// The runtime did not answer the reload within its deadline.
     pub const RELOAD_TIMEOUT: &str = "reload-timeout";
     /// No provider claims the slot, so the request was not offered.
@@ -502,6 +508,46 @@ pub fn read_plugin_list(payload: &[u8]) -> Result<Vec<PluginRow>, WireError> {
     }
     reader.done()?;
     Ok(rows)
+}
+
+/// A call of the export `name` with `args`, each as text (`gnoblinctl plugin call NAME ARGS`). Privileged. The plugin host reads each
+/// argument as `config.kdl` reads a bare value; the reply carries the export's answer in words.
+pub fn plugin_call(request_id: u64, name: &str, args: &[String]) -> Envelope {
+    let mut writer = Writer::new();
+    writer.text(name);
+    writer.u64(args.len() as u64);
+    for arg in args {
+        writer.text(arg);
+    }
+    Envelope::request(NAMESPACE, member::PLUGIN_CALL, request_id, writer.finish())
+}
+
+/// Decode a `plugin.call` request: the export's name and its arguments.
+pub fn read_plugin_call(payload: &[u8]) -> Result<(String, Vec<String>), WireError> {
+    let mut reader = FrameReader::new(payload);
+    let name = reader.text()?;
+    let count = reader.u64()?;
+    let mut args = Vec::new();
+    for _ in 0..count {
+        args.push(reader.text()?);
+    }
+    reader.done()?;
+    Ok((name, args))
+}
+
+/// Encode the answer to `plugin.call`: what the export answered, in words.
+pub fn plugin_call_payload(answer: &str) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.text(answer);
+    writer.finish()
+}
+
+/// Decode the answer to `plugin.call`.
+pub fn read_plugin_call_answer(payload: &[u8]) -> Result<String, WireError> {
+    let mut reader = FrameReader::new(payload);
+    let answer = reader.text()?;
+    reader.done()?;
+    Ok(answer)
 }
 
 /// A request telling the compositor the runtime refused the reload, with the reason.
@@ -2140,6 +2186,21 @@ mod tests {
         assert_eq!(
             read_plugin_list(&plugin_list_payload(&rows)).expect("the answer decodes"),
             rows
+        );
+    }
+
+    #[test]
+    fn a_plugin_call_carries_the_name_and_every_argument_and_its_answer_the_words() {
+        let args = vec!["Volume 40%".to_owned(), "40".to_owned(), String::new()];
+        let request = plugin_call(7, "osd::show", &args);
+        assert_eq!(request.member, member::PLUGIN_CALL);
+        assert_eq!(
+            read_plugin_call(request.payload().expect("a payload")).expect("the request decodes"),
+            ("osd::show".to_owned(), args)
+        );
+        assert_eq!(
+            read_plugin_call_answer(&plugin_call_payload("shown")).expect("the answer decodes"),
+            "shown"
         );
     }
 }

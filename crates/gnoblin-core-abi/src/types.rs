@@ -1494,6 +1494,16 @@ abi_structs! {
         /// short to hold this field (`table_has`) belongs to a core built before it. Plugin thread.
         pub operation_finish: unsafe extern "C" fn(ctx: GnoblinCtx, op: GnoblinObj, code: GnoblinStr, words: GnoblinStr) -> i32,
 
+        /// Exports a function of the generation `ctx` under `name` (any non-empty UTF-8 text; `area::verb`, such as `osd::show`, is
+        /// the convention) in the session's one table of exports, which a `call` bind in `config.kdl` and `gnoblinctl plugin call`
+        /// reach by that name. `invoke` runs it on the plugin thread, from the turn of the dispatch, with `member` zero, the caller's
+        /// arguments (booleans, integers, doubles and text) and `out` for its answer, as a closure of the object protocol runs. When
+        /// two plugins export one name, the one earlier in load order holds it and the later claim waits, dormant, until the holder
+        /// lets it go. Returns a registration that ends with the generation, or with `remove`, when `drop_user` runs once; zero
+        /// for an empty name or a context that is not live (`user` is then not adopted). A table too short to hold this field
+        /// (`table_has`) belongs to a core built before it, which has no exports. Plugin thread.
+        pub export_register: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

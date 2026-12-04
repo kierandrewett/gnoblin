@@ -40,6 +40,8 @@ pub(crate) enum Verb {
     ConfigValidate { path: Option<PathBuf> },
     /// Every plugin of the session, read-only.
     PluginList,
+    /// Call the function a plugin exports as `name` with `arguments`, and print its answer.
+    PluginCall { name: String, arguments: Vec<String> },
 }
 
 /// Run a verb that needs the compositor.
@@ -62,6 +64,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::ConfigReload => config_reload(client, json, out),
         Verb::ConfigValidate { path } => validate(path.as_deref(), json, out),
         Verb::PluginList => crate::plugin::list(client, json, out),
+        Verb::PluginCall { name, arguments } => crate::plugin::call(client, name, arguments, json, out),
     };
     match outcome {
         Ok(code) => code,

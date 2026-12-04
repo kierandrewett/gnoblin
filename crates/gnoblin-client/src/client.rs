@@ -563,6 +563,23 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    /// Calls the function a plugin exports as `name`, with `args` as text (each is read as `config.kdl` reads a bare value), and
+    /// returns its answer in words. The plugin that holds the name, the earliest in load order that exports it, runs it on the plugin
+    /// host thread.
+    ///
+    /// Needs the session owner's connection. A name no plugin holds, and an export that fails, are refused with
+    /// [`crate::code::PLUGIN_CALL_FAILED`] and the reason; a session with no plugin host with [`crate::code::NO_PLUGIN_HOST`].
+    pub fn plugin_call(&mut self, name: &str, args: &[String]) -> Result<String, ClientError> {
+        let correlation = self.next_id();
+        let frame = wire::plugin_call(correlation, name, args);
+        self.send(&frame)?;
+        let payload = self.await_reply(correlation)?;
+        wire::read_plugin_call_answer(&payload).map_err(|reason| ClientError::Protocol {
+            member: wire::member::PLUGIN_CALL.to_owned(),
+            reason,
+        })
+    }
+
     /// Tell the compositor the runtime refused the reload, with the diagnostic that
     /// says where the document is wrong. Privileged, and the runtime's half of
     /// [`Client::reload_config`].

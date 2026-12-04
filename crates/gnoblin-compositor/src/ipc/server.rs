@@ -156,6 +156,17 @@ pub(crate) enum IpcEvent {
     ConfigChanged,
     /// Stop serving.
     Shutdown,
+    /// The plugin host ran a `plugin.call` (or found nothing to run): the answer for the connection that asked.
+    PluginCalled {
+        /// The connection that asked.
+        client: ClientId,
+        /// The request's namespace, member and id, which the answer carries back.
+        namespace: String,
+        member: String,
+        request_id: u64,
+        /// The export's answer in words, or why nothing ran or how it failed.
+        outcome: Result<String, String>,
+    },
 }
 
 /// The channel every producer of an [`Event`] shares.
@@ -344,6 +355,7 @@ impl IpcServer {
             consent: Consent::new(eis),
             shell,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
+            answers: events.clone(),
         };
         if let Some(started) = started {
             dispatcher.apply_started(started);
@@ -819,6 +831,8 @@ struct Dispatcher {
     reload: Reload,
     /// What `plugin.list` reaches: the plugin host the compositor runs in its own process, if it runs one.
     shell: Option<Arc<dyn crate::inproc_shell::PluginControl>>,
+    /// Where the plugin host's answers to `plugin.call` come back to this thread from.
+    answers: Sender<IpcEvent>,
     /// The documents each commit is compared with, to name the settings it accepts without applying.
     applied: StartedDocuments,
     /// Where each committed document is kept as the last accepted one; [`None`] keeps nothing.
@@ -940,6 +954,13 @@ impl Dispatcher {
                         file.due = Some(Instant::now() + DEBOUNCE);
                     }
                 }
+                IpcEvent::PluginCalled {
+                    client,
+                    namespace,
+                    member,
+                    request_id,
+                    outcome,
+                } => self.plugin_called(client, namespace, member, request_id, outcome),
                 IpcEvent::Shutdown => break,
             }
             self.flush();
@@ -1016,6 +1037,7 @@ impl Dispatcher {
             wire::member::CONFIG_RELOAD => self.reload(client, envelope),
             wire::member::CONFIG_REJECT => self.reject(client, envelope),
             wire::member::PLUGIN_LIST => self.plugin_list(client, envelope),
+            wire::member::PLUGIN_CALL => self.plugin_call(client, envelope),
             wire::member::PORTAL_UI => self.portal_ui(client, envelope),
             wire::member::PORTAL_CANCEL => self.portal_cancel(client, envelope),
             wire::member::PORTAL_KEY => self.portal_key(client, envelope),
@@ -1910,6 +1932,69 @@ impl Dispatcher {
                 wire::plugin_list_payload(&rows),
             ));
         }
+    }
+
+    /// `plugin.call`: a call of a plugin's export, queued for the plugin host thread. This thread never waits for it: the host's answer
+    /// comes back as [`IpcEvent::PluginCalled`], and [`Dispatcher::plugin_called`] replies.
+    fn plugin_call(&mut self, client: ClientId, envelope: &Envelope) {
+        let (name, args) = match wire::read_plugin_call(envelope.payload().unwrap_or(&[])) {
+            Ok(call) => call,
+            Err(reason) => {
+                self.refuse(
+                    client,
+                    envelope,
+                    wire::code::UNKNOWN_MEMBER,
+                    &format!("the call did not decode: {reason}"),
+                );
+                return;
+            }
+        };
+        let Some(host) = &self.shell else {
+            self.refuse(
+                client,
+                envelope,
+                wire::code::NO_PLUGIN_HOST,
+                "the compositor runs no plugin host in its own process, so it has no plugin to call",
+            );
+            return;
+        };
+        let answers = self.answers.clone();
+        let (namespace, member, request_id) =
+            (envelope.namespace.clone(), envelope.member.clone(), envelope.request_id);
+        host.call(
+            name,
+            args,
+            Box::new(move |outcome| {
+                // The dispatcher may have stopped meanwhile; the caller's connection ended with it.
+                let _ = answers.send(IpcEvent::PluginCalled {
+                    client,
+                    namespace,
+                    member,
+                    request_id,
+                    outcome,
+                });
+            }),
+        );
+    }
+
+    /// The plugin host's answer to a `plugin.call`: the export's answer, or a refusal that says no plugin holds the name or how the
+    /// export failed.
+    fn plugin_called(
+        &mut self,
+        client: ClientId,
+        namespace: String,
+        member: String,
+        request_id: u64,
+        outcome: Result<String, String>,
+    ) {
+        let Some(connection) = self.connections.get_mut(&client) else {
+            return;
+        };
+        let frame = match outcome {
+            Ok(answer) => Envelope::reply(namespace, member, request_id, wire::plugin_call_payload(&answer)),
+            Err(message) => Envelope::error(namespace, member, request_id, wire::code::PLUGIN_CALL_FAILED, &message),
+        };
+        connection.send(&frame);
     }
 
     /// `config.reject`: the runtime refused the document it was asked to reload.
@@ -3233,6 +3318,7 @@ fn requires_owner(member: &str) -> bool {
             | wire::member::CONFIG_CURRENT
             | wire::member::CONFIG_RELOAD
             | wire::member::PLUGIN_LIST
+            | wire::member::PLUGIN_CALL
             | wire::member::OFFER
             | wire::member::CLAIM
             | wire::member::ANSWER

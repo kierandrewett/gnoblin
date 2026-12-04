@@ -93,6 +93,7 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     next_timer: api_next_timer,
     operation_begin: api_operation_begin,
     operation_finish: api_operation_finish,
+    export_register: api_export_register,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -910,6 +911,23 @@ unsafe extern "C" fn api_operation_finish(
             Ok(()) => abi::E_OK,
             Err(fail) => guest_fail("operation_finish", &fail),
         }
+    })
+}
+
+unsafe extern "C" fn api_export_register(
+    ctx: GnoblinCtx,
+    name: GnoblinStr,
+    invoke: abi::GnoblinInvokeFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "export_register", || {
+        // SAFETY: the table's contract passes `name` as readable text for the call.
+        let name = match unsafe { text(name.ptr, name.len, "export_register") } {
+            Ok(name) => name,
+            Err(_) => return 0,
+        };
+        crate::plugin_exports::register(ctx, name, invoke, user, drop_user)
     })
 }
 

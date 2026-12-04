@@ -227,8 +227,11 @@ pub struct Config {
     /// ([`Backend::set_input_settings`]); a later commit hands it over again through
     /// [`ControlHandle::set_input_settings`]. [`None`] configures no device.
     pub input: Option<gnoblin_config::Input>,
-    /// The document's `shortcuts`: each named binding and the command it runs.
+    /// The document's `shortcuts`: each named binding and the command it runs, or the plugin export it calls.
     pub shortcuts: Option<gnoblin_config::Shortcuts>,
+    /// Where a shortcut whose action is `call` sends the call: the plugin host's table of exports, which the compositor that runs a
+    /// plugin host gives. [`None`] in a session with no plugin host: such a shortcut logs that nothing can run it.
+    pub export_calls: Option<ExportCalls>,
     /// The document's `touchpad-gestures`, in declaration order.
     pub touchpad_gestures: Vec<gnoblin_config::Gesture>,
     /// A test seam: the process every window reports in place of its client's, so a test
@@ -288,6 +291,32 @@ impl std::fmt::Debug for LockCheck {
     }
 }
 
+/// Where a `call` shortcut's call goes: a function the compositor gives, called on the loop with the shortcut's name, the export's
+/// name and its arguments. It must not block: the plugin host runs the export on its own thread.
+#[derive(Clone)]
+pub struct ExportCalls(Arc<ExportCallFn>);
+
+/// The function behind [`ExportCalls`]: `(shortcut, export, args)`.
+type ExportCallFn = dyn Fn(&str, &str, &[String]) + Send + Sync;
+
+impl ExportCalls {
+    /// Calls go to `call(shortcut, export, args)`.
+    pub fn new(call: impl Fn(&str, &str, &[String]) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(call))
+    }
+
+    /// Sends the call of `export` with `args` that the shortcut `shortcut` makes.
+    pub(crate) fn call(&self, shortcut: &str, export: &str, args: &[String]) {
+        (self.0)(shortcut, export, args);
+    }
+}
+
+impl std::fmt::Debug for ExportCalls {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("ExportCalls").finish_non_exhaustive()
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -310,6 +339,7 @@ impl Default for Config {
             keyboard: None,
             input: None,
             shortcuts: None,
+            export_calls: None,
             touchpad_gestures: Vec::new(),
             titlebar_actions: TitlebarActions::default(),
             cursor: CursorSettings::default(),
@@ -514,6 +544,7 @@ impl Server {
         state.gpu_memory = crate::gpu_memory::Publisher::new(config.gpu_memory_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
         state.window_process_override = config.window_process_override;
+        state.keyboard_tables.export_calls = config.export_calls.clone();
         let clock = config.clock.clone();
         // A worker's answer lands here, so the lock settles on the loop that owns the state.
         event_loop

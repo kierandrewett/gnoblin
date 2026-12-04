@@ -19,7 +19,9 @@ use gnoblin_core_abi::{
     GnoblinStats,
 };
 
-use crate::error::{CoreError, Result, check};
+use gnoblin_object::{Res, Val};
+
+use crate::error::{CoreError, ErrorKind, Result, check};
 use crate::events::Slot;
 use crate::sys;
 use crate::value::{CatalogMember, Class, MemberKind, NodeId, SignalEvent};
@@ -304,6 +306,52 @@ impl Host {
             )
         };
         self.adopt(reg, slot)
+    }
+
+    /// Exports `f` under `name` in the session's one table of exports, where a `call` shortcut in `config.kdl` and
+    /// `gnoblinctl plugin call NAME [ARGS]` reach it. `name` is any non-empty text; `area::verb` (`osd::show`) is the convention.
+    ///
+    /// `f` runs on the plugin thread with the caller's arguments, each a boolean, an integer, a double or text (a bare word is
+    /// read as a value is in `config.kdl`), and its answer is what `gnoblinctl` prints. An `Err` is the call's failure, and its
+    /// words reach the caller. When two plugins export one name, the one earlier in load order holds it and the later one waits
+    /// until the holder lets it go. The export ends with the generation, or with [`unsubscribe`](Subscription::unsubscribe).
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates exports (`Unsupported`), `name` is empty, or the generation has retired.
+    pub fn export<F>(&self, name: &str, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&[Val]) -> Res<Val> + 'static,
+    {
+        let end = core::mem::offset_of!(GnoblinApi, export_register) + size_of::<usize>();
+        if !abi::table_has(self.shared.api.size, end) {
+            return Err(CoreError::new(
+                ErrorKind::Unsupported,
+                format!("cannot export {name}: the installed core was built before exports"),
+            ));
+        }
+        let closure = gnoblin_object::client::closure(move |_member, args| f(args));
+        let (invoke, user, drop_user) = gnoblin_object::wire::export_closure(&closure);
+        // SAFETY: `name` is borrowed for the call; `user` owns one reference to the closure, which the core frees once with
+        // `drop_user` when it adopts it (a nonzero registration) and which is freed below when it does not.
+        let reg = unsafe {
+            (self.api().export_register)(
+                self.ctx(),
+                abi::GnoblinStr::borrowed(name),
+                invoke,
+                user,
+                Some(drop_user),
+            )
+        };
+        if reg == 0 {
+            // SAFETY: the core returned zero, so it did not adopt `user`, made just above by `export_closure`.
+            unsafe { gnoblin_object::wire::free_closure_user(user) };
+            return Err(CoreError::new(
+                ErrorKind::Failed,
+                last_text_or(&format!("the core refused the export {name}")),
+            ));
+        }
+        Ok(Subscription { g: self.clone(), reg })
     }
 
     /// Looks a class up by name (`window`, or `namespace.object` for a class outside the tree). The answer is remembered.

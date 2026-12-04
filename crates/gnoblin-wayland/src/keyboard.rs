@@ -170,8 +170,12 @@ pub(crate) struct KeyboardTables {
     /// The delivery order: grabs, bindings and the clients' edges.
     pub(crate) router: Router,
     /// The command each configured shortcut runs, by name. A fired binding with no entry
-    /// here is the window menu, or nothing.
+    /// here or in [`Self::shortcut_calls`] is the window menu, or nothing.
     pub(crate) shortcut_commands: BTreeMap<String, Vec<String>>,
+    /// The plugin export each configured `call` shortcut calls, by name: the export's name, then its arguments.
+    pub(crate) shortcut_calls: BTreeMap<String, Vec<String>>,
+    /// Where a `call` shortcut's call goes, when the compositor runs a plugin host.
+    pub(crate) export_calls: Option<crate::ExportCalls>,
     /// Which keymap the seat holds: the layout's, or a virtual keyboard's.
     pub(crate) keymap_owner: KeymapOwner,
     /// The keymap text each virtual keyboard sent, by its id, while it holds one.
@@ -229,6 +233,8 @@ impl Default for KeyboardTables {
             options: None,
             router,
             shortcut_commands: BTreeMap::new(),
+            shortcut_calls: BTreeMap::new(),
+            export_calls: None,
             keymap_owner: KeymapOwner::Layout,
             virtual_keymaps: BTreeMap::new(),
             device_keymap: None,
@@ -421,6 +427,7 @@ impl State {
     pub(crate) fn apply_shortcuts(&mut self, shortcuts: &gnoblin_config::Shortcuts) {
         let mut declared = Vec::new();
         let mut commands = BTreeMap::new();
+        let mut calls = BTreeMap::new();
         if !shortcuts.shortcuts.contains_key(WINDOW_MENU_BINDING) {
             declared.push(
                 declare(WINDOW_MENU_BINDING, WINDOW_MENU_CHORD, Trigger::Press)
@@ -451,6 +458,9 @@ impl State {
             if let Some(argv) = &shortcut.command {
                 commands.insert(name.clone(), argv.clone());
             }
+            if let Some(call) = &shortcut.call {
+                calls.insert(name.clone(), call.clone());
+            }
         }
         // A shell's seat claims live in the same table and belong to the shell, not to the document.
         let claims = &self.keyboard_tables.claims;
@@ -473,7 +483,25 @@ impl State {
         };
         *self.keyboard_tables.router.bindings_mut() = next;
         self.keyboard_tables.shortcut_commands = commands;
+        self.keyboard_tables.shortcut_calls = calls;
         log::debug!(area = "keyboard", shortcuts = declared.len(), "the shortcuts changed");
+    }
+
+    /// Sends the call a `call` shortcut makes to the plugin host, which runs the export on its own thread: the loop never waits for
+    /// it. A session with no plugin host logs that nothing can run it.
+    fn call_shortcut_export(&self, name: &str, call: &[String]) {
+        let Some((export, args)) = call.split_first() else {
+            return;
+        };
+        match &self.keyboard_tables.export_calls {
+            Some(calls) => calls.call(name, export, args),
+            None => log::warn!(
+                area = "keyboard",
+                shortcut = name,
+                export = export.as_str(),
+                "the shortcut calls a plugin's export, but this compositor runs no plugin host"
+            ),
+        }
     }
 
     /// Applies the document's keyboard repeat settings and XKB options.
@@ -1239,7 +1267,7 @@ impl State {
             );
             consumed = true;
         }
-        // A press that fires a configured shortcut runs its command. A fired binding is
+        // A press that fires a configured shortcut runs its command or calls its export. A fired binding is
         // reported only on the edge that runs it, so the release of the same chord does nothing.
         if acts
             && let Some(fired) = routed.fired
@@ -1252,6 +1280,8 @@ impl State {
         {
             if let Some(argv) = self.keyboard_tables.shortcut_commands.get(&name) {
                 spawn_shortcut_command(&name, argv);
+            } else if let Some(call) = self.keyboard_tables.shortcut_calls.get(&name) {
+                self.call_shortcut_export(&name, call);
             } else if name == WINDOW_MENU_BINDING {
                 self.open_focused_window_menu();
             }

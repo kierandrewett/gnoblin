@@ -448,7 +448,8 @@ impl Api {
         // SAFETY: `invoke`, `user` and `drop_user` go together; the library adopts them when it returns a registration.
         let reg = unsafe { (self.raw.listen)(self.ctx, obj, member, invoke, user, Some(drop_user)) };
         if reg == 0 {
-            free_closure_user(user);
+            // SAFETY: the library returned no registration, so it did not adopt `user`, made above by `export_closure`.
+            unsafe { free_closure_user(user) };
             // A registration has no room for a code: the library reports it with the failure, and an older one says only that it failed.
             return Err(self.reported_failure(None).unwrap_or_else(|| self.failure(abi::E_ERR)));
         }
@@ -505,7 +506,8 @@ impl Api {
         // SAFETY: `imp` and the mask outlive the call; the library adopts `user` when it succeeds.
         let code = unsafe { (self.raw.implement)(self.ctx, class, &raw const imp, &raw mut obj) };
         if code != abi::E_OK {
-            free_closure_user(user);
+            // SAFETY: the library failed the call, so it did not adopt `user`, made above by `export_closure`.
+            unsafe { free_closure_user(user) };
         }
         self.check(code)?;
         Ok(obj)

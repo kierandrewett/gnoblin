@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gnoblin_client::wire::PluginRow;
-use gnoblin_compositor::inproc_shell::{InProcContext, InProcShellSpec, PluginControl, ShellError, ShellReports};
+use gnoblin_compositor::inproc_shell::{
+    ExportAnswer, InProcContext, InProcShellSpec, PluginControl, ShellError, ShellReports,
+};
 use gnoblin_kdl::{PluginEntry, PluginSet};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
 use gnoblin_plugin_host::supervisor::SystemClock;
@@ -81,8 +83,17 @@ impl Rows {
     }
 }
 
-/// What `plugin.list` on the session's socket reaches.
+/// What `plugin.list` and `plugin.call` on the session's socket, and a `call` shortcut, reach.
 struct Control(Rows);
+
+/// Adds `fact` as a line of a row's status.
+fn add_fact(status: &mut String, fact: &str) {
+    if !status.is_empty() && !status.ends_with('\n') {
+        status.push('\n');
+    }
+    status.push_str(fact);
+    status.push('\n');
+}
 
 impl PluginControl for Control {
     fn list(&self) -> Vec<PluginRow> {
@@ -91,15 +102,18 @@ impl PluginControl for Control {
             .map(|(id, mut row)| {
                 let budget = crate::budget::status(id);
                 if budget.overruns > 0 {
-                    if !row.status.is_empty() && !row.status.ends_with('\n') {
-                        row.status.push('\n');
-                    }
-                    row.status.push_str(&budget.to_string());
-                    row.status.push('\n');
+                    add_fact(&mut row.status, &budget.to_string());
+                }
+                if let Some(exports) = crate::plugin_exports::describe(id) {
+                    add_fact(&mut row.status, &exports);
                 }
                 row
             })
             .collect()
+    }
+
+    fn call(&self, name: String, args: Vec<String>, answer: ExportAnswer) {
+        crate::plugin_exports::queue(name, args, answer);
     }
 }
 
@@ -394,10 +408,11 @@ impl Host {
             }
             kept
         });
-        let mut order = Vec::new();
-        for entry in set.plugins() {
-            let id = self.id_of(&entry.name);
-            order.push(id);
+        // The order is known before any plugin starts, so an export a plugin claims while it starts is ranked against the others
+        // (and logged as held or dormant) by where its block stands, not by which plugin happened to start first.
+        let order: Vec<PluginId> = set.plugins().iter().map(|entry| self.id_of(&entry.name)).collect();
+        host::set_plugin_order(&order);
+        for (entry, &id) in set.plugins().iter().zip(&order) {
             let slot = match old.iter().position(|slot| slot.entry.name == entry.name) {
                 Some(at) => {
                     let mut slot = old.remove(at);
@@ -431,7 +446,6 @@ impl Host {
             };
             self.slots.push(slot);
         }
-        host::set_plugin_order(&order);
     }
 
     /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new).
@@ -817,6 +831,10 @@ fn turn_until_done(
         }
         if changed {
             rows.set(plugins.rows());
+            plugins.commit_settings();
+        }
+        // Calls of exports (`gnoblinctl plugin call`, a `call` shortcut) run after the turn's changes, so a call follows a restart.
+        if crate::plugin_exports::serve_queued() {
             plugins.commit_settings();
         }
         match turn {

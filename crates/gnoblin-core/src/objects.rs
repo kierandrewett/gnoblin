@@ -176,9 +176,61 @@ impl Gnoblin {
         Self::running().kept_state(key)
     }
 
+    /// Exports `export` (a function marked `#[gnoblin::export("name")]`) under its name, where a `call` shortcut in `config.kdl`
+    /// and `gnoblinctl plugin call NAME [ARGS]` reach it. The function runs with the root of this generation and the caller's
+    /// arguments; what it answers is what the caller reads. [`Host::export`] takes a closure instead.
+    ///
+    /// ```no_run
+    /// # use gnoblin_core::{Export, Gnoblin, Res, Val};
+    /// fn show(g: &'static Gnoblin, args: &[Val]) -> Res<Val> {
+    ///     let text = args.first().map(|arg| arg.text()).transpose()?.unwrap_or("");
+    ///     g.log(&format!("osd: {text}"));
+    ///     Ok(Val::Bool(true))
+    /// }
+    /// const SHOW: Export = Export::new("osd::show", show);
+    ///
+    /// # fn plugin(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    /// g.export(SHOW)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates exports, or the generation has retired.
+    pub fn export(&self, export: Export) -> Result<crate::host::Subscription> {
+        let host = Self::running();
+        let root = root_of(host.ctx())?;
+        let run = export.run;
+        host.export(export.name, move |args| run(root, args))
+    }
+
     /// The host layer of the running generation, for the language runtimes and the libraries built on this crate.
     #[doc(hidden)]
     pub fn host(&self) -> &'static Host {
         Self::running()
+    }
+}
+
+/// A function a plugin exports by name: what `#[gnoblin::export("name")]` makes of the function it marks, and what
+/// [`Gnoblin::export`] registers. Nothing is exported until the plugin registers it, so a plugin chooses when, and whether.
+#[derive(Clone, Copy, Debug)]
+pub struct Export {
+    name: &'static str,
+    run: fn(&'static Gnoblin, &[gnoblin_object::Val]) -> gnoblin_object::Res<gnoblin_object::Val>,
+}
+
+impl Export {
+    /// The function `run`, to be exported as `name` (`area::verb`, such as `osd::show`, is the convention).
+    pub const fn new(
+        name: &'static str,
+        run: fn(&'static Gnoblin, &[gnoblin_object::Val]) -> gnoblin_object::Res<gnoblin_object::Val>,
+    ) -> Export {
+        Export { name, run }
+    }
+
+    /// The name it is exported as.
+    pub const fn name(&self) -> &'static str {
+        self.name
     }
 }

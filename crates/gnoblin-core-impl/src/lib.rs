@@ -48,6 +48,7 @@ mod model;
 mod native_plugin;
 mod notices;
 mod object;
+mod plugin_exports;
 mod procs;
 pub mod providers;
 mod registry;

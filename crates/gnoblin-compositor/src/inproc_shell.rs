@@ -232,15 +232,24 @@ impl ShellReports for GuardianReports {
     }
 }
 
-/// What the session's socket can ask of the plugin host: the plugins it runs. Read-only, because `config.kdl` is the only control.
+/// What the session's socket and the keyboard can ask of the plugin host: the plugins it runs, and a call of an exported function.
+/// Neither starts, stops or reloads a plugin, because `config.kdl` is the only control.
 ///
 /// The host (`libgnoblin-core.so.1`, which this crate cannot name) implements it and hands it in with
-/// [`InProcShellSpec::with_control`]. It is called from the IPC dispatcher's thread and must not block: it reads what the host thread
-/// last wrote.
+/// [`InProcShellSpec::with_control`]. It is called from the IPC dispatcher's thread and the compositor's loop, and must not block: it
+/// reads what the host thread last wrote, and queues a call for that thread.
 pub trait PluginControl: Send + Sync {
     /// Every plugin of the session in load order, as `plugin.list` answers.
     fn list(&self) -> Vec<gnoblin_client::wire::PluginRow>;
+
+    /// Queues a call of the export `name` with `args` for the plugin host thread, which runs the plugin that holds the name and then
+    /// `answer` with what it answered in words, or with why nothing ran (no plugin holds the name) or how the export failed. Each
+    /// argument is read as `config.kdl` reads a bare value: `true`, `false`, a number, or text.
+    fn call(&self, name: String, args: Vec<String>, answer: ExportAnswer);
 }
+
+/// How a call of an export is answered: run once on the plugin host thread with the outcome.
+pub type ExportAnswer = Box<dyn FnOnce(Result<String, String>) + Send>;
 
 /// A request, from the compositor, that the shell stop. The shell's link reports it too (its descriptor turns readable and
 /// its `poll` fails), so a shell that sleeps on the link wakes without watching this.

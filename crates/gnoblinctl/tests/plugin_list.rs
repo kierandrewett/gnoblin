@@ -1,16 +1,22 @@
-//! `gnoblinctl plugin list` from the real binary, without a session.
+//! `gnoblinctl plugin list` and `gnoblinctl plugin call` from the real binary, without a session.
 //!
-//! The list is what the session's plugin host reports (`plugin.list`), so the command needs a session: with none it exits 3
-//! naming the socket it tried, and reads nothing from the disk instead. What a running session lists is
-//! `gnoblin-bin/tests/modular/bundled_plugins.rs`'s. Only private temporary directories are used.
+//! The list is what the session's plugin host reports (`plugin.list`), and a call runs in that host (`plugin.call`), so both
+//! commands need a session: with none they exit 3 naming the socket they tried, and read nothing from the disk instead. What a
+//! running session lists and answers is `gnoblin-bin/tests/modular/bundled_plugins.rs`'s. Only private temporary directories are
+//! used.
 
 use std::process::Command;
 
 #[test]
-fn plugin_list_needs_a_session_and_names_the_socket_it_tried() {
+fn plugin_list_and_plugin_call_need_a_session_and_name_the_socket_they_tried() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let socket = root.path().join("ipc.sock");
-    for arguments in [&["plugin", "list"][..], &["plugin", "list", "--json"][..]] {
+    for arguments in [
+        &["plugin", "list"][..],
+        &["plugin", "list", "--json"][..],
+        &["plugin", "call", "osd::show", "Volume 40%"][..],
+        &["plugin", "call", "osd::show", "--json"][..],
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_gnoblinctl"))
             .args(arguments)
             .env("GNOBLIN_IPC_SOCKET", &socket)

@@ -12,13 +12,17 @@
 //!   none of the retired plugin's code.
 //! - A plugin whose callbacks run past the budget three times in 30 s is `degraded`: its generation retires and it loads again by
 //!   itself after a back-off of 1 s, or as soon as `config.kdl` is saved; the bundled plugins run on throughout.
+//! - `gnoblinctl plugin call NAME ARGS` runs the function a plugin exports as NAME and prints its answer, and a `call` shortcut in
+//!   `config.kdl` runs it from the keyboard. Of two plugins that export one name, the one earlier in load order holds it; the
+//!   name moves to the other when the holder is disabled, and back when it is enabled again.
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    Gnoblin, Home, Launch, Pointer, Prefix, Typist, plugin_row, plugin_rows, plugins, save_over, screen_size,
-    staged_library_path, std_plugins, wait_plugin_state,
+    Gnoblin, Home, KEY_X, Launch, Pointer, Prefix, Typist, ctl, plugin_row, plugin_rows, plugins, save_over,
+    screen_size, staged_library_path, std_plugins, wait_plugin_state,
 };
 
 use super::desktop_windows::{MOVE_HINT, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
@@ -431,6 +435,156 @@ fn a_plugin_whose_callbacks_overrun_is_degraded_and_restarts_by_itself_or_at_a_s
         .as_u64()
         .expect("a generation");
     assert!(third > second, "a new generation: {second} then {third}");
+    bundled_run(&session);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The `config.kdl` block of the fault fixture at `path`, as the plugin `name`.
+fn fault_block(name: &str, path: &Path, enabled: bool) -> String {
+    let enabled = if enabled { "" } else { "    enabled false\n" };
+    format!("{name} {{\n    path \"{}\"\n{enabled}}}\n", path.display())
+}
+
+/// `gnoblinctl plugin call ARGS`: the exit code, standard output and standard error.
+fn call(session: &Gnoblin, args: &[&str]) -> (u8, String, String) {
+    let mut all = vec!["plugin", "call"];
+    all.extend_from_slice(args);
+    ctl(session, &all)
+}
+
+/// The generation and the status lines `plugin list` shows for the plugin `name`, once it runs.
+#[track_caller]
+fn running(session: &mut Gnoblin, name: &str) -> (u64, String) {
+    let row = wait_plugin_state(session, name, "running");
+    let generation = row["generation"].as_u64().expect("a generation");
+    (generation, row["status"].as_str().unwrap_or_default().to_owned())
+}
+
+#[test]
+fn gnoblinctl_plugin_call_reaches_an_export_and_prints_its_answer_and_a_call_shortcut_runs_it() {
+    let config = format!(
+        "{}shortcuts {{\n    echo {{\n        binding \"Super+Shift+x\"\n        call \"fault::echo\" \"from-key\" \"5\"\n    }}\n}}\n",
+        fault_block("fault", &plugins().fault, true)
+    );
+    let (_prefix, mut session) = start(&config);
+    let (generation, status) = running(&mut session, "fault");
+    assert!(status.lines().any(|line| line == "exports: fault::echo"), "{status}");
+
+    // Each argument is read as a bare value is in config.kdl, and the answer is printed as the export gave it.
+    let (code, out, err) = call(&session, &["fault::echo", "hi", "5", "2.5", "true"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(
+        out,
+        format!("generation {generation}: text:hi int:5 double:2.5 bool:true\n")
+    );
+    assert_eq!(
+        session.noted("echo").as_deref(),
+        Some(format!("generation {generation}: text:hi int:5 double:2.5 bool:true").as_str()),
+        "the export ran in the plugin"
+    );
+    let (code, out, err) = call(&session, &["fault::echo", "--json", "hi"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let answer: serde_json::Value = serde_json::from_str(&out).expect("`plugin call --json` prints JSON");
+    assert_eq!(
+        answer,
+        serde_json::json!({"name": "fault::echo", "answer": format!("generation {generation}: text:hi")})
+    );
+
+    // An export that fails, and a name no plugin exports: refused, with the reason and nothing on standard output.
+    let (code, out, err) = call(&session, &["fault::echo", "fail"]);
+    assert_ne!(code, 0, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        err.contains("the export fault::echo of the plugin fault failed: told to fail"),
+        "{err}"
+    );
+    let (code, out, err) = call(&session, &["nobody::here"]);
+    assert_ne!(code, 0, "{out}{err}");
+    assert!(err.contains("no plugin exports nobody::here"), "{err}");
+
+    // The shortcut's call runs the export with the arguments config.kdl gave it.
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    keys.super_shift_plus(KEY_X);
+    let wanted = format!("generation {generation}: text:from-key int:5");
+    session.wait_for("the shortcut runs the export", |session| {
+        session.noted("echo").as_deref() == Some(wanted.as_str())
+    });
+    bundled_run(&session);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn of_two_plugins_that_export_one_name_the_earlier_in_load_order_holds_it_and_it_moves_when_the_holder_is_disabled() {
+    // A second copy of the fixture under another path is a second library, so the two plugins share no statics.
+    let other = tempfile::tempdir().expect("a directory for the second copy");
+    let copy = other.path().join("libfault_two.so");
+    std::fs::copy(&plugins().fault, &copy).expect("the second copy of the fault fixture");
+    let config = |fault_on: bool| {
+        format!(
+            "{}{}",
+            fault_block("fault", &plugins().fault, fault_on),
+            fault_block("fault-two", &copy, true)
+        )
+    };
+    let (_prefix, mut session) = start(&config(true));
+    let (first, status) = running(&mut session, "fault");
+    assert!(status.lines().any(|line| line == "exports: fault::echo"), "{status}");
+    let (second, status) = running(&mut session, "fault-two");
+    assert!(
+        status
+            .lines()
+            .any(|line| line == "exports: fault::echo (dormant: held by fault)"),
+        "{status}"
+    );
+    session.wait_log("the dormant claim is logged", |line| {
+        line.contains("the export fault::echo of the plugin fault-two is dormant: the plugin fault, earlier in load order, holds it")
+    });
+    let (code, out, err) = call(&session, &["fault::echo", "who"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(
+        out,
+        format!("generation {first}: text:who\n"),
+        "the earlier plugin answers"
+    );
+
+    // The holder disabled: the name passes to the next claim in load order.
+    save_over(&config_of(&session), &config(false));
+    wait_plugin_state(&mut session, "fault", "disabled");
+    session.wait_log("the name passes on", |line| {
+        line.contains("the export fault::echo passes from the plugin fault to the plugin fault-two, next in load order")
+    });
+    let (_, status) = running(&mut session, "fault-two");
+    assert!(status.lines().any(|line| line == "exports: fault::echo"), "{status}");
+    let (code, out, err) = call(&session, &["fault::echo", "who"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(
+        out,
+        format!("generation {second}: text:who\n"),
+        "the later plugin answers now"
+    );
+
+    // Enabled again, the earlier plugin holds the name again and the later claim is dormant.
+    save_over(&config_of(&session), &config(true));
+    let (again, _) = running(&mut session, "fault");
+    session.wait_log("the name comes back", |line| {
+        line.contains(
+            "the plugin fault exports fault::echo, which it holds before the plugin fault-two, later in load order",
+        )
+    });
+    let (code, out, err) = call(&session, &["fault::echo", "who"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(
+        out,
+        format!("generation {again}: text:who\n"),
+        "the earlier plugin answers again"
+    );
+    let (_, status) = running(&mut session, "fault-two");
+    assert!(
+        status
+            .lines()
+            .any(|line| line == "exports: fault::echo (dormant: held by fault)"),
+        "{status}"
+    );
     bundled_run(&session);
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

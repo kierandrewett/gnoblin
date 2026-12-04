@@ -10,6 +10,9 @@
 //!   `hanging` with the time first), `panic` (the callback panics once), `exit` (the plugin asks to exit with the code the file holds).
 //! - A thread the plugin started waits for the generation to retire and then calls the core, writing what came back to `late-call`.
 //! - `fail-init` in the directory makes the entry fail the load.
+//! - It exports `fault::echo`, which answers `generation N: ARGS` (each argument with the kind it arrived as, `int:5`, `text:hi`)
+//!   and writes the same line to `echo`, so a test can tell which plugin's generation ran it and that a `call` shortcut reached
+//!   it. An argument `fail` makes it fail with the words `told to fail`.
 //!
 //! Every file the plugin writes holds a line of text, written whole.
 
@@ -21,8 +24,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gnoblin::Gnoblin;
 use gnoblin::host::Rect;
+use gnoblin::{Fail, Gnoblin, Res, Val};
 
 /// The time as the test reads it: milliseconds since the epoch.
 fn now_ms() -> u128 {
@@ -39,6 +42,29 @@ fn note(dir: &Path, name: &str, text: &str) {
     }
 }
 
+#[gnoblin::export("fault::echo")]
+fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+    if args.iter().any(|arg| matches!(arg, Val::Text(text) if text == "fail")) {
+        return Err(Fail::err("told to fail"));
+    }
+    let words: Vec<String> = args
+        .iter()
+        .map(|arg| match arg {
+            Val::Bool(flag) => format!("bool:{flag}"),
+            Val::Int(number) => format!("int:{number}"),
+            Val::Double(number) => format!("double:{number}"),
+            Val::Text(text) => format!("text:{text}"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let generation = g.host().info()?.generation;
+    let answer = format!("generation {generation}: {}", words.join(" "));
+    if let Some(dir) = std::env::var_os("GNOBLIN_FIXTURE_DIR") {
+        note(Path::new(&dir), "echo", &answer);
+    }
+    Ok(Val::Text(answer))
+}
+
 #[gnoblin::main]
 fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
@@ -47,6 +73,7 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
             .expect("GNOBLIN_FIXTURE_DIR names the directory the test commands the plugin through"),
     );
     assert!(!dir.join("fail-init").exists(), "the fixture was told to fail its init");
+    root.export(echo)?;
 
     // Windows: placed where only this plugin would put them.
     let placed = Rc::new(Cell::new(0u32));

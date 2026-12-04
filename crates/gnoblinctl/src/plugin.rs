@@ -1,9 +1,10 @@
-//! `gnoblinctl plugin list`: every plugin of the session, read-only.
+//! `gnoblinctl plugin list` and `gnoblinctl plugin call`: the session's plugins, and the functions they export.
 //!
 //! `config.kdl` is the only control: a plugin is switched on or off, or pointed at another file, by editing its block, and the
-//! session applies the edit live. This command reads what the plugin host last wrote (`plugin.list`): each plugin in load order with
+//! session applies the edit live. `list` reads what the plugin host last wrote (`plugin.list`): each plugin in load order with
 //! its state, where its file came from, its running generation and its last error, then, indented, the host's account of its
-//! generation chain (reloads committed and failed, retired libraries kept mapped, the last reload and the last failed build).
+//! generation chain (reloads committed and failed, retired libraries kept mapped, the last reload and the last failed build)
+//! and the names it exports. `call` runs one of those exports (`plugin.call`) and prints what it answered.
 
 use std::io::Write;
 
@@ -27,6 +28,25 @@ pub(crate) fn list<T: Transport>(client: &mut Client<T>, json: bool, out: &mut d
             writeln!(out, "    {fact}").map_err(Failure::Io)?;
         }
     }
+    Ok(0)
+}
+
+/// `plugin call NAME [ARG ...] [--json]`: the export's answer on one line, or `{"name": ..., "answer": ...}`. A name no plugin
+/// holds, and an export that fails, exit as a refusal with the reason.
+pub(crate) fn call<T: Transport>(
+    client: &mut Client<T>,
+    name: &str,
+    arguments: &[String],
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<u8, Failure> {
+    let answer = client.plugin_call(name, arguments).map_err(Failure::Client)?;
+    let result = if json {
+        writeln!(out, "{}", serde_json::json!({"name": name, "answer": answer}))
+    } else {
+        writeln!(out, "{answer}")
+    };
+    result.map_err(Failure::Io)?;
     Ok(0)
 }
 

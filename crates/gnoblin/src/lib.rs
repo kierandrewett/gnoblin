@@ -33,7 +33,8 @@
 //! - [`Client`], [`Output`] and the rest of the classes of the core, at the root of this crate.
 //! - [`Result`] and [`Fail`]: what a call returns and how it fails. The failures of the core and of the std library all convert
 //!   into [`Fail`] with `?`.
-//! - [`main`]: the attribute that marks the entry function.
+//! - [`main`]: the attribute that marks the entry function. [`export`]: the attribute that makes a function an [`Export`], which
+//!   the plugin registers with [`Gnoblin::export`] and a `call` shortcut in `config.kdl` or `gnoblinctl plugin call` runs by name.
 //! - [`std`] (the default feature `std`): the desktop above the core: workspaces, layouts, styles, the scene and the policies.
 //!   `use gnoblin::std::prelude::*;` brings the root's classes, the std library's classes and the members the std library adds
 //!   to the core's classes into scope. Never write `use gnoblin::std;`: it shadows Rust's own `std`.
@@ -47,7 +48,7 @@
 //! `services`, and needs the core alone.
 
 pub use gnoblin_core::*;
-pub use gnoblin_macros::main;
+pub use gnoblin_macros::{export, main};
 
 /// What a call of the SDK returns: a value, or the [`Fail`] that says why there is none. The failures of the core
 /// ([`host::CoreError`]) and of the std library convert into it with `?`, so an entry function or a callback returns this.
