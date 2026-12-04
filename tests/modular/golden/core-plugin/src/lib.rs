@@ -8,13 +8,17 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Gnoblin, Rect, Window};
+use gnoblin::{Client, Gnoblin, Rect};
 
 /// Where the `n`th window goes: a cascade that wraps after eight.
 fn cascade(n: usize) -> Rect {
     let step = 40.0 * (n % 8) as f64;
-    Rect::new(60.0 + step, 60.0 + step, 800.0, 600.0)
+    Rect {
+        x: 60.0 + step,
+        y: 60.0 + step,
+        width: 800.0,
+        height: 600.0,
+    }
 }
 
 #[gnoblin::main]
@@ -27,23 +31,18 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     ));
 
     let placed = Rc::new(Cell::new(0usize));
-    let place = {
-        let placed = Rc::clone(&placed);
-        move |window: &Window| {
-            let n = placed.get();
-            placed.set(n + 1);
-            if let Err(error) = window.set_geometry(cascade(n)) {
-                window.gnoblin().log(&format!(
-                    "golden-core-plugin: cannot place window {}: {error}",
-                    window.id().0
-                ));
-            }
+    let place = move |g: &Gnoblin, window: &Client| {
+        let n = placed.get();
+        placed.set(n + 1);
+        if let Err(error) = window.set_bounds(&cascade(n)) {
+            g.log(&format!(
+                "golden-core-plugin: cannot place window {}: {error}",
+                window.id().unwrap_or_default()
+            ));
         }
     };
-    for window in g.windows()? {
-        place(&window);
-    }
-    g.on_client_created(place)?;
+    // The listener hears the windows that are open already as well as the ones that open later.
+    g.on_client_created(move |g, window, _| place(g, &window))?.keep();
 
     g.log("golden-core-plugin: running");
     Ok(())

@@ -409,9 +409,12 @@ fn run_core_golden(install: &Install) -> String {
         "one core mapping: {:#?}",
         session.mapped_files()
     );
-    assert!(
-        mapped(&session, "std").is_empty(),
-        "a core-only plugin maps no std: {:#?}",
+    // The plugin host opens std on its own context for every plugin (one shared model), so the session maps one std, the host's
+    // from the prefix (assert_libraries_come_from below), whatever the plugin links; the core-only plugin adds no copy.
+    assert_eq!(
+        mapped(&session, "std").len(),
+        1,
+        "one std mapping, the plugin host's: {:#?}",
         session.mapped_files()
     );
     assert_libraries_come_from(&session, install);

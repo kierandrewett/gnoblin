@@ -6,9 +6,11 @@
 //! so a core that indexed the array by its own struct size would read the second record from the middle of the first: it writes the
 //! list, and it says what the compositor made of it. A software session draws a shadow and a border and leaves a blur undrawn, so the
 //! window's read-only `skipped` list must name the two blurs and nothing else.
+//!
+//! The effect list is written through the host layer (`Node::set_effects`), the one path that hands the core the raw array.
 
-use gnoblin_core as gnoblin;
-use gnoblin_core::{Effect, EffectKind, Gnoblin, Value, Window};
+use gnoblin::Gnoblin;
+use gnoblin::host::{Effect, EffectKind, Value, Window};
 
 /// The list every window gets: a shadow, a blur, a border and a second blur, each with values that only that record carries, so a
 /// record read from the wrong place is refused or changes the answer.
@@ -33,7 +35,8 @@ fn chain() -> Vec<Effect> {
 }
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<()> {
+    let g = root.host();
     let (major, minor, patch) = gnoblin::installed_abi();
     g.log(&format!(
         "golden-effects-plugin: built for ABI {}.{}; installed core ABI {major}.{minor}.{patch}",
@@ -41,9 +44,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         gnoblin::ABI_MINOR
     ));
 
-    g.on_window_property_changed("skipped", |window: &Window, value: &Value| {
+    g.on_window_property_changed("skipped", |g, window: &Window, value: &Value| {
         if let Value::Texts(list) = value {
-            window.gnoblin().log(&format!(
+            g.log(&format!(
                 "golden-effects-plugin: skipped on window {}: [{}]",
                 window.id().0,
                 list.join("; ")
@@ -51,18 +54,18 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }
     })?;
 
-    let dress = |window: &Window| match window.set_effects(&chain()) {
-        Ok(()) => window.gnoblin().log(&format!(
+    let dress = |g: &gnoblin::host::Host, window: &Window| match window.set_effects(&chain()) {
+        Ok(()) => g.log(&format!(
             "golden-effects-plugin: wrote 4 effects on window {}",
             window.id().0
         )),
-        Err(error) => window.gnoblin().log(&format!(
+        Err(error) => g.log(&format!(
             "golden-effects-plugin: cannot write effects on window {}: {error}",
             window.id().0
         )),
     };
     for window in g.windows()? {
-        dress(&window);
+        dress(g, &window);
     }
     g.on_client_created(dress)?;
 

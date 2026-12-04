@@ -12,10 +12,11 @@
 # unusable. Never to make a failing test pass: a failure means the new core broke an old plugin. (After ABI 1.0 ships and a
 # later minor is released, a golden of that minor is added beside these with the same recipe, and these are kept.)
 #
-# The effects plugin is the exception to "built from the SDK of base": it is built from the SDK of EFFECTS_BASE, the last commit before
-# `GnoblinEffect` grew its shader fields (152 bytes, no `source`, `params` or `n_params`), in a detached worktree of that commit. It
-# exists to show that a plugin built before a field was appended to a struct passed as an array runs on the library that has the field
-# (contributing/abi-compatibility.md). Its source is the one in this directory; only the SDK it links is the old one.
+# The effects plugin is the exception to "built from the SDK of base": it is built in a detached worktree of base with
+# effects-sdk.patch applied, which takes only the shader fields (`source`, `params`, `n_params`) out of `GnoblinEffect` and the SDK
+# line that fills them, so the struct is the 152 bytes it was before it grew. It exists to show that a plugin built before a field
+# was appended to a struct passed as an array runs on the library that has the field (contributing/abi-compatibility.md). Its
+# source is the one in this directory; only the struct it was compiled with is the old one. The patched tree is never committed.
 #
 # Recipe (what makes the files small and the build repeatable on one toolchain):
 #   - a workspace of its own (Cargo.toml here), `--release`, opt-level s, fat LTO, one codegen unit, symbols stripped (the
@@ -43,29 +44,33 @@ if [ "$mode" = write ] && [ "${GNOBLIN_GOLDEN_OWNER:-}" != yes ]; then
     exit 1
 fi
 
-# The commit whose SDK the effects plugin is built against: the parent of the commit that appended the shader fields to `GnoblinEffect`.
-effects_base="239370c00b3cae42a08a17418b81ba280535c752"
+# The SDK the effects plugin is built against: base with effects-sdk.patch (GnoblinEffect without its shader fields, 152 bytes).
+effects_patch="$here/effects-sdk.patch"
 
 scratch="$(mktemp -d)"
-trap 'git -C "$root" worktree remove --force "$scratch/effects-base" 2>/dev/null; rm -rf "$scratch" "$here/Cargo.lock"' EXIT
+# The patched tree has a fixed path: cargo hashes a path dependency's location into its symbols, so a random directory would give
+# other bytes on each build.
+effects_tree="${TMPDIR:-/tmp}/gnoblin-golden-effects-base"
+git -C "$root" worktree remove --force "$effects_tree" 2>/dev/null || rm -rf "$effects_tree"
+trap 'git -C "$root" worktree remove --force "$effects_tree" 2>/dev/null; rm -rf "$scratch" "$effects_tree" "$here/Cargo.lock"' EXIT
 cp "$root/Cargo.lock" "$here/Cargo.lock"
 
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-export RUSTFLAGS="--remap-path-prefix=$root=/gnoblin --remap-path-prefix=$cargo_home=/cargo -C link-arg=-Wl,--build-id=none"
+export RUSTFLAGS="--remap-path-prefix=$scratch=/scratch --remap-path-prefix=$root=/gnoblin --remap-path-prefix=$cargo_home=/cargo -C link-arg=-Wl,--build-id=none"
 export SOURCE_DATE_EPOCH=0
 export CARGO_INCREMENTAL=0
 # plugincheck disable=SC2086
 cargo build --release --manifest-path "$here/Cargo.toml" -p gnoblin-golden-core-plugin -p gnoblin-golden-std-plugin \
     --target-dir "$scratch/target" ${GNOBLIN_GOLDEN_CARGO_ARGS:-} >&2
 
-# The effects plugin, against the SDK of `effects_base`: this directory's workspace and plugin are copied over that commit's tree, and
-# its own Cargo.lock seeds the versions.
-effects_tree="$scratch/effects-base"
-git -C "$root" worktree add --detach -q "$effects_tree" "$effects_base"
-mkdir -p "$effects_tree/tests/modular/golden"
+# The effects plugin, against the patched SDK: a detached worktree of HEAD (the tree base names) with effects-sdk.patch applied, this
+# directory's workspace and plugin copied over it, and the repository's Cargo.lock seeding the versions.
+git -C "$root" worktree prune
+git -C "$root" worktree add --detach -q "$effects_tree" HEAD
+git -C "$effects_tree" apply "$effects_patch"
 cp -a "$here/Cargo.toml" "$here/effects-plugin" "$effects_tree/tests/modular/golden/"
 cp "$effects_tree/Cargo.lock" "$effects_tree/tests/modular/golden/Cargo.lock"
-RUSTFLAGS="--remap-path-prefix=$effects_tree=/gnoblin --remap-path-prefix=$cargo_home=/cargo -C link-arg=-Wl,--build-id=none" \
+RUSTFLAGS="--remap-path-prefix=$scratch=/scratch --remap-path-prefix=$effects_tree=/gnoblin --remap-path-prefix=$cargo_home=/cargo -C link-arg=-Wl,--build-id=none" \
     cargo build --release --manifest-path "$effects_tree/tests/modular/golden/Cargo.toml" -p gnoblin-golden-effects-plugin \
     --target-dir "$scratch/target-effects" ${GNOBLIN_GOLDEN_CARGO_ARGS:-} >&2
 
@@ -101,6 +106,10 @@ line_for() {
 # The commit of the libraries' sources the SDK crates were compiled from. A build on a box that holds the published base plus a
 # delta names the base in GNOBLIN_GOLDEN_BASE; otherwise it is HEAD.
 base="${GNOBLIN_GOLDEN_BASE:-$(git -C "$root" rev-parse HEAD)}"
+# The hash of the schema catalog the core is built with (`gnoblin_catalog_hash`): gnoblin-core-impl's build script writes it, so a
+# check of that crate in a scratch target makes it.
+cargo check -q -p gnoblin-core-impl --manifest-path "$root/Cargo.toml" --target-dir "$scratch/target-core" >&2
+catalog="$(sed -n 's/^pub(crate) const CATALOG_HASH: u64 = \(0x[0-9a-f]*\);$/\1/p' "$scratch"/target-core/debug/build/gnoblin-core-impl-*/out/catalog_data.rs | head -n 1)"
 {
     echo "# The golden plugins of example 12: binaries built once against the ABI named here and run, unchanged, against every later"
     echo "# core and std library. Written by regenerate.sh; reviewed like source. \`cargo xtask abi-check\` verifies the hashes and the"
@@ -109,11 +118,11 @@ base="${GNOBLIN_GOLDEN_BASE:-$(git -C "$root" rev-parse HEAD)}"
     echo "core-abi $(abi_of crates/gnoblin-core-abi/abi.lock)"
     echo "std-abi $(abi_of crates/gnoblin-std-abi/abi.lock)"
     echo "base $base"
-    echo "catalog $(sed -n 's/^pub const CATALOG_HASH: u64 = \(0x[0-9a-f]*\);$/\1/p' "$root/crates/gnoblin-core/src/generated/schema.rs")"
+    echo "catalog $catalog"
     echo "toolchain $(rustc --version)"
     line_for core-only "$core"
     line_for std "$std"
-    echo "# The effects plugin links the SDK of $effects_base, the last commit before GnoblinEffect grew its shader fields (152 bytes)."
+    echo "# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader fields (152 bytes)."
     line_for core-only "$effects"
 } >"$here/golden.lock"
 echo "wrote golden.lock and bin/ (SDK sources of $base)" >&2

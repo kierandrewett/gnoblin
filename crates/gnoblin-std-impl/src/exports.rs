@@ -57,7 +57,7 @@ pub unsafe extern "C" fn gnoblin_std_get_api(want_major: u32, built_minor: u32, 
     catch_unwind(AssertUnwindSafe(|| {
         if want_major != ABI_MAJOR {
             set_last(format!(
-                "E_ABI: incompatible ABI: this shell was built for gnoblin std ABI {want_major}.{built_minor}; the installed libgnoblin-std is {ABI_MAJOR}.{ABI_MINOR}"
+                "E_ABI: incompatible ABI: this plugin was built for gnoblin std ABI {want_major}.{built_minor}; the installed libgnoblin-std is {ABI_MAJOR}.{ABI_MINOR}"
             ));
             return abi::E_ABI;
         }

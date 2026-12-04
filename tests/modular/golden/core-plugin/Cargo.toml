@@ -11,7 +11,7 @@ name = "golden_core_plugin"
 crate-type = ["cdylib"]
 
 [dependencies]
-gnoblin-core = { path = "../../../../crates/gnoblin-core" }
+gnoblin = { path = "../../../../crates/gnoblin", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
