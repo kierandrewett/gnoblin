@@ -2427,6 +2427,10 @@ fn a_plugin_write_of_tiled_false_takes_the_tiled_edges_off_again() {
         "the window is tiled first"
     );
 
+    // The client has answered the configure, and what its commit changed on the window's node is published in a batch
+    // after the reply above; a write built on the reply's serial names that node and is refused `stale-base`. A plugin
+    // writes on the serial it has heard, so the test hears the tree out first.
+    let serial = hear_out_the_start_up(&mut wire, serial);
     apply(
         &mut wire,
         3,

@@ -48,16 +48,21 @@ pub enum RendererKind {
 }
 
 impl RendererKind {
-    /// What `compositor.renderer = auto` means.
+    /// What `compositor.renderer = auto` means on the headless backend.
     ///
     /// Software, because it is the reference every other renderer is compared against, it
     /// needs no GPU, no EGL, no Vulkan loader and no session, and so it is the one choice that
-    /// cannot fail on a machine where the session starts at all. GLES and Vulkan draw every
-    /// effect kind and both scan out, but neither is chosen for a session that did not ask for
-    /// it, because a missing EGL library or Vulkan loader would then stop a session that
-    /// software would have run. The rule is written here so a backend that honours the setting
-    /// cannot grow its own.
+    /// cannot fail on a machine where the session starts at all. A headless session has no
+    /// host whose GPU it could draw on, so GLES and Vulkan are not chosen for one that did not
+    /// ask for them. The nested backend has a host, and tries [`Self::NESTED_AUTO`] instead;
+    /// the hardware backend's `auto` is GLES (`gnoblin-compositor`'s `drm_renderer`).
     pub const AUTO: Self = Self::Software;
+
+    /// The order `compositor.renderer = auto` tries renderers on the nested backend when the host names a render node:
+    /// GLES first, as the hardware backend's `auto` is, because only GLES hands its frame to the host as a GPU buffer
+    /// (Vulkan reads every frame back into shared memory), then Vulkan, then software, which always starts. Each
+    /// renderer that does not start is logged with why.
+    pub const NESTED_AUTO: [Self; 3] = [Self::Gles, Self::Vulkan, Self::Software];
 
     /// The renderer's name, for a log line and a startup report.
     #[must_use]
@@ -77,6 +82,16 @@ impl RendererKind {
             RendererChoice::Software => Self::Software,
             RendererChoice::Gles => Self::Gles,
             RendererChoice::Vulkan => Self::Vulkan,
+        }
+    }
+
+    /// The `compositor.renderer` setting that names this renderer.
+    #[must_use]
+    pub const fn setting(self) -> RendererChoice {
+        match self {
+            Self::Software => RendererChoice::Software,
+            Self::Gles => RendererChoice::Gles,
+            Self::Vulkan => RendererChoice::Vulkan,
         }
     }
 
@@ -673,13 +688,30 @@ mod tests {
             RendererKind::default(),
             "auto is what a session that says nothing gets"
         );
-        assert_eq!(RendererKind::AUTO, RendererKind::Software, "auto stays software");
+        assert_eq!(
+            RendererKind::AUTO,
+            RendererKind::Software,
+            "headless auto stays software"
+        );
+        assert_eq!(
+            RendererKind::NESTED_AUTO,
+            [RendererKind::Gles, RendererKind::Vulkan, RendererKind::Software],
+            "nested auto tries GLES, then Vulkan, and ends on software, which always starts"
+        );
         assert_eq!(
             RendererKind::from_setting(RendererChoice::Software),
             RendererKind::Software
         );
         assert_eq!(RendererKind::from_setting(RendererChoice::Gles), RendererKind::Gles);
         assert_eq!(RendererKind::from_setting(RendererChoice::Vulkan), RendererKind::Vulkan);
+        for kind in [RendererKind::Software, RendererKind::Gles, RendererKind::Vulkan] {
+            assert_eq!(
+                RendererKind::from_setting(kind.setting()),
+                kind,
+                "{} names itself",
+                kind.name()
+            );
+        }
     }
 
     #[test]

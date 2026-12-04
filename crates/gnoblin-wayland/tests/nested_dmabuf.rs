@@ -394,3 +394,45 @@ fn a_resize_builds_new_buffers_of_the_new_size() {
         assert!(!nested.gpu_retired(now.id), "a resize does not retire the path");
     });
 }
+
+/// `auto` on a host that names no render node draws in software.
+#[test]
+fn auto_on_a_host_that_names_no_render_node_draws_in_software() {
+    let session = Session::start();
+    session.run(|host| {
+        let config = NestedConfig {
+            renderer: gnoblin_config::RendererChoice::Auto,
+            ..NestedConfig::new(host.socket())
+        };
+        let nested = Nested::connect(&config).expect("the session connects");
+        assert_eq!(
+            nested.renderer(),
+            gnoblin_backend::render::renderer::RendererKind::Software
+        );
+    });
+}
+
+/// `auto` on a host that names a render node starts the first GPU renderer that starts here, GLES before Vulkan, and
+/// software only when neither does.
+#[test]
+fn auto_on_a_host_that_names_a_render_node_prefers_gles_then_vulkan_then_software() {
+    use gnoblin_backend::render::renderer::RendererKind;
+    let (mock, _host_gpu) = Mock::capable();
+    let session = Session::start_gpu(Box::new(mock));
+    session.run(move |host| {
+        let config = NestedConfig {
+            renderer: gnoblin_config::RendererChoice::Auto,
+            ..NestedConfig::new(host.socket())
+        };
+        let nested = Nested::connect(&config).expect("the session connects");
+        let starts = |kind| AnyRenderer::new(kind, Size::new(8, 8)).is_ok();
+        match nested.renderer() {
+            RendererKind::Gles => {}
+            RendererKind::Vulkan => assert!(!starts(RendererKind::Gles), "GLES starts here, so auto takes it first"),
+            RendererKind::Software => assert!(
+                !starts(RendererKind::Gles) && !starts(RendererKind::Vulkan),
+                "a GPU renderer starts here, so auto does not draw in software"
+            ),
+        }
+    });
+}
