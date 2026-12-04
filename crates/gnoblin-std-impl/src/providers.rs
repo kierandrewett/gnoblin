@@ -330,7 +330,8 @@ mod tests {
     #[test]
     fn an_empty_document_puts_every_setting_back_to_its_default() {
         let all = settings("{}");
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(false));
+        // Edge snap is on by default (PluginDecisions 2026-12-03).
+        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(true));
         assert_eq!(
             value(&all, "wm.drag_constraint"),
             SettingValue::Text("work_area".into())
