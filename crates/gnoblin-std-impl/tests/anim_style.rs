@@ -264,10 +264,13 @@ fn normalise(run: Run) -> Run {
         steps: run
             .steps
             .into_iter()
-            // The library writes the seat's `active_workspace` for a shell that makes workspaces through the classes, which the shell of
-            // this scenario now does; the TypeScript run has no such write (allowance of the replay).
+            // The library writes the seat's `active_workspace` and `desktop_workspaces` (the list an ext-workspace-v1 client is shown,
+            // since 29ee442fd) for a shell that makes workspaces through the classes, which the shell of this scenario now does; the
+            // TypeScript run has neither write (allowance of the replay).
             .map(|(name, lines)| {
-                let kept = lines.iter().filter(|line| !line.contains(" key=active_workspace "));
+                let kept = lines.iter().filter(|line| {
+                    !line.contains(" key=active_workspace ") && !line.contains(" key=desktop_workspaces ")
+                });
                 (name, kept.map(|line| rename(line)).collect())
             })
             .collect(),
