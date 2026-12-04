@@ -17,12 +17,15 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use gnoblin_backend::Presentation;
 
 use gnoblin_output::{DisplayMode, Edid, VrrSupport};
 use gnoblin_types::{Orientation, OutputId, Rect};
 use smithay::backend::drm::{
-    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmSurface, PlaneConfig, PlaneDamageClips, PlaneState,
-    VrrSupport as KernelVrr,
+    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmSurface, PlaneConfig,
+    PlaneDamageClips, PlaneState, VrrSupport as KernelVrr,
 };
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::drm::control::{
@@ -447,9 +450,9 @@ pub struct Gpu {
     /// The device's file descriptor, handed out by [`Gpu::device_fd`] whatever the state.
     device_fd: DrmDeviceFd,
     notifier: Option<DrmDeviceNotifier>,
-    /// The CRTCs whose page flips completed, oldest first. The notifier fills it and
-    /// [`Gpu::take_flips`] drains it.
-    flips: Arc<Mutex<VecDeque<crtc::Handle>>>,
+    /// The CRTCs whose page flips completed, oldest first, each with when the kernel says it was shown. The notifier
+    /// fills it and [`Gpu::take_flips`] drains it.
+    flips: Arc<Mutex<VecDeque<(crtc::Handle, Presentation)>>>,
     applied: Applied,
     /// The udev monitor that reports the device and its connectors changing. Drained by
     /// [`Gpu::sync_hardware`].
@@ -660,10 +663,13 @@ impl Gpu {
         };
         let flips = Arc::clone(&self.flips);
         loop_handle
-            .insert_source(notifier, move |event, _, _data| match event {
+            .insert_source(notifier, move |event, metadata, _data| match event {
                 DrmEvent::VBlank(crtc) => {
+                    // Read as the event arrives: a kernel stamp on the realtime clock is moved to the monotonic one
+                    // against the two clocks read now, and a flip with no stamp is read now.
+                    let shown = flip_presentation(metadata.take(), monotonic_now(), SystemTime::now());
                     let mut queue = flips.lock().unwrap_or_else(|error| error.into_inner());
-                    queue.push_back(crtc);
+                    queue.push_back((crtc, shown));
                 }
                 DrmEvent::Error(error) => {
                     log::warn!(area = "drm", %error, "the device reported an error on its event queue");
@@ -696,8 +702,8 @@ impl Gpu {
             .map_err(|error| DrmError::Device(error.to_string()))
     }
 
-    /// The CRTCs whose page flips completed since the last call, oldest first.
-    pub fn take_flips(&self) -> Vec<crtc::Handle> {
+    /// The CRTCs whose page flips completed since the last call, oldest first, each with when it was shown.
+    pub fn take_flips(&self) -> Vec<(crtc::Handle, Presentation)> {
         let mut queue = self.flips.lock().unwrap_or_else(|error| error.into_inner());
         queue.drain(..).collect()
     }
@@ -1174,12 +1180,100 @@ fn read_edid(device: &DrmDevice, handle: connector::Handle) -> Option<Edid> {
     None
 }
 
+/// The compositor's own reading of `CLOCK_MONOTONIC`, the clock `wp_presentation` names.
+fn monotonic_now() -> Duration {
+    smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into()
+}
+
+/// When a page flip's frame was shown, from the kernel's event: its timestamp and the CRTC's vblank sequence.
+///
+/// The kernel stamps the flip on `CLOCK_MONOTONIC` unless the driver says otherwise; a stamp on the realtime clock is
+/// the same instant as far before `monotonic_now` as it is before `realtime_now`. An event with no stamp is read now,
+/// and is not the display's own clock.
+fn flip_presentation(
+    metadata: Option<DrmEventMetadata>,
+    monotonic_now: Duration,
+    realtime_now: SystemTime,
+) -> Presentation {
+    match metadata {
+        Some(DrmEventMetadata {
+            time: DrmEventTime::Monotonic(time),
+            sequence,
+        }) => Presentation {
+            time,
+            sequence: u64::from(sequence),
+            hardware_clock: true,
+        },
+        Some(DrmEventMetadata {
+            time: DrmEventTime::Realtime(at),
+            sequence,
+        }) => Presentation {
+            time: monotonic_now.saturating_sub(realtime_now.duration_since(at).unwrap_or_default()),
+            sequence: u64::from(sequence),
+            hardware_clock: true,
+        },
+        None => Presentation {
+            time: monotonic_now,
+            sequence: 0,
+            hardware_clock: false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gnoblin_types::Scale;
 
     use super::*;
     use crate::plan;
+
+    #[test]
+    fn a_flip_is_presented_at_the_kernels_timestamp_and_sequence() {
+        let now = Duration::from_secs(500);
+        let shown = flip_presentation(
+            Some(DrmEventMetadata {
+                time: DrmEventTime::Monotonic(Duration::from_millis(499_990)),
+                sequence: 4242,
+            }),
+            now,
+            SystemTime::now(),
+        );
+        assert_eq!(
+            shown,
+            Presentation {
+                time: Duration::from_millis(499_990),
+                sequence: 4242,
+                hardware_clock: true,
+            },
+            "the kernel's stamp, not the time the compositor heard of the flip"
+        );
+    }
+
+    #[test]
+    fn a_realtime_stamp_is_moved_to_the_monotonic_clock() {
+        let realtime_now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let shown = flip_presentation(
+            Some(DrmEventMetadata {
+                time: DrmEventTime::Realtime(realtime_now - Duration::from_millis(7)),
+                sequence: 9,
+            }),
+            Duration::from_secs(500),
+            realtime_now,
+        );
+        assert_eq!(
+            shown.time,
+            Duration::from_millis(499_993),
+            "seven milliseconds ago on either clock"
+        );
+        assert_eq!((shown.sequence, shown.hardware_clock), (9, true));
+    }
+
+    #[test]
+    fn a_flip_without_a_stamp_is_read_now_and_not_called_the_displays_clock() {
+        let shown = flip_presentation(None, Duration::from_secs(3), SystemTime::now());
+        assert_eq!(shown.time, Duration::from_secs(3));
+        assert!(!shown.hardware_clock);
+    }
 
     #[test]
     fn a_lost_gpu_has_no_live_hardware_and_names_its_node() {

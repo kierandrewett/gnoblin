@@ -252,6 +252,12 @@ impl Session {
         Self::create(Box::new(Headless::new()), protocols, WmOptions::default())
     }
 
+    /// Creates a session on `backend`, for a test of how the session meets a backend whose behaviour the headless one
+    /// does not have (one that reports presentation at a page flip, say).
+    pub fn start_with_backend(backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>) -> Self {
+        Self::create(backend, Protocols::default(), WmOptions::default())
+    }
+
     /// Creates a session that enforces `limits` on what its clients and the session may hold.
     pub fn start_limited(limits: MemoryLimits) -> Self {
         Self::create_configured(

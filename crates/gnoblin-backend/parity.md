@@ -134,7 +134,7 @@ Cells: same / differs / missing / refused / n/a. DRM cells say "fake" where only
 | Vulkan                                           | yes                         | refused by `build`                           | no                                  | fix (a)              |
 | Damage tracking                                  | renderer                    | renderer, forwarded as `damage_buffer`       | renderer + flip                     | same                 |
 | Frame pacing                                     | immediate                   | host frame callback, 2 shm slots             | page flip                           | differs by nature    |
-| Presentation feedback                            | compositor clock after draw | same, not the host's `presented` [INFERENCE] | same, not the flip time [INFERENCE] | same stamp source    |
+| Presentation feedback                            | compositor clock after draw | same, not the host's `presented` [INFERENCE] | the kernel's page-flip time and vblank sequence, `hw_clock` + `hw_completion`, answered at the flip (`Host::presented`) | differs by nature    |
 | `effect_kinds`                                   | per renderer                | software only, hard-coded (`mod.rs:705`)     | GLES (`lib.rs:530`)                 | derive from renderer |
 | `gpu_views`, `read_view`, `release_views`        | GLES only                   | missing                                      | GLES                                | fix (b)              |
 | `dmabuf`, `import_dmabuf`, linux-dmabuf feedback | GLES only                   | missing                                      | GLES scan-out device                | fix (b)              |

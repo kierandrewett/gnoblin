@@ -669,6 +669,11 @@ impl<S: Host + 'static> Backend<S> for Drm {
         self.treatment
     }
 
+    // A frame is on the screen at the page flip, which completes on a vblank after `render` returns.
+    fn reports_presentation(&self) -> bool {
+        true
+    }
+
     // Every output keeps its composed frame readable, so a capture client may be given the GPU path whichever renderer
     // draws. A View's picture is on the CPU and is written either way. This backend reports no retirement
     // (`buffers_retired` keeps the trait's default), so it cannot keep explicit sync's promise and does not offer it.
@@ -881,8 +886,13 @@ impl<S: Host + 'static> Backend<S> for Drm {
         for change in self.gpu.sync_hardware() {
             events.extend(self.apply_hardware(change));
         }
-        let crtcs = self.gpu.take_flips();
-        complete_flips(&mut self.channels, &crtcs);
+        // A frame `render` queued is on the screen when its flip completes: the host is told the kernel's time and
+        // sequence for it now, not the time `render` returned.
+        for (crtc, shown) in self.gpu.take_flips() {
+            for output in complete_flips(&mut self.channels, &[crtc]) {
+                host.presented(output, Some(shown));
+            }
+        }
         if let Input::Live(libinput) = &mut self.input {
             libinput.pump();
         }

@@ -307,6 +307,19 @@ pub enum Present {
     Nothing,
 }
 
+/// When a frame reached the screen, as the display reported it: what a backend whose [`Backend::reports_presentation`]
+/// is true tells the host through [`Host::presented`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Presentation {
+    /// The time the frame was shown, on `CLOCK_MONOTONIC`, the clock `wp_presentation` names.
+    pub time: std::time::Duration,
+    /// The display's refresh counter for that frame (the kernel's vblank sequence of the CRTC).
+    pub sequence: u64,
+    /// Whether `time` is the display's own (the kernel's page-flip timestamp) rather than a reading the compositor
+    /// took when it heard of the flip.
+    pub hardware_clock: bool,
+}
+
 /// A surface a backend can present to, and the renderer that draws into it.
 ///
 /// The trait is about presenting and drawing, not about *what* is drawn: the host
@@ -819,6 +832,12 @@ pub trait Host {
     /// writes to `fd` what the client that owns the selection sends, and drops it when there is nothing to send. The
     /// default drops `fd`, which is an empty paste.
     fn session_selection_wanted(&mut self, _target: SelectionTarget, _mime_type: String, _fd: std::os::fd::OwnedFd) {}
+
+    /// A frame [`Backend::render`] answered [`Present::Rendered`] for reached the screen of `output` at
+    /// `presentation`, or never will (`None`: the flip was dropped, or the output went away). Only a backend whose
+    /// [`Backend::reports_presentation`] is true calls it, from [`Backend::dispatch`], once for each such frame and in
+    /// the order they were rendered. The default ignores it.
+    fn presented(&mut self, _output: OutputId, _presentation: Option<Presentation>) {}
 }
 
 /// What a backend's renderer does on the device it is on, in one value: everything the host asks of the renderer
@@ -986,6 +1005,14 @@ pub trait Backend<S: Host + 'static> {
         _dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,
     ) -> Result<(), DmabufImportError> {
         Err(DmabufImportError::Unsupported)
+    }
+
+    /// Whether a frame [`Backend::render`] answers [`Present::Rendered`] for is shown only later, and this backend then
+    /// says when through [`Host::presented`]: a display that flips on its own vblank (the DRM backend). The default,
+    /// `false`, is a backend whose frame is as presented as it will be when `render` returns, which the host stamps
+    /// with its own clock then.
+    fn reports_presentation(&self) -> bool {
+        false
     }
 
     /// How many frames this backend's renderer has submitted and how many the GPU has finished, which is what the host

@@ -507,6 +507,9 @@ pub struct State {
     pub(crate) idle_tables: ExtIdleNotifyV1Tables,
     /// The presentation feedback bookkeeping.
     pub(crate) presentation_tables: WpPresentationTimeTables,
+    /// The feedback of the frame each output has queued for a page flip, answered when the backend says it was shown
+    /// (`Host::presented`), on a backend that reports presentation.
+    pub(crate) flips_pending: std::collections::HashMap<OutputId, crate::presentation::PendingPresentation>,
     /// The shortcut inhibitors the compositor granted, so it can revoke them.
     pub(crate) shortcuts_held: Vec<KeyboardShortcutsInhibitor>,
     /// The input method popups, so a renderer can draw one.
@@ -895,6 +898,7 @@ impl State {
             constraint_tables: ZwpPointerConstraintsV1Tables::default(),
             idle_tables: ExtIdleNotifyV1Tables::default(),
             presentation_tables: WpPresentationTimeTables::default(),
+            flips_pending: std::collections::HashMap::new(),
             shortcuts_held: Vec::new(),
             input_method_popups: Vec::new(),
             announced_text_inputs: HashSet::new(),
@@ -1475,6 +1479,8 @@ impl State {
             }
             self.output_controls_removed(entry.backend);
             self.forget_capture_frame(entry.backend);
+            // A frame queued for a flip on an output that is gone is never shown.
+            self.answer_presentation(entry.backend, None);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
@@ -4313,6 +4319,10 @@ impl Host for State {
 
     fn drawn(&mut self, _output: OutputId, frame: &mut OutputFrame) {
         self.composer.shader_drawn(frame);
+    }
+
+    fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
+        self.answer_presentation(output, presentation);
     }
 
     fn input(&mut self, event: InputEvent) {
