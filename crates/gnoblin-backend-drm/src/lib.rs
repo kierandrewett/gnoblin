@@ -646,6 +646,14 @@ impl<S: Host + 'static> Backend<S> for Drm {
         }
     }
 
+    fn frame_due(&mut self, output: OutputId) -> bool {
+        // A flip in flight holds the next frame until the kernel reports it done.
+        self.channels
+            .iter()
+            .find(|channel| channel.id == output)
+            .is_some_and(|channel| channel.presenter.pending().is_none())
+    }
+
     /// The frame last drawn, read back from the Vulkan output's target; a GLES output keeps none, because its frame is
     /// only ever in the buffer the kernel shows, so a screenshot or a screen cast of it is refused.
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {

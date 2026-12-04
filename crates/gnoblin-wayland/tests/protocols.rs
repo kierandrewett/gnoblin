@@ -4539,6 +4539,161 @@ fn begin_drag(session: &Handle, rig: &PointerRig, batches: &Mutex<Vec<gnoblin_wa
     moved
 }
 
+/// The node of its own the following plugin moves as a drag goes.
+const FOLLOWER: NodeId = NodeId::new(0x501);
+
+/// One update the following plugin answered: where the pointer was, and how many loop turns the session had finished
+/// when the update was published and when the plugin's answer to it was.
+#[derive(Debug)]
+struct Followed {
+    x: f64,
+    heard: u64,
+    answered: u64,
+}
+
+/// A plugin that follows a drag, on its own thread as the plugin host is: every update it hears is answered by writing
+/// the pointer's `x` to [`FOLLOWER`], one transaction in flight, and each answer it sees applied is reported.
+fn follow(
+    queue: &gnoblin_wayland::TreeQueue,
+    received: &std::sync::mpsc::Receiver<(u64, gnoblin_wayland::TreeBatch)>,
+    results: &std::sync::mpsc::Sender<Followed>,
+) {
+    use gnoblin_render::transaction::{TreeChange, TreeOp, TreeTransaction, TreeValue};
+    use gnoblin_wayland::{PointerChordPhase, TreeFrameInput};
+
+    let mut waiting: Option<(f64, u64)> = None;
+    while let Ok((turns, batch)) = received.recv_timeout(TIMEOUT) {
+        if let Some((x, heard)) = waiting {
+            let applied = batch.changes.iter().any(|change| {
+                matches!(change, TreeChange::Set { node, key, value: TreeValue::Double(value) }
+                    if *node == FOLLOWER && key == "x" && *value == x)
+            });
+            if applied {
+                waiting = None;
+                if results
+                    .send(Followed {
+                        x,
+                        heard,
+                        answered: turns,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+        let update = batch.events.iter().rev().find_map(|event| match &event.event {
+            TreeFrameInput::PointerChord(chord) if chord.phase == PointerChordPhase::Update => Some(chord.x),
+            _ => None,
+        });
+        let Some(x) = update.filter(|_| waiting.is_none()) else {
+            continue;
+        };
+        let (replied, reply) = std::sync::mpsc::channel();
+        queue.submit(
+            batch.serial,
+            TreeTransaction::new(vec![TreeOp::Set {
+                node: FOLLOWER,
+                key: "x".to_owned(),
+                value: TreeValue::Double(x),
+                timing: None,
+            }]),
+            || true,
+            move |_, result| {
+                let _ = replied.send(result.is_ok());
+            },
+        );
+        waiting = Some((x, turns));
+        // The plugin host keeps one transaction in flight: the reply comes before the next batch is read.
+        if reply.recv_timeout(TIMEOUT) != Ok(true) {
+            return;
+        }
+    }
+}
+
+/// A plugin that moves something as a drag goes has its answer to each update drawn in the frame that told it of the
+/// update: the frame waits for the answer instead of drawing without it and applying it on the next turn.
+#[test]
+fn a_plugins_answer_to_a_drag_update_lands_in_the_frame_that_published_the_update() {
+    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+    use gnoblin_wayland::{FrameStats, TreeBatch, TreeHooks, TreeQueue};
+
+    let stats: Arc<std::sync::OnceLock<Arc<Mutex<FrameStats>>>> = Arc::default();
+    let batches: Arc<Mutex<Vec<TreeBatch>>> = Arc::default();
+    let (published, received) = std::sync::mpsc::channel::<(u64, TreeBatch)>();
+    let queue = TreeQueue::default();
+    let tree = TreeHooks {
+        queue: queue.clone(),
+        classes: Arc::new(ClaimClasses),
+        publish: {
+            let stats = Arc::clone(&stats);
+            let batches = Arc::clone(&batches);
+            Arc::new(move |batch: TreeBatch| {
+                let turns = stats
+                    .get()
+                    .map_or(0, |stats| stats.lock().expect("the stats lock").iterations);
+                batches.lock().expect("the batch lock").push(batch.clone());
+                let _ = published.send((turns, batch));
+            })
+        },
+        ..TreeHooks::default()
+    };
+    let session = Session::with_config(Config {
+        tree,
+        ..crate::stock::config()
+    });
+    assert!(stats.set(session.server.frames()).is_ok(), "the stats are set once");
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        let mut base = batches
+            .lock()
+            .expect("the batch lock")
+            .last()
+            .map_or(0, |batch| batch.serial);
+        assert!(
+            apply_on_plugin(
+                &queue,
+                &mut base,
+                TreeTransaction::new(vec![TreeOp::New {
+                    class: "node".to_owned(),
+                    id: FOLLOWER,
+                }]),
+            ),
+            "the plugin makes the node it moves"
+        );
+        claim_chord(&queue, &batches, rig.seat, 1, "<Super>Button1");
+        let (results_sender, results) = std::sync::mpsc::channel();
+        // The follower ends when the session does, with the hooks that feed it.
+        let _follower = {
+            let queue = queue.clone();
+            thread::spawn(move || follow(&queue, &received, &results_sender))
+        };
+
+        session.key(KEY_LEFTMETA, true);
+        button_edge(session, BTN_LEFT, true);
+        let mut followed = Vec::new();
+        for step in 1..=5 {
+            let to = rig.away(step * 10, 0);
+            session.move_pointer(to);
+            let answer = results
+                .recv_timeout(TIMEOUT)
+                .expect("the plugin's answer to the update was applied");
+            assert_eq!(answer.x, f64::from(to.x), "the answer follows the pointer");
+            followed.push(answer);
+        }
+        button_edge(session, BTN_LEFT, false);
+        session.key(KEY_LEFTMETA, false);
+
+        for answer in &followed {
+            assert_eq!(
+                answer.answered, answer.heard,
+                "the answer to the update at x {} was applied in the turn that published the update: {followed:?}",
+                answer.x
+            );
+        }
+    });
+}
+
 /// Finishes what a detached or unclaimed drag left behind and says what the client saw.
 ///
 /// The button is released and Super let go, the pointer moves on, and a click the claim never held follows. The

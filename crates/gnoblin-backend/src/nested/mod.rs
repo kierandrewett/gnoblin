@@ -1345,6 +1345,16 @@ impl<S: Host + 'static> Backend<S> for Nested {
         Ok(present)
     }
 
+    fn frame_due(&mut self, output: OutputId) -> bool {
+        // The parent's frame-done may be waiting on the socket: it is read first, as `render` reads it.
+        self.pump();
+        self.settle();
+        self.index(output)
+            .and_then(|index| self.targets.get(index))
+            .and_then(Option::as_ref)
+            .is_some_and(|target| !target.awaiting_frame())
+    }
+
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
         let index = self.index(output)?;
         let treatment = self.secure_treatment;

@@ -137,6 +137,27 @@ pub(crate) const KEY_REPEAT_INTERVAL: i32 = 40;
 /// waits for this much quiet, in milliseconds.
 pub(crate) const PRESENT_QUIET_MS: u64 = 250;
 
+/// How long a frame that told the plugin of a drag's motion waits for the plugin's answer before it is drawn without it.
+/// Bounded, so a plugin that is busy, or that does not answer this drag at all, delays a frame by no more than this: a
+/// fifth of a 60 Hz refresh.
+const DRAG_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// How the plugin has answered the drag in progress: whether the next frame that tells it of the drag's motion waits
+/// [`DRAG_ANSWER_WAIT`] for its answer. A drag starts `Prompt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DragAnswer {
+    /// It answered every wait so far: the next frame waits.
+    Prompt,
+    /// The last frame's wait ran out. The next frame that is drawn tells which kind of plugin this is: one whose answer
+    /// arrived since then is [`Self::Slow`], one that sent nothing is [`Self::Quiet`].
+    Missed,
+    /// It does not answer this drag's motion (a press on one of its buttons, a move still under its threshold): no frame
+    /// waits until it sends work again, and then the frames wait again.
+    Quiet,
+    /// It answers, but later than the wait: no frame of this drag waits again.
+    Slow,
+}
+
 /// The protocol object behind a managed window.
 ///
 /// A Wayland window is its `xdg_toplevel`; an X11 window is the X11 surface the window
@@ -282,6 +303,11 @@ pub struct State {
     /// Whether this iteration's frame callbacks were answered already, when the first frame was described and before it
     /// was drawn ([`Host::frame`]), so the frame hook does not answer them again at its end.
     pub(crate) frame_answered: bool,
+    /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
+    /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
+    pub(crate) frame_due: bool,
+    /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
+    drag_answer: DragAnswer,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
@@ -823,6 +849,8 @@ impl State {
             surface_overrides: crate::surface_override::SurfaceOverrides::default(),
             callbacks_due: false,
             frame_answered: false,
+            frame_due: true,
+            drag_answer: DragAnswer::Prompt,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
             xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs::default(),
@@ -2842,6 +2870,76 @@ impl State {
         }
     }
 
+    /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
+    /// work they promise is done.
+    fn drain_tree(&mut self) {
+        let tree = &mut self.tree;
+        let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // The plugin's timed writes play as tracks, or land at once under reduced motion.
+        let motion = self.tree.take_motion();
+        self.composer.apply_plugin_motion(motion);
+        // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
+        for end in self.composer.take_plugin_track_ends() {
+            self.tree.track_ended(end);
+        }
+        // A `secure` the plugin wrote on a window's node marks the window for capture.
+        self.composer.follow_plugin_secure();
+        // A capture whose target now holds secure content ends before the frame's replies go out, so a mark is
+        // acknowledged only once the streams it cut have ended.
+        let newly = self.composer.take_newly_secure();
+        if !newly.is_empty() {
+            let composer = &self.composer;
+            self.capture.stop_targets_reaching(|target| match target {
+                gnoblin_capture::Target::Output(output) => composer.reaches_output(output, &newly),
+                gnoblin_capture::Target::Window(window) => composer
+                    .window_node(window)
+                    .is_some_and(|root| composer.reaches(root, &newly)),
+                gnoblin_capture::Target::View(view) => composer.reaches(view, &newly),
+            });
+        }
+        held.send();
+    }
+
+    /// Whether the pointer is in a drag the plugin follows: a claimed pointer chord is held, a button pressed on one of
+    /// the plugin's nodes is held, or the plugin grabs the pointer.
+    fn pointer_dragging(&self) -> bool {
+        !self.keyboard_tables.captures.is_empty() || self.plugin_grab.is_some() || self.pointer_grabbed()
+    }
+
+    /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
+    ///
+    /// The plugin hears the motion in the batch the drain publishes, and keeps one transaction in flight, so its
+    /// answer can only follow the replies the drain sent. Without the wait that answer lands in the next frame's drain,
+    /// and a window the plugin moves or resizes trails the pointer by a frame. The wait happens only when a backend
+    /// draws this frame, and only while the plugin answers in time ([`DragAnswer`]): a drag the plugin does not answer
+    /// costs one wait, and a plugin too slow for the wait costs one wait per drag.
+    fn await_drag_answer(&mut self) {
+        if !self.pointer_dragging() {
+            self.drag_answer = DragAnswer::Prompt;
+            return;
+        }
+        let answered = self.tree.drained_submissions();
+        self.drag_answer = match self.drag_answer {
+            DragAnswer::Missed if self.frame_due && answered => DragAnswer::Slow,
+            DragAnswer::Missed if self.frame_due => DragAnswer::Quiet,
+            DragAnswer::Quiet if answered => DragAnswer::Prompt,
+            unchanged => unchanged,
+        };
+        if !self.frame_due || self.drag_answer != DragAnswer::Prompt || !self.tree.published_motion() {
+            return;
+        }
+        if self.tree.await_submission(DRAG_ANSWER_WAIT) {
+            self.drain_tree();
+        } else {
+            self.drag_answer = DragAnswer::Missed;
+            log::debug!(
+                area = "tree",
+                wait_ms = DRAG_ANSWER_WAIT.as_millis(),
+                "the plugin did not answer a drag's motion in time; the frame is drawn without its answer"
+            );
+        }
+    }
+
     /// The rectangle a window is drawn at, for popup positioning and the observers: where the plugin that holds the
     /// tree put it, otherwise the record's. `None` when the window closed.
     pub(crate) fn geometry_of(&self, window: WindowId) -> Option<Rect> {
@@ -4151,31 +4249,10 @@ impl Host for State {
         self.composer.set_main_seat_focus(focused);
         // The tree's transactions apply to the scene the composer draws from, before the
         // damage is taken, so a transaction applied here draws in this frame.
-        let tree = &mut self.tree;
-        let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
-        // The plugin's timed writes play as tracks, or land at once under reduced motion.
-        let motion = self.tree.take_motion();
-        self.composer.apply_plugin_motion(motion);
-        // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
-        for end in self.composer.take_plugin_track_ends() {
-            self.tree.track_ended(end);
-        }
-        // A `secure` the plugin wrote on a window's node marks the window for capture.
-        self.composer.follow_plugin_secure();
-        // A capture whose target now holds secure content ends before the frame's replies go out, so a mark is
-        // acknowledged only once the streams it cut have ended.
-        let newly = self.composer.take_newly_secure();
-        if !newly.is_empty() {
-            let composer = &self.composer;
-            self.capture.stop_targets_reaching(|target| match target {
-                gnoblin_capture::Target::Output(output) => composer.reaches_output(output, &newly),
-                gnoblin_capture::Target::Window(window) => composer
-                    .window_node(window)
-                    .is_some_and(|root| composer.reaches(root, &newly)),
-                gnoblin_capture::Target::View(view) => composer.reaches(view, &newly),
-            });
-        }
-        held.send();
+        self.drain_tree();
+        // A plugin that drags a window answers the motion this drain told it of, and its answer is waited for, briefly,
+        // so it is drawn in this frame and not the next.
+        self.await_drag_answer();
         // A seat focus the plugin wrote in the drain moves the keyboard to that window. The
         // compositor's own focus was published above, before the drain, so it never reads back.
         if self.composer.main_seat_focus_written_by_plugin() {

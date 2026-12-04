@@ -340,6 +340,8 @@ pub fn render(
             }
         }
     }
+    // The frame waits for a plugin's answer to a drag only when a backend draws it now (`State::await_drag_answer`).
+    state.frame_due = outputs.iter().any(|output| backend.frame_due(*output));
     // A View of a window that shows a GPU buffer reads its pixels back through the backend, where the buffer lives.
     state.begin_frame_reading(&mut |dmabuf| {
         backend
