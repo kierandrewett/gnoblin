@@ -6,7 +6,9 @@
 //! - a relative FILE is the working directory's, and its `include`s are found beside it, wherever the session was started;
 //! - an edit of FILE applies live (a plugin switched off, a setting added), and an edit of `config.kdl` does not;
 //! - the session reports FILE over its IPC, so `gnoblinctl config validate` with no file checks FILE and `config reload` reads it;
-//! - a FILE that is not there yet is a session with no configuration yet, and writing it applies it.
+//! - a FILE that is not there yet is a session with no configuration yet, and writing it applies it;
+//! - the plugin set follows every file FILE includes: an edit of an included file, and a new file an include's glob matches,
+//!   enable and disable plugins live, as an edit of FILE does.
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -160,4 +162,54 @@ fn a_config_file_that_is_not_there_yet_applies_when_it_is_written() {
     wait_for_document(&session, "the new file's cursor size", |document| {
         document["cursor"]["size"] == 30
     });
+}
+
+/// The dev loop's `dev.kdl` includes the user's `config.kdl` and a drop-in directory: a block written in either loads its plugin live,
+/// though FILE itself is never saved.
+#[test]
+fn a_plugin_enabled_in_an_included_file_loads_live() {
+    let home = Home::new();
+    let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
+    let tiler = home.copy(&plugins().tiler, "elsewhere/libtiler.so");
+    let user = home.write("config/gnoblin/config.kdl", "cursor {\n    size 20\n}\n");
+    fs::create_dir_all(home.root().join("project/conf.d")).expect("the drop-in directory");
+    let drop_in = home.root().join("project/conf.d/20-tiler.kdl");
+    let dev = home.write(
+        "project/dev.kdl",
+        &format!("include \"{}\"\ninclude \"conf.d/*.kdl\"\n", user.display()),
+    );
+    let path = dev.to_str().expect("a UTF-8 path").to_owned();
+    let mut session = Gnoblin::launch(home, Launch::guardian(&["--config", &path]));
+    session.wait_serving();
+    wait_for_document(&session, "the included cursor size", |document| {
+        document["cursor"]["size"] == 20
+    });
+    assert_eq!(plugin_row(&session, "minimal"), None, "no block names minimal yet");
+
+    // An edit of the included config.kdl.
+    save_over(
+        &user,
+        &format!(
+            "{}cursor {{\n    size 20\n}}\n",
+            plugin_block("minimal", &minimal, false)
+        ),
+    );
+    wait_plugin_state(&mut session, "minimal", "running");
+
+    // A new file the glob matches.
+    fs::write(&drop_in, plugin_block("tiler", &tiler, false)).expect("a new drop-in file");
+    wait_plugin_state(&mut session, "tiler", "running");
+
+    // Switched off in the included file, and the drop-in removed. The compositor applies the same edit (a new cursor size).
+    save_over(&user, "minimal false\ncursor {\n    size 22\n}\n");
+    wait_plugin_state(&mut session, "minimal", "disabled");
+    wait_for_document(&session, "the included file's new cursor size", |document| {
+        document["cursor"]["size"] == 22
+    });
+    fs::remove_file(&drop_in).expect("the drop-in file is removed");
+    let deadline = Instant::now() + PATIENCE;
+    while plugin_row(&session, "tiler").is_some() {
+        assert!(Instant::now() < deadline, "the removed drop-in's plugin still runs");
+        std::thread::sleep(POLL);
+    }
 }

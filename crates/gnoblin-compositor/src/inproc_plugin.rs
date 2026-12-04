@@ -222,12 +222,13 @@ impl PluginReports for GuardianReports {
     }
 }
 
-/// What the session's socket and the keyboard can ask of the plugin host: the plugins it runs, and a call of an exported function.
-/// Neither starts, stops or reloads a plugin, because `config.kdl` is the only control.
+/// What the session's socket, the keyboard and the session's configuration ask of the plugin host: the plugins it runs, a call of an
+/// exported function, and a new read of the plugin set. Neither of the first two starts, stops or reloads a plugin, because
+/// `config.kdl` is the only control.
 ///
 /// The host (`libgnoblin-core.so.1`, which this crate cannot name) implements it and hands it in with
 /// [`InProcPluginSpec::with_control`]. It is called from the IPC dispatcher's thread and the compositor's loop, and must not block: it
-/// reads what the host thread last wrote, and queues a call for that thread.
+/// reads what the host thread last wrote, and queues work for that thread.
 pub trait PluginControl: Send + Sync {
     /// Every plugin of the session in load order, as `plugin.list` answers.
     fn list(&self) -> Vec<gnoblin_client::wire::PluginRow>;
@@ -236,6 +237,11 @@ pub trait PluginControl: Send + Sync {
     /// `answer` with what it answered in words, or with why nothing ran (no plugin holds the name) or how the export failed. Each
     /// argument is read as `config.kdl` reads a bare value: `true`, `false`, a number, or text.
     fn call(&self, name: String, args: Vec<String>, answer: ExportAnswer);
+
+    /// The session read its configuration again: a file it reads changed (the main file, an included one, or a file an include's
+    /// glob matches, added or removed), or `config reload` asked. The host thread reads its plugin set again and applies it, so the
+    /// plugins follow every file the compositor follows.
+    fn config_read(&self);
 }
 
 /// How a call of an export is answered: run once on the plugin host thread with the outcome.

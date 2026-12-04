@@ -1722,6 +1722,11 @@ impl Dispatcher {
             return Err("this session reads no config.kdl".to_owned());
         };
         file.due = None;
+        // The plugin host reads its plugin set from the same files, whatever this read makes of them: a block in an included file
+        // (or in a new file an include's glob matches) enables a plugin as one in the main file does.
+        if let Some(host) = &self.plugin_host {
+            host.config_read();
+        }
         let path = file.source.path().to_path_buf();
         let mut reads = 0;
         let steady = loop {
