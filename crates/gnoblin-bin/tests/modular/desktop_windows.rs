@@ -129,6 +129,43 @@ fn a_window_that_opens_focused_is_on_top() {
 }
 
 #[test]
+fn a_click_on_the_titlebar_of_a_window_under_another_focuses_and_raises_it() {
+    // gnoblin-jk6h: a left click on another window's titlebar neither focused nor raised it; typing went on to the window before. The
+    // titlebar is the window-frames plugin's, and the stock focus policy runs in another plugin's toolkit.
+    let (_prefix, mut session) = start();
+    let _under = open(&mut session, "under", (600, 450));
+    let _top = open(&mut session, "top", (600, 450));
+    wait_focused(&mut session, "top");
+    let mut at = None;
+    session.wait_for("the lower window has a titlebar", |session| {
+        at = titlebar_of(session, "under");
+        at.is_some()
+    });
+    let (x, y) = at.expect("the titlebar");
+    let top = window_of(&session, "top").expect("the top window");
+    assert!(
+        !(x >= top.x - 8.0 && x <= top.x + top.width + 8.0 && y >= top.y - 40.0 && y <= top.y + top.height + 8.0),
+        "the spot ({x}, {y}) on the lower window's titlebar is clear of the top window's frame: {top:?}"
+    );
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(x as u32, y as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "under");
+    session.wait_for("the window clicked by its titlebar is on top", |session| {
+        let order = stacking(session);
+        let place = |app: &str| {
+            order
+                .iter()
+                .find(|(held, _, _)| held == app)
+                .map(|(_, parent, index)| (*parent, *index))
+        };
+        matches!((place("under"), place("top")), (Some((a, under)), Some((b, top))) if a == b && under > top)
+    });
+    assert!(!flag_of(&session.ipc(), "top", "focused"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
 fn the_launcher_gives_the_keyboard_back_when_it_closes() {
     // gnoblin-x5wt: after Escape, or a launch, typing went nowhere until a click.
     let (_prefix, mut session) = start();
