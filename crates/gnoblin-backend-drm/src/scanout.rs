@@ -416,8 +416,7 @@ pub(crate) struct Buffers {
     modifiers: Vec<Modifier>,
     slots: SlotRing<ScanSlot>,
     /// What the last draw wrote into its slot, in the buffer's pixels, which the flip hands the plane as damage clips.
-    /// Empty for GLES, which writes whole buffers and names no damage, and for a frame that changed nothing the slot
-    /// missed.
+    /// Empty for a frame that changed nothing the slot missed.
     written: Vec<Rect>,
 }
 
@@ -473,9 +472,11 @@ impl Buffers {
             i32::try_from(size.height).map_err(|_| degenerate())?,
         ));
         let renderer = match &mut device.api {
-            DeviceApi::Gles { display, .. } => {
-                ScanRenderer::Gles(Box::new(GlesScan::new(Gles::on_display(display, composed)?)))
-            }
+            DeviceApi::Gles { display, .. } => ScanRenderer::Gles(Box::new(GlesScan::new(
+                Gles::on_display(display, composed)?,
+                size,
+                SLOTS,
+            ))),
             DeviceApi::Vulkan { share, .. } => {
                 ScanRenderer::Vulkan(Box::new(VulkanScan::new(share, composed, size, SLOTS)?))
             }
@@ -510,12 +511,6 @@ impl Buffers {
     /// The size of the buffers, which is what the display shows.
     fn shown(&self) -> Size {
         Size::new(self.size.w.unsigned_abs(), self.size.h.unsigned_abs())
-    }
-
-    /// Whether the output is composed on a surface other than the scan-out buffer, so every frame is averaged down.
-    #[must_use]
-    fn averaged(&self) -> bool {
-        !size_fits((self.size.w, self.size.h), self.composed)
     }
 
     /// Gives the output a virtual surface of `composed` pixels, keeping the scan-out buffers.
@@ -645,11 +640,10 @@ impl Buffers {
         Rect::new(0, 0, across(self.composed.width), across(self.composed.height))
     }
 
-    /// Draws `frame` into the scan-out buffer of `slot`: straight into it when the output is not supersampled, and
-    /// otherwise into the virtual surface, averaged down into the buffer.
+    /// Draws `frame` into the output's target and writes into the scan-out buffer of `slot` every pixel the slot
+    /// missed: straight from the target when the output is not supersampled, and otherwise averaged down from it.
     fn draw(&mut self, slot: usize, frame: &OutputFrame, scale: Scale) -> Result<(), String> {
         self.ensure(slot)?;
-        let averaged = self.averaged();
         let (shown, composed) = (self.shown(), self.composed);
         let Buffers {
             renderer,
@@ -660,17 +654,17 @@ impl Buffers {
         let entry = slots.get_mut(slot)?;
         match (renderer, &mut entry.target) {
             (ScanRenderer::Gles(gles), SlotTarget::Gles(scan)) => {
-                written.clear();
-                gles.draw(scan, frame, scale, shown, averaged).map_err(|error| {
+                *written = gles.draw(slot, scan, frame, scale, composed, shown).map_err(|error| {
                     if error == RenderError::Lost {
                         // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
                         frame.shader_timings().record_loss();
                     }
                     format!("the frame cannot be drawn: {error}")
-                })
+                })?;
+                Ok(())
             }
             (ScanRenderer::Vulkan(vulkan), SlotTarget::Vulkan(dmabuf)) => vulkan
-                .compose(frame, scale, composed, shown)
+                .compose(frame, scale, composed)
                 .and_then(|()| {
                     *written = vulkan.write_slot(slot, dmabuf, composed, shown)?;
                     Ok(())

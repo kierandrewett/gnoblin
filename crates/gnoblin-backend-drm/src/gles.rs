@@ -3,7 +3,8 @@
 //! The output composes into the renderer's persistent target and the kernel scans out a GBM buffer imported as a GL
 //! framebuffer, so every flip copies the target over the buffer it is about to show ([`Gles::scan_out`], or the
 //! average of a supersampled target, [`Gles::scan_out_downsampled`]). The copy is a GPU blit, ordered before the flip by
-//! the buffer's implicit fence.
+//! the buffer's implicit fence. Only what the slot missed is copied ([`SlotDamage`], shared with the Vulkan output),
+//! and the same rectangles go to the plane as `FB_DAMAGE_CLIPS`.
 //!
 //! The target is the composed frame before the copy, so it can be read back: a screenshot or a screen cast of the
 //! output reads the target, exactly as it does on a Vulkan output and on the headless and nested backends.
@@ -16,6 +17,9 @@
 //!    `a_gles_output_reads_its_frame_back_and_a_capture_redacts_a_secure_layer`.
 //! 2. **A capture reads a target nobody has painted.** A new target is painted whole by its first frame
 //!    ([`Gles::draw_for_scanout`]), and a capture before any frame reads the cleared target, never another output's.
+//! 3. **A slot is shown stale, or a buffer nobody wrote is shown.** Each slot is written with every pixel a frame
+//!    since its own last write repainted; a new slot and a resized target miss everything
+//!    (`each_slot_is_written_with_what_it_missed`, and the rules in [`crate::slot_damage`]).
 
 use gnoblin_backend::DmabufCopy;
 use gnoblin_backend::render::renderer::{CaptureRequest, capture_redacted};
@@ -26,17 +30,25 @@ use gnoblin_render_gles::{Gles, ScanBuffer};
 use gnoblin_types::{Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 
-/// An output's GLES renderer, and the frame it last drew when that frame has a secure layer.
+use crate::slot_damage::SlotDamage;
+
+/// An output's GLES renderer, what each scan-out slot missed, and the frame it last drew when that frame has a secure
+/// layer.
 pub(crate) struct GlesScan {
     gles: Gles,
+    damage: SlotDamage,
     /// The frame last drawn, kept only when it has a secure layer, which a capture draws redacted.
     display: Option<OutputFrame>,
 }
 
 impl GlesScan {
-    /// An output renderer drawing with `gles`.
-    pub(crate) fn new(gles: Gles) -> Self {
-        Self { gles, display: None }
+    /// An output renderer drawing with `gles`, feeding `slots` buffers of `shown` pixels.
+    pub(crate) fn new(gles: Gles, shown: Size, slots: usize) -> Self {
+        Self {
+            gles,
+            damage: SlotDamage::new(slots, shown),
+            display: None,
+        }
     }
 
     /// The renderer, for what a client asks of the GPU and for importing the scan-out buffers.
@@ -55,35 +67,46 @@ impl GlesScan {
     ///
     /// The renderer's [`RenderError`]; the target it had is kept.
     pub(crate) fn resize(&mut self, composed: Size) -> Result<(), RenderError> {
-        self.gles.resize(composed)
+        self.gles.resize(composed)?;
+        self.damage.add_everything();
+        Ok(())
     }
 
-    /// Composes `frame` into the target and copies the target over `buffer`, averaged down to the buffer's size when
-    /// `averaged`.
+    /// Composes `frame` into the target and writes into `buffer`, the buffer of `slot`, every pixel the slot missed,
+    /// averaged down to the buffer's size when the target is `composed` pixels and the buffer `shown`. Returns the
+    /// rectangles written, for the plane.
     ///
     /// # Errors
     ///
-    /// The renderer's [`RenderError`].
+    /// The renderer's [`RenderError`]. Nothing is marked written, so the next call writes the same rectangles.
     pub(crate) fn draw(
         &mut self,
+        slot: usize,
         buffer: &mut ScanBuffer,
         frame: &OutputFrame,
         scale: Scale,
+        composed: Size,
         shown: Size,
-        averaged: bool,
-    ) -> Result<(), RenderError> {
-        self.compose(frame, scale)?;
-        let whole = [Rect::new(0, 0, shown.width, shown.height)];
-        if averaged {
-            self.gles.scan_out_downsampled(buffer, &whole)
-        } else {
-            self.gles.scan_out(buffer, &whole)
+    ) -> Result<Vec<Rect>, RenderError> {
+        self.compose(frame, scale, composed)?;
+        let missed = self.damage.missed(slot);
+        if missed.is_empty() {
+            return Ok(missed);
         }
+        if composed == shown {
+            self.gles.scan_out(buffer, &missed)?;
+        } else {
+            self.gles.scan_out_downsampled(buffer, &missed)?;
+        }
+        self.damage.written(slot);
+        Ok(missed)
     }
 
-    /// Composes `frame` into the target and keeps it when a capture must redact it.
-    fn compose(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
+    /// Composes `frame` into the target, notes the damage every slot now misses, and keeps the frame when a capture
+    /// must redact it.
+    fn compose(&mut self, frame: &OutputFrame, scale: Scale, composed: Size) -> Result<(), RenderError> {
         self.gles.draw_for_scanout(frame, scale)?;
+        self.damage.add_frame(frame, scale, composed);
         self.display = frame.has_secure().then(|| frame.clone());
         Ok(())
     }
@@ -145,15 +168,167 @@ mod tests {
     use gnoblin_render_frame::frame::{Layer, Solid};
     use gnoblin_types::{Color, Point};
 
-    /// A renderer for a `edge` x `edge` output, or `None` on a machine with no GLES context, which skips loudly.
+    /// A renderer for a `edge` x `edge` output with two slots, or `None` on a machine with no GLES context, which
+    /// skips loudly.
     fn scan(edge: u32) -> Option<GlesScan> {
-        match Gles::new(Size::new(edge, edge)) {
-            Ok(gles) => Some(GlesScan::new(gles)),
+        let size = Size::new(edge, edge);
+        match Gles::new(size) {
+            Ok(gles) => Some(GlesScan::new(gles, size, 2)),
             Err(error) => {
                 eprintln!("SKIPPED: no GLES context on this machine: {error}");
                 None
             }
         }
+    }
+
+    fn damaged(rect: Rect) -> OutputFrame {
+        let mut frame = OutputFrame::new();
+        frame.push_damage(rect);
+        frame.push_layer(Layer::Solid(Solid::new(rect, Color::from_rgba8(0, 0, 255, 255))));
+        frame
+    }
+
+    #[test]
+    fn each_slot_is_written_with_what_it_missed() {
+        let Some(mut scan) = scan(16) else { return };
+        let one = Scale::integral(1);
+        let size = Size::new(16, 16);
+        scan.compose(&damaged(Rect::new(0, 0, 4, 4)), one, size)
+            .expect("composed");
+        assert_eq!(
+            scan.damage.missed(0),
+            [Rect::new(0, 0, 16, 16)],
+            "a slot nobody wrote misses everything"
+        );
+        scan.damage.written(0);
+        scan.compose(&damaged(Rect::new(8, 8, 2, 2)), one, size)
+            .expect("composed");
+        assert_eq!(
+            scan.damage.missed(0),
+            [Rect::new(8, 8, 2, 2)],
+            "a written slot misses only the new damage"
+        );
+        scan.resize(Size::new(8, 8)).expect("resized");
+        assert_eq!(
+            scan.damage.missed(0),
+            [Rect::new(0, 0, 16, 16)],
+            "a new target makes every slot miss everything"
+        );
+    }
+
+    /// The first DRM render node of this machine, opened, or `None` where there is none (the box has no `/dev/dri`).
+    /// A render node is never a KMS node, so a test on it cannot take DRM master or touch what the screen shows.
+    fn render_node() -> Option<smithay::backend::drm::DrmDeviceFd> {
+        let mut nodes: Vec<std::path::PathBuf> = std::fs::read_dir("/dev/dri")
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("renderD"))
+            })
+            .collect();
+        nodes.sort();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(nodes.first()?)
+            .ok()?;
+        Some(smithay::backend::drm::DrmDeviceFd::new(smithay::utils::DeviceFd::from(
+            std::os::fd::OwnedFd::from(file),
+        )))
+    }
+
+    /// The scene the GPU test draws: a blue background, with a red square once `red` and a green one once `green`, and
+    /// `damage` named.
+    fn scene(damage: Rect, red: bool, green: bool) -> OutputFrame {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::from_rgba8(0, 0, 255, 255));
+        frame.push_damage(damage);
+        if red {
+            frame.push_layer(Layer::Solid(Solid::new(
+                Rect::new(2, 2, 4, 4),
+                Color::from_rgba8(255, 0, 0, 255),
+            )));
+        }
+        if green {
+            frame.push_layer(Layer::Solid(Solid::new(
+                Rect::new(10, 10, 3, 3),
+                Color::from_rgba8(0, 255, 0, 255),
+            )));
+        }
+        frame
+    }
+
+    #[test]
+    fn a_gbm_buffer_on_a_gpu_is_written_with_what_its_slot_missed() {
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+        use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
+
+        let Some(node) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let display = match gnoblin_render_gles::egl::gbm_display(&gbm) {
+            Ok(display) => display,
+            Err(error) => {
+                eprintln!("SKIPPED: no EGL display on the GBM device: {error}");
+                return;
+            }
+        };
+        let size = Size::new(16, 16);
+        let mut scan = GlesScan::new(
+            Gles::on_display(&display, size).expect("a GLES context on the GPU"),
+            size,
+            2,
+        );
+        // Buffers as the DRM backend makes them: GBM's own layout for the driver (tiled on a real GPU).
+        let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let mut slots = Vec::new();
+        for _ in 0..2 {
+            let buffer = allocator
+                .create_buffer(16, 16, Fourcc::Xrgb8888, &[Modifier::Invalid])
+                .expect("a GBM buffer");
+            let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+            let target = scan.gles.import_scanout(&dmabuf).expect("the buffer imported");
+            slots.push((buffer, dmabuf, target));
+        }
+        let one = Scale::integral(1);
+        let whole = Rect::new(0, 0, 16, 16);
+        let mut draw = |scan: &mut GlesScan, slot: usize, frame: OutputFrame| {
+            let written = scan
+                .draw(slot, &mut slots[slot].2, &frame, one, size, size)
+                .expect("drawn");
+            let picture = scan.gles.read_dmabuf(&slots[slot].1).expect("the buffer read back");
+            (written, picture)
+        };
+        let rgb = |picture: &Image, x: i32, y: i32| {
+            let [r, g, b, _] = picture.colour_at(x, y).expect("a pixel");
+            [r, g, b]
+        };
+        let (written, picture) = draw(&mut scan, 0, scene(whole, false, false));
+        assert_eq!(written, [whole], "a buffer nobody wrote is written whole");
+        assert_eq!(rgb(&picture, 3, 3), [0, 0, 255]);
+        let (written, picture) = draw(&mut scan, 1, scene(Rect::new(2, 2, 4, 4), true, false));
+        assert_eq!(written, [whole], "and so is the second slot, the first time");
+        assert_eq!(rgb(&picture, 3, 3), [255, 0, 0]);
+        assert_eq!(rgb(&picture, 12, 12), [0, 0, 255]);
+        let (mut written, picture) = draw(&mut scan, 0, scene(Rect::new(10, 10, 3, 3), true, true));
+        written.sort_by_key(|rect| (rect.y, rect.x));
+        assert_eq!(
+            written,
+            [Rect::new(2, 2, 4, 4), Rect::new(10, 10, 3, 3)],
+            "the first slot is written with the frame it sat out and this one, and nothing else"
+        );
+        assert_eq!(
+            rgb(&picture, 3, 3),
+            [255, 0, 0],
+            "what the other slot drew reaches this one"
+        );
+        assert_eq!(rgb(&picture, 11, 11), [0, 255, 0]);
+        assert_eq!(rgb(&picture, 0, 15), [0, 0, 255]);
     }
 
     #[test]
@@ -168,7 +343,8 @@ mod tests {
         let mut secret = Solid::new(Rect::new(8, 8, 4, 4), Color::from_rgba8(0, 255, 0, 255));
         secret.secure = true;
         frame.push_layer(Layer::Solid(secret));
-        scan.compose(&frame, Scale::integral(1)).expect("a frame composes");
+        scan.compose(&frame, Scale::integral(1), Size::new(16, 16))
+            .expect("a frame composes");
 
         let bounds = Rect::new(0, 0, 16, 16);
         let shown = scan
@@ -202,7 +378,8 @@ mod tests {
             Rect::new(0, 0, 8, 8),
             Color::from_rgba8(0, 0, 255, 255),
         )));
-        scan.compose(&frame, Scale::integral(1)).expect("a frame composes");
+        scan.compose(&frame, Scale::integral(1), Size::new(8, 8))
+            .expect("a frame composes");
         let draws = scan.gles_ref().draws();
         let shown = scan
             .capture(true, Rect::new(0, 0, 8, 8), Scale::integral(1), SecureTreatment::Omit)

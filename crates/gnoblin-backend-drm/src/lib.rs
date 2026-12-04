@@ -82,9 +82,11 @@ pub mod present;
 pub(crate) mod scanout;
 /// The libseat session the GPU and the input devices are opened through.
 pub mod session;
+/// What each scan-out buffer missed, which both renderers write and the flip hands the plane as damage clips.
+pub(crate) mod slot_damage;
 /// The udev discovery of GPUs and the connectors they carry.
 pub mod udev;
-/// The Vulkan renderer's half of the scan-out path: slot damage, loss recovery and the redacted capture.
+/// The Vulkan renderer's half of the scan-out path: the LINEAR copy, loss recovery and the redacted capture.
 pub(crate) mod vulkan;
 
 use std::fmt;
