@@ -547,7 +547,8 @@ impl State {
 
     /// Shows a workspace on an output, swapping it with the one that output showed; the windows slide when `duration_ms` asks. Asked for no
     /// output in particular (a key, a gesture), a workspace another output already shows stays there and that output takes the keyboard
-    /// instead, as sway focuses it: nothing is swapped.
+    /// instead, as sway focuses it: nothing is swapped. The one the output under the pointer shows already takes the keyboard back from
+    /// another output's window.
     pub(crate) fn show_workspace(
         &mut self,
         workspace: Id,
@@ -593,6 +594,18 @@ impl State {
             .map(|candidate| candidate.id);
         if output.is_none() && other.is_some() {
             self.focus_workspace(workspace);
+            return Ok(());
+        }
+        // The output under the pointer shows it already: the keyboard, when it is on another output's window, comes back to it.
+        if output.is_none() && from == Some(workspace) {
+            let focused = nodes::focused_window(&self.g, &self.clients);
+            if focused
+                .and_then(|client| self.rec.get(&client))
+                .and_then(|rec| rec.workspace)
+                != Some(workspace)
+            {
+                self.focus_workspace(workspace);
+            }
             return Ok(());
         }
         // A workspace can appear on only one desk, so swap the two desks' shown workspaces.

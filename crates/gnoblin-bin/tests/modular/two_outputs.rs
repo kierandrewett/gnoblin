@@ -194,6 +194,66 @@ fn wait_active(session: &mut Gnoblin, panel: &mut Panel, what: &str, expected: &
     }
 }
 
+/// Asserts which of the windows `left` (of `main`), `coded` (of `code`) and `right` (of `web`, on NESTED-2) are shown.
+#[track_caller]
+fn assert_shown(session: &Gnoblin, expected: [(&str, bool); 3]) {
+    for (app, wanted) in expected {
+        assert_eq!(shown(session, app), wanted, "{app} is shown: {wanted}");
+    }
+}
+
+#[test]
+fn on_two_outputs_super_n_shows_a_workspace_under_the_pointer_or_gives_the_keyboard_to_the_output_that_shows_it() {
+    // gnoblin-klgc: on two outputs Super+2 and Super+1 seemed to do nothing. The configuration's workspaces are the desktop's, and each
+    // output shows one from the start: `main` on NESTED-1 and `web` on NESTED-2. Super+N shows the workspace it names on the output
+    // under the pointer; one another output shows stays there and that output takes the keyboard (as sway does); and the one the output
+    // under the pointer shows takes the keyboard back from the other output.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("the configuration's workspaces are listed", |_| {
+        panel.workspaces() == ["main", "web", "code"]
+    });
+    wait_active(session, &mut panel, "NESTED-1 shows main", "main");
+
+    // A window opened over each output is placed on it: NESTED-2 shows a workspace of its own. The keyboard is with `right`.
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _left = open_on(session, &mut pointer, 0, "left");
+    let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
+
+    // The pointer over NESTED-1: Super+3 shows `code` there, which no output showed; the window of `main` goes with `main`, and
+    // NESTED-2 keeps its workspace. A window opened now is `code`'s.
+    pointer.move_to(OUTPUT.0 / 2, 40);
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_3);
+    wait_active(session, &mut panel, "Super+3 shows code on NESTED-1", "code");
+    session.wait_for("the window of main is hidden", |session| !shown(session, "left"));
+    assert!(shown(session, "right"), "NESTED-2 still shows its workspace");
+    let _coded = open_on(session, &mut pointer, 0, "coded");
+    assert_shown(session, [("left", false), ("coded", true), ("right", true)]);
+
+    // Super+1 brings `main` back to NESTED-1, and `code`'s window goes with `code`.
+    pointer.move_to(OUTPUT.0 / 2, 40);
+    keys.super_plus(KEY_1);
+    wait_active(session, &mut panel, "Super+1 shows main on NESTED-1 again", "main");
+    session.wait_for("the window of code is hidden", |session| !shown(session, "coded"));
+    assert_shown(session, [("left", true), ("coded", false), ("right", true)]);
+
+    // `web` is on NESTED-2: Super+2 leaves both outputs as they are and gives the keyboard to its window.
+    keys.super_plus(KEY_2);
+    wait_focused(session, "right");
+    wait_active(session, &mut panel, "Super+2 swapped no workspace", "main");
+    assert_shown(session, [("left", true), ("coded", false), ("right", true)]);
+
+    // The keyboard is on NESTED-2 and the pointer over NESTED-1, which shows `main`: Super+1 takes the keyboard back to `main`'s window
+    // and changes no output.
+    keys.super_plus(KEY_1);
+    wait_focused(session, "left");
+    wait_active(session, &mut panel, "Super+1 changed no output", "main");
+    assert_shown(session, [("left", true), ("coded", false), ("right", true)]);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 #[test]
 fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_hides_it() {
     // gnoblin-48h8: Move to workspace > Web left the window where it was, on NESTED-1, while NESTED-2 showed Web.
