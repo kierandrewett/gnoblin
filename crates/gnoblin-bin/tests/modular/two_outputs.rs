@@ -1,0 +1,234 @@
+//! The bundled plugins on two outputs side by side, driven the way a person drives them: real windows, a virtual pointer and keyboard,
+//! and what the compositor's tree then holds.
+//!
+//! The session is nested, as the human-input sessions run (two windows of a host compositor): a second `gnoblin` on the headless
+//! backend is the host, `compositor { nested-outputs 2 }` gives the session two outputs, each a window of the host, and `output` blocks
+//! put `NESTED-1` at 0,0 and `NESTED-2` beside it.
+//!
+//! - With the three workspaces the configuration declares, each output shows one (`main` and `web`). Super+N shows the workspace it
+//!   names on the output under the pointer; one another output shows stays there and the keyboard goes to it, and one the output under
+//!   the pointer shows takes the keyboard back (gnoblin-klgc).
+//! - The window menu's Move to workspace puts the window on the output that shows that workspace, at the same place on it, or hides
+//!   it with a workspace no output shows (gnoblin-48h8).
+
+use super::desktop_windows::{wait_focused, window_of};
+use super::native_workspaces::Panel;
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
+use crate::support::{Mapper, flag_of, snapshot};
+
+/// The size of each output.
+pub(super) const OUTPUT: (u32, u32) = (800, 600);
+
+/// The layout's bounding box: the two outputs side by side.
+pub(super) const LAYOUT: (u32, u32) = (OUTPUT.0 * 2, OUTPUT.1);
+
+/// The evdev codes of the keys the tests press.
+const KEY_1: u32 = 2;
+const KEY_2: u32 = 3;
+const KEY_3: u32 = 4;
+const KEY_ENTER: u32 = 28;
+const KEY_SPACE: u32 = 57;
+const KEY_UP: u32 = 103;
+const KEY_RIGHT: u32 = 106;
+
+/// Three workspaces with names, as the human-input sessions declare them.
+pub(super) const DECLARED: &str = r#"workspaces {
+    workspace "main" { name "Main" }
+    workspace "web" { name "Web" }
+    workspace "code" { name "Code" }
+}
+"#;
+
+/// `config.kdl` for two nested outputs of [`OUTPUT`] side by side, and `extra`.
+fn config(extra: &str) -> String {
+    config_at(0, extra)
+}
+
+/// `config.kdl` for two nested outputs of [`OUTPUT`], `NESTED-2` right of `NESTED-1` and `y` down, and `extra`.
+fn config_at(y: u32, extra: &str) -> String {
+    format!(
+        "compositor {{\n    nested-outputs 2\n    nested-width {w}\n    nested-height {h}\n}}\n\
+         output \"NESTED-1\" {{\n    position x=0 y=0\n}}\n\
+         output \"NESTED-2\" {{\n    position x={w} y={y}\n}}\n{extra}",
+        w = OUTPUT.0,
+        h = OUTPUT.1
+    )
+}
+
+/// A session of the bundled plugins on two outputs, and its host. Dropped in field order: the session, then its host, then the
+/// install the session runs from.
+pub(super) struct TwoOutputs {
+    pub session: Gnoblin,
+    _host: Gnoblin,
+    _prefix: Prefix,
+}
+
+/// Each output of the session as (connector, x, y, width, height), by connector.
+pub(super) fn screens(session: &Gnoblin) -> Vec<(String, f64, f64, f64, f64)> {
+    let mut screens: Vec<_> = snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "screen")
+        .map(|node| {
+            let text = |key: &str| {
+                node.props
+                    .iter()
+                    .find(|prop| prop.key == key)
+                    .map(|prop| prop.value_text.clone())
+                    .unwrap_or_default()
+            };
+            let number = |key: &str| {
+                node.props
+                    .iter()
+                    .find(|prop| prop.key == key)
+                    .map_or(0.0, |prop| prop.value_double)
+            };
+            (
+                text("connector"),
+                number("x"),
+                number("y"),
+                number("width"),
+                number("height"),
+            )
+        })
+        .collect();
+    screens.sort_by(|a, b| a.0.cmp(&b.0));
+    screens
+}
+
+/// Starts the host, then the session of the bundled plugins nested in it with `extra` in its `config.kdl`, and waits until every
+/// bundled plugin runs and the two outputs are side by side.
+pub(super) fn start(extra: &str) -> TwoOutputs {
+    let mut host = Gnoblin::launch(Home::new(), Launch::compositor(&[]));
+    host.wait_serving();
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", &config(extra));
+    let display = host.wayland();
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("GNOBLIN_BACKEND", "nested")
+        .with_env("WAYLAND_DISPLAY", display.to_str().expect("a UTF-8 socket path"));
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    let (w, h) = (f64::from(OUTPUT.0), f64::from(OUTPUT.1));
+    session.wait_for("the two outputs are side by side", |session| {
+        screens(session)
+            == [
+                ("NESTED-1".to_owned(), 0.0, 0.0, w, h),
+                ("NESTED-2".to_owned(), w, 0.0, w, h),
+            ]
+    });
+    TwoOutputs {
+        session,
+        _host: host,
+        _prefix: prefix,
+    }
+}
+
+/// Opens a window of `app` with the pointer over the middle of the output at `left` (its left edge), so it joins the workspace that
+/// output shows, and waits until it has the keyboard and has been placed on that output ([`place_on`]).
+pub(super) fn open_on(session: &mut Gnoblin, pointer: &mut Pointer, left: u32, app: &str) -> Mapper {
+    let client = place_on(session, pointer, left, app);
+    wait_focused(session, app);
+    client
+}
+
+/// Opens a window of `app` with the pointer over the middle of the output at `left`, and waits until it has been placed on that
+/// output: inside it, and at a place that holds for half a second (a new window is first in the tree at 0,0, before its workspace's
+/// layout places it).
+fn place_on(session: &mut Gnoblin, pointer: &mut Pointer, left: u32, app: &str) -> Mapper {
+    pointer.move_to(left + OUTPUT.0 / 2, OUTPUT.1 / 2);
+    let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
+    client.map_window_sized(app, app, 300, 200);
+    let (from, to) = (f64::from(left), f64::from(left + OUTPUT.0));
+    let mut last = None;
+    session.wait_for(&format!("{app} is placed on the output at x {left}"), |session| {
+        let placed = window_of(session, app)
+            .filter(|window| window.width > 0.0 && window.x >= from && window.x + window.width <= to)
+            .map(|window| (window.x, window.y, window.width, window.height));
+        let settled = placed.is_some() && placed == last;
+        last = placed;
+        if !settled {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        settled
+    });
+    client
+}
+
+/// Whether the window node of `app` is shown: its `visible` is not false (true is the default and is not carried).
+fn shown(session: &Gnoblin, app: &str) -> bool {
+    snapshot(&session.ipc())
+        .iter()
+        .filter(|node| node.class == "window" && node.app_id == app)
+        .any(|node| node.props.iter().all(|prop| prop.key != "visible" || prop.value_bool))
+}
+
+/// Waits until the manager's active workspace is `expected`: `ext-workspace-v1` serves one group for every output, and the workspace
+/// active in it is the one the primary output (`NESTED-1`) shows (the seat's `active_workspace`). What `NESTED-2` shows is read from
+/// its windows. A failure says what is active.
+#[track_caller]
+fn wait_active(session: &mut Gnoblin, panel: &mut Panel, what: &str, expected: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let seen = panel.active();
+        if seen == [expected] {
+            return;
+        }
+        assert!(
+            session.exited().is_none(),
+            "gnoblin ended before: {what}\n{}",
+            session.log_text()
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never reached: {what}: the active workspaces are {seen:?}, not [{expected:?}]; the outputs are {:?}\n{}",
+            screens(session),
+            session.log_text()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_hides_it() {
+    // gnoblin-48h8: Move to workspace > Web left the window where it was, on NESTED-1, while NESTED-2 showed Web.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _stays = open_on(session, &mut pointer, 0, "stays");
+    let _mover = open_on(session, &mut pointer, 0, "mover");
+    let before = window_of(session, "mover").expect("the window");
+    assert!(
+        before.x + before.width <= f64::from(OUTPUT.0),
+        "the window is on NESTED-1: {before:?}"
+    );
+
+    // Alt+Space opens the focused window's menu; Up from nothing is Close, Up again Move to workspace, Right opens its list on the
+    // first workspace the window is not on (Web), Return moves it there.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.alt_plus(KEY_SPACE);
+    for key in [KEY_UP, KEY_UP, KEY_RIGHT, KEY_ENTER] {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        keys.tap(key);
+    }
+    session.wait_for(
+        "the window is on NESTED-2, at the place it had on NESTED-1",
+        |session| {
+            window_of(session, "mover").is_some_and(|window| {
+                (window.x - (before.x + f64::from(OUTPUT.0))).abs() < 0.5
+                    && (window.y - before.y).abs() < 0.5
+                    && (window.width, window.height) == (before.width, before.height)
+            })
+        },
+    );
+    assert!(shown(session, "mover"), "NESTED-2 shows web");
+    // The keyboard stays on NESTED-1, with the window that is still there.
+    wait_focused(session, "stays");
+    assert!(!flag_of(&session.ipc(), "mover", "focused"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

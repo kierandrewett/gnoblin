@@ -217,9 +217,11 @@ pub(crate) fn act(ui: &Rc<Ui>, client: u64, action: &MenuAction) {
             let _ = ui.node(client).call("close", &[]);
         }
         MenuAction::MoveToWorkspace(id) => {
+            // As `client.moveToWorkspace`: to the output that shows the workspace, or hidden with one no output shows, and the keyboard
+            // passes to a window that stays.
             let _ = edit(ui.ctx, |st| {
                 if let Some(workspace) = st.workspace_with_id(id) {
-                    let _ = st.transfer_client(workspace, client);
+                    let _ = st.move_client_to(client, workspace);
                 }
                 Ok(())
             });

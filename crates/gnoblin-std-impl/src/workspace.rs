@@ -524,7 +524,8 @@ impl State {
         }
     }
 
-    /// `client.moveToWorkspace(workspace)`: 1 when it moved, 0 when it is refused.
+    /// `client.moveToWorkspace(workspace)`: 1 when it moved, 0 when it is refused. A workspace another output shows takes the window to
+    /// that output, at the place it had on its own (then fitted into the work area there); one no output shows hides it.
     pub(crate) fn move_client_to(&mut self, client: NodeId, workspace: Id) -> Res<bool> {
         let attached = self.workspace(workspace)?.attached;
         let from = self.rec.get(&client).and_then(|rec| rec.workspace);
@@ -538,15 +539,37 @@ impl State {
             return Ok(false);
         }
         let was_focused = nodes::focused_window(&self.g, &self.clients) == Some(client);
+        let was_on = from.and_then(|from| self.output_showing(from));
         self.move_client(client, Some(workspace), true);
-        // The window left the screen, so the focus passes to a window that stays.
-        if was_focused && !self.is_shown(workspace) {
+        let now_on = self.output_showing(workspace);
+        // The window left the output it was shown on (for another, or for none), so the focus passes to a window that stays.
+        if was_focused && now_on != was_on {
             self.pass_focus_from(from, client);
+        }
+        if let (Some(was), Some(now)) = (was_on, now_on)
+            && was != now
+            && let (Some(old), Some(new)) = (
+                crate::desks::output_rect(&self.g, was),
+                crate::desks::output_rect(&self.g, now),
+            )
+        {
+            self.shift_client(client, new.x - old.x, new.y - old.y);
         }
         if let Some(area) = self.work_area_of_workspace(workspace) {
             self.refit_client(client, &area);
         }
         Ok(true)
+    }
+
+    /// Moves `client`, and the rectangles it returns to (the one it floats at, the one it floated at before it snapped), by (`dx`,
+    /// `dy`): the same place on another output.
+    pub(crate) fn shift_client(&mut self, client: NodeId, dx: f64, dy: f64) {
+        let shifted = |rect: &Rect| Rect::new(rect.x + dx, rect.y + dy, rect.width, rect.height);
+        let own = nodes::rect_of(&self.g, client);
+        nodes::write_rect(&self.g, client, &shifted(&own));
+        if let Some(rec) = self.rec.get_mut(&client) {
+            rec.state.follow(shifted);
+        }
     }
 
     /// A reload gives `client` back to `workspace`: it moves, with its dialogs, but is not refitted. `arrived` says a layout may place
