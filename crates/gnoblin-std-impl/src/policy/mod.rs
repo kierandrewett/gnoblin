@@ -104,11 +104,19 @@ pub(crate) fn on_window_event(ui: &Rc<Ui>, raw: &CanvasEvent) {
     on_client_edge(ui, raw.node, &raw.kind);
 }
 
-/// A pointer edge on `client`, whether the compositor sent it for the window or the frame's canvas took it for the window: a press
-/// on a titlebar is a press on its window.
-pub(crate) fn on_client_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
+/// A pointer edge on `client` the compositor sent for the window.
+fn on_client_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
     requests::pointer_edge(ui, kind);
     focus::on_pointer(ui, client, kind);
+}
+
+/// A pointer edge the frame's canvas took for `client`: a press on a titlebar is a press on its window. The frame is one plugin's
+/// (`window-frames`), and the stock focus policy and the request router run in the toolkit of whichever plugin started them, so each
+/// edge goes to the toolkit that runs them, else to the frame's own.
+pub(crate) fn on_frame_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
+    let runner = |started: fn(&Ui) -> bool| crate::ui::tree::serving(started).unwrap_or_else(|| Rc::clone(ui));
+    requests::pointer_edge(&runner(requests::started), kind);
+    focus::on_pointer(&runner(focus::started), client, kind);
 }
 
 /// A key for the canvas that holds the keyboard while a window is moved or resized. Answers whether the key was used up.

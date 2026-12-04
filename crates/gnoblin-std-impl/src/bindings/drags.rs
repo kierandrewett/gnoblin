@@ -142,7 +142,12 @@ impl RuleDrag {
             {
                 rec.state.left_at(floating);
             }
-            if let (Some(zone), Some(area)) = (outcome.snap_zone, event.work_area) {
+            // A drop tiles only at an outer edge of the layout: an edge the output under the pointer shares with another is crossed.
+            if let (Some(zone), Some(area)) = (outcome.snap_zone, event.work_area)
+                && st
+                    .desk_output_at(event.position.x, event.position.y)
+                    .is_none_or(|output| st.outer_edge(output, zone))
+            {
                 st.snap_client(client, zone, &area, true);
             }
         });
@@ -162,6 +167,41 @@ impl RuleDrag {
                 });
             }
         }
+    }
+
+    /// The step a move is given: the window is kept in the work area of the output the pointer is over rather than the one the press
+    /// was on, so it follows the pointer to another output. Other rules, and a pointer over no output, keep the event's area.
+    fn followed(&self, std: &Std, event: &DragCtx) -> DragCtx {
+        let mut event = event.clone();
+        if matches!(self.rule, DragRule::Move { .. }) {
+            let st = std.st.borrow();
+            if let Some(area) = st
+                .desk_output_at(event.position.x, event.position.y)
+                .and_then(|output| st.area_of(output))
+            {
+                event.work_area = Some(area);
+            }
+        }
+        event
+    }
+
+    /// A move dropped on another output: the window joins the workspace that output shows, where it now is.
+    fn rehome(&self, std: &Rc<Std>, event: &DragCtx) {
+        let (Some(held), DragRule::Move { .. }) = (&self.held, &self.rule) else {
+            return;
+        };
+        let client = held.client;
+        with_state(std, |st| {
+            let target = st
+                .desk_output_at(event.position.x, event.position.y)
+                .and_then(|output| st.shown_on(output));
+            let from = st.rec.get(&client).and_then(|rec| rec.workspace);
+            if let (Some(target), Some(from)) = (target, from)
+                && target != from
+            {
+                st.move_client(client, Some(target), false);
+            }
+        });
     }
 }
 
@@ -202,8 +242,9 @@ impl DragHandler for RuleDrag {
     }
 
     fn update(&mut self, std: &Rc<Std>, event: &DragCtx) {
-        let outcome = self.run(std, STD_DRAG_UPDATE, event, &[]);
-        self.apply(std, event, &outcome);
+        let event = self.followed(std, event);
+        let outcome = self.run(std, STD_DRAG_UPDATE, &event, &[]);
+        self.apply(std, &event, &outcome);
     }
 
     fn end(&mut self, std: &Rc<Std>, event: &DragCtx) {
@@ -213,8 +254,10 @@ impl DragHandler for RuleDrag {
             .and_then(|held| held.workspace)
             .map(|workspace| tiles_of(std, workspace))
             .unwrap_or_default();
-        let outcome = self.run(std, STD_DRAG_END, event, &tiles);
-        self.apply(std, event, &outcome);
+        let event = self.followed(std, event);
+        let outcome = self.run(std, STD_DRAG_END, &event, &tiles);
+        self.apply(std, &event, &outcome);
+        self.rehome(std, &event);
         // The release trades places with the tile it was dropped on, when the dragged window is still on the workspace it started on.
         if let (Some(held), Some(over)) = (&self.held, outcome.swap)
             && let Some(workspace) = held.workspace

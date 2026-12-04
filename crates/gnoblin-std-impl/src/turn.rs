@@ -270,8 +270,12 @@ fn layout_pass(std: &Rc<Std>, g: &Host) {
     }
     let plays = {
         let mut st = std.st.borrow_mut();
-        let focus = nodes::focused_window(&st.g, &st.clients);
-        st.last_focus = focus;
+        // The window that had the keyboard stays `last_focus` until another takes it: the compositor drops the keyboard the moment a
+        // window closes, while the window's node is still in the tree (its picture fades out), so its close still hands the keyboard
+        // on (`client_destroyed`).
+        if let Some(focus) = nodes::focused_window(&st.g, &st.clients) {
+            st.last_focus = Some(focus);
+        }
         let plays = st.start_slides();
         st.sync_visibility();
         plays
@@ -595,10 +599,16 @@ impl State {
         self.desk_showing(workspace)?;
         let area = plan.cx.area;
         let moved_from = self.ws.get_mut(&workspace)?.begin_compute(area)?;
-        if moved_from.is_some() {
-            // When the work area changes, maximised windows fill it and floating windows move inside it.
+        if let Some(before) = moved_from {
+            // An area that only moved (its output moved, or the workspace went to an output of the same size) takes its windows with
+            // it, so they keep their place on the output and come back to it when the output moves back. Then, when the work area
+            // changes, maximised windows fill it and floating windows move inside it.
+            let moved = (before.width, before.height) == (area.width, area.height);
             for client in plan.cx.children.clone() {
                 if nodes::alive(&self.g, client) {
+                    if moved {
+                        self.shift_client(client, area.x - before.x, area.y - before.y);
+                    }
                     self.refit_client(client, &area);
                 }
             }

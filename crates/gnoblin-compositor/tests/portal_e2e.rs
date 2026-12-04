@@ -48,6 +48,8 @@ const REMOTE_DESKTOP: &str = "org.freedesktop.impl.portal.RemoteDesktop";
 const SCREEN_CAST: &str = "org.freedesktop.impl.portal.ScreenCast";
 const INPUT_CAPTURE: &str = "org.freedesktop.impl.portal.InputCapture";
 const SESSION: &str = "org.freedesktop.impl.portal.Session";
+const SCREENSHOT: &str = "org.freedesktop.impl.portal.Screenshot";
+const ACCESS: &str = "org.freedesktop.impl.portal.Access";
 
 /// The RemoteDesktop `types` bits.
 const KEYBOARD: u32 = 1;
@@ -485,6 +487,52 @@ impl Caller {
         session
     }
 
+    /// A non-interactive screenshot asked for the way xdg-desktop-portal asks for one (`handle_screenshot_in_thread_func` in
+    /// its `src/screenshot.c`, 1.20 and 1.22): when the backend's `Screenshot` version is 2 or more, the frontend first asks
+    /// its own question through `Access.AccessDialog` and calls `Screenshot` only on response 0, on the same request handle,
+    /// with `permission_store_checked` set. The answer is `Screenshot`'s, or response 2 when the access question was refused.
+    async fn frontend_screenshot(&self) -> zbus::Result<(u32, Results)> {
+        let handle = self.path("request");
+        let handle = ObjectPath::try_from(handle.as_str()).expect("a request path");
+        let version: u32 = self.proxy(SCREENSHOT, PATH).await.get_property("version").await?;
+        if version >= 2 {
+            let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
+            options.insert("deny_label", Variant::from("Deny"));
+            options.insert("grant_label", Variant::from("Allow"));
+            options.insert("modal", Variant::from(true));
+            let body = (
+                handle.clone(),
+                self.app_id.as_str(),
+                "",
+                "Allow Apps to Take Screenshots?",
+                "An app wants to take screenshots at any time",
+                "",
+                options,
+            );
+            let message = self.call(ACCESS, PATH, "AccessDialog", &body).await?;
+            let (response, _): (u32, Results) = message.body().deserialize()?;
+            if response != RESPONSE_OK {
+                return Ok((2, Results::new()));
+            }
+        }
+        let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
+        options.insert("interactive", Variant::from(false));
+        options.insert("modal", Variant::from(true));
+        if version >= 2 {
+            options.insert("permission_store_checked", Variant::from(true));
+        }
+        let message = self
+            .call(
+                SCREENSHOT,
+                PATH,
+                "Screenshot",
+                &(handle, self.app_id.as_str(), "", options),
+            )
+            .await?;
+        let answer: (u32, Results) = message.body().deserialize()?;
+        Ok(answer)
+    }
+
     /// Leaves the bus, which is all a crashed caller does.
     async fn leave(self) {
         let _ = self.connection.close().await;
@@ -534,6 +582,8 @@ struct Rig {
     session: Session,
     /// Holds the directory of the PipeWire socket that is not there, when no daemon is given.
     _no_daemon: tempfile::TempDir,
+    /// The folder the portal writes screenshots to.
+    pictures: tempfile::TempDir,
 }
 
 impl Rig {
@@ -547,6 +597,8 @@ impl Rig {
     fn start_late(daemon: Option<&Daemon>, late: Duration) -> Rig {
         let no_daemon = tempfile::tempdir().expect("a directory with no daemon in it");
         let socket = daemon.map_or_else(|| no_daemon.path().join("pipewire-0"), Daemon::socket);
+        let pictures = tempfile::tempdir().expect("a pictures folder");
+        let folder = pictures.path().to_path_buf();
         let bus = Bus::start();
         let (session, mut ends) = Session::start_privileged_configured(&["input"], move |config| {
             config.wayland.pipewire_socket = Some(socket);
@@ -575,7 +627,7 @@ impl Rig {
             .name("portal-e2e".to_owned())
             .spawn(move || {
                 let options = ServeOptions {
-                    pictures: None,
+                    pictures: Some(folder),
                     secret_served: false,
                     consent_lifetime: 60_000,
                     // A private bus with no permission store: nothing on it is the backend's to change.
@@ -596,6 +648,7 @@ impl Rig {
             bus,
             session,
             _no_daemon: no_daemon,
+            pictures,
         }
     }
 
@@ -1110,6 +1163,57 @@ fn a_window_source_naming_a_window_that_is_not_there_is_refused_and_makes_no_nod
     );
     assert!(stream_nodes(&results).is_empty());
     assert!(!daemon.holds_stream());
+}
+
+/// gnoblin-n8te: Allow in the screenshot consent opened a second "share your screen" consent. The frontend asked first through
+/// `Access` (because the backend served `Screenshot` version 2), then the backend asked its own consent for the same request.
+/// A screenshot asked for as the frontend asks for one is one question, and the picture is written once it is allowed.
+// Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
+#[test]
+fn a_screenshot_the_frontend_asks_for_is_one_question() {
+    let mut rig = Rig::start(None);
+    // An unsandboxed caller the frontend cannot identify, as `gdbus call` is.
+    let caller = rig.caller("");
+    let (response, results) = with_dialogs(&mut rig.input, &[Answer::Allow], || {
+        zbus::block_on(caller.frontend_screenshot())
+    })
+    .expect("Screenshot answers");
+    let offered = rig.input.dialogs.offered.load(Ordering::SeqCst);
+    assert_eq!(offered, 1, "one question: {}", rig.input.dialogs.describe());
+    assert_eq!(response, RESPONSE_OK, "the user allowed the screenshot");
+    let uri = match results.get("uri").map(|uri| &**uri) {
+        Some(Variant::Str(uri)) => uri.to_string(),
+        other => panic!("the answer carries the picture's uri: {other:?}"),
+    };
+    let file = std::path::PathBuf::from(percent_decoded(uri.strip_prefix("file://").expect("a file uri")));
+    assert!(
+        file.starts_with(rig.pictures.path()) && file.is_file(),
+        "the picture is in the pictures folder: {uri}"
+    );
+}
+
+/// `text` with each `%XX` escape of a URI replaced by its byte.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).expect("a UTF-8 path")
 }
 
 /// The compositor's identity for the window titled `title`: the `id` property `window list` prints, which is not the

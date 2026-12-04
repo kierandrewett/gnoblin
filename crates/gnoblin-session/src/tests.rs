@@ -1369,6 +1369,70 @@ fn a_new_autostart_entry_gets_a_fresh_child_while_the_session_is_up() {
     assert!(spawns(effects).iter().any(|(child, _)| *child == added));
 }
 
+/// The autostart entries of the plan, as a configuration lists them.
+fn listed(names: &[&str]) -> Vec<crate::AutostartEntry> {
+    names
+        .iter()
+        .map(|name| crate::AutostartEntry {
+            name: (*name).to_owned(),
+            command: Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn an_autostart_application_that_ended_is_not_started_again_by_a_later_configuration() {
+    // gnoblin-39vp: the user closed the autostart terminal, and saving config.kdl started it again. An entry runs once per session.
+    let mut guardian = up();
+    let both = ["first.desktop", "second.desktop"];
+    guardian.apply(at(
+        100,
+        EventKind::ConfigAccepted {
+            revision: 1,
+            autostart: listed(&both),
+        },
+    ));
+    exited(&mut guardian, FIRST_APP, ExitStatus::Exited(0), 110);
+    let ended = state(&guardian, FIRST_APP);
+    assert!(
+        matches!(ended, ChildState::Stopped | ChildState::Failed),
+        "the application ended: {ended:?}"
+    );
+    let effects = guardian.apply(at(
+        120,
+        EventKind::ConfigAccepted {
+            revision: 2,
+            autostart: listed(&both),
+        },
+    ));
+    assert!(spawns(effects).is_empty(), "a save starts no entry again");
+    assert_eq!(state(&guardian, FIRST_APP), ended);
+    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
+
+    // Dropped, then listed again, the entry starts again: once per listing.
+    guardian.apply(at(
+        130,
+        EventKind::ConfigAccepted {
+            revision: 3,
+            autostart: listed(&["second.desktop"]),
+        },
+    ));
+    let effects = guardian.apply(at(
+        140,
+        EventKind::ConfigAccepted {
+            revision: 4,
+            autostart: listed(&both),
+        },
+    ));
+    let started = spawns(effects);
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(
+        guardian.status(started[0].0).expect("the new child").name,
+        "first.desktop"
+    );
+    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
+}
+
 /// The X11 state the compositor reports for configuration `revision`.
 fn x11_state(guardian: &mut Guardian, now: u64, revision: u64, pending: bool) -> Vec<crate::Effect> {
     guardian.apply(at(

@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use gnoblin_core::host::Rect;
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Obj, Res, Val};
 
@@ -64,20 +65,24 @@ fn rows(ui: &Rc<Ui>, cx: &mut Cx<'_>, owner: Obj, name: &str) -> Res<Vec<(Obj, C
     Ok(made)
 }
 
-/// Puts the lines and the buttons in the card `dialog` (its object and its canvas), and sizes and places it on `screen`.
+/// Puts the lines and the buttons in the card `dialog` (its object and its canvas), and sizes and places it on the screen `screen` (its
+/// rectangle in the compositor's coordinates).
 fn assemble(
     ui: &Rc<Ui>,
     cx: &mut Cx<'_>,
     dialog: (Obj, Cid),
     rows: &[(Obj, Cid, f64)],
     secure: Option<bool>,
-    screen: Option<(f64, f64)>,
+    screen: Option<Rect>,
     part: (&str, Option<u64>),
 ) -> Res<()> {
     let height: f64 = rows.iter().map(|row| row.2 + GAP).sum();
     let total = 2.0 * PAD + height + BUTTON_H;
-    let (x, y) = screen.map_or((0.0, 0.0), |(width, tall)| {
-        (((width - WIDTH) / 2.0).floor(), ((tall - total) / 4.0).floor().max(0.0))
+    let (x, y) = screen.map_or((0.0, 0.0), |screen| {
+        (
+            screen.x + ((screen.width - WIDTH) / 2.0).floor(),
+            screen.y + ((screen.height - total) / 4.0).floor().max(0.0),
+        )
     });
     ui.tweak(dialog.1, |widget| {
         widget.x = x;
@@ -155,7 +160,7 @@ pub(crate) fn make(
     owner: Obj,
     name: &str,
     secure: bool,
-    screen: Option<(f64, f64)>,
+    screen: Option<Rect>,
     client: Option<u64>,
 ) -> Res<(Obj, Cid)> {
     let lines = rows(ui, cx, owner, name)?;
@@ -171,7 +176,7 @@ pub(crate) fn make(
 /// A canvas cannot be made or put in another.
 pub(crate) fn build(ui: &Rc<Ui>, cx: &mut Cx<'_>, me: Obj, cid: Cid, name: &str) -> Res<()> {
     let lines = rows(ui, cx, me, name)?;
-    assemble(ui, cx, (me, cid), &lines, None, ui.primary_screen(), (name, None))
+    assemble(ui, cx, (me, cid), &lines, None, ui.primary_screen_rect(), (name, None))
 }
 
 fn part(ui: &Ui, cid: Cid) -> Option<DialogPart> {

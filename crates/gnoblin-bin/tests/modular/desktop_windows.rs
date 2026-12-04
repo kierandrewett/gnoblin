@@ -129,6 +129,79 @@ fn a_window_that_opens_focused_is_on_top() {
 }
 
 #[test]
+fn a_click_on_the_titlebar_of_a_window_under_another_focuses_and_raises_it() {
+    // gnoblin-jk6h: a left click on another window's titlebar neither focused nor raised it; typing went on to the window before. The
+    // titlebar is the window-frames plugin's, and the stock focus policy runs in another plugin's toolkit.
+    let (_prefix, mut session) = start();
+    let _under = open(&mut session, "under", (600, 450));
+    let _top = open(&mut session, "top", (600, 450));
+    wait_focused(&mut session, "top");
+    let mut at = None;
+    session.wait_for("the lower window has a titlebar", |session| {
+        at = titlebar_of(session, "under");
+        at.is_some()
+    });
+    let (x, y) = at.expect("the titlebar");
+    let top = window_of(&session, "top").expect("the top window");
+    assert!(
+        !(x >= top.x - 8.0 && x <= top.x + top.width + 8.0 && y >= top.y - 40.0 && y <= top.y + top.height + 8.0),
+        "the spot ({x}, {y}) on the lower window's titlebar is clear of the top window's frame: {top:?}"
+    );
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(x as u32, y as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "under");
+    session.wait_for("the window clicked by its titlebar is on top", |session| {
+        let order = stacking(session);
+        let place = |app: &str| {
+            order
+                .iter()
+                .find(|(held, _, _)| held == app)
+                .map(|(_, parent, index)| (*parent, *index))
+        };
+        matches!((place("under"), place("top")), (Some((a, under)), Some((b, top))) if a == b && under > top)
+    });
+    assert!(!flag_of(&session.ipc(), "top", "focused"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn closing_the_focused_window_gives_the_keyboard_to_another_window_of_its_workspace() {
+    // gnoblin-81rw: after the focused window closed, no window had the keyboard.
+    let (_prefix, mut session) = start();
+    let mut first_client = open(&mut session, "first", (500, 400));
+    let mut second = open(&mut session, "second", (500, 400));
+    wait_focused(&mut session, "second");
+    second.close_window(0);
+    session.wait_for("the closed window left the tree", |session| {
+        window_of(session, "second").is_none()
+    });
+    wait_focused(&mut session, "first");
+
+    // A window focused by a click, then closed, hands the keyboard on too.
+    let _third = open(&mut session, "third", (500, 400));
+    wait_focused(&mut session, "third");
+    let first = window_of(&session, "first").expect("the first window");
+    let third = window_of(&session, "third").expect("the third window");
+    // A spot on the first window's content that the third does not cover.
+    let spot = if first.x + 20.0 < third.x {
+        (first.x + 10.0, first.y + first.height / 2.0)
+    } else {
+        (first.x + first.width / 2.0, first.y + first.height - 10.0)
+    };
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(spot.0 as u32, spot.1 as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "first");
+    first_client.close_window(0);
+    session.wait_for("the first window left the tree", |session| {
+        window_of(session, "first").is_none()
+    });
+    wait_focused(&mut session, "third");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
 fn the_launcher_gives_the_keyboard_back_when_it_closes() {
     // gnoblin-x5wt: after Escape, or a launch, typing went nowhere until a click.
     let (_prefix, mut session) = start();
@@ -563,7 +636,7 @@ pub(super) fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
 }
 
 /// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
-fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
+pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
     let mut from = None;
     session.wait_for(&format!("{app} has a titlebar"), |session| {
         from = titlebar_of(session, app);
