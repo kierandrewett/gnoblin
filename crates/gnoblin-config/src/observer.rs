@@ -519,7 +519,7 @@ mod tests {
         }
         ObserverSettings {
             wm: WmOptions {
-                edge_tiling: true,
+                edge_tiling: false,
                 drag_constraint: DragConstraint::MinimumStrip,
                 new_window_focus: NewWindowFocus::Allow,
                 focus_mode: FocusMode::HoverStrict,

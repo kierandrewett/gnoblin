@@ -16,6 +16,9 @@
 //!   left alone.
 //! - `move` and `resize` start the pointer drags of the move and resize bindings. A tiled, fullscreen or maximised window is not dragged. The
 //!   pointer chooses the side or the corner a resize takes.
+//! - A drag on a frame's titlebar is the same move drag, so a drop at a screen edge tiles the window when the seat's `edge_tiling` is on.
+//!   A maximised or snapped window taken by its titlebar goes back to the size it floated at first; a window a tiling layout places is not
+//!   dragged.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -43,6 +46,9 @@ const RESIZE_CORNER_ZONE: f64 = 16.0;
 
 /// A drag a request started ends after this long even when no button edge arrives, so it cannot follow the pointer indefinitely.
 const REQUEST_DRAG_LIMIT_MS: f64 = 30_000.0;
+
+/// How near a screen edge the pointer drops a window a move drag holds for it to tile, in pixels: the move binding's default.
+const SNAP_MARGIN: f64 = 4.0;
 
 /// Every request the compositor makes of a window, in the order of `client_request_kind`.
 const KINDS: [&str; 13] = [
@@ -103,6 +109,8 @@ struct RequestDrag {
     origin: Pt,
     started: f64,
     last: Pt,
+    /// The titlebar's drag: it ends at the frame's release, not at a time limit.
+    by_frame: bool,
 }
 
 /// What the answers to window requests keep for one generation.
@@ -482,6 +490,12 @@ fn begin(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> 
     {
         return false;
     }
+    start_drag(ui, client, make, false)
+}
+
+/// Starts the drag of `rule` for `client` from where the seat's pointer is. A drag `by_frame` (the titlebar's) ends at the frame's release
+/// and has no time limit. False when none starts.
+fn start_drag(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule, by_frame: bool) -> bool {
     let Some((x, y)) = ui.pointer_place() else {
         return false;
     };
@@ -504,6 +518,7 @@ fn begin(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> 
         origin: pointer,
         started,
         last: pointer,
+        by_frame,
     });
     ui.schedule();
     true
@@ -511,7 +526,9 @@ fn begin(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> 
 
 /// Starts the stock move drag for `client`, following the seat's pointer. False when none starts.
 pub(super) fn begin_move(ui: &Rc<Ui>, client: u64) -> bool {
-    begin(ui, client, |_, _| DragRule::Move { snap: Some(4.0) })
+    begin(ui, client, |_, _| DragRule::Move {
+        snap: Some(SNAP_MARGIN),
+    })
 }
 
 /// Starts the stock resize drag for `client`. The corner or the side is chosen from where the pointer is.
@@ -519,6 +536,87 @@ pub(super) fn begin_resize(ui: &Rc<Ui>, client: u64) -> bool {
     begin(ui, client, |bounds, at| DragRule::Resize {
         grip: GripChoice::from_member(resize_grip(bounds, at)),
     })
+}
+
+/// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer, and a drop
+/// at a screen edge tiles it when the seat's `edge_tiling` is on. `travelled` is how far the pointer went from the press before the press
+/// became a drag: the window goes that far first, so the titlebar stays where it was taken. A maximised or snapped window first goes back
+/// to the size it floated at, under the pointer at the same place across its width. False when none starts: the window is gone or
+/// fullscreen, or a tiling layout places it.
+pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) -> bool {
+    if !alive(ui, client) || nodes::flag(&ui.g, client, "fullscreen") {
+        return false;
+    }
+    let Some((x, _)) = ui.pointer_place() else {
+        return false;
+    };
+    let at = nodes::rect_of(&ui.g, client);
+    let floated = if nodes::flag(&ui.g, client, "maximised") {
+        let kept = ui
+            .policy
+            .borrow()
+            .requests
+            .kept
+            .get(&client)
+            .and_then(|rests| rests.floating);
+        unmaximise(ui, client);
+        kept
+    } else {
+        let snap = look(ui.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
+        if snap.is_some() {
+            let _ = edit(ui.ctx, |st| Ok(st.unsnap_client(client, true)));
+        }
+        snap.map(|snap| snap.floating)
+    };
+    let moved = match floated {
+        Some(back) => {
+            let share = if at.width > 0.0 {
+                ((x - at.x) / at.width).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            Rect::new(x - share * back.width, at.y + travelled.1, back.width, back.height)
+        }
+        None if nodes::flag(&ui.g, client, "tiled") => return false,
+        None => Rect::new(at.x + travelled.0, at.y + travelled.1, at.width, at.height),
+    };
+    nodes::write_rect(&ui.g, client, &moved);
+    start_drag(
+        ui,
+        client,
+        |_, _| DragRule::Move {
+            snap: Some(SNAP_MARGIN),
+        },
+        true,
+    )
+}
+
+/// The titlebar's drag follows the pointer to where it is now.
+pub(crate) fn follow_frame_move(ui: &Rc<Ui>) {
+    if ui
+        .policy
+        .borrow()
+        .requests
+        .drag
+        .as_ref()
+        .is_some_and(|drag| drag.by_frame)
+    {
+        follow(ui, false);
+    }
+}
+
+/// The titlebar was let go: its drag ends, and a drop at a screen edge tiles the window.
+pub(crate) fn end_frame_move(ui: &Rc<Ui>) {
+    if ui
+        .policy
+        .borrow()
+        .requests
+        .drag
+        .as_ref()
+        .is_some_and(|drag| drag.by_frame)
+    {
+        end(ui);
+    }
 }
 
 /// Moves the drag to the pointer's place now. A window that is gone or an expired limit ends the drag.
@@ -532,7 +630,7 @@ fn follow(ui: &Rc<Ui>, ending: bool) {
     if !alive(ui, drag.client) {
         return;
     }
-    if !ending && clock(ui) - drag.started >= REQUEST_DRAG_LIMIT_MS {
+    if !ending && !drag.by_frame && clock(ui) - drag.started >= REQUEST_DRAG_LIMIT_MS {
         ui.policy.borrow_mut().requests.drag = Some(drag);
         end(ui);
         return;
@@ -590,9 +688,16 @@ fn pointer_moved(ui: &Rc<Ui>) {
 }
 
 /// How long until the drag's limit, in milliseconds. The pointer wakes the toolkit itself (`pointer_moved`), so the limit is all a drag
-/// that holds still waits for.
+/// that holds still waits for. The titlebar's drag has none.
 pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
-    let started = ui.policy.borrow().requests.drag.as_ref().map(|drag| drag.started)?;
+    let started = ui
+        .policy
+        .borrow()
+        .requests
+        .drag
+        .as_ref()
+        .filter(|drag| !drag.by_frame)
+        .map(|drag| drag.started)?;
     let left = (started + REQUEST_DRAG_LIMIT_MS - clock(ui)).max(0.0);
     Some(left.ceil() as u64)
 }

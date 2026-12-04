@@ -358,9 +358,14 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
         pointer.move_to(right.0 + step * 10, right.1);
     }
     pointer.button(BUTTON_LEFT, false);
-    session.wait_for("dragging the right edge widens the window", |session| {
-        window_of(session, "edges").is_some_and(|window| window.width >= before.width + 80.0 && window.x == before.x)
-    });
+    // The whole drag, so the corner below is measured from where it ended: a wait for less let the window grow on after it.
+    session.wait_for(
+        "dragging the right edge widens the window by the 100 pixels the pointer went",
+        |session| {
+            window_of(session, "edges")
+                .is_some_and(|window| window.width == before.width + 100.0 && window.x == before.x)
+        },
+    );
 
     let before = window_of(&session, "edges").expect("the window");
     let corner = (
@@ -545,5 +550,93 @@ fn alt_f7_and_alt_f8_move_and_resize_a_window_with_the_keys_return_keeps_it_and_
         !shows(session, RESIZE_HINT) && rect_of(session, "keys") == Some((x, y, width, height))
     });
     wait_focused(&mut session, "keys");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Where to take the titlebar of the window of `app`: its title area, left of the buttons, at the height of the maximise (or restore)
+/// button's middle.
+fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
+    let window = window_of(session, app)?;
+    let (_, rect) = button_of(session, app, "window-maximize-symbolic")
+        .or_else(|| button_of(session, app, "window-restore-symbolic"))?;
+    Some((window.x + 40.0, rect.1 + rect.3 / 2.0))
+}
+
+/// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
+fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
+    let mut from = None;
+    session.wait_for(&format!("{app} has a titlebar"), |session| {
+        from = titlebar_of(session, app);
+        from.is_some()
+    });
+    let (x, y) = from.expect("the titlebar");
+    assert!(
+        y >= 4.0,
+        "the titlebar of {app} is on the output: {:?}",
+        window_of(session, app)
+    );
+    let (x, y) = (x as u32, y as u32);
+    pointer.move_to(x, y);
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10_i64 {
+        let along = |a: u32, b: u32| (i64::from(a) + (i64::from(b) - i64::from(a)) * step / 10) as u32;
+        pointer.move_to(along(x, to.0), along(y, to.1));
+    }
+    pointer.button(BUTTON_LEFT, false);
+}
+
+#[test]
+fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_or_maximised_window_gives_its_size_back()
+{
+    // Edge snap is on by default: a titlebar drag is the window policy's move drag, so a drop on the left edge tiles the window to the
+    // left half. Taken by its titlebar again, the tiled window goes back to the size it floated at, and so does a maximised one.
+    let (_prefix, mut session) = start();
+    // The first window is placed in the corner with its titlebar above the output; the second is placed clear of it.
+    let _first = open(&mut session, "first", (200, 150));
+    let _window = open(&mut session, "snap", (400, 300));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let floating = window_of(&session, "snap").expect("the window");
+
+    drag_titlebar(&mut session, &mut pointer, "snap", (1, 300));
+    session.wait_for("a drop on the left edge tiles the window to the left half", |session| {
+        window_of(session, "snap").is_some_and(|window| {
+            window.x <= 8.0
+                && window.width > floating.width
+                && window.width <= f64::from(SCREEN.0) / 2.0
+                && window.height >= f64::from(SCREEN.1) * 0.8
+        })
+    });
+
+    drag_titlebar(&mut session, &mut pointer, "snap", (500, 300));
+    session.wait_for(
+        "taken off the edge, the window has its floating size again",
+        |session| {
+            window_of(session, "snap").is_some_and(|window| {
+                window.width == floating.width && window.height == floating.height && window.x > 8.0
+            })
+        },
+    );
+
+    let mut maximise = None;
+    session.wait_for("the titlebar has a maximise button", |session| {
+        maximise = button_of(session, "snap", "window-maximize-symbolic");
+        maximise.is_some()
+    });
+    let (x, y) = middle(maximise.expect("the maximise button").1);
+    pointer.move_to(x, y);
+    pointer.click(BUTTON_LEFT);
+    session.wait_for("the window is maximised", |session| {
+        flag_of(&session.ipc(), "snap", "maximised") && fills(session, "snap")
+    });
+
+    drag_titlebar(&mut session, &mut pointer, "snap", (600, 400));
+    session.wait_for(
+        "dragged off, the maximised window has its floating size again",
+        |session| {
+            !flag_of(&session.ipc(), "snap", "maximised")
+                && window_of(session, "snap")
+                    .is_some_and(|window| window.width == floating.width && window.height == floating.height)
+        },
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

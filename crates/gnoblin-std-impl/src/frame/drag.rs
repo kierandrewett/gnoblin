@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use gnoblin_core::host::Value;
 use gnoblin_object::Val;
 
 use super::client::{Hook, Win};
@@ -18,6 +17,9 @@ pub(crate) const MIDDLE: u64 = 274;
 
 /// Two presses within this many milliseconds are a double click.
 const DOUBLE_CLICK_MS: f64 = 500.0;
+
+/// How far the pointer goes from a press on a drag area before the press is a drag, in pixels.
+const DRAG_THRESHOLD: f64 = 4.0;
 
 /// A `frame_press_event`.
 pub(crate) fn press_event(x: f64, y: f64, button: u64) -> Val {
@@ -75,11 +77,18 @@ pub(crate) fn press(ui: &Rc<Ui>, drag: u64, x: f64, y: f64, button: u64) -> Resu
         ui.drag_edit(drag, |held| held.last_press = None);
         return actions::gesture(ui, frame, en::GESTURE_DOUBLE_CLICK);
     }
-    ui.drag_edit(drag, |held| held.from = Some((x, y)));
+    ui.drag_edit(drag, |held| {
+        held.from = Some((x, y));
+        held.moving = false;
+    });
     Ok(())
 }
 
-/// A motion: moves the window while a left-button drag is going. Answers whether it was one, which stops the event.
+/// A motion: while a left-button drag is going, the window follows the pointer. Answers whether it was one, which stops the event.
+///
+/// Once the pointer has gone `DRAG_THRESHOLD` from the press, the drag is the window policy's move drag, as a client's `move` request
+/// starts it: the window follows the seat's pointer, a maximised or snapped one goes back to the size it floated at, and a drop at a screen
+/// edge tiles it when the seat's `edge_tiling` is on.
 pub(crate) fn motion(ui: &Rc<Ui>, drag: u64, x: f64, y: f64) -> bool {
     let Some(state) = ui.drag_state(drag) else {
         return false;
@@ -87,20 +96,32 @@ pub(crate) fn motion(ui: &Rc<Ui>, drag: u64, x: f64, y: f64) -> bool {
     let Some((from_x, from_y)) = state.from else {
         return false;
     };
+    if state.moving {
+        crate::policy::follow_frame_move(ui);
+        return true;
+    }
     let Some(node) = ui.frame_node_alive(state.frame) else {
         return true;
     };
-    let win = Win::of(ui, node);
-    for (key, by) in [("x", x - from_x), ("y", y - from_y)] {
-        let target = ui.node(node);
-        if let Err(error) = target.set(key, Value::Double(win.number(key) + by)) {
-            ui.warn(&format!("the host refused {key} ({error})"));
-        }
+    let travelled = (x - from_x, y - from_y);
+    if travelled.0.hypot(travelled.1) < DRAG_THRESHOLD {
+        return true;
+    }
+    if crate::policy::begin_frame_move(ui, node, travelled) {
+        // A press that became a drag is not the first click of a double click: a quick press after the drop takes the window again.
+        ui.drag_edit(drag, |held| {
+            held.moving = true;
+            held.last_press = None;
+        });
+    } else {
+        // A window the drag does not take (one a tiling layout places) stays put until the next press.
+        ui.drag_edit(drag, |held| held.from = None);
     }
     true
 }
 
-/// A release: ends the drag. Answers whether one was going, which stops the event.
+/// A release: ends the drag, which tiles the window when it is dropped at a screen edge. Answers whether one was going, which stops the
+/// event.
 pub(crate) fn release(ui: &Rc<Ui>, drag: u64, x: f64, y: f64, button: u64) -> Result<bool, String> {
     let Some(state) = ui.drag_state(drag) else {
         return Ok(false);
@@ -108,10 +129,16 @@ pub(crate) fn release(ui: &Rc<Ui>, drag: u64, x: f64, y: f64, button: u64) -> Re
     if let Some(node) = ui.frame_node_alive(state.frame) {
         crate::policy::on_client_edge(ui, node, "release");
     }
+    if state.moving {
+        crate::policy::end_frame_move(ui);
+    }
     ui.frame_button(state.frame, Hook::Release, x, y, button)?;
     let dragging = state.from.is_some();
     if dragging {
-        ui.drag_edit(drag, |held| held.from = None);
+        ui.drag_edit(drag, |held| {
+            held.from = None;
+            held.moving = false;
+        });
     }
     Ok(dragging)
 }

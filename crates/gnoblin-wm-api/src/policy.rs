@@ -64,7 +64,7 @@ impl WmOptions {
     /// The defaults of the configuration reference, which are the values a session gets when its
     /// configuration omits the keys. A constant, so a table of defaults can be one too.
     pub const DEFAULT: Self = Self {
-        edge_tiling: false,
+        edge_tiling: true,
         drag_constraint: DragConstraint::WorkArea,
         new_window_focus: NewWindowFocus::Prevent,
         focus_mode: FocusMode::Click,

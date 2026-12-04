@@ -1787,7 +1787,7 @@ since = "0.2.0"
 key = "edge-tiling"
 kind = "bool"
 accepted = "a boolean"
-default = { bool = false }
+default = { bool = true }
 doc = "Drag a window to a screen edge to tile it."
 since = "0.2.0"
 
