@@ -543,6 +543,58 @@ fn a_listener_of_created_is_told_of_the_windows_there() {
     rig.finish();
 }
 
+/// The plugins of one host share its thread and its tree link, and one dispatch serves them all. Whichever generation's dispatch
+/// pumps the link, a window that appears afterwards is in the `clients` of every generation that serves: each plugin finds it.
+#[test]
+fn a_window_that_appears_is_in_the_clients_of_every_generation_of_the_thread_whichever_dispatch_pumped() {
+    let rig = Rig::new("model_created_replays", &[]);
+    rig.settle();
+    let second = host::open_generation("second plugin").expect("a second generation opens");
+    // SAFETY: `tree_attach` is a function of the core's table.
+    assert_eq!(
+        unsafe { (host::api().tree_attach)(second, abi::ATTACH_HOLDER) },
+        abi::E_OK
+    );
+    let mut raw: *const abi::GnoblinObjectApi = std::ptr::null();
+    // SAFETY: `raw` is a live local the library writes.
+    let code = unsafe { (host::api().object_api)(second, GnoblinStr::borrowed("gnoblin.model"), &raw mut raw) };
+    assert_eq!(code, abi::E_OK, "{}", last_error());
+    // SAFETY: the table `object_api` returns is static.
+    let api = Api::new(unsafe { &*raw }, second, last_error);
+    let gnoblin = api
+        .create(api.class("gnoblin").expect("the service class"), &[])
+        .expect("the service");
+    let clients = member_of(api, gnoblin, abi::MEMBER_PROPERTY, "clients")
+        .and_then(|member| api.get(gnoblin, member))
+        .expect("the clients")
+        .object()
+        .expect("an object");
+    let find = |id: &str| {
+        member_of(api, clients, abi::MEMBER_METHOD, "get")
+            .and_then(|member| api.call(clients, member, &[Val::Text(id.to_owned())]))
+            .expect("a lookup")
+    };
+    assert!(
+        find("3").object().is_ok(),
+        "the second plugin finds a window that was there"
+    );
+
+    // Only the first generation dispatches, as the plugin host's one loop does.
+    rig.open(7, "seven", "app.seven");
+    assert!(
+        rig.call(rig.clients(), "get", &[Val::Text("7".to_owned())])
+            .expect("a lookup")
+            .object()
+            .is_ok(),
+        "the generation that pumped finds the new window"
+    );
+    assert!(
+        find("7").object().is_ok(),
+        "the other generation of the thread finds the new window too"
+    );
+    host::close_generation(second);
+}
+
 /// The plugin reads the tree a batch at a time: a window that opens and closes inside one batch is gone by the time the batch is read, so
 /// the plugin is told of neither (`created` and `closed` are a pair, and a plugin that hears the first hears the second). A window that
 /// a batch of its own told of closes in a later batch and is told closed. A plugin that wants to close a window and see it close waits

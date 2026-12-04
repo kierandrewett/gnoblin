@@ -495,17 +495,30 @@ pub(crate) fn discard_events() {
 /// The plugin thread's own turn of work: reads the tree link, applies what it sent, and publishes what that brings with the
 /// timers that fell due and the programs that ended.
 ///
+/// The plugins of one host share the thread and its one tree link, so the batch is read by the object model of every generation
+/// that serves on the thread, in load order, and by the model of `ctx` when it is not one of them (a generation being staged): each
+/// plugin's `clients`, focus and pointer hits follow the windows that come and go, whichever generation's dispatch pumped.
+///
 /// # Errors
 ///
 /// The tree link failed or a change batch was missed. The tree is dropped (the plugin must attach again).
 fn pump_into_host(ctx: GnoblinCtx) -> Result<(), String> {
     let events = session::with(session::Session::pump)?;
-    if let Some(generation) = decode(KIND_CTX, ctx) {
+    let own = decode(KIND_CTX, ctx);
+    if let Some(generation) = own {
         for line in session::with(|session| std::mem::take(&mut session.told)) {
             notice(generation, &line);
         }
     }
-    crate::model::pumped(ctx, &events);
+    let mut readers = HOST.active_on_this_thread();
+    if let Some(generation) = own
+        && !readers.contains(&generation)
+    {
+        readers.insert(0, generation);
+    }
+    for generation in readers {
+        crate::model::pumped(encode(KIND_CTX, generation), &events);
+    }
     for event in events {
         HOST.publish(event);
     }

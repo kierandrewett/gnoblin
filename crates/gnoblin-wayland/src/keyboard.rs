@@ -802,7 +802,7 @@ impl State {
         if made + released > 0 {
             log::info!(
                 area = "claim",
-                "the shell's seat claims were applied: {made} made, {released} released"
+                "the plugin's seat claims were applied: {made} made, {released} released"
             );
         }
     }
