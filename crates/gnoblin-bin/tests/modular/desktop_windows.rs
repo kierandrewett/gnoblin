@@ -842,3 +842,96 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// Whether two rectangles are within half a pixel of each other on every side.
+fn near(a: Rect4, b: Rect4) -> bool {
+    [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)]
+        .iter()
+        .all(|(one, other)| (one - other).abs() < 0.5)
+}
+
+#[test]
+fn super_right_drag_holds_the_far_corner_whatever_size_the_client_draws_and_super_drag_unmaximises() {
+    // gnoblin-06sn: a Super+right-drag from the top left resized the window from that corner, and a terminal that drew a size of whole
+    // character cells kept the corner the drag wrote, so the bottom and right edges moved by what it took off (4 to 12 pixels). A
+    // Super+drag on a maximised window did nothing.
+    let (_prefix, mut session) = start();
+    let _filler = open(&mut session, "filler", (300, 200));
+    let mut client = open(&mut session, "cells", (400, 300));
+    wait_focused(&mut session, "cells");
+    // The window is placed under its titlebar a turn after it maps, clear of the first one.
+    session.wait_for("cells is placed under its titlebar", |session| {
+        titlebar_of(session, "cells").is_some() && rect_of(session, "cells").is_some_and(|rect| rect.1 > 0.0)
+    });
+    let (x, y, width, height) = rect_of(&session, "cells").expect("the window");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+
+    // From the top-left quarter: the top-left corner moves 44 to the right and 22 down.
+    let press = ((x + 30.0) as u32, (y + 30.0) as u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_RIGHT, true);
+    for step in 1..=11 {
+        pointer.move_to(press.0 + 4 * step, press.1 + 2 * step);
+    }
+    let given = (x + 44.0, y + 22.0, width - 44.0, height - 22.0);
+    session.wait_for("the drag moves the top-left corner", |session| {
+        rect_of(session, "cells") == Some(given)
+    });
+    pointer.button(BUTTON_RIGHT, false);
+    keys.release_super();
+    session.wait_for("the client is configured to the size the drag gave it", |_| {
+        client.roundtrip();
+        client.configured(0) == Some((given.2 as i32, given.3 as i32))
+    });
+    // The client draws whole cells of 12 by 17, as a terminal does: 348 by 272 for 356 by 278.
+    let drawn = (given.2 as i32 / 12 * 12, given.3 as i32 / 17 * 17);
+    assert_eq!(drawn, (348, 272), "the cells round the size down");
+    client.commit_geometry(0, (0, 0, drawn.0, drawn.1));
+    let held = (
+        x + width - f64::from(drawn.0),
+        y + height - f64::from(drawn.1),
+        f64::from(drawn.0),
+        f64::from(drawn.1),
+    );
+    session.wait_for(
+        "the window has the client's size, its bottom-right corner where it was",
+        |session| rect_of(session, "cells") == Some(held),
+    );
+
+    // Maximised by the client, the window is taken by a Super+drag: it goes back to the size it floated at, held at the press at the
+    // same share of its width and height, and moves with the pointer.
+    client.maximize(0);
+    session.wait_for("the window is maximised", |session| {
+        flag_of(&session.ipc(), "cells", "maximised") && fills(session, "cells")
+    });
+    let filled = rect_of(&session, "cells").expect("the window");
+    let press = (500_u32, 400_u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(press.0 - 10 * step, press.1 - 5 * step);
+    }
+    let (across, down) = (
+        (f64::from(press.0) - filled.0) / filled.2,
+        (f64::from(press.1) - filled.1) / filled.3,
+    );
+    let moved = (
+        f64::from(press.0) - across * held.2 - 100.0,
+        f64::from(press.1) - down * held.3 - 50.0,
+        held.2,
+        held.3,
+    );
+    session.wait_for(
+        "the Super+drag takes the window out of maximised and moves it",
+        |session| {
+            !flag_of(&session.ipc(), "cells", "maximised")
+                && rect_of(session, "cells").is_some_and(|rect| near(rect, moved))
+        },
+    );
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

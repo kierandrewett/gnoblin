@@ -286,6 +286,9 @@ A window dropped at a screen edge snaps to it while `edge-tiling` is on, which i
 - `nearest`: the nearest edge.
 - `top_left`, `top_right`, `bottom_left` or `bottom_right`: always that corner.
 
+A move drag on a maximised window restores the window to the size it had before, under the pointer, and then moves it. A
+resize drag keeps the edges you are not dragging in place, also when the application rounds its size, as a terminal does.
+
 Both classes are in the reference: [MoveBinding](/reference/std/move-binding) and [ResizeBinding](/reference/std/resize-binding).
 
 For touchpad swipes and pinches that run a command, see [Input devices](/guides/input-devices#touchpad-gestures).

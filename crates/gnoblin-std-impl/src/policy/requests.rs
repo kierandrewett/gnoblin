@@ -358,6 +358,50 @@ pub(crate) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
     true
 }
 
+/// The move binding (Super+drag) took a maximised window: it leaves maximised and goes back to the size it floated at, placed so the
+/// press holds it at the same share of its width and height as it held the maximised window; the drag then moves it from there. False
+/// when the window is not maximised, or is fullscreen. The plugin that maximised the window may be another one than the binding's, so
+/// the rectangle it floated at is the library's record of it, which every maximise writes, when this plugin kept none.
+pub(crate) fn unmaximise_under(ui: &Rc<Ui>, client: u64, press: (f64, f64)) -> bool {
+    if !alive(ui, client) || !nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
+        return false;
+    }
+    let at = nodes::rect_of(&ui.g, client);
+    let kept = ui
+        .policy
+        .borrow()
+        .requests
+        .kept
+        .get(&client)
+        .and_then(|rests| rests.floating)
+        .or_else(|| {
+            look(ui.ctx, |st| {
+                Ok(st.rec.get(&client).and_then(|rec| rec.state.float_rect()))
+            })
+            .ok()
+            .flatten()
+        });
+    unmaximise(ui, client);
+    if let Some(back) = kept {
+        let share = |offset: f64, size: f64| {
+            if size > 0.0 {
+                (offset / size).clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
+        };
+        let (across, down) = (share(press.0 - at.x, at.width), share(press.1 - at.y, at.height));
+        let placed = Rect::new(
+            press.0 - across * back.width,
+            press.1 - down * back.height,
+            back.width,
+            back.height,
+        );
+        nodes::write_rect(&ui.g, client, &placed);
+    }
+    true
+}
+
 /// Covers the whole output and goes last among its siblings. Refused (false) when the window is fullscreen already.
 fn enter_fullscreen(ui: &Rc<Ui>, client: u64) -> bool {
     if nodes::flag(&ui.g, client, "fullscreen") {

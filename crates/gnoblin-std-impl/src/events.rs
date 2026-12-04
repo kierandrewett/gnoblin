@@ -199,6 +199,9 @@ impl State {
                         self.unverified.insert(id);
                     }
                 }
+                if property == "width" || property == "height" {
+                    self.hold_resize_edge(id, property == "width");
+                }
                 if property == "x" || property == "y" {
                     self.dialogs_follow(id);
                 }
@@ -216,7 +219,64 @@ impl State {
             // The layout pass reads these three flags of every window of a workspace (`plan_workspace`): it reads them again.
             self.scan_again(id);
         }
+        if matches!(property, "fullscreen" | "maximised")
+            && let Some(rec) = self.rec.get_mut(&id)
+        {
+            // The window fills an area now, or leaves it: a resize's held edges are no longer where it is.
+            rec.anchor = None;
+        }
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
+    }
+
+    /// The client drew a width (`width`) or a height: a window a pointer resize holds the opposite edge of moves so that edge stays where
+    /// the drag put it, whatever size the client chose ([`crate::state::ResizeAnchor`]). A window somebody else moved since the drag
+    /// wrote its corner is let go.
+    fn hold_resize_edge(&mut self, id: NodeId, width: bool) {
+        let now = nodes::rect_of(&self.g, id);
+        let Some(rec) = self.rec.get_mut(&id) else {
+            return;
+        };
+        let Some(mut anchor) = rec.anchor else {
+            return;
+        };
+        if (now.x, now.y) != anchor.at {
+            rec.anchor = None;
+            return;
+        }
+        let held = if width { &mut anchor.right } else { &mut anchor.bottom };
+        let Some(edge) = *held else {
+            return;
+        };
+        if anchor.ended {
+            *held = None;
+        }
+        let (key, place) = if width {
+            ("x", edge - now.width)
+        } else {
+            ("y", edge - now.height)
+        };
+        if width {
+            anchor.at.0 = place;
+        } else {
+            anchor.at.1 = place;
+        }
+        rec.anchor = (anchor.right.is_some() || anchor.bottom.is_some()).then_some(anchor);
+        let was = if width { now.x } else { now.y };
+        if place != was {
+            // The rectangle the window floats at, when the drag's end took it from here, moves with it.
+            rec.state.map_float_rect(|rect| {
+                let mut rect = *rect;
+                if (rect.x, rect.y) == (now.x, now.y) {
+                    if width {
+                        rect.x = place;
+                    } else {
+                        rect.y = place;
+                    }
+                }
+                rect
+            });
+            nodes::write_num(&self.g, id, key, place);
+        }
     }
 
     /// A dialog moves with its parent.

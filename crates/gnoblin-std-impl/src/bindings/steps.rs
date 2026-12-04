@@ -97,6 +97,16 @@ impl Sides {
         }
     }
 
+    /// Whether the left side moves: the right one is then held where it is.
+    pub(crate) fn moves_left(self) -> bool {
+        self.left
+    }
+
+    /// Whether the top side moves: the bottom one is then held where it is.
+    pub(crate) fn moves_top(self) -> bool {
+        self.top
+    }
+
     /// The `STD_SIDE_*` flags of the sides.
     pub(crate) fn flags(self) -> u32 {
         [
