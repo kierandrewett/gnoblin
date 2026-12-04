@@ -1,4 +1,4 @@
-//! A pose: a position, a rotation matrix and one scale. `data/js/gnoblin-core/math/transform.ts`, in the same arithmetic.
+//! A pose: a position, a rotation matrix and one scale, in the arithmetic of the removed TypeScript library.
 //!
 //! Rotations are Euler angles in radians about X, then Y, then Z: the matrix is `Rz * Ry * Rx`, row-major.
 

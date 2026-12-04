@@ -1,4 +1,4 @@
-//! A view of a workspace: the windows on it, drawn without moving them. `data/js/gnoblin-std/scene_mirror.ts` is the reference.
+//! A view of a workspace: the windows on it, drawn without moving them. The removed TypeScript library's scene mirror was the reference.
 //!
 //! A holder node under the view holds one child view for each window of the workspace, put where the window is in the workspace's
 //! area; the holder's scale and offset fit the area to the view. The mirror follows the workspace: it runs from the scene's turn, after

@@ -42,7 +42,7 @@ impl Generation {
     fn open() -> Generation {
         let lock = process_lock();
         host::reset_session();
-        let ctx = host::open_generation("guest-operations", abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation("guest-operations").expect("a generation opens");
         let mut raw: *const abi::GnoblinObjectApi = std::ptr::null();
         // SAFETY: `raw` is a live local the library writes.
         let code = unsafe { (host::api().object_api)(ctx, GnoblinStr::borrowed("gnoblin.model"), &raw mut raw) };

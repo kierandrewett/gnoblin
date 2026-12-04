@@ -119,10 +119,10 @@ fn a_generation_staged_during_a_reload_begins_a_transition_while_the_serving_one
     let _lock = process_lock();
     let _comp = session();
     let api = table();
-    let serving = host::open_generation("serving", abi::LANG_NATIVE).expect("a generation opens");
+    let serving = host::open_generation("serving").expect("a generation opens");
     assert_eq!(begin(api, serving), abi::E_OK, "{}", last_error());
     // The new generation's `init` runs while the old one still serves: its transition is its own.
-    let staged = host::stage_generation("staged", abi::LANG_NATIVE);
+    let staged = host::stage_generation("staged");
     assert_eq!(
         begin(api, staged),
         abi::E_OK,
@@ -150,11 +150,11 @@ fn a_transition_left_staging_by_a_retired_generation_holds_nothing_of_the_next()
     let _lock = process_lock();
     let comp = session();
     let api = table();
-    let old = host::open_generation("old", abi::LANG_NATIVE).expect("a generation opens");
+    let old = host::open_generation("old").expect("a generation opens");
     assert_eq!(begin(api, old), abi::E_OK, "{}", last_error());
     // The generation retires without committing or aborting.
     host::close_generation(old);
-    let new = host::open_generation("new", abi::LANG_NATIVE).expect("a generation opens");
+    let new = host::open_generation("new").expect("a generation opens");
     // A plain write of the new generation reaches the tree: the old generation's stage does not hold it.
     assert_eq!(set_opacity(api, new, 0.5), abi::E_OK, "{}", last_error());
     assert_eq!(

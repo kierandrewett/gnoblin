@@ -1,6 +1,6 @@
 //! `display`: one viewport presented on one output (`single`), copied to several (`mirror`) or stretched over their union (`span`).
 //!
-//! `data/js/gnoblin-std/display/display.ts` is the reference. The library's display (`displays.rs`) holds the selectors, the mode and
+//! The display class of the removed TypeScript library was the reference. The library's display (`displays.rs`) holds the selectors, the mode and
 //! what the display presents now; this class checks what a shell writes and gives the objects of what the library holds.
 
 use gnoblin_core_abi::GnoblinCtx;

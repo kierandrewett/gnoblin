@@ -196,12 +196,10 @@ fn candidate_lines(candidates: &[Candidate]) -> String {
         }
         let _ = write!(lines, "  {:<width$}  {}", candidate.name, candidate.location.display());
         match &candidate.target {
-            Ok(target) => {
-                if target.path != candidate.location {
-                    let _ = write!(lines, " -> {}", target.path.display());
-                }
-                let _ = write!(lines, "  ({})", target.language);
+            Ok(target) if target.path != candidate.location => {
+                let _ = write!(lines, " -> {}", target.path.display());
             }
+            Ok(_) => {}
             Err(problem) => {
                 let _ = write!(lines, "  (unusable: {problem})");
             }

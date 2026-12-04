@@ -9,7 +9,7 @@ pub enum Tier {
     CommandLine = 1,
     /// Tier 2: `GNOBLIN_SHELL`.
     Environment = 2,
-    /// Tier 3: `$XDG_CONFIG_HOME/gnoblin/shell.<ext>`.
+    /// Tier 3: `$XDG_CONFIG_HOME/gnoblin/shell.so`.
     UserConfig = 3,
     /// Tier 4: `$XDG_DATA_HOME/gnoblin/shells/`.
     UserShells = 4,

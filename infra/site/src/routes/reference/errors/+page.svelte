@@ -16,12 +16,12 @@
 </svelte:head>
 
 <h1>Errors</h1>
-<p class="ref-lede">One set of codes covers every failure of the API, the same in TypeScript, Python and Rust.</p>
+<p class="ref-lede">One set of codes covers every failure of the API.</p>
 
 <h2 id="codes">Codes <span class="cnt">{e.rows.length}</span></h2>
 <ErrorTable rows={e.rows} anchors label="Error codes" />
 
 <h2 id="failures">Failures</h2>
 <div class="ref-prose">
-    {#each Object.entries(e.prose) as [lang, html] (lang)}<p data-only={lang}>{@html html}</p>{/each}
+    <p>{@html e.prose}</p>
 </div>

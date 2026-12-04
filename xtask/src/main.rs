@@ -8,10 +8,9 @@ mod compat_report;
 mod deps;
 mod dist;
 mod dist_check;
+mod docs_blocks;
 mod docs_coverage;
 mod docs_examples;
-mod docs_parity;
-mod docs_tabs;
 mod dupes;
 mod elf;
 mod gen_proto;
@@ -21,7 +20,6 @@ mod logging;
 mod metadata;
 mod native_libs;
 mod native_probe;
-mod oracle;
 mod profiles;
 mod protocol_crates;
 mod stage;
@@ -50,15 +48,13 @@ subcommands:
   dupes              fail on a struct or enum two crates declare twice
   dupes --warn       the same report, printing every hit and exiting zero
   logging            fail on a direct logging-crate dependency or a stock print in library code
-  docs-parity        fail on a documented gnoblin name the implemented surface lacks, unless allow-listed
   docs-coverage [--fail] [--counts]
                      count the schema tables (classes, properties, methods, parameters, signals, signal fields, variants,
                      enums, enum values, callbacks) that have no description comment, and the files without a title;
                      report-only, or with --fail exit 1 on a gap; see xtask/src/docs_coverage.rs
-  docs-examples [--lang typescript|python|rust]... [--out DIR] [PAGE.md ...]
-                     check the examples of every `::: tabs` group of docs/ in its own language: tsc over the installed
-                     declarations, pyright over the installed stubs, cargo check against the SDK crates; a failure names the
-                     page and the line; see xtask/src/docs_examples.rs
+  docs-examples [--out DIR] [PAGE.md ...]
+                     cargo check every fenced Rust example of docs/ against the SDK crates; a failure
+                     names the page and the line; see xtask/src/docs_examples.rs
   compat-report --json  the same report as JSON
   dist install|uninstall --prefix P [--destdir D] [--profile NAME] [--libdir NAME]
                      install or remove the session tree; see xtask/src/dist.rs
@@ -76,11 +72,8 @@ subcommands:
                      with --std)
   gen-sdks [--out DIR] [--check] [--update] [--target NAME]
                      write a readable copy of every generated SDK file to target/sdk; --check proves the generator renders
-                     deterministically, its Python compiles and the public surface and the C ABI match their locks; --update
+                     deterministically and the public surface and the C ABI match their locks; --update
                      records an additive change in crates/gnoblin-schema/schema/lock; see xtask/src/gen_sdks.rs
-  oracle record | check [--repeat N] | list
-                     write, or prove stable, the golden fixtures recorded from the TypeScript std for the native std port;
-                     see xtask/src/oracle.rs
   protocol-crates [--check]  write the manifests of the Wayland protocol crates (crates/protocols) and their aggregate from
                      xtask/protocols.toml, or with --check fail when a generated file is stale or the table and the tree differ";
 
@@ -100,7 +93,6 @@ fn main() -> ExitCode {
         ("native-libs", []) => native_libs::run(),
         ("stage", _) => stage::run(&rest),
         ("watch-shell", _) => watch_shell::run(&rest),
-        ("docs-parity", []) => docs_parity::run(),
         ("docs-coverage", _) => docs_coverage::run(&rest),
         ("docs-examples", _) => docs_examples::run_examples(&rest),
         ("compat-report", []) => compat_report::run(false),
@@ -113,8 +105,7 @@ fn main() -> ExitCode {
         ("dist-check", _) => dist_check::run(&rest),
         ("abi-check", _) => abi_check::run_check(&rest),
         ("abi-header", _) => abi_check::run_header(&rest),
-        ("oracle", _) => oracle::run(&rest),
-        ("deps" | "gen-proto" | "dupes" | "compat-report" | "logging" | "docs-parity" | "native-libs", _) => {
+        ("deps" | "gen-proto" | "dupes" | "compat-report" | "logging" | "native-libs", _) => {
             usage_error("unexpected argument")
         }
         (other, _) => usage_error(&format!("unknown subcommand `{other}`")),

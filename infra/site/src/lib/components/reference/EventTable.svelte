@@ -1,6 +1,5 @@
 <script lang="ts">
-    // The events of a class: the name a listener is given, the arguments the handler receives and what happened. Rust shows the generated
-    // `on_<event>` method as declared.
+    // The events of a class: the generated `on_<event>` method as declared, and what happened.
     import type { EventRow } from "#lib/reference/model.ts";
 
     let { rows }: { rows: EventRow[] } = $props();
@@ -11,20 +10,14 @@
     <table class="tbl ref-tbl">
         <thead>
             <tr>
-                <th scope="col" class="c-evt" data-only="typescript python">Event</th>
-                <th scope="col" class="c-args" data-only="typescript python">Arguments</th>
-                <th scope="col" class="c-decl" data-only="rust">Declaration</th>
+                <th scope="col" class="c-decl">Declaration</th>
                 <th scope="col">Description</th>
             </tr>
         </thead>
         <tbody>
             {#each rows as row (row.id)}
                 <tr id={row.id}>
-                    <th scope="row" data-only="typescript python"
-                        ><a class="anchor" href="#{row.id}">{@html row.nameHtml}</a></th
-                    >
-                    <td class="args" data-only="typescript python" data-label="Arguments">{@html row.argsHtml}</td>
-                    <th scope="row" data-only="rust">{@html row.declHtml}</th>
+                    <th scope="row">{@html row.declHtml}</th>
                     <td data-label="Description">
                         {@html row.descHtml}
                         {#if row.moreHtml}<div class="more">{@html row.moreHtml}</div>{/if}

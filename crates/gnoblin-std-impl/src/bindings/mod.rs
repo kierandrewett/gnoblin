@@ -2,7 +2,7 @@
 //!
 //! A binding names a trigger (a pointer chord such as `Super+Button1`, or a touchpad gesture such as `Swipe3Left`) and takes the
 //! drags or gestures that trigger starts. The library claims each trigger from the core once, however many bindings share it, and
-//! routes the claim's steps as `data/js/gnoblin-core/input/{pointer,gesture}.ts` does (the reference):
+//! routes the claim's steps as the removed TypeScript library's pointer and gesture input did (the reference):
 //!
 //! - **Candidates.** The bindings of a trigger are asked in the order of their priority (higher first) and then of their
 //!   registration. Two of one trigger and one priority are refused: the matcher could not choose.

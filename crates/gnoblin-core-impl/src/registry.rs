@@ -55,13 +55,12 @@ fn signal_label(class: u32, signal: u32) -> String {
 /// Makes a context for a module that is about to run `init`, staged, owned by the calling thread (which becomes the shell
 /// thread). The generation number is the context's sequence number. The loader does this for a real module; the tests do it
 /// for a context of their own, and the std host for the library it loads into the compositor's process.
-pub(crate) fn new_context(module_path: &str, language: u32, reload_count: u32, isolate: bool) -> GnoblinCtx {
+pub(crate) fn new_context(module_path: &str, reload_count: u32, isolate: bool) -> GnoblinCtx {
     use gnoblin_plugin_host::generation::GenerationInfo;
 
     let id = HOST.new_generation(GenerationInfo {
         module_path: module_path.to_owned(),
         state_dir: String::new(),
-        language,
         reload_count,
         isolate,
     });
@@ -76,11 +75,6 @@ pub(crate) fn generation_of(ctx: GnoblinCtx) -> Option<u64> {
 /// The state of a context, `None` for a handle the core did not issue.
 pub(crate) fn state_of(ctx: GnoblinCtx) -> Option<GenerationState> {
     HOST.state_of(decode(KIND_CTX, ctx)?)
-}
-
-/// The language a context's module is written in (`abi::LANG_*`), `None` for a handle the core did not issue.
-pub(crate) fn language_of(ctx: GnoblinCtx) -> Option<u32> {
-    HOST.info(decode(KIND_CTX, ctx)?).map(|info| info.language)
 }
 
 /// The path of the module a generation index was loaded from, for a registration that asks whether two generations are the
@@ -132,7 +126,6 @@ pub(crate) fn ctx_info(ctx: GnoblinCtx) -> Result<GnoblinCtxInfo, i32> {
     let info = HOST.info(index).ok_or(abi::E_STALE)?;
     Ok(GnoblinCtxInfo {
         size: size_of::<GnoblinCtxInfo>() as u32,
-        language: info.language,
         generation: index,
         reload_count: info.reload_count,
         isolate: u32::from(info.isolate),

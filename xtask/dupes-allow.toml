@@ -549,12 +549,6 @@ kind = "same-name"
 reason = "a backend selection is the display backend that was chosen; a discovery selection is the shell that was chosen"
 
 [[allow]]
-left = "gnoblin-config::Language"
-right = "gnoblin-plugin-lookup::Language"
-kind = "same-name"
-reason = "the configuration language is TypeScript or JavaScript, which the runtime reads; the discovery language is how any shell is loaded, native and Python included"
-
-[[allow]]
 left = "gnoblin-input-eis::Context"
 right = "gnoblin-plugin-lookup::Context"
 kind = "same-name"
@@ -1597,12 +1591,6 @@ kind = "same-name"
 reason = "private enum naming the kinds of one module's own subject"
 
 [[allow]]
-left = "gnoblin-js::Counters"
-right = "gnoblin-std-impl::Counters"
-kind = "same-name"
-reason = "private counters of each crate's own work"
-
-[[allow]]
 left = "gnoblin-lock::State"
 right = "gnoblin-std-impl::State"
 kind = "same-name"
@@ -1812,18 +1800,6 @@ left = "gnoblin-std-impl::Sides"
 right = "gnoblin-wayland::Edges"
 kind = "same-shape"
 reason = "four booleans for the sides of a window a resize moves; the compositor's edges name what a client asked to resize, the library's what its own resize drag moves, and neither can use the other's crate"
-
-[[allow]]
-left = "gnoblin-core-impl::Arena"
-right = "gnoblin-std-dyn::Arena"
-kind = "same-name"
-reason = "core-impl's arena owns the bytes it lends to a shell; the call layer's keeps the text, records and script objects one call to the std library points into. Different owners and lifetimes, and the call layer is below the implementation tier"
-
-[[allow]]
-left = "gnoblin-plugin-host::DlInfo"
-right = "gnoblin-std-dyn::DlInfo"
-kind = "same-name"
-reason = "the C `Dl_info` that `dladdr` fills, declared where it is called; the shell host is the one loader and the call layer is an SDK crate that may name no workspace crate but the ABI ones"
 
 [[allow]]
 left = "gnoblin-capture::Refusal"
@@ -2234,12 +2210,6 @@ kind = "same-name"
 reason = "a name of the object protocol (gnoblin-object) or of its catalog tools that another crate also uses for something of its own; the declarations name different things"
 
 [[allow]]
-left = "gnoblin-object::Arena"
-right = "gnoblin-std-dyn::Arena"
-kind = "same-name"
-reason = "a name of the object protocol (gnoblin-object) or of its catalog tools that another crate also uses for something of its own; the declarations name different things"
-
-[[allow]]
 left = "gnoblin-object::Entry"
 right = "gnoblin-std-impl::Entry"
 kind = "same-name"
@@ -2520,12 +2490,6 @@ left = "gnoblin-input::Stats"
 right = "gnoblin-render-vulkan::Stats"
 kind = "same-name"
 reason = "each crate's Stats is the counters of its own subsystem (the input router's, the Vulkan device's), read by its own callers; the name is shared, the meaning is not"
-
-[[allow]]
-left = "gnoblin-sdkgen::DocLanguage"
-right = "gnoblinctl::StarterLanguage"
-kind = "same-shape"
-reason = "the SDK generator's documentation languages and the languages `gnoblinctl config init` writes a starter in are both TypeScript, Python and Rust; the command-line tool does not link the generator, which is a build-time crate, so it names its own three"
 
 [[allow]]
 left = "gnoblin-core-impl::World"
@@ -3114,18 +3078,6 @@ left = "gnoblin-kdl::Arg"
 right = "gnoblin-sdkgen::Arg"
 kind = "same-name"
 reason = "a KDL Arg is a positional argument of a config.kdl node, with its place in the file; the generator's is one argument of a table function"
-
-[[allow]]
-left = "gnoblin-kdl::Diagnostic"
-right = "gnoblin-plugin-host::Diagnostic"
-kind = "same-name"
-reason = "a KDL Diagnostic is an error or warning with a place in a config file; the shell host's is one failure of a shell reload, at the position the author wrote"
-
-[[allow]]
-left = "gnoblin-kdl::Loaded"
-right = "gnoblin-runtime-python::Loaded"
-kind = "same-name"
-reason = "the KDL one is a config.kdl with its includes read and merged; the Python runtime's is a loaded module"
 
 [[allow]]
 left = "gnoblin-kdl::Loader"

@@ -12,7 +12,7 @@ Monado or WiVRn, places the panels and shows them in the headset.
 XR mode is off. The guardian starts `gnoblin-xr` only when you opt in:
 
 1. Set `GNOBLIN_XR=1` in the environment the guardian is started with. Any other value leaves it off. It is an environment
-   variable because the guardian starts before the shell reads its configuration.
+   variable because the guardian starts before it reads `config.kdl`.
 2. Have `gnoblin-xr` installed. The guardian looks for it beside `gnoblin`, in the prefix's `libexec`, then on `PATH`. To run a
    build that is not installed, set `GNOBLIN_XR_PROGRAM` to its path. It has no effect without `GNOBLIN_XR=1`.
 
@@ -33,8 +33,8 @@ is not reported degraded. Logs are under the `xr` name.
 
 ## What you see
 
-The stock shell builds a room when the headset's pointer appears, and removes it when the session ends. The windows are never
-moved, so they are still on their workspaces afterwards.
+The built-in desktop, and any shell module that uses the std library, builds a room when the headset's pointer appears, and
+removes it when the session ends. The windows are never moved, so they are still on their workspaces afterwards.
 
 - Every window gets a panel when it maps and loses it when the window is destroyed. Windows from every workspace are in the
   room. A minimised window leaves the room.
@@ -78,22 +78,8 @@ The stock room also moves a panel with the grip:
 
 ## Choose which windows appear
 
-A shell chooses which windows go into the room with an `accept` function. It runs every frame, so a window comes in when it
-starts to say yes. This keeps KeePassXC out of the headset:
-
-::: tabs
-
-```typescript
-import { Extensions } from "gnoblin/std";
-
-Extensions.get().configure("xr", { room: true }, (client) => !client.appId.startsWith("org.keepassxc"));
-```
-
-```python
-from gnoblin.std import Extensions, XROptions
-
-Extensions.get().configure("xr", XROptions(room=True), lambda client: not client.app_id.startswith("org.keepassxc"))
-```
+A [shell module](/starting-gnoblin#run-your-own-shell-module) chooses which windows go into the room with an `accept`
+closure. It runs every frame, so a window comes in when it starts to say yes. This keeps KeePassXC out of the headset:
 
 ```rust
 use gnoblin::std::{Extensions, XrClient, XrOptions};
@@ -112,9 +98,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
-The XR classes are part of the std library, so a shell in any language uses the same ones: the room, the panels, the layout,
+The XR classes are part of the std library: the room, the panels, the layout,
 the drag bindings and the controllers. The reference lists them: [XRSession](/reference/std/xr-session),
 [SpatialLayout](/reference/std/spatial-layout) and [XRController](/reference/std/xr-controller).
 

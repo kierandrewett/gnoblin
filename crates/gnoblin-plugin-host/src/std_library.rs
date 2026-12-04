@@ -16,7 +16,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 
-use crate::runtime::library_containing;
+use crate::native::library_containing;
 
 /// The file name of the std library, which a std shell records as `NEEDED`.
 pub const SONAME: &str = "libgnoblin-std.so.1";

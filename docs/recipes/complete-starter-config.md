@@ -1,447 +1,191 @@
 # Complete starter config
 
-Run `gnoblinctl config init` to write the stock default in the language you choose: `shell.ts` (the default), `shell.py` with
-`--language python`, or a Rust library crate with `--language rust`. This page shows the same file in all three languages.
+This `config.kdl` sets every section of the [built-in desktop](/starting-gnoblin#the-built-in-desktop) in one file. Copy it to
+`~/.config/gnoblin/config.kdl`, delete what you don't need, and change the rest. A section you leave out keeps its default, so a
+short file is fine.
 
-The file is the whole configuration: the shell runs it from top to bottom, and with no shell file it runs this same file.
-Nothing is layered under your file, so keep the lines you want to keep.
+The values are examples, and each section's page lists its defaults. The programs it starts (Waybar, Mako, swaybg, foot,
+Fuzzel, brightnessctl) are examples too: replace each with one installed on your system.
 
-The file declares four floating workspaces, starts the titlebar, window menu and not-responding alert, and binds the workspace
-keys, the strip focus keys, the three-finger swipe, the launcher key and the media keys, each as a call on a live object. The
-Rust file leaves out the two strip focus keys. It is this, in full:
+```kdl
+// ~/.config/gnoblin/config.kdl
 
-::: tabs
-
-```typescript
-// The shell reloads `~/.config/gnoblin/shell.ts` when you save it.
-// It runs top to bottom against live objects such as `gnoblin.workspaces`, `gnoblin.input` and `gnoblin.clients`.
-// Nothing is layered under it, so these statements define the desktop; uncomment examples to enable them.
-// A shell with no `shell.ts` runs this same file, so a copy you leave unchanged behaves like the default.
-// Check changes with `gnoblinctl check --types shell.ts`; see the shell API pages for each object's details.
-
-import { gnoblin } from "gnoblin";
-import {
-    Decorations,
-    FloatingLayout,
-    Launcher,
-    MoveBinding,
-    NotRespondingAlerts,
-    ResizeBinding,
-    StripLayout,
-    WindowMenus,
-    WindowState,
-    Workspace,
-    WorkspaceSlideBinding,
-} from "gnoblin/std";
-// To use the examples below, add what they name to the import above.
-// import { MasterStackLayout } from "gnoblin/std";
-
-// Four floating workspaces. The first is shown until another is selected.
-// Choose a layout: FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout, DwindleLayout or StripLayout.
-for (const id of ["1", "2", "3", "4"]) {
-    gnoblin.workspaces.add(new Workspace(id, { name: `Workspace ${id}`, layout: new FloatingLayout() }));
+// The workspaces of the built-in desktop. Super+1 shows the first, Super+2 the second, and so on. Read at the next login.
+workspaces {
+    workspace "1" {
+        name "Web"
+    }
+    workspace "2" {
+        name "Code"
+    }
+    workspace "3" {
+        name "Chat"
+    }
+    workspace "4" {
+        name "Other"
+    }
 }
 
-// gnoblin.workspaces.add(new Workspace("work", { name: "Work", layout: new MasterStackLayout() }));
+// Programs that start with the session, and stop when you take them out.
+autostart {
+    bar {
+        command "waybar"
+    }
+    notifications {
+        command "mako"
+    }
+    wallpaper {
+        command "swaybg" "--color" "#242424"
+    }
+}
 
-// Add a titlebar to each window, the window menu and the not-responding alert, and answer a window that asks to be
-// maximised, minimised or made fullscreen. Remove a call to disable that part.
-// The library moves the keyboard focus on its own, as the seat's focus settings say: a click or a new window takes it.
-// To write a focus policy of your own, import FocusPolicy and call `FocusPolicy.get().stop()` first.
-Decorations.get().start();
-WindowMenus.get().start();
-NotRespondingAlerts.get().start();
-WindowState.get().start();
+// Keys that run a command. A chord the built-in desktop binds, such as Super+1, is refused with the whole section.
+shortcuts {
+    terminal {
+        binding "Super+Return"
+        command "foot"
+    }
+    launcher {
+        binding "Super+d"
+        command "fuzzel"
+    }
+    brighter {
+        binding "XF86MonBrightnessUp"
+        command "brightnessctl" "set" "5%+"
+    }
+    dimmer {
+        binding "XF86MonBrightnessDown"
+        command "brightnessctl" "set" "5%-"
+    }
+}
 
-const input = gnoblin.input.primary;
+// Focus, raising, titlebar clicks and dragging.
+window-management {
+    focus-mode "click"
+    focus-new-windows "prevent"
+    raise-on-click true
+    action-double-click-titlebar "toggle-maximize"
+    action-middle-click-titlebar "lower"
+    action-right-click-titlebar "menu"
+    edge-tiling true                    // drop a window on a screen edge to tile it
+    check-alive-timeout 5000
+}
 
-// Super+1 .. Super+9 show the workspace at that position on the display under the pointer. A key past the last
-// workspace does nothing.
-for (let position = 1; position <= 9; position++) {
-    input.bind(`Super+${position}`, () => {
-        const target = gnoblin.workspaces.list[position - 1];
-        if (target !== undefined) {
-            gnoblin.workspaces.show(target, { duration: 250 });
+// Dark or light, the accent colour and reduced motion.
+appearance {
+    color-scheme "prefer-dark"
+    accent "blue"
+    reduced-motion false
+    high-contrast false
+}
+
+cursor {
+    theme "Adwaita"
+    size 24
+}
+
+accessibility {
+    magnifier false
+}
+
+// Mouse, touchpad and keyboard.
+input {
+    mouse {
+        accel-profile "adaptive"
+    }
+    touchpad {
+        tap-to-click true
+        natural-scroll true
+        disable-while-typing true
+    }
+    keyboard {
+        delay 250
+        repeat-interval 33
+        xkb-options "compose:ralt"      // the right Alt key is the compose key
+    }
+}
+
+// Keyboard layouts to switch between. The first is used at login.
+input-sources {
+    source "us" {
+        type "xkb"
+    }
+    source "de" {
+        type "xkb"
+    }
+}
+
+// A four-finger swipe up opens the launcher. The built-in desktop keeps three-finger swipes for workspaces.
+touchpad-gestures {
+    gesture "four-up" {
+        gesture "swipe"
+        fingers 4
+        path {
+            point 1 {
+                x 0
+                y 0
+            }
+            point 2 {
+                x 0
+                y -0.6
+            }
         }
-    });
-}
-
-// Super+Left and Super+Right move focus between StripLayout columns on the display under the pointer. They do nothing
-// on other layouts.
-const moveColumn = (side: "focusLeft" | "focusRight") => {
-    const layout = input.activeDisplay?.viewport?.content?.layout;
-    if (layout instanceof StripLayout) {
-        layout[side]();
+        command "fuzzel"
     }
-};
-input.bind("Super+Left", () => moveColumn("focusLeft"));
-input.bind("Super+Right", () => moveColumn("focusRight"));
-
-// Three-finger sideways swipes switch workspaces.
-new WorkspaceSlideBinding({ trigger: "Swipe3" }).install();
-
-// Super with the left button drags a window, and Super with the right button resizes it from the nearest corner.
-new MoveBinding().install();
-new ResizeBinding().install();
-
-// Volume, microphone and media player keys: each key runs one command.
-const mediaKeys: Record<string, string[]> = {
-    XF86AudioRaiseVolume: ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"],
-    XF86AudioLowerVolume: ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
-    XF86AudioMute: ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
-    XF86AudioMicMute: ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"],
-    XF86AudioPlay: ["playerctl", "play-pause"],
-    XF86AudioNext: ["playerctl", "next"],
-    XF86AudioPrev: ["playerctl", "previous"],
-};
-for (const [key, command] of Object.entries(mediaKeys)) {
-    input.bind(key, () => {
-        gnoblin.spawn(command);
-    });
 }
 
-// Super+space opens the launcher, with a command entry in the middle of the screen.
-input.bind("Super+space", () => {
-    Launcher.open();
-});
-
-// Add custom key bindings here. A key already bound above is refused; remove that binding first.
-// input.bind("Super+Return", () => { gnoblin.spawn(["foot"]); });
-// input.bind("Super+q", () => { input.focusedClient?.close(); });
-
-// Set a style property to change how each window looks.
-// gnoblin.clients.style.cornerRadius = 12;
-```
-
-```python
-# The shell reloads `~/.config/gnoblin/shell.py` when you save it.
-# It runs top to bottom against live objects such as `Workspaces`, `Gnoblin.get().input` and `Gnoblin.get().clients`.
-# Nothing is layered under it, so these statements define the desktop; uncomment examples to enable them.
-# This file does what a shell with no shell file does, so a copy you leave unchanged behaves like the default.
-# Check changes with `gnoblinctl check shell.py`; see the shell API pages for each object's details.
-
-from gnoblin import gnoblin
-from gnoblin import Gnoblin
-from gnoblin.std import (
-    Decorations,
-    FloatingLayout,
-    InputContextAugment,
-    Launcher,
-    MoveBinding,
-    NotRespondingAlerts,
-    ResizeBinding,
-    ShowOptions,
-    StripLayout,
-    WindowMenus,
-    WindowState,
-    Workspace,
-    Workspaces,
-    WorkspaceSlideBinding,
-)
-
-# To use the examples below, add what they name to the import above.
-# from gnoblin.std import MasterStackLayout
-
-# Four floating workspaces. The first is shown until another is selected.
-# Choose a layout: FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout, DwindleLayout or StripLayout.
-for workspace_id in ["1", "2", "3", "4"]:
-    Workspaces.get().add(Workspace(workspace_id, name=f"Workspace {workspace_id}", layout=FloatingLayout()))
-
-# Workspaces.get().add(Workspace("work", name="Work", layout=MasterStackLayout()))
-
-# Add a titlebar to each window, the window menu and the not-responding alert, and answer a window that asks to be
-# maximised, minimised or made fullscreen. Remove a call to disable that part.
-# The library moves the keyboard focus on its own, as the seat's focus settings say: a click or a new window takes it.
-Decorations.get().start()
-WindowMenus.get().start()
-NotRespondingAlerts.get().start()
-WindowState.get().start()
-
-input = Gnoblin.get().input.primary
-
-
-# Super+1 .. Super+9 show the workspace at that position on the display under the pointer. A key past the last
-# workspace does nothing.
-def show_workspace(position):
-    def action(_event):
-        items = Workspaces.get().list
-        if position <= len(items):
-            items[position - 1].show(ShowOptions(duration=250.0))
-
-    return action
-
-
-for position in range(1, 10):
-    input.bind(f"Super+{position}", show_workspace(position))
-
-
-# Super+Left and Super+Right move focus between StripLayout columns on the display under the pointer. They do nothing
-# on other layouts.
-def move_column(side):
-    def action(_event):
-        display = InputContextAugment.get().active_display(input)
-        viewport = display.viewport if display is not None else None
-        layout = viewport.content.layout if viewport is not None and viewport.content is not None else None
-        if isinstance(layout, StripLayout):
-            getattr(layout, side)()
-
-    return action
-
-
-input.bind("Super+Left", move_column("focus_left"))
-input.bind("Super+Right", move_column("focus_right"))
-
-# Three-finger sideways swipes switch workspaces.
-WorkspaceSlideBinding(trigger="Swipe3").install()
-
-# Super with the left button drags a window, and Super with the right button resizes it from the nearest corner.
-MoveBinding().install()
-ResizeBinding().install()
-
-# Volume, microphone and media player keys: each key runs one command.
-media_keys = {
-    "XF86AudioRaiseVolume": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"],
-    "XF86AudioLowerVolume": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
-    "XF86AudioMute": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
-    "XF86AudioMicMute": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"],
-    "XF86AudioPlay": ["playerctl", "play-pause"],
-    "XF86AudioNext": ["playerctl", "next"],
-    "XF86AudioPrev": ["playerctl", "previous"],
+// Monitors. `gnoblinctl output list` prints the connector names; remove the `/-` in front of `output` to use it.
+/-output "DP-1" {
+    mode "preferred"
+    scale 1.25
+    position x=0 y=0
 }
 
+// What X11 apps may do.
+xwayland {
+    allow-grabs false
+}
 
-def run_command(command):
-    def action(_event):
-        gnoblin.spawn(command)
-
-    return action
-
-
-for key, command in media_keys.items():
-    input.bind(key, run_command(command))
-
-
-# Super+space opens the launcher, with a command entry in the middle of the screen.
-def open_launcher(_event):
-    Launcher.open()
-
-
-input.bind("Super+space", open_launcher)
-
-# Add custom key bindings here. A key already bound above is refused; remove that binding first.
-# input.bind("Super+Return", run_command(["foot"]))
-# input.bind("Super+q", lambda _event: input.focused_client().close())
-
-# Set a style property to change how each window looks.
-# Gnoblin.get().clients.style.corner_radius = 12
-```
-
-```rust
-// The shell is this library: build it, and `gnoblin` loads the `.so` and reloads it when you rebuild.
-// It runs once against live objects such as `Workspaces`, `Gnoblin::input()` and `Gnoblin::clients()`.
-// Nothing is layered under it, so these statements define the desktop; uncomment examples to enable them.
-// This file does what a shell with no shell file does, so a copy you leave unchanged behaves like the default.
-// Build it with `cargo build`; see the shell API pages for each object's details.
-
-use gnoblin::Gnoblin;
-use gnoblin::std::{
-    Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, ResizeBinding,
-    ResizeBindingOptions, ShowOptions, WindowMenus, WindowState, Workspace, WorkspaceOptions, WorkspaceSlideBinding,
-    WorkspaceSlideBindingOptions, Workspaces,
-};
-use gnoblin::std::prelude::*;
-// To use the examples below, add what they name to the import above.
-// use gnoblin::std::MasterStackLayout;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-
-    // Four floating workspaces. The first is shown until another is selected.
-    // Choose a layout: FloatingLayout, MasterStackLayout, GridLayout, MonocleLayout, DwindleLayout or StripLayout.
-    // A handle releases its object when it is dropped, so what the shell leaves in place (a layout, a workspace, a binding)
-    // is forgotten: the object then lasts until the shell reloads.
-    let workspaces = Workspaces::get(&objects)?;
-    for id in ["1", "2", "3", "4"] {
-        let floating = FloatingLayout::new(&objects)?;
-        let name = format!("Workspace {id}");
-        let options = WorkspaceOptions {
-            name: Some(name),
-            gaps: None,
-            layout: Some(floating.as_layout()?),
-        };
-        let workspace = Workspace::new_with(&objects, id, options)?;
-        workspaces.add(&workspace)?;
-        std::mem::forget(floating);
-        std::mem::forget(workspace);
+// The look of the built-in dialogs.
+dialogs {
+    style {
+        radius 12
+        button-layout "end"
     }
+}
 
-    // Add a titlebar to each window, the window menu and the not-responding alert, and answer a window that asks to be
-    // maximised, minimised or made fullscreen. Remove a call to disable that part.
-    // The library moves the keyboard focus on its own, as the seat's focus settings say: a click or a new window takes it.
-    Decorations::get(&objects)?.start()?;
-    WindowMenus::get(&objects)?.start()?;
-    NotRespondingAlerts::get(&objects)?.start()?;
-    WindowState::get(&objects)?.start()?;
+// The visual bell applies at once; the rest of this section at the next login.
+compositor {
+    visual-bell true
+    visual-bell-type "frame-flash"
+}
 
-    let seat = g.input()?.primary()?;
+// Whether Gnoblin is the notification daemon. "auto" steps aside for Mako.
+notifications {
+    server "auto"
+}
 
-    // Super+1 .. Super+9 show the workspace at that position on the display under the pointer. A key past the last
-    // workspace does nothing.
-    for position in 1..=9_usize {
-        let library = objects.clone();
-        seat.bind_with(
-            &format!("Super+{position}"),
-            Some(move |_: &Gnoblin, _event| {
-                if let Some(target) = Workspaces::get(&library)?.list()?.get(position - 1) {
-                    target.show_with(&ShowOptions {
-                        duration: 250.0,
-                        progress: 0.0,
-                        output: None,
-                    })?;
-                }
-                Ok(true)
-            }),
-            None,
-        )?;
-    }
+// The desktop services. Read at the next login.
+keyring {
+    enabled true
+}
+location {
+    enabled true
+    max-accuracy "city"
+}
 
-    // Three-finger sideways swipes switch workspaces.
-    let slide = WorkspaceSlideBindingOptions {
-        priority: None,
-        trigger: Some("Swipe3".to_owned()),
-        travel: None,
-        commit: None,
-        duration: None,
-    };
-    let slide = WorkspaceSlideBinding::new_with(&objects, slide)?;
-    slide.install()?;
-    std::mem::forget(slide);
-
-    // Super with the left button drags a window, and Super with the right button resizes it from the nearest corner.
-    let moving = MoveBinding::new_with(
-        &objects,
-        MoveBindingOptions {
-            priority: None,
-            trigger: None,
-            snap: None,
-            snap_margin: None,
-        },
-    )?;
-    moving.install()?;
-    std::mem::forget(moving);
-    let resizing = ResizeBinding::new_with(
-        &objects,
-        ResizeBindingOptions {
-            priority: None,
-            trigger: None,
-            grip: None,
-        },
-    )?;
-    resizing.install()?;
-    std::mem::forget(resizing);
-
-    // Volume, microphone and media player keys: each key runs one command.
-    let media_keys: [(&str, &[&str]); 7] = [
-        (
-            "XF86AudioRaiseVolume",
-            &["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"],
-        ),
-        (
-            "XF86AudioLowerVolume",
-            &["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
-        ),
-        (
-            "XF86AudioMute",
-            &["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
-        ),
-        (
-            "XF86AudioMicMute",
-            &["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"],
-        ),
-        ("XF86AudioPlay", &["playerctl", "play-pause"]),
-        ("XF86AudioNext", &["playerctl", "next"]),
-        ("XF86AudioPrev", &["playerctl", "previous"]),
-    ];
-    for (key, command) in media_keys {
-        let command: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
-        seat.bind_with(
-            key,
-            Some(move |g: &Gnoblin, _event| {
-                g.spawn(&command)?;
-                Ok(true)
-            }),
-            None,
-        )?;
-    }
-
-    // Super+space opens the launcher, with a command entry in the middle of the screen.
-    let library = objects.clone();
-    seat.bind_with(
-        "Super+space",
-        Some(move |_: &Gnoblin, _event| {
-            // Return starts what you typed.
-            Launcher::open_with(
-                &library,
-                Some(|g: &Gnoblin, command: String| {
-                    let _ = g.spawn([command]);
-                    Ok(())
-                }),
-            )?;
-            Ok(true)
-        }),
-        None,
-    )?;
-
-    // Add custom key bindings here. A key already bound above is refused; remove that binding first.
-    // seat.bind_with("Super+Return", Some(|g: &Gnoblin, _event| { g.spawn(["foot"])?; Ok(true) }), None)?;
-
-    Ok(())
+// What the session logs and where. Read at the next login.
+logging {
+    level "info"
+    file true
+    max-size-mb 50
 }
 ```
 
-:::
+Check a copy with `gnoblinctl config validate ./config.kdl` before you put it in place: it prints each mistake as
+`file:line:column: text`. Saving applies most sections at once; [Configuration files](/guides/configuration-files#the-sections)
+lists which ones wait for the next login, and links to the page that has every setting of each section.
 
-To add a terminal shortcut, add one line after the stock keys; replace `foot` with your terminal.
+The `animations` section is left out because nothing reads it; see [Animations](/guides/animations).
 
-::: tabs
-
-```typescript
-gnoblin.input.primary.bind("Super+Return", () => {
-    gnoblin.spawn(["foot"]);
-});
-```
-
-```python
-from gnoblin import gnoblin
-from gnoblin import Gnoblin
-
-def open_terminal(_event):
-    gnoblin.spawn(["foot"])
-
-
-Gnoblin.get().input.primary.bind("Super+Return", open_terminal)
-```
-
-```rust
-use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let seat = g.input()?.primary()?;
-    seat.bind_with("Super+Return", Some(|g: &Gnoblin, _event| {
-        g.spawn(["foot"])?;
-        Ok(true)
-    }), None)?;
-    Ok(())
-}
-```
-
-:::
-
-Save the file and the running shell reloads it. A key is bound once at one priority, so a second `bind` of a trigger the
-file already binds is refused: delete the stock line first.
-
-To dim unfocused windows, see [dim unfocused windows](/recipes/dim-unfocused-windows). The file does not install or start a
-desktop shell; choose one in [shell setup](/choose-a-shell). See [Configuration files](/guides/configuration-files) for where the file lives and how it reloads.
+For a bar, notifications and a launcher with less to read, see [Build a small desktop](/recipes/small-desktop).

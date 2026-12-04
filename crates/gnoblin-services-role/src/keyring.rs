@@ -5,7 +5,7 @@
 //! the name, creates no store file or directory, and serves nothing; another program keeps the name.
 //!
 //! The flag comes from the configuration the compositor has accepted in this session, not from the
-//! last accepted file; `setting` has the rule, and [`decide`] applies it to this flag. The user's `shell.ts` is not
+//! last accepted file; `setting` has the rule, and [`decide`] applies it to this flag. The user's shell is not
 //! evaluated here: no object of the specification carries `keyring.enabled`, so a config has no say and the
 //! flag is on unless a configuration the compositor accepted, or the last accepted file, says off.
 //!

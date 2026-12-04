@@ -1,6 +1,0 @@
-{
-  "extends": "./.gnoblin/tsconfig.json",
-  "include": [
-    "./**/*.ts"
-  ]
-}

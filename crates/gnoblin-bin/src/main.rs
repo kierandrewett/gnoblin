@@ -139,9 +139,6 @@ fn check_flags(matches: &clap::ArgMatches, role: role::Role) -> Result<(), Exit>
         if role::flag(matches, "watch") {
             return refuse("`--watch`");
         }
-        if role::language_from_matches(matches).is_some() {
-            return refuse("`--language`");
-        }
     }
     if matches!(role, role::Role::Shell | role::Role::Check) && role::path_from_matches(matches).is_none() {
         eprintln!("gnoblin: `--role {}` needs the shell module's path", role.name());
@@ -171,10 +168,6 @@ fn core_arguments(role: role::Role, matches: &clap::ArgMatches) -> Result<Vec<st
     let mut arguments: Vec<std::ffi::OsString> = vec!["gnoblin".into(), "--role".into(), role.name().into()];
     if role::flag(matches, "watch") {
         arguments.push("--watch".into());
-    }
-    if let Some(language) = role::language_from_matches(matches) {
-        arguments.push("--language".into());
-        arguments.push(language.into());
     }
     if let Some(path) = role::path_from_matches(matches) {
         // The core takes the path as given: the guardian already made it absolute, and a person who runs the role by hand
@@ -304,21 +297,20 @@ fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPla
         eprintln!("gnoblin: {error}");
         Exit(1)
     })?;
-    let (path, language) = match selected {
+    let path = match selected {
         Some(selection) => {
             for warning in &selection.warnings {
                 log::warn!("{warning}");
             }
             log::info!(
-                "shell: {} ({}) {}, chosen by tier {} ({}), found in tier {}",
+                "shell: {} {}, chosen by tier {} ({}), found in tier {}",
                 selection.name,
-                selection.language,
                 selection.path.display(),
                 selection.chosen_by.number(),
                 selection.chosen_by.as_str(),
                 selection.found_in.number()
             );
-            (selection.path, selection.language.as_str().to_owned())
+            selection.path
         }
         None => {
             let path = built_in_desktop().map_err(|error| {
@@ -329,12 +321,11 @@ fn resolve_shell(matches: &clap::ArgMatches) -> Result<gnoblin_session::ShellPla
                 "shell: no shell found in any tier, so the built-in desktop runs: {}",
                 path.display()
             );
-            (path, gnoblin_plugin_lookup::Language::Native.as_str().to_owned())
+            path
         }
     };
     Ok(gnoblin_session::ShellPlan {
         path,
-        language: Some(language),
         watch: role::flag(matches, "watch"),
         isolate: role::flag(matches, "isolate"),
     })

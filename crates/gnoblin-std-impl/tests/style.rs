@@ -1,8 +1,8 @@
 #![allow(unsafe_code)]
-//! The styles and transitions of `libgnoblin-std`, held to what the TypeScript std did (`data/js/gnoblin-std/style/*`, `style.ts`,
-//! `host/style_scopes.ts`, `host/styles.ts`, `transition/*`, `host/staging.ts`, `host/rollback.ts`).
+//! The styles and transitions of `libgnoblin-std`, held to what the styles, staging, rollback and transitions of the removed TypeScript
+//! std did.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/style.rs` as a shell written over the object protocol, in the same
+//! Each test replays a recorded `style_*` or `transition_*` scenario of the TypeScript library as a shell written over the object protocol, in the same
 //! order, and `rig.rs` holds the native run against the fixture at every step: the log, the lines the shell reported, and every node
 //! the run touched, whole. What the TypeScript host did as the shell (saying each style note that was not applied, once) the replay
 //! does as the shell too (`Replay::settle`).

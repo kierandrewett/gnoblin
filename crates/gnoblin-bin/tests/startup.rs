@@ -133,7 +133,7 @@ fn example_14_a_system_installed_shell_is_run_by_name_and_listed_with_its_row() 
     assert_eq!(
         stdout(&listing),
         format!(
-            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\ntiler  5     native    yes      {} -> {}\n",
+            "NAME   TIER  DEFAULT  LOCATION\ntiler  5     yes      {} -> {}\n",
             launcher.display(),
             module.display()
         )
@@ -191,7 +191,7 @@ fn looked_in(home: &Home, user: &str) -> String {
         "Looked in this order:\n\
          \x20 1. command line            not given\n\
          \x20 2. GNOBLIN_SHELL           not set\n\
-         \x20 3. {config_dir}/shell.{{so,py,js,mjs,ts,mts}}   none present\n\
+         \x20 3. {config_dir}/shell.so   none present\n\
          \x20 4. {user_dir}/  {user}\n\
          \x20 5. {system}/  {system_state}",
         config_dir = home.config().display(),
@@ -216,8 +216,8 @@ fn example_15_two_equal_candidates_are_an_error_that_lists_them_and_where_it_loo
     assert!(!home.root().join("ipc.sock").exists(), "no compositor was started");
     let expected = format!(
         "gnoblin: several shells are equally preferred:\n\
-         \x20 lines  {}  (native)\n\
-         \x20 tiler  {}  (native)\n\n{}\n\n{}",
+         \x20 lines  {}\n\
+         \x20 tiler  {}\n\n{}\n\n{}",
         lines.display(),
         tiler.display(),
         looked_in(&home, "2 shells").replace(
@@ -285,10 +285,10 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
     assert_eq!(
         stdout(&listing),
         format!(
-            "NAME   TIER  LANGUAGE  DEFAULT  LOCATION\n\
-             shell  3     native    yes      {}\n\
-             tiler  4     native             {}\n\
-             fault  5     native             {}\n",
+            "NAME   TIER  DEFAULT  LOCATION\n\
+             shell  3     yes      {}\n\
+             tiler  4              {}\n\
+             fault  5              {}\n",
             user.display(),
             installed.display(),
             system.display(),
@@ -311,7 +311,7 @@ fn example_16_with_no_shell_anywhere_gnoblin_runs_the_built_in_desktop_beside_th
     assert_eq!(listing.status.code(), Some(0), "{}", stderr(&listing));
     assert_eq!(
         stdout(&listing),
-        "NAME  TIER  LANGUAGE  DEFAULT  LOCATION\nNo shell found in any tier: gnoblin runs its built-in desktop.\n"
+        "NAME  TIER  DEFAULT  LOCATION\nNo shell found in any tier: gnoblin runs its built-in desktop.\n"
     );
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     let chosen = started(&mut session);

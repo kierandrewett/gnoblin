@@ -21,8 +21,11 @@ pub const CONFIG_FILE_NAME: &str = "config.kdl";
 /// The directory of installed shells under a `gnoblin` data directory.
 pub const SHELLS_DIRECTORY: &str = "shells";
 
-/// The file stem of a conventional user shell and of the shell inside a shell directory: `shell.ts`.
+/// The file stem of a conventional user shell and of the shell inside a shell directory: `shell.so`.
 pub const SHELL_STEM: &str = "shell";
+
+/// The extension of a shell module, which every shell is: `name.so`, `shell.so`.
+pub const MODULE_EXTENSION: &str = "so";
 
 /// What the XDG specification says `XDG_DATA_DIRS` is when it is unset or empty.
 const DEFAULT_DATA_DIRS: &str = "/usr/local/share:/usr/share";
@@ -74,13 +77,6 @@ impl Environment {
     /// The `config.kdl`, which holds every setting. Shell discovery does not read it; the config loader locates it here.
     pub fn config_file(&self) -> Option<PathBuf> {
         self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME))
-    }
-
-    /// The conventional user shell of one extension: `<config dir>/shell.<extension>`. `gnoblinctl config init`
-    /// creates `shell.ts` here.
-    pub fn user_shell_file(&self, extension: &str) -> Option<PathBuf> {
-        self.config_dir()
-            .map(|dir| dir.join(format!("{SHELL_STEM}.{extension}")))
     }
 
     /// `$XDG_DATA_HOME/gnoblin/shells`, else `$HOME/.local/share/gnoblin/shells`.

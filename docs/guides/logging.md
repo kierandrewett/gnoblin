@@ -1,7 +1,40 @@
 # Logging
 
-Gnoblin writes its log to the journal and, by default, to a file. Your shell's `console.log`, `print` and `g.log` lines go
-there too, along with anything the compositor and the portals print.
+Gnoblin writes its log to the journal and, by default, to a file. A shell module's `g.log` lines go there too, along with
+anything the compositor and the portals print.
+
+## The logging section
+
+The `logging` section of [config.kdl](/guides/configuration-files) holds every logging setting. It is read when the session
+starts, so a change applies at the next login:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+logging {
+    console "auto"
+    level "info"
+    file true
+    dir ""
+    max-size-mb 50
+}
+```
+
+| Setting       | Accepted values                                                  | Default |
+| ------------- | ---------------------------------------------------------------- | ------- |
+| `console`     | `auto`, `pretty`, `off`                                          | `auto`  |
+| `level`       | A filter, as under [Choose what is logged](#choose-what-is-logged) | `info`  |
+| `file`        | `true` writes `gnoblin.jsonl`, `false` does not                  | `true`  |
+| `dir`         | A directory path, or `""` for the default                        | `""`    |
+| `max-size-mb` | `0` to `1048576` megabytes; `0` never rotates                    | `0`     |
+
+`console` chooses what a process prints on standard error:
+
+- `auto`: the journal under systemd, coloured lines on a terminal, and plain lines elsewhere.
+- `pretty`: one human-readable line per event.
+- `off`: nothing; the log file still records every event.
+
+`GNOBLIN_LOG_FORMAT`, below, wins over `console` and has more formats. [Reading the log file](#reading-the-log-file) covers
+`file`, `dir` and `max-size-mb`.
 
 ## Console format
 
@@ -28,8 +61,8 @@ component that has no entry of its own.
 GNOBLIN_LOG=wayland:debug,compositor:info,*:warn
 ```
 
-A bad entry is refused with a named error and the default applies. The `logging` section of
-[config.kdl](/guides/configuration-files) sets the same levels, and `GNOBLIN_LOG` overrides it:
+A bad entry is refused with a named error and the default applies. The `level` setting of the `logging` section sets the
+same levels, and `GNOBLIN_LOG` overrides it:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl

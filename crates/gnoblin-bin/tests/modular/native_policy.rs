@@ -1,13 +1,13 @@
-//! Example 32 run for real from the three languages: the shipped binary serving a shell that starts the window policy of `libgnoblin-std`,
+//! Example 32 run for real: the shipped binary serving a shell that starts the window policy of `libgnoblin-std`,
 //! with a real Wayland client that asks to go fullscreen, to maximise and to leave maximised.
 //!
 //! What is asserted is what the shell logs and what the compositor's tree holds: a listener of the shell hears each request first and
 //! logs it, the fullscreen request is taken by the listener (so the stock answer does not run and the window stays out of fullscreen), the
 //! maximise request is answered by the stock policy (the window fills the screen), and the request to leave maximised ends it. One core and one std are mapped.
 
-use crate::support::native_shell::{Gnoblin, Start, start_script, std_shells};
+use crate::screen_of;
+use crate::support::native_shell::{Gnoblin, std_shells};
 use crate::support::{Mapper, Window, scene};
-use crate::{copy_example, screen_of, serving};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -99,24 +99,4 @@ fn a_window_asks_and_the_policy_answers(session: &mut Gnoblin) {
 fn example_32_a_std_shell_starts_the_window_policy_and_a_client_asks_for_fullscreen_and_maximise() {
     let mut session = start_std(&std_shells().policy);
     a_window_asks_and_the_policy_answers(&mut session);
-}
-
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
-#[test]
-fn example_32_a_typescript_shell_starts_the_window_policy_and_a_client_asks_for_fullscreen_and_maximise() {
-    let (_dir, mut session) = script_session("32-native-policy", "shell.ts");
-    a_window_asks_and_the_policy_answers(&mut session);
-}
-
-#[test]
-fn example_32_a_python_shell_starts_the_window_policy_and_a_client_asks_for_fullscreen_and_maximise() {
-    let (_dir, mut session) = script_session("32-native-policy", "shell.py");
-    a_window_asks_and_the_policy_answers(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

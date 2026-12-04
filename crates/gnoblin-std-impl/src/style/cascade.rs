@@ -1,6 +1,6 @@
 //! The cascade: the layers a client sits under, resolved into one style, and what the resolved style becomes on the node.
 //!
-//! `data/js/gnoblin-std/host/style_scopes.ts`, `host/styles.ts`, `style/resolve.ts` and `style/map.ts`. A scope holds only what was set
+//! The removed TypeScript library's style scopes and resolution were the reference. A scope holds only what was set
 //! on it; a property nobody set is inherited. The layers of a client, lowest first, are the global style (the root collection of
 //! clients), its workspace's, the `where` selections that hold it (in the order they first got a style) and its own. Per property the
 //! highest layer that sets it wins, and a list a layer sets replaces the inherited list whole.

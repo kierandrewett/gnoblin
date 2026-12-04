@@ -51,25 +51,6 @@ values = [
 name = "appearance"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-gnoblin.appearance.on("colorSchemeChanged", (colorScheme) => {
-    gnoblin.spawn(["notify-send", `Colour scheme: ${colorScheme}`]);
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def on_scheme(color_scheme):
-    gnoblin.spawn(["notify-send", f"Colour scheme: {color_scheme}"])
-
-
-gnoblin.appearance.on("color_scheme_changed", on_scheme)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -90,29 +71,6 @@ name = "color_scheme"
 type = "enum:color_scheme"
 since = "0.2.0"
 raises = ["invalid_argument"]
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-// A dark mode switch: applications that follow the portal change with it.
-gnoblin.input.primary.bind("Super+d", () => {
-    const dark = gnoblin.appearance.colorScheme === "prefer-dark";
-    gnoblin.appearance.colorScheme = dark ? "prefer-light" : "prefer-dark";
-});
-'''
-example.python = '''
-from gnoblin import ColorScheme, Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def toggle_dark(event):
-    appearance = gnoblin.appearance
-    dark = appearance.color_scheme == ColorScheme.PREFER_DARK
-    appearance.color_scheme = ColorScheme.PREFER_LIGHT if dark else ColorScheme.PREFER_DARK
-
-
-gnoblin.input.primary.bind("Super+d", toggle_dark)
-'''
 example.rust = '''
 use gnoblin::{ColorScheme, Gnoblin};
 
@@ -134,16 +92,6 @@ name = "accent"
 type = "string"
 since = "0.2.0"
 raises = ["invalid_argument"]
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-gnoblin.appearance.accent = "#3584e4";
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-Gnoblin.get().appearance.accent = "teal"
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 

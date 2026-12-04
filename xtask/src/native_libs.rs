@@ -40,7 +40,6 @@ const NO_NATIVE: &[&str] = &[
     "kqueue-sys",
     "linux-raw-sys",
     "openxr-sys",
-    "rquickjs-sys",
     "web-sys",
     "windows-sys",
 ];

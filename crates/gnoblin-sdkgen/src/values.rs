@@ -1,18 +1,16 @@
-//! The value classes of a namespace, as every language that renders them sees them.
+//! The value classes of a namespace, as the Rust SDK renders them.
 //!
-//! A record of a local namespace is a value class: a class with fields, defaults and a constructor in each language (a class with an
-//! option bag in JavaScript and TypeScript, a `dataclass` in Python, a struct with `Default` in Rust). A record that is the family of a
-//! tagged value (a `filter` that is a blur, a grade or a shader) is not a class itself: each of its variants is, and the family is the
-//! type that holds any of them (a union in TypeScript and Python, an enum in Rust).
+//! A record of a local namespace is a value class: a struct with `Default` in Rust. A record that is the family of a tagged value (a
+//! `filter` that is a blur, a grade or a shader) is not a class itself: each of its variants is, and the family is the type that holds
+//! any of them (an enum in Rust).
 //!
-//! This module is the one place that decides which value classes a namespace has, what they are called and which fields they hold, so
-//! the three renderers cannot differ on a name or a field. It also settles how a variant meets the family's record on the wire, which
-//! is the record's own fields in the record's own order: the renderers write the encoding and the decoding in their own syntax from
-//! the [`CarrySlot`]s this module gives them, and write no class by hand.
+//! This module is the one place that decides which value classes a namespace has, what they are called and which fields they hold. It
+//! also settles how a variant meets the family's record on the wire, which is the record's own fields in the record's own order: the
+//! renderer writes the encoding and the decoding from the [`CarrySlot`]s this module gives it, and writes no class by hand.
 
 use gnoblin_schema::{DefaultValue, Export, ObjectKind, ObjectType, Property, TaggedVariant, Type};
 
-use super::text::{camel, pascal, python_ident, raw_ident, snake};
+use super::text::{pascal, raw_ident, snake};
 
 /// One value class: a plain record, or a variant of a family.
 pub(super) struct ValueClass<'a> {
@@ -24,23 +22,9 @@ pub(super) struct ValueClass<'a> {
     pub properties: &'a [Property],
     /// For a variant: the family and the variant.
     pub of: Option<(&'a ObjectType, &'a TaggedVariant)>,
-    /// The names a script may be tempted to give that are not fields, each with its reason: a record's own, none for a variant.
-    pub refuses: &'a [(String, String)],
-    /// The value is frozen where the language can freeze it: a record's own, never a variant's.
-    pub immutable: bool,
 }
 
 impl<'a> ValueClass<'a> {
-    /// The class's name in JavaScript and TypeScript.
-    pub fn js(&self) -> String {
-        js_class(self.name, self.export)
-    }
-
-    /// The class's name in Python.
-    pub fn py(&self) -> String {
-        py_class(self.name, self.export)
-    }
-
     /// The type's name in Rust.
     pub fn rust(&self) -> String {
         rust_class(self.name, self.export)
@@ -59,8 +43,6 @@ pub(super) fn value_classes<'a>(objects: impl IntoIterator<Item = &'a ObjectType
                 name: &object.name,
                 export: &object.export,
                 properties: &object.properties,
-                refuses: &object.refuses,
-                immutable: object.immutable,
                 of: None,
             });
         }
@@ -69,8 +51,6 @@ pub(super) fn value_classes<'a>(objects: impl IntoIterator<Item = &'a ObjectType
                 name: &variant.name,
                 export: &variant.export,
                 properties: &variant.properties,
-                refuses: &[],
-                immutable: false,
                 of: Some((object, variant)),
             });
         }
@@ -83,38 +63,8 @@ pub(super) fn is_family(object: &ObjectType) -> bool {
     object.kind == ObjectKind::Record && !object.variants.is_empty()
 }
 
-pub(super) fn js_class(name: &str, export: &Export) -> String {
-    export.js.clone().unwrap_or_else(|| pascal(name))
-}
-
-pub(super) fn py_class(name: &str, export: &Export) -> String {
-    export.py.clone().unwrap_or_else(|| pascal(name))
-}
-
 pub(super) fn rust_class(name: &str, export: &Export) -> String {
     export.rust.clone().unwrap_or_else(|| pascal(name))
-}
-
-/// The name of a field in JavaScript.
-pub(super) fn js_field(property: &Property) -> String {
-    property
-        .extras
-        .export
-        .js
-        .clone()
-        .unwrap_or_else(|| camel(&property.name))
-}
-
-/// The name of a field in Python.
-pub(super) fn py_field(property: &Property) -> String {
-    python_ident(
-        &property
-            .extras
-            .export
-            .py
-            .clone()
-            .unwrap_or_else(|| snake(&property.name)),
-    )
 }
 
 /// The name of a field in Rust.
@@ -151,7 +101,7 @@ pub(super) fn absent(property: &Property) -> Absent<'_> {
 /// How the family's record carries one of its fields when the value is a given variant.
 pub(super) enum CarrySlot<'a> {
     /// The tag: the value of the enum that stands for the variant.
-    Tag(&'a str),
+    Tag,
     /// The whole field, carried by a property of the variant.
     Whole(&'a Property),
     /// A field that holds a record, part of which the variant carries: the record's own field, and the variant's property for it.
@@ -192,7 +142,7 @@ pub(super) fn slots<'a>(
         if field.name == tag {
             slots.push(FamilySlot {
                 field,
-                slot: CarrySlot::Tag(&variant.tag),
+                slot: CarrySlot::Tag,
             });
             continue;
         }
@@ -240,8 +190,7 @@ mod tests {
     use gnoblin_schema::{DefaultValue, Type};
 
     use super::*;
-    use crate::object_script::ScriptView;
-    use crate::{SdkSpec, object_api, object_js, object_py, workspace_root};
+    use crate::{SdkSpec, object_api, workspace_root};
 
     /// A value as a language writes it, reduced to what the languages must agree on.
     #[derive(Clone, Debug, PartialEq)]
@@ -250,7 +199,7 @@ mod tests {
         Text(String),
         Bool(bool),
         List(Vec<Value>),
-        /// An enum value: `"blur"`, `FilterKind.BLUR` and `FilterKind::Blur` are one.
+        /// An enum value: `"blur"` and `FilterKind::Blur` are one.
         Word(String),
     }
 
@@ -282,7 +231,7 @@ mod tests {
         }
     }
 
-    /// A literal of JavaScript, Python or Rust.
+    /// A literal of Rust.
     fn value_of(text: &str) -> Value {
         let text = text.trim().trim_end_matches(".to_owned()");
         if let Some(inner) = text
@@ -315,59 +264,6 @@ mod tests {
         let mut lines = text.lines().skip_while(|line| *line != head);
         assert!(lines.next().is_some(), "`{head}` is not generated:\n{text}");
         lines.take_while(|line| *line != close).collect()
-    }
-
-    fn js_fields(js: &str, name: &str) -> Fields {
-        block(js, &format!("export class {name} {{"), "}")
-            .into_iter()
-            .filter_map(|line| line.trim().strip_prefix("this."))
-            .map(|line| {
-                let (field, rest) = line.split_once(" = ").expect("an assignment");
-                let rest = rest.trim_end_matches(';');
-                let start = if rest.starts_with("B.need(") {
-                    Start::Required
-                } else if let Some((_, default)) = rest.split_once(" ?? ") {
-                    Start::Default(value_of(default))
-                } else {
-                    Start::Optional
-                };
-                (field.to_owned(), start)
-            })
-            .collect()
-    }
-
-    fn dts_fields(dts: &str, name: &str) -> Vec<String> {
-        block(dts, &format!("export class {name} {{"), "}")
-            .into_iter()
-            .filter(|line| !line.trim().starts_with("constructor"))
-            .map(|line| {
-                let line = line.trim();
-                // A readonly field (a frozen record's) is still the field.
-                let line = line.strip_prefix("readonly ").unwrap_or(line);
-                line.split(['?', ':']).next().unwrap_or_default().to_owned()
-            })
-            .collect()
-    }
-
-    fn py_fields(py: &str, name: &str) -> Fields {
-        block(py, &format!("class {name}:"), "")
-            .into_iter()
-            .filter(|line| line.starts_with("    ") && !line.trim().starts_with("\"\"\""))
-            .map(|line| {
-                let (field, rest) = line.trim().split_once(": ").expect("an annotation");
-                let start = match rest.split_once(" = ") {
-                    None => Start::Required,
-                    Some((ty, _)) if ty.ends_with("| None") && rest.ends_with(" = None") => Start::Optional,
-                    Some((_, default)) => Start::Default(value_of(
-                        default
-                            .strip_prefix("dataclasses.field(default_factory=lambda: ")
-                            .and_then(|inner| inner.strip_suffix(')'))
-                            .unwrap_or(default),
-                    )),
-                };
-                (field.to_owned(), start)
-            })
-            .collect()
     }
 
     fn rust_fields(rust: &str, name: &str) -> Fields {
@@ -458,51 +354,19 @@ mod tests {
         }
     }
 
-    /// F5: every value class of both libraries' catalogs has one name, the same fields in the same order, and the same default for each, in
-    /// the JavaScript, the declarations, the Python, the Python stub and the Rust. Every one comes from the model in this file, so a
-    /// disagreement is a renderer that stopped reading it.
+    /// F5: every value class of the libraries' catalogs has the fields of the catalog in its order, with the default of each, in the Rust.
+    /// Every one comes from the model in this file, so a disagreement is a renderer that stopped reading it.
     #[test]
-    fn the_three_languages_agree_on_the_names_fields_and_defaults_of_every_value_class() {
+    fn the_rust_value_classes_have_the_names_fields_and_defaults_of_the_catalog() {
         let spec = SdkSpec::load(&workspace_root()).expect("the specification loads");
         let mut checked = 0;
         for namespace in spec.objects.namespaces() {
-            let view = ScriptView::new(&spec.objects, &namespace);
-            let js = object_js::render_js(&view).expect("the JavaScript renders");
-            let dts = object_js::render_dts(&view).expect("the declarations render");
-            let py = object_py::render(&view, false).expect("the Python renders");
-            let stub = object_py::render(&view, true).expect("the stub renders");
             let rust = object_api::render(&spec.objects, &namespace).expect("the Rust renders");
-            for class in value_classes(view.objects.values().copied()) {
+            for class in value_classes(spec.objects.objects(&namespace)) {
                 let what = format!("{namespace}: {}", class.name);
-                let (js_name, py_name, rust_name) = (class.js(), class.py(), class.rust());
-                let model = expected(&class, js_field);
-                agree(&format!("{what} in JavaScript"), &js_fields(&js, &js_name), &model);
-                assert_eq!(
-                    dts_fields(&dts, &js_name),
-                    model.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
-                    "{what}: the declarations name other fields than the class"
-                );
-                assert!(
-                    dts.contains(&format!("export interface {js_name}Init {{")),
-                    "{what}: no option bag"
-                );
-                agree(
-                    &format!("{what} in Python"),
-                    &py_fields(&py, &py_name),
-                    &expected(&class, py_field),
-                );
-                let in_stub: Vec<String> = py_fields_of_stub(&stub, &py_name);
-                assert_eq!(
-                    in_stub,
-                    expected(&class, py_field)
-                        .into_iter()
-                        .map(|(name, _)| name)
-                        .collect::<Vec<_>>(),
-                    "{what}: the stub names other fields than the class"
-                );
                 agree(
                     &format!("{what} in Rust"),
-                    &rust_fields(&rust, &rust_name),
+                    &rust_fields(&rust, &class.rust()),
                     &expected(&class, rust_field),
                 );
                 checked += 1;
@@ -511,18 +375,10 @@ mod tests {
         assert!(checked > 50, "only {checked} value classes were found");
     }
 
-    fn py_fields_of_stub(stub: &str, name: &str) -> Vec<String> {
-        block(stub, &format!("class {name}:"), "")
-            .into_iter()
-            .filter(|line| line.starts_with("    ") && !line.trim().starts_with("\"\"\""))
-            .map(|line| line.trim().split(": ").next().unwrap_or_default().to_owned())
-            .collect()
-    }
-
-    /// F5 and F8: the style value classes carry the names and defaults of the TypeScript library they replace (`BlurFilter` 12, a grade 1,
-    /// a `Border` 1 pixel wide), a variant says its tag in all three languages, and each family's converter has an arm for every variant.
+    /// F5 and F8: the style value classes carry their names and defaults (`BlurFilter` 12, a grade 1, a `Border` 1 pixel wide), and the
+    /// family's converter has an arm for every variant.
     #[test]
-    fn the_style_value_classes_have_the_typescript_names_and_defaults_and_every_variant_is_dispatched() {
+    fn the_style_value_classes_have_their_names_and_defaults_and_every_variant_is_dispatched() {
         let spec = SdkSpec::load(&workspace_root()).expect("the specification loads");
         let namespace = spec
             .objects
@@ -530,13 +386,10 @@ mod tests {
             .into_iter()
             .find(|namespace| namespace.as_str() == "gnoblin.std")
             .expect("the std namespace");
-        let view = ScriptView::new(&spec.objects, &namespace);
-        let js = object_js::render_js(&view).expect("the JavaScript renders");
-        let py = object_py::render(&view, false).expect("the Python renders");
         let rust = object_api::render(&spec.objects, &namespace).expect("the Rust renders");
-        let classes = value_classes(view.objects.values().copied());
-        let by_js: std::collections::BTreeMap<String, &ValueClass<'_>> =
-            classes.iter().map(|class| (class.js(), class)).collect();
+        let classes = value_classes(spec.objects.objects(&namespace));
+        let by_name: std::collections::BTreeMap<String, &ValueClass<'_>> =
+            classes.iter().map(|class| (class.rust(), class)).collect();
         for (name, field, default) in [
             ("BlurFilter", "radius", 12.0),
             ("SaturateFilter", "amount", 1.0),
@@ -545,19 +398,12 @@ mod tests {
             ("Border", "width", 1.0),
             ("Shadow", "blur", 12.0),
         ] {
-            let class = by_js
-                .get(name)
-                .unwrap_or_else(|| panic!("`{name}` is not a value class"));
-            let got = js_fields(&js, name);
+            assert!(by_name.contains_key(name), "`{name}` is not a value class");
+            let got = rust_fields(&rust, name);
             assert!(
                 got.iter()
                     .any(|(got, start)| got == field && same_start(start, default)),
                 "{name}.{field} does not start at {default}: {got:?}"
-            );
-            assert_eq!(
-                (class.py(), class.rust()),
-                (name.to_owned(), name.to_owned()),
-                "one name in every language"
             );
         }
         for (tag, class) in [
@@ -567,25 +413,6 @@ mod tests {
             ("contrast", "ContrastFilter"),
             ("shader", "ShaderFilter"),
         ] {
-            let snake_name = snake(class);
-            let enc_js: Vec<&str> = js
-                .lines()
-                .skip_while(|line| !line.starts_with(&format!("function enc_var_{snake_name}(")))
-                .take(2)
-                .collect();
-            assert!(
-                enc_js.iter().any(|line| line.contains(&format!("\"{tag}\""))),
-                "{class} does not say `{tag}` in JavaScript"
-            );
-            let enc_py: Vec<&str> = py
-                .lines()
-                .skip_while(|line| !line.starts_with(&format!("def _enc_var_{snake_name}(")))
-                .take(2)
-                .collect();
-            assert!(
-                enc_py.iter().any(|line| line.contains(&format!("\"{tag}\""))),
-                "{class} does not say `{tag}` in Python"
-            );
             assert!(
                 rust.contains(&format!(
                     "FilterKind::{} => <{class} as go::typed::FromVal<Objects>>::from_val",
@@ -593,29 +420,10 @@ mod tests {
                 )),
                 "the Rust Filter has no arm for {class}"
             );
-            assert!(
-                js.contains(&format!("case \"{tag}\": return dec_var_{snake_name}(fields);")),
-                "{class} is not decoded in JavaScript"
-            );
-            assert!(
-                py.contains(&format!("return _dec_var_{snake_name}(fields)")),
-                "{class} is not decoded in Python"
-            );
-            assert!(
-                js.contains(&format!("record instanceof {class}")),
-                "{class} is not encoded in JavaScript"
-            );
-            assert!(
-                py.contains(&format!("isinstance(record, {class})")),
-                "{class} is not encoded in Python"
-            );
         }
-        // A kind the library sends that no class stands for is an error and not a wrong class (F8).
-        assert!(js.contains("which this SDK has no class for"));
-        assert!(py.contains("which this SDK has no class for"));
         assert!(rust.contains("pub enum Filter {"));
         // The family is not a class of its own, and the old record struct is gone (F6).
-        assert!(!by_js.contains_key("Filter"));
+        assert!(!by_name.contains_key("Filter"));
     }
 
     fn same_start(start: &Start, default: f64) -> bool {

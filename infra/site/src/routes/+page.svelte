@@ -75,11 +75,10 @@
             <p>Keyboards, mice, touchpads, tablets and pens, plus the screens you connect.</p>
         </li>
         <li>
-            <p class="t">One file in the language you choose</p>
+            <p class="t">One settings file, and your own shell in Rust</p>
             <p>
-                Write TypeScript, Python or Rust. Settings live in
-                <code class="inline">~/.config/gnoblin/shell.ts</code>, <code class="inline">shell.py</code> or a Rust library,
-                and apply without logging out.
+                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out.
+                A shell of your own is a Rust library.
             </p>
         </li>
     </ul>
@@ -87,8 +86,6 @@
     <h2>Documentation</h2>
     <ul>
         <li><a href={docsHref("installation")}>Install</a></li>
-        <li><a href={docsHref("choose-a-shell")}>Choose a shell</a></li>
-        <li><a href={docsHref("write-your-first-shell")}>Write your first shell</a></li>
         <li><a href={docsHref("guides/configuration-files")}>Configure</a></li>
         <li><a href={docsHref("troubleshooting")}>Troubleshooting</a></li>
     </ul>
@@ -103,12 +100,8 @@
         {/each}
     </div>
 
-    <h2>Shell development</h2>
+    <h2>Development</h2>
     <ul>
-        <li>
-            <a href={docsHref("write-your-first-shell")}>Write your first shell</a> in TypeScript, Python or Rust: the same
-            objects in each language.
-        </li>
         <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
         <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
     </ul>

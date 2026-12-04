@@ -1,52 +1,19 @@
 //! The text of a member's documentation: its description, then what the schema says about its parameters, its range, unit and default,
-//! the error codes it raises and an example, written for each language.
+//! the error codes it raises and its Rust example, as rustdoc writes them (`# Arguments`, `# Examples`).
 //!
-//! The description is the comment above the table ([`NamespaceDocs`]); everything else is in the catalog ([`Notes`]). The three
-//! languages write the same facts differently: TSDoc tags (`@param`, `@throws`, `@example`), reStructuredText fields (`:param x:`,
-//! `:raises GnoblinError:`) and rustdoc headings (`# Arguments`). The text this module returns goes through the target's own comment
-//! writer, which escapes it for the language.
+//! The description is the comment above the table ([`NamespaceDocs`]); everything else is in the catalog ([`Notes`]). The text this
+//! module returns goes through the target's own comment writer, which escapes it.
 
 use std::collections::BTreeMap;
 
-use gnoblin_schema::{DefaultValue, Field, Notes, ObjectType, Property, Range, SchemaExample};
+use gnoblin_schema::{DefaultValue, Field, Notes, ObjectType, Property, Range};
 
-use crate::docs::{DocLanguage, NamespaceDocs, base_of};
-use crate::text::{camel, python_ident, rust_ident, snake, ts_ident};
+use crate::docs::{NamespaceDocs, base_of};
+use crate::text::{rust_ident, snake};
 
-/// What a language writes of a member's documentation: the name of a parameter, the info string of a fence and the example it has.
-pub(crate) trait DocLanguageExt {
-    /// The name a parameter or a field has in the language.
-    fn param_name(self, name: &str) -> String;
-    /// The word that opens a fenced example of the language in a doc comment.
-    fn fence(self) -> &'static str;
-    /// The example of the language, when there is one.
-    fn example(self, example: &SchemaExample) -> Option<&str>;
-}
-
-impl DocLanguageExt for DocLanguage {
-    fn param_name(self, name: &str) -> String {
-        match self {
-            DocLanguage::TypeScript => ts_ident(&camel(name)),
-            DocLanguage::Python => python_ident(&snake(name)),
-            DocLanguage::Rust => rust_ident(&snake(name)),
-        }
-    }
-
-    fn fence(self) -> &'static str {
-        match self {
-            DocLanguage::TypeScript => "typescript",
-            DocLanguage::Python => "python",
-            DocLanguage::Rust => "rust,ignore",
-        }
-    }
-
-    fn example(self, example: &SchemaExample) -> Option<&str> {
-        match self {
-            DocLanguage::TypeScript => example.typescript.as_deref(),
-            DocLanguage::Python => example.python.as_deref(),
-            DocLanguage::Rust => example.rust.as_deref(),
-        }
-    }
+/// The name a parameter or a field has in Rust.
+pub(crate) fn param_name(name: &str) -> String {
+    rust_ident(&snake(name))
 }
 
 /// A number as the schema wrote it: `-1`, `0.5`, `10000`.
@@ -58,34 +25,20 @@ pub(crate) fn number(value: f64) -> String {
     }
 }
 
-/// A default as a reader sees it, in the language's spelling of a boolean.
-pub(crate) fn default_text(default: &DefaultValue, flavor: Option<DocLanguage>) -> String {
+/// A default as a reader sees it.
+pub(crate) fn default_text(default: &DefaultValue) -> String {
     match default {
-        DefaultValue::Bool(true) if flavor == Some(DocLanguage::Python) => "True".to_owned(),
-        DefaultValue::Bool(false) if flavor == Some(DocLanguage::Python) => "False".to_owned(),
         DefaultValue::Bool(flag) => flag.to_string(),
         DefaultValue::Int(value) => value.to_string(),
         DefaultValue::Uint(value) => value.to_string(),
         DefaultValue::Double(value) => number(*value),
         DefaultValue::Text(text) => format!("\"{text}\""),
-        DefaultValue::List(items) => format!(
-            "[{}]",
-            items
-                .iter()
-                .map(|item| default_text(item, flavor))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
+        DefaultValue::List(items) => format!("[{}]", items.iter().map(default_text).collect::<Vec<_>>().join(", ")),
     }
 }
 
 /// What the structured keys say, as sentences: `Range: -1 to 1. Unit: ms. Default: 0.` Empty when there is none.
-pub(crate) fn facts(
-    range: Option<Range>,
-    unit: Option<&str>,
-    default: Option<&DefaultValue>,
-    flavor: DocLanguage,
-) -> String {
+pub(crate) fn facts(range: Option<Range>, unit: Option<&str>, default: Option<&DefaultValue>) -> String {
     let mut parts = Vec::new();
     if let Some(range) = range {
         parts.push(format!("Range: {} to {}.", number(range.min), number(range.max)));
@@ -94,7 +47,7 @@ pub(crate) fn facts(
         parts.push(format!("Unit: {unit}."));
     }
     if let Some(default) = default {
-        parts.push(format!("Default: `{}`.", default_text(default, Some(flavor))));
+        parts.push(format!("Default: `{}`.", default_text(default)));
     }
     parts.join(" ")
 }
@@ -109,24 +62,17 @@ fn described(description: &str, facts: &str) -> String {
 }
 
 /// The text of one parameter or field: its description and its facts.
-pub(crate) fn param_text(description: &str, field: &Field, flavor: DocLanguage) -> String {
+pub(crate) fn param_text(description: &str, field: &Field) -> String {
     described(
         description,
-        &facts(
-            field.notes.range,
-            field.notes.unit.as_deref(),
-            field.default.as_ref(),
-            flavor,
-        ),
+        &facts(field.notes.range, field.notes.unit.as_deref(), field.default.as_ref()),
     )
 }
 
-/// Everything the schema says about a member of a class, written for `flavor`: the text a language's comment carries. Empty when the
-/// schema says nothing.
+/// Everything the schema says about a member of a class: the text its doc comment carries. Empty when the schema says nothing.
 pub(crate) fn member_text(
     docs: &NamespaceDocs,
     objects: &BTreeMap<&str, &ObjectType>,
-    flavor: DocLanguage,
     class: &str,
     member: &str,
 ) -> String {
@@ -137,9 +83,9 @@ pub(crate) fn member_text(
     };
     let params = |fields: &[Field], parameters: &mut Vec<(String, String)>| {
         for field in fields {
-            let text = param_text(docs.child(class, member, &field.name, bases), field, flavor);
+            let text = param_text(docs.child(class, member, &field.name, bases), field);
             if !text.is_empty() {
-                parameters.push((flavor.param_name(&field.name), text));
+                parameters.push((param_name(&field.name), text));
             }
         }
     };
@@ -156,26 +102,25 @@ pub(crate) fn member_text(
         own_facts = String::new();
     } else if let Some(property) = object.properties.iter().find(|property| property.name == member) {
         notes = Some(&property.notes);
-        own_facts = property_facts(property, flavor);
+        own_facts = property_facts(property);
     } else {
         return description.to_owned();
     }
     let notes = notes.map_or_else(Notes::default, Clone::clone);
-    render(flavor, &described(description, &own_facts), &parameters, &notes)
+    render(&described(description, &own_facts), &parameters, &notes)
 }
 
 /// The facts of a property: its range, unit and default.
-pub(crate) fn property_facts(property: &Property, flavor: DocLanguage) -> String {
+pub(crate) fn property_facts(property: &Property) -> String {
     facts(
         property.notes.range,
         property.notes.unit.as_deref(),
         property.default.as_ref(),
-        flavor,
     )
 }
 
-/// The description, then the parameters, the codes raised and the example, in the language's tags.
-fn render(flavor: DocLanguage, description: &str, params: &[(String, String)], notes: &Notes) -> String {
+/// The description, then the parameters, the codes raised and the example, under rustdoc's headings.
+fn render(description: &str, params: &[(String, String)], notes: &Notes) -> String {
     let mut blocks: Vec<String> = Vec::new();
     if !description.is_empty() {
         blocks.push(description.to_owned());
@@ -184,54 +129,19 @@ fn render(flavor: DocLanguage, description: &str, params: &[(String, String)], n
     let example = notes
         .example
         .as_ref()
-        .and_then(|example| flavor.example(example))
-        .map(|code| format!("```{}\n{}\n```", flavor.fence(), code.trim_end()));
-    match flavor {
-        DocLanguage::TypeScript => {
-            let mut tags: Vec<String> = params
-                .iter()
-                .map(|(name, text)| format!("@param {name} {text}"))
-                .collect();
-            if !raises.is_empty() {
-                tags.push(format!("@throws GnoblinError with the code {}.", or_list(&raises)));
-            }
-            if !tags.is_empty() {
-                blocks.push(tags.join("\n"));
-            }
-            if let Some(example) = example {
-                blocks.push(format!("@example\n{example}"));
-            }
-        }
-        DocLanguage::Python => {
-            let mut fields: Vec<String> = params
-                .iter()
-                .map(|(name, text)| format!(":param {name}: {text}"))
-                .collect();
-            if !raises.is_empty() {
-                fields.push(format!(":raises GnoblinError: with the code {}.", or_list(&raises)));
-            }
-            if !fields.is_empty() {
-                blocks.push(fields.join("\n"));
-            }
-            if let Some(example) = example {
-                blocks.push(format!("Example:\n\n{example}"));
-            }
-        }
-        DocLanguage::Rust => {
-            if !params.is_empty() {
-                let items: Vec<String> = params
-                    .iter()
-                    .map(|(name, text)| format!("* `{name}`: {text}"))
-                    .collect();
-                blocks.push(format!("# Arguments\n\n{}", items.join("\n")));
-            }
-            if !raises.is_empty() {
-                blocks.push(format!("Fails with the code {}.", or_list(&raises)));
-            }
-            if let Some(example) = example {
-                blocks.push(format!("# Examples\n\n{example}"));
-            }
-        }
+        .map(|example| format!("```rust,ignore\n{}\n```", example.rust.trim_end()));
+    if !params.is_empty() {
+        let items: Vec<String> = params
+            .iter()
+            .map(|(name, text)| format!("* `{name}`: {text}"))
+            .collect();
+        blocks.push(format!("# Arguments\n\n{}", items.join("\n")));
+    }
+    if !raises.is_empty() {
+        blocks.push(format!("Fails with the code {}.", or_list(&raises)));
+    }
+    if let Some(example) = example {
+        blocks.push(format!("# Examples\n\n{example}"));
     }
     blocks.join("\n\n")
 }
@@ -248,6 +158,7 @@ fn or_list(items: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gnoblin_schema::SchemaExample;
 
     #[test]
     fn numbers_drop_a_needless_decimal_point() {
@@ -262,37 +173,25 @@ mod tests {
             Some(Range { min: -1.0, max: 1.0 }),
             Some("ms"),
             Some(&DefaultValue::Bool(true)),
-            DocLanguage::Python,
         );
-        assert_eq!(facts, "Range: -1 to 1. Unit: ms. Default: `True`.");
-        assert_eq!(super::facts(None, None, None, DocLanguage::Rust), "");
+        assert_eq!(facts, "Range: -1 to 1. Unit: ms. Default: `true`.");
+        assert_eq!(super::facts(None, None, None), "");
     }
 
     #[test]
-    fn each_language_writes_its_own_tags() {
+    fn a_member_is_written_under_rustdoc_headings() {
         let notes = Notes {
             raises: vec!["denied".to_owned(), "not_found".to_owned()],
             example: Some(SchemaExample {
-                typescript: Some("m.reset(\"speed\");".to_owned()),
-                ..SchemaExample::default()
+                rust: "m.reset(\"speed\")?;".to_owned(),
             }),
             ..Notes::default()
         };
         let params = [("name".to_owned(), "A setting.".to_owned())];
-        let ts = render(DocLanguage::TypeScript, "Resets.", &params, &notes);
         assert_eq!(
-            ts,
-            "Resets.\n\n@param name A setting.\n@throws GnoblinError with the code `denied` or `not_found`.\n\n@example\n```typescript\nm.reset(\"speed\");\n```"
+            render("Resets.", &params, &notes),
+            "Resets.\n\n# Arguments\n\n* `name`: A setting.\n\nFails with the code `denied` or `not_found`.\n\n# Examples\n\n```rust,ignore\nm.reset(\"speed\")?;\n```"
         );
-        let py = render(DocLanguage::Python, "Resets.", &params, &notes);
-        assert_eq!(
-            py,
-            "Resets.\n\n:param name: A setting.\n:raises GnoblinError: with the code `denied` or `not_found`."
-        );
-        let rust = render(DocLanguage::Rust, "Resets.", &params, &notes);
-        assert_eq!(
-            rust,
-            "Resets.\n\n# Arguments\n\n* `name`: A setting.\n\nFails with the code `denied` or `not_found`."
-        );
+        assert_eq!(render("Resets.", &[], &Notes::default()), "Resets.");
     }
 }

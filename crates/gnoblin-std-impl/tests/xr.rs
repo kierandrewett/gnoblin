@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! XR of `libgnoblin-std` (`xr.toml`), held to what the TypeScript XR extension did (`crates/gnoblin-js/tests/xr.rs`, retired with it).
+//! XR of `libgnoblin-std` (`xr.toml`), held to what the XR extension of the removed TypeScript library did in its tests.
 //!
 //! The XR program is out of process, so what the shell sees of it is nodes: the seat named `xr`, the camera named `head` and
 //! `controller` nodes. These tests make those nodes the way the program does (unparented, while the shell runs) over the fake compositor,

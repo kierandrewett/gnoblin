@@ -1,6 +1,6 @@
 //! Properties of a scene node kept in step with what a function reads: `node.properties.bind_number("opacity", compute)`.
 //!
-//! `data/js/gnoblin-core/properties.ts` is the reference. The library runs `compute` under dependency tracking: every property read
+//! The property bindings of the removed TypeScript library were the reference. The library runs `compute` under dependency tracking: every property read
 //! through the object protocol while it runs is recorded with the value it gave, whether the object is one of this library's or one
 //! of the object model's (a window, a collection's length). The result is written to the property. After a turn in which a window or
 //! an output changed, the recorded reads are compared with what they give now, and a binding whose reads changed runs again, up to

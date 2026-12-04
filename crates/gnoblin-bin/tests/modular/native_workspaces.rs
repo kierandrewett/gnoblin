@@ -1,4 +1,4 @@
-//! Example 34 run for real from Rust and from Python: the shipped binary serving a shell that makes workspaces, tiles real windows with each
+//! Example 34 run for real: the shipped binary serving a shell that makes workspaces, tiles real windows with each
 //! layout of the library and with one of its own, drags a divider with a pointer binding of the core, and shows another workspace.
 //!
 //! The windows are real Wayland toplevels, the chords come from a virtual keyboard, the drag from a virtual pointer, and what is asserted is
@@ -19,9 +19,8 @@ use wayland_protocols::ext::workspace::v1::client::{
     ext_workspace_manager_v1::{self as manager, ExtWorkspaceManagerV1},
 };
 
-use crate::support::native_shell::{BTN_LEFT, Gnoblin, Pointer, Start, Typist, screen_size, start_script, std_shells};
+use crate::support::native_shell::{BTN_LEFT, Gnoblin, Pointer, Typist, screen_size, std_shells};
 use crate::support::{Mapper, scene, snapshot};
-use crate::{copy_example, serving};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -372,21 +371,4 @@ fn example_34_a_std_shell_tiles_real_windows_with_each_layout_and_drags_a_divide
     let mut session = start_std(&std_shells().workspaces);
     assert_the_workspaces_tile_real_windows_and_a_divider_moves(&mut session);
     assert_one_core_one_std(&session);
-}
-
-#[test]
-fn example_34_a_python_shell_tiles_real_windows_with_each_layout_and_drags_a_divider() {
-    let dir = copy_example("34-native-workspaces");
-    let mut session = start_script(Start::Compositor, &dir.path().join("shell.py"), &[]);
-    serving(&mut session);
-    assert_the_workspaces_tile_real_windows_and_a_divider_moves(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
-    // The layout aliases of the TypeScript library are classes of the generated SDK: the workspace holds the `KioskLayout` it was
-    // given (its base, `MonocleLayout`, is named by the type stubs only), and the carousel the chords chose above was a
-    // `Carousel3dLayout`.
-    assert!(
-        session.log_text().contains("workspaces: side has a kiosk layout: true"),
-        "{}",
-        session.log_text()
-    );
 }

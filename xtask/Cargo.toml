@@ -21,8 +21,6 @@ gnoblin-std-abi = { path = "../crates/gnoblin-std-abi", features = ["build-suppo
 gnoblin-services-abi = { path = "../crates/gnoblin-services-abi", features = ["build-support"] }
 # The generator of every language SDK: `dist` installs its editor files and `docs-parity` reads its TypeScript surface.
 gnoblin-sdkgen = { path = "../crates/gnoblin-sdkgen" }
-# The declarations a prefix installs (`share/gnoblin/types/`): the globals and the tsconfig, from the crate `gnoblinctl types init` writes them with.
-gnoblin-js-types = { path = "../crates/gnoblin-js-types" }
 
 # The duplicate-type report parses every crate's Rust source, so it needs the
 # parser rather than a pattern match. These are build-tool dependencies only:

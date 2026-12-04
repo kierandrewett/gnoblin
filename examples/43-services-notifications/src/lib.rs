@@ -3,8 +3,7 @@
 //! The shell serves notifications, so Gnoblin owns `org.freedesktop.Notifications` for the session, and logs what the library reads when it
 //! starts and what it is told after: notifications that arrive, are sent again under their id, or close. It binds `Super+s` to serve
 //! again, `Super+Return` to choose the first action of the newest notification, `Super+d` to dismiss it and `Super+r` to reply to it. It
-//! uses the core and the services library and no std. Every line it logs starts with `notifications`, as the TypeScript and Python shells
-//! of the same example spell it.
+//! uses the core and the services library and no std. Every line it logs starts with `notifications`.
 
 use gnoblin::services::notifications::{Notification, Notifications, ServerOptions};
 use gnoblin::services::prelude::*;

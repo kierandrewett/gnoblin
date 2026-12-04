@@ -3,7 +3,7 @@
 //! listeners of a window, an output, a collection and the `gnoblin` object are told, how a selection follows its members, what `find`
 //! and the focus history answer, the timers, and what an object that is gone still says.
 //!
-//! Every scenario of `crates/gnoblin-js/tests/oracle/model.rs` is replayed here over the same fake compositor and the same actions, through
+//! Every recorded `model_*` scenario of the removed TypeScript library is replayed here over the same fake compositor and the same actions, through
 //! the object protocol's table and nothing else, and each step's log is compared with the fixture's line for line. What cannot be compared
 //! is what only a dynamically typed shell can do: pass a number where a function goes, a record with a key that is not a field. Those
 //! calls are refused by the types of the generated SDKs, so the fixture's `refused` entries have no counterpart here; the refusals a
@@ -107,7 +107,7 @@ impl Rig {
         host::set_tree_link_provider(Box::new(Provider(comp.clone())));
         let clock = ManualClock::default();
         host::set_clock(Arc::new(clock.clone()));
-        let ctx = host::open_generation("model", abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation("model").expect("a generation opens");
         // SAFETY: `tree_attach` is a function of the core's table.
         assert_eq!(unsafe { (host::api().tree_attach)(ctx, abi::ATTACH_HOLDER) }, abi::E_OK);
         let mut raw: *const abi::GnoblinObjectApi = std::ptr::null();

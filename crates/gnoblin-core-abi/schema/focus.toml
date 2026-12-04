@@ -46,17 +46,6 @@ name = "history"
 since = "0.2.0"
 returns = "list<object:client>"
 raises = ["invalid_argument"]
-example.typescript = '''
-const [current, previous] = gnoblin.focus.history({ limit: 2 });
-previous?.focus();
-'''
-example.python = '''
-from gnoblin import FocusFilter, Gnoblin
-
-history = Gnoblin.get().focus.history(FocusFilter(limit=2))
-if len(history) > 1:
-    history[1].focus()
-'''
 example.rust = '''
 use gnoblin::{FocusFilter, Gnoblin};
 

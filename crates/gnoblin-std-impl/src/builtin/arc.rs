@@ -1,6 +1,6 @@
 //! The arc: windows around the viewer on an arc, the focused window at the front.
 //!
-//! A port of `data/js/gnoblin-std/layouts/arc.ts`, which is the reference. It answers with transform placements: positions on a circle
+//! A port of the removed TypeScript library's arc layout, which was the reference. It answers with transform placements: positions on a circle
 //! in the x-z plane and a turn about the vertical axis that faces each window towards the centre. On a flat workspace the placement is
 //! the window's offset from the centre of the work area (`radius * sin(angle)` across), its depth `z`, its turn about Y and its scale.
 //!

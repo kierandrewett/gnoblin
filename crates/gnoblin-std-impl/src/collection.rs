@@ -4,7 +4,7 @@
 //! holds (its clients). A *selection* (`where`) is a view over its parent that holds the members whose properties match a query,
 //! and follows the parent as members come, go and change. A collection with listeners is *tracked*: the library remembers which
 //! members it last told them of, so a member that stops matching is announced as removed. This is
-//! `data/js/gnoblin-core/host/collection_state.ts` and `collection_events.ts`.
+//! the removed TypeScript library's collection state and events.
 
 use std::collections::HashSet;
 

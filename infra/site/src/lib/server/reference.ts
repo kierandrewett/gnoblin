@@ -1,18 +1,16 @@
 // The reference model of the object model, read at build time from .generated/reference.json (scripts/reference.mjs writes it).
 //
-// Every name, type and declaration the reference pages show comes from that file. Nothing here spells a member: this module chooses what
-// a page lists, links each type to the page that explains it, and writes each spelled thing once for each group of languages that spells
-// it alike (src/lib/reference/html.ts). The pages are built from it in reference-pages.ts.
+// Every name, type and declaration the reference pages show comes from that file, as the Rust SDK spells it. Nothing here spells a
+// member: this module chooses what a page lists and links each type to the page that explains it. The pages are built from it in
+// reference-pages.ts.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { esc, spell } from "../reference/html.ts";
+import { esc } from "../reference/html.ts";
 import {
-    LANGUAGE_IDS,
     PACKAGE_IDS,
     type DefaultValue,
     type Declared,
     type Field,
-    type LanguageId,
     type Method,
     type PackageId,
     type Property,
@@ -43,8 +41,8 @@ export interface Reference {
     entities: Map<string, Entity>;
     classes: Map<string, RawClass>;
     enums: Map<string, RawEnum>;
-    /** Names whose spelling differs by language, by schema name: what a description writes in backticks. */
-    memberNames: Map<string, Spelled>;
+    /** Names Rust spells differently from the schema, by schema name: what a description writes in backticks. */
+    memberNames: Map<string, string>;
     /** The meaning of each error code. */
     errorCodes: Map<string, string>;
 }
@@ -167,33 +165,27 @@ function readErrorCodes(): Map<string, string> {
     return codes;
 }
 
-/** Names whose spelling differs by language, to follow the code of a description to the language that is read. */
-function collectMemberNames(data: Reference): Map<string, Spelled> {
-    const found = new Map<string, Spelled | null>();
-    const note = (name: string, names: Spelled) => {
-        if (LANGUAGE_IDS.every((lang) => names[lang] === names.typescript)) return;
+/** Schema names the Rust SDK spells differently (`match` as `r#match`, an event as `on_<event>`), to write the code of a description as Rust. */
+function collectMemberNames(data: Reference): Map<string, string> {
+    const found = new Map<string, string | null>();
+    const note = (name: string, rust: string) => {
+        if (rust === name) return;
         const seen = found.get(name);
-        if (seen === undefined) found.set(name, names);
-        else if (seen && LANGUAGE_IDS.some((lang) => seen[lang] !== names[lang])) found.set(name, null);
+        if (seen === undefined) found.set(name, rust);
+        else if (seen !== rust) found.set(name, null);
     };
     for (const pkg of PKGS) {
         const namespace = data.namespaces[pkg];
         for (const list of [...namespace.classes, ...namespace.augments]) {
-            for (const p of list.properties) note(p.name, p.names);
-            for (const m of list.methods) note(m.name, m.names);
+            for (const p of list.properties) note(p.name, p.names.rust);
+            for (const m of list.methods) note(m.name, m.names.rust);
         }
         for (const c of namespace.classes) {
-            for (const s of c.signals) {
-                note(s.name, {
-                    typescript: s.listener.typescript.event,
-                    python: s.listener.python.event,
-                    rust: s.listener.rust.method,
-                });
-            }
+            for (const s of c.signals) note(s.name, s.listener.rust.method);
         }
     }
-    const out = new Map<string, Spelled>();
-    for (const [name, names] of found) if (names) out.set(name, names);
+    const out = new Map<string, string>();
+    for (const [name, rust] of found) if (rust) out.set(name, rust);
     return out;
 }
 
@@ -214,13 +206,10 @@ function paragraphs(text: string): { code: boolean; text: string }[] {
     return out;
 }
 
-/** A span of code in a description, spelled the way each language spells the names in it. */
+/** A span of code in a description, with the names in it spelled as Rust spells them. */
 function codeSpan(code: string): string {
     const { memberNames } = reference();
-    const html = {} as Record<LanguageId, string>;
-    for (const lang of LANGUAGE_IDS)
-        html[lang] = esc(code.replace(IDENT, (word) => memberNames.get(word)?.[lang] ?? word));
-    return `<code>${spell(html)}</code>`;
+    return `<code>${esc(code.replace(IDENT, (word) => memberNames.get(word) ?? word))}</code>`;
 }
 
 /** Inline text with `code` spans. */
@@ -283,19 +272,15 @@ export function split(text: string): { first: string; rest: string } {
 
 export type Ref = { kind: string; name: string };
 
-/** The classes, enums and callbacks a declaration may name: each language's name for them, with the page that explains it. */
-function nameLinks(pkg: Pkg, refs: Ref[]): Map<LanguageId, Map<string, string>> {
-    const out = new Map<LanguageId, Map<string, string>>();
-    for (const lang of LANGUAGE_IDS) out.set(lang, new Map());
+/** The classes, enums and callbacks a declaration may name: their Rust names, with the page that explains each. */
+function nameLinks(pkg: Pkg, refs: Ref[]): Map<string, string> {
+    const words = new Map<string, string>();
     for (const ref of refs) {
         const entity = resolve(pkg, ref.name);
         if (!entity?.names) continue;
-        for (const lang of LANGUAGE_IDS) {
-            const words = out.get(lang)!;
-            if (!words.has(entity.names[lang])) words.set(entity.names[lang], entity.href);
-        }
+        if (!words.has(entity.names.rust)) words.set(entity.names.rust, entity.href);
     }
-    return out;
+    return words;
 }
 
 /** One line of a language's text with the names that have a page linked, and `bold` (a member's name) in bold, once. */
@@ -317,24 +302,17 @@ function linkLine(text: string, words: Map<string, string>, bold?: string, ancho
     return out + esc(text.slice(last));
 }
 
-/** A type in each language, with its classes and enums linked. */
+/** A type, with its classes and enums linked. */
 export function typeHtml(pkg: Pkg, type: TypeSpelling): string {
-    const links = nameLinks(pkg, type.refs);
-    const html = {} as Record<LanguageId, string>;
-    for (const lang of LANGUAGE_IDS) html[lang] = linkLine(type[lang], links.get(lang)!);
-    return spell(html);
+    return linkLine(type.rust, nameLinks(pkg, type.refs));
 }
 
-/** The declaration lines of a member in each language, as the SDK files have them. */
+/** The declaration lines of a member, as the SDK file has them. */
 export function declHtml(pkg: Pkg, declared: Declared, names: Spelled | null, refs: Ref[], anchor?: string): string {
     const links = nameLinks(pkg, refs);
-    const html = {} as Record<LanguageId, string>;
-    for (const lang of LANGUAGE_IDS) {
-        html[lang] = declared[lang]
-            .map((text) => `<span class="dl">${linkLine(text, links.get(lang)!, names?.[lang], anchor)}</span>`)
-            .join("");
-    }
-    return spell(html);
+    return declared.rust
+        .map((text) => `<span class="dl">${linkLine(text, links, names?.rust, anchor)}</span>`)
+        .join("");
 }
 
 /** The classes, enums and callbacks a member names. */
@@ -347,12 +325,12 @@ export function fieldRefs(fields: Field[]): Ref[] {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Defaults, range and unit
 
-function defaultText(value: DefaultValue, type: TypeSpelling, pkg: Pkg, lang: LanguageId): string {
-    if (Array.isArray(value)) return `[${value.map((v) => defaultText(v, type, pkg, lang)).join(", ")}]`;
-    if (typeof value === "boolean") return lang === "python" ? (value ? "True" : "False") : String(value);
+function defaultText(value: DefaultValue, type: TypeSpelling, pkg: Pkg): string {
+    if (Array.isArray(value)) return `[${value.map((v) => defaultText(v, type, pkg)).join(", ")}]`;
+    if (typeof value === "boolean") return String(value);
     if (typeof value === "number") {
-        // A whole number the schema types as a double is written `30.0` where the language tells a float from an int.
-        const decimal = type.schema.includes("double") && Number.isInteger(value) && lang !== "typescript";
+        // A whole number the schema types as a double is written `30.0`: Rust tells a float from an int.
+        const decimal = type.schema.includes("double") && Number.isInteger(value);
         return decimal ? `${value}.0` : String(value);
     }
     // A word of an enum that the type names is spelled the way that enum spells it.
@@ -361,11 +339,7 @@ function defaultText(value: DefaultValue, type: TypeSpelling, pkg: Pkg, lang: La
         const entity = resolve(pkg, ref.name);
         const declared = entity && reference().enums.get(key(entity.pkg, entity.name));
         const member = declared?.values.find((v) => v.name === value);
-        if (declared && member) {
-            return lang === "typescript"
-                ? member.names.typescript
-                : `${declared.names[lang]}${lang === "python" ? "." : "::"}${member.names[lang]}`;
-        }
+        if (declared && member) return `${declared.names.rust}::${member.names.rust}`;
     }
     return `"${value}"`;
 }
@@ -378,9 +352,7 @@ export function facts(
 ): string[] {
     const out: string[] = [];
     if (item.default !== null) {
-        const html = {} as Record<LanguageId, string>;
-        for (const lang of LANGUAGE_IDS) html[lang] = `<code>${esc(defaultText(item.default, type, pkg, lang))}</code>`;
-        out.push(`Default ${spell(html)}`);
+        out.push(`Default <code>${esc(defaultText(item.default, type, pkg))}</code>`);
     }
     if (item.range) out.push(`From ${item.range.min} to ${item.range.max}${item.unit ? ` ${esc(item.unit)}` : ""}`);
     else if (item.unit) out.push(`In ${esc(item.unit)}`);

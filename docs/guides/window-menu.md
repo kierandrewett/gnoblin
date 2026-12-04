@@ -1,20 +1,21 @@
 # Window menu
 
-The stock shell draws two small dialogs that belong to a window: the window menu, and the alert for a window that has stopped
-answering. Both are the shell's own interface, so your [shell file](/guides/configuration-files) can change what they offer
-or draw its own. Each has a switch: leave `WindowMenus` `start()` or `NotRespondingAlerts` `start()` out of your shell file.
+The built-in desktop draws two small dialogs that belong to a window: the window menu, and the alert for a window that has
+stopped answering. Both come from the std library, so a [shell module](/starting-gnoblin#run-your-own-shell-module) can
+change what they offer or draw its own, and can leave either out.
 
 ## Open the menu
 
 The menu opens when:
 
-- You right-click a titlebar. The titlebar runs the seat's `right_click` action, which is `menu` by default.
+- You right-click a titlebar. That runs `action-right-click-titlebar` of the
+  [window-management section](/guides/window-management#titlebar-clicks), which is `menu` by default.
 - A client calls `xdg_toplevel.show_window_menu` with a serial the compositor gave it on an input event. A request with any
   other serial is ignored, because a menu takes the keyboard and a client could otherwise steal it.
-- You press the window-menu key.
+- You press `Alt+space`, the [window-menu key](/guides/shortcuts#the-window-menu-key).
 - A program calls `window.request_menu`.
 
-The compositor sends each of these to the shell as a `menu` request on the window, with the anchor in global logical coordinates.
+The compositor sends each of these to the desktop as a `menu` request on the window, with the anchor in global logical coordinates.
 While a shell holds the tree, no `menu_requested` signal goes out, so a second program does not open a second menu over the
 shell's.
 
@@ -61,23 +62,9 @@ Move and Resize use the keyboard:
 - The window stays inside the work area. The mode ends when the window closes or the session locks.
 - It does not start for a window that is fullscreen, maximised, tiled or not showing. A snapped window is unsnapped first.
 
-Start the library's modes with `Repositioning` `start()`, or give the service a function of your own through its `moveWithKeys`
-and `resizeWithKeys` members:
-
-::: tabs
-
-```typescript
-import { Repositioning } from "gnoblin/std";
-import type {} from "gnoblin/std";
-
-Repositioning.get().start();
-```
-
-```python
-from gnoblin.std import Repositioning
-
-Repositioning.get().start()
-```
+The built-in desktop does not start the keyboard modes, so its menu shows Move and Resize dim. A shell module starts the
+library's modes with `Repositioning`, or gives the service closures of its own through its `move_with_keys` and
+`resize_with_keys` members:
 
 ```rust
 use gnoblin::std::Repositioning;
@@ -90,11 +77,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 ## Change what the menu offers
 
-Give the menu a menu provider in your shell file. Its `items` method takes a window's id, as text, and returns the list of
+A shell module gives the menu a menu provider. Its `items` method takes a window's id, as text, and returns the list of
 entries to show. Each entry is a `MenuEntry`: a label and any of these:
 
 | Field            | Meaning                                                                       |
@@ -103,62 +88,8 @@ entries to show. Each entry is a `MenuEntry`: a label and any of these:
 | `enabled`        | `false` shows the entry dim, and the keyboard skips it.                       |
 | `checked`        | `true` shows a tick.                                                          |
 | `submenu`        | A list of entries. Use it instead of `run`.                                   |
-| `submenuEntries` | A function that takes the window's id and returns the entries of the submenu. |
+| `submenu_entries` | A closure that takes the window's id and returns the entries of the submenu. |
 | `separator`      | `true` draws a rule between groups. An entry with `separator` has no label.   |
-
-::: tabs
-
-```typescript
-import { Gnoblin } from "gnoblin";
-import { MenuEntry, MenuProvider, WindowMenus } from "gnoblin/std";
-import type {} from "gnoblin/std";
-
-const clients = Gnoblin.get().clients;
-const menus = WindowMenus.get();
-
-class CopyTitle extends MenuProvider {
-    items(id: string): MenuEntry[] {
-        const window = clients.get(id);
-        const entries = window === undefined ? [] : menus.defaultItems(window);
-        const copy = new MenuEntry("Copy title");
-        copy.run = (target: string) => {
-            gnoblin.spawn(["wl-copy", clients.get(target)?.title ?? ""]);
-        };
-        entries.splice(entries.length - 1, 0, copy);
-        return entries;
-    }
-}
-
-menus.provider = new CopyTitle();
-menus.start();
-```
-
-```python
-from gnoblin import ClientQuery, Gnoblin
-from gnoblin.std import MenuEntry, MenuProvider, WindowMenus
-
-
-class CopyTitle(MenuProvider):
-    def items(self, client: str) -> list[MenuEntry]:
-        clients = Gnoblin.get().find_clients(ClientQuery(id=client))
-        window = clients[0] if clients else None
-        entries = [] if window is None else WindowMenus.get().default_items(window)
-        copy = MenuEntry("Copy title")
-
-        def run(target: str) -> None:
-            found = Gnoblin.get().find_clients(ClientQuery(id=target))
-            title = found[0].title if found else ""
-            Gnoblin.get().spawn(["wl-copy", title])
-
-        copy.run = run
-        entries.insert(len(entries) - 1, copy)
-        return entries
-
-
-menus = WindowMenus.get()
-menus.provider = CopyTitle()
-menus.start()
-```
 
 ```rust
 use gnoblin::{ClientQuery, Gnoblin};
@@ -202,9 +133,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
-`defaultItems(client)` is the stock list, so a provider can add to it. Right-click a titlebar and Copy title sits above Close.
+`default_items(client)` is the stock list, so a provider can add to it. Right-click a titlebar and Copy title sits above Close.
 The entry runs `wl-copy`, so install it first.
 
 ## Draw your own menu
@@ -212,66 +141,6 @@ The entry runs `wl-copy`, so install it first.
 Every request ends in the provider's `show` method, with the window and the anchor in global coordinates. Give a provider a
 `show` method to draw something else in place of the library's card. A menu you draw yourself should take the keyboard, close
 on a press elsewhere, and be `secure` when the window is, as the stock menu does.
-
-::: tabs
-
-```typescript
-import { Gnoblin } from "gnoblin";
-import { Box, MenuProvider, Text, WindowMenus } from "gnoblin/std";
-import type {} from "gnoblin/std";
-
-const clients = Gnoblin.get().clients;
-
-class OwnMenu extends MenuProvider {
-    show(id: string, x: number, y: number): void {
-        const client = clients.get(id);
-        if (client === undefined) return;
-        const card = new Box({ x, y, width: 160, height: 36, radius: 8, fill: "#1e1e2e", secure: client.secure });
-        card.add(new Text({ text: "Close", size: 14 }));
-        card.onPointer = (event) => {
-            if (event.kind === "press") {
-                card.destroy();
-                client.close();
-            }
-            return true;
-        };
-        card.mountTop();
-    }
-}
-
-const menus = WindowMenus.get();
-menus.provider = new OwnMenu();
-menus.start();
-```
-
-```python
-from gnoblin import ClientQuery, Gnoblin
-from gnoblin.std import Box, MenuProvider, Text, WindowMenus
-
-
-class OwnMenu(MenuProvider):
-    def show(self, client: str, x: float, y: float) -> None:
-        found = Gnoblin.get().find_clients(ClientQuery(id=client))
-        if not found:
-            return
-        window = found[0]
-        card = Box(x=x, y=y, width=160, height=36, radius=8, fill="#1e1e2e", secure=window.secure)
-        card.add(Text(text="Close", size=14))
-
-        def on_pointer(event) -> bool:
-            if event.kind == "press":
-                card.destroy()
-                window.close()
-            return True
-
-        card.on_pointer = on_pointer
-        card.mount_top()
-
-
-menus = WindowMenus.get()
-menus.provider = OwnMenu()
-menus.start()
-```
 
 ```rust
 use std::rc::Rc;
@@ -332,25 +201,24 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
+Without `WindowMenus::start()` the compositor still sends the requests and nothing answers them.
 
-Without `WindowMenus` `start()` the compositor still sends the requests and nothing answers them.
+To answer a request without the menu service, add a `RequestListener` to `WindowState` and `take()` the `menu` request
+yourself. Answering it stops the stock menu. Use the window's own id for other operations, because focus may have moved
+while the menu was open.
 
-To answer a request without the menu service, add a `RequestListener` to `WindowState` and handle the `menu` request yourself:
-`handle()` in TypeScript and Python, `take()` in Rust. Answering it stops the stock menu. Use the window's own id for other
-operations, because focus may have moved while the menu was open.
-
-`WindowMenus` `current` is the open card, and `currentChanged` (`on_current_changed` in Rust) tells you when one opens. The
-source tree has working shells in `examples/29-native-menus` and `examples/32-native-policy`.
+`current` on `WindowMenus` is the open card, and `on_current_changed` tells you when one opens. The source tree has working
+modules in `examples/29-native-menus` and `examples/32-native-policy`.
 
 The reference has every member: [WindowMenus](/reference/std/window-menus), [MenuProvider](/reference/std/types/menus#menu_provider),
 [MenuEntry](/reference/std/menu-entry) and [RequestListener](/reference/std/types/policy#request_listener).
 
 ## The not-responding alert
 
-The compositor pings each client that has a window. A client that leaves a ping unanswered for longer than the
-`check-alive-timeout` (5000 ms by default; 0 turns the pings off) has its windows marked `unresponsive`. The stock shell looks
-at the windows once a second and opens an alert for each one that has stopped answering:
+The compositor pings each client that has a window. A client that leaves a ping unanswered for longer than
+`check-alive-timeout` of the [window-management section](/guides/window-management#unresponsive-windows) (5000 ms by
+default; 0 turns the pings off) has its windows marked `unresponsive`. The built-in desktop looks at the windows once a
+second and opens an alert for each one that has stopped answering:
 
 - **Wait** closes the alert. It does not come back for that window until the window has answered a ping and then stopped
   answering again. It is the default, and Escape chooses it.
@@ -360,6 +228,6 @@ at the windows once a second and opens an alert for each one that has stopped an
 The alert takes the keyboard and gives it back when it closes. It is `secure` when the window is, closes by itself when the window
 answers again or goes, and does not open while the session is locked.
 
-To turn it off, leave `NotRespondingAlerts` `start()` out of your shell file. To draw your own alert, turn it off and read the
-window's `unresponsive` property yourself. The client's `kill()` method is the call behind Force quit. See
+A shell module turns the alert off by leaving out `NotRespondingAlerts::start()`. To draw your own alert, leave it out and
+read the window's `unresponsive` property yourself. The client's `kill()` method is the call behind Force quit. See
 [NotRespondingAlerts](/reference/std/not-responding-alerts).

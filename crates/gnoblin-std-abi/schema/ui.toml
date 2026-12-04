@@ -455,37 +455,6 @@ optional = true
 name = "widget"
 since = "0.2.0"
 kind = "interface"
-example.typescript = '''
-import { Canvas, Widget } from "gnoblin/std";
-import type { PaintOp } from "gnoblin/std";
-
-class Label extends Widget {
-    paint(): PaintOp[] {
-        return [
-            { op: "rect", x: 0, y: 0, width: 120, height: 32, radius: 6, fill: "#1e1e2e" },
-            { op: "text", text: "Hello", x: 10, y: 4, size: 16, color: "#cdd6f4" },
-        ];
-    }
-}
-
-const label = new Canvas({ x: 20, y: 20, width: 120, height: 32, behaviour: new Label() });
-label.mountTop();
-'''
-example.python = '''
-from gnoblin.std import Canvas, PaintKind, PaintOp, Widget
-
-
-class Label(Widget):
-    def paint(self):
-        return [
-            PaintOp(op=PaintKind.RECT, x=0.0, y=0.0, width=120.0, height=32.0, radius=6.0, fill="#1e1e2e"),
-            PaintOp(op=PaintKind.TEXT, text="Hello", x=10.0, y=4.0, size=16.0, color="#cdd6f4"),
-        ]
-
-
-label = Canvas(x=20.0, y=20.0, width=120.0, height=32.0, behaviour=Label())
-label.mount_top()
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{Canvas, CanvasOptions, PaintKind, PaintOp, WidgetHandlers};
@@ -611,59 +580,6 @@ type = "object:ui_key_event"
 name = "canvas"
 since = "0.2.0"
 retained = true
-example.typescript = '''
-import { Canvas, Widget } from "gnoblin/std";
-import type { PaintOp } from "gnoblin/std";
-
-class Meter extends Widget {
-    level = 0.5;
-
-    constructor(readonly canvas: Canvas) {
-        super();
-    }
-
-    paint(): PaintOp[] {
-        const { width, height } = this.canvas;
-        return [
-            { op: "rect", x: 0, y: 0, width, height, radius: 4, fill: "#1e1e2e" },
-            { op: "rect", x: 0, y: 0, width: width * this.level, height, radius: 4, fill: "#89b4fa" },
-        ];
-    }
-}
-
-const canvas = new Canvas({ width: 120, height: 8 });
-const meter = new Meter(canvas);
-canvas.behaviour = meter;
-canvas.mountTop();
-
-meter.level = 0.8;
-canvas.invalidate();
-'''
-example.python = '''
-from gnoblin.std import Canvas, PaintKind, PaintOp, Widget
-
-
-class Meter(Widget):
-    def __init__(self, canvas: Canvas) -> None:
-        self.canvas = canvas
-        self.level = 0.5
-
-    def paint(self) -> list[PaintOp]:
-        width, height = self.canvas.width, self.canvas.height
-        return [
-            PaintOp(PaintKind.RECT, x=0.0, y=0.0, width=width, height=height, radius=4.0, fill="#1e1e2e"),
-            PaintOp(PaintKind.RECT, x=0.0, y=0.0, width=width * self.level, height=height, radius=4.0, fill="#89b4fa"),
-        ]
-
-
-canvas = Canvas(width=120.0, height=8.0)
-meter = Meter(canvas)
-canvas.behaviour = meter
-canvas.mount_top()
-
-meter.level = 0.8
-canvas.invalidate()
-'''
 example.rust = '''
 use std::cell::Cell;
 use std::rc::Rc;
@@ -1018,22 +934,6 @@ since = "0.2.0"
 base = "canvas"
 retained = true
 export = { rust = "UiBox" }
-example.typescript = '''
-import { Box, Icon, Text } from "gnoblin/std";
-
-const bar = new Box({ width: 300, height: 32, direction: "row", gap: 8, padding: 6, fill: "#1e1e2e" });
-bar.add(new Text({ text: "Files", grow: 1 }));
-bar.add(new Icon({ icon: "window-close-symbolic" }));
-bar.mountTop();
-'''
-example.python = '''
-from gnoblin.std import Box, Icon, Text
-
-bar = Box(width=300.0, height=32.0, direction="row", gap=8.0, padding=6.0, fill="#1e1e2e")
-bar.add(Text(text="Files", grow=1.0))
-bar.add(Icon(icon="window-close-symbolic"))
-bar.mount_top()
-'''
 example.rust = '''
 use gnoblin::std::{Direction, Icon, Text, UiBox};
 use gnoblin::std::prelude::*;

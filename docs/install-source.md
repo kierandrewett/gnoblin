@@ -11,7 +11,7 @@ Install these with your package manager:
 - [`just`](https://just.systems/), optional: the recipes below are one-line wrappers over `cargo` and `cargo xtask`
 - Rust, through [rustup](https://rustup.rs/). The toolchain that `rust-toolchain.toml` pins is installed on first use.
 - The system libraries the Rust crates link: `libwayland`, `libdrm`, `libinput`, `libseat`, `libudev`, `libgbm`,
-  `libxkbcommon`, `pixman`, `PipeWire`, `libclang` and `OpenSSL`, with their development files, and Python's for the optional Python shell runtime
+  `libxkbcommon`, `pixman`, `PipeWire`, `libclang` and `OpenSSL`, with their development files
 
 `scripts/ci-install-system-libraries.sh` installs all of them on Ubuntu, Debian and Fedora, and
 `scripts/ci-install-system-libraries.sh list` prints the package names without installing anything. Run `cargo xtask
@@ -95,5 +95,5 @@ See [source development](https://github.com/kierandrewett/gnoblin/blob/main/cont
 
 ## Next: Start Gnoblin
 
-Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin),
-[choose a shell](/choose-a-shell) and [write your first shell](/write-your-first-shell).
+Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin) and set it
+up in [config.kdl](/guides/configuration-files).

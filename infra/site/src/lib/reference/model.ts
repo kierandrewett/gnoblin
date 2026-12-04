@@ -1,6 +1,5 @@
 // What the reference pages show: the view models the build-time loader (src/lib/server/reference.ts) hands to the page components. Every
-// string named `html` is markup the loader wrote: names, types and declarations come from reference.json, written once for each language
-// that spells them differently (`data-only`, see html.ts), so a page holds the three languages and styles/reference.css shows one.
+// string named `html` is markup the loader wrote: names, types and declarations come from reference.json as the Rust SDK spells them.
 
 import type { PackageId } from "./types.ts";
 
@@ -64,9 +63,9 @@ export interface IndexPackage {
     id: PackageId;
     name: string;
     blurb: string;
-    /** The import line of one of its classes, for each language, highlighted. */
-    importCode: Record<"typescript" | "python" | "rust", Html>;
-    importText: Record<"typescript" | "python" | "rust", string>;
+    /** The import line of one of its classes, highlighted, and as text for Copy. */
+    importCode: Html;
+    importText: string;
     areas: IndexArea[];
 }
 
@@ -79,8 +78,7 @@ export interface IndexPage {
 export interface PropertyRow {
     id: string;
     nameHtml: Html;
-    typeHtml: Html;
-    /** The declaration lines of the member in each language (the Rust table shows these instead of a name and a type). */
+    /** The declaration lines of the member: the getter and the setters. */
     declHtml: Html;
     access: "read/write" | "read-only";
     animatable: boolean;
@@ -94,11 +92,9 @@ export interface PropertyRow {
 
 export interface EventRow {
     id: string;
-    /** The name a listener is given: `"titleChanged"`, `"title_changed"` and `on_title_changed`. */
+    /** The method a listener is given: `on_title_changed`. */
     nameHtml: Html;
     declHtml: Html;
-    /** The arguments the handler receives. */
-    argsHtml: Html;
     descHtml: Html;
     moreHtml: Html;
 }
@@ -109,7 +105,7 @@ export interface MethodRow {
     open?: boolean;
     /** `apply()`: the name, for the list of members. */
     nameHtml: Html;
-    /** The signature each language declares. */
+    /** The signature the SDK declares. */
     sigHtml: Html;
     summaryHtml: Html;
     /** What opens under the signature: the rest of the description, parameters, returns, errors and an example. */
@@ -148,7 +144,7 @@ export interface TypeRow {
     nameHtml: Html;
     href: string;
     kind: string;
-    /** The values of an enum or the fields of a record, in each language. */
+    /** The values of an enum or the fields of a record. */
     valuesHtml: Html;
     descHtml: Html;
 }
@@ -163,15 +159,15 @@ export interface ErrorRow {
 
 export interface ClassPage {
     kind: "class" | "service";
-    /** The class name in each language, for the title. */
+    /** The class name, for the title. */
     titleHtml: Html;
     titleText: string;
     since: string;
     ledeHtml: Html;
     bodyHtml: Html;
-    /** `import { Client } from "gnoblin";` in each language, highlighted. */
-    importCode: Record<"typescript" | "python" | "rust", Html>;
-    importText: Record<"typescript" | "python" | "rust", string>;
+    /** `use gnoblin::Client;`, highlighted, and as text for Copy. */
+    importCode: Html;
+    importText: string;
     extendsHtml: Html | null;
     /** How an object of the class comes to be, in a sentence; null when the schema does not say. */
     createdBy: Html | null;
@@ -187,7 +183,7 @@ export interface ClassPage {
     /** What the other library adds to this class, and what this library adds to others. */
     added: { package: string; properties: PropertyRow[]; methods: MethodRow[] } | null;
     addedElsewhere: AddedRow[];
-    errors: { rows: ErrorRow[]; prose: Record<"typescript" | "python" | "rust", Html> };
+    errors: { rows: ErrorRow[]; prose: Html };
     types: TypeRow[];
     crumbs: Crumb[];
     outline: OutlineItem[];
@@ -195,7 +191,7 @@ export interface ClassPage {
 
 export interface TypesSection {
     id: string;
-    /** The name in TypeScript, for the outline. */
+    /** The name, for the outline. */
     label: string;
     kind: "record" | "interface" | "enum" | "callback";
     nameHtml: Html;
@@ -215,18 +211,18 @@ export interface TypesPage {
 
 export interface ErrorsPage {
     rows: ErrorRow[];
-    prose: Record<"typescript" | "python" | "rust", Html>;
+    prose: Html;
     crumbs: Crumb[];
     outline: OutlineItem[];
 }
 
-/** One entry of the search index: a class or a member, with its name in each language. */
+/** One entry of the search index: a class or a member, with its name. */
 export interface SearchRecord {
     url: string;
     kind: string;
-    title: Record<"typescript" | "python" | "rust", string>;
+    title: string;
     /** Where it lives: `gnoblin › Windows and outputs › Client`. */
     trail: string;
-    /** Every spelling and the description: what the query is matched against. */
+    /** The name and the description: what the query is matched against. */
     content: string;
 }

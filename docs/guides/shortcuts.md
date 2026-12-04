@@ -1,96 +1,155 @@
 # Shortcuts
 
-Bind a key in your shell file and it starts a program or runs a function of yours. Pointer drags and touchpad gestures use
-the same call.
+The `shortcuts` section of [config.kdl](/guides/configuration-files) binds a key chord to a command. Each entry has a name
+of your choosing, the chord and the command:
 
-- TypeScript: `gnoblin.input.primary.bind(trigger, function)`.
-- Python: `@gnoblin.bind(trigger)` on a function.
-- Rust: `g.bind(trigger, closure)` in your shell's `main`.
-
-Put the code in your [shell file](/guides/configuration-files). Saving the file reloads a running TypeScript or Python shell.
-
-## Launch a command
-
-This opens a terminal with Super+Enter and a launcher with Super+D:
-
-::: tabs
-
-```typescript
-const input = gnoblin.input.primary;
-
-input.bind("Super+Return", () => {
-    gnoblin.spawn(["foot"]);
-});
-input.bind("Super+d", () => {
-    gnoblin.spawn(["fuzzel"]);
-});
-```
-
-```python
-from gnoblin import gnoblin
-
-
-@gnoblin.bind("Super+Return")
-def terminal():
-    gnoblin.spawn(["foot"])
-
-
-@gnoblin.bind("Super+d")
-def launcher():
-    gnoblin.spawn(["fuzzel"])
-```
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
-    g.bind("Super+d", |g| g.spawn(["fuzzel"]))?;
-    Ok(())
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    // Super+Enter opens a terminal.
+    terminal {
+        binding "Super+Return"
+        command "foot"
+    }
+    // Super+D opens a launcher.
+    launcher {
+        binding "Super+d"
+        command "fuzzel"
+    }
+    // The brightness keys, which the built-in desktop leaves free.
+    brighter {
+        binding "XF86MonBrightnessUp"
+        command "brightnessctl" "set" "5%+"
+    }
+    dimmer {
+        binding "XF86MonBrightnessDown"
+        command "brightnessctl" "set" "5%-"
+    }
+    // Runs when the keys are let go, not when they go down.
+    lock {
+        binding "Super+Escape"
+        command "swaylock"
+        trigger "release"
+    }
+    // Kept in the file, but not bound.
+    screenshot {
+        binding "Print"
+        command "grim"
+        enable false
+    }
 }
 ```
 
-:::
-
-Replace `foot` and `fuzzel` with installed programs. `spawn` takes the program and then each argument as a separate
-string in one list, so a space inside a string stays in that argument. In Rust, `spawn` takes the program and
-`spawn_with` passes arguments.
+Replace `foot`, `fuzzel` and the other programs with ones you have installed. Saving the file applies the section at once.
 
 ![Fuzzel searching for Firefox on a clean Waybar desktop, with the pointer visible](../images/gnoblin-waybar-launcher.png)
 
-## Run a function
+## Settings
 
-A key is a function, so it can do more than start a program:
+The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the shortcut in the log.
 
-::: tabs
+| Setting   | Accepted values                                                                | Default |
+| --------- | ------------------------------------------------------------------------------ | ------- |
+| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)               | none    |
+| `command` | The program, then each argument as a separate string (required)                | none    |
+| `trigger` | `press` runs the command when the chord goes down, `release` when it is let go | `press` |
+| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound            | `true`  |
 
-```typescript
-const input = gnoblin.input.primary;
+## Chord syntax
 
-input.bind("Super+q", () => {
-    input.focusedClient?.close();
-});
-input.bind("Super+m", () => {
-    gnoblin.spawn(["notify-send", "Gnoblin", "hello"]);
-});
+A chord is modifiers and one key, joined by `+`:
+
+| Chord           | Keys                           |
+| --------------- | ------------------------------ |
+| `Super+Return`  | Super + Enter                  |
+| `Super+Shift+q` | Super + Shift + Q              |
+| `Alt+F8`        | Alt + F8                       |
+| `Control+minus` | Ctrl + the minus key           |
+| `XF86AudioMute` | The mute key, with no modifier |
+
+- The key is an XKB keysym name, such as `Return`, `F9`, `q` or `XF86AudioMute`. A letter can be written in either case:
+  `Super+Shift+e` and `Super+Shift+E` are the same chord.
+- The modifiers are `Shift`, `Control` (or `Ctrl`), `Alt`, `Meta`, `Super` and `Hyper`. Super is usually the Windows-logo
+  key; write it as `Super`, because `Mod4` and `Logo` are refused with a message.
+- A key never depends on the layout, so `Super+1` and `Super+Shift+1` are two chords, and `Super+!` is refused. Write
+  `Super+Shift+1` or `Super+exclam`. A minus or plus key is `minus` or `plus`.
+- The order of the modifiers does not matter, and the `<Super>Return` spelling works too.
+- `gnoblinctl config validate` names the line of a chord that does not parse.
+
+The [XKB keysym list](https://xkbcommon.org/doc/current/keysyms.html) has every key name. To find the name of a key you
+press, run `wev` or `xev` and read the `sym` it prints.
+
+## The built-in desktop's keys
+
+The [built-in desktop](/starting-gnoblin#the-built-in-desktop) binds these. A shortcut cannot use one of its chords: see
+[When a shortcut is refused](#when-a-shortcut-is-refused).
+
+| Chord                                                           | What it does                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer |
+| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              |
+| `Super+space`                                                   | Opens the launcher                                                    |
+| `Super+Shift+H`                                                 | Brings back the window minimised last, focused                        |
+| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window    |
+| `Super` and a left drag                                         | Moves the window under the pointer                                    |
+| `Super` and a right drag                                        | Resizes it from the nearest corner                                    |
+| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        |
+| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     |
+| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             |
+
+Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
+them to `brightnessctl`.
+
+### The window-menu key
+
+`Alt+space` belongs to a shortcut named `window-menu`. An entry of that name in `config.kdl` takes its place:
+
+```kdl
+shortcuts {
+    // Alt+space no longer opens the window menu.
+    window-menu {
+        binding "Alt+space"
+        command "true"
+        enable false
+    }
+}
 ```
 
-```python
-from gnoblin import gnoblin
+With `enable false` the key is free. An enabled `window-menu` entry runs its own command on its own chord, like any
+shortcut, and the window menu then opens only from a titlebar or an app.
 
+## When a shortcut is refused
 
-@gnoblin.bind("Super+q")
-def close_focused():
-    focused = next((w for w in gnoblin.windows if w.focused), None)
-    if focused:
-        focused.close()
+A chord is bound once. The section is applied as one set: when one entry has a chord that does not parse, or a chord that
+another entry or the running desktop already binds, the whole section is refused. The shortcuts that worked before stay
+bound, and the log names the entry and the reason:
 
-
-@gnoblin.bind("Super+m")
-def greet():
-    gnoblin.spawn(["notify-send", "Gnoblin", "hello"])
+```sh
+gnoblinctl log --level WARN --since 10m
 ```
+
+Change or remove the entry the log names, and save again.
+
+## Commands and shell syntax
+
+A command runs directly. `$HOME`, `~`, pipes and redirection are not expanded. Use an absolute path, a program on `PATH`,
+or run a shell yourself:
+
+```kdl
+shortcuts {
+    log-time {
+        binding "Super+Shift+t"
+        command "sh" "-c" "date >> \"$HOME/shortcut.log\""
+    }
+}
+```
+
+This appends the time to `~/shortcut.log` when you press Super+Shift+T.
+
+## Bind a key in a shell module
+
+A [shell module](/starting-gnoblin#run-your-own-shell-module) binds keys in code, which can do more than start a program.
+`g.bind(trigger, closure)` runs the closure when the key goes down:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -109,51 +168,27 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-:::
+`focused()` on the clients collection is the window with the keyboard focus, if any. `spawn` takes the program and each
+argument as a separate string, so a space inside a string stays in that argument.
 
-`input.focusedClient` is the window with the keyboard focus, or `null`. In Python it is the window whose `focused` is
-true, and in Rust it is `focused()` on the clients collection. A function runs when the key goes down. There is no release
-trigger.
+A module's triggers also name pointer buttons and touchpad gestures:
+
+| Trigger                  | Input                                      |
+| ------------------------ | ------------------------------------------ |
+| `"Super"`                | A tap of Super, with no other key          |
+| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button |
+| `"WheelUp"`              | The scroll wheel up                        |
+| `"Swipe3"`               | A three-finger swipe                       |
+
+Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
+
+- A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
+- A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
 
 ### Minimise and restore
 
-`client.maximised`, `client.minimised` and `client.fullscreen` are writable, and writing one asks the compositor for the
-change. This binds Super+Down to restore a maximised window first and minimise it on the second press:
-
-::: tabs
-
-```typescript
-gnoblin.input.primary.bind("Super+Down", () => {
-    const client = gnoblin.input.primary.focusedClient;
-    if (!client) {
-        return;
-    }
-    if (client.maximised) {
-        client.maximised = false;
-    } else {
-        client.minimised = true;
-    }
-});
-```
-
-```python
-from gnoblin import gnoblin
-
-seat = gnoblin.input.primary
-
-
-def toggle_window(event):
-    client = seat.focused_client
-    if client is None:
-        return
-    if client.maximised:
-        client.maximised = False
-    else:
-        client.minimised = True
-
-
-seat.bind("Super+Down", toggle_window)
-```
+`set_maximised`, `set_minimised` and `set_fullscreen` ask the compositor for the change. This binds Super+Down to restore a
+maximised window first and minimise it on the second press:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -175,149 +210,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-:::
+A minimised window is hidden and the keyboard goes to the topmost window left.
 
-A minimised window is hidden and the keyboard goes to the topmost window left. Bring it back from your panel, or with a key
-that sets `client.minimised = false` on a window you pick.
+### Move, resize and snap windows
 
-## Trigger syntax
-
-A trigger is modifiers and one key, joined by `+`: `Super+Return`, `Alt+Shift+Tab`, `XF86AudioMute`.
-
-| Trigger                  | Keys                                       |
-| ------------------------ | ------------------------------------------ |
-| `"Super+Return"`         | Super + Enter                              |
-| `"Super+Shift+q"`        | Super + Shift + Q                          |
-| `"Alt+F8"`               | Alt + F8                                   |
-| `"XF86AudioMute"`        | The mute key, with no modifier             |
-| `"Super"`                | A tap of Super, with no other key          |
-| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button |
-| `"WheelUp"`              | The scroll wheel up                        |
-| `"Swipe3"`               | A three-finger swipe                       |
-
-- The modifiers are `Shift`, `Ctrl`, `Alt`, `Meta`, `Super` and `Hyper`. Super is usually the Windows-logo key. Names are
-  not case-sensitive, so `"super+1"` and `"Super+1"` are one trigger.
-- The key is an XKB keysym name, such as `Return`, `F9`, `q` or `XF86AudioMute`. A single letter names the key, so write
-  `Super+q`. A literal plus is `plus`.
-- A key never depends on the layout, so `Super+1` and `Super+Shift+1` are two triggers, and `Super+!` is refused. Write
-  `Super+Shift+1` or `Super+exclam`.
-- A pointer trigger is a button, `MouseLeft`, `MouseMiddle` or `MouseRight`, and `Click` or `Drag`. A gesture is `Swipe`
-  or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
-- A trigger with the wrong shape fails the load, and the message names the part that is wrong. The
-  [triggers](/reference/core/triggers) page has the whole grammar.
-
-## Media keys
-
-The stock file binds the volume and microphone mute keys through WirePlumber's `wpctl`, and playback through `playerctl`.
-Install those commands if you use the matching keys. Brightness keys are not bound. Bind them to a command such as
-`brightnessctl` if your hardware and permissions support it:
-
-::: tabs
-
-```typescript
-const input = gnoblin.input.primary;
-
-input.bind("XF86MonBrightnessUp", () => {
-    gnoblin.spawn(["brightnessctl", "set", "5%+"]);
-});
-input.bind("XF86MonBrightnessDown", () => {
-    gnoblin.spawn(["brightnessctl", "set", "5%-"]);
-});
-```
-
-```python
-from gnoblin import gnoblin
-
-
-@gnoblin.bind("XF86MonBrightnessUp")
-def brighter():
-    gnoblin.spawn(["brightnessctl", "set", "5%+"])
-
-
-@gnoblin.bind("XF86MonBrightnessDown")
-def dimmer():
-    gnoblin.spawn(["brightnessctl", "set", "5%-"])
-```
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("XF86MonBrightnessUp", |g| g.spawn(["brightnessctl", "set", "5%+"]))?;
-    g.bind("XF86MonBrightnessDown", |g| g.spawn(["brightnessctl", "set", "5%-"]))?;
-    Ok(())
-}
-```
-
-:::
-
-## Change or remove a stock key
-
-A trigger is bound once, and binding a bound trigger is refused: the load reports it. Your shell file replaces the stock file as a
-whole, and the stock keys are lines of the starter that `gnoblinctl config init` writes.
-
-To change one, edit that line in your copy. For a smaller volume step, change `5%+` to `2%+` on the `XF86AudioRaiseVolume`
-line. To drop a stock key, delete its line.
-
-## Commands and shell syntax
-
-A command runs directly. `$HOME`, `~`, pipes and redirection are not expanded. Use an absolute path, a program on `PATH`,
-or run a shell yourself:
-
-::: tabs
-
-```typescript
-gnoblin.input.primary.bind("Super+Shift+t", () => {
-    gnoblin.spawn(["sh", "-c", 'date >> "$HOME/shortcut.log"']);
-});
-```
-
-```python
-from gnoblin import gnoblin
-
-
-@gnoblin.bind("Super+Shift+t")
-def log_time():
-    gnoblin.spawn(["sh", "-c", 'date >> "$HOME/shortcut.log"'])
-```
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Shift+t", |g| g.spawn(["sh", "-c", "date >> \"$HOME/shortcut.log\""]))?;
-    Ok(())
-}
-```
-
-:::
-
-This appends the time to `~/shortcut.log` when you press Super+Shift+T.
-
-## Move, resize and snap windows
-
-Super with the left button drags a window, and Super with the right button resizes it from the corner nearest the press.
-The stock shell installs both. To use other buttons or modifiers, give the binding a `trigger` and install it:
-
-::: tabs
-
-```typescript
-import { FloatingLayout, MoveBinding, ResizeBinding, Workspace, Workspaces } from "gnoblin/std";
-
-Workspaces.get().add(new Workspace("main", { layout: new FloatingLayout() }));
-new MoveBinding({ trigger: "Alt+MouseLeft+Drag" }).install();
-new ResizeBinding({ trigger: "Alt+MouseRight+Drag" }).install();
-```
-
-```python
-from gnoblin.std import FloatingLayout, MoveBinding, ResizeBinding, Workspace, Workspaces
-
-Workspaces.get().add(Workspace("main", layout=FloatingLayout()))
-MoveBinding(trigger="Alt+MouseLeft+Drag").install()
-ResizeBinding(trigger="Alt+MouseRight+Drag").install()
-```
+The built-in desktop moves a window with Super and the left button, and resizes it with Super and the right button. A module
+installs the same bindings, and a `trigger` picks other buttons or modifiers:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -347,9 +245,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
-Dropping a dragged window on a screen edge tiles it. Release within 4 pixels of an edge:
+With `edge-tiling true` in the [window-management section](/guides/window-management#dragging), dropping a dragged window on
+a screen edge tiles it. This applies to the built-in desktop too. Release within 4 pixels of an edge:
 
 | Drop on        | Result                         |
 | -------------- | ------------------------------ |
@@ -373,6 +270,4 @@ panels that reserve space, minimum sizes still apply, and fullscreen and fixed-s
 
 Both classes are in the reference: [MoveBinding](/reference/std/move-binding) and [ResizeBinding](/reference/std/resize-binding).
 
-With Bingux installed, Super+Z opens its layout picker. Bingux saves layouts in `~/.config/bingux/snapping.ini`.
-
-For three- and four-finger swipes and pinches, see [Input devices](/guides/input-devices#touchpad-gestures).
+For touchpad swipes and pinches that run a command, see [Input devices](/guides/input-devices#touchpad-gestures).

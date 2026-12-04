@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
-//! The window frame of `libgnoblin-std`, held to what the TypeScript frame did (`data/js/gnoblin-std/frame/*`, `titlebar.ts`).
+//! The window frame of `libgnoblin-std`, held to what the frame and titlebar of the removed TypeScript library did.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/frame.rs` as a shell written over the object protocol: the same
+//! Each test replays a recorded `frame_*` scenario of the TypeScript library as a shell written over the object protocol: the same
 //! decorations started with the same fill, the same windows opened by the fake compositor in the same order, the same pointer events and
 //! the same steps. What the fixture recorded of the TypeScript run is what the native run must find at every step (`rig.rs` says what is
 //! compared): the log, the nodes the shell made whole, the snapshots of the trees and the bytes of every paint list.

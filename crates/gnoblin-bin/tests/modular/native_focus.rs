@@ -8,13 +8,11 @@
 //! A core-only shell (example 1) holds no tree, so the window manager the std library registers for the stock session decides focus, and the
 //! same assertions hold for it.
 
-use crate::support::native_shell::{
-    Gnoblin, KEY_ENTER, Pointer, Start, Typist, shells, start_script, std_shells, wait_for_window,
-};
+use crate::support::native_shell::{Gnoblin, KEY_ENTER, Pointer, Start, Typist, shells, std_shells, wait_for_window};
 use crate::support::{KeyLog, Mapper, STATE_ACTIVATED, Window, scene};
 use std::time::Duration;
 
-use crate::{copy_example, screen_of, serving};
+use crate::screen_of;
 
 use super::native_std::start_std;
 
@@ -148,37 +146,6 @@ fn example_02_a_new_window_takes_the_keyboard() {
 #[test]
 fn example_02_a_click_moves_the_keyboard_to_the_window() {
     a_click_moves_the_keyboard_to_the_window(&mut start_std(&std_shells().prelude));
-}
-
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
-#[test]
-fn example_03_a_typescript_shell_gives_a_new_window_the_keyboard() {
-    let (_dir, mut session) = script_session("03-typescript-std", "shell.ts");
-    a_new_window_takes_the_keyboard(&mut session);
-}
-
-#[test]
-fn example_03_a_typescript_shell_moves_the_keyboard_on_a_click() {
-    let (_dir, mut session) = script_session("03-typescript-std", "shell.ts");
-    a_click_moves_the_keyboard_to_the_window(&mut session);
-}
-
-#[test]
-fn example_03_a_python_shell_gives_a_new_window_the_keyboard() {
-    let (_dir, mut session) = script_session("03-python-std", "shell.py");
-    a_new_window_takes_the_keyboard(&mut session);
-}
-
-#[test]
-fn example_03_a_python_shell_moves_the_keyboard_on_a_click() {
-    let (_dir, mut session) = script_session("03-python-std", "shell.py");
-    a_click_moves_the_keyboard_to_the_window(&mut session);
 }
 
 #[test]

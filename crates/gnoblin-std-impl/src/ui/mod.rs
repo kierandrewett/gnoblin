@@ -1,7 +1,7 @@
 //! The UI toolkit as native classes of `gnoblin.std`: canvases that paint a list of drawing operations, boxes that lay their children
 //! out, text and icons, the entry, the clock, the bar and the toast.
 //!
-//! This is what `data/js/gnoblin-std/ui/*` and `widgets.ts` did in TypeScript, held to the same behaviour (the fixtures of
+//! This is what the removed TypeScript toolkit and widgets did, held to the same behaviour (the fixtures of
 //! `tests/ORACLE.md`). The pieces:
 //!
 //! - `widget`: the canvases of a generation and the handle an object holds on one;

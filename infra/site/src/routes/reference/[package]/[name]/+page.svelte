@@ -1,6 +1,6 @@
 <script lang="ts">
     // A class or a service: its import line, who returns it, an example, every member at a glance, then the properties, methods and events,
-    // what the other library adds, the errors and the types it names. Every spelled thing holds all three languages (reference.css shows one).
+    // what the other library adds, the errors and the types it names, as the Rust SDK declares them.
     import { codeBlocks } from "#lib/actions/code-blocks.ts";
     import ErrorTable from "#lib/components/reference/ErrorTable.svelte";
     import EventTable from "#lib/components/reference/EventTable.svelte";
@@ -17,7 +17,7 @@
     <title>{c.titleText} · API reference · Gnoblin</title>
     <meta
         name="description"
-        content="The {c.titleText} {c.kind}: its properties, methods and events in TypeScript, Python and Rust."
+        content="The {c.titleText} {c.kind}: its properties, methods and events as the Rust SDK declares them."
     />
 </svelte:head>
 
@@ -71,19 +71,8 @@
     {#if c.properties.length}
         <h2 id="sec-properties">Properties <span class="cnt">{c.properties.length}</span></h2>
         <p class="ref-note">
-            <span data-only="typescript"
-                >Animated properties also have <code>set&lt;Name&gt;Timed(value, timing)</code>. Writing a property of
-                an object that has ended throws <code>GnoblinError</code>.</span
-            >
-            <span data-only="python"
-                >Each is a <code>@property</code>, with a setter when it is read/write. Animated properties also have
-                <code>def set_&lt;name&gt;_timed(self, value, timing: Timing) -&gt; None</code>. Writing a property of
-                an object that has ended raises <code>GnoblinError</code>.</span
-            >
-            <span data-only="rust"
-                >Each property is a getter. A writable one has the setter on the line below it, and an animated one a
-                timed setter. An object or record reads as <code>Option&lt;T&gt;</code>: it may be absent.</span
-            >
+            Each property is a getter. A writable one has the setter on the line below it, and an animated one a timed
+            setter. An object or record reads as <code>Option&lt;T&gt;</code>: it may be absent.
         </p>
         <PropertyTable rows={c.properties} label="Properties of {c.titleText}" />
     {/if}
@@ -96,18 +85,8 @@
     {#if c.events.length}
         <h2 id="sec-events">Events <span class="cnt">{c.eventCount}</span></h2>
         <p class="ref-note">
-            <span data-only="typescript"
-                >Listen with <code>object.on(event, handler)</code>, which returns a <code>Listener</code>. The handler
-                receives the arguments listed here.</span
-            >
-            <span data-only="python"
-                >Listen with <code>on(event, handler)</code>, or as a decorator, <code>@object.on(event)</code>. Both
-                return a <code>Listener</code>. The handler receives the arguments listed here.</span
-            >
-            <span data-only="rust"
-                >Each event is a method that takes a closure and returns a <code>Listener</code>. Dropping the listener
-                stops it; <code>.keep()</code> keeps it.</span
-            >
+            Each event is a method that takes a closure and returns a <code>Listener</code>. Dropping the listener stops
+            it; <code>.keep()</code> keeps it.
         </p>
         <EventTable rows={c.events} />
     {/if}
@@ -158,9 +137,7 @@
     {/if}
 
     <h2 id="sec-errors">Errors</h2>
-    <p class="ref-note">
-        {#each Object.entries(c.errors.prose) as [lang, html] (lang)}<span data-only={lang}>{@html html}</span>{/each}
-    </p>
+    <p class="ref-note">{@html c.errors.prose}</p>
     {#if c.errors.rows.length}
         <ErrorTable rows={c.errors.rows} />
     {:else}

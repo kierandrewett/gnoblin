@@ -1,29 +1,26 @@
-//! Tests of the lifecycle: a fake runtime runs a "script", and a recording observer and the runtime's entry points write what
-//! happened, in order, to this thread's event list.
+//! Tests of the lifecycle: a fake native shell (an entry descriptor of this test's, run without a library behind it), and a
+//! recording observer and the entry's functions write what happened, in order, to this thread's event list.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinRuntimeEntry, GnoblinStr};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinShellEntry, GnoblinStr};
 
-use super::{Lifecycle, ModuleSource};
+use super::Lifecycle;
 use crate::generation::{GenerationHost, GenerationId, GenerationState, LifecycleObserver};
 use crate::guard::set_error;
 use crate::handle::{KIND_CTX, decode};
 use crate::native::{ABORTING_TABLE, LoadError, NativeLoader};
 use crate::reload::{ReloadController, ReloadError, ReloadTrigger};
-use crate::runtime::LoadedRuntime;
 
-/// The step of the next reload that says no.
+/// The step of the next load or reload that says no.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RefusingStep {
-    /// The runtime's `start`: the script does not evaluate.
-    Start,
+    /// The module's `init`.
+    Init,
     /// The host's `vet`: the `init` ran past its budget.
     Vet,
-    /// The runtime's `activate`.
-    Activate,
 }
 
 thread_local! {
@@ -79,12 +76,12 @@ fn generation(ctx: GnoblinCtx) -> GenerationId {
     decode(KIND_CTX, ctx).expect("a context the host made")
 }
 
-/// Stages the script: registers one shutdown hook, so the test sees when the generation's hooks run.
-extern "C" fn start(_api: *const GnoblinApi, ctx: GnoblinCtx, _script: GnoblinStr) -> i32 {
+/// The shell's `init`: registers one shutdown hook, so the test sees when the generation's hooks run.
+extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
     let id = generation(ctx);
-    record(format!("start {id}"));
-    if refusing(RefusingStep::Start) {
-        set_error("the script did not evaluate");
+    record(format!("init {id}"));
+    if refusing(RefusingStep::Init) {
+        set_error("the shell refused to start");
         return abi::E_ERR;
     }
     let hook = HOST.register_shutdown(id, Box::new(move || record(format!("hook {id}"))), None);
@@ -96,62 +93,36 @@ extern "C" fn shutdown(ctx: GnoblinCtx) {
     record(format!("shutdown {}", generation(ctx)));
 }
 
-extern "C" fn activate(ctx: GnoblinCtx) -> i32 {
-    let id = generation(ctx);
-    if refusing(RefusingStep::Activate) {
-        record(format!("activate {id} refused"));
-        set_error("the runtime cannot serve it");
-        return abi::E_ERR;
-    }
-    record(format!("activate {id}"));
-    abi::E_OK
-}
-
-extern "C" fn abandon(ctx: GnoblinCtx) {
-    record(format!("abandon {}", generation(ctx)));
-}
-
-static ENTRY: GnoblinRuntimeEntry = GnoblinRuntimeEntry {
-    size: size_of::<GnoblinRuntimeEntry>() as u32,
+static ENTRY: GnoblinShellEntry = GnoblinShellEntry {
+    size: size_of::<GnoblinShellEntry>() as u32,
     abi_major: abi::ABI_MAJOR,
     abi_minor_built: abi::ABI_MINOR,
     flags: 0,
-    name: GnoblinStr::borrowed("fake"),
-    extensions: GnoblinStr::borrowed("fake"),
-    version: GnoblinStr::borrowed(""),
-    start,
+    init,
     shutdown,
-    activate: Some(activate),
-    abandon: Some(abandon),
-    turn: None,
+    stats: None,
+    label: GnoblinStr::borrowed("fake"),
 };
 
-static LOADER: LazyLock<NativeLoader<()>> = LazyLock::new(|| {
-    let loader = NativeLoader::new(&HOST, LazyLock::force(&ABORTING_TABLE));
-    loader.add_runtime(LoadedRuntime::fake("fake", &ENTRY));
-    loader
-});
+static LOADER: LazyLock<NativeLoader<()>> =
+    LazyLock::new(|| NativeLoader::new(&HOST, LazyLock::force(&ABORTING_TABLE)).with_fake_entry(&ENTRY));
 
 fn loader() -> &'static NativeLoader<()> {
     LazyLock::force(&LOADER)
 }
 
-/// A script file the fake runtime runs: the loader only needs it to exist.
-struct ScriptFile {
+/// The module file the fake shell is loaded from: the loader only needs it to exist.
+struct ModuleFile {
     _dir: tempfile::TempDir,
     path: PathBuf,
 }
 
-impl ScriptFile {
+impl ModuleFile {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let path = dir.path().join("shell.fake");
-        std::fs::write(&path, "fake").expect("the script");
+        let path = dir.path().join("libfake.so");
+        std::fs::write(&path, "fake").expect("the module file");
         Self { _dir: dir, path }
-    }
-
-    fn source(&self) -> ModuleSource {
-        ModuleSource::new(&self.path).with_language("fake")
     }
 
     fn path(&self) -> &Path {
@@ -160,19 +131,19 @@ impl ScriptFile {
 }
 
 /// A lifecycle whose first generation serves, and that generation.
-fn started(script: &ScriptFile) -> (Lifecycle<()>, GenerationId) {
+fn started(module: &ModuleFile) -> (Lifecycle<()>, GenerationId) {
     REFUSE.set(None);
     let mut lifecycle = Lifecycle::new(loader());
-    let first = lifecycle.start(&script.source()).expect("the first generation starts");
+    let first = lifecycle.start(module.path()).expect("the first generation starts");
     take_events();
     (lifecycle, first)
 }
 
 #[test]
 fn a_reload_commits_in_one_order() {
-    let script = ScriptFile::new();
-    let (mut lifecycle, old) = started(&script);
-    let staged = lifecycle.stage(&script.source()).expect("staged");
+    let module = ModuleFile::new();
+    let (mut lifecycle, old) = started(&module);
+    let staged = lifecycle.stage(module.path()).expect("staged");
     let new = staged.generation();
     let reloaded = lifecycle.commit(staged).expect("committed");
     assert_eq!((reloaded.generation, reloaded.previous), (new, Some(old)));
@@ -180,15 +151,14 @@ fn a_reload_commits_in_one_order() {
         take_events(),
         [
             format!("staged {new}"),
-            format!("start {new}"),
-            format!("activate {new}"),
+            format!("init {new}"),
             format!("ending {old} for Some({new})"),
             format!("hook {old}"),
             format!("shutdown {old}"),
             format!("activated {new}"),
             format!("retired {old} Active"),
         ],
-        "the runtime serves the new generation before the old one ends, and the old one ends before the new one takes over"
+        "the new generation is staged and initialised before the old one ends, and the old one ends before the new one takes over"
     );
     assert_eq!(lifecycle.current().map(|module| module.generation()), Some(new));
 
@@ -210,13 +180,13 @@ fn a_reload_commits_in_one_order() {
 
 #[test]
 fn every_refusal_comes_before_the_first_shutdown_hook() {
-    let script = ScriptFile::new();
-    for refusal in [RefusingStep::Start, RefusingStep::Vet, RefusingStep::Activate] {
-        let (mut lifecycle, old) = started(&script);
+    let module = ModuleFile::new();
+    for refusal in [RefusingStep::Init, RefusingStep::Vet] {
+        let (mut lifecycle, old) = started(&module);
         REFUSE.set(Some(refusal));
-        let outcome = match lifecycle.stage(&script.source()) {
+        let outcome = match lifecycle.stage(module.path()) {
             Ok(staged) => lifecycle.commit(staged),
-            Err(error) => Err(lifecycle.failed(script.path(), ReloadError::Load(error))),
+            Err(error) => Err(lifecycle.failed(module.path(), ReloadError::Load(error))),
         };
         REFUSE.set(None);
         let failure = outcome.expect_err("the reload is refused");
@@ -247,16 +217,16 @@ fn every_refusal_comes_before_the_first_shutdown_hook() {
 
 #[test]
 fn an_unconsumed_staged_token_abandons_its_generation_when_dropped() {
-    let script = ScriptFile::new();
-    let (mut lifecycle, old) = started(&script);
-    let staged = lifecycle.stage(&script.source()).expect("staged");
+    let module = ModuleFile::new();
+    let (mut lifecycle, old) = started(&module);
+    let staged = lifecycle.stage(module.path()).expect("staged");
     let new = staged.generation();
     take_events();
     drop(staged);
     assert_eq!(
         take_events(),
-        [format!("abandon {new}"), format!("retired {new} Staged")],
-        "the runtime throws it away and the host retires it, unserved"
+        [format!("retired {new} Staged")],
+        "the host retires it, unserved, and nothing of it runs"
     );
     assert_eq!(HOST.state_of(new), Some(GenerationState::Retired));
     assert_eq!(HOST.registrations_of(new), 0, "its hook was removed without running");
@@ -266,40 +236,35 @@ fn an_unconsumed_staged_token_abandons_its_generation_when_dropped() {
 
 #[test]
 fn an_abandoned_stage_never_ends_and_leaves_the_serving_generation_alone() {
-    let script = ScriptFile::new();
-    let (mut lifecycle, old) = started(&script);
-    let staged = lifecycle.stage(&script.source()).expect("staged");
+    let module = ModuleFile::new();
+    let (mut lifecycle, old) = started(&module);
+    let staged = lifecycle.stage(module.path()).expect("staged");
     let new = staged.generation();
     take_events();
     assert_eq!(lifecycle.abandon(staged), 1, "its hook is removed");
-    assert_eq!(
-        take_events(),
-        [format!("abandon {new}"), format!("retired {new} Staged")]
-    );
+    assert_eq!(take_events(), [format!("retired {new} Staged")]);
     assert_eq!(lifecycle.current().map(|module| module.generation()), Some(old));
     lifecycle.stop();
 }
 
 #[test]
 fn a_failed_start_leaves_nothing_and_a_refused_reload_is_kept_for_the_status() {
-    let script = ScriptFile::new();
-    REFUSE.set(Some(RefusingStep::Start));
+    let module = ModuleFile::new();
+    REFUSE.set(Some(RefusingStep::Init));
     let mut lifecycle = Lifecycle::new(loader());
-    let error = lifecycle
-        .start(&script.source())
-        .expect_err("the script does not evaluate");
+    let error = lifecycle.start(module.path()).expect_err("the shell refuses to start");
     REFUSE.set(None);
     assert!(matches!(error, LoadError::Init { .. }), "{error}");
-    assert!(error.to_string().contains("the script did not evaluate"), "{error}");
+    assert!(error.to_string().contains("the shell refused to start"), "{error}");
     assert!(lifecycle.current().is_none());
 
     let controller = ReloadController::new();
-    let mut shell = crate::reload::NativeShell::new(loader(), script.path(), controller.clone()).with_language("fake");
+    let mut shell = crate::reload::NativeShell::new(loader(), module.path(), controller.clone());
     let first = shell.start().expect("the shell starts");
-    REFUSE.set(Some(RefusingStep::Activate));
+    REFUSE.set(Some(RefusingStep::Vet));
     let failure = shell.reload(ReloadTrigger::User).expect_err("refused");
     REFUSE.set(None);
-    assert!(failure.to_string().contains("the runtime cannot serve it"), "{failure}");
+    assert!(failure.to_string().contains("had an init past its budget"), "{failure}");
     let status = controller.status();
     assert_eq!((status.generation, status.failures), (Some(first), 1));
     shell.stop();

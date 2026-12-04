@@ -163,27 +163,6 @@ type = "double"
 since = "0.2.0"
 optional = true
 range = [1, 16]
-example.typescript = '''
-import { Gnoblin, OutputConfig, OutputQuery } from "gnoblin";
-
-const output = Gnoblin.get()
-    .outputs.where(new OutputQuery({ name: "output-1" }))
-    .at(0);
-if (output) {
-    output.apply(new OutputConfig({ supersample: 1 })); // the default: composed at the mode, nothing averaged
-    output.apply(new OutputConfig({ supersample: 2 })); // 1920x1080 composed at 3840x2160; output.virtualSize is { width: 3840, height: 2160 }
-    output.apply(new OutputConfig({ supersample: 4 })); // 1920x1080 composed at 7680x4320: a GPU with 8192 texels per edge is needed
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin, OutputConfig, OutputQuery
-
-output = Gnoblin.get().outputs.where(OutputQuery(name="output-1")).at(0)
-if output:
-    output.apply(OutputConfig(supersample=1))  # the default: composed at the mode, nothing averaged
-    output.apply(OutputConfig(supersample=2))  # 1920x1080 composed at 3840x2160; output.virtual_size is 3840x2160
-    output.apply(OutputConfig(supersample=4))  # 1920x1080 composed at 7680x4320: a GPU with 8192 texels per edge is needed
-'''
 example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig, OutputQuery};
 
@@ -224,20 +203,6 @@ type = "int"
 since = "0.2.0"
 optional = true
 unit = "px"
-example.typescript = '''
-import { Gnoblin, OutputConfig } from "gnoblin";
-
-Gnoblin.get()
-    .outputs.at(1)
-    ?.apply(new OutputConfig({ positionX: 0, positionY: 1080 }));
-'''
-example.python = '''
-from gnoblin import Gnoblin, OutputConfig
-
-output = Gnoblin.get().outputs.at(1)
-if output:
-    output.apply(OutputConfig(position_x=0, position_y=1080))
-'''
 example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig};
 
@@ -271,20 +236,6 @@ name = "enabled"
 type = "bool"
 since = "0.2.0"
 optional = true
-example.typescript = '''
-import { Gnoblin, OutputConfig } from "gnoblin";
-
-Gnoblin.get()
-    .outputs.at(1)
-    ?.apply(new OutputConfig({ enabled: false }));
-'''
-example.python = '''
-from gnoblin import Gnoblin, OutputConfig
-
-output = Gnoblin.get().outputs.at(1)
-if output:
-    output.apply(OutputConfig(enabled=False))
-'''
 example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig};
 
@@ -316,30 +267,6 @@ optional = true
 name = "client"
 since = "0.2.0"
 kind = "handle"
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-
-const gnoblin = Gnoblin.get();
-
-gnoblin.input?.primary?.bind("Super+t", () => {
-    const terminal = gnoblin.clients?.toList().find((client) => client.appId === "foot");
-    terminal?.focus();
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def focus_terminal(_event: object) -> None:
-    terminal = next((client for client in gnoblin.clients.to_list() if client.app_id == "foot"), None)
-    if terminal is not None:
-        terminal.focus()
-
-
-gnoblin.input.primary.bind("Super+t", focus_terminal)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -621,22 +548,6 @@ raises = ["not_found"]
 name = "focus"
 since = "0.2.0"
 raises = ["not_found", "unavailable"]
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-const client = gnoblin.clients.toList().find((c) => c.appId === "foot");
-client?.focus();
-client?.raise();
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-client = next((c for c in gnoblin.clients.to_list() if c.app_id == "foot"), None)
-if client is not None:
-    client.focus()
-    client.raise_()
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1051,32 +962,6 @@ name = "apply"
 since = "0.2.0"
 returns = "object:output_operation"
 raises = ["invalid_argument", "not_found"]
-example.typescript = '''
-import { Gnoblin, OutputConfig, OutputQuery } from "gnoblin";
-
-const gnoblin = Gnoblin.get();
-gnoblin.outputs
-    .where(new OutputQuery({ name: "output-1" }))
-    .at(0)
-    ?.apply(new OutputConfig({ mode: "2560x1440@60", scale: 1.25 }))
-    .catch((error, code) => {
-        gnoblin.spawn(["notify-send", `Display change refused (${code}): ${error}`]);
-    });
-'''
-example.python = '''
-from gnoblin import Gnoblin, OutputConfig, OutputQuery
-
-gnoblin = Gnoblin.get()
-
-
-def refused(error, code):
-    gnoblin.spawn(["notify-send", f"Display change refused ({code}): {error}"])
-
-
-output = gnoblin.outputs.where(OutputQuery(name="output-1")).at(0)
-if output:
-    output.apply(OutputConfig(mode="2560x1440@60", scale=1.25)).catch(refused)
-'''
 example.rust = '''
 use gnoblin::{Gnoblin, OutputConfig, OutputQuery};
 
@@ -1115,22 +1000,6 @@ name = "mirror"
 since = "0.2.0"
 returns = "object:output_operation"
 raises = ["invalid_argument", "not_found"]
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-
-const outputs = Gnoblin.get().outputs;
-outputs.at(1)?.mirror(outputs.at(0));
-outputs.at(1)?.mirror(); // stop
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-outputs = Gnoblin.get().outputs
-first, second = outputs.at(0), outputs.at(1)
-if first and second:
-    second.mirror(first)
-    second.mirror()  # stop
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1396,14 +1265,6 @@ returns = "object:build_version"
 name = "motion"
 since = "0.2.0"
 returns = "double"
-example.typescript = '''
-const duration = gnoblin.motion(300);
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-duration = Gnoblin.get().motion(300.0)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1427,26 +1288,6 @@ name = "find_clients"
 since = "0.2.0"
 returns = "list<object:client>"
 find = "Window"
-example.typescript = '''
-gnoblin.input.primary.bind("Super+f", () => {
-    const [notes] = gnoblin.find("Window", { appId: "org.gnome.Notes" });
-    notes?.focus();
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-
-
-def focus_notes(event):
-    notes = gnoblin.find("Window", {"app_id": "org.gnome.Notes"})
-    if notes:
-        notes[0].focus()
-
-
-gnoblin.input.primary.bind("Super+f", focus_notes)
-'''
 example.rust = '''
 use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 
@@ -1483,17 +1324,6 @@ name = "find_outputs"
 since = "0.2.0"
 returns = "list<object:output>"
 find = "Output"
-example.typescript = '''
-const focusedNotes = gnoblin.find("Window", { appId: "org.gnome.Notes", focused: true });
-const primary = gnoblin.find("Output", { primary: true })[0];
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-focused_notes = gnoblin.find("Window", {"app_id": "org.gnome.Notes", "focused": True})
-primary = gnoblin.find("Output", {"primary": True})[0]
-'''
 example.rust = '''
 use gnoblin::{ClientQuery, Gnoblin, OutputQuery};
 
@@ -1525,21 +1355,6 @@ optional = true
 name = "spawn"
 since = "0.2.0"
 returns = "object:process"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-for (const client of gnoblin.clients.toList()) {
-    gnoblin.spawn(["notify-send", `${client.appId} is open`]);
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-
-gnoblin = Gnoblin.get()
-
-for client in gnoblin.clients.to_list():
-    gnoblin.spawn(["notify-send", f"{client.app_id} is open"])
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 
@@ -1570,32 +1385,6 @@ optional = true
 name = "shell"
 since = "0.2.0"
 returns = "object:process"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-
-gnoblin.input.primary.bind("Super+c", () => {
-    const count = gnoblin.shell("ls ~/Downloads | wc -l", { stdout: "capture" });
-    count.wait().then(() => gnoblin.spawn(["notify-send", `${count.exit?.stdout?.trim()} files`]));
-});
-'''
-example.python = '''
-from gnoblin import BindingEvent, Gnoblin, SpawnOptions, StreamMode
-
-gnoblin = Gnoblin.get()
-
-
-def count_downloads(event: BindingEvent) -> None:
-    count = gnoblin.shell("ls ~/Downloads | wc -l", SpawnOptions(stdout=StreamMode.CAPTURE))
-
-    def announce() -> None:
-        finished = count.exit
-        gnoblin.spawn(["notify-send", f"{((finished.stdout if finished else None) or '').strip()} files"])
-
-    count.wait().then(announce)
-
-
-gnoblin.input.primary.bind("Super+c", count_downloads)
-'''
 example.rust = '''
 use gnoblin::{BindingEvent, Gnoblin, SpawnOptions, StreamMode};
 

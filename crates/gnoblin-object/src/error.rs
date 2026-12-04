@@ -451,7 +451,7 @@ mod tests {
     #[test]
     fn a_thread_or_abi_failure_is_invalid_state_or_unsupported() {
         // `infra/site/reference-src/error-codes.md`: `invalid_state` is a call the state does not allow (the wrong thread is one) and
-        // `unsupported` what the installed library cannot do (an ABI it does not speak). `data/js/gnoblin-std/native_error.ts` agrees.
+        // `unsupported` what the installed library cannot do (an ABI it does not speak).
         assert_eq!(ErrorCode::of_abi(abi::E_THREAD), Some(ErrorCode::InvalidState));
         assert_eq!(ErrorCode::of_abi(abi::E_ABI), Some(ErrorCode::Unsupported));
     }

@@ -11,8 +11,8 @@ Owner decision (Doop choice 47, restated): shells must say exactly what a window
 Window/Client parent node, and this is what we use to determine what a window is. Anything inside that node means it's a
 window."
 
-Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`, and the object model (TypeScript `Client`,
-Python `Client`, Rust `objects::Client`) calls it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
+Terms. The "window node" is the tree node of class `window`. The Rust SDK calls its handle `Window`, and the object model
+(`objects::Client`) calls it `Client` ("a toplevel window the compositor manages, as a handle over its tree node",
 crates/gnoblin-core-impl/src/model/client.rs:1). One node.
 
 ## 1. The model in one page
@@ -79,8 +79,8 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
 - Std places the window node itself under the root for stacking (std-impl/src/policy/stack.rs:66-116;
   frame/actions.rs:253-268). That stays legal.
 - No std or core code puts a window node under another window node (every `insert_into` in std-impl and core-impl was
-  read). Yet docs/guides/xr.md ("the dialog is a child of the parent window") and data/js/gnoblin-std/host/xr_bridge.ts:71-74
-  (`parentKind(client) === "window"`) assume it. A latent inconsistency.
+  read). Yet docs/guides/xr.md ("the dialog is a child of the parent window") and the removed TypeScript library's XR bridge
+  (`parentKind(client) === "window"`) assumed it. A latent inconsistency.
 
 ### 2.4 How compose.rs draws a window and a View
 
@@ -120,7 +120,7 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
   `ext_image_copy_capture_manager_v1` and `gnoblin_view_source_manager_v1` (crates/protocols/api/src/access.rs:226-249); the
   two ext capture-source managers are hidden from it on purpose (access.rs:222-228).
 - The stock shell's room holds one `View` per window with `source` = the window node, size = the window size, `input =
-"forward"` (data/js/gnoblin-std/extensions/xr/room.ts:108-119; docs/guides/xr.md). The program calls
+"forward"` (std-impl/src/xr/room.rs; docs/guides/xr.md). The program calls
   `gnoblin_view_source_manager_v1.create_source(node_hi, node_lo)` for each View (extensions/gnoblin-xr/crates/xr-capture/
   src/wayland.rs:338-343; protocols/gnoblin-view-source-v1.xml; gnoblin-wayland/src/protocols/gnoblin_view_source_v1.rs) and
   copies the View's picture: a geometry-cropped window (2.4).
@@ -184,8 +184,8 @@ already makes the window node; after this change it also makes the client's node
 client picture) is complete, and capture and XR work with zero shell lines.
 
 A core-only shell that wants a frame makes one canvas and inserts it under the window node: `new canvas`, set `content`,
-the tree insert: Rust and Python `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248), TypeScript
-`window.add(node)` (as room.ts:112 adds a View to its parent). A sibling of the window under the root is not the
+the tree insert: `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248). A sibling of the window under
+the root is not the
 window, and the docs say so in one sentence.
 
 ### 3.5 Eye candy inside and outside the client rectangle
@@ -273,7 +273,7 @@ No private protocol.
   sessions are bound to the window, not to a shell node, so they continue.
 - A shell node inside a window follows the existing rule: a node a generation made persists; one found by `adopt_node` is
   the same node in the next generation; an `ephemeral` one it does not adopt is destroyed (core-impl/src/session.rs:745-822;
-  docs/write-your-first-shell.md). Membership is the parent link, so an adopted node is still inside its window with no
+  examples/10-hot-reload). Membership is the parent link, so an adopted node is still inside its window with no
   re-declaration. What the new generation does not recreate or adopt leaves the picture; the worst case is the bare client.
   The client is never hidden by a reload, which is the main reason for rejecting the explicit option.
 - std rebuilds frames from its own reconcile turn (frame/decorations.rs:1-8). No change.

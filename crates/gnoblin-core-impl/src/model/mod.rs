@@ -1,6 +1,6 @@
 //! The object model of `gnoblin-core`: windows, outputs, collections and their listeners, as the classes of `gnoblin.model`.
 //!
-//! `data/js/gnoblin-core/host/*` is the behaviour it ports:
+//! It ports the behaviour of the removed TypeScript library's host:
 //!
 //! - [`world`]: the model of one generation, and how a batch of what the compositor sent becomes events;
 //! - [`collection`]: `client_collection` and `output_collection`, with `where`, listeners and the lists a shell keeps;

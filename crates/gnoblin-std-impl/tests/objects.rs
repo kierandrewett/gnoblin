@@ -1,8 +1,8 @@
-//! The layouts of the native std through the object protocol, held to what the TypeScript std did (`data/js/gnoblin-std`), which the
+//! The layouts of the native std through the object protocol, held to what the removed TypeScript std did, which the
 //! recorded fixtures `tiling_*.json` keep.
 //!
-//! `tests/tiling.rs` plays each script to the TypeScript std and records the fixtures. This file plays the same scripts, taken from the
-//! fixtures, to `shell-objects`, which makes its workspace, its layouts, their actions and a client's size limits through the classes of
+//! Each fixture holds the script it was recorded from, played to the TypeScript std before that was removed. This file plays the same
+//! scripts, taken from the fixtures, to `shell-objects`, which makes its workspace, its layouts, their actions and a client's size limits through the classes of
 //! `workspace.toml` (`gnoblin_std::objects`), over the real core and the real `libgnoblin-std.so.1`. After each step the rectangles and the
 //! placement properties a layout writes must be the fixture's, number for number.
 //!
@@ -13,8 +13,7 @@
 //!    from the object protocol by `modular::native_objects` (`find_split`, `set_split`, `reset_split` of a workspace).
 //! 2. The fixtures `examples_tiling_layouts`, `examples_floating_placement` and `anim_style_transitions` come from scenarios with fixture
 //!    shells of their own (the layouts shell, the example 2 shell, the transitions shell). Those shells use the prelude of `gnoblin-std`,
-//!    which calls the classes, so `examples.rs` and `anim_style.rs` replay them through the classes; the layouts fixture also has a Python
-//!    replay in `crates/gnoblin-runtime-python/tests/shells.rs`.
+//!    which calls the classes, so `examples.rs` and `anim_style.rs` replay them through the classes.
 //! 3. A number is the fixture's within 1e-9 of its size: the carousel's depth differs from the TypeScript run's in the last binary digit
 //!    (`-1559.3945806691095` and `-1559.3945806691097`), which the shell's decimal output and the fixture's JSON both carry as they were.
 
@@ -199,12 +198,12 @@ fn replay(name: &str) {
 }
 
 #[test]
-fn the_arc_through_the_classes_is_the_arc_of_the_typescript_std() {
+fn the_arc_through_the_classes_is_the_recorded_arc() {
     replay("tiling_arc");
 }
 
 #[test]
-fn the_carousel_through_the_classes_is_the_carousel_of_the_typescript_std() {
+fn the_carousel_through_the_classes_is_the_recorded_carousel() {
     replay("tiling_carousel");
 }
 

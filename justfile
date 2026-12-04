@@ -60,9 +60,6 @@ core-only:
     cargo test --locked -p gnoblin-wayland --test null_wm
     cargo test --locked -p gnoblin-compositor --test portal_no_ui
 
-# Run the JavaScript conformance tests, including the ignored acceptance gates.
-spec-gate:
-    cargo test -p gnoblin-js --test spec_conformance -- --include-ignored
 # Enforce the workspace dependency rules (xtask/src/deps.rs) over `cargo metadata`.
 deps:
     cargo xtask deps
@@ -104,20 +101,17 @@ abi-check:
 golden-check:
     tests/modular/golden/regenerate.sh --check
 
-# The modular framework's suites (examples/README.md). Stage the core and std libraries, then run the shipped
-# binary with shells of every language on a headless backend: the `modular` target (examples 2, 3, 4, 5, 6, 7, 9, 11 and 17 for scripts,
-# the duplicate-core check, the document the script role commits), `native_shell*` (examples 1 and 8, the failures, the verbs),
-# `reload_session` and `reload_scripts` (examples 10, 11 and 18 and the bound on retired libraries), `startup` (examples 13 to 16, and
-# `--shell NAME` for example 14), `failed_start`, `std_providers` (example 17), `shell_prefix` (a std shell and a core-only
-# shell started from a prefix the loader does not search), and `abi_upgrade` (example 12: the golden shells on the
-# next minor, refused on another major, and the dependency validation with `readelf -d`, `nm -D`, `ldd` and `/proc/PID/maps`). Then the
-# crates whose tests drive the real core and std libraries with a fake compositor: lifetimes, stale callbacks, generations, the C ABI.
-# Add a suite here when it joins the 18.
+# The modular framework's suites (examples/README.md). Stage the core and std libraries, then run the shipped binary with native
+# shells on a headless backend: the `modular` target, `native_shell*` (examples 1 and 8, the failures, the verbs, the spelling),
+# `reload_session` (examples 10 and 18 and the bound on retired libraries), `startup` (examples 13 to 16, and `--shell NAME` for
+# example 14), `std_providers` (example 17), `shell_prefix` (a std shell and a core-only shell started from a prefix the loader does
+# not search), `roles`, and `abi_upgrade` (example 12: the golden shells on the next minor, refused on another major, and the
+# dependency validation with `readelf -d`, `nm -D`, `ldd` and `/proc/PID/maps`). Then the crates whose tests drive the real core and
+# std libraries with a fake compositor: lifetimes, stale callbacks, generations, the C ABI. Add a suite here when it joins them.
 modular:
     cargo xtask stage
-    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_shell --test native_shell_failures --test native_shell_verbs --test native_shell_spelling --test std_providers --test shell_prefix --test reload_session --test reload_scripts --test startup --test failed_start --test roles
+    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_shell --test native_shell_failures --test native_shell_verbs --test native_shell_spelling --test std_providers --test shell_prefix --test reload_session --test startup --test roles
     cargo test --locked -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
-    # `gnoblinctl check` is the launcher's `check` role over the staged libraries: the launcher the line above built.
     cargo test --locked -p gnoblinctl
 
 # One renderer, end to end: its crate's tests, then a one-minute soak of a compositor session drawing with it (windows
@@ -156,25 +150,14 @@ native-libs:
 gen-sdks:
     cargo xtask gen-sdks
 
-# Prove the SDK generator is sound: deterministic render, Python compiles, the surface locks and the C ABI locks hold. Part of `just workspace-ci`.
+# Prove the SDK generator is sound: deterministic render, the surface locks and the C ABI locks hold. Part of `just workspace-ci`.
 gen-sdks-check:
     cargo xtask gen-sdks --check
 
-# Check the examples of every `::: tabs` group in docs/ in their own language: tsc over the installed declarations, pyright over the
-# installed stubs, `cargo check` against the SDK crates. Needs `yarn install` in infra/site. Not part of `just workspace-ci`: the
-# Infrastructure workflow runs it with the documentation build (`yarn build` in infra/site).
+# Check every fenced Rust example in docs/ with `cargo check` against the SDK crates. Not part of `just workspace-ci`:
+# the Infrastructure workflow runs it with the documentation build (`yarn build` in infra/site).
 docs-examples:
     cargo xtask docs-examples
-
-# Prove the golden fixtures of the native std port are what the TypeScript std does now, over three runs
-# (crates/gnoblin-std-impl/tests/ORACLE.md). `cargo xtask oracle record` rewrites them.
-oracle-check:
-    cargo xtask oracle check --repeat 3
-
-# Fail on a documented `gnoblin` name the implemented surface lacks, unless
-# `xtask/docs-parity-allow.toml` lists it.
-docs-parity:
-    cargo xtask docs-parity
 
 # Count the schema tables that have no description comment (classes, properties, methods, parameters, signals, signal fields, variants,
 # enums, enum values, callbacks) and the schema files that have no `title`. Report-only: it exits 0. `just docs-coverage-fail` fails on a gap, and `workspace-ci` runs that one.
@@ -274,14 +257,8 @@ ext-ci: ext-fmt-check ext-clippy ext-test ext-deny
 script-tests:
     tests/check-fast.sh
 
-# Check the TypeScript shell sources, lint all tracked JS/TS, and format-check every tracked TS declaration/source.
-js-check:
-    scripts/js-typecheck.sh
-    scripts/js-lint.sh
-    git ls-files -z '*.ts' '*.d.ts' | xargs -0 npx --yes prettier@3.9.6 --check
-
 # The root workspace's whole gate, in the order that fails fastest.
-workspace-ci: js-check fmt-check build clippy test deps logging dupes docs-parity docs-coverage-fail abi-check native-libs gen-sdks-check deny
+workspace-ci: fmt-check build clippy test deps logging dupes docs-coverage-fail abi-check native-libs gen-sdks-check deny
 
 # Everything CI runs: the root workspace, the extension workspace and the core build with no std providers.
 ci: workspace-ci ext-ci core-only

@@ -16,7 +16,7 @@
 //! the generation (`start`). The turn is posted when a seat, a controller, a window or the focus changes, every frame (`FRAME_MS`) while
 //! a session runs, and when a chord's settle time is up.
 //!
-//! `data/js/gnoblin-std/extensions/xr/` and `data/js/gnoblin-std/host/xr_bridge.ts` were the reference. One rule differs: a dialog is a
+//! The removed TypeScript library's XR extension and bridge were the reference. One rule differs: a dialog is a
 //! window of its own and gets a panel of its own, anchored to its parent's by `parent_window`; nothing assumes a window lies inside
 //! another window's node.
 #![allow(unsafe_code)]

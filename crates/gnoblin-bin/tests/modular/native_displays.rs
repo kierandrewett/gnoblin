@@ -1,4 +1,4 @@
-//! Example 33 run for real from the three languages: the shipped binary serving a shell that works with the output profiles, displays and
+//! Example 33 run for real: the shipped binary serving a shell that works with the output profiles, displays and
 //! viewports of `libgnoblin-std` through its generated classes, on the headless backend's one output.
 //!
 //! The shell lists the displays (the library keeps one `single` display for the output), shows its second workspace on the display
@@ -10,9 +10,8 @@
 //! A second output, so a `mirror` and a `span` display, is the replay's (`tests/displays.rs` of the std crate), over the fake compositor:
 //! the shipped binary's headless backend has one output.
 
-use crate::support::native_shell::{Gnoblin, Start, start_script, std_shells};
+use crate::support::native_shell::{Gnoblin, std_shells};
 use crate::support::snapshot;
-use crate::{copy_example, serving};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
@@ -90,28 +89,8 @@ fn the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(ses
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-fn script_session(name: &str, file: &str) -> (tempfile::TempDir, Gnoblin) {
-    let dir = copy_example(name);
-    let mut session = start_script(Start::Compositor, &dir.path().join(file), &[]);
-    serving(&mut session);
-    (dir, session)
-}
-
 #[test]
 fn example_33_a_std_shell_lists_the_displays_applies_a_profile_and_adds_and_removes_a_display() {
     let mut session = start_std(&std_shells().displays);
     the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(&mut session);
-}
-
-#[test]
-fn example_33_a_typescript_shell_lists_the_displays_applies_a_profile_and_adds_and_removes_a_display() {
-    let (_dir, mut session) = script_session("33-native-displays", "shell.ts");
-    the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(&mut session);
-}
-
-#[test]
-fn example_33_a_python_shell_lists_the_displays_applies_a_profile_and_adds_and_removes_a_display() {
-    let (_dir, mut session) = script_session("33-native-displays", "shell.py");
-    the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

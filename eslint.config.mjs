@@ -4,8 +4,6 @@ const require = createRequire(process.argv[1]);
 const tseslint = require("typescript-eslint");
 
 export default [
-    // A recorded declaration emit, compared and never edited (crates/gnoblin-std-impl/tests/ORACLE.md, section 5).
-    { ignores: ["tests/ts-compat/old-surface/**"] },
     {
         files: ["**/*.js", "**/*.mjs", "**/*.cjs"],
         rules: {
@@ -46,26 +44,6 @@ export default [
             "no-var": "error",
             "prefer-const": "error",
         },
-    },
-    {
-        // A listener method is also a named subscription of the objects that take the listener. The interface that
-        // declares those members from the listener class merges into the class, and has no members of its own.
-        files: [
-            "data/js/gnoblin-core/host/client.ts",
-            "data/js/gnoblin-core/host/collections.ts",
-            "data/js/gnoblin-core/host/gnoblin.ts",
-            "data/js/gnoblin-core/host/output.ts",
-            "data/js/gnoblin-core/session/calls.ts",
-        ],
-        rules: {
-            "@typescript-eslint/no-empty-object-type": "off",
-            "@typescript-eslint/no-unsafe-declaration-merging": "off",
-        },
-    },
-    {
-        // These APIs intentionally merge optional hooks into classes without creating instance fields.
-        files: ["data/js/gnoblin-std/layout.ts", "data/js/gnoblin-std/ui/canvas.ts"],
-        rules: { "@typescript-eslint/no-unsafe-declaration-merging": "off" },
     },
     { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs" } },
 ];

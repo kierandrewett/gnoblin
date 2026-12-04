@@ -3,39 +3,36 @@
 Locking covers every output, stops normal input, refuses screen capture and stays locked if the locker exits. The compositor owns
 that boundary through the standard `ext-session-lock-v1` Wayland protocol.
 
-The locker is a separate client that owns the appearance and the password check. The stock shell draws a lock screen, and
-third-party lockers such as hyprlock, swaylock, gtklock and waylock connect to the same protocol. Gnoblin binds no key, sets no
-timeout and starts no locker. Your shell or an idle daemon decides when to run one.
+The locker is a separate client that owns the appearance and the password check. Third-party lockers such as hyprlock,
+swaylock, gtklock and waylock connect to that protocol.
+
+When no locker draws the lock, the compositor draws a [lock card](#the-compositor-s-lock-card) of its own, which is what the
+built-in desktop shows. Gnoblin binds no lock key, sets no timeout and starts no locker: a shortcut, a shell module or an idle
+daemon decides when to lock.
 
 ## Lock the session
 
 These ask for a lock:
 
 - `gnoblinctl lock`
-- `gnoblin.session.lock()` in a TypeScript or Python shell, or `session.lock()` on the `Session` object in Rust
+- `session.lock()` on the `Session` object of a [shell module](/starting-gnoblin#run-your-own-shell-module)
 - `org.freedesktop.ScreenSaver.Lock`, or `SetActive(true)`, on the session bus
 - `loginctl lock-session` for your graphical session. Gnoblin also locks before a suspend or hibernate, before the sleep
   inhibitor is released.
 
-To lock with a key of your own, bind one in your shell file:
+To lock with a key of your own, add a [shortcut](/guides/shortcuts) to `config.kdl`:
 
-::: tabs
-
-```typescript
-gnoblin.input.primary.bind("Super+l", () => {
-    gnoblin.session.lock();
-});
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    lock {
+        binding "Super+l"
+        command "gnoblinctl" "lock"
+    }
+}
 ```
 
-```python
-from gnoblin import gnoblin
-from gnoblin import Gnoblin
-
-
-@gnoblin.bind("<Super>l")
-def lock():
-    Gnoblin.get().session.lock()
-```
+A shell module binds the key in code:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -48,8 +45,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-:::
-
 Check the result from a terminal:
 
 ```sh
@@ -57,8 +52,8 @@ gnoblinctl lock
 gnoblinctl status
 ```
 
-`lock_state` in `gnoblinctl status` (and `gnoblin.session.status.lockState` in TypeScript) changes from `unlocked` to `locked` once the locker has
-taken the lock. A request does not prove the session is locked: the call reports only whether a client received it.
+`lock_state` in `gnoblinctl status` changes from `unlocked` to `locked` once the locker has taken the lock. A request does not
+prove the session is locked: the call reports only whether a client received it.
 
 - If no client subscribed to lock requests, the call fails and says so. `gnoblinctl` exits with an error,
   `ScreenSaver.Lock` returns `no session-lock client is subscribed to lock requests`, and a logind request writes a warning
@@ -67,7 +62,8 @@ taken the lock. A request does not prove the session is locked: the call reports
 - `SetActive(false)` returns `NotSupported`, because only the locker can unlock.
 - `ScreenSaver.GetActive` returns `false` for `unlocked` and `true` for `covering`, `locked` or `failsafe`. Subscribe to
   `org.freedesktop.ScreenSaver.ActiveChanged` on `/org/freedesktop/ScreenSaver` for changes of that boolean, and read
-  `GetActive` for the initial value. Use `gnoblin.session.lock_state_changed` when you need the individual states.
+  `GetActive` for the initial value. Watch the session's `lock_state_changed` signal with `gnoblinctl session watch` when
+  you need the individual states.
 
 ## Use another locker
 
@@ -93,10 +89,11 @@ surface for an active output before the unlock makes Gnoblin show a solid colour
 [protocol XML](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-session-lock/ext-session-lock-v1.xml)
 lists the protocol errors.
 
-## The stock lock screen
+## The std lock screen
 
-The stock shell draws a clock and a masked password entry over the cover. Enter sends the password to the compositor. The
-compositor checks it for your user through the PAM service `gnoblin-lock` and unlocks only when PAM accepts.
+A shell module that uses the std library can draw the std lock screen: a clock and a masked password entry over the cover.
+Enter sends the password to the compositor. The compositor checks it for your user through the PAM service `gnoblin-lock`
+and unlocks only when PAM accepts.
 
 The service file includes the `login` stack, so the lock accepts what a console login accepts. While `/etc/nologin` exists, a
 non-root user cannot unlock, as at a console.
@@ -116,36 +113,38 @@ Its look is the `lock_style` of the std library: the colours, sizes, radius and 
 the messages for the hint, checking, denied and busy states. The reference has every field and its default:
 [LockScreen](/reference/std/lock-screen) and [LockStyle](/reference/std/types/lock#lock_style).
 
-### When no shell draws a lock screen
+### The compositor's lock card
 
-A shell with no std library, or one that does not draw a lock screen, is never a black screen with no way back. The compositor
-draws a lock card of its own over the cover: a padlock, the time, a masked entry and one line for the last attempt. Enter sends
-the password to the same PAM check.
+The built-in desktop, a shell module with no std library, and one that does not draw a lock screen are never a black screen
+with no way back.
 
-The card also takes over when the shell's screen stops working:
+The compositor draws a lock card of its own over the cover: a padlock, the time, a masked entry and one line for the last
+attempt. Enter sends the password to the same PAM check.
 
-- The shell crashes or is killed: the card takes the password at once, and a restarted shell takes the screen back.
-- The shell hangs or fails to draw: the card takes it 3 seconds after the shell's last healthy sign.
-- The shell is running but the keyboard is not on its password entry: the card takes it after 1 second.
+The card also takes over when a shell module's screen stops working:
 
-The card is not reachable from a script, has no Escape key or button, and while it is up every key goes to it. A lock taken by
+- The module crashes or is killed: the card takes the password at once, and a restarted module takes the screen back.
+- The module hangs or fails to draw: the card takes it 3 seconds after its last healthy sign.
+- The module is running but the keyboard is not on its password entry: the card takes it after 1 second.
+
+The card is not reachable from a shell module, has no Escape key or button, and while it is up every key goes to it. A lock taken by
 an `ext-session-lock-v1` client is that client's to draw, so the card never covers one. The card's colours, radius and font
 follow the dialogs' stock look.
 
 ### What the lock protects
 
-The lock stops other people at the keyboard. It does not protect the session from your own shell. The shell is a process of yours
-that runs your shell file, and anything that can read its memory can already read your keyring and your passwords.
+The lock stops other people at the keyboard. It does not protect the session from your own shell module. The module is code
+of yours that runs in the session, and anything that can read its memory can already read your keyring and your passwords.
 
 A wrong or empty password never unlocks the session, no key reaches a window while it is locked, and the logs never hold the
-password. The shell and the modules your shell file imports do see the password when the shell's screen is the entry, so replace
-the stock screen only with code you trust.
+password. A shell module does see the password when its screen is the entry, so draw the lock screen only with code you
+trust.
 
 ## Remote access while locked
 
 Portal and remote streams are routed by the portal backend. While the session is locked, a new capture request is refused, and a
 monitor stream that was already running is stopped: its client receives `stopped` and no further frame.
 
-A capture session or cast of a View stops when the lock begins, and the shell's `View.capture` is answered `locked`. Remote
+A capture session or cast of a View stops when the lock begins, and a module's `View.capture` is answered `locked`. Remote
 keyboard and pointer input is routed only to the active lock surface, and only after the lock is shown. No lock-specific portal
 setting is needed.

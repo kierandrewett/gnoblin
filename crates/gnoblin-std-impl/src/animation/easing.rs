@@ -1,4 +1,4 @@
-//! The five named easing curves: the CSS timing functions, as `data/js/gnoblin-std/transition/easing.ts` computes them.
+//! The five named easing curves: the CSS timing functions, as the removed TypeScript library computed them.
 //!
 //! A curve maps progress in time (0 to 1) onto eased progress in value (also 0 to 1). The four non-linear ones are cubic Beziers
 //! through (0, 0) and (1, 1); the solver is the TypeScript one step for step (Newton's method, then bisection where the slope is flat),

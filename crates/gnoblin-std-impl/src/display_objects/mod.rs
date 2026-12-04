@@ -1,8 +1,8 @@
 //! The classes of `display.toml`: output profiles, displays, viewports and the manager that keeps the lists of them.
 //!
-//! `data/js/gnoblin-std/display/*` and `display_manager/*` are the reference. The model and the reconciling were ported before the object
-//! protocol existed (`displays.rs`, and the std table's `profile_*` and `display_*` functions in `display_api.rs`, which the TypeScript
-//! library still calls), so these classes and those functions see one set of profiles and displays. What this module adds is the objects: a
+//! The removed TypeScript library's displays and display manager were the reference. The model and the reconciling were ported before
+//! the object protocol existed (`displays.rs`, and the std table's `profile_*` and `display_*` functions in `display_api.rs`), so these
+//! classes and those functions see one set of profiles and displays. What this module adds is the objects: a
 //! name for each of them that a shell holds, the checks of what a shell writes (with the words the TypeScript checks used), the state of a
 //! viewport, and the signals the library tells the manager.
 //!

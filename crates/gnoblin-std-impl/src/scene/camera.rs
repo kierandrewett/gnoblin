@@ -1,6 +1,6 @@
 //! Cameras: what a `Camera3D` and a flat `Camera2D` take.
 //!
-//! `data/js/gnoblin-std/scene/camera.ts` and `display/camera2d.ts` are the reference. A `Camera3D` is a tree node of class `camera`
+//! The removed TypeScript library's cameras were the reference. A `Camera3D` is a tree node of class `camera`
 //! with a projection and clipping values; its orthographic height (`size`) has no tree property, so the library keeps it. A `Camera2D`
 //! is a plain node used flat: its position is `x` and `y`, its zoom is the node's scale (`[zoom, zoom, 1]`) and its roll is the
 //! rotation about the view axis (`[0, 0, roll]`), so a transition can animate all three.

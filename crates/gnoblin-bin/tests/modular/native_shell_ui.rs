@@ -1,4 +1,4 @@
-//! Example 31 run for real from the three languages: the shipped binary serving a shell that starts the not-responding alert, puts the
+//! Example 31 run for real: the shipped binary serving a shell that starts the not-responding alert, puts the
 //! stock lock screen to work, opens the launcher with a chord and flips the overview with another, with a real Wayland client that stops
 //! answering the compositor's pings and a virtual keyboard that types.
 //!
@@ -23,11 +23,10 @@ use std::time::Duration;
 
 use crate::support::lock_session::view;
 use crate::support::native_shell::{
-    Gnoblin, Home, KEY_A, KEY_B, KEY_ENTER, KEY_ESC, KEY_O, KEY_SPACE, KEY_T, KEY_TAB, Launch, Start, Typist,
-    staged_library_path, start_script_in, std_shells,
+    Gnoblin, Home, KEY_A, KEY_B, KEY_ENTER, KEY_ESC, KEY_O, KEY_SPACE, KEY_T, KEY_TAB, Launch, Typist,
+    staged_library_path, std_shells,
 };
 use crate::support::{Mapper, snapshot, take_lock};
-use crate::{copy_example, serving};
 
 use super::native_std::assert_one_core_one_std;
 
@@ -207,22 +206,4 @@ fn example_31_a_std_shell_raises_the_alert_opens_the_launcher_flips_the_overview
         line.contains("serves in process")
     });
     the_shell_ui_works(&mut session);
-}
-
-#[test]
-fn example_31_a_typescript_shell_raises_the_alert_opens_the_launcher_flips_the_overview_and_locks_with_its_own_screen()
-{
-    let dir = copy_example("31-native-shell-ui");
-    let mut session = start_script_in(home(), None, Start::Compositor, &dir.path().join("shell.ts"), &[]);
-    serving(&mut session);
-    the_shell_ui_works(&mut session);
-}
-
-#[test]
-fn example_31_a_python_shell_raises_the_alert_opens_the_launcher_flips_the_overview_and_locks_with_its_own_screen() {
-    let dir = copy_example("31-native-shell-ui");
-    let mut session = start_script_in(home(), None, Start::Compositor, &dir.path().join("shell.py"), &[]);
-    serving(&mut session);
-    the_shell_ui_works(&mut session);
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

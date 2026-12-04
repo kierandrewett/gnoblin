@@ -2,8 +2,7 @@
 
 use std::path::Path;
 
-use crate::environment::{Environment, SHELL_STEM};
-use crate::language::KNOWN_EXTENSIONS;
+use crate::environment::{Environment, MODULE_EXTENSION, SHELL_STEM};
 use crate::tier::Tier;
 
 /// The label of tiers 1 and 2 is padded to this many columns so their statuses line up.
@@ -40,14 +39,13 @@ impl Trace {
                 .map(|subject| (subject, "not reached".to_owned()))
                 .collect(),
         };
-        let extensions = KNOWN_EXTENSIONS.join(",");
         Trace {
             lines: vec![
                 places(Tier::CommandLine, vec!["command line".to_owned()]),
                 places(Tier::Environment, vec!["GNOBLIN_SHELL".to_owned()]),
                 places(
                     Tier::UserConfig,
-                    vec![format!("{config_dir_text}/{SHELL_STEM}.{{{extensions}}}")],
+                    vec![format!("{config_dir_text}/{SHELL_STEM}.{MODULE_EXTENSION}")],
                 ),
                 places(
                     Tier::UserShells,
@@ -163,7 +161,7 @@ mod tests {
     fn without_a_home_the_trace_names_the_xdg_expressions() {
         let trace = Trace::new(&Environment::default());
         let text = trace.render();
-        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/shell.{"), "{text}");
+        assert!(text.contains("$XDG_CONFIG_HOME/gnoblin/shell.so"), "{text}");
         assert!(text.contains("$XDG_DATA_HOME/gnoblin/shells/"), "{text}");
     }
 }

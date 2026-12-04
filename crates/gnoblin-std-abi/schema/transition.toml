@@ -144,43 +144,6 @@ optional = true
 [[object]]
 name = "transition"
 since = "0.2.0"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import "gnoblin/std";
-
-const client = gnoblin.input.primary.focusedClient;
-
-if (client) {
-    const transition = gnoblin.requestTransition(
-        () => {
-            client.opacity = 0.5;
-        },
-        { duration: 400, autoplay: false },
-    );
-    transition.on("finished", (cancelled) => console.log(`finished, cancelled: ${cancelled}`));
-    transition.progress = 0.25; // scrub to a quarter of the way
-    transition.play(); // then let it run on
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import GnoblinAugment, TransitionOptions
-
-gnoblin = Gnoblin.get()
-
-client = gnoblin.input.primary.focused_client
-
-if client is not None:
-    window = client
-
-    def stage() -> None:
-        window.opacity = 0.5
-
-    transition = GnoblinAugment.get().request_transition(stage, TransitionOptions(duration=400.0, autoplay=False))
-    transition.on("finished", lambda cancelled: print(f"finished, cancelled: {cancelled}"))
-    transition.progress = 0.25  # scrub to a quarter of the way
-    transition.play()  # then let it run on
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::TransitionOptions;
@@ -294,45 +257,6 @@ raises = ["invalid_state", "not_found"]
 [[object.signal]]
 name = "finished"
 since = "0.2.0"
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-import "gnoblin/std";
-
-const gnoblin = Gnoblin.get();
-const client = gnoblin.input?.primary?.focusedClient;
-if (client !== undefined) {
-    const fade = gnoblin.requestTransition(
-        () => {
-            client.opacity = 0;
-        },
-        { duration: 200 },
-    );
-    fade.on("finished", (cancelled) => {
-        if (!cancelled) {
-            client.close();
-        }
-    });
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import Transition, TransitionOptions
-
-client = Gnoblin.get().input.primary.focused_client
-if client is not None:
-    window = client
-
-    def fade_out():
-        window.opacity = 0.0
-
-    fade = Transition.request(fade_out, TransitionOptions(duration=200.0))
-
-    def close_unless_cancelled(cancelled):
-        if not cancelled:
-            window.close()
-
-    fade.on("finished", close_unless_cancelled)
-'''
 example.rust = '''
 use std::rc::Rc;
 
@@ -402,25 +326,6 @@ name = "set"
 since = "0.2.0"
 raises = ["not_found", "read_only"]
 function = true
-example.typescript = '''
-import "gnoblin/std";
-
-gnoblin.input.primary.focusedClient?.set({ x: 0, y: 0 }, { duration: 400, easing: "ease-out" });
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import Easing, Transition, TransitionOptions
-
-client = Gnoblin.get().input.primary.focused_client
-if client is not None:
-    window = client
-
-    def move_to_origin():
-        window.x = 0.0
-        window.y = 0.0
-
-    Transition.request(move_to_origin, TransitionOptions(duration=400.0, easing=Easing.EASE_OUT))
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{Easing, TransitionOptions};
@@ -524,44 +429,6 @@ since = "0.2.0"
 raises = ["invalid_state", "denied", "internal"]
 function = true
 returns = "object:transition"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import { MasterStackLayout } from "gnoblin/std";
-
-const workspace = gnoblin.workspaces.byId("dev");
-const client = gnoblin.input.primary.focusedClient;
-
-if (workspace && client) {
-    gnoblin.requestTransition(
-        () => {
-            client.opacity = 0.85;
-            client.x = 120;
-            workspace.layout = new MasterStackLayout({ ratio: 0.7 });
-        },
-        { duration: 250, easing: "ease-out" },
-    );
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import Easing, GnoblinAugment, MasterStackLayout, TransitionOptions, Workspaces
-
-gnoblin = Gnoblin.get()
-
-workspace = Workspaces.get().by_id("dev")
-client = gnoblin.input.primary.focused_client
-
-if workspace is not None and client is not None:
-    target = workspace
-    window = client
-
-    def stage() -> None:
-        window.opacity = 0.85
-        window.x = 120.0
-        target.layout = MasterStackLayout(ratio=0.7)
-
-    GnoblinAugment.get().request_transition(stage, TransitionOptions(duration=250.0, easing=Easing.EASE_OUT))
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{Easing, MasterStackLayout, MasterStackLayoutOptions, TransitionOptions};

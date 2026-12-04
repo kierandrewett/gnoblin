@@ -1,11 +1,11 @@
-//! What the std catalog's `[[augment]]` becomes in every language, and what the generator refuses.
+//! What the std catalog's `[[augment]]` becomes in the Rust SDK, and what the generator refuses.
 //!
-//! The std library adds `workspaces`, `displays`, `scene`, `gestures` and `requestTransition` to the core's `gnoblin` object, `profiles`
-//! to its output collections, and, as `receiver = true` augments that act on the object they are used on, `activeDisplay` to its input
+//! The std library adds `workspaces`, `displays`, `scene`, `gestures` and `request_transition` to the core's `gnoblin` object, `profiles`
+//! to its output collections, and, as `receiver = true` augments that act on the object they are used on, `active_display` to its input
 //! contexts and `style` to its client collections. The core catalog never reads the std files, so a core-only shell has none of them: the
-//! failure modes are that the core's files render the same bytes with and without std, that the members are installed by the std module
-//! of each language and by nothing of the core's, that a receiver member is handed its object, that a missing target is refused with its
-//! name, and that a name the core's class already has is refused with both names.
+//! failure modes are that the core's files render the same bytes with and without std, that the members are installed by the std API and by
+//! nothing of the core's, that a missing target is refused with its name, and that a name the core's class already has is refused with
+//! both names.
 
 use std::fs;
 use std::path::Path;
@@ -117,65 +117,6 @@ fn the_core_catalog_renders_the_same_without_the_std_files() {
         crate::object_api::render(&alone, &namespace(&alone)).expect("alone"),
         "the core's typed Rust API"
     );
-}
-
-#[test]
-fn javascript_installs_the_members_from_the_std_module_and_the_core_module_names_none() {
-    let std = generated("object-js", "js/native/gnoblin-std/generated/objects.js");
-    for line in [
-        "import * as Core from \"gnoblin/generated/objects\";",
-        "B.augmentGet(Core.Gnoblin, \"workspaces\", () => GnoblinAugment.get().workspaces);",
-        "B.augmentGet(Core.Gnoblin, \"displays\", () => GnoblinAugment.get().displays);",
-        "B.augmentGet(Core.Gnoblin, \"scene\", () => GnoblinAugment.get().scene);",
-        "B.augmentGet(Core.Gnoblin, \"gestures\", () => GnoblinAugment.get().gestures);",
-        "B.augmentCall(Core.Gnoblin, \"requestTransition\", (_self, ...args) => GnoblinAugment.get().requestTransition(...args));",
-        "B.augmentGet(Core.OutputCollection, \"profiles\", () => OutputCollectionAugment.get().profiles);",
-        "B.augmentGet(Core.InputContext, \"activeDisplay\", (self) => InputContextAugment.get().activeDisplay(self));",
-        "B.augmentGet(Core.ClientCollection, \"style\", (self) => ClientCollectionAugment.get().style(self));",
-    ] {
-        assert!(std.contains(line), "the std module lacks `{line}`");
-    }
-    let core = generated("object-js", "js/native/gnoblin-core/generated/objects.js");
-    for word in ["Augment", "augment", "workspaces", "requestTransition", "gnoblin/std"] {
-        assert!(!core.contains(word), "the core module names `{word}`");
-    }
-    let declarations = generated("object-types", "js/gnoblin-std/generated/objects.d.ts");
-    assert!(declarations.contains("declare module \"gnoblin/generated/objects\" {"));
-    assert!(declarations.contains("interface Gnoblin {"));
-    assert!(declarations.contains("readonly workspaces: Workspaces;"));
-    assert!(declarations.contains("interface OutputCollection {"));
-    assert!(declarations.contains("readonly profiles: OutputProfiles;"));
-    assert!(declarations.contains("interface InputContext {"));
-    assert!(declarations.contains("readonly activeDisplay: Display | undefined;"));
-    assert!(declarations.contains("interface ClientCollection {"));
-    assert!(declarations.contains("readonly style: ClientStyle;"));
-    let core = generated("object-types", "js/gnoblin-core/generated/objects.d.ts");
-    assert!(
-        !core.contains("workspaces"),
-        "the core's declarations name a std member"
-    );
-}
-
-#[test]
-fn python_installs_the_members_from_the_std_module_and_the_core_module_names_none() {
-    let std = generated("object-py", "python/gnoblin/objects/std.py");
-    for line in [
-        "from gnoblin.objects import model as _core",
-        "_B.augment_property(_core.Gnoblin, \"workspaces\", lambda _obj: GnoblinAugment.get().workspaces)",
-        "_B.augment_property(_core.Gnoblin, \"displays\", lambda _obj: GnoblinAugment.get().displays)",
-        "_B.augment_property(_core.Gnoblin, \"scene\", lambda _obj: GnoblinAugment.get().scene)",
-        "_B.augment_property(_core.Gnoblin, \"gestures\", lambda _obj: GnoblinAugment.get().gestures)",
-        "_B.augment_method(_core.Gnoblin, \"request_transition\", lambda _obj, *args, **kwargs: GnoblinAugment.get().request_transition(*args, **kwargs))",
-        "_B.augment_property(_core.OutputCollection, \"profiles\", lambda _obj: OutputCollectionAugment.get().profiles)",
-        "_B.augment_property(_core.InputContext, \"active_display\", lambda obj: InputContextAugment.get().active_display(obj))",
-        "_B.augment_property(_core.ClientCollection, \"style\", lambda obj: ClientCollectionAugment.get().style(obj))",
-    ] {
-        assert!(std.contains(line), "the std module lacks `{line}`");
-    }
-    let core = generated("object-py", "python/gnoblin/objects/model.py");
-    for word in ["Augment", "augment", "workspaces", "request_transition"] {
-        assert!(!core.contains(word), "the core module names `{word}`");
-    }
 }
 
 #[test]

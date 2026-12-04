@@ -1,6 +1,6 @@
 //! The scene: nodes, views and cameras a shell makes in the compositor's tree, with the checks of the TypeScript scene.
 //!
-//! `data/js/gnoblin-std/scene/` is the reference. A scene node is a tree node the library made for the shell: the library remembers
+//! The removed TypeScript library's scene was the reference. A scene node is a tree node the library made for the shell: the library remembers
 //! what kind it made (a plain node, a view, a camera, a flat camera), so a key means what it means there (a flat camera's `zoom` is the
 //! node's scale), and checks every write before it reaches the tree: a number is finite, a projection is one of the three names, a
 //! zoom is above zero. A write goes through the staging of a transition when one is being staged, so a camera can be moved, zoomed and
@@ -14,7 +14,7 @@
 //! - `node`, `view`: the classes of `scene.toml` (`scene_node`, `camera3d`, `camera2d` and `view`), and `scene`, the service;
 //! - `mirror`: the picture of a workspace a view keeps;
 //! - `bindings`: properties of a node kept in step with what a function reads;
-//! - `table`: the scene functions of the std table, for the TypeScript library that still serves them.
+//! - `table`: the scene functions of the std table.
 
 pub(crate) mod bindings;
 pub(crate) mod camera;

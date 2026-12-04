@@ -222,12 +222,12 @@ mod tests {
     #[test]
     fn the_json_status_says_failed_with_the_error_when_the_shell_did_not_start() {
         let failed = ShellStatus {
-            failed: Some("shell.ts:3:26: unexpected token".to_owned()),
+            failed: Some("libshell.so: undefined symbol: gnoblin_shell_entry".to_owned()),
             ..ShellStatus::default()
         };
         let json = status_json(&failed);
         assert_eq!(json["state"], "failed");
-        assert_eq!(json["error"], "shell.ts:3:26: unexpected token");
+        assert_eq!(json["error"], "libshell.so: undefined symbol: gnoblin_shell_entry");
         assert_eq!(json["generation"], serde_json::Value::Null);
     }
 

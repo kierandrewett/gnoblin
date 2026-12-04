@@ -7,10 +7,8 @@
 //! the runtime surface plan keeps this set to what is built; a verb is added only
 //! with the member that answers it.
 //!
-//! `config validate` is the one verb that never opens a connection: it checks a file on
-//! disk. A `shell.ts` or `shell.js` goes to the check `gnoblinctl check` runs in a `gnoblin --role check` process (`js.rs`, routed
-//! in `lib.rs`); anything else is a `config.kdl`, read with its includes and checked by the configuration layer, as the
-//! session reads it. None needs a session.
+//! `config validate` is the one verb that never opens a connection: it checks a `config.kdl` on disk, read with its includes and
+//! checked by the configuration layer, as the session reads it. It needs no session.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

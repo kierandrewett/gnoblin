@@ -4,7 +4,7 @@ mod support;
 
 use std::path::PathBuf;
 
-use gnoblin_plugin_lookup::{BUILT_IN_DESKTOP, DiscoveryError, Language, Request, Tier, list_shells};
+use gnoblin_plugin_lookup::{BUILT_IN_DESKTOP, DiscoveryError, Request, Tier, list_shells};
 use support::Sandbox;
 
 fn table(sandbox: &Sandbox, request: &Request) -> String {
@@ -19,7 +19,7 @@ fn an_empty_system_lists_the_header_and_says_the_built_in_desktop_runs() {
     assert_eq!(listing.selected, Ok(None));
     assert_eq!(
         listing.render(),
-        format!("NAME  TIER  LANGUAGE  DEFAULT  LOCATION\n{BUILT_IN_DESKTOP}")
+        format!("NAME  TIER  DEFAULT  LOCATION\n{BUILT_IN_DESKTOP}")
     );
 }
 
@@ -35,21 +35,21 @@ fn rows_come_in_precedence_order_with_the_selected_one_marked() {
         "home/.config/gnoblin/config.kdl",
         "myshell {\n    path \"/x/libtiler.so\"\n}\n",
     );
-    sandbox.touch("usr/share/gnoblin/shells/lines.py");
-    let expected = "NAME   TIER  LANGUAGE  DEFAULT  LOCATION
-tiler  4     native    yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
-lines  5     python             <root>/usr/share/gnoblin/shells/lines.py";
+    sandbox.touch("usr/share/gnoblin/shells/lines.so");
+    let expected = "NAME   TIER  DEFAULT  LOCATION
+tiler  4     yes      <root>/home/.local/share/gnoblin/shells/tiler.toml -> <root>/opt/tiler/libtiler.so
+lines  5              <root>/usr/share/gnoblin/shells/lines.so";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
 #[test]
 fn a_shell_hidden_by_an_earlier_tier_is_marked_shadowed() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/default.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/default.so");
     sandbox.touch("usr/share/gnoblin/shells/default.so");
-    let expected = "NAME     TIER  LANGUAGE  DEFAULT   LOCATION
-default  4     python    yes       <root>/home/.local/share/gnoblin/shells/default.py
-default  5     native    shadowed  <root>/usr/share/gnoblin/shells/default.so";
+    let expected = "NAME     TIER  DEFAULT   LOCATION
+default  4     yes       <root>/home/.local/share/gnoblin/shells/default.so
+default  5     shadowed  <root>/usr/share/gnoblin/shells/default.so";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(
@@ -63,8 +63,9 @@ default  5     native    shadowed  <root>/usr/share/gnoblin/shells/default.so";
 }
 
 #[test]
-fn conventional_user_files_are_listed_under_tier_three() {
+fn the_conventional_user_shell_is_listed_under_tier_three() {
     let sandbox = Sandbox::new();
+    let file = sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.touch("home/.config/gnoblin/shell.ts");
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.rows.len(), 1);
@@ -73,7 +74,7 @@ fn conventional_user_files_are_listed_under_tier_three() {
         (row.name.as_str(), row.tier, row.is_default),
         ("shell", Tier::UserConfig, true)
     );
-    assert_eq!(row.language, Some(Language::TypeScript));
+    assert_eq!(row.location, file);
 }
 
 #[test]
@@ -90,18 +91,18 @@ fn an_ambiguous_listing_has_no_default_and_keeps_the_error() {
 #[test]
 fn an_unusable_shell_is_listed_with_its_problem() {
     let sandbox = Sandbox::new();
-    sandbox.write("usr/share/gnoblin/shells/tiler.toml", "path = \"/opt/gone/shell.py\"\n");
-    let expected = "NAME   TIER  LANGUAGE  DEFAULT  LOCATION
-tiler  5     ?                  <root>/usr/share/gnoblin/shells/tiler.toml  [unusable: its target /opt/gone/shell.py does not exist]";
+    sandbox.write("usr/share/gnoblin/shells/tiler.toml", "path = \"/opt/gone/shell.so\"\n");
+    let expected = "NAME   TIER  DEFAULT  LOCATION
+tiler  5              <root>/usr/share/gnoblin/shells/tiler.toml  [unusable: its target /opt/gone/shell.so does not exist]";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
 #[test]
 fn a_directory_shell_shows_the_file_it_leads_to() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/mine/shell.js");
-    let expected = "NAME  TIER  LANGUAGE  DEFAULT  LOCATION
-mine  4     js        yes      <root>/home/.local/share/gnoblin/shells/mine -> <root>/home/.local/share/gnoblin/shells/mine/shell.js";
+    sandbox.touch("home/.local/share/gnoblin/shells/mine/shell.so");
+    let expected = "NAME  TIER  DEFAULT  LOCATION
+mine  4     yes      <root>/home/.local/share/gnoblin/shells/mine -> <root>/home/.local/share/gnoblin/shells/mine/shell.so";
     assert_eq!(table(&sandbox, &Request::Discover), expected);
 }
 
@@ -109,8 +110,8 @@ mine  4     js        yes      <root>/home/.local/share/gnoblin/shells/mine -> <
 fn explicit_requests_are_listed_first_and_win_the_marker() {
     let mut sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/installed.so");
-    sandbox.touch("work/mine.py");
-    let listing = list_shells(&sandbox.environment, &Request::Path(PathBuf::from("mine.py")));
+    sandbox.touch("work/mine.so");
+    let listing = list_shells(&sandbox.environment, &Request::Path(PathBuf::from("mine.so")));
     let rows: Vec<_> = listing
         .rows
         .iter()
@@ -124,7 +125,7 @@ fn explicit_requests_are_listed_first_and_win_the_marker() {
         ]
     );
 
-    sandbox.environment.gnoblin_shell = Some(sandbox.at("work/mine.py").into_os_string());
+    sandbox.environment.gnoblin_shell = Some(sandbox.at("work/mine.so").into_os_string());
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     let rows: Vec<_> = listing
         .rows
@@ -158,10 +159,10 @@ fn a_named_request_marks_the_installed_shell_it_resolved_to() {
 #[test]
 fn a_launchers_warnings_travel_with_the_listing() {
     let sandbox = Sandbox::new();
-    let script = sandbox.touch("opt/tiler/shell.py");
+    let module = sandbox.touch("opt/tiler/shell.so");
     sandbox.write(
         "home/.local/share/gnoblin/shells/tiler.toml",
-        &format!("path = \"{}\"\nauthor = \"me\"\n", script.display()),
+        &format!("path = \"{}\"\nauthor = \"me\"\n", module.display()),
     );
     let listing = list_shells(&sandbox.environment, &Request::Discover);
     assert_eq!(listing.warnings.len(), 1);

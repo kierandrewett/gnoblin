@@ -256,60 +256,6 @@ fn check_library_on_core<'a>(
     problems
 }
 
-/// What a language runtime must satisfy (`libgnoblin-runtime-<language>.so`, which the loader opens by file name when a script of
-/// its language is selected): a module and not a library (no SONAME, so the loader's private copy cannot be taken for another
-/// library), the one export `gnoruntime_entry_v1`, the core it calls through the table and nothing else of ours (a runtime never
-/// loads std: a script that wants it reaches it through the installed library), and no symbol the core does not export. A runtime
-/// may need the system library of its language (`libpython3.N.so`), which is not ours.
-pub fn check_runtime(elf: &Elf) -> Vec<String> {
-    let mut problems = Vec::new();
-    if let Some(soname) = &elf.soname {
-        problems.push(format!(
-            "has the SONAME `{soname}`: a runtime is a module the loader opens by path, and a SONAME would let the dynamic loader take it for a library"
-        ));
-    }
-    if !elf.needed.iter().any(|needed| is_core(needed)) {
-        problems.push(format!(
-            "does not need `{}`: it calls the core through the table and one export (NEEDED: {:?})",
-            abi::SONAME,
-            elf.needed
-        ));
-    }
-    if let Some(other) = elf
-        .needed
-        .iter()
-        .find(|needed| needed.starts_with("libgnoblin") && !is_core(needed))
-    {
-        problems.push(format!(
-            "needs `{other}`: a runtime links the core and no other gnoblin library"
-        ));
-    }
-    let extra: Vec<&String> = elf
-        .defined
-        .iter()
-        .filter(|name| name.as_str() != abi::RUNTIME_ENTRY_SYMBOL)
-        .collect();
-    if !extra.is_empty() {
-        problems.push(format!(
-            "exports {extra:?}: a runtime exports only `{}` (a version script hides the rest)",
-            abi::RUNTIME_ENTRY_SYMBOL
-        ));
-    }
-    if !elf.defined.iter().any(|name| name == abi::RUNTIME_ENTRY_SYMBOL) {
-        problems.push(format!(
-            "does not export `{}`: it is not a gnoblin runtime",
-            abi::RUNTIME_ENTRY_SYMBOL
-        ));
-    }
-    let exports = core_exports();
-    for name in elf.undefined.iter().filter(|name| name.starts_with("gnoblin_")) {
-        if !exports.contains(name) {
-            problems.push(format!("references `{name}`, which the core does not export"));
-        }
-    }
-    problems
-}
-
 /// The newest glibc symbol version any of `files` requires, against an optional ceiling.
 pub fn check_glibc(files: &[(String, Elf)], ceiling: Option<(u32, u32)>) -> (Option<(u32, u32)>, Vec<String>) {
     let newest = files.iter().filter_map(|(_, elf)| elf.glibc).max();
@@ -399,12 +345,7 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
             problems.push(format!("{file} is missing"));
         }
     }
-    for dir in [
-        "share/gnoblin/shells".to_owned(),
-        format!("{libdir}/gnoblin/shells"),
-        "share/gnoblin/js/gnoblin-core".to_owned(),
-        "share/gnoblin/js/gnoblin-std".to_owned(),
-    ] {
+    for dir in ["share/gnoblin/shells".to_owned(), format!("{libdir}/gnoblin/shells")] {
         if !root.join(&dir).is_dir() {
             problems.push(format!("{dir}/ is missing"));
         }
@@ -417,102 +358,7 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
             "{libdir}/gnoblin/libgnoblin-desktop.so is missing: the built-in desktop is what gnoblin runs when no tier has a shell"
         ));
     }
-    for file in [
-        "share/gnoblin/types/gnoblin.d.ts",
-        "share/gnoblin/types/tsconfig.json",
-        "share/gnoblin/types/gnoblin-core/index.ts",
-        "share/gnoblin/types/gnoblin-std/index.ts",
-    ] {
-        if !root.join(file).is_file() {
-            problems.push(format!(
-                "{file} is missing: the declarations of a TypeScript shell (design section 11)"
-            ));
-        }
-    }
-    // The configuration maps the packages to the installed library: every path it names must be there.
-    if let Ok(text) = fs::read_to_string(root.join("share/gnoblin/types/tsconfig.json")) {
-        for (directory, package) in [("gnoblin-core", "gnoblin"), ("gnoblin-std", "gnoblin/std")] {
-            let wanted = format!("./{directory}/index.ts");
-            if !text.contains(&wanted) {
-                problems.push(format!(
-                    "share/gnoblin/types/tsconfig.json does not map \"{package}\" to {wanted}"
-                ));
-            }
-            if !text.contains(&format!("../js/{directory}/*"))
-                || !root.join(format!("share/gnoblin/js/{directory}")).is_dir()
-            {
-                problems.push(format!(
-                    "share/gnoblin/types/tsconfig.json maps the submodules of \"{package}\" to a directory that is not installed"
-                ));
-            }
-            // The entry is the native library's: the generated classes, which is what a bare import is at run time.
-            let generated = format!("export * from \"{package}/generated/objects\";");
-            let entry = root.join(format!("share/gnoblin/types/{directory}/index.ts"));
-            if fs::read_to_string(&entry).is_ok_and(|text| !text.contains(&generated)) {
-                problems.push(format!(
-                    "share/gnoblin/types/{directory}/index.ts does not export the generated classes"
-                ));
-            }
-        }
-    }
-    for package in ["gnoblin-core", "gnoblin-std"] {
-        let index = format!("share/gnoblin/js/{package}/index.ts");
-        if !root.join(&index).is_file() {
-            problems.push(format!(
-                "{index} is missing: the stock JavaScript library is installed as data"
-            ));
-        }
-    }
-    // Nothing generated is committed, so these exist only because `dist install` rendered them: the modules the editors open beside
-    // the sources that import them, and the stubs of the Python package.
-    for file in [
-        "share/gnoblin/js/gnoblin-core/generated/abi.ts",
-        "share/gnoblin/js/gnoblin-core/generated/schema.ts",
-        "share/gnoblin/js/gnoblin-std/generated/classes.ts",
-        "share/gnoblin/js/gnoblin-std/generated/objects.d.ts",
-        "share/gnoblin/types/python/gnoblin/_generated/classes.pyi",
-        "share/gnoblin/types/python/gnoblin/std.pyi",
-        "share/gnoblin/types/python/gnoblin/objects/std.pyi",
-    ] {
-        if !root.join(file).is_file() {
-            problems.push(format!(
-                "{file} is missing: it is rendered by `cargo xtask dist` from the schema and the ABI crates, and committed nowhere"
-            ));
-        }
-    }
-    // The Python package is embedded in the runtime and installed as no source: what an editor reads is the stub package, whose
-    // hand-written half is the runtime crate's own.
-    for file in [
-        "share/gnoblin/types/python/gnoblin/__init__.pyi",
-        "share/gnoblin/types/python/gnoblin/_base.pyi",
-        "share/gnoblin/types/python/gnoblin/py.typed",
-        "share/gnoblin/types/python/_gnoblin_core.pyi",
-    ] {
-        if !root.join(file).is_file() {
-            problems.push(format!(
-                "{file} is missing: it is the runtime's own stub, installed by `cargo xtask dist`"
-            ));
-        }
-    }
     problems
-}
-
-/// The language runtimes in `dir` (`libgnoblin-runtime-<language>.so`, which sit directly in the core's `gnoblin/` directory), sorted.
-pub fn installed_runtimes(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("libgnoblin-runtime-") && name.ends_with(".so"))
-        })
-        .collect();
-    found.sort();
-    found
 }
 
 /// The shared objects under `dir` that a shell package installed, found recursively and sorted.
@@ -1363,20 +1209,6 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
         );
     }
 
-    // The language runtimes the install carries (`<libdir>/gnoblin/libgnoblin-runtime-*.so`) and the ones a build tree has staged
-    // (`<profile>/runtimes/`, `cargo xtask stage`).
-    let runtime_dirs = libdir
-        .iter()
-        .map(|libdir| libdir.join("gnoblin"))
-        .chain(staged_dir.iter().map(|dir| dir.join(crate::stage::RUNTIMES_DIR)));
-    for dir in runtime_dirs {
-        for path in installed_runtimes(&dir) {
-            if let Some(runtime) = read_elf(&path, &mut outcome, &mut files) {
-                outcome.report(&format!("runtime {}", path.display()), &check_runtime(&runtime));
-            }
-        }
-    }
-
     if let (Some(root), true) = (&root, core_path.is_some()) {
         let (problems, listed) = crate::dist::manifest_problems(root)?;
         outcome.report(&format!("install manifest, {listed} paths"), &problems);
@@ -1985,15 +1817,6 @@ mod tests {
             "lib64/gnoblin/shells/ is missing",
             "share/gnoblin/shells/ is missing",
             "lib64/gnoblin/libgnoblin-desktop.so is missing",
-            "share/gnoblin/js/gnoblin-core/index.ts is missing",
-            "share/gnoblin/js/gnoblin-std/index.ts is missing",
-            "share/gnoblin/js/gnoblin-core/generated/abi.ts is missing",
-            "share/gnoblin/js/gnoblin-std/generated/classes.ts is missing",
-            "share/gnoblin/types/python/gnoblin/std.pyi is missing",
-            "share/gnoblin/types/gnoblin.d.ts is missing",
-            "share/gnoblin/types/tsconfig.json is missing",
-            "share/gnoblin/types/gnoblin-core/index.ts is missing",
-            "share/gnoblin/types/gnoblin-std/index.ts is missing",
         ] {
             assert!(
                 problems.iter().any(|problem| problem.starts_with(expected)),

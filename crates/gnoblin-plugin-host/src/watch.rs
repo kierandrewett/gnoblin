@@ -1,19 +1,18 @@
 //! Watches a shell's directory and turns bursts of file events into one [`ReloadRequest`].
 //!
 //! An editor save is several events: vim writes `4913` to test the directory, writes a `~` backup,
-//! renames, then writes `shell.ts`; an atomic save replaces the inode. So the watcher
+//! renames, then writes `lib.rs`; an atomic save replaces the inode. So the watcher
 //!
 //! - watches parent *directories*, non-recursively, because a watch on a file dies with its inode;
-//! - drops editor temp files ([`is_editor_junk`]) and anything the caller's predicate does not call relevant (the
-//!   JavaScript runtime passes `.ts`, `.mts`, `.js` and `.mjs`; a Python or native shell passes its own);
+//! - drops editor temp files ([`is_editor_junk`]) and anything the caller's predicate does not call relevant (the shell's
+//!   developer loop passes its source extensions, the module watch the module's own path);
 //! - waits for a quiet period (the debounce) after the first event, and returns one request with every
 //!   changed path, with a cap so a file that is rewritten forever cannot postpone the reload forever.
 //!
-//! Which directories are watched comes from the module graph of the last generation (the runtime's list of the files it
-//! loaded), so an imported `./lib/x.ts` in a sub-directory is observed and a file the shell never imports can only
-//! matter if it sits beside one that it does. Any relevant file in a watched directory triggers a reload, imported or
-//! not: a new `./x.ts` can shadow an import that resolved to `./x.js`, and a file that failed to load is not in any
-//! graph until it is fixed.
+//! Which directories are watched beyond the first is the caller's list of files ([`ConfigWatcher::watch_modules`]), so a
+//! file in a sub-directory is observed once it is named, and a file nobody named can only matter if it sits beside one that
+//! is. Any relevant file in a watched directory triggers a reload, named or not: a new file can change what a build makes,
+//! and a file that failed to build is not in any list until it is fixed.
 //!
 //! A watcher error, and the kernel's queue overflow, mean events may have been lost. Both surface as a
 //! request with no paths, which reloads, because "possibly changed" must not be "unchanged".
@@ -259,8 +258,8 @@ fn is_watched(path: &Path, relevant: &dyn Fn(&Path) -> bool) -> bool {
     !is_editor_junk(name) && relevant(path)
 }
 
-/// A relevance test that accepts the files whose extension is one of `extensions` (written without the dot): the usual
-/// predicate of a runtime, which passes its source extensions.
+/// A relevance test that accepts the files whose extension is one of `extensions` (written without the dot): a caller that
+/// passes its source extensions.
 pub fn with_extensions(extensions: &'static [&'static str]) -> impl Fn(&Path) -> bool + Send + 'static {
     move |path| {
         path.extension()
@@ -269,41 +268,12 @@ pub fn with_extensions(extensions: &'static [&'static str]) -> impl Fn(&Path) ->
     }
 }
 
-/// The extensions of a native shell: the shared library a build writes.
-pub const NATIVE_EXTENSIONS: &[&str] = &["so"];
-/// The extensions of a Python shell.
-pub const PYTHON_EXTENSIONS: &[&str] = &["py"];
-/// The extensions of a JavaScript or TypeScript shell.
-pub const SCRIPT_EXTENSIONS: &[&str] = &["ts", "mts", "js", "mjs"];
-/// The extension of a launcher file, which names a shell and its options (`name.toml`).
-pub const LAUNCHER_EXTENSIONS: &[&str] = &["toml"];
-
-/// A relevance test that accepts the files with an extension of any of `sets`: a runtime that serves several languages, or a
-/// host that reloads a native, a Python and a script shell and a launcher file alike. `sets` are the constants above.
-pub fn with_any_extension(sets: &'static [&'static [&'static str]]) -> impl Fn(&Path) -> bool + Send + 'static {
-    move |path| {
-        path.extension()
-            .and_then(OsStr::to_str)
-            .is_some_and(|extension| sets.iter().any(|set| set.contains(&extension)))
-    }
-}
-
-/// The relevance test for every kind of shell file: `.so`, `.py`, `.ts`, `.mts`, `.js`, `.mjs` and a launcher's `.toml`.
-pub fn shell_files() -> impl Fn(&Path) -> bool + Send + 'static {
-    with_any_extension(&[
-        NATIVE_EXTENSIONS,
-        PYTHON_EXTENSIONS,
-        SCRIPT_EXTENSIONS,
-        LAUNCHER_EXTENSIONS,
-    ])
-}
-
 /// Whether `name` is an editor's temp, backup or lock file name.
 ///
-/// - `shell.ts~`: backup (vim, emacs, gedit).
-/// - `.shell.ts.swp`, `.swo`, `.swx`: vim swap files.
+/// - `lib.rs~`: backup (vim, emacs, gedit).
+/// - `.lib.rs.swp`, `.swo`, `.swx`: vim swap files.
 /// - `4913` and its successors: vim's "can I write here" probe, only digits.
-/// - `.#shell.ts`: emacs lock link. `#shell.ts#`: emacs auto-save.
+/// - `.#lib.rs`: emacs lock link. `#lib.rs#`: emacs auto-save.
 pub fn is_editor_junk(name: &str) -> bool {
     name.ends_with('~')
         || name.ends_with(".swp")
@@ -340,118 +310,85 @@ mod tests {
         (dir, path)
     }
 
-    const SCRIPTS: &[&str] = &["ts", "mts", "js", "mjs"];
+    const SOURCES: &[&str] = &["rs", "toml"];
 
     fn watcher(root: &Path) -> ConfigWatcher {
-        ConfigWatcher::new(root, DEBOUNCE, with_extensions(SCRIPTS)).expect("a watcher")
+        ConfigWatcher::new(root, DEBOUNCE, with_extensions(SOURCES)).expect("a watcher")
     }
 
     #[test]
     fn junk_names_are_recognised() {
         for junk in [
-            "shell.ts~",
-            ".shell.ts.swp",
-            ".shell.ts.swx",
+            "lib.rs~",
+            ".lib.rs.swp",
+            ".lib.rs.swx",
             "4913",
             "5036",
-            ".#shell.ts",
-            "#shell.ts#",
+            ".#lib.rs",
+            "#lib.rs#",
         ] {
             assert!(is_editor_junk(junk), "{junk}");
         }
-        for real in ["shell.ts", "x.mts", "a.js", "4913.ts", ".hidden.ts"] {
+        for real in ["lib.rs", "Cargo.toml", "x.rs", "4913.rs", ".hidden.rs"] {
             assert!(!is_editor_junk(real), "{real}");
         }
     }
 
     #[test]
     fn only_relevant_files_that_are_not_junk_are_watched() {
-        let scripts = with_extensions(SCRIPTS);
-        for yes in ["/c/shell.ts", "/c/lib/x.mts", "/c/a.js", "/c/b.mjs"] {
-            assert!(is_watched(Path::new(yes), &scripts), "{yes}");
+        let sources = with_extensions(SOURCES);
+        for yes in ["/c/lib.rs", "/c/src/x.rs", "/c/Cargo.toml"] {
+            assert!(is_watched(Path::new(yes), &sources), "{yes}");
         }
         for no in [
             "/c/notes.txt",
-            "/c/shell.ts~",
-            "/c/.shell.ts.swp",
+            "/c/lib.rs~",
+            "/c/.lib.rs.swp",
             "/c/4913",
             "/c/dir",
-            "/c/x.d.ts.bak",
+            "/c/x.rs.bak",
         ] {
-            assert!(!is_watched(Path::new(no), &scripts), "{no}");
+            assert!(!is_watched(Path::new(no), &sources), "{no}");
         }
     }
 
     #[test]
     fn the_caller_chooses_which_extensions_matter() {
         let (_dir, root) = config_dir();
-        let watcher = ConfigWatcher::new(&root, DEBOUNCE, with_extensions(&["py", "so", "toml"])).expect("a watcher");
-        fs::write(root.join("init.ts"), "1;\n").expect("a script the predicate does not name");
-        assert_eq!(watcher.next_request(QUIET), None, "ts is not watched here");
-        fs::write(root.join("shell.py"), "1\n").expect("shell.py");
+        let watcher = ConfigWatcher::new(&root, DEBOUNCE, with_extensions(&["so", "toml"])).expect("a watcher");
+        fs::write(root.join("init.rs"), "fn main() {}\n").expect("a source the predicate does not name");
+        assert_eq!(watcher.next_request(QUIET), None, "rs is not watched here");
         fs::write(root.join("libshell.so"), "x").expect("libshell.so");
         fs::write(root.join("shell.toml"), "x").expect("shell.toml");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(
-            request.paths,
-            vec![root.join("libshell.so"), root.join("shell.py"), root.join("shell.toml")]
-        );
+        assert_eq!(request.paths, vec![root.join("libshell.so"), root.join("shell.toml")]);
     }
 
     #[test]
-    fn shell_files_covers_every_kind_of_shell_and_a_launcher_and_nothing_else() {
-        let relevant = super::shell_files();
-        for yes in [
-            "/s/libshell.so",
-            "/s/shell.py",
-            "/s/shell.ts",
-            "/s/shell.mts",
-            "/s/shell.js",
-            "/s/shell.mjs",
-            "/s/shell.toml",
-        ] {
-            assert!(is_watched(Path::new(yes), &relevant), "{yes}");
-        }
-        for no in [
-            "/s/notes.txt",
-            "/s/shell.so.1",
-            "/s/shell.rs",
-            "/s/shell.py~",
-            "/s/.shell.toml.swp",
-            "/s/Makefile",
-        ] {
-            assert!(!is_watched(Path::new(no), &relevant), "{no}");
-        }
-        let only_native = super::with_any_extension(&[super::NATIVE_EXTENSIONS]);
-        assert!(only_native(Path::new("/s/libshell.so")));
-        assert!(!only_native(Path::new("/s/shell.py")));
-    }
-
-    #[test]
-    fn a_write_to_init_ts_is_one_request_with_its_path() {
+    fn a_write_to_a_module_is_one_request_with_its_path() {
         let (_dir, root) = config_dir();
-        fs::write(root.join("shell.ts"), "1;\n").expect("shell.ts");
+        fs::write(root.join("lib.rs"), "1;\n").expect("lib.rs");
         let watcher = watcher(&root);
-        fs::write(root.join("shell.ts"), "2;\n").expect("shell.ts is rewritten");
+        fs::write(root.join("lib.rs"), "2;\n").expect("lib.rs is rewritten");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("shell.ts")]);
+        assert_eq!(request.paths, vec![root.join("lib.rs")]);
         assert_eq!(watcher.next_request(QUIET), None, "one burst, one request");
     }
 
     #[test]
     fn a_vim_style_save_is_one_request_and_names_only_the_module() {
         let (_dir, root) = config_dir();
-        fs::write(root.join("shell.ts"), "1;\n").expect("shell.ts");
+        fs::write(root.join("lib.rs"), "1;\n").expect("lib.rs");
         let watcher = watcher(&root);
         // The sequence vim produces: probe file, backup, swap file, then the real write.
         fs::write(root.join("4913"), "").expect("probe");
         fs::remove_file(root.join("4913")).expect("probe removed");
-        fs::write(root.join(".shell.ts.swp"), "swap").expect("swap");
-        fs::rename(root.join("shell.ts"), root.join("shell.ts~")).expect("backup");
-        fs::write(root.join("shell.ts"), "2;\n").expect("new shell.ts");
-        fs::remove_file(root.join(".shell.ts.swp")).expect("swap removed");
+        fs::write(root.join(".lib.rs.swp"), "swap").expect("swap");
+        fs::rename(root.join("lib.rs"), root.join("lib.rs~")).expect("backup");
+        fs::write(root.join("lib.rs"), "2;\n").expect("new lib.rs");
+        fs::remove_file(root.join(".lib.rs.swp")).expect("swap removed");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("shell.ts")]);
+        assert_eq!(request.paths, vec![root.join("lib.rs")]);
         assert_eq!(watcher.next_request(QUIET), None);
     }
 
@@ -459,7 +396,7 @@ mod tests {
     fn junk_and_non_module_files_alone_do_not_fire() {
         let (_dir, root) = config_dir();
         let watcher = watcher(&root);
-        for junk in ["4913", ".shell.ts.swp", "shell.ts~", ".#shell.ts", "notes.txt"] {
+        for junk in ["4913", ".lib.rs.swp", "lib.rs~", ".#lib.rs", "notes.txt"] {
             fs::write(root.join(junk), "x").expect("junk file");
         }
         assert_eq!(watcher.next_request(QUIET), None);
@@ -470,39 +407,39 @@ mod tests {
         let (_dir, root) = config_dir();
         let watcher = watcher(&root);
         for n in 0..50 {
-            fs::write(root.join("shell.ts"), format!("{n};\n")).expect("shell.ts");
+            fs::write(root.join("lib.rs"), format!("{n};\n")).expect("lib.rs");
         }
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("shell.ts")]);
+        assert_eq!(request.paths, vec![root.join("lib.rs")]);
         assert_eq!(watcher.next_request(QUIET), None, "no second request");
     }
 
     #[test]
-    fn an_imported_module_in_a_subdirectory_is_watched_once_registered() {
+    fn a_module_in_a_subdirectory_is_watched_once_registered() {
         let (_dir, root) = config_dir();
-        fs::create_dir(root.join("lib")).expect("lib");
-        fs::write(root.join("shell.ts"), "import './lib/x.ts';\n").expect("shell.ts");
-        fs::write(root.join("lib/x.ts"), "export {};\n").expect("x.ts");
+        fs::create_dir(root.join("src")).expect("src");
+        fs::write(root.join("lib.rs"), "mod x;\n").expect("lib.rs");
+        fs::write(root.join("src/x.rs"), "\n").expect("x.rs");
         let mut watcher = watcher(&root);
 
-        // Not registered yet: the root is watched, `lib` is not.
-        fs::write(root.join("lib/x.ts"), "export const a = 1;\n").expect("x.ts");
+        // Not registered yet: the root is watched, `src` is not.
+        fs::write(root.join("src/x.rs"), "const A: u8 = 1;\n").expect("x.rs");
         assert_eq!(watcher.next_request(QUIET), None);
 
         watcher
-            .watch_modules(&[root.join("shell.ts"), root.join("lib/x.ts")])
+            .watch_modules(&[root.join("lib.rs"), root.join("src/x.rs")])
             .expect("modules register");
-        assert_eq!(watcher.watched_dirs(), vec![root.clone(), root.join("lib")]);
-        fs::write(root.join("lib/x.ts"), "export const a = 2;\n").expect("x.ts");
+        assert_eq!(watcher.watched_dirs(), vec![root.clone(), root.join("src")]);
+        fs::write(root.join("src/x.rs"), "const A: u8 = 2;\n").expect("x.rs");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("lib/x.ts")]);
+        assert_eq!(request.paths, vec![root.join("src/x.rs")]);
 
-        // Dropping the import releases the directory.
+        // Dropping the module releases the directory.
         watcher
-            .watch_modules(&[root.join("shell.ts")])
+            .watch_modules(&[root.join("lib.rs")])
             .expect("modules re-register");
         assert_eq!(watcher.watched_dirs(), vec![root.clone()]);
-        fs::write(root.join("lib/x.ts"), "export const a = 3;\n").expect("x.ts");
+        fs::write(root.join("src/x.rs"), "const A: u8 = 3;\n").expect("x.rs");
         assert_eq!(watcher.next_request(QUIET), None);
     }
 
@@ -510,16 +447,16 @@ mod tests {
     fn writes_to_two_modules_in_one_burst_name_both() {
         let (_dir, root) = config_dir();
         let watcher = watcher(&root);
-        fs::write(root.join("b.ts"), "1;\n").expect("b.ts");
-        fs::write(root.join("a.ts"), "1;\n").expect("a.ts");
+        fs::write(root.join("b.rs"), "1;\n").expect("b.rs");
+        fs::write(root.join("a.rs"), "1;\n").expect("a.rs");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("a.ts"), root.join("b.ts")]);
+        assert_eq!(request.paths, vec![root.join("a.rs"), root.join("b.rs")]);
     }
 
     #[test]
     fn a_missing_config_directory_is_an_error() {
         let (_dir, root) = config_dir();
-        let error = ConfigWatcher::new(&root.join("absent"), DEBOUNCE, with_extensions(SCRIPTS))
+        let error = ConfigWatcher::new(&root.join("absent"), DEBOUNCE, with_extensions(SOURCES))
             .expect_err("no such directory");
         assert!(error.to_string().contains("absent"), "{error}");
     }

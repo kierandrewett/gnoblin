@@ -4,7 +4,7 @@
 
 A standalone Wayland compositor and session runtime, written in Rust.
 
-[Documentation](https://gnoblin.org/) · [Install](docs/installation.md) · [Choose a shell](docs/choose-a-shell.md) · [Configure](docs/guides/configuration-files.md) · [Protocols](#supported-protocols) · [Contribute](CONTRIBUTING.md)
+[Documentation](https://gnoblin.org/) · [Install](docs/installation.md) · [Start Gnoblin](docs/starting-gnoblin.md) · [Configure](docs/guides/configuration-files.md) · [Protocols](#supported-protocols) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -14,24 +14,23 @@ setup built from Waybar and other layer-shell clients.
 
 Gnoblin is built on [Smithay](https://github.com/Smithay/smithay). It does not ship a desktop shell UI.
 
-## Run a shell
+## Run Gnoblin
 
-Gnoblin starts a compositor and one shell, which you can write in TypeScript, Python or Rust (JavaScript runs too). These
-are the ways to choose it:
+Gnoblin starts a compositor and a desktop. With nothing else named, it runs its built-in desktop, which you set up in
+`~/.config/gnoblin/config.kdl`. A shell module, a Rust library built with the `gnoblin` crate, replaces the built-in
+desktop whole:
 
 ```sh
-gnoblin ./shell.ts                     # run this file; a TypeScript, Python (shell.py) or Rust (libmyshell.so) shell runs the same way
-gnoblin ./target/debug/libmyshell.so   # a Rust shell; add --watch to reload it when it is rebuilt
-gnoblin --shell tiler                  # run the installed shell called tiler
-gnoblin                                # run the shell Gnoblin finds: ~/.config/gnoblin/shell.ts, shell.py or shell.so, or the default
+gnoblin                                # the built-in desktop, or the shell module Gnoblin finds
+gnoblin ./target/debug/libmyshell.so   # this shell module; add --watch to reload it when it is rebuilt
+gnoblin --shell tiler                  # the installed shell module called tiler
 ```
 
-`gnoblin --list-shells` prints every shell Gnoblin can see and marks the one that would run.
+`gnoblin --list-shells` prints every shell module Gnoblin can see and marks the one that would run.
 
-- [Start Gnoblin](docs/starting-gnoblin.md) says how it chooses.
-- [Choose a shell](docs/choose-a-shell.md) lists the shells to choose from.
-- [Write your first shell](docs/write-your-first-shell.md) covers a TypeScript, Python or Rust shell of your own.
-- The [examples](examples/README.md) are small example shells.
+- [Start Gnoblin](docs/starting-gnoblin.md) describes the built-in desktop, says how Gnoblin chooses a shell module, and
+  shows how to write one.
+- The [examples](examples/README.md) are small shell modules.
 
 ## Features
 
@@ -41,7 +40,7 @@ gnoblin                                # run the shell Gnoblin finds: ~/.config/
   replacement desktop shell.
 - **Layer-shell first.** `zwlr_layer_shell_v1` supports panels,
   docks, wallpapers, launchers and overlays, including layer popups and
-  exclusive zones. See [Choose a shell](docs/choose-a-shell.md).
+  exclusive zones. See [Build a small desktop](docs/recipes/small-desktop.md).
 - **Cursor themes.** [Configure compositor cursors](docs/guides/appearance.md) with
   the generic `cursor.theme` and `cursor.size` settings in Gnoblin's live
   config. Xcursor themes work on every install, and an uninstalled theme falls
@@ -50,8 +49,8 @@ gnoblin                                # run the shell Gnoblin finds: ~/.config/
 - **Compositor effects.** Configure [blur, opacity, rounded corners, borders,
   shadows and layer animations](docs/guides/window-effects.md) with
   window rules.
-- **Live configuration.** Edit one file, in [TypeScript, Python or Rust](docs/guides/configuration-files.md), for workspaces, shortcuts,
-  window style and monitors, written as the statements of a program. Saving the file reloads it.
+- **Live configuration.** Edit one file, [config.kdl](docs/guides/configuration-files.md), for workspaces, shortcuts,
+  autostart, input, appearance and monitors. Saving the file applies it.
 - **Window control and scripting.** [`gnoblinctl`](docs/gnoblinctl.md) exposes windows, workspaces,
   monitors and input sources. Listeners in your shell and the user-private compositor
   bridge expose supported runtime state and actions.
@@ -68,9 +67,8 @@ gnoblin                                # run the shell Gnoblin finds: ~/.config/
 - **Portal routing.** Gnoblin routes portal interfaces to the backend you choose.
   It does not manage app permissions; the selected backend decides them. The
   Gnoblin backend shows its normal consent dialogs.
-- **Shells in three languages.** Configure the compositor and handle supported runtime events
-  in TypeScript, Python or Rust, with the same objects in each. See [Write your first shell](docs/write-your-first-shell.md) and
-  [Choose a shell](docs/choose-a-shell.md).
+- **Shell modules in Rust.** Replace the built-in desktop with a Rust library that drives the compositor's objects. See
+  [Run your own shell module](docs/starting-gnoblin.md#run-your-own-shell-module).
 
 ## Supported protocols
 
@@ -107,6 +105,6 @@ The [source instructions](docs/install-source.md) cover prerequisites, a nested 
 `GNOBLIN_BACKEND=nested gnoblin` runs a session inside your current desktop without logging out; see
 [Start Gnoblin](docs/starting-gnoblin.md).
 
-[Configuration](docs/guides/configuration-files.md) · [Window effects](docs/guides/window-effects.md) · [Write your first shell](docs/write-your-first-shell.md) · [All docs](docs/index.md)
+[Configuration](docs/guides/configuration-files.md) · [Window effects](docs/guides/window-effects.md) · [Run your own shell module](docs/starting-gnoblin.md#run-your-own-shell-module) · [All docs](docs/index.md)
 
 Gnoblin is GPL-2.0-or-later.

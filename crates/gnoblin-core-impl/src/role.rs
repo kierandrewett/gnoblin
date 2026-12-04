@@ -8,9 +8,9 @@
 //! the in-process shell, and runs the session until it ends. The shell role is the same shell host in a process of its own
 //! (`--isolate`): it attaches to the compositor over its socket ([`crate::shell_role`]).
 //!
-//! The command line is the launcher's, forwarded as it was parsed: the program name, `--role compositor` or `--role shell`,
-//! the flags `--watch` and `--language LANGUAGE`, and at most one positional argument, the path of a shell module. Nothing
-//! else is accepted, so the two parsers cannot disagree about a flag.
+//! The command line is the launcher's, forwarded as it was parsed: the program name, `--role compositor`, `--role shell` or
+//! `--role check`, the flag `--watch`, and at most one positional argument, the path of a shell module. Nothing else is
+//! accepted, so the two parsers cannot disagree about a flag.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -46,9 +46,6 @@ pub enum CoreRole {
 pub struct ShellModule {
     /// The module file.
     pub path: PathBuf,
-    /// The language to load it as (`native`, `python`, `js`, `ts`, ...), when the launcher resolved one; `None` lets the loader
-    /// detect it.
-    pub language: Option<String>,
     /// Reload the shell when its module changes (`--watch`).
     pub watch: bool,
 }
@@ -64,7 +61,7 @@ pub struct CoreRequest {
 }
 
 /// Reads the command line the launcher forwards:
-/// `<program> --role compositor|shell [--watch] [--language LANGUAGE] [PATH]`.
+/// `<program> --role compositor|shell|check [--watch] [PATH]`.
 ///
 /// # Errors
 ///
@@ -75,7 +72,6 @@ pub fn parse(args: &[OsString]) -> Result<CoreRequest, String> {
     let mut role = None;
     let mut path = None;
     let mut watch = false;
-    let mut language = None;
     while let Some(word) = words.next() {
         let text = word.to_string_lossy();
         if text == "--role" {
@@ -93,11 +89,6 @@ pub fn parse(args: &[OsString]) -> Result<CoreRequest, String> {
             });
         } else if text == "--watch" {
             watch = true;
-        } else if text == "--language" {
-            let Some(name) = words.next().map(|name| name.to_string_lossy().into_owned()) else {
-                return Err("`--language` needs a language".to_owned());
-            };
-            language = Some(name);
         } else if text.starts_with('-') && text.len() > 1 {
             return Err(format!("the core does not know the flag `{text}`"));
         } else if path.replace(PathBuf::from(word)).is_some() {
@@ -110,12 +101,10 @@ pub fn parse(args: &[OsString]) -> Result<CoreRequest, String> {
         );
     };
     let shell = match path {
-        Some(path) => Some(ShellModule { path, language, watch }),
+        Some(path) => Some(ShellModule { path, watch }),
         None if role == CoreRole::Shell => return Err("`--role shell` needs the shell module's path".to_owned()),
         None if role == CoreRole::Check => return Err("`--role check` needs the shell module's path".to_owned()),
-        None if watch || language.is_some() => {
-            return Err("`--watch` and `--language` apply to a shell module, and none was given".to_owned());
-        }
+        None if watch => return Err("`--watch` applies to a shell module, and none was given".to_owned()),
         None => None,
     };
     Ok(CoreRequest { role, shell })
@@ -245,7 +234,6 @@ mod tests {
     fn module(path: &str) -> ShellModule {
         ShellModule {
             path: PathBuf::from(path),
-            language: None,
             watch: false,
         }
     }
@@ -275,20 +263,11 @@ mod tests {
     #[test]
     fn the_flags_of_a_module_come_before_its_path() {
         assert_eq!(
-            parse(&args(&[
-                "gnoblin",
-                "--role",
-                "shell",
-                "--watch",
-                "--language",
-                "python",
-                "/x/shell.py"
-            ])),
+            parse(&args(&["gnoblin", "--role", "shell", "--watch", "/x/libshell.so"])),
             Ok(CoreRequest {
                 role: CoreRole::Shell,
                 shell: Some(ShellModule {
-                    path: PathBuf::from("/x/shell.py"),
-                    language: Some("python".to_owned()),
+                    path: PathBuf::from("/x/libshell.so"),
                     watch: true,
                 })
             })
@@ -298,10 +277,10 @@ mod tests {
     #[test]
     fn the_check_role_takes_a_module_and_refuses_to_run_without_one() {
         assert_eq!(
-            parse(&args(&["gnoblin", "--role", "check", "/x/shell.ts"])),
+            parse(&args(&["gnoblin", "--role", "check", "/x/libshell.so"])),
             Ok(CoreRequest {
                 role: CoreRole::Check,
-                shell: Some(module("/x/shell.ts"))
+                shell: Some(module("/x/libshell.so"))
             })
         );
         assert!(parse(&args(&["gnoblin", "--role", "check"])).is_err());

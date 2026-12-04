@@ -1,16 +1,9 @@
-//! The configuration document of a shell that commits none of its own: what a Rust or a Python shell wrote to the settings of the devices
-//! and of the compositor reaches the compositor, and applies from the next login.
+//! The configuration document of a shell: what a shell wrote to the settings of the devices and of the compositor reaches the compositor,
+//! and applies from the next login.
 //!
 //! A write to `Keyboard.repeat_delay`, `Mouse.sensitivity` or `gnoblin.compositor.user_shaders` is checked where it is written and kept in
-//! the generation's ledger (`gnoblin.input.document`, `document_revision`); this module is the host that commits it, as the JavaScript runtime
-//! is for a TypeScript shell. A shell calls nothing: the shell host looks after each turn of the dispatch loop ([`commit_changes`]).
-//!
-//! # Who commits
-//!
-//! The runtime that owns the document. The JavaScript runtime builds the document of its generation (the script's own settings and the
-//! ledger text), commits it on every load and tells the guardian the revision, so this module never commits for a JavaScript or a
-//! TypeScript generation: two commits would be two revisions, and a commit of the ledger alone would take the script's other sections out of
-//! the document. Every other generation (native, Python) has no runtime to do it, and this module does.
+//! the generation's ledger (`gnoblin.input.document`, `document_revision`); this module is the host that commits it. A shell calls nothing:
+//! the shell host looks after each turn of the dispatch loop ([`commit_changes`]).
 //!
 //! # What a commit is
 //!
@@ -50,7 +43,7 @@ use std::time::Duration;
 use gnoblin_client::{Client, Committed, UnixTransport};
 use gnoblin_config::patch::{KeyPath, empty, leaves, overlay, remove};
 use gnoblin_config::{Config, Environment, Store, StoreError, Value};
-use gnoblin_core_abi::{self as abi, GnoblinCtx};
+use gnoblin_core_abi::GnoblinCtx;
 
 use crate::registry::GenerationState;
 use crate::verbs::OwnerSocket;
@@ -240,12 +233,8 @@ fn fence_open() -> bool {
 }
 
 /// Commits what the shell of the generation `ctx` wrote to its settings, if it wrote something since the last look. `ctx` is the generation
-/// that serves; a staged generation, one that ended and one of the JavaScript runtime are left alone.
+/// that serves; a staged generation and one that ended are left alone.
 pub(crate) fn commit_changes(ctx: GnoblinCtx) {
-    match registry::language_of(ctx) {
-        Some(abi::LANG_JS | abi::LANG_TS) | None => return,
-        Some(_) => {}
-    }
     if registry::state_of(ctx) != Some(GenerationState::Active) {
         return;
     }

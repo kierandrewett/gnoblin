@@ -1,22 +1,19 @@
-//! Example 28, run for real from Rust and from Python: the shipped binary on a headless backend serving a shell that binds key chords on the
+//! Example 28, run for real: the shipped binary on a headless backend serving a shell that binds key chords on the
 //! seat's input context of the core. What is asserted is what the shell logs when the compositor tells it of a pressed chord, and that a
 //! reload hands a chord from one generation to the next:
 //!
 //! - `Super+a` has two bindings. The one of priority 5 declines, so a press runs it and then the one of priority 0, in that order;
 //! - the two share one claim, so three bindings stand on two claims;
-//! - `Super+b` is handled by generation 1. After the shell is rebuilt (or its file saved again) generation 2 handles it, and generation 1
+//! - `Super+b` is handled by generation 1. After the shell is rebuilt generation 2 handles it, and generation 1
 //!   does not hear it any more: the claim was handed over, with the compositor never holding the chord for nobody or for both.
 //!
 //! The tiers (device, layout, context), a handler object, scopes, contexts of a shell's own and the devices are tested against a fake
-//! compositor in `crates/gnoblin-core-impl/tests/input.rs`, which also replays the fixtures of the TypeScript matcher.
+//! compositor in `crates/gnoblin-core-impl/tests/input.rs`, which also replays the matcher's recorded fixtures.
 
 use std::fs;
 use std::path::Path;
 
-use crate::support::native_shell::{
-    Gnoblin, Home, KEY_A, KEY_B, Launch, Start, Typist, input_generations, shells, start_script,
-};
-use crate::{copy_example, save, serving};
+use crate::support::native_shell::{Gnoblin, Home, KEY_A, KEY_B, Launch, Typist, input_generations, shells};
 
 /// How many log lines satisfy `matches`.
 fn count(session: &Gnoblin, matches: impl Fn(&str) -> bool) -> usize {
@@ -135,19 +132,4 @@ fn example_28_a_rust_shell_binds_chords_and_a_reload_hands_one_to_the_next_gener
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     assert_the_chords_are_handed_over(&mut session, || swap_in(&built.v2, &live));
-}
-
-#[test]
-fn example_28_a_python_shell_binds_chords_and_a_reload_hands_one_to_the_next_generation() {
-    let dir = copy_example("28-native-input");
-    let path = dir.path().join("shell.py");
-    let mut session = start_script(Start::Compositor, &path, &[]);
-    serving(&mut session);
-    let text = fs::read_to_string(&path).expect("the shell");
-    assert_the_chords_are_handed_over(&mut session, || {
-        let next = text.replace("GENERATION = 1", "GENERATION = 2");
-        assert_ne!(next, text, "the example has the constant this test edits");
-        save(&path, &next);
-    });
-    assert!(!session.log_text().contains("Traceback"), "{}", session.log_text());
 }

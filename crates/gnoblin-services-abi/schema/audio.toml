@@ -32,29 +32,6 @@ values = [
 name = "audio"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { Audio } from "gnoblin/services/audio";
-
-const audio = Audio.get();
-audio.on("defaultChanged", () => {
-    const output = audio.defaultOutput;
-    console.log(`output: ${output ? output.description : "none"}`);
-});
-'''
-example.python = '''
-from gnoblin import gnoblin
-from gnoblin.services.audio import Audio
-
-audio = Audio.get()
-
-
-def show(direction):
-    output = audio.default_output
-    gnoblin.log(f"output: {output.description if output else 'none'}")
-
-
-audio.on("default_changed", show)
-'''
 example.rust = '''
 use gnoblin::services::audio::Audio;
 use gnoblin::services::prelude::*;

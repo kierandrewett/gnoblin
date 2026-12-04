@@ -573,100 +573,6 @@ fn build_hot() -> Result<Hot, String> {
     Ok(Hot { v1, v2, bad, panics })
 }
 
-// ---- the language runtimes ----------------------------------------------------------------------------------------------
-
-/// A directory of the runtime libraries the loader opens by name (`libgnoblin-runtime-js.so`, `libgnoblin-runtime-python.so`),
-/// for `GNOBLIN_RUNTIME_DIR`: what an installed prefix has in `<libdir>/gnoblin/`. Built once per test binary.
-pub fn runtimes() -> &'static Path {
-    static RUNTIMES: LazyLock<Result<PathBuf, String>> = LazyLock::new(build_runtimes);
-    match &*RUNTIMES {
-        Ok(directory) => directory,
-        Err(message) => panic!("cannot build the language runtimes: {message}"),
-    }
-}
-
-fn build_runtimes() -> Result<PathBuf, String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("native-shells");
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .current_dir(&root)
-        .args(["build", "--locked", "--manifest-path"])
-        .arg(root.join("Cargo.toml"))
-        .args(["-p", "gnoblin-runtime-js", "-p", "gnoblin-runtime-python"])
-        .env("CARGO_TARGET_DIR", &target)
-        .output()
-        .map_err(|error| format!("cannot run cargo: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo build of the runtimes failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runtimes");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    for language in ["js", "python"] {
-        let link = directory.join(format!("libgnoblin-runtime-{language}.so"));
-        let _ = fs::remove_file(&link);
-        std::os::unix::fs::symlink(target.join(format!("debug/libgnoblin_runtime_{language}.so")), &link)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(directory)
-}
-
-/// The environment a script shell's session needs beyond the harness's own: where the loader finds the runtimes, where the JavaScript
-/// runtime reads the stock library, and no bytecode cache, so a test reads what its own files say. The Python runtime needs nothing: its
-/// package is embedded. The repository's trees stand for an installed prefix's `share/gnoblin/`.
-pub fn script_environment() -> Vec<(&'static str, String)> {
-    let root = repo_root();
-    vec![
-        ("GNOBLIN_RUNTIME_DIR", runtimes().display().to_string()),
-        ("GNOBLIN_JS_STOCK_DIR", root.join("data/js").display().to_string()),
-        ("GNOBLIN_JS_CACHE", "0".to_owned()),
-    ]
-}
-
-/// A session that runs the script shell at `shell` in the compositor's process, as `gnoblin ./shell.ts` does. `overrides` replace
-/// or add to the script environment (a stock library with no std in it, a runtime directory with no Python in it).
-pub fn start_script(start: Start, shell: &Path, overrides: &[(&str, &str)]) -> Gnoblin {
-    start_script_with(None, start, shell, overrides)
-}
-
-/// [`start_script`] with the launcher at `binary` when one is given.
-pub fn start_script_with(binary: Option<&Path>, start: Start, shell: &Path, overrides: &[(&str, &str)]) -> Gnoblin {
-    start_script_in(Home::new(), binary, start, shell, overrides)
-}
-
-/// [`start_script_with`] in `home`, which a test has written its configuration into.
-pub fn start_script_in(
-    home: Home,
-    binary: Option<&Path>,
-    start: Start,
-    shell: &Path,
-    overrides: &[(&str, &str)],
-) -> Gnoblin {
-    let mut launch = match start {
-        Start::Compositor => Launch::compositor(&[]),
-        Start::Guardian => Launch::guardian(&[]),
-    };
-    launch.binary = binary.map(Path::to_path_buf);
-    launch.args.push(shell.into());
-    launch.env = script_environment()
-        .into_iter()
-        .filter(|(name, _)| !overrides.iter().any(|(over, _)| over == name))
-        .map(|(name, value)| (name.to_owned(), value))
-        .chain(
-            overrides
-                .iter()
-                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
-        )
-        .collect();
-    Gnoblin::launch(home, launch)
-}
-
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -688,7 +594,7 @@ pub struct Line {
 pub enum Start {
     /// `gnoblin --role compositor PATH`: the compositor alone, with the shell in its process.
     Compositor,
-    /// `gnoblin PATH`: the guardian, which starts the compositor with the path and the other children without a runtime.
+    /// `gnoblin PATH`: the guardian, which starts the compositor with the path and the other children.
     Guardian,
 }
 

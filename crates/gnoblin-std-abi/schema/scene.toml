@@ -466,18 +466,6 @@ type = "string"
 name = "place"
 since = "0.2.0"
 raises = ["not_found"]
-example.typescript = '''
-import { SceneNode } from "gnoblin/std";
-
-const room = new SceneNode({ id: "xr-room", position: { x: 0, y: 1.2, z: -2 } });
-room.place({ rotation: { x: 0, y: Math.PI / 4, z: 0 }, uniformScale: 1 });
-'''
-example.python = '''
-from gnoblin.std import SceneNode, TransformParts, Vec3
-
-room = SceneNode(id="xr-room", position=Vec3(x=0.0, y=1.2, z=-2.0))
-room.place(TransformParts(rotation=Vec3(x=0.0, y=3.14159 / 4, z=0.0), uniform_scale=1.0))
-'''
 example.rust = '''
 use gnoblin::std::{SceneNode, SceneNodeOptions, TransformParts, Vec3};
 use gnoblin::std::prelude::*;
@@ -524,33 +512,6 @@ name = "view"
 since = "0.2.0"
 base = "scene_node"
 retained = true
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import { Camera3D, View } from "gnoblin/std";
-
-const camera = new Camera3D({ metres: 0.001 });
-const panel = new View({ camera, size: { width: 0.9, height: 0.55 }, fit: "contain", input: "forward" });
-const focused = gnoblin.input?.primary?.focusedClient;
-if (focused) {
-    panel.showClient(focused);
-}
-gnoblin.scene.add(camera);
-gnoblin.scene.add(panel);
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import Camera3D, ContentFit, GnoblinAugment, InputMode, SceneSize, View
-
-gnoblin = Gnoblin.get()
-camera = Camera3D(metres=0.001)
-panel = View(camera=camera, size=SceneSize(width=0.9, height=0.55), fit=ContentFit.CONTAIN, input=InputMode.FORWARD)
-focused = gnoblin.input.primary.focused_client
-if focused is not None:
-    panel.show_client(focused)
-scene = GnoblinAugment.get().scene
-scene.add(camera)
-scene.add(panel)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{Camera3D, ContentFit, InputMode, Scene, SceneSize, View, ViewOptions};
@@ -689,47 +650,6 @@ type = "object:workspace"
 name = "show_client"
 since = "0.2.0"
 raises = ["not_found"]
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import { View } from "gnoblin/std";
-
-const client = gnoblin.input?.primary?.focusedClient;
-if (client) {
-    const panel = new View({ size: { width: 400, height: 300 }, input: "capture" });
-    panel.showClient(client);
-    panel.on("pointer", (event) => {
-        if (event.edge !== "press") return;
-        if (event.x < 40 && event.y < 40) {
-            client.close();
-        } else {
-            panel.input = "forward"; // from the next move, the client gets the pointer
-        }
-    });
-    gnoblin.scene.add(panel);
-}
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import GnoblinAugment, InputMode, PointerEdge, SceneSize, View
-
-gnoblin = Gnoblin.get()
-client = gnoblin.input.primary.focused_client
-if client is not None:
-    window = client
-    panel = View(size=SceneSize(width=400, height=300), input=InputMode.CAPTURE)
-    panel.show_client(window)
-
-    def on_pointer(event) -> None:
-        if event.edge != PointerEdge.PRESS:
-            return
-        if event.x < 40 and event.y < 40:
-            window.close()
-        else:
-            panel.input = InputMode.FORWARD  # from the next move, the client gets the pointer
-
-    panel.on("pointer", on_pointer)
-    GnoblinAugment.get().scene.add(panel)
-'''
 example.rust = '''
 use std::rc::Rc;
 
@@ -785,59 +705,6 @@ export = { js = "Camera3D", py = "Camera3D", rust = "Camera3D" }
 since = "0.2.0"
 base = "scene_node"
 retained = true
-example.typescript = '''
-import { Gnoblin } from "gnoblin";
-import { Camera2D, Camera3D, GnoblinAugment, InputContextAugment } from "gnoblin/std";
-
-const gnoblin = Gnoblin.get();
-const seat = gnoblin.input.primary;
-const flat = new Camera2D();
-const deep = new Camera3D({ projection: "perspective", fov: 65, position: { x: 0, y: 0, z: 1600 } });
-let threeD = false;
-seat.bind("Super+Tab", () => {
-    threeD = !threeD;
-    GnoblinAugment.get().requestTransition(
-        () => {
-            const display = InputContextAugment.get().activeDisplay(seat);
-            if (display?.viewport) display.viewport.camera = threeD ? deep : flat;
-        },
-        { duration: 750 },
-    );
-});
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import (
-    Camera2D,
-    Camera3D,
-    GnoblinAugment,
-    InputContextAugment,
-    Projection,
-    TransitionOptions,
-    Vec3,
-)
-
-gnoblin = Gnoblin.get()
-seat = gnoblin.input.primary
-flat = Camera2D()
-deep = Camera3D(projection=Projection.PERSPECTIVE, fov=65, position=Vec3(x=0, y=0, z=1600))
-three_d = False
-
-
-def switch_camera():
-    display = InputContextAugment.get().active_display(seat)
-    if display and display.viewport:
-        display.viewport.camera = deep if three_d else flat
-
-
-def toggle(event):
-    global three_d
-    three_d = not three_d
-    GnoblinAugment.get().request_transition(switch_camera, TransitionOptions(duration=750))
-
-
-seat.bind("Super+Tab", toggle)
-'''
 example.rust = '''
 use std::rc::Rc;
 
@@ -1004,43 +871,6 @@ readonly = true
 name = "scene"
 since = "0.2.0"
 kind = "service"
-example.typescript = '''
-import { gnoblin } from "gnoblin";
-import { ArcLayout, SceneNode, View, Workspace } from "gnoblin/std";
-
-const desktop = new Workspace("desktop", { layout: new ArcLayout({ radius: 1200, spacing: 0.35 }) });
-gnoblin.workspaces.add(desktop);
-
-const overview = new SceneNode({ id: "overview" });
-const picture = new View({ size: { width: 700, height: 400 } });
-picture.showWorkspace(desktop);
-overview.add(picture);
-gnoblin.scene.root?.add(overview);
-
-const client = gnoblin.input?.primary?.focusedClient;
-client?.properties?.bindDouble("opacity", () => (client.focused ? 1 : 0.7));
-'''
-example.python = '''
-from gnoblin import Gnoblin
-from gnoblin.std import ArcLayout, GnoblinAugment, SceneNode, SceneSize, View, Workspace
-
-gnoblin = Gnoblin.get()
-std = GnoblinAugment.get()
-desktop = Workspace("desktop", layout=ArcLayout(radius=1200, spacing=0.35))
-std.workspaces.add(desktop)
-
-overview = SceneNode(id="overview")
-picture = View(size=SceneSize(width=700, height=400))
-picture.show_workspace(desktop)
-overview.add(picture)
-if std.scene.root is not None:
-    std.scene.root.add(overview)
-
-client = gnoblin.input.primary.focused_client
-if client is not None and client.properties is not None:
-    window = client
-    client.properties.bind_double("opacity", lambda: 1.0 if window.focused else 0.7)
-'''
 example.rust = '''
 use gnoblin::Gnoblin;
 use gnoblin::std::{

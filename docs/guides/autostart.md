@@ -1,52 +1,80 @@
 # Autostart
 
-A spawn call at the top level of your [shell file](/guides/configuration-files) (`shell.ts`, `shell.py`, or the `main` of a Rust shell) starts its program when the shell loads the file. A reload does not start
-a second copy: the program that is running stays, and one you take out of the file is stopped (see
-[Processes](/reference/core/processes)).
+The `autostart` section of [config.kdl](/guides/configuration-files) lists the programs that start with the session, such
+as a bar, a notification daemon or a wallpaper. Each entry has a name of your choosing and the command to run:
 
-The programs end with the shell, so this is not a startup list for the login session. For that, use one of these:
-
-- A systemd user unit, enabled with `systemctl --user enable --now waybar.service`, for a program that should run for the
-  whole login session.
-- The session's own startup, such as the `exec` lines of your compositor wrapper or a Bingux module, which starts its shell
-  and layer clients when the session begins.
-- A key that starts the program on demand, which is a `bind` call:
-
-::: tabs
-
-```typescript
-import { gnoblin } from "gnoblin";
-
-gnoblin.input.primary.bind("Super+b", () => {
-    gnoblin.spawn(["waybar"]);
-});
-```
-
-```python
-from gnoblin import gnoblin
-
-
-@gnoblin.bind("Super+b")
-def start_waybar(event):
-    gnoblin.spawn(["waybar"])
-```
-
-```rust
-use gnoblin::Gnoblin;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+b", |g| g.spawn(["waybar"]))?;
-    Ok(())
+```kdl
+// ~/.config/gnoblin/config.kdl
+autostart {
+    // The bar.
+    bar {
+        command "waybar"
+    }
+    // Notification popups.
+    notifications {
+        command "mako"
+    }
+    // A wallpaper: the program, then each argument as its own string.
+    wallpaper {
+        command "swaybg" "--image" "/usr/share/backgrounds/default.png" "--mode" "fill"
+    }
+    // Kept in the file, but not started.
+    clipboard {
+        command "wl-paste" "--watch" "cliphist" "store"
+        enable false
+    }
 }
 ```
 
-:::
+Log in, and the enabled entries start with the session. This works under the
+[built-in desktop](/starting-gnoblin#the-built-in-desktop) and under any shell module.
 
-Gnoblin runs a command directly, without shell expansion. Pass the program and then each argument as a separate string.
-If you need pipes or redirection, explicitly run a shell. See [command syntax](/guides/shortcuts#commands-and-shell-syntax).
+## Settings
+
+The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the entry across edits and in the
+log.
+
+| Setting   | Accepted values                                                   | Default    |
+| --------- | ----------------------------------------------------------------- | ---------- |
+| `command` | The program, then each argument as a separate string (required)   | none       |
+| `enable`  | `true` starts the entry, `false` keeps it in the file unstarted   | `true`     |
+| `when`    | `on_login`, the only time an entry starts                         | `on_login` |
+
+## Edit the list while the session runs
+
+Saving `config.kdl` applies the section at once:
+
+- An entry you add starts.
+- An entry you remove, or set to `enable false`, stops.
+- The entries you did not touch keep running; a save does not start a second copy.
+
+## What a program gets
+
+An autostart program is started like any app of the session, and a program started from the launcher gets the same:
+
+- `WAYLAND_DISPLAY`, the session's display, so the program opens its windows in this session and not on a host desktop.
+- `GNOBLIN_IPC_SOCKET`, so [`gnoblinctl`](/gnoblinctl) run from it reaches this session.
+- `GNOBLIN_PRIVILEGED_DISPLAY`, the session's privileged socket, for screenshot and screen-recording tools; see
+  [Troubleshooting](/troubleshooting#an-app-cannot-take-a-screenshot).
+- `DISPLAY`, once the session's X server is ready. Before that it is unset, so an X11 program started early does not reach
+  another X server. See [X11 apps](/guides/x11-apps).
+
+The program gets its standard input, output and error, and no other open file of the session.
+
+## Commands
+
+Gnoblin runs a command directly, with no shell. `$HOME`, `~`, pipes and redirection are not expanded, so use an absolute path
+or a program on `PATH`. For shell syntax, run a shell yourself:
+
+```kdl
+autostart {
+    welcome {
+        command "sh" "-c" "date >> \"$HOME/logins.log\""
+    }
+}
+```
 
 Gnoblin does not read XDG autostart `.desktop` files. A program that starts gnome-keyring takes `org.freedesktop.secrets`
 from Gnoblin's keyring; see [Desktop services](/guides/desktop-services#apps-reach-gnome-keyring-instead).
 
-See [Configuration files](/guides/configuration-files#check-and-reload) for how a reload runs your files.
+To start a program on a key instead, see [Shortcuts](/guides/shortcuts).

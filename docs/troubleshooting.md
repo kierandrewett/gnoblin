@@ -47,120 +47,77 @@ Check which case applies:
   If the message still appears, include the output of `journalctl -b -u gdm` in
   your bug report.
 
-If no configuration exists, the session runs the stock configuration. `gnoblinctl config init` writes a starter, `shell.ts`
-by default, or `shell.py` or a Rust project with `--language python` or `--language rust`, and never replaces an existing file.
+Gnoblin starts with its embedded configuration before applying `config.kdl`. If `config.kdl` cannot be read, it tries the
+last settings it accepted from the file, then keeps the embedded defaults.
 
-Gnoblin starts with its embedded configuration before applying the user configuration. If loading the shell file or the
-native settings fails, it tries the last accepted settings, then keeps embedded defaults if those also fail.
+A failed load leaves your files unchanged: read the error with `gnoblinctl config validate`, fix the file, and save it again.
+See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 
-A failed load leaves your files unchanged: read the error with `gnoblinctl log --level WARN`, fix the file, and run
-`gnoblinctl config reload`. See [The packaged default](/starting-gnoblin#the-packaged-default) and
-[The shell failed to start or to reload](#the-shell-failed-to-start-or-to-reload).
+## No bar or wallpaper
 
-## No bar, dock or launcher
+The [built-in desktop](/starting-gnoblin#the-built-in-desktop) has a launcher on `Super+space` but no bar, dock or
+wallpaper. Start the programs you want for those, such as Waybar and `swaybg`, with [Autostart](/guides/autostart).
 
-Gnoblin does not include a bar, dock or launcher. [Choose a shell](/choose-a-shell) if you have not already.
-
-If the shell does not start, read why:
+If a program does not start, run its command in a terminal, then read the session's records:
 
 ```sh
 gnoblinctl log --level WARN --since 10m
 journalctl -b --no-pager | rg -i 'gnoblin'
 ```
 
-## The shell failed to start or to reload
+## The shell module failed to start or to reload
 
-A shell that fails to load when the session starts is a failed start. The session runs without a shell, on the compositor's
-own window management, until the file is fixed. Nothing needs the session restarted.
+A shell module that fails to load when the session starts is a failed start. The session runs without it, on the
+compositor's own window management, until the module is fixed. Nothing needs the session restarted.
 
-The loader's text names the cause: the file, line and column in your own `.ts` or `.py` coordinates, the library and reason
-for a Rust shell, or a different ABI version.
+The loader's text names the cause: the library and the reason, or a different ABI version.
 
 - The guardian logs `the shell failed to start:` and the text, and `gnoblinctl shell status` prints `state: failed` with the
   same text (`"state": "failed"` and `"error"` with `--json`).
-- Saving the file loads it. A native library loads when it is rebuilt with `gnoblin --watch` running. Any shell loads on
-  request with `gnoblinctl shell reload`, which exits 1 with the new text while it still fails.
-- A shell started with `--isolate` exits with the failure, and the guardian restarts it under its back-off.
+- A module loads when it is rebuilt with `gnoblin --watch` running, or on request with `gnoblinctl shell reload`, which exits
+  1 with the new text while it still fails.
+- A module started with `--isolate` exits with the failure, and the guardian restarts it under its back-off.
 
 A reload that fails changes nothing: the running generation, its windows, keys and timers carry on, the error is logged once,
-and the next change tries again. Anything the failed file did outside Gnoblin, such as starting a program or writing a file,
-is not undone. A runaway script is interrupted at its budget and reported the same way.
+and the next change tries again. Anything the failed module did outside Gnoblin, such as starting a program or writing a
+file, is not undone.
+
+A callback has no time budget: one that never returns holds the shell thread, which costs the module its own events and
+nothing else. Keep callbacks short.
 
 Specific causes:
 
-- **A `.ts`, `.js` or `.py` shell is refused with a library name.** The runtime for that language is a library,
-  `libgnoblin-runtime-js.so` or `libgnoblin-runtime-python.so`, in `<libdir>/gnoblin/`. Without it the file is refused with
-  the library's name and the directories searched. Install the runtime package, or set `GNOBLIN_RUNTIME_DIR` to a directory
-  to look in first.
-- **A Python shell fails to start.** It needs a system Python 3.10 or newer with its shared library (`libpython3.N`, or
-  `python3-libs` on Fedora).
-- **A shell that uses std or services fails and names a library.** An install without `libgnoblin-std` or
-  `libgnoblin-services` runs the shells that use neither. Install the library the message names.
-- **A Rust reload is refused with `32 retired shell libraries are still mapped (the limit is 32)`.** Native code that may
-  still run is never unloaded, so each reload keeps one library mapped. After 32 the shell that serves keeps serving
+- **A module that uses std or services fails and names a library.** An install without `libgnoblin-std` or
+  `libgnoblin-services` runs the modules that use neither. Install the library the message names.
+- **A reload is refused with `32 retired shell libraries are still mapped (the limit is 32)`.** Native code that may
+  still run is never unloaded, so each reload keeps one library mapped. After 32 the module that serves keeps serving
   (`gnoblinctl shell status` shows `32 of 32 retired shell libraries retained`). Restart `gnoblin` to reload again.
 - **The compositor does not reload.** Its core library, ABI version and backends change when `gnoblin` restarts.
-- **A Rust build fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with `panic = "abort"`
-  is refused.
-- **Two shell files in one directory.** A `shell.py` and a `shell.ts` are two equal shells and stop the start with a list of
-  both. `gnoblin --list-shells` shows what Gnoblin sees.
+- **A module fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with
+  `panic = "abort"` is refused.
+- **Two modules in one place.** Two shell modules in one tier stop the start with a list of both. `gnoblin --list-shells`
+  shows what Gnoblin sees.
 - **`gnoblinctl shell reload` says an isolated shell cannot reload.** Run `gnoblin --watch` instead.
-- **A TypeScript edit seems ignored on a network or unusual file system.** Reloads need the file watcher, and
-  `GNOBLIN_JS_WATCH=0` turns it off. Reload on request with `gnoblinctl shell reload`.
 
-## A call failed with a GnoblinError
+## A call failed with a Fail
 
-A call the library refuses fails with a `GnoblinError` (Rust: a `Fail`), which carries two things:
+A call the library refuses fails with a `gnoblin::Fail`, which carries two things:
 
-- `code` says why, as a word such as `not_found`, `already_exists` or `read_only`. In Rust, `fail.code()` is the `ErrorCode`,
-  and `fail.reason()` is `None` for a bad argument.
-- `target` names the object and member, such as `Client#7.close`.
+- `fail.code()` is the `ErrorCode`, which says why, such as `not_found`, `already_exists` or `read_only`.
+  `fail.reason()` is `None` for a bad argument, which has the code `invalid_argument`.
+- The target names the object and member, such as `Client#7.close`.
 
-A bad argument throws `TypeError` or `RangeError` in TypeScript and raises `TypeError` in Python. In Rust it has the code
-`invalid_argument` and no reason.
+`?` into `gnoblin::Result` keeps both. Match on the code when the reason matters. A callback that panics does not stop the
+module: the panic is logged and the next event is delivered. The [Reference](/reference) lists the codes.
 
-In Python, subclasses such as `RetiredError` and `NodeGoneError` say the kind of failure and `code` says the reason, so catch
-`GnoblinError` and read `code`.
+## My shell module prints nothing
 
-In Rust, a failed call is a `gnoblin::Fail` with the code and the target, and `?` into `gnoblin::Result` keeps it. Match on its
-`code` when the reason matters.
+Read the log in one of these ways:
 
-A write to a read-only property is a `GnoblinError` with `read_only`, and a callback that raises, throws or panics does not stop
-the shell: the error is logged with its trace and the next event is delivered. The [Reference](/reference) lists the codes.
+- `gnoblinctl log --follow` (see [Logging](/guides/logging)).
+- Run `gnoblin ./libmyshell.so` in a terminal: `println!` shows there.
 
-## My shell prints nothing
-
-Read the log with `gnoblinctl log --follow` (see [Logging](/guides/logging)), or run `gnoblin ./shell.ts` in a terminal.
-`GNOBLIN_LOG=debug` shows each generation's life.
-
-- **TypeScript:** `console.log` works anywhere in the config. `log` and `info` write at info level, `warn`, `error` and `debug`
-  at their own. Each call is one record with the component `js` and `area=script`, starting with the file, line and column in
-  your `.ts`, as `shell.ts:6:53:`.
-    - The column is rounded to the nearest token, and a call over several lines reports the line it ends on.
-    - A first string formats the rest as in Node (`%s`, `%d`, `%i`, `%f`, `%j`, `%o`, `%O`, `%c`, `%%`).
-    - An object prints as one line of JSON and an `Error` with its stack. `console.table` logs JSON, not a table.
-    - `console.assert` logs at error level and never throws.
-    - A call logs at most 4 KiB, and a generation at most 200 calls a second; one line says how many were dropped.
-- **Python:** `print` and the `logging` module reach the log with the component `python`. `gnoblin.log("text", "warn")` writes
-  at the level you name (`error`, `warn`, `info`, `debug` or `trace`).
-- **Rust:** `g.log(&str)` writes a line, and `println!` shows on the terminal that ran `gnoblin ./libmyshell.so`.
-
-## A handler is stopped and reported
-
-Every call into a TypeScript or JavaScript shell has a time budget, and the first limit reached stops it:
-
-| Entry                                   | Limit      | When it goes past                                    |
-| --------------------------------------- | ---------- | ---------------------------------------------------- |
-| Loading the file and its imports        | 30 seconds | The load fails and the old config keeps running.     |
-| One listener, handler, binding or timer | 1 second   | It is stopped and reported. The frame goes on.       |
-| One frame, all its handlers together    | 5 seconds  | The call that passes it is interrupted and reported. |
-| Memory of the config's script engine    | 64 MiB     | The allocation fails and the call is reported.       |
-
-A handler that throws is reported once by name and with its line, and the other handlers still run. After several stops in a
-short time the shell stops starting the config again until a cool-down has passed or you reload on purpose.
-
-A Python or Rust callback has no budget: one that never returns holds the shell thread, which costs the shell its own events
-and nothing else. Keep handlers short.
+`g.log(&str)` writes a line to the log, and `GNOBLIN_LOG=debug` shows each generation's life.
 
 ## `gnoblinctl` cannot connect
 
@@ -176,14 +133,8 @@ gnoblinctl: cannot-connect: cannot connect to /nonexistent/ipc.sock: No such fil
    `windowControlError` and the active socket path.
 3. Exit 4 means the compositor and the client speak different IPC versions. Upgrade the older one.
 
-`gnoblinctl config validate`, `config init`, `check` and `types init` need no session. See [`gnoblinctl`](/gnoblinctl) for the
-exit codes. Window IDs from `gnoblinctl window list --json` expire when the window closes; list again for a fresh one.
-
-## `gnoblinctl console` says no JavaScript shell is listening
-
-The console is a prompt into a running TypeScript or JavaScript shell. With a Python or Rust shell, or an isolated shell, it
-exits 1 and says so. Use `gnoblinctl OBJECT list`, `get`, `watch` and `call` for the same objects from a terminal in any
-language. See [Write your first shell](/write-your-first-shell#try-things-live).
+`gnoblinctl config validate` and `gnoblinctl shell list` need no session. See [`gnoblinctl`](/gnoblinctl) for the exit codes.
+Window IDs from `gnoblinctl window list --json` expire when the window closes; list again for a fresh one.
 
 ## A network needs a browser sign-in
 
@@ -192,28 +143,31 @@ Open the network's sign-in page in a browser. The NetworkManager secret agent ha
 ## A config edit does nothing
 
 ```sh
+gnoblinctl config validate
 gnoblinctl config reload
 ```
 
-Edit your shell file in `~/.config/gnoblin/` and read the reload error. Then check:
+`validate` names the file, line and column of each problem. `reload` reads `config.kdl` again and prints a note for each
+setting it accepted but cannot apply now. Then check:
 
-- Does this setting restart a child service, and does that affect its clients?
-  See [reload behavior](/guides/configuration-files#check-and-reload).
-- Did an `import` in the shell file name a file that is not there?
-- Did the file bind a trigger twice? A second binding of one trigger at one priority is refused.
+- Is the setting read only when the session or a service starts? The note says so, and the change applies at the next
+  login. See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
+- Did an `include` name a file that is not there?
+- Did a section fail to validate? A running session keeps that section's last accepted value, and the note names the line.
 
-## My component's shortcuts disappeared
+## The built-in keys disappeared
 
-A shell file replaces the default entirely, so the keys, workspaces and titlebars the default made are gone unless your
-file makes them. Run `gnoblinctl config init` to write the default as code, then keep the lines you want.
+A shell module replaces the built-in desktop entirely, so the keys, workspaces and titlebars it made are gone unless the
+module makes them. `gnoblin --list-shells` shows which module runs. To get the built-in desktop back, remove the module from
+the place Gnoblin found it, such as `~/.config/gnoblin/shell.so`.
 
 ## A shortcut fails
 
-Run its command in a terminal. Check that the executable is on PATH.
-Command arguments do not expand `~`, `$HOME` or pipes.
+Run its command in a terminal. Check that the executable is on PATH. A command is run directly, with no shell, so its
+arguments do not expand `~`, `$HOME` or pipes; use `command "sh" "-c" "..."` for those.
 
-Check for another binding in your shell file on the same trigger: the shell refuses a second binding of one trigger, and
-the load reports it. See [shortcut conflicts](/guides/shortcuts#change-or-remove-a-stock-key).
+Check for another shortcut on the same chord: a chord is bound once, and the second is refused. See
+[Shortcuts](/guides/shortcuts).
 
 ## A Wayland client cannot bind a Gnoblin interface
 
@@ -253,9 +207,8 @@ client and logs a warn line with area `memory` and the client's pid. Raise the b
 - `compositor.gpu-memory-budget-mib`: everything together (default 6144). It counts every client's live buffers, what the
   renderers hold and what capture keeps.
 
-In a TypeScript shell, `gnoblinctl console --eval 'gnoblin.outputs.at(0)?.gpuMemory'` shows what the renderer and capture path hold
-and the session's `clients`, `budget`, `refused` and `evicted` totals. With only a software Vulkan
-device (lavapipe), the Vulkan renderer grows about 0.8 MiB per frame, so do not choose it for long sessions.
+With only a software Vulkan device (lavapipe), the Vulkan renderer grows about 0.8 MiB per frame, so do not choose it for long
+sessions.
 
 ## X11 apps closed but Wayland apps kept running
 
@@ -294,8 +247,9 @@ A window from an app that is not the focused app can open behind the focused
 window, and the compositor sets an attention flag on it. The flag does not
 produce a notification by itself.
 
-No shell setting changes that focus policy. Check the windows with `gnoblinctl window list --json`; a hidden window has
-`"focused": false`. To bring one forward from a script, call `client.focus()` and `client.raise()` on it.
+To let such a window take the focus when it follows your own recent activity, set `focus-new-windows "allow"` in the
+[window-management section](/guides/window-management#focus). To bring one forward by hand, run
+`gnoblinctl window call ID focus`; `gnoblinctl window list --json` lists the IDs.
 
 ### `wl-copy` does not return
 
@@ -320,17 +274,15 @@ systemctl --user status pipewire xdg-desktop-portal-gnoblin
 A log that mentions `org.gnome.Shell.Screenshot` means another portal backend is
 still running. Log out and back in to start the Gnoblin backend.
 
-For a separate screenshot tool, use your shell's capture action or run it on the
-privileged socket. Plain `grim` on the ordinary socket fails with no screencopy
+For a separate screenshot tool, run it on the privileged socket. Plain `grim` on the ordinary socket fails with no screencopy
 global, on purpose:
 
 ```sh
 WAYLAND_DISPLAY=$GNOBLIN_PRIVILEGED_DISPLAY grim ~/screenshot.png
 ```
 
-`GNOBLIN_PRIVILEGED_DISPLAY` is set for the programs the session starts. A shell
-that the session did not start does not have it set, so run the command from a
-shell the session started, such as a terminal opened from the launcher.
+`GNOBLIN_PRIVILEGED_DISPLAY` is set for the programs the session starts, such as a terminal opened from the launcher or a
+[shortcut](/guides/shortcuts). A terminal that the session did not start does not have it set.
 
 The variable is a convenience, not a lock. The socket is owner-only, so any
 program you run as your user can reach it by its path, with or without the

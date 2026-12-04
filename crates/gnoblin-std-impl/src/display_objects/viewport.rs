@@ -1,6 +1,6 @@
 //! `viewport`: a workspace seen through a camera.
 //!
-//! `data/js/gnoblin-std/display/viewport.ts` is the reference. The library keeps the viewport's state (`displays.rs`, `ViewportRec`):
+//! The viewport of the removed TypeScript library was the reference. The library keeps the viewport's state (`displays.rs`, `ViewportRec`):
 //! what a display shows is the display's, so the content of a viewport that a display shows is read from the display.
 
 use gnoblin_core_abi::GnoblinCtx;

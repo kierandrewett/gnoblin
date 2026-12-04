@@ -1,6 +1,6 @@
 //! `output_profile`: a persistent selector for one monitor and the settings it gets when connected.
 //!
-//! `data/js/gnoblin-std/display/output_profile.ts` is the reference. The profile keeps no state of its own: the library's profile
+//! The output profile of the removed TypeScript library was the reference. The profile keeps no state of its own: the library's profile
 //! (`displays.rs`) holds what is applied, and this class checks what a shell writes, with the words the TypeScript checks used, and
 //! reads it back.
 

@@ -15,8 +15,8 @@
 //! Beside the rules it can be made to misbehave in the ways a link to the real one does ([`Fault`]: a stale base raced by
 //! a batch, a late or dead link), and to give the refusals a shell must handle that no write of a working shell draws. It
 //! also keeps what the shell did to it (the ops it sent, the seat claims it holds) so a test asserts on the compositor's
-//! side. It is shared by `gnoblin-js`'s suite and the native shell core's (`gnoblin-core-impl`), so there is one fake and
-//! not one per runtime.
+//! side. It is shared by the suites of the native shell core (`gnoblin-core-impl`) and the native std (`gnoblin-std-impl`), so
+//! there is one fake.
 //!
 //! The fake is single-threaded (`Rc`): a test drives it from the thread that runs the shell.
 

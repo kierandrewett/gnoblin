@@ -1,21 +1,12 @@
 # Configuration files
 
-Gnoblin reads two kinds of file from the config directory, `~/.config/gnoblin`, or `$XDG_CONFIG_HOME/gnoblin` when that
-variable is an absolute path:
+Gnoblin reads its settings from one file, `config.kdl`, in the config directory: `~/.config/gnoblin`, or
+`$XDG_CONFIG_HOME/gnoblin` when that variable is an absolute path. It is data, written in [KDL](https://kdl.dev), and it can
+include other files.
 
-- `config.kdl` holds settings: the compositor's own sections, such as `input`, `output` and `window-management`, and sections
-  for plugins (see [Plugin sections](#plugin-sections)). It is data, written in [KDL](https://kdl.dev), and it can include
-  other files.
-- A shell file is a program. It runs from top to bottom against live objects such as `gnoblin.input`, `gnoblin.workspaces`
-  and `gnoblin.clients`, and what it sets is what the desktop does.
-
-Both are optional, and they work together:
-
-- A shell can commit a document of its own, and the session lays `config.kdl` over it.
-- Each top-level section is replaced whole, not setting by setting. A section `config.kdl` names is entirely `config.kdl`'s,
-  and a section it leaves out is the shell's.
-
-So `config.kdl` is the place for what you always want, and the shell file is the place for behaviour.
+The file is optional. Without it the session starts from the built-in configuration and runs the
+[built-in desktop](/starting-gnoblin#the-built-in-desktop). Each top-level section, such as `input`, `output` or
+`shortcuts`, configures one part of the session; [The sections](#the-sections) lists them with the page that covers each.
 
 ## Write config.kdl
 
@@ -246,257 +237,76 @@ A reload applies the new document like this:
   that has such a setting to apply says so in a note.
 - Some errors leave no document at all. The running configuration stays as it was, and `gnoblinctl config reload` prints
   the error with its file, line and column and exits 1. These are:
-    - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
-      nested too deep, a malformed `include` line or one inside a section
-    - shape:
-        - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
-        - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
-          key
-        - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
-          with a block
-        - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
-          `args` or `key` used beside what they stand for
-    - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
-      `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
-      word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
-      or a key written both as a property and as a child
-    - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
-      shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
-      not `true` or `false`, or a `path` or `command` that is not a non-empty string
+  - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
+    nested too deep, a malformed `include` line or one inside a section
+  - shape:
+    - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
+    - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
+      key
+    - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
+      with a block
+    - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
+      `args` or `key` used beside what they stand for
+  - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
+    `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
+    word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
+    or a key written both as a property and as a child
+  - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
+    shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
+    not `true` or `false`, or a `path` or `command` that is not a non-empty string
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
   column of the problem.
 - If `config.kdl` cannot be read at login, the session starts from the last document it accepted from the file, else from the
-  last one the shell committed, else from the built-in configuration. The desktop services start from the same document. The
-  files are watched all the same, so repairing the file applies it.
-- `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to the shell file;
-  see [Check and reload](#check-and-reload).
+  built-in configuration. The desktop services start from the same document. The files are watched all the same, so
+  repairing the file applies it.
+- `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to a shell
+  module; see [Check and reload](#check-and-reload).
 
-## Choose the file
-
-The file name sets the language:
-
-| File       | Language                                            |
-| ---------- | --------------------------------------------------- |
-| `shell.ts` | TypeScript                                          |
-| `shell.py` | Python                                              |
-| `shell.so` | A Rust shell library built from your Cargo project. |
-
-`shell.js`, `shell.mjs` and `shell.mts` are accepted too. Two shell files in the config directory are an error, because
-nothing says which to run. The start stops and names both.
-
-Gnoblin runs one shell, chosen at start. It takes the first of these that names exactly one shell:
-
-1. The command line: `gnoblin ./shell.ts`, `gnoblin ./shell.py` or `gnoblin --shell NAME`.
-2. The `GNOBLIN_SHELL` variable: a path when it has a `/`, else the name of an installed shell. A running compositor does
-   not see a variable you set in a terminal.
-3. A shell file in the config directory.
-4. An installed shell in `~/.local/share/gnoblin/shells/`.
-5. An installed shell in `gnoblin/shells/` under each `XDG_DATA_DIRS` directory.
-6. The packaged default, `<prefix>/share/gnoblin/default-shell/shell.ts`.
-
-`config.kdl` takes no part in this choice, and no plugin is loaded from it yet (see [Plugin sections](#plugin-sections)).
-
-With no user config, the session runs the stock config. `gnoblin --list-shells` prints the shells Gnoblin can see and the
-one that would run. [Start Gnoblin](/starting-gnoblin) shows an example of each place. Gnoblin reads no system directory such
-as `/etc/gnoblin/conf.d` by itself: a package's suggested settings are a file you include, such as
-`include "/etc/gnoblin/conf.d/*.kdl"` in `config.kdl`.
-
-## Write a starter
-
-```sh
-gnoblinctl config init                        # TypeScript: shell.ts and the editor files
-gnoblinctl config init --language python      # Python: shell.py
-gnoblinctl config init --language rust        # Rust: a Cargo project in ~/.config/gnoblin/rust-shell
-```
-
-`--language` takes `typescript` (the default), `python` or `rust`. The starter is the stock desktop as statements, with a comment
-on each group.
-
-`config init` never replaces a config. Add `--force` to write over an existing `shell.ts`. A Rust starter is built first, and the
-command prints the `cargo build` line and how to make `gnoblin` find the library.
+Gnoblin reads no system directory such as `/etc/gnoblin/conf.d` by itself: a package's suggested settings are a file you
+include, such as `include "/etc/gnoblin/conf.d/*.kdl"` in `config.kdl`. `config.kdl` does not choose a shell module; see
+[Start Gnoblin](/starting-gnoblin#where-the-shell-module-comes-from).
 
 ## Check and reload
 
 ```sh
-gnoblinctl check shell.ts       # run a .ts, .mts, .py, .js or .mjs file without a session
+gnoblinctl config validate      # check the file without a session
 gnoblinctl config get           # print what the compositor last accepted
 gnoblinctl config reload        # reload now
 ```
 
-`gnoblinctl check` takes a `.ts`, `.mts`, `.py`, `.js` or `.mjs` file. It does not check a Rust library (`.so`): the file is read as a
-configuration file and refused.
+- Saving `config.kdl`, or any file it includes, applies it; see [Reload config.kdl](#reload-config-kdl).
+- `gnoblinctl config reload` reads the files again at once. A setting that is read only when a process starts is accepted and
+  named in a note, and applies at the next login.
+- A failed reload keeps the running configuration, and `gnoblinctl config reload` prints the error with its file, line and
+  column.
 
-- Saving the file reloads a running TypeScript or Python shell. The shell watches the config directory, so a change to
-  any module file in it triggers one reload. `GNOBLIN_JS_WATCH=0` turns that off for a file system that cannot be
-  watched.
-- A Rust shell reloads when you run `gnoblinctl shell reload` after a rebuild, on every rebuild while
-  `gnoblinctl shell watch` runs, or on every rebuild in a session started with `gnoblin --watch`.
-- `gnoblinctl config reload` reads `config.kdl` again when the session has one, and that is the whole answer: it does not
-  reload the shell, so a shell file change reloads by saving it (above) or by `gnoblinctl shell reload`. A session with no
-  `config.kdl` leaves the request to the runtime, which evaluates the shell again and commits the whole document it
-  describes, so a statement you delete is back to its default.
-- A failed reload keeps the running config, and `gnoblinctl config reload` prints the error with its file, line and column.
+## The sections
 
-## Replace the stock setup
+Each section has its own page, with a complete example and the accepted values and default of every setting. **Applies**
+says when a change takes effect: **At once** on save or reload, **Next login** when the process that reads it starts again.
 
-Your shell file replaces the stock setup as a whole. A stock key or workspace you want is a line you keep, and a line you delete
-is gone. Later statements run later, so a style set again on the same scope overwrites the earlier one.
+| Section               | What it sets                                         | Applies    | Page                                                         |
+| --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
+| `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
+| `workspaces`          | The workspaces of the built-in desktop               | Next login | [Workspaces](/guides/workspaces)                             |
+| `window-management`   | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
+| `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
+| `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |
+| `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter) |
+| `animations`          | Nothing reads it                                     | None       | [Animations](/guides/animations)                             |
+| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                       |
+| `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)      |
+| `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)     |
+| `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                 |
+| `compositor`          | Backend, renderer, memory limits, the visual bell    | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)    |
+| `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                 |
+| `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                     |
+| `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                   |
+| `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                   |
+| `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                 |
 
-A trigger is bound once. A second `bind` of a bound trigger is refused, so bind each key from one file.
-
-Collections accumulate across files. `gnoblin.workspaces.add` and `gnoblin.clients.on("added", ...)` add to what the other
-files added.
-
-## Split a config into files
-
-Start with one file. Split it into modules when it is easier to read that way: a module is an ordinary file of the same language
-that the shell file imports.
-
-Group statements by the kind of change: `appearance` for styles, `keys` for bindings and `windows` for placement. Put each group
-in a function that does its calls, and call the functions from the shell file in the order you want them to run.
-
-::: tabs
-
-```typescript
-// keys.ts
-export function bindKeys(input: typeof gnoblin.input.primary): void {
-    input.bind("Super+Return", () => {
-        gnoblin.spawn(["foot"]);
-    });
-    input.bind("Super+d", () => {
-        gnoblin.spawn(["fuzzel"]);
-    });
-}
-```
-
-```python
-# keys.py
-from gnoblin import gnoblin
-
-
-def bind_keys():
-    @gnoblin.bind("Super+Return")
-    def terminal():
-        gnoblin.spawn(["foot"])
-
-    @gnoblin.bind("Super+d")
-    def launcher():
-        gnoblin.spawn(["fuzzel"])
-```
-
-```rust
-// keys.rs
-use gnoblin::Gnoblin;
-
-pub fn bind_keys(g: &Gnoblin) -> gnoblin::Res<()> {
-    g.bind("Super+Return", |g| g.spawn(["foot"]))?;
-    g.bind("Super+d", |g| g.spawn(["fuzzel"]))?;
-    Ok(())
-}
-```
-
-:::
-
-An `appearance` module that styles windows needs the `gnoblin/std` library, which a TypeScript file loads with
-`import "gnoblin/std";`:
-
-::: tabs
-
-```typescript
-// appearance.ts
-import "gnoblin/std";
-
-export function styleWindows(): void {
-    gnoblin.clients.style.cornerRadius = 12;
-}
-```
-
-```python
-# appearance.py
-from gnoblin import gnoblin
-from gnoblin.std import ClientStyle, CornerRadius
-
-
-def style_windows():
-    style = ClientStyle.of_clients()
-    style.corner_radius = CornerRadius(all=12.0)
-```
-
-```rust
-// appearance.rs
-use gnoblin::std::{ClientStyle, CornerRadius};
-use gnoblin::std::prelude::*;
-
-pub fn style_windows(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-    let style = ClientStyle::of_clients(&objects)?;
-    style.set_corner_radius(&CornerRadius {
-        all: Some(12.0),
-        ..CornerRadius::default()
-    })?;
-    Ok(())
-}
-```
-
-:::
-
-The shell file imports the modules and calls them:
-
-::: tabs
-
-```typescript skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
-// shell.ts
-import { styleWindows } from "./appearance.ts";
-import { bindKeys } from "./keys.ts";
-
-styleWindows();
-bindKeys(gnoblin.input.primary);
-```
-
-```python skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
-# shell.py
-from gnoblin import gnoblin
-from appearance import style_windows
-from keys import bind_keys
-
-style_windows()
-bind_keys()
-```
-
-```rust skip="the sibling files the import names are not part of this page, so the file does not resolve on its own"
-// lib.rs
-use gnoblin::Gnoblin;
-
-mod appearance;
-mod keys;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    appearance::style_windows(g)?;
-    keys::bind_keys(g)?;
-    Ok(())
-}
-```
-
-:::
-
-- A TypeScript path starts with `./` or `../` and names the file with its extension. It resolves under the config
-  directory, and a path outside it is refused.
-- A Python module in the config directory is imported by its file name, as in `from keys import bind_keys`.
-- A Rust module is declared with `mod keys;` and lives in its own file in the crate's `src` directory. A change to any of
-  them needs a rebuild before the reload.
-- There is no glob. List each file you import.
-- A module imported twice runs once.
-- An import that does not resolve, a syntax error or a throw in any file fails the load at the line you wrote, in that
-  file's own coordinates. The running config stays.
-
-## What a config file can do
-
-A shell file and its modules can use their language's own features and the `gnoblin` object. Three limits apply:
-
-- They cannot read files or run programs while loading. Start a program from a key, or call `spawn` from a function that
-  runs after the load.
-- The whole load runs inside one time budget, and an endless loop is cut off.
-- Each reload evaluates the files again, so a variable does not survive it.
+The visual bell of `compositor` applies at once. A top-level node that is none of the compositor's sections is a
+[plugin section](#plugin-sections).

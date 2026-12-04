@@ -1,6 +1,5 @@
 <script lang="ts">
-    // The properties of a class: Name, Type, Flags and Description. Rust has no type to read in a row: its first column is the declaration, the
-    // getter and the setters as the generated API has them (which language shows which cell is `data-only`, see styles/reference.css).
+    // The properties of a class: the declaration (the getter and the setters as the generated API has them), Flags and Description.
     import type { PropertyRow } from "#lib/reference/model.ts";
 
     let { rows, label }: { rows: PropertyRow[]; label: string } = $props();
@@ -11,9 +10,7 @@
     <table class="tbl ref-tbl">
         <thead>
             <tr>
-                <th scope="col" class="c-name" data-only="typescript python">Name</th>
-                <th scope="col" class="c-type" data-only="typescript python">Type</th>
-                <th scope="col" class="c-decl" data-only="rust">Declaration</th>
+                <th scope="col" class="c-decl">Declaration</th>
                 <th scope="col" class="c-flags">Flags</th>
                 <th scope="col">Description</th>
             </tr>
@@ -21,11 +18,7 @@
         <tbody>
             {#each rows as row (row.id)}
                 <tr id={row.id}>
-                    <th scope="row" data-only="typescript python"
-                        ><a class="anchor" href="#{row.id}">{@html row.nameHtml}</a></th
-                    >
-                    <td class="t" data-only="typescript python" data-label="Type">{@html row.typeHtml}</td>
-                    <th scope="row" data-only="rust">{@html row.declHtml}</th>
+                    <th scope="row">{@html row.declHtml}</th>
                     <td class="flags" data-label="Flags">
                         {row.access}{#if row.animatable}<i>animatable</i>{/if}
                     </td>

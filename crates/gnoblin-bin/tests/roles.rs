@@ -76,7 +76,6 @@ fn the_help_documents_only_the_flags_this_build_has() {
         [
             "--help",
             "--isolate",
-            "--language",
             "--list-shells",
             "--role",
             "--shell",
@@ -89,7 +88,7 @@ fn the_help_documents_only_the_flags_this_build_has() {
     for text in [
         "PATH",
         "GNOBLIN_SHELL",
-        "3. $XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}",
+        "3. $XDG_CONFIG_HOME/gnoblin/shell.so",
         "$XDG_DATA_HOME/gnoblin/shells/",
         "$XDG_DATA_DIRS",
         "built-in desktop",
@@ -123,7 +122,7 @@ fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
         &["--role", "compositor", "--shell", "tiler"][..],
         &["--role", "services", "./x.so"][..],
         &["--role", "services", "--watch"][..],
-        &["--role", "services", "--language", "python"][..],
+        &["--role", "services", "--isolate"][..],
         &["--role", "shell"][..],
     ] {
         let output = gnoblin(arguments);

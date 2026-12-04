@@ -20,10 +20,6 @@ gnoblin-services-abi.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-# The engines the generated script runtimes run in, for the checks of `src/runtime/` (`src/engines.rs`): QuickJS as `gnoblin-js`
-# embeds it, and CPython as `gnoblin-runtime-python` embeds it, so a check never skips for a missing tool.
-rquickjs.workspace = true
-pyo3 = { version = "0.30", default-features = false, features = ["macros"] }
 
 [lints]
 workspace = true

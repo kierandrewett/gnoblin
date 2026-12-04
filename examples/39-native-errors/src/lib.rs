@@ -5,10 +5,9 @@
 //!
 //! - a context whose name is taken is refused with `already_exists`, by `InputManager::add_context`;
 //! - a window that has closed is still a `Client`, and a call on it is refused with `not_found`, by `Client#<id>.close`;
-//! - a context with no name is a bad argument: it has no code at all (`Fail::reason` is none), which TypeScript and Python raise as
-//!   a `TypeError` and not as a `GnoblinError`.
+//! - a context with no name is a bad argument: it has no code at all (`Fail::reason` is none).
 //!
-//! Every line it logs starts with `errors:`, and the TypeScript and Python shells of the same example log the same lines. Build it with
+//! Every line it logs starts with `errors:`. Build it with
 //! `cargo build -p gnoblin-example-native-errors` and run it with `gnoblin ./target/debug/libnative_errors.so`.
 
 use gnoblin::{Gnoblin, InputContext};

@@ -9,51 +9,63 @@ Gnoblin draws its own dialogs:
 The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
 dialog. The compositor draws the question over everything, grabs the pointer and keyboard while it is open, and focuses Deny.
 
-You have two ways to change what happens, and the built-in dialog stays as the fallback in both, so a request is never left
-without a way to ask you:
+You have three ways to change what happens, and the built-in dialog stays as the fallback in each, so a request is never
+left without a way to ask you:
 
-- Your shell file can look at each request and refuse it.
+- `config.kdl` changes how the built-in dialogs look.
+- A [shell module](/starting-gnoblin#run-your-own-shell-module) can look at each request and refuse it.
 - A program of your own can replace the consent and passphrase dialogs.
 
-The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a script may only watch and
-refuse requests. See [Authentication](/reference/core/authentication).
+The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a shell module may only
+watch and refuse requests. See [Authentication](/reference/core/authentication).
 
-## Refuse a request from your shell
+## Change how the dialogs look
 
-A script can look at each request before its dialog opens and refuse it. This is policy only: a script cannot allow a request,
-answer for you, or see a passphrase.
+The `dialogs` section of [config.kdl](/guides/configuration-files) styles the consent dialog and the passphrase prompt.
+Saving the file applies it at once:
 
-::: tabs
-
-```typescript
-import { DialogListener } from "gnoblin";
-import type { DialogRequest } from "gnoblin";
-
-class NoScreenshots extends DialogListener {
-    onConsentRequest(request: DialogRequest) {
-        if (request.subject === "Screenshot" && request.appId !== "org.gnome.Shell") {
-            request.decline("screenshots are off");
+```kdl
+// ~/.config/gnoblin/config.kdl
+dialogs {
+    style {
+        radius 12
+        accent "purple"
+        font {
+            family "monospace"
+            size 14
         }
+        button-layout "end"
+        scale 1.25
     }
 }
-
-gnoblin.dialogs.addListener(new NoScreenshots());
 ```
 
-```python
-from gnoblin import DialogListener, DialogRequest, Gnoblin
+| Setting         | Accepted values                                                  | Used as                      |
+| --------------- | ---------------------------------------------------------------- | ---------------------------- |
+| `radius`        | `0` to `1000` points                                             | `0` to `24`                  |
+| `accent`        | A named accent, `#rgb` or `#rrggbb`                              | as given, or lighter or darker |
+| `font.family`   | A family name of up to 64 characters                             | `monospace`, or proportional |
+| `font.size`     | `1` to `1000` points                                             | `12` to `32`                 |
+| `button-layout` | `start`, `end`, `stretch`, `stacked`                             | as given                     |
+| `scale`         | `0.1` to `100`                                                   | `1` to `3`                   |
 
-gnoblin = Gnoblin.get()
+A setting you leave out keeps the stock look. A dialog stays safe whatever the file asks for, so the **Used as** column is
+the range it draws: a value outside it is moved to the nearest end.
 
+- `radius` rounds the corners. `scale` sizes the whole dialog; it is never drawn smaller than stock.
+- `accent` colours the primary button and a selection. The named accents are `blue`, `teal`, `green`, `yellow`, `orange`,
+  `red`, `pink`, `purple` and `slate`. An accent too close to the dialog's own colour is moved toward white or black until
+  it stands out, and the text on it is black or white, whichever reads better.
+- `font.family`: `monospace` (or `mono`) selects the monospace face, and any other name draws in the proportional face. The
+  dialogs draw with the fonts they embed and look up no system font.
+- `button-layout` places Deny and Allow: `start` side by side at the start of the row, `end` at the end, `stretch` each
+  taking half the row, and `stacked` one above the other. Deny is first in every layout, holds the initial focus, and is
+  never smaller than Allow.
 
-class NoScreenshots(DialogListener):
-    def on_consent_request(self, request: DialogRequest) -> None:
-        if request.subject == "Screenshot" and request.app_id != "org.gnome.Shell":
-            request.decline("screenshots are off")
+## Refuse a request from a shell module
 
-
-gnoblin.dialogs.add_listener(NoScreenshots())
-```
+A shell module can look at each request before its dialog opens and refuse it. This is policy only: a module cannot allow a
+request, answer for you, or see a passphrase.
 
 ```rust
 use gnoblin::{DialogListenerHandlers, Gnoblin};
@@ -77,25 +89,21 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-:::
+The compositor shows each consent and passphrase request to the shell module for 250 ms before the dialog opens.
+`decline_with(reason)` refuses it: the requester is told it was cancelled and no dialog opens.
 
-The compositor shows each consent and passphrase request to the shell for 250 ms before the dialog opens. `decline(reason)`
-refuses it: the requester is told it was cancelled and no dialog opens. In Rust the reason is an `Option`, so pass `Some("...")`
-or `None`.
-
-A listener that does nothing, throws or runs past its time budget leaves the request to the built-in dialog. A listener that
-throws is logged once, and the next listener still runs.
+A listener that does nothing, or fails, leaves the request to the built-in dialog. A listener that fails is logged once,
+and the next listener still runs.
 
 A request has:
 
-- `kind`: `consent` or `secret`. TypeScript uses the strings, Python `DialogKind.CONSENT` and `DialogKind.SECRET`, and Rust
-  `DialogKind::Consent` and `DialogKind::Secret`.
-- `appId` (`app_id` in Python and Rust): the app the compositor verified.
+- `kind`: `DialogKind::Consent` or `DialogKind::Secret`.
+- `app_id`: the app the compositor verified.
 - `subject`: the portal interface of a consent request, or the app's own prompt text of a passphrase request, which is not to
   be trusted as identity.
 - `deadline`: when the compositor takes the request back, in milliseconds on its own clock.
 
-Nothing a script does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
+Nothing a shell module does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
 nothing hides or shortens the 500 ms delay before Allow works, the name of the app that asks, or the lock icon on the
 passphrase prompt. See [Dialogs](/reference/core/dialogs) and [DialogRequest](/reference/core/dialog-request).
 
@@ -119,7 +127,7 @@ connection. Start the program with the session, as [Autostart](/guides/autostart
 The program finds the socket through `$GNOBLIN_IPC_SOCKET`, or at `$XDG_RUNTIME_DIR/gnoblin/ipc.sock` when that is unset, and
 claims the slot with the `gnoblin-client` crate. This Rust program denies every request:
 
-```rust
+```rust skip="a program body on the gnoblin-client crate, which the check's crate does not depend on"
 use gnoblin_client::unix::{UnixTransport, socket_path};
 use gnoblin_client::{Client, Event};
 use gnoblin_model::Provider;
@@ -140,7 +148,7 @@ loop {
 Replace the version with the one your Gnoblin build serves, the `ipc` line of `gnoblinctl version`. A compositor refuses a
 client whose version it cannot serve, and the refusal names both versions.
 
-Only the `gnoblin-client` crate wraps slot claims; the TypeScript and Python SDKs do not. A second program that claims
+Only the `gnoblin-client` crate wraps slot claims. A second program that claims
 `portal.ui` while one holds it is refused. Only the holder gives the slot back with `release_slot`, and a holder that
 disconnects gives it back too.
 

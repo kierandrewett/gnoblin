@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
-//! The UI toolkit of `libgnoblin-std`, held to what the TypeScript toolkit did (`data/js/gnoblin-std/ui/*`, `widgets.ts`, `panel.ts`).
+//! The UI toolkit of `libgnoblin-std`, held to what the toolkit, widgets and panel of the removed TypeScript library did.
 //!
-//! Each test replays a scenario of `crates/gnoblin-js/tests/oracle/ui.rs` as a shell written over the object protocol: the same boxes,
+//! Each test replays a recorded `ui_*` scenario of the TypeScript library as a shell written over the object protocol: the same boxes,
 //! texts and widgets made in the same order, the same events sent by the fake compositor, the same steps. What the fixture recorded of
 //! the TypeScript run is what the native run must find at every step (`rig.rs` says what is compared). Text is measured by the rule the
 //! oracle's compositor used, and answered when the scenario answers it.

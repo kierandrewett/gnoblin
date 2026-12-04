@@ -2,7 +2,7 @@
 //! shell's side written as Rust over the object protocol (`Api`), and the recorder that turns what happened into the shape of an
 //! oracle fixture.
 //!
-//! A scenario of `crates/gnoblin-js/tests/oracle/ui.rs` is a TypeScript shell that the TypeScript toolkit ran; the replays here do what
+//! A recorded `ui_*` scenario is a TypeScript shell that the removed TypeScript toolkit ran; the replays here do what
 //! it did through the native classes and compare what they find with the fixture's:
 //!
 //! - each step's `log` (what the scenario recorded with `rec`) and the lines the toolkit reported (`diagnostics`);
@@ -490,7 +490,7 @@ impl Rig {
         let fixed = Rc::new(Fixed::default());
         ui_testing::set_measurer(Rc::clone(&fixed) as Rc<dyn Measurer>);
         let _ = ui_testing::take_diagnostics();
-        let ctx = host::open_generation(name, abi::LANG_NATIVE).expect("a generation opens");
+        let ctx = host::open_generation(name).expect("a generation opens");
         let mut table: *const GnoblinStdApi = std::ptr::null();
         // SAFETY: `table` is a live local the library writes.
         let code = unsafe { gnoblin_std_impl::gnoblin_std_get_api(ABI_MAJOR, ABI_MINOR, &raw mut table) };
@@ -959,7 +959,7 @@ impl Rig {
             }));
         }
         let name = format!("{}.{label}", self.name);
-        let committed = Fixtures::new("crates/gnoblin-js/tests/fixtures/paint").read_bytes(&name);
+        let committed = Fixtures::new("crates/gnoblin-std-impl/tests/fixtures/paint").read_bytes(&name);
         assert_eq!(
             hex(&file),
             hex(&committed),

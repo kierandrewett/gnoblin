@@ -1,6 +1,6 @@
 //! `workspace`, `workspaces` and `desks`: a workspace, the list of them, and which output shows which.
 //!
-//! `data/js/gnoblin-std/host/workspace.ts`, `workspaces.ts`, `show.ts` and `desks.ts` are the reference. What the TypeScript `Workspace`
+//! The removed TypeScript library's workspaces, show and desks were the reference. What the TypeScript `Workspace`
 //! held for itself (its `Layout` instance, its live `gaps` object, a `MutableCollection` of its clients that the library's list was
 //! synced to) is the library's here: the workspace holds the object of its layout, and its clients are the library's own collection.
 

@@ -131,23 +131,6 @@ fn run(module: &ShellModule, link: Box<dyn TreeLink>, context: &InProcContext) -
     outcome
 }
 
-/// Whether the module is a native library, which is the kind the host watches itself: a script's runtime watches the files
-/// its generation imported and asks for the reload.
-fn is_native(module: &ShellModule) -> bool {
-    match module.language.as_deref() {
-        Some(language) => language == "native",
-        None => {
-            let elf = std::fs::File::open(&module.path)
-                .and_then(|mut file| {
-                    let mut magic = [0_u8; 4];
-                    std::io::Read::read_exact(&mut file, &mut magic).map(|()| magic)
-                })
-                .is_ok_and(|magic| magic == *b"\x7fELF");
-            elf || module.path.extension().is_some_and(|extension| extension == "so")
-        }
-    }
-}
-
 /// The watcher of a native module (`--watch`): a thread that turns a rebuilt library into a reload request, until the shell
 /// ends. The compositor never runs cargo; the developer loop (`cargo xtask watch-shell`, or `cargo build`) writes the library
 /// and this sees it.
@@ -158,7 +141,7 @@ struct Watching {
 
 impl Watching {
     fn start(module: &ShellModule, controller: ReloadController) -> Option<Watching> {
-        if !module.watch || !is_native(module) {
+        if !module.watch {
             return None;
         }
         let watch = match ModuleWatch::new(std::slice::from_ref(&module.path), DEBOUNCE) {
@@ -207,11 +190,10 @@ pub(crate) type Relink<'a> = &'a dyn Fn() -> Option<Box<dyn TreeLink>>;
 /// The shell thread's whole life, shared by the compositor's thread and the isolated shell's main thread: start the module,
 /// report it, turn the dispatch loop until something ends it, retire the generation.
 ///
-/// A start that fails (a `shell.ts` with a syntax error, an `init` that fails) ends the shell when `relink` is `None`. With
+/// A start that fails (an `init` that fails, a library that does not load) ends the shell when `relink` is `None`. With
 /// one, the shell stays in a *failed* state instead: the tree is let go, so the compositor's own window management places
 /// windows, the error is logged, reported to the guardian and shown by `shell status`, and the thread waits for a reload
-/// (`gnoblinctl shell reload`, or the watcher of `--watch` and of scripts) to try the file again, on the same terms as the
-/// first start.
+/// (`gnoblinctl shell reload`, or the watcher of `--watch`) to try the file again, on the same terms as the first start.
 pub(crate) fn serve(
     module: &ShellModule,
     placed: &str,
@@ -224,9 +206,6 @@ pub(crate) fn serve(
     // The settings the shell writes are committed only when it is the shell the stored configuration belongs to (`document`).
     crate::document::set_shell(&module.path);
     let mut shell = host::native_shell(&module.path);
-    if let Some(language) = &module.language {
-        shell = shell.with_language(language);
-    }
     let generation = match shell.start() {
         Ok(generation) => generation,
         Err(error) => {
@@ -281,12 +260,9 @@ enum Waited {
 /// How long the failed shell sleeps between looks at the controller when nothing watches the file.
 const FAILED_TURN: Duration = Duration::from_millis(100);
 
-/// The watcher a failed start waits with: the module file, for a shell that was asked to watch and for a script (a script
-/// that is running reloads on its own when its files change, so a script that never started does too). `GNOBLIN_JS_WATCH=0`
-/// turns the script's off, as it does a running one's.
+/// The watcher a failed start waits with: the module file, for a shell that was asked to watch.
 fn watch_failed(module: &ShellModule) -> Option<ModuleWatch> {
-    let script = !is_native(module) && std::env::var("GNOBLIN_JS_WATCH").as_deref() != Ok("0");
-    if !module.watch && !script {
+    if !module.watch {
         return None;
     }
     match ModuleWatch::new(std::slice::from_ref(&module.path), DEBOUNCE) {

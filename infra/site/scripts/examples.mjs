@@ -1,7 +1,6 @@
-// Checks the examples of every `::: tabs` group in docs/ in their own language, so a page cannot show a call the SDK does not have.
-// `yarn build` runs it before the build. It runs `cargo xtask docs-examples` in the repository root: TypeScript with tsc and Python
-// with pyright (both installed by `yarn install` in this folder), and Rust with `cargo check` against the SDK crates. A failure
-// names the page and the line in it. `node scripts/examples.mjs --lang python` checks one language.
+// Checks every fenced Rust example in docs/, so a page cannot show a call the SDK does not have. `yarn build` runs it
+// before the build. It runs `cargo xtask docs-examples` in the repository root, which checks each example with `cargo check` against
+// the SDK crates. A failure names the page and the line in it. `node scripts/examples.mjs PAGE.md` checks one page.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

@@ -22,8 +22,6 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use gnoblin_model::Fields;
 
 use crate::args;
-use crate::init;
-use crate::js;
 use crate::logs::{self, Filter};
 use crate::tree::{self, CliObject};
 use crate::verbs;
@@ -49,16 +47,8 @@ pub(crate) enum Invocation {
     Completions { shell: Shell, output: Option<PathBuf> },
     /// Print the logged records, or follow them.
     Log { request: Box<logs::LogRequest> },
-    /// Check a file without connecting: a module in the dry-run shell, anything else as `config validate`.
-    Check { file: PathBuf, types: bool, json: bool },
-    /// Write the editor files for a TypeScript configuration.
-    TypesInit { dir: Option<PathBuf>, json: bool },
-    /// Write a starter shell in TypeScript, Python or Rust, for `config init`.
-    ConfigInit(init::InitOptions),
     /// Every shell discovery can see, for `shell list`.
     ShellList { json: bool },
-    /// A live prompt into the running JavaScript shell, or one expression of it.
-    Console { eval: Option<String>, json: bool },
     /// A hand-written verb: the session's state, the version, or a config check.
     Verb { verb: verbs::Verb, json: bool },
 }
@@ -169,9 +159,6 @@ pub(crate) fn command_tree() -> Command {
     root.subcommand(ipc_command())
         .subcommand(completions_command())
         .subcommand(log_command())
-        .subcommand(check_command())
-        .subcommand(types_command())
-        .subcommand(console_command())
 }
 
 /// A hand-written verb and a schema object with one name are one command: the verb's
@@ -327,64 +314,6 @@ fn completions_command() -> Command {
         )
 }
 
-/// `check FILE [--types]`.
-fn check_command() -> Command {
-    Command::new("check")
-        .about("Check a configuration file without connecting to a session.")
-        .long_about(
-            "Check a configuration file without connecting to a session. A .ts, .mts, .js, .mjs or .py file is loaded \
-             through the shell runtime's own loader, so a syntax error, an import that does not resolve and a \
-             top-level throw are reported at the line you wrote. Any other file is checked as `config validate` \
-             checks it.",
-        )
-        .arg(
-            Arg::new("file")
-                .value_name("FILE")
-                .required(true)
-                .value_parser(value_parser!(PathBuf))
-                .help("The file to check."),
-        )
-        .arg(Arg::new("types").long("types").action(ArgAction::SetTrue).help(
-            "Also run an external TypeScript compiler over a .ts, .mts, .js or .mjs file, when one is installed.",
-        ))
-}
-
-/// `console [--eval EXPR]`.
-fn console_command() -> Command {
-    Command::new("console")
-        .about("Open a live console into the running JavaScript shell.")
-        .long_about(
-            "Open a live console into the running JavaScript shell. Each line you type is evaluated in the shell's \
-             own runtime, between frames, with the same `gnoblin` global as shell.ts, and its value is printed. \
-             `.exit` or Ctrl-D leaves. With --eval the expression is evaluated once and its value is printed as JSON. \
-             It needs a running JavaScript shell and does not use the compositor's socket.",
-        )
-        .arg(
-            Arg::new("eval")
-                .long("eval")
-                .value_name("EXPR")
-                .help("Evaluate EXPR once, print its value as JSON and exit: 0 on a value, 1 on an error."),
-        )
-}
-
-/// `types <COMMAND>`.
-fn types_command() -> Command {
-    Command::new("types")
-        .about("Editor support for a TypeScript configuration.")
-        .subcommand_required(true)
-        .arg_required_else_help(true)
-        .subcommand(
-            Command::new("init")
-                .about("Write the library sources and declarations to .gnoblin, and tsconfig.json when absent.")
-                .arg(
-                    Arg::new("dir")
-                        .value_name("DIR")
-                        .value_parser(value_parser!(PathBuf))
-                        .help("Where to write them; defaults to the config directory, $XDG_CONFIG_HOME/gnoblin."),
-                ),
-        )
-}
-
 /// `log` with its filters, time bounds and follow options.
 fn log_command() -> Command {
     Command::new("log")
@@ -507,59 +436,16 @@ fn verb_commands() -> Vec<Command> {
                          config.kdl in the config directory (a missing one is valid: the session starts from the \
                          built-in configuration). The file and everything it includes are read, merged and checked \
                          against the configuration schema, and each problem names the file, line and column it was \
-                         written at. A .ts, .mts, .js, .mjs or .py file is checked exactly as `gnoblinctl check` checks it, \
-                         by a `gnoblin --role check` process.",
+                         written at.",
                     )
                     .arg(
                         Arg::new("file")
                             .value_name("FILE")
                             .required(false)
                             .value_parser(value_parser!(PathBuf))
-                            .help("The config.kdl or shell file to check. Default: config.kdl in the config directory."),
+                            .help("The config.kdl to check. Default: config.kdl in the config directory."),
                     ),
             )
-            .subcommand(
-                Command::new("init")
-                    .about("Write a starter shell in TypeScript, Python or Rust, so the shell has a config to edit.")
-                    .long_about(
-                        "Write a starter shell, so the shell has a config to edit. TypeScript writes shell.ts and the \
-                         editor files, Python writes shell.py and a pyrightconfig.json, and Rust writes a Cargo project \
-                         in the rust-shell directory and prints the commands that build it and make gnoblin find the \
-                         library.",
-                    )
-                    .arg(
-                        Arg::new("dir")
-                            .value_name("DIR")
-                            .value_parser(value_parser!(PathBuf))
-                            .help("The config directory; defaults to $XDG_CONFIG_HOME/gnoblin."),
-                    )
-                    .arg(
-                        Arg::new("language")
-                            .long("language")
-                            .short('l')
-                            .value_name("LANGUAGE")
-                            .value_parser(PossibleValuesParser::new([
-                                PossibleValue::new("typescript").alias("ts"),
-                                PossibleValue::new("python").alias("py"),
-                                PossibleValue::new("rust").alias("rs"),
-                            ]))
-                            .default_value("typescript")
-                            .help("The language of the starter: typescript (shell.ts), python (shell.py) or rust (a Cargo project)."),
-                    )
-                    .arg(
-                        Arg::new("force")
-                            .long("force")
-                            .action(ArgAction::SetTrue)
-                            .help("Overwrite an existing starter: shell.ts, shell.py, or the Rust project's Cargo.toml and src/lib.rs."),
-                    )
-                    .arg(
-                        Arg::new("sdk")
-                            .long("sdk")
-                            .value_name("PATH")
-                            .value_parser(value_parser!(PathBuf))
-                            .help("Rust only: depend on the SDK crates of the Gnoblin checkout at PATH instead of the git repository."),
-                    ),
-            ),
     ]
 }
 
@@ -583,19 +469,6 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocati
         "ipc" => ipc_invocation(sub)?,
         "completions" => completions_invocation(sub)?,
         "log" => log_invocation(sub, json)?,
-        "check" => check_invocation(sub, json)?,
-        "console" => Invocation::Console {
-            eval: sub.get_one::<String>("eval").cloned(),
-            json,
-        },
-        "types" => {
-            let (name, init) = sub.subcommand().expect("a subcommand is required");
-            debug_assert_eq!(name, "init");
-            Invocation::TypesInit {
-                dir: init.get_one::<PathBuf>("dir").cloned(),
-                json,
-            }
-        }
         "ping" => Invocation::Verb {
             verb: verbs::Verb::Ping,
             json,
@@ -620,25 +493,6 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocati
         }
     };
     Ok(invocation)
-}
-
-/// The `check` subcommand. `--types` is for a module only: the configuration check has no types.
-fn check_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usage> {
-    let file = matches
-        .get_one::<PathBuf>("file")
-        .cloned()
-        .expect("clap requires the file");
-    let types = matches.get_flag("types");
-    if types && !js::is_module(&file) {
-        return Err(Usage {
-            text: format!(
-                "error: --types needs a .ts, .mts, .js or .mjs file, and {} is not one\n",
-                file.display()
-            ),
-            help: false,
-        });
-    }
-    Ok(Invocation::Check { file, types, json })
 }
 
 /// The `ipc` subcommands.
@@ -672,26 +526,6 @@ fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usa
         "list" | "watch" => {
             let object = tree::CliObject::find("config").expect("the schema declares the `config` object");
             return object_invocation(object, matches, json);
-        }
-        "init" => {
-            let language = init::StarterLanguage::from_name(
-                sub.get_one::<String>("language").expect("the language has a default"),
-            )
-            .expect("the parser only lets the known languages through");
-            let sdk = sub.get_one::<PathBuf>("sdk").cloned();
-            if sdk.is_some() && language != init::StarterLanguage::Rust {
-                return Err(Usage {
-                    text: "error: --sdk names the SDK of a Rust starter, so it needs --language rust\n".to_owned(),
-                    help: false,
-                });
-            }
-            return Ok(Invocation::ConfigInit(init::InitOptions {
-                dir: sub.get_one::<PathBuf>("dir").cloned(),
-                language,
-                force: sub.get_flag("force"),
-                sdk,
-                json,
-            }));
         }
         other => unreachable!("clap refuses `config {other}`"),
     };

@@ -1,7 +1,7 @@
 //! The transition engine: stages a callback's writes, sends them as timed writes that share one `tween` node, and follows the
 //! compositor's word on how each track ended.
 //!
-//! This is `data/js/gnoblin-std/transition/engine.ts` and `transition.ts`. The compositor plays the tracks; the library writes the
+//! This is the transition engine the removed TypeScript library had. The compositor plays the tracks; the library writes the
 //! end state when the transition is requested (the tree, the layout and the styles hold it) and the compositor draws the way there.
 //! A transition ends when its tracks do (`track_ended`), not by the library's clock. Two transitions that write one property: the
 //! newer owns it, the older goes on with what it still owns.

@@ -1,5 +1,5 @@
 //! Positions, rotations, scales and transforms checked and turned into the three numbers the tree stores:
-//! `data/js/gnoblin-core/math/spatial.ts`, with the same words for what is refused.
+//! the checks of the removed TypeScript library, with the same words for what is refused.
 //!
 //! A value of the wrong kind never gets here: the object protocol refuses a text where a vector is declared. What is checked is
 //! what the type cannot say: a number is finite, a list has three numbers, a quaternion has a length.

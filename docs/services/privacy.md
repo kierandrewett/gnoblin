@@ -9,35 +9,8 @@ Setup, the `available` and `reason` states and reloads are the same for every se
 
 ## Show when something records
 
-Read `microphone_in_use` and `camera_in_use`, and listen to `changed`. This shell logs both each time either one flips:
-
-::: tabs
-
-```typescript
-import { Privacy } from "gnoblin/services/privacy";
-
-const privacy = Privacy.get();
-
-// A bar would show or hide its dot here. Logging stands in for it.
-privacy.on("changed", () => {
-    console.log(`microphone: ${privacy.microphoneInUse} camera: ${privacy.cameraInUse}`);
-});
-```
-
-```python
-from gnoblin import gnoblin
-from gnoblin.services.privacy import Privacy
-
-privacy = Privacy.get()
-
-
-# A bar would show or hide its dot here. Logging stands in for it.
-def show():
-    gnoblin.log(f"microphone: {privacy.microphone_in_use} camera: {privacy.camera_in_use}")
-
-
-privacy.on("changed", show)
-```
+Read `microphone_in_use` and `camera_in_use`, and listen to `changed`. This
+[shell module](/starting-gnoblin#run-your-own-shell-module) logs both each time either one flips:
 
 ```rust
 use gnoblin::services::privacy::Privacy;
@@ -65,8 +38,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 ```
-
-:::
 
 ## When the indicator cannot read
 

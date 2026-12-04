@@ -1,6 +1,6 @@
 // The pages of the API reference, built from the model in reference.ts: the index, a page for each class and service, a page of types for
 // each area (records, interfaces, enums and callbacks), the errors page and the entries of the search index.
-import { esc, only, spell, spelled } from "../reference/html.ts";
+import { esc, spelled } from "../reference/html.ts";
 import type {
     AddedRow,
     ClassPage,
@@ -20,19 +20,7 @@ import type {
     TypesPage,
     TypesSection,
 } from "../reference/model.ts";
-import {
-    LANGUAGE_IDS,
-    type Example,
-    type LanguageId,
-    type Declared,
-    type Field,
-    type Method,
-    type Property,
-    type RawAugment,
-    type RawClass,
-    type RawNamespace,
-    type Signal,
-} from "../reference/types.ts";
+import type { Field, Method, Property, RawAugment, RawClass, RawNamespace, Signal } from "../reference/types.ts";
 import { highlightInline, renderMarkdown } from "./markdown.ts";
 import { referenceDocs } from "./reference-docs.ts";
 import {
@@ -64,7 +52,7 @@ const BLURB: Record<Pkg, string> = {
         "What a shell reads from the rest of the system, such as the battery. The services library needs the core alone.",
 };
 
-const packageName = (pkg: Pkg) => reference().namespaces[pkg].package.typescript.package;
+const packageName = (pkg: Pkg) => reference().namespaces[pkg].package.rust.crate;
 const areaTitle = (pkg: Pkg, id: string) => {
     const area = reference().namespaces[pkg].areas.find((a) => a.id === id);
     return area?.title ?? id;
@@ -76,11 +64,8 @@ const isPage = (c: RawClass) => c.kind === "handle" || c.kind === "service";
 
 interface Column {
     head: string;
-    only?: LanguageId[];
     narrow?: boolean;
 }
-
-const att = (langs?: LanguageId[]) => (langs ? ` ${only(...langs)}` : "");
 
 /** The width a column has by its heading (styles/reference.css): the first column and the type are narrow, the last takes the rest. */
 const COLUMN_CLASS: Record<string, string> = {
@@ -92,24 +77,20 @@ const COLUMN_CLASS: Record<string, string> = {
     Flags: "c-flags",
 };
 
-/** A table. A cell of a language's own column carries `data-only`, so the table has the columns of the language that is shown. */
+/** A table. */
 function table(label: string, columns: Column[], rows: { id?: string; cells: string[]; target?: boolean }[]): string {
     const head = columns
         .map(
             (c) =>
-                `<th scope="col"${COLUMN_CLASS[c.head] ? ` class="${COLUMN_CLASS[c.head]}"` : ""}${att(c.only)}>${esc(c.head)}</th>`,
+                `<th scope="col"${COLUMN_CLASS[c.head] ? ` class="${COLUMN_CLASS[c.head]}"` : ""}>${esc(c.head)}</th>`,
         )
         .join("");
     const body = rows
         .map((row) => {
             const cells = row.cells
-                .map((cell, i) => {
-                    const c = columns[i]!;
-                    const label = ` data-label="${esc(c.head)}"`;
-                    return i === 0
-                        ? `<th scope="row"${att(c.only)}>${cell}</th>`
-                        : `<td${att(c.only)}${label}>${cell}</td>`;
-                })
+                .map((cell, i) =>
+                    i === 0 ? `<th scope="row">${cell}</th>` : `<td data-label="${esc(columns[i]!.head)}">${cell}</td>`,
+                )
                 .join("");
             return `<tr${row.id ? ` id="${row.id}"` : ""}>${cells}</tr>`;
         })
@@ -117,31 +98,13 @@ function table(label: string, columns: Column[], rows: { id?: string; cells: str
     return `<div class="tbl-wrap" tabindex="0" role="region" aria-label="${esc(label)}"><table class="tbl ref-tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-async function codeBlock(lang: LanguageId, source: string): Promise<string> {
-    const page = await renderMarkdown(`# Example\n\n\`\`\`\`${lang}\n${source.replace(/\n+$/, "")}\n\`\`\`\`\n`, {
+async function codeBlock(source: string): Promise<string> {
+    const page = await renderMarkdown(`# Example\n\n\`\`\`\`rust\n${source.replace(/\n+$/, "")}\n\`\`\`\`\n`, {
         file: "reference.json",
         docsDir: __DOCS_DIR__,
         resolveLink: () => null,
     });
     return page.body;
-}
-
-/** An import line in each language, highlighted as code blocks are. */
-async function importLines(text: Record<LanguageId, string>): Promise<Record<LanguageId, string>> {
-    const out = {} as Record<LanguageId, string>;
-    for (const lang of LANGUAGE_IDS) out[lang] = await highlightInline(text[lang], lang);
-    return out;
-}
-
-/** An example in the languages that have one. */
-async function exampleHtml(example: Example | null): Promise<string> {
-    if (!example) return "";
-    const out: string[] = [];
-    for (const lang of LANGUAGE_IDS) {
-        const source = example[lang];
-        if (source) out.push(`<div class="ex" ${only(lang)}>${await codeBlock(lang, source)}</div>`);
-    }
-    return out.join("");
 }
 
 function heading(level: 3 | 4, text: string): string {
@@ -156,7 +119,6 @@ function propertyRow(pkg: Pkg, p: Property): PropertyRow {
     return {
         id: p.name,
         nameHtml: spelled(p.names),
-        typeHtml: typeHtml(pkg, p.type),
         declHtml: declHtml(pkg, p.declarations, p.names, refsOf(p.type), p.name),
         access: p.readonly ? "read-only" : "read/write",
         animatable: p.animated,
@@ -169,7 +131,7 @@ function propertyRow(pkg: Pkg, p: Property): PropertyRow {
 /** The properties of a record, listed as the fields of a parameter. */
 function fieldsTable(pkg: Pkg, record: RawClass): string {
     return table(
-        `Fields of ${record.names.typescript}`,
+        `Fields of ${record.names.rust}`,
         [{ head: "Name" }, { head: "Type" }, { head: "Flags" }, { head: "Description" }],
         record.properties.map((p) => {
             const text = split(p.description);
@@ -191,19 +153,12 @@ function fieldsTable(pkg: Pkg, record: RawClass): string {
     );
 }
 
-/** The values of an enum, each as its language writes it: a word in TypeScript, `Enum.VALUE` in Python and `Enum::Value` in Rust. */
+/** The values of an enum, as Rust writes them: `Enum::Value`. */
 function enumValues(pkg: Pkg, name: string): string {
     const entity = resolve(pkg, name);
     const declared = entity && reference().enums.get(key(entity.pkg, entity.name));
     if (!declared) return "";
-    const values = declared.values.map((v) => {
-        const html = {
-            typescript: esc(v.names.typescript),
-            python: esc(`${declared.names.python}.${v.names.python}`),
-            rust: esc(`${declared.names.rust}::${v.names.rust}`),
-        };
-        return `<code>${spell(html)}</code>`;
-    });
+    const values = declared.values.map((v) => `<code>${esc(`${declared.names.rust}::${v.names.rust}`)}</code>`);
     return `<span class="vals">${values.join(" ")}</span>`;
 }
 
@@ -274,7 +229,7 @@ async function methodBody(pkg: Pkg, m: Method): Promise<string> {
                 );
                 out.push(
                     table(
-                        `Members of ${returned.names.typescript}`,
+                        `Members of ${returned.names.rust}`,
                         [{ head: "Name" }, { head: "Type" }, { head: "Description" }],
                         withBases(target!.pkg, returned).map((p) => ({
                             cells: [
@@ -289,8 +244,7 @@ async function methodBody(pkg: Pkg, m: Method): Promise<string> {
         }
     }
     if (m.raises.length) out.push(heading(4, "Errors"), errorTable(m.raises));
-    const example = await exampleHtml(m.example);
-    if (example) out.push(heading(4, "Example"), example);
+    if (m.example?.rust) out.push(heading(4, "Example"), `<div class="ex">${await codeBlock(m.example.rust)}</div>`);
     return out.join("");
 }
 
@@ -313,79 +267,46 @@ async function methodRow(pkg: Pkg, m: Method): Promise<MethodRow> {
     };
 }
 
-/** The arguments a handler receives, as the SDK declares them: a TypeScript tuple and a Python `Callable`. Rust shows the whole method. */
-function eventArgs(declared: Declared, fallback: Field[]): Declared {
-    const ts = /: \[(.*)\];$/.exec(declared.typescript[0] ?? "")?.[1];
-    const py = /handler: Callable\[\[(.*?)\], /.exec(declared.python[0] ?? "")?.[1];
-    return {
-        typescript: [
-            ts !== undefined
-                ? `(${ts})`
-                : `(${fallback.map((f) => `${f.names.typescript}: ${f.type.typescript}`).join(", ")})`,
-        ],
-        python: [py !== undefined ? `(${py})` : `(${fallback.map((f) => f.type.python).join(", ")})`],
-        rust: [],
-    };
-}
-
 function eventRow(pkg: Pkg, s: Signal): EventRow {
     const text = split(s.description);
-    const name = {
-        typescript: `"${s.listener.typescript.event}"`,
-        python: `"${s.listener.python.event}"`,
-        rust: s.listener.rust.method,
-    };
-    const rustName = { typescript: "", python: "", rust: s.listener.rust.method };
+    const name = { rust: s.listener.rust.method };
     return {
         id: `event-${s.name}`,
         nameHtml: spelled(name),
-        declHtml: declHtml(pkg, s.declarations, rustName, fieldRefs(s.payload), `event-${s.name}`),
-        argsHtml: declHtml(pkg, eventArgs(s.declarations, s.payload), null, fieldRefs(s.payload)),
+        declHtml: declHtml(pkg, s.declarations, name, fieldRefs(s.payload), `event-${s.name}`),
         descHtml: text.first,
         moreHtml: text.rest,
     };
 }
 
 /**
- * The one row for every `<property>Changed` event: each property has one, and the SDKs spell it by a rule. The rule is read from the events the
- * file lists, as what comes before and after the property's own name, so the row says `<property>Changed` in each language as the SDK does.
+ * The one row for every `<property>Changed` event: each property has one, and the SDK spells it by a rule. The rule is read from the events the
+ * file lists, as what comes before and after the property's own name, so the row says `on_<property>_changed` as the SDK does.
  */
 function genericEventRow(pkg: Pkg, c: RawClass): EventRow | null {
     const first = c.events[0];
     if (!first) return null;
-    const around = {} as Record<LanguageId, [string, string]>;
-    for (const lang of LANGUAGE_IDS) {
-        for (const e of c.events) {
-            const property = c.properties.find((p) => p.name === e.property)!;
-            const event = lang === "rust" ? e.listener.rust.method : e.listener[lang].event;
-            // The property's own name, or its schema name where the language escapes it (`match_`, `r#match`).
-            const own = [property.names[lang], property.name].find((word) => event.includes(word));
-            if (own === undefined)
-                throw new Error(`${pkg} ${c.name}: the event ${event} does not contain its property ${property.name}`);
-            const at = event.indexOf(own);
-            const parts: [string, string] = [event.slice(0, at), event.slice(at + own.length)];
-            if (around[lang] && (around[lang][0] !== parts[0] || around[lang][1] !== parts[1])) {
-                throw new Error(`${pkg} ${c.name}: the property events are not spelled by one rule (${event})`);
-            }
-            around[lang] = parts;
+    let around: [string, string] | undefined;
+    for (const e of c.events) {
+        const property = c.properties.find((p) => p.name === e.property)!;
+        const event = e.listener.rust.method;
+        // The property's own name, or its schema name where Rust escapes it (`r#match`).
+        const own = [property.names.rust, property.name].find((word) => event.includes(word));
+        if (own === undefined)
+            throw new Error(`${pkg} ${c.name}: the event ${event} does not contain its property ${property.name}`);
+        const at = event.indexOf(own);
+        const parts: [string, string] = [event.slice(0, at), event.slice(at + own.length)];
+        if (around && (around[0] !== parts[0] || around[1] !== parts[1])) {
+            throw new Error(`${pkg} ${c.name}: the property events are not spelled by one rule (${event})`);
         }
+        around = parts;
     }
-    const word = (lang: LanguageId) => `${around[lang][0]}<property>${around[lang][1]}`;
-    const name = {
-        typescript: `"${word("typescript")}"`,
-        python: `"${word("python")}"`,
-        rust: word("rust"),
-    };
-    // An example of the spelling: the first property's own event.
-    const example = {} as Record<LanguageId, string>;
-    for (const lang of LANGUAGE_IDS)
-        example[lang] = esc(lang === "rust" ? first.listener.rust.method : first.listener[lang].event);
+    const word = `${around![0]}<property>${around![1]}`;
     return {
         id: "event-property_changed",
-        nameHtml: spelled(name),
-        declHtml: `<span class="dl"><a class="anchor" href="#event-property_changed"><b>${esc(word("rust"))}</b></a></span>`,
-        argsHtml: spell({ typescript: "(value)", python: "(value)", rust: "" }),
-        descHtml: `Every property has one, with its new value: <code>${spell(example)}</code>. The properties are listed under <a class="ty" href="#sec-properties">Properties</a>.`,
+        nameHtml: esc(word),
+        declHtml: `<span class="dl"><a class="anchor" href="#event-property_changed"><b>${esc(word)}</b></a></span>`,
+        descHtml: `Every property has one, with its new value: <code>${esc(first.listener.rust.method)}</code>. The properties are listed under <a class="ty" href="#sec-properties">Properties</a>.`,
         moreHtml: "",
     };
 }
@@ -477,7 +398,7 @@ export async function indexPage(): Promise<IndexPage> {
         PKGS.map(async (pkg) => {
             const namespace = data.namespaces[pkg];
             const sample = namespace.classes.find((c) => c.kind === "handle") ?? namespace.classes[0]!;
-            return { pkg, namespace, sample, importCode: await importLines(sample.import) };
+            return { pkg, namespace, sample, importCode: await highlightInline(sample.import.rust, "rust") };
         }),
     );
     return {
@@ -489,7 +410,7 @@ export async function indexPage(): Promise<IndexPage> {
                 name: packageName(pkg),
                 blurb: BLURB[pkg],
                 importCode,
-                importText: sample.import,
+                importText: sample.import.rust,
                 areas: namespace.areas.map((area) => {
                     const classes = area.classes.map((name) => data.classes.get(key(pkg, name))!);
                     const ofKind = (...kinds: string[]) => classes.filter((c) => kinds.includes(c.kind)).map(link);
@@ -610,15 +531,7 @@ function typesUsed(c: RawClass, pkg: Pkg, extra: { properties: Property[]; metho
             });
         } else if (entity.kind === "record") {
             const r = data.classes.get(key(entity.pkg, entity.name))!;
-            const fields = r.properties.map((p) => {
-                const parts = {} as Record<LanguageId, string>;
-                for (const lang of LANGUAGE_IDS) {
-                    parts[lang] = esc(
-                        lang === "rust" ? `${p.names.rust}: ${p.type.rust}` : `${p.names[lang]}: ${p.type[lang]}`,
-                    );
-                }
-                return `<code>${spell(parts)}</code>`;
-            });
+            const fields = r.properties.map((p) => `<code>${esc(`${p.names.rust}: ${p.type.rust}`)}</code>`);
             rows.push({
                 id: r.name,
                 nameHtml: spelled(r.names),
@@ -632,12 +545,8 @@ function typesUsed(c: RawClass, pkg: Pkg, extra: { properties: Property[]; metho
     return rows;
 }
 
-const ERROR_PROSE: Record<LanguageId, string> = {
-    typescript:
-        "In TypeScript, a call that cannot be made throws <code>GnoblinError</code> with <code>code</code> and <code>target</code>. A value of the wrong type is a <code>TypeError</code>, not a <code>GnoblinError</code>.",
-    python: "In Python, a call that cannot be made raises <code>GnoblinError</code> with <code>code</code> and <code>target</code>. A value of the wrong type is a <code>TypeError</code>, not a <code>GnoblinError</code>.",
-    rust: "In Rust, a call that cannot be made returns <code>Err(Fail)</code>: <code>fail.code()</code> and <code>fail.target()</code> say what failed.",
-};
+const ERROR_PROSE =
+    "A call that cannot be made returns <code>Err(Fail)</code>: <code>fail.code()</code> and <code>fail.target()</code> say what failed.";
 
 /** The members that answer an object of the class (reference.json says which): how a reader gets one. */
 function returnedBy(c: RawClass): MemberLink[] {
@@ -731,7 +640,7 @@ export async function classPage(pkg: Pkg, c: RawClass): Promise<ClassPage> {
         pkg,
         added.map((a) => a.augment),
     );
-    const example = await exampleHtml(c.example);
+    const example = c.example?.rust ? `<div class="ex">${await codeBlock(c.example.rust)}</div>` : "";
     const base = c.base ? resolve(pkg, c.base) : undefined;
 
     const link = (html: string, id: string): MemberLink => ({ html, href: `#${id}` });
@@ -779,12 +688,12 @@ export async function classPage(pkg: Pkg, c: RawClass): Promise<ClassPage> {
     return {
         kind: c.kind === "service" ? "service" : "class",
         titleHtml: spelled(c.names),
-        titleText: c.names.typescript,
+        titleText: c.names.rust,
         since: c.since,
         ledeHtml: firstSentence(c.description),
         bodyHtml: afterFirstSentence(c.description),
-        importCode: await importLines(c.import),
-        importText: c.import,
+        importCode: await highlightInline(c.import.rust, "rust"),
+        importText: c.import.rust,
         createdBy: c.created_by ? CREATED_BY[c.created_by] : null,
         ctor,
         extendsHtml: base?.names ? `<a class="ty" href="${base.href}">${spelled(base.names)}</a>` : null,
@@ -832,7 +741,7 @@ export async function typesPage(pkg: string, areaSlug: string): Promise<{ pkg: P
         if (c.kind === "record") {
             sections.push({
                 id: c.name,
-                label: c.names.typescript,
+                label: c.names.rust,
                 kind: "record",
                 nameHtml: spelled(c.names),
                 since: c.since,
@@ -843,7 +752,7 @@ export async function typesPage(pkg: string, areaSlug: string): Promise<{ pkg: P
             const rows = await Promise.all(c.methods.map((m) => methodRow(pkg, m)));
             sections.push({
                 id: c.name,
-                label: c.names.typescript,
+                label: c.names.rust,
                 kind: "interface",
                 nameHtml: spelled(c.names),
                 since: c.since,
@@ -858,13 +767,13 @@ export async function typesPage(pkg: string, areaSlug: string): Promise<{ pkg: P
         const e = data.enums.get(key(pkg, name))!;
         sections.push({
             id: e.name,
-            label: e.names.typescript,
+            label: e.names.rust,
             kind: "enum",
             nameHtml: spelled(e.names),
             since: e.since,
             descHtml: describe(e.description),
             bodyHtml: table(
-                `Values of ${e.names.typescript}`,
+                `Values of ${e.names.rust}`,
                 [{ head: "Value" }, { head: "Description" }],
                 e.values.map((v) => ({ cells: [`<b class="nm">${spelled(v.names)}</b>`, inline(v.description)] })),
             ),
@@ -958,9 +867,7 @@ export function referencePaths(): Set<string> {
     return paths;
 }
 
-type Spellings = Record<LanguageId, string>;
-
-/** One record for each class and each member, found by any of its three spellings. */
+/** One record for each class and each member, found by its Rust name. */
 export function searchRecords(): SearchRecord[] {
     const data = reference();
     const out: SearchRecord[] = [];
@@ -970,83 +877,89 @@ export function searchRecords(): SearchRecord[] {
             const entity = data.entities.get(key(pkg, c.name))!;
             const trail = `${packageName(pkg)} › ${areaTitle(pkg, c.area)}`;
             const kind = c.kind === "handle" ? "class" : c.kind;
-            out.push(record(entity.href, kind, c.names, trail, c.description));
+            out.push(record(entity.href, kind, c.names.rust, trail, c.description));
             if (!isPage(c) && c.kind !== "record") continue;
-            const memberTrail = `${trail} › ${c.names.typescript}`;
-            const qualify = (name: Spellings, call: string): Spellings => ({
-                typescript: `${c.names.typescript}.${name.typescript}${call}`,
-                python: `${c.names.python}.${name.python}${call}`,
-                rust: `${c.names.rust}.${name.rust}${call}`,
-            });
+            const memberTrail = `${trail} › ${c.names.rust}`;
+            const qualify = (name: string, call: string) => `${c.names.rust}.${name}${call}`;
             for (const p of c.properties)
                 out.push(
-                    record(`${entity.href}#${p.name}`, "property", qualify(p.names, ""), memberTrail, p.description),
+                    record(
+                        `${entity.href}#${p.name}`,
+                        "property",
+                        qualify(p.names.rust, ""),
+                        memberTrail,
+                        p.description,
+                    ),
                 );
             if (!isPage(c)) continue;
             for (const m of c.methods)
                 out.push(
-                    record(`${entity.href}#${m.name}`, "method", qualify(m.names, "()"), memberTrail, m.description),
+                    record(
+                        `${entity.href}#${m.name}`,
+                        "method",
+                        qualify(m.names.rust, "()"),
+                        memberTrail,
+                        m.description,
+                    ),
                 );
             // A property's change event is found by its own name too, and points to the property's row.
             for (const e of c.events) {
-                const names = {
-                    typescript: e.listener.typescript.event,
-                    python: e.listener.python.event,
-                    rust: e.listener.rust.method,
-                };
                 out.push(
                     record(
                         `${entity.href}#${e.property}`,
                         "event",
-                        qualify(names, ""),
+                        qualify(e.listener.rust.method, ""),
                         memberTrail,
                         `The value of ${e.property} changed.`,
                     ),
                 );
             }
             for (const s of c.signals) {
-                const names = {
-                    typescript: s.listener.typescript.event,
-                    python: s.listener.python.event,
-                    rust: s.listener.rust.method,
-                };
                 out.push(
-                    record(`${entity.href}#event-${s.name}`, "event", qualify(names, ""), memberTrail, s.description),
+                    record(
+                        `${entity.href}#event-${s.name}`,
+                        "event",
+                        qualify(s.listener.rust.method, ""),
+                        memberTrail,
+                        s.description,
+                    ),
                 );
             }
         }
         for (const e of namespace.enums) {
             const entity = data.entities.get(key(pkg, e.name))!;
             out.push(
-                record(entity.href, "enum", e.names, `${packageName(pkg)} › ${areaTitle(pkg, e.area)}`, e.description),
+                record(
+                    entity.href,
+                    "enum",
+                    e.names.rust,
+                    `${packageName(pkg)} › ${areaTitle(pkg, e.area)}`,
+                    e.description,
+                ),
             );
         }
         for (const augment of namespace.augments) {
             const target = data.classes.get(key("core", augment.target));
             const entity = data.entities.get(key("core", augment.target));
             if (!target || !entity) continue;
-            const trail = `${packageName(pkg)} › ${areaTitle(pkg, augment.area)} › ${target.names.typescript}`;
-            const qualify = (name: Spellings, call: string): Spellings => ({
-                typescript: `${target.names.typescript}.${name.typescript}${call}`,
-                python: `${target.names.python}.${name.python}${call}`,
-                rust: `${target.names.rust}.${name.rust}${call}`,
-            });
+            const trail = `${packageName(pkg)} › ${areaTitle(pkg, augment.area)} › ${target.names.rust}`;
+            const qualify = (name: string, call: string) => `${target.names.rust}.${name}${call}`;
             for (const p of augment.properties)
-                out.push(record(`${entity.href}#${p.name}`, "property", qualify(p.names, ""), trail, p.description));
+                out.push(
+                    record(`${entity.href}#${p.name}`, "property", qualify(p.names.rust, ""), trail, p.description),
+                );
             for (const m of augment.methods)
-                out.push(record(`${entity.href}#${m.name}`, "method", qualify(m.names, "()"), trail, m.description));
+                out.push(
+                    record(`${entity.href}#${m.name}`, "method", qualify(m.names.rust, "()"), trail, m.description),
+                );
         }
     }
     return out;
 }
 
-function record(url: string, kind: string, title: Spellings, trail: string, description: string): SearchRecord {
-    const words = new Set<string>();
-    for (const lang of LANGUAGE_IDS) {
-        words.add(title[lang]);
-        // `Client.appId` is found by `appId` too.
-        for (const part of title[lang].split(".")) words.add(part.replace(/\(\)$/, ""));
-    }
+function record(url: string, kind: string, title: string, trail: string, description: string): SearchRecord {
+    // `Client.app_id` is found by `app_id` too.
+    const words = new Set([title, ...title.split(".").map((part) => part.replace(/\(\)$/, ""))]);
     return {
         url,
         kind,

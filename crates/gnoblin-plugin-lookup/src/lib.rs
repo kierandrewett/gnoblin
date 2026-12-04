@@ -1,14 +1,15 @@
 //! Which shell Gnoblin runs.
 //!
 //! A pure library: no compositor, no loader, no process state beyond [`Environment::from_env`]. The launcher
-//! uses it so a failure appears before a compositor starts, the core uses it for `--list-shells` and reload, and
-//! `gnoblinctl` uses it for `shell list` and `config init`. The five tiers, in precedence order:
+//! uses it so a failure appears before a compositor starts, the core uses it for `--list-shells` and reload, the configuration
+//! lookup uses it for the file a shell's document is kept for, and `gnoblinctl` uses it for `shell list`. The five tiers, in
+//! precedence order:
 //!
 //! | Tier | Source |
 //! | ---- | ------ |
 //! | 1 | the command line: a `PATH`, or `--shell NAME` ([`Request`]) |
 //! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.{so,py,js,mjs,ts,mts}` |
+//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.so` |
 //! | 4 | `$XDG_DATA_HOME/gnoblin/shells/` |
 //! | 5 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
 //!
@@ -26,7 +27,7 @@
 //! // `gnoblin`, `gnoblin ./myshell.so` or `gnoblin --shell tiler`:
 //! match discover(&environment, &Request::Discover) {
 //!     Ok(Some(shell)) => {
-//!         // shell.path is the file to load and shell.language says how.
+//!         // shell.path is the module to load.
 //!         for warning in &shell.warnings {
 //!             eprintln!("gnoblin: warning: {warning}");
 //!         }
@@ -51,7 +52,6 @@ mod candidate;
 mod discover;
 mod environment;
 mod error;
-mod language;
 mod launcher;
 mod list;
 mod tier;
@@ -59,9 +59,8 @@ mod trace;
 
 pub use candidate::{Candidate, DEFAULT_NAME, Form, Target};
 pub use discover::{Selection, Warning, discover};
-pub use environment::{CONFIG_FILE_NAME, Environment, SHELL_STEM, SHELLS_DIRECTORY};
+pub use environment::{CONFIG_FILE_NAME, Environment, MODULE_EXTENSION, SHELL_STEM, SHELLS_DIRECTORY};
 pub use error::{DiscoveryError, Installed, Searched};
-pub use language::{KNOWN_EXTENSIONS, Language};
 pub use list::{BUILT_IN_DESKTOP, Listing, Row, list_shells};
 pub use tier::{Request, Source, Tier};
 pub use trace::{Trace, TraceLine};

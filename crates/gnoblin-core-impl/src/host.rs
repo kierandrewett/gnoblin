@@ -59,7 +59,7 @@ pub fn set_verb_link_provider(provider: Box<dyn crate::verbs::VerbLinkProvider>)
     crate::session::with(|session| session.set_verb_provider(provider));
 }
 
-/// Gives the shell thread a way to reach the compositor's configuration document: what a shell without a runtime of its own commits the
+/// Gives the shell thread a way to reach the compositor's configuration document: what a shell commits the
 /// settings it wrote through ([`commit_document_changes`]). Call it on the shell thread, as [`set_tree_link_provider`]. The in-process
 /// compositor edge provides the owner socket ([`crate::verbs::OwnerSocket`]); a test provides a link that records the commits.
 pub fn set_document_link_provider(provider: Box<dyn crate::document::DocumentLinkProvider>) {
@@ -67,7 +67,7 @@ pub fn set_document_link_provider(provider: Box<dyn crate::document::DocumentLin
 }
 
 /// Commits to the compositor what the shell of the generation `ctx` wrote to the settings of the devices and of the compositor since the
-/// last call, if it wrote something and no runtime of its own commits for it (see [`crate::document`]). `ctx` is the generation that serves.
+/// last call, if it wrote something (see [`crate::document`]). `ctx` is the generation that serves.
 /// The shell host calls it after the start of the shell and after each turn of its dispatch loop; a shell calls nothing.
 pub fn commit_document_changes(ctx: GnoblinCtx) {
     crate::document::commit_changes(ctx);
@@ -115,22 +115,22 @@ pub fn set_budget_limits(limits: crate::budget::BudgetLimits) {
     crate::budget::set_limits(limits);
 }
 
-/// Opens an active generation of this thread's shell instance, for a host that runs a shell's engine in its own process and so has no
-/// module to load: the tests of the JavaScript engine, which drive it over this core and the std library. `label` names it in the log.
+/// Opens an active generation of this thread's shell instance, for a host that has no module to load: the tests that drive a shell
+/// over this core and the std library. `label` names it in the log.
 ///
 /// # Errors
 ///
 /// The generation could not be activated.
-pub fn open_generation(label: &str, language: u32) -> Result<GnoblinCtx, String> {
-    let ctx = crate::registry::new_context(label, language, 0, false);
+pub fn open_generation(label: &str) -> Result<GnoblinCtx, String> {
+    let ctx = crate::registry::new_context(label, 0, false);
     crate::registry::activate(ctx)?;
     Ok(ctx)
 }
 
 /// Opens a generation that is only staged, as the loader does for a reload while the old one still serves: its claims are kept and sent
 /// when [`take_over`] makes it the active one. `label` names it in the log.
-pub fn stage_generation(label: &str, language: u32) -> GnoblinCtx {
-    crate::registry::new_context(label, language, 1, false)
+pub fn stage_generation(label: &str) -> GnoblinCtx {
+    crate::registry::new_context(label, 1, false)
 }
 
 /// A staged generation takes over from the active one: the claims of the old generation are released and the new one's go out behind

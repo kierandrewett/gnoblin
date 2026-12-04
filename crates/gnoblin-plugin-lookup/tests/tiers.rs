@@ -5,7 +5,7 @@ mod support;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use gnoblin_plugin_lookup::{DiscoveryError, Environment, Language, Request, Selection, Source, Tier};
+use gnoblin_plugin_lookup::{DiscoveryError, Environment, Request, Selection, Source, Tier};
 use support::Sandbox;
 
 /// The lookup when nobody asked for a shell: `Ok(None)` is the built-in desktop.
@@ -27,11 +27,10 @@ fn chosen(sandbox: &Sandbox) -> Selection {
 #[test]
 fn a_path_on_the_command_line_is_relative_to_the_working_directory() {
     let sandbox = Sandbox::new();
-    let file = sandbox.touch("work/mine.py");
-    let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("./mine.py"))).expect("found");
+    let file = sandbox.touch("work/mine.so");
+    let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("./mine.so"))).expect("found");
     assert_eq!(selection.path, file);
     assert_eq!(selection.name, "mine");
-    assert_eq!(selection.language, Language::Python);
     assert_eq!(selection.chosen_by, Tier::CommandLine);
     assert_eq!(selection.found_in, Tier::CommandLine);
 }
@@ -42,19 +41,18 @@ fn an_absolute_path_on_the_command_line_is_used_as_given() {
     let file = sandbox.touch("elsewhere/shell.so");
     let selection = discover(&sandbox.environment, &Request::Path(file.clone())).expect("found");
     assert_eq!(selection.path, file);
-    assert_eq!(selection.language, Language::Native);
 }
 
 #[test]
 fn the_command_line_beats_every_other_tier() {
     let mut sandbox = Sandbox::new();
-    sandbox.touch("work/mine.js");
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    sandbox.touch("elsewhere/env.py");
+    sandbox.touch("work/mine.so");
+    sandbox.touch("home/.config/gnoblin/shell.so");
+    sandbox.touch("elsewhere/env.so");
     sandbox.write("home/.config/gnoblin/config.kdl", "myshell {\n    path \"a.so\"\n}\n");
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
-    sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.py").into_os_string());
-    let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("mine.js"))).expect("found");
+    sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.so").into_os_string());
+    let selection = discover(&sandbox.environment, &Request::Path(PathBuf::from("mine.so"))).expect("found");
     assert_eq!(selection.name, "mine");
     assert_eq!(selection.chosen_by, Tier::CommandLine);
 }
@@ -62,9 +60,9 @@ fn the_command_line_beats_every_other_tier() {
 #[test]
 fn a_name_on_the_command_line_is_found_in_the_installed_shells() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.ts");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.touch("home/.local/share/gnoblin/shells/tiler.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/lines.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/lines.so");
     let selection = discover(&sandbox.environment, &Request::Name("lines".to_owned())).expect("found");
     assert_eq!(selection.name, "lines");
     assert_eq!(selection.chosen_by, Tier::CommandLine);
@@ -74,7 +72,7 @@ fn a_name_on_the_command_line_is_found_in_the_installed_shells() {
 #[test]
 fn a_name_is_not_found_among_the_conventional_user_files() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.ts");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     let error = discover(&sandbox.environment, &Request::Name("shell".to_owned())).expect_err("not installed");
     assert!(matches!(error, DiscoveryError::NameNotFound { .. }), "{error}");
 }
@@ -82,17 +80,17 @@ fn a_name_is_not_found_among_the_conventional_user_files() {
 #[test]
 fn a_name_found_in_an_earlier_data_tier_shadows_a_later_one() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/tiler.py");
+    let user = sandbox.touch("home/.local/share/gnoblin/shells/tiler.so");
     sandbox.touch("usr/share/gnoblin/shells/tiler.so");
     let selection = discover(&sandbox.environment, &Request::Name("tiler".to_owned())).expect("found");
     assert_eq!(selection.found_in, Tier::UserShells);
-    assert_eq!(selection.language, Language::Python);
+    assert_eq!(selection.path, user);
 }
 
 #[test]
 fn a_missing_path_on_the_command_line_does_not_fall_through() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.ts");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     let error = discover(&sandbox.environment, &Request::Path(PathBuf::from("./nope.so"))).expect_err("missing");
     assert!(
         matches!(
@@ -109,8 +107,8 @@ fn a_missing_path_on_the_command_line_does_not_fall_through() {
 #[test]
 fn a_missing_name_on_the_command_line_does_not_fall_through() {
     let mut sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    sandbox.environment.gnoblin_shell = Some(sandbox.touch("elsewhere/env.py").into_os_string());
+    sandbox.touch("home/.config/gnoblin/shell.so");
+    sandbox.environment.gnoblin_shell = Some(sandbox.touch("elsewhere/env.so").into_os_string());
     let error = discover(&sandbox.environment, &Request::Name("zzz".to_owned())).expect_err("missing");
     assert!(
         matches!(
@@ -138,12 +136,11 @@ fn a_name_with_a_slash_is_not_a_name() {
 #[test]
 fn gnoblin_shell_with_a_slash_is_a_path_relative_to_the_working_directory() {
     let mut sandbox = Sandbox::new();
-    let file = sandbox.touch("work/sub/mine.ts");
-    sandbox.environment.gnoblin_shell = Some(OsString::from("sub/mine.ts"));
+    let file = sandbox.touch("work/sub/mine.so");
+    sandbox.environment.gnoblin_shell = Some(OsString::from("sub/mine.so"));
     let selection = chosen(&sandbox);
     assert_eq!(selection.path, file);
     assert_eq!(selection.chosen_by, Tier::Environment);
-    assert_eq!(selection.language, Language::TypeScript);
 }
 
 #[test]
@@ -160,7 +157,7 @@ fn gnoblin_shell_without_a_slash_is_a_name() {
 #[test]
 fn an_empty_gnoblin_shell_is_ignored() {
     let mut sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.environment.gnoblin_shell = Some(OsString::new());
     assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
 }
@@ -168,7 +165,7 @@ fn an_empty_gnoblin_shell_is_ignored() {
 #[test]
 fn an_unresolvable_gnoblin_shell_is_an_error_and_does_not_fall_through() {
     let mut sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.environment.gnoblin_shell = Some(OsString::from("./missing.so"));
     let error = run(&sandbox).expect_err("missing");
     assert!(
@@ -199,8 +196,8 @@ fn an_unresolvable_gnoblin_shell_is_an_error_and_does_not_fall_through() {
 fn gnoblin_shell_beats_the_directories() {
     let mut sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/a.so");
-    sandbox.touch("elsewhere/env.py");
-    sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.py").into_os_string());
+    sandbox.touch("elsewhere/env.so");
+    sandbox.environment.gnoblin_shell = Some(sandbox.at("elsewhere/env.so").into_os_string());
     assert_eq!(chosen(&sandbox).chosen_by, Tier::Environment);
 }
 
@@ -209,7 +206,7 @@ fn gnoblin_shell_beats_the_directories() {
 #[test]
 fn config_kdl_does_not_take_part_in_the_lookup() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.touch("usr/share/gnoblin/shells/tiler.so");
     sandbox.write(
         "home/.config/gnoblin/config.kdl",
@@ -224,60 +221,38 @@ fn config_kdl_does_not_take_part_in_the_lookup() {
 #[test]
 fn a_config_kdl_that_cannot_be_read_does_not_stop_the_lookup() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.js");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.write("home/.config/gnoblin/config.kdl", "overview {\n");
     let selection = chosen(&sandbox);
     assert_eq!(selection.chosen_by, Tier::UserConfig);
     assert!(selection.warnings.is_empty(), "{:?}", selection.warnings);
 }
 
-// Tier 3: the conventional user shells.
+// Tier 3: the conventional user shell.
 
 #[test]
-fn each_conventional_extension_is_found_with_its_language() {
-    for (extension, language) in [
-        ("so", Language::Native),
-        ("py", Language::Python),
-        ("js", Language::JavaScript),
-        ("mjs", Language::JavaScript),
-        ("ts", Language::TypeScript),
-        ("mts", Language::TypeScript),
-    ] {
-        let sandbox = Sandbox::new();
-        let file = sandbox.touch(&format!("home/.config/gnoblin/shell.{extension}"));
-        let selection = chosen(&sandbox);
-        assert_eq!(selection.path, file, "{extension}");
-        assert_eq!(selection.language, language, "{extension}");
-        assert_eq!(selection.chosen_by, Tier::UserConfig, "{extension}");
-        assert_eq!(selection.name, "shell", "{extension}");
-    }
+fn the_conventional_shell_is_shell_so() {
+    let sandbox = Sandbox::new();
+    let file = sandbox.touch("home/.config/gnoblin/shell.so");
+    let selection = chosen(&sandbox);
+    assert_eq!(selection.path, file);
+    assert_eq!(selection.chosen_by, Tier::UserConfig);
+    assert_eq!(selection.name, "shell");
 }
 
 #[test]
-fn two_conventional_files_are_an_ambiguity() {
+fn a_conventional_file_of_another_extension_is_not_a_shell() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.so");
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    match run(&sandbox).expect_err("ambiguous") {
-        DiscoveryError::Ambiguous { candidates, trace, .. } => {
-            let names: Vec<_> = candidates.iter().filter_map(|candidate| candidate.path()).collect();
-            assert_eq!(
-                names,
-                vec![
-                    sandbox.at("home/.config/gnoblin/shell.so"),
-                    sandbox.at("home/.config/gnoblin/shell.ts")
-                ]
-            );
-            assert!(trace.is_some());
-        }
-        other => panic!("expected an ambiguity, got {other}"),
+    for extension in ["py", "js", "mjs", "ts", "mts"] {
+        sandbox.touch(&format!("home/.config/gnoblin/shell.{extension}"));
     }
+    assert_eq!(run(&sandbox), Ok(None));
 }
 
 #[test]
 fn a_conventional_file_beats_the_installed_shells() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/shell.py");
+    sandbox.touch("home/.config/gnoblin/shell.so");
     sandbox.touch("home/.local/share/gnoblin/shells/default.so");
     assert_eq!(chosen(&sandbox).chosen_by, Tier::UserConfig);
 }
@@ -285,7 +260,7 @@ fn a_conventional_file_beats_the_installed_shells() {
 #[test]
 fn an_old_init_file_is_not_a_conventional_shell() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.config/gnoblin/init.ts");
+    sandbox.touch("home/.config/gnoblin/init.so");
     sandbox.touch("home/.config/gnoblin/init.js");
     assert_eq!(run(&sandbox), Ok(None));
 }
@@ -293,7 +268,7 @@ fn an_old_init_file_is_not_a_conventional_shell() {
 #[test]
 fn a_directory_named_shell_is_not_a_conventional_shell() {
     let sandbox = Sandbox::new();
-    sandbox.dir("home/.config/gnoblin/shell.ts");
+    sandbox.dir("home/.config/gnoblin/shell.so");
     assert_eq!(run(&sandbox), Ok(None));
 }
 
@@ -313,15 +288,15 @@ fn the_only_user_shell_is_chosen() {
 fn a_shell_named_default_wins_inside_one_directory() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/aaa.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/default.py");
-    sandbox.touch("home/.local/share/gnoblin/shells/zzz.ts");
+    sandbox.touch("home/.local/share/gnoblin/shells/default.so");
+    sandbox.touch("home/.local/share/gnoblin/shells/zzz.so");
     assert_eq!(chosen(&sandbox).name, "default");
 }
 
 #[test]
 fn several_shells_without_a_default_are_an_ambiguity() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/lines.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/lines.so");
     sandbox.touch("home/.local/share/gnoblin/shells/tiler.so");
     match run(&sandbox).expect_err("ambiguous") {
         DiscoveryError::Ambiguous { candidates, .. } => {
@@ -336,8 +311,8 @@ fn several_shells_without_a_default_are_an_ambiguity() {
 fn two_forms_of_one_name_are_an_ambiguity_even_for_default() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/default.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/default.py");
-    sandbox.touch("home/.local/share/gnoblin/shells/other.js");
+    sandbox.touch("home/.local/share/gnoblin/shells/default/shell.so");
+    sandbox.touch("home/.local/share/gnoblin/shells/other.so");
     match run(&sandbox).expect_err("ambiguous") {
         DiscoveryError::Ambiguous { candidates, .. } => {
             let names: Vec<&str> = candidates.iter().map(|candidate| candidate.name.as_str()).collect();
@@ -350,7 +325,7 @@ fn two_forms_of_one_name_are_an_ambiguity_even_for_default() {
 #[test]
 fn a_launcher_and_a_module_of_one_name_are_an_ambiguity() {
     let sandbox = Sandbox::new();
-    sandbox.touch("home/.local/share/gnoblin/shells/foo.ts");
+    sandbox.touch("home/.local/share/gnoblin/shells/foo.so");
     sandbox.write("home/.local/share/gnoblin/shells/foo.toml", "path = \"/dev/null\"\n");
     assert!(matches!(run(&sandbox), Err(DiscoveryError::Ambiguous { .. })));
 }
@@ -359,7 +334,7 @@ fn a_launcher_and_a_module_of_one_name_are_an_ambiguity() {
 fn a_named_shell_with_two_forms_is_an_ambiguity() {
     let sandbox = Sandbox::new();
     sandbox.touch("home/.local/share/gnoblin/shells/foo.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/foo.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/foo/shell.so");
     let error = discover(&sandbox.environment, &Request::Name("foo".to_owned())).expect_err("ambiguous");
     assert!(
         matches!(error, DiscoveryError::Ambiguous { trace: None, .. }),
@@ -373,7 +348,9 @@ fn files_that_are_not_shells_are_not_candidates() {
     sandbox.touch("home/.local/share/gnoblin/shells/README.md");
     sandbox.touch("home/.local/share/gnoblin/shells/.hidden.so");
     sandbox.touch("home/.local/share/gnoblin/shells/libtiler.so.1");
-    sandbox.touch("home/.local/share/gnoblin/shells/Tiler.PY");
+    sandbox.touch("home/.local/share/gnoblin/shells/Tiler.SO");
+    sandbox.touch("home/.local/share/gnoblin/shells/lines.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/panel.ts");
     sandbox.dir("home/.local/share/gnoblin/shells/empty-dir");
     sandbox.touch("home/.local/share/gnoblin/shells/only.so");
     assert_eq!(chosen(&sandbox).name, "only");
@@ -452,7 +429,7 @@ fn nothing_anywhere_selects_nothing_so_the_built_in_desktop_runs() {
 fn a_shell_named_default_in_a_shells_directory_is_found_by_name() {
     let sandbox = Sandbox::new();
     sandbox.touch("usr/share/gnoblin/shells/default.so");
-    sandbox.touch("home/.local/share/gnoblin/shells/default.py");
+    sandbox.touch("home/.local/share/gnoblin/shells/default.so");
     let selection = discover(&sandbox.environment, &Request::Name("default".to_owned())).expect("found");
     assert_eq!(selection.found_in, Tier::UserShells);
 }
@@ -463,19 +440,19 @@ fn a_shell_named_default_in_a_shells_directory_is_found_by_name() {
 fn an_absolute_xdg_config_home_replaces_dot_config() {
     let mut sandbox = Sandbox::new();
     sandbox.environment.xdg_config_home = Some(sandbox.at("cfg"));
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    sandbox.touch("cfg/gnoblin/shell.py");
+    sandbox.touch("home/.config/gnoblin/shell.so");
+    sandbox.touch("cfg/gnoblin/shell.so");
     let selection = chosen(&sandbox);
-    assert_eq!(selection.path, sandbox.at("cfg/gnoblin/shell.py"));
+    assert_eq!(selection.path, sandbox.at("cfg/gnoblin/shell.so"));
 }
 
 #[test]
 fn a_relative_xdg_config_home_is_ignored() {
     let mut sandbox = Sandbox::new();
     sandbox.environment.xdg_config_home = Some(PathBuf::from("relative"));
-    sandbox.touch("home/.config/gnoblin/shell.ts");
-    sandbox.touch("work/relative/gnoblin/shell.py");
-    assert_eq!(chosen(&sandbox).path, sandbox.at("home/.config/gnoblin/shell.ts"));
+    sandbox.touch("home/.config/gnoblin/shell.so");
+    sandbox.touch("work/relative/gnoblin/shell.so");
+    assert_eq!(chosen(&sandbox).path, sandbox.at("home/.config/gnoblin/shell.so"));
 }
 
 #[test]
@@ -508,6 +485,6 @@ fn without_a_home_the_user_tiers_are_skipped_and_the_system_tiers_still_work() {
 fn a_relative_home_is_not_a_home() {
     let mut sandbox = Sandbox::new();
     sandbox.environment.home = Some(PathBuf::from("home"));
-    sandbox.touch("work/home/.config/gnoblin/shell.ts");
+    sandbox.touch("work/home/.config/gnoblin/shell.so");
     assert_eq!(run(&sandbox), Ok(None));
 }

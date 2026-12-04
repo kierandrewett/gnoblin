@@ -1,9 +1,9 @@
 //! The transaction gate: one transaction in flight, its reply matched to it by position, and a refused transaction's
 //! writes sent again.
 //!
-//! This is the part of the tree protocol that belongs to the protocol and not to a language, so every shell runtime
-//! shares it: the JavaScript shell (`gnoblin-js`) and the core library's own session ([`crate::session`]) both drive
-//! a [`TxGate`] and neither carries a copy. The rules:
+//! This is the part of the tree protocol that belongs to the protocol and not to a language, so it lives here and not in
+//! a shell: the core library's own session ([`crate::session`]) drives a [`TxGate`], and a shell over the core carries
+//! no copy. The rules:
 //!
 //! - One transaction is in flight. A second one built on the same base would be refused stale, so nothing is sent until
 //!   the reply has come and the mirror has reached the serial the reply names.
