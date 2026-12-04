@@ -172,7 +172,7 @@ impl SeatClaim {
 }
 
 /// The seat claim a trigger needs, in the compositor's own chord spelling (`<Shift><Super>1`), or none when the compositor has no claim for
-/// it (a wheel). A drag and a click of one button share a claim: the chord's press and release both reach the shell, and the shell tells a
+/// it (a wheel). A drag and a click of one button share a claim: the chord's press and release both reach the plugin, and the plugin tells a
 /// drag from a click by how far the pointer went.
 pub(in crate::model) fn claim_of(trigger: &ParsedTrigger) -> Option<SeatClaim> {
     let modifiers: String = trigger

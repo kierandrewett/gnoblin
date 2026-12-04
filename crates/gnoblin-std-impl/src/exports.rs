@@ -111,7 +111,11 @@ pub extern "C" fn gnoblin_std_init(ctx: abi::GnoblinCtx) -> i32 {
                     .map_err(|why| Fail::err(format!("gnoblin_std_init: {why}")))
             });
         match registered {
-            Ok(_) => abi::E_OK,
+            Ok(_) => {
+                // The host's own context, which never retires: every plugin generation of this thread shares its one object model.
+                crate::generation::set_host(ctx);
+                abi::E_OK
+            }
             Err(fail) => record(&fail),
         }
     }))

@@ -72,7 +72,7 @@ pub enum RawPolicy {
 /// captured only when `raw_services` is set.
 pub fn policy(role: &str, raw_services: bool) -> RawPolicy {
     match role {
-        "compositor" | "shell" | "portal" | "xr" => RawPolicy::Redacted,
+        "compositor" | "portal" | "xr" => RawPolicy::Redacted,
         "services" if raw_services => RawPolicy::Redacted,
         _ => RawPolicy::Off,
     }
@@ -322,8 +322,8 @@ mod tests {
         "INFO   compositor/ext  Initializing a xkbcommon handler with keymap query  target=smithay::input::keyboard",
         "WARN   compositor/cursor  cursor theme not found; using the default theme  theme=\"default\"",
         "ERROR  compositor/wayland  the socket is gone  area=\"ipc\"",
-        "DEBUG  shell/shell-vm    a frame  frames=3",
-        "TRACE  shell/js         a column padded to the widest component",
+        "DEBUG  plugin/plugin-vm    a frame  frames=3",
+        "TRACE  plugin/js         a column padded to the widest component",
     ];
 
     #[test]
@@ -408,7 +408,6 @@ mod tests {
     #[test]
     fn only_the_listed_roles_are_captured() {
         assert_eq!(policy("compositor", false), RawPolicy::Redacted);
-        assert_eq!(policy("shell", false), RawPolicy::Redacted);
         assert_eq!(policy("portal", false), RawPolicy::Redacted);
         assert_eq!(policy("xr", false), RawPolicy::Redacted);
         assert_eq!(policy("services", false), RawPolicy::Off);

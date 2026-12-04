@@ -1,6 +1,6 @@
 //! The configuration document: the typed sections built from a value tree.
 //!
-//! A document comes here as a [`Value`]: a shell's committed document, the last good one from the store, or `config.kdl`
+//! A document comes here as a [`Value`]: a plugin's committed document, the last good one from the store, or `config.kdl`
 //! after [`crate::kdl`] has read and lowered it. This module never evaluates a script and never reads a file: it owns what
 //! a setting *means*, so a misspelled key, an out-of-range number or an unknown spelling is caught once, with a path and
 //! an accepted-values hint, before any subsystem acts on it.
@@ -12,8 +12,8 @@
 //! reload.
 //!
 //! Four sections are *carried*: `keybindings`, `portals`, `animations` and `plugin-sections` (the sections of `config.kdl`
-//! that belong to plugins). Their values are callbacks, declarations and plugin settings that the shell, the
-//! window-management crate and the plugins own; this layer keeps them in the document, rewrites nothing inside them, and
+//! that belong to plugins). Their values are callbacks, declarations and plugin settings that the window-management crate and the
+//! plugins own; this layer keeps them in the document, rewrites nothing inside them, and
 //! validates nothing inside them. Carrying them is not the same as accepting them: a consumer that cannot use a rule still
 //! refuses it, and that refusal happens where the meaning is known.
 
@@ -38,8 +38,7 @@ use crate::value::Value;
 /// The generated list is compared against the recorded inventory in
 /// `tests/parity/contracts/config-keys.json` by `tests/contract.rs`. It includes
 /// `plugin-sections`, the table the document keeps the plugin sections of
-/// `config.kdl` under. There is no `shell` section: in `config.kdl` a node named
-/// `shell` is a plugin section like any other name that is not a core one.
+/// `config.kdl` under. Every other top-level node of `config.kdl` is a plugin section.
 pub use crate::generated::TOP_LEVEL_KEYS;
 
 /// Sections this layer keeps but does not interpret, generated from the schema.
@@ -326,7 +325,10 @@ mod tests {
             TOP_LEVEL_KEYS.windows(2).all(|pair| pair[0] < pair[1]),
             "the key list is the accepted-values hint, so it is kept sorted"
         );
-        assert!(!TOP_LEVEL_KEYS.contains(&"shell"), "shell is refused, not accepted");
+        assert!(
+            TOP_LEVEL_KEYS.contains(&"plugin-sections"),
+            "the plugin sections are kept"
+        );
         for section in CARRIED_SECTIONS {
             assert!(TOP_LEVEL_KEYS.contains(section), "{section} is carried but not known");
         }

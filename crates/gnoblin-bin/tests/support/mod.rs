@@ -1,6 +1,6 @@
-//! What the tests that run a shell against a real compositor share: a real Wayland client that maps toplevels with a
+//! What the tests that run a plugin against a real compositor share: a real Wayland client that maps toplevels with a
 //! buffer, and the scene read back through a tree observer connection, so a test asserts what the compositor holds and
-//! not what the shell believes.
+//! not what the plugin believes.
 //!
 //! Each test crate uses its own part of this, so what one does not call is not dead.
 #![allow(dead_code)]
@@ -42,13 +42,13 @@ pub fn stock_providers() -> gnoblin_compositor::providers::ProviderSlots {
         .expect("the slot is free");
     slots
 }
-pub mod native_shell;
+pub mod native_plugin;
 
-/// Ends a thread a harness started (the compositor's, the shell's) and returns what it returned.
+/// Ends a thread a harness started (the compositor's, the plugin's) and returns what it returned.
 ///
-/// A panic of the thread (an `expect` of the shell that could not attach, of the compositor that stopped with an error) is the test's
+/// A panic of the thread (an `expect` of the plugin that could not attach, of the compositor that stopped with an error) is the test's
 /// failure, so it is raised again here with the thread's own message, which `let _ = thread.join()` throws away: a green test would then
-/// have run with no shell, or over a compositor that had died. The one case that returns `None` is a test already unwinding: a panic
+/// have run with no plugin, or over a compositor that had died. The one case that returns `None` is a test already unwinding: a panic
 /// out of a destructor then aborts the whole test process, every other test of the binary with it, so the thread's panic, which its
 /// own hook has printed, stays what is reported. A harness calls this from its explicit `finish` on the way out of a test and from
 /// its `Drop`, which is the same call.
@@ -154,7 +154,7 @@ pub fn seat_has_device(ipc: &Path, name: &str) -> bool {
     })
 }
 
-/// Plugs a keyboard into a headless session and waits until the seat lists it, so that a shell that starts afterwards
+/// Plugs a keyboard into a headless session and waits until the seat lists it, so that a plugin that starts afterwards
 /// finds it in `gnoblin.input.devices`. A headless session has no input device of its own, and a device setting such
 /// as `Keyboard.repeatDelay` is written through one.
 pub fn plug_keyboard(input: &gnoblin_compositor::InputTap, ipc: &Path) {
@@ -217,7 +217,7 @@ pub fn take_lock(ipc: &Path) {
 
 /// An observer that stays attached and follows the compositor's changes, so what it reports is what the compositor
 /// has published up to now and not what a snapshot taken in one of its frames happened to hold. A window's `x`
-/// and `y` that the compositor itself places (no shell holds the tree) reach an observer only as changes.
+/// and `y` that the compositor itself places (no plugin holds the tree) reach an observer only as changes.
 pub struct Watcher {
     windows: Arc<Mutex<BTreeMap<u64, Window>>>,
     history: Arc<Mutex<Vec<(String, f64, f64)>>>,
@@ -422,7 +422,7 @@ pub const STATE_TILED_BOTTOM: u32 = 8;
 
 /// What the pointer of a Wayland client has been told, shared so that a test can read it inside a wait that holds the
 /// client. The compositor gives a client the pointer events of the windows it owns, and withholds the press of a
-/// button that a claimed chord takes for the shell, so a press that this client heard is one nobody claimed.
+/// button that a claimed chord takes for the plugin, so a press that this client heard is one nobody claimed.
 #[derive(Clone, Default)]
 pub struct PointerLog {
     presses: Arc<AtomicU32>,
@@ -442,7 +442,7 @@ impl PointerLog {
 }
 
 /// The keys the compositor has given the client's keyboard, shared like [`PointerLog`]. The compositor withholds the
-/// final key of a chord that a shell claimed, so a key this client heard is one nobody claimed. The modifiers are heard
+/// final key of a chord that a plugin claimed, so a key this client heard is one nobody claimed. The modifiers are heard
 /// either way: they are not the chord until the key that ends it comes.
 #[derive(Clone, Default)]
 pub struct KeyLog {
@@ -508,7 +508,7 @@ pub struct Mapper {
     wm_base: xdg_wm_base::XdgWmBase,
     globals: GlobalList,
     /// Whether the windows ask for server-side decorations (`xdg-decoration`) before they first commit, as a GTK or
-    /// Qt client that wants the shell's title bar does. A client that does not is one that draws its own.
+    /// Qt client that wants the plugin's title bar does. A client that does not is one that draws its own.
     server_side: bool,
     /// The window geometry (`xdg_surface.set_window_geometry`: x, y, width, height in surface coordinates) every window
     /// sets before its first buffer, as a client that draws a title bar outside its main surface does.
@@ -558,8 +558,8 @@ impl Mapper {
     }
 
     /// Makes every window this client maps from now on ask the compositor for server-side decorations before its
-    /// first commit, the way a toolkit that wants the shell's title bar does. Without it the client draws its own
-    /// title bar and the shell gives it none.
+    /// first commit, the way a toolkit that wants the plugin's title bar does. Without it the client draws its own
+    /// title bar and the plugin gives it none.
     #[must_use]
     pub fn requesting_server_side(mut self) -> Self {
         self.server_side = true;

@@ -1,12 +1,12 @@
 [package]
 name = "gnoblin-macros"
-description = "The attribute macros of the Gnoblin shell SDK: #[gnoblin::main] exports the shell's one entry symbol."
+description = "The attribute macros of the Gnoblin plugin SDK: #[gnoblin::main] exports the plugin's one entry symbol."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 
 [lib]

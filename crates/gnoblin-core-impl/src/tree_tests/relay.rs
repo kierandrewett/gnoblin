@@ -86,7 +86,7 @@ fn the_engine_boots_from_the_core_s_mirror_and_opening_the_view_is_not_refused_a
         session::with(|s| s.tree_ref().unwrap().serial())
     );
     assert!(seen.contains(&WINDOW) && seen.contains(&SEAT));
-    // A second `tree_attach` of the same shell finds the tree it holds.
+    // A second `tree_attach` of the same plugin finds the tree it holds.
     // SAFETY: `tree_attach` is a function of the core's table.
     assert_eq!(unsafe { (api().tree_attach)(rig.ctx(), abi::ATTACH_HOLDER) }, abi::E_OK);
 }

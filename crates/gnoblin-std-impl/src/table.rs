@@ -524,7 +524,7 @@ unsafe extern "C" fn collection_listen(
             }
             // Every check has passed: from here the library owns `user`.
             st.regs
-                .insert(id, Rc::new(RegData::new(collection, event, cb, user, drop_user)));
+                .insert(id, Rc::new(RegData::new(ctx, collection, event, cb, user, drop_user)));
             st.track(collection);
             if flags & gnoblin_std_abi::STD_LISTEN_REPLAY != 0 && event == gnoblin_std_abi::STD_EVENT_ADDED {
                 for member in st.items(collection) {

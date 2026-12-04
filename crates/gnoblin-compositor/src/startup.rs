@@ -127,19 +127,12 @@ impl StartupDocument {
         let Some(store) = Store::from_env() else {
             return Self::from_config_file(ConfigSource::new(path, gnoblin_kdl::Options::default()), None);
         };
-        // Where the document is kept while there is no `config.kdl`: under the shell that runs.
-        let shell_home = gnoblin_config::locate_shell(&environment)
-            .ok()
-            .map(|located| DocumentHome::new(store.clone(), located.path().to_path_buf()));
-        let source = ConfigSource::new(path.clone(), gnoblin_kdl::Options::default())
-            .with_shell_home(shell_home.clone())
-            .with_store(Some(store.clone()));
-        let home = if source.exists() {
-            Some(DocumentHome::new(store, path))
-        } else {
-            shell_home
-        };
-        Self::from_config_file(source, home)
+        // The document is kept under `config.kdl`'s path, whether or not the file exists yet: no plugin has a document of its own.
+        let home = DocumentHome::new(store.clone(), path.clone());
+        let source = ConfigSource::new(path, gnoblin_kdl::Options::default())
+            .with_shell_home(Some(home.clone()))
+            .with_store(Some(store));
+        Self::from_config_file(source, Some(home))
     }
 
     /// The document `source`'s `config.kdl` says, kept in `home` when there is one.

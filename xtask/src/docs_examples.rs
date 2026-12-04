@@ -4,8 +4,8 @@
 //!
 //! Checks every fenced Rust example (see `docs_blocks`) of a page of `docs/` or of `infra/site/reference-src/`, and every
 //! Rust schema example, against the SDK: `cargo check` of one module per example in a crate that depends on `gnoblin`, the one crate a
-//! shell names. Passing proves the example parses, resolves and type- and borrow-checks against the SDK crates. Nothing is linked or run:
-//! whether an example does the right thing in a session is what the example shells of `examples/` and their tests prove. A failure names
+//! plugin names. Passing proves the example parses, resolves and type- and borrow-checks against the SDK crates. Nothing is linked or run:
+//! whether an example does the right thing in a session is what the example plugins of `examples/` and their tests prove. A failure names
 //! the page and the line in it: `docs/guides/shortcuts.md:14:9: rust: error[E0425]: ...`.
 //!
 //! A fence with `skip="reason"` stays on the page and out of the check; the run lists every skip with its reason.
@@ -24,10 +24,10 @@ const SCRATCH: &str = "target/docs-examples";
 /// The Markdown the API reference renders besides `docs/`: its Rust examples are checked like a page's.
 const REFERENCE_SRC: &str = "infra/site/reference-src";
 
-/// The paths a shell author must not be taught. The closer a name is to the root of a package, the more public it is: the classes of the
+/// The paths a plugin author must not be taught. The closer a name is to the root of a package, the more public it is: the classes of the
 /// object model are written in `objects` modules and re-exported at the root, and the pages and the examples name the root. The rest is
 /// plumbing: the host layer (`gnoblin::host`), the entry macro's support module and the library handle the std library attaches with. A
-/// shell names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate re-exports.
+/// plugin names the `gnoblin` crate and nothing under it: `gnoblin_core` and `gnoblin_std` are the halves that crate re-exports.
 const INTERNAL_PATHS: &[&str] = &[
     "gnoblin_core",
     "gnoblin_std",
@@ -77,7 +77,7 @@ fn internal_lines_in_page(place: &str, text: &str) -> Vec<String> {
     found
 }
 
-/// Every place a shell author reads code: the code of every page of `docs/` and `infra/site/reference-src/` and the shells of `examples/`.
+/// Every place a plugin author reads code: the code of every page of `docs/` and `infra/site/reference-src/` and the plugins of `examples/`.
 /// None of them may name an internal path of the SDK.
 fn internal_imports(repo: &Path) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
@@ -92,7 +92,7 @@ fn internal_imports(repo: &Path) -> Result<Vec<String>, String> {
         found.extend(internal_lines_in_page(&place, &text));
     }
     let mut sources = Vec::new();
-    shell_sources(&repo.join("examples"), &mut sources)?;
+    plugin_sources(&repo.join("examples"), &mut sources)?;
     for source in sources {
         let text = fs::read_to_string(&source).map_err(|error| format!("cannot read {}: {error}", source.display()))?;
         let place = source.strip_prefix(repo).unwrap_or(&source).display().to_string();
@@ -109,7 +109,7 @@ fn internal_imports(repo: &Path) -> Result<Vec<String>, String> {
 const HOST_LAYER_EXAMPLES: [&str; 1] = ["examples/10-hot-reload"];
 
 /// The Rust sources under `dir`, without descending into a `target` directory.
-fn shell_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn plugin_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(());
     };
@@ -119,7 +119,7 @@ fn shell_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
             .path();
         if path.is_dir() {
             if path.file_name().is_some_and(|name| name != "target") {
-                shell_sources(&path, out)?;
+                plugin_sources(&path, out)?;
             }
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             out.push(path);

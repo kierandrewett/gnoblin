@@ -1,7 +1,7 @@
-//! The programs a shell starts, and the state it keeps across reloads.
+//! The programs a plugin starts, and the state it keeps across reloads.
 //!
 //! A program is started through `gnoblin-plugin-host`'s `Processes` (one waiter thread per child, a process group of its own, a
-//! timeout and bounded capture), which the shell's session owns. Ownership follows the generation: a program a generation's `init`
+//! timeout and bounded capture), which the plugin's session owns. Ownership follows the generation: a program a generation's `init`
 //! starts waits until that generation takes over (`Session::activated`), and one a reload's generation starts again with the same
 //! arguments is adopted, not doubled; a program a handler starts belongs to the user and a reload leaves it running.
 #![allow(unsafe_code)]
@@ -21,7 +21,7 @@ use gnoblin_plugin_host::generation::CallbackOutcome;
 use gnoblin_plugin_host::handle::{decode, encode};
 use gnoblin_plugin_host::process::{ProcessCode, SpawnOptions, StreamMode};
 
-use crate::events::ShellEvent;
+use crate::events::PluginEvent;
 use crate::guard::set_code_error;
 use crate::memory;
 use crate::registry::{self, Subscription, check_ctx};
@@ -40,7 +40,7 @@ fn stream(mode: u32, what: &str) -> Result<StreamMode, String> {
     }
 }
 
-/// The options of a spawn, read from the shell's struct (or the defaults when there is none).
+/// The options of a spawn, read from the plugin's struct (or the defaults when there is none).
 ///
 /// # Safety
 ///
@@ -161,10 +161,10 @@ pub(crate) unsafe fn spawn(
         let user_word = user as usize;
         let subscription = Subscription {
             matches: Box::new(
-                move |event: &ShellEvent| matches!(event, ShellEvent::Exit(exit) if exit.process == process),
+                move |event: &PluginEvent| matches!(event, PluginEvent::Exit(exit) if exit.process == process),
             ),
-            call: Arc::new(move |event: &ShellEvent| {
-                let ShellEvent::Exit(exit) = event else {
+            call: Arc::new(move |event: &PluginEvent| {
+                let PluginEvent::Exit(exit) = event else {
                     return CallbackOutcome::Handled;
                 };
                 let text = |value: &Option<String>| value.as_deref().map_or(GnoblinStr::EMPTY, GnoblinStr::borrowed);
@@ -191,7 +191,7 @@ pub(crate) unsafe fn spawn(
         match registry::subscribe(ctx, "spawn", subscription, user, drop_user) {
             Ok(id) => reg.store(id, Ordering::Release),
             Err(code) => {
-                // The program is running and nobody can hear it end; it is not the shell's any more.
+                // The program is running and nobody can hear it end; it is not the plugin's any more.
                 let _ = session::with(|session| session.kill(started.id, "term"));
                 return code;
             }

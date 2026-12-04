@@ -1,7 +1,7 @@
 //! The Gnoblin configuration document: what a setting means, and what to do when
 //! one is wrong.
 //!
-//! A document arrives as a neutral tree ([`Value`]): the document a shell commits, or `config.kdl` and the files it includes,
+//! A document arrives as a neutral tree ([`Value`]): the document a plugin commits, or `config.kdl` and the files it includes,
 //! which [`kdl`] reads and lowers. This crate validates that tree into a typed [`Config`], merges layered documents, keeps
 //! what it can when a section is broken, and stores the accepted document so a broken edit cannot cost the session its
 //! settings.
@@ -41,9 +41,8 @@
 //!    holding a non-finite number, is refused at the root.
 //! 10. **The stored document is readable by another user.** `0700` directory,
 //!     `0600` file, owned by this user, or the load refuses.
-//! 11. **The config path depends on who asked.** One [`locate`] answers with one
-//!     order and one file name: a `config.kdl` is preferred over the shell's file, and only without one does shell
-//!     discovery select the file.
+//! 11. **The config path depends on who asked.** One [`locate`] answers with one file name, `config.kdl` in the config
+//!     directory, whichever plugins run.
 //! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
 //!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
@@ -83,13 +82,13 @@ pub mod model;
 pub mod notifications;
 /// The compositor settings a configuration observer sets by key: every key, its value kind, default and encoding.
 pub mod observer;
-/// A shell that owns some keys of the document: laying them over the document in force and taking back what an earlier commit set.
+/// A plugin that owns some keys of the document: laying them over the document in force and taking back what an earlier commit set.
 pub mod patch;
 /// Dotted paths that name a setting in diagnostics.
 pub mod path;
 /// Validation problems and the report that carries all of them.
 pub mod problem;
-/// The neutral value tree that the shell hands over.
+/// The neutral value tree that a plugin hands over.
 pub mod value;
 
 /// The document, generated from `schema/config.toml` by `build.rs`.
@@ -124,8 +123,8 @@ pub use keyring::{
 };
 /// The last-good store, its on-disk format version and its load result.
 pub use last_good::{FORMAT, Resolution, Status, Store, StoreError, StoredDocument};
-/// Config path lookup: the located path, the tier that chose it, and the environment the lookup reads.
-pub use locate::{ConfigPath, Environment, LocateError, Tier, locate, locate_shell};
+/// Config path lookup: the located path and the environment the lookup reads.
+pub use locate::{ConfigPath, Environment, LocateError, locate};
 /// Reads the `logging` section from the environment before the subscriber exists.
 pub use logging::{logging_from_environment, logging_in};
 /// Merges layered documents into one, last layer wins.

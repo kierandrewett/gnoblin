@@ -1,14 +1,14 @@
 //! Std in the compositor's own process, for the stock session.
 //!
-//! A session whose shell is not a native module run in process has no
-//! shell that links std, so nothing would register the stock window manager, portal dialogs or configuration observer, and the
+//! A session whose plugin is not a native module run in process has no
+//! plugin that links std, so nothing would register the stock window manager, portal dialogs or configuration observer, and the
 //! desktop users get would run `NullWm` and refuse every portal request `no-ui`. The compositor role therefore opens
 //! `libgnoblin-std.so.1` itself, when the library is installed, and asks it to register its defaults on a context of the
-//! host's own: not a shell generation, so the registrations live as long as the process and survive every shell reload.
+//! host's own: not a plugin generation, so the registrations live as long as the process and survive every plugin reload.
 //!
 //! The library is found through `$GNOBLIN_STD_DIR`, then beside the core (`<libdir>/libgnoblin-std.so.1`, which is where an
 //! install and a build tree put it), then by its name through the dynamic loader's own search
-//! (`gnoblin_plugin_host::std_library::candidates`, the rule a native shell that links std is loaded by too). A session that
+//! (`gnoblin_plugin_host::std_library::candidates`, the rule a native plugin that links std is loaded by too). A session that
 //! cannot find it runs core-only, says so once, and works: `NullWm` and `no-ui` are the safe defaults, not failures.
 //!
 //! This module names no std crate. It opens a library by name and calls the one function the library exports for this
@@ -58,7 +58,7 @@ fn error_text() -> String {
 }
 
 /// Opens std and registers its defaults on a context of the host's own. Call it on the thread that then runs the compositor:
-/// the context belongs to the calling thread, as a shell's belongs to its shell thread.
+/// the context belongs to the calling thread, as a plugin's belongs to its plugin thread.
 pub fn install() -> StdHostOutcome {
     let tried = std_library::candidates();
     let mut why = Vec::new();

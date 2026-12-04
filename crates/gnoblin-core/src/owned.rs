@@ -1,7 +1,7 @@
-//! Owned values: what a shell reads from a node and writes to one.
+//! Owned values: what a plugin reads from a node and writes to one.
 //!
-//! [`ShellValue`](crate::host::ShellValue) borrows from a callback's arguments and cannot be kept. [`Value`] owns its data, converts from
-//! the Rust types a shell has (`10.0`, `"title"`, `true`, a [`NodeId`]) and crosses the ABI as a `GnoblinValue` that borrows from
+//! [`PluginValue`](crate::host::PluginValue) borrows from a callback's arguments and cannot be kept. [`Value`] owns its data, converts from
+//! the Rust types a plugin has (`10.0`, `"title"`, `true`, a [`NodeId`]) and crosses the ABI as a `GnoblinValue` that borrows from
 //! it only for the call.
 #![allow(unsafe_code)]
 
@@ -9,7 +9,7 @@ use core::ffi::c_void;
 
 use gnoblin_core_abi::{self as abi, GnoblinStr, GnoblinValue};
 
-use crate::value::{NodeId, ShellValue};
+use crate::value::{NodeId, PluginValue};
 
 /// A property value, one variant per kind the tree carries.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,22 +71,22 @@ impl Value {
     }
 
     /// Copies a borrowed value out of a callback.
-    pub fn from_shell(value: &ShellValue<'_>) -> Option<Value> {
+    pub fn from_shell(value: &PluginValue<'_>) -> Option<Value> {
         Some(match value {
-            ShellValue::Bool(value) => Value::Bool(*value),
-            ShellValue::Int(value) => Value::Int(*value),
-            ShellValue::Uint(value) => Value::Uint(*value),
-            ShellValue::Double(value) => Value::Double(*value),
-            ShellValue::Text(value) => Value::Text((*value).to_owned()),
-            ShellValue::Node(value) => Value::Node(*value),
-            ShellValue::List(items) => Value::List(
+            PluginValue::Bool(value) => Value::Bool(*value),
+            PluginValue::Int(value) => Value::Int(*value),
+            PluginValue::Uint(value) => Value::Uint(*value),
+            PluginValue::Double(value) => Value::Double(*value),
+            PluginValue::Text(value) => Value::Text((*value).to_owned()),
+            PluginValue::Node(value) => Value::Node(*value),
+            PluginValue::List(items) => Value::List(
                 items
                     .iter()
                     .filter_map(|item| Value::from_shell(item)?.as_f64())
                     .collect(),
             ),
-            ShellValue::Texts(items) => Value::Texts(items.iter().map(|item| (*item).to_owned()).collect()),
-            ShellValue::Bytes(value) => Value::Bytes((*value).to_vec()),
+            PluginValue::Texts(items) => Value::Texts(items.iter().map(|item| (*item).to_owned()).collect()),
+            PluginValue::Bytes(value) => Value::Bytes((*value).to_vec()),
             _ => return None,
         })
     }
@@ -97,8 +97,8 @@ impl Value {
     ///
     /// `raw` must be a value the core filled in, whose pointers are valid for the call.
     pub(crate) unsafe fn from_raw(raw: &GnoblinValue) -> Option<Value> {
-        // SAFETY: the caller guarantees the pointers match the kind, which is what `ShellValue::from_raw` needs.
-        Value::from_shell(&unsafe { ShellValue::from_raw(raw) })
+        // SAFETY: the caller guarantees the pointers match the kind, which is what `PluginValue::from_raw` needs.
+        Value::from_shell(&unsafe { PluginValue::from_raw(raw) })
     }
 
     /// Calls `f` with the value as the ABI struct, borrowing from `self` for the call.

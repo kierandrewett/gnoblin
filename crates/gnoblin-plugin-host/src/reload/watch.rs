@@ -1,4 +1,4 @@
-//! Watches the files a native shell is loaded from and turns a change into a reload request.
+//! Watches the files a native plugin is loaded from and turns a change into a reload request.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -9,10 +9,10 @@ use crate::watch::{ConfigWatcher, ReloadRequest, WatchError};
 
 use super::{ReloadController, ReloadTrigger};
 
-/// Watches the module file of a native shell (and, for a launcher file, the launcher and its target), so that a rebuild
-/// reloads the shell.
+/// Watches the module file of a native plugin (and, for a symlink, the file it points at), so that a rebuild reloads the
+/// plugin.
 ///
-/// Only those files matter: a shell's build directory (`target/debug`) is full of files a build writes that are not the
+/// Only those files matter: a plugin's build directory (`target/debug`) is full of files a build writes that are not the
 /// library, and a reload for each would be a reload for nothing. A symlink is watched at both ends, because the build
 /// writes the target and the user may have replaced the link. The files need not exist yet: a build that has not finished
 /// leaves none, and its arrival is the event.
@@ -29,7 +29,7 @@ impl std::fmt::Debug for ModuleWatch {
 }
 
 impl ModuleWatch {
-    /// Watches `files` (each a module, a launcher or a launcher's target) with `debounce` of quiet after an event.
+    /// Watches `files` (each a module, or the target of one that is a link) with `debounce` of quiet after an event.
     ///
     /// # Errors
     ///
@@ -111,7 +111,7 @@ mod tests {
     fn a_rebuild_of_the_module_is_a_request_and_its_neighbours_are_not() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let root = fs::canonicalize(dir.path()).expect("the dir exists");
-        let module = root.join("libshell.so");
+        let module = root.join("libplugin.so");
         fs::write(&module, b"v1").expect("write");
         let watch = ModuleWatch::new(std::slice::from_ref(&module), DEBOUNCE).expect("a watch");
 
@@ -128,7 +128,7 @@ mod tests {
     fn a_module_that_does_not_exist_yet_is_seen_when_the_build_creates_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let root = fs::canonicalize(dir.path()).expect("the dir exists");
-        let module = root.join("libshell.so");
+        let module = root.join("libplugin.so");
         let watch = ModuleWatch::new(std::slice::from_ref(&module), DEBOUNCE).expect("a watch");
         fs::write(&module, b"v1").expect("write");
         assert!(watch.next_request(PATIENCE).is_some(), "its arrival is the event");
@@ -140,9 +140,9 @@ mod tests {
         let root = fs::canonicalize(dir.path()).expect("the dir exists");
         let build = root.join("target");
         fs::create_dir(&build).expect("mkdir");
-        let real = build.join("libshell.so");
+        let real = build.join("libplugin.so");
         fs::write(&real, b"v1").expect("write");
-        let link = root.join("shell.so");
+        let link = root.join("plugin.so");
         std::os::unix::fs::symlink(&real, &link).expect("symlink");
         let watch = ModuleWatch::new(std::slice::from_ref(&link), DEBOUNCE).expect("a watch");
         fs::write(&real, b"v2").expect("write");
@@ -154,7 +154,7 @@ mod tests {
     fn a_change_is_forwarded_to_the_controller_as_one_request() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let root = fs::canonicalize(dir.path()).expect("the dir exists");
-        let module = root.join("libshell.so");
+        let module = root.join("libplugin.so");
         fs::write(&module, b"v1").expect("write");
         let watch = ModuleWatch::new(std::slice::from_ref(&module), DEBOUNCE).expect("a watch");
         let controller = ReloadController::new();

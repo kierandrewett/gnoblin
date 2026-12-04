@@ -58,7 +58,7 @@ enum Provider {
 
 /// Who holds each kind of provider, and who waits for it.
 ///
-/// A reload stages the next generation of a shell while the serving one still holds its providers. The staged one's
+/// A reload stages the next generation of a plugin while the serving one still holds its providers. The staged one's
 /// registration cannot be refused `E_BUSY` (it would then have no providers once the old one retires), so it waits here and
 /// takes the slot when the holder's registration ends. A registration from any other module is refused as usual.
 #[derive(Default)]
@@ -118,7 +118,7 @@ fn install(
     .map_err(|_| ())
 }
 
-/// A provider's registration ended: its slot is free, and a staged generation of the same shell that was waiting for it takes it.
+/// A provider's registration ended: its slot is free, and a staged generation of the same plugin that was waiting for it takes it.
 fn ended(slots: &ProviderSlots, kind: u32, owner: u64, cell: &Cell) {
     let id = cell.lock().unwrap_or_else(PoisonError::into_inner).take();
     let mut holders = lock_holders();
@@ -197,7 +197,7 @@ pub(crate) fn register_in(
             encode(KIND_REG, reg_id)
         }
         Err(()) => {
-            // Taken. A staged generation of the shell that holds it is a reload in progress: it waits its turn.
+            // Taken. A staged generation of the plugin that holds it is a reload in progress: it waits its turn.
             let holder = holders.held.get(&kind).copied();
             drop(holders);
             let reloading = holder.is_some_and(|holder| {
@@ -458,15 +458,15 @@ mod tests {
     }
 
     #[test]
-    fn a_staged_generation_of_the_same_shell_waits_for_the_serving_one_and_takes_the_slot_when_it_ends() {
+    fn a_staged_generation_of_the_same_plugin_waits_for_the_serving_one_and_takes_the_slot_when_it_ends() {
         let _serial = serial();
         let slots = ProviderSlots::new();
-        let serving = generation("shell.so");
+        let serving = generation("plugin.so");
         assert_ne!(register_wm(&slots, serving.ctx), 0);
 
         // The reload stages the next generation while the old one serves.
         let next = Gen {
-            ctx: registry::new_context("shell.so", 1, false),
+            ctx: registry::new_context("plugin.so", 1, false),
         };
         let reg = register_wm(&slots, next.ctx);
         assert_ne!(reg, 0, "a reload's staged generation is not refused: {}", last_error());

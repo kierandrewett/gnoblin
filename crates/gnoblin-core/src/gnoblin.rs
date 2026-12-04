@@ -1,8 +1,8 @@
-//! The shell's handle on the compositor: [`Host`], and the registration wrappers behind it.
+//! The plugin's handle on the compositor: [`Host`], and the registration wrappers behind it.
 //!
 //! Each registration the core accepts holds a `user` pointer and a `drop_user` function. The wrappers here box the
 //! closure, hand the core the box as `user`, and give it a monomorphised trampoline and drop function, so a closure is
-//! called on the shell thread, dropped exactly once, and never called after its generation retires. The trampolines
+//! called on the plugin thread, dropped exactly once, and never called after its generation retires. The trampolines
 //! also catch panics: a panic never unwinds out of an `extern "C"` function, and the panic hook installed at `init`
 //! (`private::init`) has already reported it to the core's log by the time the trampoline returns `E_PANIC`.
 #![allow(unsafe_code)]
@@ -24,7 +24,7 @@ use crate::events::Slot;
 use crate::sys;
 use crate::value::{CatalogMember, Class, MemberKind, NodeId, SignalEvent};
 
-/// Registrations this shell copy made, callbacks of it that ran, and `drop_user` calls that ran. The lifetime tests read
+/// Registrations this plugin copy made, callbacks of it that ran, and `drop_user` calls that ran. The lifetime tests read
 /// them through the entry descriptor's `stats` to prove a retired generation is never called again.
 pub(crate) static REGISTERED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CALLS: AtomicU64 = AtomicU64::new(0);
@@ -35,9 +35,9 @@ pub(crate) static DROPS: AtomicU64 = AtomicU64::new(0);
 pub enum LogLevel {
     /// Something failed.
     CoreError,
-    /// Something is wrong but the shell carries on.
+    /// Something is wrong but the plugin carries on.
     Warn,
-    /// Something is wrong that the shell's author must read: a warning that is also a sentence for the shell's diagnostics, said once
+    /// Something is wrong that the plugin's author must read: a warning that is also a sentence for the plugin's diagnostics, said once
     /// per site of the generation.
     Notice,
     /// Ordinary progress.
@@ -66,13 +66,13 @@ impl LogLevel {
 pub struct ModuleInfo {
     /// The generation number of this load.
     pub generation: u64,
-    /// How many times this shell was reloaded before this load.
+    /// How many times this plugin was reloaded before this load.
     pub reload_count: u32,
-    /// Whether the shell host runs in the isolated child process.
+    /// Whether the plugin host runs in the isolated child process.
     pub isolate: bool,
     /// The path of the module as it was asked for.
     pub module_path: String,
-    /// A directory the shell may keep state in across reloads, empty when there is none.
+    /// A directory the plugin may keep state in across reloads, empty when there is none.
     pub state_dir: String,
 }
 
@@ -95,7 +95,7 @@ pub struct CoreStats {
 /// retires, or until [`unsubscribe`](Subscription::unsubscribe).
 ///
 /// Dropping a `Subscription` does **not** unsubscribe: `g.on_client_created(...)` as a statement is the ordinary way to listen
-/// for the life of the shell, and a guard that undid it silently would be a trap. [`scoped`](Subscription::scoped) is the guard
+/// for the life of the plugin, and a guard that undid it silently would be a trap. [`scoped`](Subscription::scoped) is the guard
 /// that does unsubscribe on drop.
 #[derive(Clone)]
 pub struct Subscription {
@@ -153,11 +153,11 @@ struct Shared {
     attached: Cell<bool>,
     classes: RefCell<HashMap<String, Class>>,
     members: RefCell<HashMap<(u32, u32, String), CatalogMember>>,
-    /// The seat the shell's input belongs to, once found.
+    /// The seat the plugin's input belongs to, once found.
     seat: Cell<Option<NodeId>>,
 }
 
-/// The handle a shell uses to talk to the compositor. It belongs to one generation of the shell and to the shell thread:
+/// The handle a plugin uses to talk to the compositor. It belongs to one generation of the plugin and to the plugin thread:
 /// it is `Clone` (cheap, and every clone shares what the SDK has looked up) but neither `Send` nor `Sync`. To act from
 /// another thread, take a [`Poster`] and post work back.
 ///
@@ -194,7 +194,7 @@ impl Host {
     }
 
     #[cfg(feature = "next-minor")]
-    /// Whether the installed core has the function whose field ends at `field_end` (see `gnoblin_core_abi::table_has`). A shell
+    /// Whether the installed core has the function whose field ends at `field_end` (see `gnoblin_core_abi::table_has`). A plugin
     /// built against a newer minor than the core it runs on asks before it calls a function the older core lacks.
     pub(crate) fn has(&self, field_end: usize) -> bool {
         abi::table_has(self.shared.api.size, field_end)
@@ -210,7 +210,7 @@ impl Host {
         installed_abi_version()
     }
 
-    /// A handle other threads may hold to log and to post work to the shell thread.
+    /// A handle other threads may hold to log and to post work to the plugin thread.
     pub fn poster(&self) -> Poster {
         Poster {
             api: self.shared.api,
@@ -271,7 +271,7 @@ impl Host {
         })
     }
 
-    /// Asks the host to reload this shell. Takes effect after the current callback returns.
+    /// Asks the host to reload this plugin. Takes effect after the current callback returns.
     pub fn request_reload(&self) -> Result<()> {
         // SAFETY: `request_reload` takes only the context handle.
         check(unsafe { (self.api().request_reload)(self.ctx()) })
@@ -293,7 +293,7 @@ impl Host {
             f: Some(hook),
             g: self.clone(),
         }));
-        // SAFETY: `slot` is a leaked `Box<Slot<Option<F>>>`; the core hands it back to `shutdown_tramp::<F>` on the shell thread and
+        // SAFETY: `slot` is a leaked `Box<Slot<Option<F>>>`; the core hands it back to `shutdown_tramp::<F>` on the plugin thread and
         // to `drop_slot::<Slot<Option<F>>>` exactly once. On failure the core has not adopted it and it is reclaimed below.
         let reg = unsafe {
             (self.api().on_shutdown)(
@@ -399,8 +399,8 @@ impl Host {
         self.on_signal(None, class, signal.id, f)
     }
 
-    /// Runs queued work and delivers queued events, waiting up to `timeout_ms` for the first. Only a shell that runs its
-    /// own loop calls this; the default shell never does. Returns how many callbacks ran.
+    /// Runs queued work and delivers queued events, waiting up to `timeout_ms` for the first. Only a plugin that runs its
+    /// own loop calls this; the default plugin never does. Returns how many callbacks ran.
     pub fn dispatch(&self, timeout_ms: u32) -> Result<u32> {
         // SAFETY: `dispatch` takes the context handle and an integer.
         let rc = unsafe { (self.api().dispatch)(self.ctx(), timeout_ms) };
@@ -424,7 +424,7 @@ impl Host {
         }
     }
 
-    /// Keeps `bytes` under `key` for the next generation of this shell (a reload), with a `version` of the caller's choosing. The
+    /// Keeps `bytes` under `key` for the next generation of this plugin (a reload), with a `version` of the caller's choosing. The
     /// store is dropped when the compositor restarts and holds at most 16 MiB.
     pub fn keep_state(&self, key: &str, bytes: &[u8], version: u32) -> Result<()> {
         // SAFETY: `state_put` reads `key_len` and `len` bytes at the pointers for the call.
@@ -468,7 +468,7 @@ impl Host {
     // ---- the tree -------------------------------------------------------------------------------------------------------
 
     /// Attaches this generation to the compositor's tree, once. Every call that reads or writes the tree attaches first, so a
-    /// shell never needs to; it is public for a shell that wants to see the failure at a place of its own choosing.
+    /// plugin never needs to; it is public for a plugin that wants to see the failure at a place of its own choosing.
     pub fn attach(&self) -> Result<()> {
         if self.shared.attached.get() {
             return Ok(());
@@ -479,7 +479,7 @@ impl Host {
         Ok(())
     }
 
-    /// The seat the shell's input is on: the first seat of the tree, remembered.
+    /// The seat the plugin's input is on: the first seat of the tree, remembered.
     pub(crate) fn main_seat(&self) -> Result<crate::tree::Node> {
         if let Some(seat) = self.shared.seat.get() {
             return Ok(self.node(seat));
@@ -526,7 +526,7 @@ impl Host {
     }
 }
 
-/// A handle that is `Send` and `Sync`: log from any thread, and post work to run on the shell thread.
+/// A handle that is `Send` and `Sync`: log from any thread, and post work to run on the plugin thread.
 #[derive(Clone, Copy)]
 pub struct Poster {
     api: &'static GnoblinApi,
@@ -548,7 +548,7 @@ impl Poster {
         let _ = unsafe { (self.api.log)(self.ctx, level.raw(), message.as_ptr(), message.len()) };
     }
 
-    /// Runs `f` on the shell thread at its next dispatch. If the generation retires first, `f` is dropped unrun.
+    /// Runs `f` on the plugin thread at its next dispatch. If the generation retires first, `f` is dropped unrun.
     pub fn post<F>(&self, f: F) -> Result<()>
     where
         F: FnOnce(&Host) + Send + 'static,
@@ -576,7 +576,7 @@ pub(crate) struct CallbackSlot<F> {
     pub(crate) f: F,
 }
 
-/// Work posted to the shell thread, with what is needed to rebuild a `Host` there.
+/// Work posted to the plugin thread, with what is needed to rebuild a `Host` there.
 struct PostSlot<F> {
     f: Option<F>,
     api: &'static GnoblinApi,
@@ -588,7 +588,7 @@ pub(crate) unsafe extern "C" fn event_tramp<F: FnMut(&Host, &SignalEvent<'_>) + 
     event: *const GnoblinEvent,
 ) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `on_signal`. The core passes it back unchanged, on the shell thread, and does not
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `on_signal`. The core passes it back unchanged, on the plugin thread, and does not
     // free it before `drop_slot` runs, so it is live and not aliased during this call.
     let slot = unsafe { &mut *user.cast::<Slot<F>>() };
     // SAFETY: the core passes a pointer that is valid until this callback returns, or null.

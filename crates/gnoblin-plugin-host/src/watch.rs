@@ -1,10 +1,10 @@
-//! Watches a shell's directory and turns bursts of file events into one [`ReloadRequest`].
+//! Watches a plugin's directory and turns bursts of file events into one [`ReloadRequest`].
 //!
 //! An editor save is several events: vim writes `4913` to test the directory, writes a `~` backup,
 //! renames, then writes `lib.rs`; an atomic save replaces the inode. So the watcher
 //!
 //! - watches parent *directories*, non-recursively, because a watch on a file dies with its inode;
-//! - drops editor temp files ([`is_editor_junk`]) and anything the caller's predicate does not call relevant (the shell's
+//! - drops editor temp files ([`is_editor_junk`]) and anything the caller's predicate does not call relevant (the plugin's
 //!   developer loop passes its source extensions, the module watch the module's own path);
 //! - waits for a quiet period (the debounce) after the first event, and returns one request with every
 //!   changed path, with a cap so a file that is rewritten forever cannot postpone the reload forever.
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use thiserror::Error;
 
-/// A debounced request to reload the shell.
+/// A debounced request to reload the plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReloadRequest {
     /// The module files that changed, sorted and without duplicates. Empty when the watcher may have
@@ -68,10 +68,10 @@ enum WatchMessage {
     Rescan,
 }
 
-/// Whether a changed path can change the shell: the caller's test, applied after the editor-junk filter.
+/// Whether a changed path can change the plugin: the caller's test, applied after the editor-junk filter.
 pub type Relevant = Box<dyn Fn(&Path) -> bool + Send + 'static>;
 
-/// A debouncing watcher over a shell's directory and the directories of its imported modules.
+/// A debouncing watcher over a plugin's directory and the directories of its imported modules.
 pub struct ConfigWatcher {
     watcher: RecommendedWatcher,
     events: Receiver<WatchMessage>,
@@ -96,9 +96,9 @@ impl ConfigWatcher {
     /// The quiet time that ends a burst of events, when the caller does not choose one.
     pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(100);
 
-    /// A watcher over `root`, the shell's directory, that waits `debounce` of quiet after an event
+    /// A watcher over `root`, the plugin's directory, that waits `debounce` of quiet after an event
     /// before it reports. A burst that never goes quiet is reported after 20 debounces. `relevant` says which
-    /// changed paths can change the shell (editor junk is dropped before it is asked): see [`with_extensions`].
+    /// changed paths can change the plugin (editor junk is dropped before it is asked): see [`with_extensions`].
     ///
     /// Only `root` is watched until [`watch_modules`](Self::watch_modules) adds the directories of
     /// imported modules.
@@ -358,10 +358,10 @@ mod tests {
         let watcher = ConfigWatcher::new(&root, DEBOUNCE, with_extensions(&["so", "toml"])).expect("a watcher");
         fs::write(root.join("init.rs"), "fn main() {}\n").expect("a source the predicate does not name");
         assert_eq!(watcher.next_request(QUIET), None, "rs is not watched here");
-        fs::write(root.join("libshell.so"), "x").expect("libshell.so");
-        fs::write(root.join("shell.toml"), "x").expect("shell.toml");
+        fs::write(root.join("libplugin.so"), "x").expect("libplugin.so");
+        fs::write(root.join("plugin.toml"), "x").expect("plugin.toml");
         let request = watcher.next_request(PATIENCE).expect("a request");
-        assert_eq!(request.paths, vec![root.join("libshell.so"), root.join("shell.toml")]);
+        assert_eq!(request.paths, vec![root.join("libplugin.so"), root.join("plugin.toml")]);
     }
 
     #[test]

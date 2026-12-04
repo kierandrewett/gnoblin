@@ -1,38 +1,38 @@
 //! Examples 2, 6 and 9 (`examples/README.md`), run for real: the shipped binary on a headless backend serving a native
-//! shell that links `libgnoblin-std.so.1` (which links the core), with a real Wayland client that maps windows and a virtual keyboard that
+//! plugin that links `libgnoblin-std.so.1` (which links the core), with a real Wayland client that maps windows and a virtual keyboard that
 //! types the chords. Until these tests existed the three were proved only against the fake compositor of the std crate's driver, which is
-//! a proof of what the shell asks for and not of what a compositor does with it.
+//! a proof of what the plugin asks for and not of what a compositor does with it.
 //!
 //! What each asserts is what the compositor's tree holds, what the process maps and what it logs:
 //!
 //! - **Example 2** (`examples/02-std-prelude`): std gives every window a place on the workspace of its output (a core-only session leaves
-//!   them all at the origin), a chord the shell claimed starts a terminal, and the process maps one core and one std library.
+//!   them all at the origin), a chord the plugin claimed starts a terminal, and the process maps one core and one std library.
 //! - **Example 6** (`examples/06-rust-layout`): a `Layout` written in Rust arranges the real windows in columns as they open and close,
-//!   and a chord swaps two of them; the layout is called by the library and the shell never positions a window.
-//! - **Example 9** (`examples/09-native-linked`): the shell is linked to the libraries of a prefix and nothing else. `readelf -d` and
+//!   and a chord swaps two of them; the layout is called by the library and the plugin never positions a window.
+//! - **Example 9** (`examples/09-native-linked`): the plugin is linked to the libraries of a prefix and nothing else. `readelf -d` and
 //!   `nm -D` on the built file, `ldd` with the prefix on the library path, and `/proc/PID/maps` of the session agree: one core, one std,
-//!   both files of the prefix, and the shell reports the ABI of the library it found.
+//!   both files of the prefix, and the plugin reports the ABI of the library it found.
 
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use crate::support::elf::{assert_shell_dependencies, dynamic, is_core, is_std, resolved, symbols, tool_with};
-use crate::support::native_shell::{
-    BIN, Gnoblin, Home, KEY_ENTER, KEY_TAB, Launch, Typist, screen_size, staged_library_path, std_shells,
+use crate::support::elf::{assert_plugin_dependencies, dynamic, is_core, is_std, resolved, symbols, tool_with};
+use crate::support::native_plugin::{
+    BIN, Gnoblin, Home, KEY_ENTER, KEY_TAB, Launch, Typist, screen_size, staged_library_path, std_plugins,
     wait_for_window,
 };
 use crate::support::{Mapper, scene};
 
-/// A session whose compositor serves the std shell at `shell`. The shell records no run path, so the staged libraries are on the
+/// A session whose compositor serves the std plugin at `plugin`. The plugin records no run path, so the staged libraries are on the
 /// loader's path.
-pub(crate) fn start_std(shell: &Path) -> Gnoblin {
+pub(crate) fn start_std(plugin: &Path) -> Gnoblin {
     let launch = Launch::compositor(&[])
-        .with_arg(shell)
+        .with_arg(plugin)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
+    session.wait_log("the native plugin serves in process", |line| {
         line.contains("serves in process")
     });
     session
@@ -48,7 +48,7 @@ fn std_file(path: &str) -> bool {
     name.starts_with("libgnoblin_std") || name.starts_with("libgnoblin-std")
 }
 
-/// One mapping of the core and one of std, and the shell as one more.
+/// One mapping of the core and one of std, and the plugin as one more.
 #[track_caller]
 pub(crate) fn assert_one_core_one_std(session: &Gnoblin) {
     let files = session.mapped_files();
@@ -87,7 +87,7 @@ fn placed_apart(session: &mut Gnoblin) -> (crate::support::Window, crate::suppor
 
 #[test]
 fn example_2_a_std_shell_places_real_windows_on_workspaces_and_starts_a_terminal_with_one_core_and_one_std_mapped() {
-    let mut session = start_std(&std_shells().prelude);
+    let mut session = start_std(&std_plugins().prelude);
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("one", "One");
     mapper.map_window("two", "Two");
@@ -96,12 +96,12 @@ fn example_2_a_std_shell_places_real_windows_on_workspaces_and_starts_a_terminal
     // the origin (example 17's session shows exactly that).
     let (one, two) = placed_apart(&mut session);
     assert_ne!(one.id, two.id);
-    let said = session.wait_log("the shell's watcher saw a client on a workspace", |line| {
+    let said = session.wait_log("the plugin's watcher saw a client on a workspace", |line| {
         line.contains("is on workspace") && !line.contains("is on workspace none")
     });
     assert!(said.text.contains("client "), "{}", said.text);
 
-    // `<Super>Return` was claimed by the shell: the compositor sends it there, and the shell starts the stand-in terminal.
+    // `<Super>Return` was claimed by the plugin: the compositor sends it there, and the plugin starts the stand-in terminal.
     let mut typist = Typist::connect(&session.wayland());
     assert!(session.noted("terminal").is_none());
     typist.super_plus(KEY_ENTER);
@@ -148,7 +148,7 @@ fn compositor_id(session: &Gnoblin, app_id: &str) -> Option<String> {
 /// Gives the keyboard to the window of `app_id` (`gnoblinctl window call ID focus`) and waits until the compositor says it has it.
 #[track_caller]
 fn focus(session: &mut Gnoblin, app_id: &str) {
-    let deadline = std::time::Instant::now() + crate::support::native_shell::PATIENCE;
+    let deadline = std::time::Instant::now() + crate::support::native_plugin::PATIENCE;
     loop {
         let mut report = format!("no window of `{app_id}` is listed");
         if let Some(id) = compositor_id(session, app_id) {
@@ -164,7 +164,7 @@ fn focus(session: &mut Gnoblin, app_id: &str) {
             "the window never took the keyboard ({report})\n{}",
             session.log_text()
         );
-        std::thread::sleep(crate::support::native_shell::POLL);
+        std::thread::sleep(crate::support::native_plugin::POLL);
     }
 }
 
@@ -202,7 +202,7 @@ fn same(rect: (f64, f64, f64, f64), expected: (f64, f64, f64, f64)) -> bool {
 
 #[test]
 fn example_6_a_rust_layout_arranges_real_windows_in_columns_as_they_open_and_close_and_a_chord_swaps_two() {
-    let mut session = start_std(&std_shells().layout);
+    let mut session = start_std(&std_plugins().layout);
     let screen = screen_size(&session.ipc());
     let mut mapper = Mapper::connect(&session.wayland());
 
@@ -266,7 +266,7 @@ fn example_6_a_rust_layout_arranges_real_windows_in_columns_as_they_open_and_clo
 // ---- example 9 ---------------------------------------------------------------------------------------------------------------
 
 /// A private prefix laid out as an install is: `bin/gnoblin`, and the libraries under their real versioned names with the SONAME link
-/// and the linker name beside them. A std shell has no run path, so this tree on `LD_LIBRARY_PATH` is the only place its libraries
+/// and the linker name beside them. A std plugin has no run path, so this tree on `LD_LIBRARY_PATH` is the only place its libraries
 /// can come from.
 struct Prefix {
     directory: tempfile::TempDir,
@@ -299,28 +299,28 @@ impl Prefix {
 }
 
 #[test]
-fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_the_session_maps_one_of_each() {
-    let shell = &std_shells().linked;
+fn example_9_a_native_plugin_links_the_installed_libraries_and_nothing_else_and_the_session_maps_one_of_each() {
+    let plugin = &std_plugins().linked;
 
-    // Statically: the shell needs std and the core, defines one symbol, and carries no run path.
-    assert_shell_dependencies(shell, true);
-    let facts = dynamic(shell);
+    // Statically: the plugin needs std and the core, defines one symbol, and carries no run path.
+    assert_plugin_dependencies(plugin, true);
+    let facts = dynamic(plugin);
     assert!(facts.needed.iter().any(|name| is_std(name)), "{facts:?}");
     assert!(facts.needed.iter().any(|name| is_core(name)), "{facts:?}");
     assert_eq!(
-        symbols(shell, "--defined-only").into_iter().collect::<Vec<_>>(),
-        ["gnoshell_entry_v1"]
+        symbols(plugin, "--defined-only").into_iter().collect::<Vec<_>>(),
+        ["gnoplugin_entry_v1"]
     );
 
     // The loader's own answer: with the prefix as the only place to look, both libraries resolve to the prefix's files, and without it
     // the loader says what is missing.
     let prefix = Prefix::new();
     let lib = fs::canonicalize(prefix.lib()).expect("the prefix's lib");
-    let ldd = tool_with("ldd", &[], shell, &[("LD_LIBRARY_PATH", &lib)]);
+    let ldd = tool_with("ldd", &[], plugin, &[("LD_LIBRARY_PATH", &lib)]);
     assert!(!ldd.contains("not found"), "{ldd}");
     for name in ["libgnoblin-std.so.1", "libgnoblin-core.so.1"] {
         let found =
-            resolved(&ldd, name).unwrap_or_else(|| panic!("`{name}` is not in the shell's dependencies:\n{ldd}"));
+            resolved(&ldd, name).unwrap_or_else(|| panic!("`{name}` is not in the plugin's dependencies:\n{ldd}"));
         assert!(
             found.starts_with(&lib),
             "`{name}` resolves to {} and not into the prefix {}",
@@ -328,7 +328,7 @@ fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_t
             lib.display()
         );
     }
-    let bare = tool_with("ldd", &[], shell, &[]);
+    let bare = tool_with("ldd", &[], plugin, &[]);
     assert!(
         bare.lines()
             .any(|line| line.contains("libgnoblin-std.so.1") && line.contains("not found")),
@@ -337,24 +337,24 @@ fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_t
 
     // At run time: the prefix's binary, with the prefix on the library path.
     let launch = Launch::compositor(&[])
-        .with_arg(shell)
+        .with_arg(plugin)
         .with_binary(prefix.directory.path().join("bin/gnoblin"))
         .with_env("LD_LIBRARY_PATH", &lib.display().to_string());
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
     let versions = session
-        .wait_log("the shell reports the libraries it found", |line| {
+        .wait_log("the plugin reports the libraries it found", |line| {
             line.contains("linked: built for core ABI")
         })
         .text;
-    session.wait_log("the shell is running", |line| line.contains("linked: running"));
-    // The ABI the shell was built for and the ABI it found: the same major, and the library's own patch level.
+    session.wait_log("the plugin is running", |line| line.contains("linked: running"));
+    // The ABI the plugin was built for and the ABI it found: the same major, and the library's own patch level.
     assert!(
         versions.contains("installed core ABI 1.") && versions.contains("installed std ABI 1."),
         "{versions}"
     );
 
-    // What the process maps, from outside, and what the shell saw of its own maps, from inside: both name one core and one std, in the
+    // What the process maps, from outside, and what the plugin saw of its own maps, from inside: both name one core and one std, in the
     // prefix.
     assert_one_core_one_std(&session);
     let files = session.mapped_files();
@@ -373,7 +373,7 @@ fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_t
     assert_eq!(
         inside.iter().filter(|path| core_file(path)).count(),
         1,
-        "the shell sees one core in its own maps: {inside:?}"
+        "the plugin sees one core in its own maps: {inside:?}"
     );
     assert_eq!(
         inside.iter().filter(|path| std_file(path)).count(),
@@ -386,7 +386,7 @@ fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_t
         "and itself once: {inside:?}"
     );
 
-    // Windows are placed by the library the shell links.
+    // Windows are placed by the library the plugin links.
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("one", "One");
     mapper.map_window("two", "Two");

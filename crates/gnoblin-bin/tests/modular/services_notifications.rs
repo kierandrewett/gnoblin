@@ -1,16 +1,16 @@
 //! Example 43 run for real: the shipped binary as a guardian session, so the services role runs and serves its
-//! notification agent on a private session bus (`DBUS_SESSION_BUS_ADDRESS`), a shell that serves notifications, and a `Notify` client on the
+//! notification agent on a private session bus (`DBUS_SESSION_BUS_ADDRESS`), a plugin that serves notifications, and a `Notify` client on the
 //! same bus.
 //!
-//! What is asserted is what the shell logs and what the client receives:
+//! What is asserted is what the plugin logs and what the client receives:
 //!
-//! 1. the shell serves: it logs that `serve` succeeded, and the client finds `org.freedesktop.Notifications` owned and the capabilities
-//!    the shell asked for;
-//! 2. the client sends a notification with two actions: the shell is told it was added; `Super+Return` chooses its first action, the
-//!    client receives `ActionInvoked` and then `NotificationClosed` (dismissed), and the shell is told it closed;
-//! 3. the client replaces a notification (the shell is told, with the property that changed) and closes it (reason 3);
+//! 1. the plugin serves: it logs that `serve` succeeded, and the client finds `org.freedesktop.Notifications` owned and the capabilities
+//!    the plugin asked for;
+//! 2. the client sends a notification with two actions: the plugin is told it was added; `Super+Return` chooses its first action, the
+//!    client receives `ActionInvoked` and then `NotificationClosed` (dismissed), and the plugin is told it closed;
+//! 3. the client replaces a notification (the plugin is told, with the property that changed) and closes it (reason 3);
 //! 4. `Super+r` replies to a notification: the client receives `NotificationReplied`;
-//! 5. a notification that asked for 300 ms expires, and the shell is told.
+//! 5. a notification that asked for 300 ms expires, and the plugin is told.
 //!
 //! A second test holds the name with another program first: `serve` fails `busy` and names it, `owner` reads it, and once it left,
 //! `Super+s` serves.
@@ -26,8 +26,8 @@ use zbus::fdo::{DBusProxy, RequestNameFlags};
 use zbus::proxy::SignalStream;
 use zbus::{Connection, Proxy};
 
-use crate::support::native_shell::{
-    Gnoblin, Home, KEY_ENTER, KEY_R, KEY_S, Launch, Typist, services_shells, staged_library_path,
+use crate::support::native_plugin::{
+    Gnoblin, Home, KEY_ENTER, KEY_R, KEY_S, Launch, Typist, services_plugins, staged_library_path,
 };
 
 const NAME: &str = "org.freedesktop.Notifications";
@@ -175,7 +175,7 @@ impl Client {
 /// A session of example 43 on `bus`: the guardian, with its services role.
 fn start(bus: &Bus) -> Gnoblin {
     let launch = Launch::guardian(&[])
-        .with_arg(services_shells().notifications.clone())
+        .with_arg(services_plugins().notifications.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     Gnoblin::launch(Home::new(), launch)
@@ -183,23 +183,23 @@ fn start(bus: &Bus) -> Gnoblin {
 
 /// Steps 1 to 5 of the module's list.
 #[track_caller]
-fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
-    // 1. The shell serves.
-    session.wait_log("the shell read the notification service", |line| {
+fn assert_the_plugin_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
+    // 1. The plugin serves.
+    session.wait_log("the plugin read the notification service", |line| {
         line.contains("notifications read:")
     });
     session.wait_log("serve succeeded", |line| line.contains("notifications serve: ok"));
-    session.wait_log("the shell reads that it serves", |line| {
+    session.wait_log("the plugin reads that it serves", |line| {
         line.contains("notifications changed:") && line.contains("available=true") && line.contains("serving=true")
     });
     let mut client = Client::connect(bus);
-    assert!(client.owned(), "Gnoblin owns {NAME} once a shell served");
+    assert!(client.owned(), "Gnoblin owns {NAME} once a plugin served");
     assert_eq!(client.capabilities(), ["body", "actions", "inline-reply"]);
 
-    // 2. A notification with two actions arrives, and the shell chooses the first.
+    // 2. A notification with two actions arrives, and the plugin chooses the first.
     let mut typist = Typist::connect(&session.wayland());
     let hello = client.notify(0, "Hello", &["yes", "Yes", "no", "No"], 0);
-    session.wait_log("the shell was told it arrived", |line| {
+    session.wait_log("the plugin was told it arrived", |line| {
         line.contains("notifications added: Client:Hello:yes+no")
     });
     typist.super_plus(KEY_ENTER);
@@ -208,13 +208,13 @@ fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
     });
     client.expect_invoked(hello, "yes");
     client.expect_closed(hello, 2);
-    session.wait_log("the shell was told it closed", |line| {
+    session.wait_log("the plugin was told it closed", |line| {
         line.contains("notifications closed: Hello dismissed")
     });
 
     // 3. The application sends it again under its id, then closes it.
     let draft = client.notify(0, "Draft", &[], 0);
-    session.wait_log("the shell was told the draft arrived", |line| {
+    session.wait_log("the plugin was told the draft arrived", |line| {
         line.contains("notifications added: Client:Draft:")
     });
     assert_eq!(
@@ -222,21 +222,21 @@ fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
         draft,
         "a replacement keeps its id"
     );
-    session.wait_log("the shell was told it was replaced", |line| {
+    session.wait_log("the plugin was told it was replaced", |line| {
         line.contains("notifications replaced: Client:Draft 2:")
     });
-    session.wait_log("the shell was told which property changed", |line| {
+    session.wait_log("the plugin was told which property changed", |line| {
         line.contains("notifications summary: Draft 2")
     });
     client.close(draft);
     client.expect_closed(draft, 3);
-    session.wait_log("the shell was told the application closed it", |line| {
+    session.wait_log("the plugin was told the application closed it", |line| {
         line.contains("notifications closed: Draft 2 closed")
     });
 
     // 4. The user answers one.
     let question = client.notify(0, "Question", &[], 0);
-    session.wait_log("the shell was told the question arrived", |line| {
+    session.wait_log("the plugin was told the question arrived", |line| {
         line.contains("notifications added: Client:Question:")
     });
     typist.super_plus(KEY_R);
@@ -249,7 +249,7 @@ fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
     // 5. One that asks for 300 ms goes by itself.
     let brief = client.notify(0, "Brief", &[], 300);
     client.expect_closed(brief, 1);
-    session.wait_log("the shell was told it expired", |line| {
+    session.wait_log("the plugin was told it expired", |line| {
         line.contains("notifications closed: Brief expired")
     });
 
@@ -257,13 +257,13 @@ fn assert_the_shell_serves_and_acts(session: &mut Gnoblin, bus: &Bus) {
 }
 
 #[test]
-fn example_43_a_rust_shell_serves_notifications_and_acts_on_them() {
+fn example_43_a_rust_plugin_serves_notifications_and_acts_on_them() {
     let bus = Bus::start();
     let mut session = start(&bus);
-    assert_the_shell_serves_and_acts(&mut session, &bus);
+    assert_the_plugin_serves_and_acts(&mut session, &bus);
 }
 
-/// The shell's `serve` fails `busy` while another program holds the name, `owner` names it, and `Super+s` serves once it left.
+/// The plugin's `serve` fails `busy` while another program holds the name, `owner` names it, and `Super+s` serves once it left.
 #[track_caller]
 fn assert_serve_is_refused_while_another_daemon_holds_the_name(session: &mut Gnoblin, rival: Connection, bus: &Bus) {
     let rival_name = rival.unique_name().expect("a unique name").to_string();
@@ -271,7 +271,7 @@ fn assert_serve_is_refused_while_another_daemon_holds_the_name(session: &mut Gno
     session.wait_log("serve was refused as busy, naming the holder", |line| {
         line.contains("notifications serve: busy") && line.contains(&rival_name)
     });
-    session.wait_log("the shell reads who holds the name", |line| {
+    session.wait_log("the plugin reads who holds the name", |line| {
         line.contains("notifications changed:")
             && line.contains("serving=false")
             && line.contains(&rival_name)
@@ -284,7 +284,7 @@ fn assert_serve_is_refused_while_another_daemon_holds_the_name(session: &mut Gno
     );
 
     drop(rival);
-    session.wait_log("the shell was told the other program left", |line| {
+    session.wait_log("the plugin was told the other program left", |line| {
         line.contains("notifications changed:") && line.contains("serving=false owner= ")
     });
     let mut typist = Typist::connect(&session.wayland());
@@ -293,14 +293,14 @@ fn assert_serve_is_refused_while_another_daemon_holds_the_name(session: &mut Gno
         line.contains("notifications serve: ok")
     });
     session.wait_log(
-        "the shell reads that it serves and nobody else holds the name",
+        "the plugin reads that it serves and nobody else holds the name",
         |line| line.contains("notifications changed:") && line.contains("serving=true owner= "),
     );
     assert_ne!(client.owner(), rival_name);
 }
 
 #[test]
-fn example_43_a_rust_shell_is_refused_while_another_daemon_holds_the_name() {
+fn example_43_a_rust_plugin_is_refused_while_another_daemon_holds_the_name() {
     let bus = Bus::start();
     let rival = block_on(async {
         let connection = Builder::address(bus.address())

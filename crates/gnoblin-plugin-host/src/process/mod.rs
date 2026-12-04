@@ -1,10 +1,10 @@
 //! `gnoblin.process` on the Rust side: the programs a script starts, and how each one ends.
 //!
 //! The runtime role owns the children, as the earlier runtime host did: nothing but this process can reap them, so a
-//! process is local to the shell and never crosses the owner socket. Each child gets one waiter thread that
-//! owns it, polls it, enforces the timeout and reads what a captured stream holds. The shell drains the
+//! process is local to the plugin and never crosses the owner socket. Each child gets one waiter thread that
+//! owns it, polls it, enforces the timeout and reads what a captured stream holds. The plugin drains the
 //! waiters' channel once a frame ([`Processes::drain`]), so the script's state is only ever touched on
-//! the shell's thread.
+//! the plugin's thread.
 //!
 //! A process leaves [`Processes`] when its end is drained. A kill of a process that is not there answers
 //! `not-found` at once, so nothing waits on an end that can no longer arrive.
@@ -143,7 +143,7 @@ impl StreamMode {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SpawnOptions {
-    /// The working directory, the shell's own when `None`.
+    /// The working directory, the plugin's own when `None`.
     pub cwd: Option<PathBuf>,
     /// Variables added to the session's environment.
     #[serde(default)]
@@ -235,10 +235,13 @@ struct SpawnStage {
     /// The staged generation, whose spawns wait. `None` for a stage [`Processes::begin_stage`] opened, where every spawn made
     /// through [`Processes::spawn`] is the stage's: the JavaScript engine's, which stages by step order.
     generation: Option<u64>,
+    /// The generation the staged one replaces: the serving generation of the same plugin. `None` reads as the last generation
+    /// that took over, for a host that runs one plugin.
+    replaces: Option<u64>,
     kept: Vec<Staged>,
 }
 
-/// The processes a shell started and has not seen end.
+/// The processes a plugin started and has not seen end.
 pub struct Processes {
     next_id: u64,
     running: BTreeMap<u64, LiveProcess>,
@@ -484,6 +487,7 @@ impl Processes {
         let Some(stage) = self.stage.as_mut() else {
             return Err(ProcessError::new(ProcessCode::Internal, "no generation is staged"));
         };
+        let replaces = stage.replaces.unwrap_or(self.owner);
         let staged = &mut stage.kept;
         let adopted = |id: &u64| {
             staged
@@ -494,7 +498,7 @@ impl Processes {
             .running
             .iter()
             .find(|(id, running)| {
-                running.owner == self.owner && running.declared.as_ref() == Some(&spawn) && !adopted(id)
+                running.owner == replaces && running.declared.as_ref() == Some(&spawn) && !adopted(id)
             })
             .map(|(id, running)| (*id, running.pid));
         if let Some((id, pid)) = same {
@@ -527,7 +531,7 @@ impl Processes {
                 format!("{MAX_RUNNING} processes are already running"),
             ));
         }
-        // The session's display and none of this process's descriptors: the program is the user's, not the shell's.
+        // The session's display and none of this process's descriptors: the program is the user's, not the plugin's.
         let mut command = gnoblin_client::children::command(&argv[0]);
         command
             .args(&argv[1..])
@@ -553,7 +557,7 @@ impl Processes {
             ProcessError::new(code, format!("cannot start {}: {error}", argv[0]))
         })?;
         if let (Some(text), Some(mut stdin)) = (options.stdin.clone(), child.stdin.take()) {
-            // A program that never reads must not hold the shell: the bytes go from a thread, then stdin closes.
+            // A program that never reads must not hold the plugin: the bytes go from a thread, then stdin closes.
             std::thread::spawn(move || {
                 let _ = stdin.write_all(text.as_bytes());
             });
@@ -578,7 +582,7 @@ impl Processes {
             .name(format!("process-{id}"))
             .spawn(move || {
                 let exit = wait_for(child, &waiter_reaped, timeout, readers);
-                // The shell may be gone: nobody is left to tell.
+                // The plugin may be gone: nobody is left to tell.
                 let _ = sender.send((id, exit));
             })
             .map_err(|error| ProcessError::new(ProcessCode::Internal, format!("cannot watch the process: {error}")))?;
@@ -599,6 +603,18 @@ impl Processes {
     pub fn begin_stage_of(&mut self, generation: u64) {
         self.stage = Some(SpawnStage {
             generation: Some(generation),
+            replaces: None,
+            kept: Vec::new(),
+        });
+    }
+
+    /// [`begin_stage_of`](Self::begin_stage_of) for a host that runs many plugins: the staged generation adopts and stops only the
+    /// processes of `replaces`, the serving generation of its own plugin (`None` when the plugin has none), and every other plugin's
+    /// processes are left as they are.
+    pub fn begin_stage_replacing(&mut self, generation: u64, replaces: Option<u64>) {
+        self.stage = Some(SpawnStage {
+            generation: Some(generation),
+            replaces: Some(replaces.unwrap_or(u64::MAX)),
             kept: Vec::new(),
         });
     }
@@ -608,6 +624,7 @@ impl Processes {
     pub fn begin_stage(&mut self) {
         self.stage = Some(SpawnStage {
             generation: None,
+            replaces: None,
             kept: Vec::new(),
         });
     }
@@ -631,10 +648,14 @@ impl Processes {
     /// Returns the spawns that could not start, as `(id, why)`. Each has been ended with exit status 127 and its reason
     /// as standard error, so the handle the script holds is not left running for ever.
     pub fn end_stage(&mut self, owner: u64) -> Vec<(u64, ProcessError)> {
-        let Some(SpawnStage { kept: staged, .. }) = self.stage.take() else {
+        let Some(SpawnStage {
+            kept: staged, replaces, ..
+        }) = self.stage.take()
+        else {
             return Vec::new();
         };
-        let previous = std::mem::replace(&mut self.owner, owner);
+        let previous = replaces.unwrap_or(self.owner);
+        self.owner = owner;
         let adopted: Vec<u64> = staged
             .iter()
             .filter_map(|kept| match kept {
@@ -664,7 +685,7 @@ impl Processes {
                     stderr: Some(error.message.clone()),
                     ..ProcessExit::default()
                 };
-                // The shell may be gone: nobody is left to tell.
+                // The plugin may be gone: nobody is left to tell.
                 let _ = self.sender.send((id, exit));
                 failed.push((id, error));
             }
@@ -677,7 +698,7 @@ impl Processes {
     ///
     /// # Errors
     ///
-    /// `invalid_argument` for another name, `not_found` once the process has ended or when this shell never
+    /// `invalid_argument` for another name, `not_found` once the process has ended or when this plugin never
     /// started it.
     pub fn kill(&mut self, id: u64, signal: &str) -> Result<(), ProcessError> {
         let Some((name, signal)) = SIGNALS.iter().find(|(name, _)| *name == signal) else {
@@ -703,7 +724,7 @@ impl Processes {
                 signal: Some((*name).to_owned()),
                 ..ProcessExit::default()
             };
-            // The shell may be gone: nobody is left to tell.
+            // The plugin may be gone: nobody is left to tell.
             let _ = self.sender.send((id, exit));
             return Ok(());
         }
@@ -726,7 +747,7 @@ impl Processes {
 }
 
 impl Drop for Processes {
-    /// A shell that goes away takes its running programs with it: SIGTERM to each group, as the earlier runtime host did.
+    /// A plugin that goes away takes its running programs with it: SIGTERM to each group, as the earlier runtime host did.
     fn drop(&mut self) {
         for running in self.running.values() {
             if let Ok(reaped) = running.reaped.lock()

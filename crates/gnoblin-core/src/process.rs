@@ -1,7 +1,7 @@
 //! Programs and timers.
 //!
-//! A shell starts programs (`g.spawn("foot")`) and times things (`g.after(500, ...)`). Both belong to the generation that made
-//! them. A program the shell's entry function starts waits until the generation takes over, so a reload that fails starts nothing,
+//! A plugin starts programs (`g.spawn("foot")`) and times things (`g.after(500, ...)`). Both belong to the generation that made
+//! them. A program the plugin's entry function starts waits until the generation takes over, so a reload that fails starts nothing,
 //! and one a reload's generation starts again with the same arguments is adopted instead of doubled; a program a callback starts
 //! belongs to the user and a reload leaves it running. A timer is removed with its generation.
 #![allow(unsafe_code)]
@@ -101,7 +101,7 @@ impl ProcessExit {
     }
 }
 
-/// A program the shell started.
+/// A program the plugin started.
 #[derive(Clone)]
 pub struct Process {
     g: Host,
@@ -216,7 +216,7 @@ impl Command {
         self
     }
 
-    /// Calls `f` once, on the shell thread, with the generation's handle when the program ends.
+    /// Calls `f` once, on the plugin thread, with the generation's handle when the program ends.
     pub fn on_exit<F>(mut self, f: F) -> Command
     where
         F: FnMut(&Host, &ProcessExit) + 'static,
@@ -315,7 +315,7 @@ unsafe extern "C" fn exit_tramp<F: FnMut(&Host, &ProcessExit)>(
     exit: *const GnoblinProcessExit,
 ) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `spawn`, handed back unchanged on the shell thread and not freed before
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `spawn`, handed back unchanged on the plugin thread and not freed before
     // `drop_slot` runs.
     let slot = unsafe { &mut *user.cast::<Slot<F>>() };
     // SAFETY: the core passes a pointer valid until this callback returns, or null.
@@ -340,7 +340,7 @@ unsafe extern "C" fn exit_tramp<F: FnMut(&Host, &ProcessExit)>(
 
 unsafe extern "C" fn timer_tramp<F: FnMut(&Host)>(user: *mut c_void) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `every` or `after`, handed back unchanged on the shell thread and not freed
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked by `every` or `after`, handed back unchanged on the plugin thread and not freed
     // before `drop_slot` runs.
     let slot = unsafe { &mut *user.cast::<Slot<F>>() };
     match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.g))) {
@@ -367,7 +367,7 @@ impl Host {
     }
 
     /// Starts `program` with no arguments, in a process group of its own. The name is looked up on the `PATH`; it is not run
-    /// through a shell.
+    /// through a plugin.
     ///
     /// ```no_run
     /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
@@ -388,7 +388,7 @@ impl Host {
         self.command(program).args(args).spawn()
     }
 
-    /// Calls `f` once, on the shell thread, with this generation's handle `ms` milliseconds from now. Remove the timer before it fires
+    /// Calls `f` once, on the plugin thread, with this generation's handle `ms` milliseconds from now. Remove the timer before it fires
     /// with [`Subscription::unsubscribe`]. `f` returns `()` or a `Result` (an `Err` is logged).
     pub fn after<F, R>(&self, ms: u32, f: F) -> Result<Subscription>
     where
@@ -404,7 +404,7 @@ impl Host {
     }
 
     /// Calls `f` with this generation's handle every `ms` milliseconds, until the subscription is removed or the generation retires.
-    /// A shell that fell behind is called once for the periods it missed, not once for each. `f` returns `()` or a `Result` (an `Err`
+    /// A plugin that fell behind is called once for the periods it missed, not once for each. `f` returns `()` or a `Result` (an `Err`
     /// is logged).
     pub fn every<F, R>(&self, ms: u32, mut f: F) -> Result<Subscription>
     where

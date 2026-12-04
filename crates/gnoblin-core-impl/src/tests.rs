@@ -1,6 +1,6 @@
 //! In-process tests of the registry, the table and the exports.
 //!
-//! These call the function table the way a shell would, from Rust test code, with `extern "C"` callbacks. The registry is
+//! These call the function table the way a plugin would, from Rust test code, with `extern "C"` callbacks. The registry is
 //! one per process, so the tests take a lock and each retires its contexts when it ends; the dlopen-based scenarios live in
 //! `tests/scenarios.rs`.
 #![allow(unsafe_code)]
@@ -360,7 +360,7 @@ fn a_callback_that_reports_a_panic_is_counted_and_the_next_event_is_still_delive
 }
 
 #[test]
-fn shell_thread_functions_refuse_another_thread_and_any_thread_functions_work() {
+fn plugin_thread_functions_refuse_another_thread_and_any_thread_functions_work() {
     let _serial = serial();
     let generation = Gen::active();
     let probe = TestProbe::default();
@@ -393,7 +393,7 @@ fn shell_thread_functions_refuse_another_thread_and_any_thread_functions_work() 
 }
 
 #[test]
-fn work_posted_from_another_thread_runs_on_the_shell_thread_at_dispatch() {
+fn work_posted_from_another_thread_runs_on_the_plugin_thread_at_dispatch() {
     let _serial = serial();
     let generation = Gen::active();
     static RAN_ON: Mutex<Option<thread::ThreadId>> = Mutex::new(None);

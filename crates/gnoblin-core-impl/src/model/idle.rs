@@ -18,7 +18,7 @@ use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::glue::{self, PerGeneration};
 use super::listener;
-use crate::events::{OwnerNotice, ShellEvent};
+use crate::events::{OwnerNotice, PluginEvent};
 
 /// The longest idle time a watch may ask for: a day.
 const MAX_IDLE_MS: f64 = 86_400_000.0;
@@ -111,16 +111,16 @@ fn reading_of_link() -> Option<(u64, u64)> {
 }
 
 /// Whether an event is one the service listens for: the idle object's readings, and the end of the connection or of the object.
-fn is_idle_event(event: &ShellEvent) -> bool {
+fn is_idle_event(event: &PluginEvent) -> bool {
     match event {
-        ShellEvent::Owner(OwnerNotice::Lost(_) | OwnerNotice::IdleGone(_)) => true,
-        ShellEvent::Owner(OwnerNotice::Property { class, .. }) => class == "idle",
+        PluginEvent::Owner(OwnerNotice::Lost(_) | OwnerNotice::IdleGone(_)) => true,
+        PluginEvent::Owner(OwnerNotice::Property { class, .. }) => class == "idle",
         _ => false,
     }
 }
 
 /// Gives the owner connection back when the generation has no watch and no hold left and no call of its own waits for an answer, unless
-/// something else (the session service, a shell of its own) uses it. The next watch or hold opens a new one, and reads nothing from this
+/// something else (the session service, a plugin of its own) uses it. The next watch or hold opens a new one, and reads nothing from this
 /// one's last reading.
 fn close_unused(ctx: GnoblinCtx) {
     let unused = IDLE.with(|idle| {
@@ -188,7 +188,7 @@ fn connect(cx: &Cx<'_>) -> bool {
         if first {
             cx.log(
                 abi::LOG_WARN,
-                &format!("gnoblin.idle: the shell has no idle connection, so watches never fire and holds are not recorded: {why}"),
+                &format!("gnoblin.idle: the plugin has no idle connection, so watches never fire and holds are not recorded: {why}"),
             );
         }
         return false;
@@ -204,7 +204,7 @@ fn connect(cx: &Cx<'_>) -> bool {
         let heard = glue::hear(ctx, "idle readings", is_idle_event, move |event| {
             let event = event.clone();
             let _ = crate::object::run_in(ctx, service, |cx| match event {
-                ShellEvent::Owner(OwnerNotice::Lost(why) | OwnerNotice::IdleGone(why)) => lost(cx, &why),
+                PluginEvent::Owner(OwnerNotice::Lost(why) | OwnerNotice::IdleGone(why)) => lost(cx, &why),
                 _ => deliver(cx),
             });
         });

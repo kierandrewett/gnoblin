@@ -11,7 +11,7 @@
 //! Precedence is decided by position in the slice, never by the content: the
 //! caller passes layers in load order and the last one wins. There is exactly one
 //! place in the compositor that builds that order ([`crate::locate`] names the
-//! files; the shell loads them), so two files can never disagree about which
+//! files; the compositor loads them), so two files can never disagree about which
 //! one is later.
 
 use crate::value::Value;

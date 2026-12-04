@@ -1,12 +1,12 @@
-//! Reloading the shell of a real session (examples 10 and 18).
+//! Reloading the plugin of a real session (examples 10 and 18).
 //!
-//! The shell is example 10, built the way a developer builds it and swapped in under a running `gnoblin --watch`. Windows are
+//! The plugin is example 10, built the way a developer builds it and swapped in under a running `gnoblin --watch`. Windows are
 //! real Wayland windows of a client that stays connected for the whole test, and what each assertion reads is what the compositor's
 //! tree holds (through observer connections), so the claims are the session's: a client's connection and surface survive, the
-//! new behaviour is in force, nothing is made twice, and a replacement that cannot take over leaves the running shell serving.
+//! new behaviour is in force, nothing is made twice, and a replacement that cannot take over leaves the running plugin serving.
 //!
 //! Three doors reach the reload, and each is used: the file watcher (`--watch`, a rebuilt library), the socket
-//! (`gnoblinctl shell reload`, and `gnoblinctl shell watch`), and the shell itself (`request_reload`, the chord of example 10).
+//! (`gnoblinctl plugin reload`, and `gnoblinctl plugin watch`), and the plugin itself (`request_reload`, the chord of example 10).
 
 use std::ffi::OsString;
 use std::fs;
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 mod support;
-use support::native_shell::*;
+use support::native_plugin::*;
 use support::{Mapper, snapshot};
 
 /// The compositor's socket as `gnoblinctl` reaches it.
@@ -144,13 +144,13 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
         "generation 1 made its ephemeral toast"
     );
 
-    // The rebuild: the file the shell was loaded from is replaced by one that behaves differently.
+    // The rebuild: the file the plugin was loaded from is replaced by one that behaves differently.
     swap_in(&hot.v2, &run.live);
     wait_count(
         &mut run.session,
-        "the watcher reloaded the shell to generation 2",
+        "the watcher reloaded the plugin to generation 2",
         1,
-        |line| line.contains("the shell reloaded"),
+        |line| line.contains("the plugin reloaded"),
     );
     run.session.wait_for("generation 2 is serving", |session| {
         named(session, "canvas", "reload-badge")
@@ -188,7 +188,7 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
         "the toast generation 2 did not adopt was removed"
     );
 
-    // The second door: `gnoblinctl shell reload`, the same file again.
+    // The second door: `gnoblinctl plugin reload`, the same file again.
     let (code, out, err) = ctl(&run.session, &["shell", "reload"]);
     assert_eq!(
         (code, out.as_str()),
@@ -246,7 +246,7 @@ fn count_a_press(session: &mut Gnoblin, typist: &mut Typist, wanted: f64) {
     );
 }
 
-/// In a real session: a shell reloaded twice by `gnoblinctl shell reload` keeps what it asked the core to keep, finds the nodes
+/// In a real session: a plugin reloaded twice by `gnoblinctl plugin reload` keeps what it asked the core to keep, finds the nodes
 /// it adopted with the identity they had, is not called by the generations it replaced (a thread of a retired generation is refused
 /// with `Retired` and what it posted never runs), and the Wayland client is connected throughout.
 #[test]
@@ -334,29 +334,29 @@ fn example_10_two_reloads_by_gnoblinctl_keep_state_and_node_identity_and_never_c
 }
 
 #[test]
-fn example_10_the_shell_asks_for_its_own_reload_with_a_chord() {
+fn example_10_the_plugin_asks_for_its_own_reload_with_a_chord() {
     let mut run = running(&[]);
-    // Rebuilt and not watched: nothing reloads until somebody asks, and here the shell does, as a developer binds a key to.
+    // Rebuilt and not watched: nothing reloads until somebody asks, and here the plugin does, as a developer binds a key to.
     swap_in(&hot().v2, &run.live);
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(
-        count(&run.session, |line| line.contains("the shell reloaded")),
+        count(&run.session, |line| line.contains("the plugin reloaded")),
         0,
         "no --watch, no reload"
     );
     let mut typist = Typist::connect(&run.session.wayland());
     typist.super_plus(KEY_R);
-    wait_count(&mut run.session, "the chord reloaded the shell", 1, |line| {
-        line.contains("the shell reloaded")
+    wait_count(&mut run.session, "the chord reloaded the plugin", 1, |line| {
+        line.contains("the plugin reloaded")
     });
     run.client.roundtrip();
 }
 
 #[test]
-fn gnoblinctl_shell_watch_reloads_the_session_each_time_the_library_is_rebuilt() {
+fn gnoblinctl_plugin_watch_reloads_the_session_each_time_the_library_is_rebuilt() {
     let hot = hot();
     let mut run = running(&[]);
-    // `shell watch --once` is the developer's loop with the exit after one reload: it waits for the file to change, reloads, and
+    // `plugin watch --once` is the developer's loop with the exit after one reload: it waits for the file to change, reloads, and
     // exits with the reload's own code.
     let ipc = run.session.ipc();
     let live = run.live.clone();
@@ -388,19 +388,19 @@ fn gnoblinctl_shell_watch_reloads_the_session_each_time_the_library_is_rebuilt()
     run.client.map_window("third", "Third");
     wait_for_window(
         &mut run.session,
-        "the reloaded shell places by its own step",
+        "the reloaded plugin places by its own step",
         "third",
         |window| at(window, 2, 80.0),
     );
 }
 
 #[test]
-fn example_18_replacements_that_cannot_take_over_leave_the_running_shell_serving_and_a_good_one_works_after() {
+fn example_18_replacements_that_cannot_take_over_leave_the_running_plugin_serving_and_a_good_one_works_after() {
     let hot = hot();
     let mut run = running(&["--watch"]);
     let failed = |session: &Gnoblin| {
         count(session, |line| {
-            line.contains("the shell did not reload and keeps running")
+            line.contains("the plugin did not reload and keeps running")
         })
     };
     let reasons = |session: &Gnoblin, needle: &str| {
@@ -468,7 +468,7 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_shell_serving
         run.session.log_text()
     );
 
-    // The status says so, and `shell reload` of a bad file is exit 1 with the same text.
+    // The status says so, and `plugin reload` of a bad file is exit 1 with the same text.
     let (code, out, _) = ctl(&run.session, &["shell", "status"]);
     assert_eq!(code, 0);
     assert!(out.contains("generation 1 is running"), "{out}");
@@ -483,7 +483,7 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_shell_serving
     // 5. A good build takes over after all of that, and the new behaviour is in force.
     swap_in(&hot.v2, &run.live);
     wait_count(&mut run.session, "a good replacement reloads", 1, |line| {
-        line.contains("the shell reloaded")
+        line.contains("the plugin reloaded")
     });
     run.session.wait_for("generation 2 is serving", |session| {
         named(session, "canvas", "reload-badge")
@@ -501,7 +501,7 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_shell_serving
 }
 
 #[test]
-fn an_isolated_shell_reloads_itself_when_its_library_is_rebuilt_and_the_compositor_never_notices() {
+fn an_isolated_plugin_reloads_itself_when_its_library_is_rebuilt_and_the_compositor_never_notices() {
     let hot = hot();
     let home = Home::new();
     let live = home.copy(&hot.v1, "live/libhot_reload.so");
@@ -522,8 +522,8 @@ fn an_isolated_shell_reloads_itself_when_its_library_is_rebuilt_and_the_composit
         |window| at(window, 0, 40.0),
     );
     swap_in(&hot.v2, &live);
-    wait_count(&mut session, "the isolated shell reloaded", 1, |line| {
-        line.contains("the shell reloaded")
+    wait_count(&mut session, "the isolated plugin reloaded", 1, |line| {
+        line.contains("the plugin reloaded")
     });
     client.roundtrip();
     client.map_window("second", "Second");
@@ -543,34 +543,34 @@ fn an_isolated_shell_reloads_itself_when_its_library_is_rebuilt_and_the_composit
         "the first window is the node it was"
     );
     assert_eq!(
-        count(&session, |line| line.contains("started shell (")),
+        count(&session, |line| line.contains("started plugin (")),
         1,
-        "the shell process was not restarted:\n{}",
+        "the plugin process was not restarted:\n{}",
         session.log_text()
     );
-    // The socket's shell members reach only a shell in the compositor's process, and say so.
+    // The socket's plugin members reach only a plugin in the compositor's process, and say so.
     let (code, _, err) = ctl(&session, &["shell", "reload"]);
     assert_eq!(code, 1);
-    assert!(err.contains("runs no shell in its own process"), "{err}");
+    assert!(err.contains("runs no plugin in its own process"), "{err}");
 }
 
 #[test]
-fn a_session_with_no_in_process_shell_says_there_is_nothing_to_reload() {
+fn a_session_with_no_in_process_plugin_says_there_is_nothing_to_reload() {
     let home = Home::new();
     let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
     session.wait_serving();
     let (code, _, err) = ctl(&session, &["shell", "reload"]);
     assert_eq!(code, 1);
-    assert!(err.contains("runs no shell in its own process"), "{err}");
+    assert!(err.contains("runs no plugin in its own process"), "{err}");
 }
 
-/// Whether a mapped path is one of the unique copies the host makes of a shell library (`.../gen-N/...`).
-fn is_shell_copy(path: &str) -> bool {
+/// Whether a mapped path is one of the unique copies the host makes of a plugin library (`.../gen-N/...`).
+fn is_plugin_copy(path: &str) -> bool {
     path.contains("/gen-")
 }
 
 #[test]
-fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refused_while_the_shell_serves_on() {
+fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refused_while_the_plugin_serves_on() {
     // A retired native generation is never unloaded, so every reload keeps one library mapped for the life of the process. The
     // bound is 32 libraries, the ones of failed replacements included (a library that was mapped and refused may have left a thread
     // or a destructor behind, as a retired one may). Past it a reload is refused with a text that says what to do, and nothing else
@@ -599,7 +599,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
     let (code, status, _) = ctl(&run.session, &["shell", "status"]);
     assert_eq!(code, 0);
     assert!(
-        status.contains("32 of 32 retired shell libraries retained"),
+        status.contains("32 of 32 retired plugin libraries retained"),
         "the status counts the libraries of the failed replacements too: {status}"
     );
 
@@ -608,7 +608,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
     let (code, out, err) = ctl(&run.session, &["shell", "reload"]);
     assert_eq!(code, 1, "{out}\n{err}");
     assert!(
-        err.contains("32 retired shell libraries are still mapped (the limit is 32)")
+        err.contains("32 retired plugin libraries are still mapped (the limit is 32)")
             && err.contains("restart gnoblin"),
         "the refusal says what is mapped, the limit and what to do: {err}"
     );
@@ -620,7 +620,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
         .session
         .mapped_files()
         .iter()
-        .filter(|path| is_shell_copy(path))
+        .filter(|path| is_plugin_copy(path))
         .count();
     assert_eq!(
         copies,
@@ -629,7 +629,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
         run.session.mapped_files()
     );
 
-    // The shell that serves is generation 31, by its own step: a window opened now is placed by it, the client never noticed, and the
+    // The plugin that serves is generation 31, by its own step: a window opened now is placed by it, the client never noticed, and the
     // session runs on. A watcher or a chord asking for a reload meets the same refusal and the same running generation.
     run.client.roundtrip();
     run.client.map_window("third", "Third");
@@ -646,13 +646,13 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
 }
 
 #[test]
-fn example_18_a_library_with_no_shell_entry_is_refused_by_reason_and_generation_one_keeps_serving() {
-    // The staged std library is a real library that exports no `gnoshell_entry_v1`: the loader refuses it by name.
-    let not_a_shell = PathBuf::from(staged_library_path()).join("libgnoblin-std.so.1");
+fn example_18_a_library_with_no_plugin_entry_is_refused_by_reason_and_generation_one_keeps_serving() {
+    // The staged std library is a real library that exports no `gnoplugin_entry_v1`: the loader refuses it by name.
+    let not_a_plugin = PathBuf::from(staged_library_path()).join("libgnoblin-std.so.1");
     let mut run = running(&["--watch"]);
-    swap_in(&not_a_shell, &run.live);
+    swap_in(&not_a_plugin, &run.live);
     wait_count(&mut run.session, "the missing entry is reported", 1, |line| {
-        line.contains("did not reload") && line.contains("not a gnoblin shell") && line.contains("gnoshell_entry_v1")
+        line.contains("did not reload") && line.contains("not a gnoblin plugin") && line.contains("gnoplugin_entry_v1")
     });
     let (code, status, _) = ctl(&run.session, &["shell", "status"]);
     assert_eq!(code, 0);
@@ -661,8 +661,8 @@ fn example_18_a_library_with_no_shell_entry_is_refused_by_reason_and_generation_
     assert!(run.session.exited().is_none(), "{}", run.session.log_text());
 }
 
-/// The shell fixture built against the SDK of a hypothetical ABI 2.0: its entry reports major 2, which the 1.x core refuses.
-fn major_shell() -> Result<PathBuf, String> {
+/// The plugin fixture built against the SDK of a hypothetical ABI 2.0: its entry reports major 2, which the 1.x core refuses.
+fn major_plugin() -> Result<PathBuf, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -673,19 +673,19 @@ fn major_shell() -> Result<PathBuf, String> {
         .current_dir(&root)
         .args(["build", "--locked", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
-        .args(["-p", "gnoblin-fixture-shell-min", "--features", "next-major"])
+        .args(["-p", "gnoblin-fixture-plugin-min", "--features", "next-major"])
         .env("CARGO_TARGET_DIR", &target)
         .output()
         .map_err(|error| format!("cannot run cargo: {error}"))?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned());
     }
-    Ok(target.join("debug/libshell_min.so"))
+    Ok(target.join("debug/libplugin_min.so"))
 }
 
 #[test]
-fn example_18_a_shell_built_for_another_abi_major_is_refused_by_reason_and_generation_one_keeps_serving() {
-    let major = major_shell().expect("the ABI 2.0 shell fixture builds");
+fn example_18_a_plugin_built_for_another_abi_major_is_refused_by_reason_and_generation_one_keeps_serving() {
+    let major = major_plugin().expect("the ABI 2.0 plugin fixture builds");
     let mut run = running(&["--watch"]);
     swap_in(&major, &run.live);
     wait_count(&mut run.session, "the ABI major is reported", 1, |line| {

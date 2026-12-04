@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use gnoblin_core::host::{ShellValue, SignalEvent};
+use gnoblin_core::host::{PluginValue, SignalEvent};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::entry;
@@ -34,11 +34,11 @@ impl CanvasEvent {
             return None;
         }
         let text = |index: usize| match event.value(index) {
-            Some(ShellValue::Text(text)) => text.to_owned(),
+            Some(PluginValue::Text(text)) => text.to_owned(),
             _ => String::new(),
         };
         let number = |index: usize| match event.value(index) {
-            Some(ShellValue::Double(value)) => value,
+            Some(PluginValue::Double(value)) => value,
             _ => 0.0,
         };
         Some(CanvasEvent {
@@ -47,7 +47,7 @@ impl CanvasEvent {
             x: number(4),
             y: number(5),
             button: match event.value(6) {
-                Some(ShellValue::Uint(value)) => value,
+                Some(PluginValue::Uint(value)) => value,
                 _ => 0,
             },
             key: text(7),
@@ -55,7 +55,7 @@ impl CanvasEvent {
             dx: number(9),
             dy: number(10),
             request: text(11),
-            pressed: matches!(event.value(12), Some(ShellValue::Bool(true))),
+            pressed: matches!(event.value(12), Some(PluginValue::Bool(true))),
         })
     }
 }

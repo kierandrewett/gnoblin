@@ -56,7 +56,7 @@ name = "timer_fn"
 since = "0.2.0"
 
 # A request the compositor answers later. It settles once: it succeeds, or fails with the compositor's own words and a code
-# (`denied`, `unsupported`, `not_found`, `cancelled`, `timed_out` and so on). A shell hears it with `then`, `catch` or the `settled`
+# (`denied`, `unsupported`, `not_found`, `cancelled`, `timed_out` and so on). A plugin hears it with `then`, `catch` or the `settled`
 # signal; each is told from the turn after it settled. `map` and `timeout` make a new operation that follows this one, and `cancel`
 # stops waiting for it.
 [[object]]

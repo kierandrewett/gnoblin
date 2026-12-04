@@ -80,7 +80,7 @@ pub(super) fn reduced_motion(seat: u64) -> bool {
     read(seat, "reduced_motion").flag()
 }
 
-/// Whether the compositor accepts a shader effect from a shell, as the seat publishes it.
+/// Whether the compositor accepts a shader effect from a plugin, as the seat publishes it.
 pub(super) fn user_shaders(seat: u64) -> bool {
     read(seat, "user_shaders").flag()
 }

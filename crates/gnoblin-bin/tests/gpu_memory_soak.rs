@@ -21,7 +21,7 @@
 //! Two things are held in the churn on purpose. A capture session (`capture.rs`) stays open on the first output for
 //! the whole run and is fed a frame whenever the last one ended. The session lock is taken and released every
 //! `GNOBLIN_SOAK_LOCK_EVERY` cycles (25 by default; 0 for never) through the same tree call and the same keystrokes
-//! as `lock_card.rs`, so the cover the lock draws and the compositor's password card come and go too (no shell is attached, so
+//! as `lock_card.rs`, so the cover the lock draws and the compositor's password card come and go too (no plugin is attached, so
 //! the card is what takes the password). A lock ends the capture session, and the one frame the
 //! recorder wants of it as it stops is refused (`capture_frames_failed`, at most one per lock); the soak asserts that is
 //! the only refusal there is.

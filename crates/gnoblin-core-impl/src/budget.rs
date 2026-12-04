@@ -7,17 +7,17 @@
 //!
 //! What a strike changes:
 //!
-//! - It is visible: the log line, the counters of `host::budget_status()` and the summary of `gnoblinctl shell status`.
-//! - **`Degraded` stops the shell from restaging itself.** While it is latched a reload the *shell* asked for
+//! - It is visible: the log line, the counters of `host::budget_status()` and the summary of `gnoblinctl plugin status`.
+//! - **`Degraded` stops the plugin from restaging itself.** While it is latched a reload the *plugin* asked for
 //!   (`request_reload`) is refused and the running generation, the last good one, keeps running; a deliberate reload (`gnoblinctl
-//!   shell reload`, or a rebuilt library the watcher saw) is a retry with possibly fixed code and clears the strikes. The latch
+//!   plugin reload`, or a rebuilt library the watcher saw) is a retry with possibly fixed code and clears the strikes. The latch
 //!   lapses by itself after the policy's cool-down (five minutes).
 //! - **A generation whose `init` overran [`INIT_BUDGET`] (5 s, the boot wait) does not take over a reload.** Its `init` returned,
-//!   but the shell thread was held that long with the old generation waiting, so the reload is abandoned (what it registered and
+//!   but the plugin thread was held that long with the old generation waiting, so the reload is abandoned (what it registered and
 //!   wrote is dropped) and the last good generation keeps serving. The first generation has no predecessor, so it only strikes.
 //!
-//! Nothing here stops the callback: a hung callback keeps the shell thread, and only the shell's own events with it. The
-//! compositor never runs shell code (section 5.4), and the lock lease is what protects a locked session (`native_shell_failures.rs`).
+//! Nothing here stops the callback: a hung callback keeps the plugin thread, and only the plugin's own events with it. The
+//! compositor never runs plugin code (section 5.4), and the lock lease is what protects a locked session (`native_plugin_failures.rs`).
 //!
 //! The bookkeeping is [`BudgetTracker`], pure over a [`Clock`], so the strike counting is tested with a clock the test moves; the
 //! watchdog thread only asks it to sweep.
@@ -111,16 +111,16 @@ pub struct WatchEnded {
     pub struck: bool,
 }
 
-/// What `gnoblinctl shell status` shows about the budget.
+/// What `gnoblinctl plugin status` shows about the budget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BudgetStatus {
     /// The limits in force.
     pub limits: BudgetLimits,
-    /// Whether the shell is degraded now: three strikes inside the window, and the cool-down has not passed.
+    /// Whether the plugin is degraded now: three strikes inside the window, and the cool-down has not passed.
     pub degraded: bool,
     /// The strikes inside the window now.
     pub strikes: usize,
-    /// Overruns seen since the shell instance started, counted or not.
+    /// Overruns seen since the plugin instance started, counted or not.
     pub overruns: u64,
     /// The strikes of each generation that has had one, in generation order.
     pub by_generation: Vec<(u64, u64)>,
@@ -140,8 +140,8 @@ impl fmt::Display for BudgetStatus {
         if self.degraded {
             write!(
                 f,
-                "; DEGRADED: the shell's own reload requests are refused and the last good generation keeps running \
-                 (`gnoblinctl shell reload` retries)"
+                "; DEGRADED: the plugin's own reload requests are refused and the last good generation keeps running \
+                 (`gnoblinctl plugin reload` retries)"
             )?;
         }
         if let Some((what, ran)) = &self.stuck {
@@ -274,7 +274,7 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             .min()
     }
 
-    /// Whether the shell is degraded.
+    /// Whether the plugin is degraded.
     pub fn degraded(&self) -> bool {
         matches!(self.supervisor.health(), Health::Degraded { .. })
     }
@@ -288,13 +288,13 @@ impl<C: Clock + Clone> BudgetTracker<C> {
     pub fn vet(&self, generation: u64) -> Option<String> {
         self.init_overran.contains(&generation).then(|| {
             format!(
-                "had an init that held the shell thread past the {:?} init budget, so it does not replace the generation that was serving",
+                "had an init that held the plugin thread past the {:?} init budget, so it does not replace the generation that was serving",
                 self.limits.init
             )
         })
     }
 
-    /// Forgets everything: for a new shell instance.
+    /// Forgets everything: for a new plugin instance.
     pub fn reset(&mut self) {
         self.running.clear();
         self.supervisor.user_reload();
@@ -392,20 +392,20 @@ fn report(overrun: &BudgetOverrun) {
     if overrun.uncounted {
         log::error!(
             generation = overrun.generation,
-            "the {what} {overrun}: the shell is degraded already, so this is not counted again"
+            "the {what} {overrun}: the plugin is degraded already, so this is not counted again"
         );
     } else if overrun.latched {
         log::error!(
             generation = overrun.generation,
-            "the {what} {overrun}: strike {} within 30 s, so the shell is DEGRADED: its own reload requests are refused and the \
-             last good generation keeps running until `gnoblinctl shell reload` or the cool-down",
+            "the {what} {overrun}: strike {} within 30 s, so the plugin is DEGRADED: its own reload requests are refused and the \
+             last good generation keeps running until `gnoblinctl plugin reload` or the cool-down",
             overrun.strikes
         );
     } else {
         log::error!(
             generation = overrun.generation,
-            "the {what} {overrun}: strike {} within 30 s (three latch the shell degraded); a native callback cannot be \
-             interrupted, so the shell thread stays held until it returns",
+            "the {what} {overrun}: strike {} within 30 s (three latch the plugin degraded); a native callback cannot be \
+             interrupted, so the plugin thread stays held until it returns",
             overrun.strikes
         );
     }
@@ -468,12 +468,12 @@ pub(crate) fn init_ended(generation: u64) {
     drop(guard);
 }
 
-/// The budget status of this process's shell.
+/// The budget status of this process's plugin.
 pub fn status() -> BudgetStatus {
     tracker().status()
 }
 
-/// Whether the shell is degraded.
+/// Whether the plugin is degraded.
 pub fn degraded() -> bool {
     tracker().degraded()
 }
@@ -495,7 +495,7 @@ pub fn set_limits(limits: BudgetLimits) {
     shared().wake.notify_one();
 }
 
-/// Forgets every strike and watch: a new shell instance starts clean.
+/// Forgets every strike and watch: a new plugin instance starts clean.
 pub fn reset() {
     tracker().reset();
 }

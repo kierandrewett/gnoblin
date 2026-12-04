@@ -15,8 +15,8 @@
 //! The lock is plain text, one entry per line, `kind | key | detail | since`, so a reviewer reads the ABI diff in the pull
 //! request. Type text is canonical (see `abi_c`), so the compiler's pretty-printing never shows up as a diff.
 //!
-//! The same command also verifies the golden shells of example 12 (`tests/modular/golden`, see `golden`): the stored binaries
-//! built for ABI 1.0 match their recorded hash and still have the dynamic facts of a shell.
+//! The same command also verifies the golden plugins of example 12 (`tests/modular/golden`, see `golden`): the stored binaries
+//! built for ABI 1.0 match their recorded hash and still have the dynamic facts of a plugin.
 //!
 //! `abi-header` renders `include/gnoblin/core.h` from the same declarations. The ABI is unstable until
 //! 0.2.0 ships: the lock's `released none` means everything may still change, and the release commit sets it to `1.0`.
@@ -511,7 +511,7 @@ fn check_target(root: &Path, update: bool, target: &AbiTarget) -> Result<bool, S
     Ok(false)
 }
 
-/// Checks the golden shells of example 12 against `golden.lock` and the ABI this build declares (see `golden`). They are
+/// Checks the golden plugins of example 12 against `golden.lock` and the ABI this build declares (see `golden`). They are
 /// shipped binaries, so a core or std built with a test knob is not a build they are compared against.
 fn check_golden(root: &Path) -> Result<bool, String> {
     let version = |target: &AbiTarget| {
@@ -521,8 +521,8 @@ fn check_golden(root: &Path) -> Result<bool, String> {
     let (golden, problems) = crate::golden::problems(root, version(&CORE), version(&STD))?;
     if problems.is_empty() {
         println!(
-            "[abi-check] {} golden shell(s) match {}/golden.lock (built for core ABI {}, std ABI {})",
-            golden.shells.len(),
+            "[abi-check] {} golden plugin(s) match {}/golden.lock (built for core ABI {}, std ABI {})",
+            golden.plugins.len(),
             crate::golden::DIR,
             version_text(golden.core_abi),
             version_text(golden.std_abi)
@@ -535,7 +535,7 @@ fn check_golden(root: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
-/// Checks every library's lock and the golden shells; every failure is reported, and the answer says whether there was none.
+/// Checks every library's lock and the golden plugins; every failure is reported, and the answer says whether there was none.
 pub(crate) fn check(root: &Path, update: bool) -> Result<bool, String> {
     let mut all_match = true;
     for target in TARGETS {

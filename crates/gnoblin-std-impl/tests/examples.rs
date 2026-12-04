@@ -253,7 +253,7 @@ fn example_2_needs_std_then_the_core_and_defines_one_entry_symbol() {
     assert!(ours.contains(&STD_FILE) && ours.contains(&CORE_FILE), "{dynamic:?}");
     assert_eq!(
         defined_symbols(&stage.std_shell),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
         "the shell defines no gnoblin_* symbol: the libraries' are the only ones in the process"
     );
     let wanted: BTreeSet<String> = undefined_symbols(&stage.std_shell)
@@ -321,7 +321,7 @@ fn example_2_gives_every_window_a_place_on_its_outputs_workspace_and_starts_a_te
 
     // The chain shell -> std -> core, one of each in the process.
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
-    assert_eq!(num(&stdout, "maps", "shell_mappings"), 1, "{stdout}");
+    assert_eq!(num(&stdout, "maps", "plugin_mappings"), 1, "{stdout}");
     assert_eq!(num(&stdout, "maps", "std_mappings"), 1, "{stdout}");
     assert_eq!(num(&stdout, "core_stats", "panics"), 0, "{stdout}");
 }

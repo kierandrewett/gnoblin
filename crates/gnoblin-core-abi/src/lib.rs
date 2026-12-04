@@ -1,8 +1,8 @@
-//! The C ABI between a shell and `libgnoblin-core`.
+//! The C ABI between a plugin and `libgnoblin-core`.
 //!
 //! Rust has no stable ABI, so the boundary is plain C: `#[repr(C)]` types, integer error codes, and one versioned table
 //! of function pointers (`GnoblinApi`) behind four exported symbols (`exports.txt`). Everything else is reached through
-//! the table, so a function added in a later minor is invisible to a shell built against an earlier one instead of
+//! the table, so a function added in a later minor is invisible to a plugin built against an earlier one instead of
 //! changing whether it loads. This crate is the code of that contract.
 //!
 //! The crate holds declarations and no behaviour. It is the one place the ABI is written down:
@@ -34,21 +34,21 @@ pub use types::*;
 /// The ABI major version: the number in the SONAME `libgnoblin-core.so.1`.
 ///
 /// With the test feature `next-major` this is 2 while the SONAME stays `.1`: a core that answers `gnoblin_abi_version` with
-/// another major than the shells in the field were built for. The upgrade tests build it to show the loader refuses such a core's
-/// shells with both versions named.
+/// another major than the plugins in the field were built for. The upgrade tests build it to show the loader refuses such a core's
+/// plugins with both versions named.
 pub const ABI_MAJOR: u32 = if cfg!(feature = "next-major") { 2 } else { 1 };
 
 /// The ABI minor version: the count of additive revisions within the major.
 ///
 /// With the test feature `next-minor` this is 1 and the table carries one more function (`uptime_ms`); the upgrade
-/// tests build a core and a shell that way, and the patch level moves with it ([`ABI_PATCH`]).
+/// tests build a core and a plugin that way, and the patch level moves with it ([`ABI_PATCH`]).
 pub const ABI_MINOR: u32 = if cfg!(feature = "next-minor") { 1 } else { 0 };
 
 /// The library patch level: the `<patch>` of `libgnoblin-core.so.<major>.<minor>.<patch>`. A `next-minor` build is also a
-/// patch ahead, so the version it reports differs in both of the numbers a shell can read.
+/// patch ahead, so the version it reports differs in both of the numbers a plugin can read.
 pub const ABI_PATCH: u32 = if cfg!(feature = "next-minor") { 1 } else { 0 };
 
-/// The SONAME of the core library, and so the name a shell records as NEEDED.
+/// The SONAME of the core library, and so the name a plugin records as NEEDED.
 pub const SONAME: &str = "libgnoblin-core.so.1";
 
 /// True when the crate was built with the test-only `next-minor` feature. `cargo xtask abi-check` refuses such a build:
@@ -61,8 +61,8 @@ pub const NEXT_MAJOR_FEATURE: bool = cfg!(feature = "next-major");
 /// The name the linker is told to link (`-lgnoblin-core`).
 pub const LINK_NAME: &str = "gnoblin-core";
 
-/// The symbol a native shell exports.
-pub const SHELL_ENTRY_SYMBOL: &str = "gnoshell_entry_v1";
+/// The symbol a native plugin exports.
+pub const PLUGIN_ENTRY_SYMBOL: &str = "gnoplugin_entry_v1";
 
 /// The direct exports of the core library, one per line. The stub library, `dist-check` and the header read this.
 pub const EXPORTS_TEXT: &str = include_str!("../exports.txt");
@@ -164,7 +164,7 @@ mod tests {
         }
         let by_name = |name: &str| types::STRUCTS.iter().find(|layout| layout.name == name).unwrap();
         assert!(by_name("GnoblinApi").is_extensible());
-        assert!(by_name("GnoblinShellEntry").is_extensible());
+        assert!(by_name("GnoblinPluginEntry").is_extensible());
         assert!(!by_name("GnoblinStr").is_extensible());
         assert!(!by_name("GnoblinBuf").is_extensible());
     }
@@ -200,8 +200,8 @@ mod tests {
         assert_eq!(ABI_MAJOR, if NEXT_MAJOR_FEATURE { 2 } else { 1 });
         assert_eq!(ABI_MINOR, u32::from(NEXT_MINOR_FEATURE));
         assert_eq!(ABI_PATCH, u32::from(NEXT_MINOR_FEATURE));
-        // The file name a shell records does not change: that is what lets a library of another major be put in a prefix and
-        // found by shells built for the first.
+        // The file name a plugin records does not change: that is what lets a library of another major be put in a prefix and
+        // found by plugins built for the first.
         assert_eq!(SONAME, "libgnoblin-core.so.1");
     }
 

@@ -1,4 +1,4 @@
-//! Registrations for the events a shell thread produces itself: changes of the tree, input claims, and timers.
+//! Registrations for the events a plugin thread produces itself: changes of the tree, input claims, and timers.
 //!
 //! Each is a [`Subscription`] over the host's registrations, so it is owned by the generation that made it, receives nothing
 //! while the generation is only staged, and is removed with it. What each one also owns in the session (a claim the compositor
@@ -18,7 +18,7 @@ use gnoblin_plugin_host::generation::{CallbackOutcome, Release};
 use gnoblin_plugin_host::handle::{KIND_REG, encode};
 
 use crate::catalog;
-use crate::events::ShellEvent;
+use crate::events::PluginEvent;
 use crate::guard::set_code_error;
 use crate::registry::{self, Subscription, check_ctx, is_active};
 use crate::session;
@@ -75,15 +75,15 @@ pub(crate) fn on_node(
         property,
     } = filter;
     let subscription = Subscription {
-        matches: Box::new(move |event: &ShellEvent| {
-            matches!(event, ShellEvent::Node(notice)
+        matches: Box::new(move |event: &PluginEvent| {
+            matches!(event, PluginEvent::Node(notice)
                 if notice.kind == kind
                     && (node == 0 || notice.node == node)
                     && (class == 0 || notice.class == class)
                     && (property == 0 || notice.property == property))
         }),
-        call: Arc::new(move |event: &ShellEvent| {
-            let ShellEvent::Node(notice) = event else {
+        call: Arc::new(move |event: &PluginEvent| {
+            let PluginEvent::Node(notice) = event else {
                 return CallbackOutcome::Handled;
             };
             let mut scope = RawScope::default();
@@ -226,11 +226,11 @@ pub(crate) fn claim_with(
     let has_handler = handler.is_some();
     let cleanup: Release = Box::new(move || session::with(|session| session.release_claim(id)));
     let subscription = Subscription {
-        matches: Box::new(move |event: &ShellEvent| {
-            has_handler && matches!(event, ShellEvent::Claim(notice) if notice.claim == id)
+        matches: Box::new(move |event: &PluginEvent| {
+            has_handler && matches!(event, PluginEvent::Claim(notice) if notice.claim == id)
         }),
-        call: Arc::new(move |event: &ShellEvent| match (event, &handler) {
-            (ShellEvent::Claim(notice), Some(handler)) => handler(notice),
+        call: Arc::new(move |event: &PluginEvent| match (event, &handler) {
+            (PluginEvent::Claim(notice), Some(handler)) => handler(notice),
             _ => CallbackOutcome::Handled,
         }),
         cleanup: Some(cleanup),
@@ -353,9 +353,9 @@ pub(crate) fn timer_add(
     let cleanup: Release = Box::new(move || session::with(|session| session.remove_timer(timer)));
     let own = Arc::clone(&reg);
     let subscription = Subscription {
-        matches: Box::new(move |event: &ShellEvent| matches!(event, ShellEvent::Timer(fired) if *fired == timer)),
-        call: Arc::new(move |_event: &ShellEvent| {
-            // SAFETY: `cb` and `user_word` came from one `timer_add` call; the host calls it on the shell thread and does not free
+        matches: Box::new(move |event: &PluginEvent| matches!(event, PluginEvent::Timer(fired) if *fired == timer)),
+        call: Arc::new(move |_event: &PluginEvent| {
+            // SAFETY: `cb` and `user_word` came from one `timer_add` call; the host calls it on the plugin thread and does not free
             // `user` before `drop_user`.
             let rc = unsafe { cb(user_word as *mut c_void) };
             if !repeating {

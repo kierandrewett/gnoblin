@@ -1,6 +1,6 @@
 //! The relayed link: the view of the core's tree that a language runtime with a mirror of its own uses instead of the node functions.
 //!
-//! The core's tree functions (`tree.rs`) give a shell the compositor's tree as nodes, properties and calls over the one mirror the
+//! The core's tree functions (`tree.rs`) give a plugin the compositor's tree as nodes, properties and calls over the one mirror the
 //! core keeps. The JavaScript engine predates them and carries a mirror of its own, with the transaction rules and the per-frame
 //! builder its tests pin. It does not hold the compositor's link, and the compositor admits one holder: the core does (`hub.rs`), and
 //! these five functions give the engine a view of it. `tree_link_open` makes the core attach as `tree_attach` does, `tree_link_attach`

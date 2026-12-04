@@ -1,8 +1,8 @@
-//! What `add_listener` does with a listener the shell implements.
+//! What `add_listener` does with a listener the plugin implements.
 //!
 //! A listener is an object of an interface (`client_listener`, `output_collection_listener`, ...) whose methods are all optional. Adding
 //! one registers a listener of each signal of the target that the listener has a method for, so it stands in the same list as the
-//! listeners a shell makes with `listen` and is told in the order they were added. A method the listener did not define is never
+//! listeners a plugin makes with `listen` and is told in the order they were added. A method the listener did not define is never
 //! called, a listener that is added twice is added once, and one that is removed hears nothing, whatever was queued for it already.
 
 use std::cell::Cell;
@@ -12,9 +12,9 @@ use gnoblin_core_abi as abi;
 use gnoblin_object::server::{Cx, ShellImpl};
 use gnoblin_object::{Callable, Fail, MemberId, Obj, Res, Val};
 
-/// The method of a shell's listener that one signal calls.
+/// The method of a plugin's listener that one signal calls.
 struct Forward {
-    shell: Rc<ShellImpl>,
+    plugin: Rc<ShellImpl>,
     method: MemberId,
     /// Whether the listener is still added: a call queued before it was removed is not made.
     live: Rc<Cell<bool>>,
@@ -23,7 +23,7 @@ struct Forward {
 impl Callable for Forward {
     fn call(&self, _member: MemberId, args: &[Val]) -> Res<Val> {
         if self.live.get() {
-            self.shell.call(self.method, args)
+            self.plugin.call(self.method, args)
         } else {
             Ok(Val::None)
         }
@@ -72,7 +72,7 @@ pub(super) fn add(cx: &Cx<'_>, target: Obj, regs: &mut Registered, listener: &Va
     if regs.iter().any(|held| held.listener == listener) {
         return Ok(None);
     }
-    let shell = cx.shell(listener)?;
+    let plugin = cx.shell(listener)?;
     let interface = cx.class_of(listener)?;
     let class = cx.class_of(target)?;
     let def = cx
@@ -85,11 +85,11 @@ pub(super) fn add(cx: &Cx<'_>, target: Obj, regs: &mut Registered, listener: &Va
         let Ok(method) = cx.member_of(interface, abi::MEMBER_METHOD, &format!("on_{}", signal.name)) else {
             continue;
         };
-        if !shell.has(method) {
+        if !plugin.has(method) {
             continue;
         }
         let forward: Rc<dyn Callable> = Rc::new(Forward {
-            shell: Rc::clone(&shell),
+            plugin: Rc::clone(&plugin),
             method,
             live: Rc::clone(&live),
         });

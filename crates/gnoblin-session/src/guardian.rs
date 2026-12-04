@@ -1288,7 +1288,7 @@ impl Guardian {
 
     /// A configuration revision was accepted.
     ///
-    /// Revision zero is no document: a shell that has none of its own (a native one) reports it to say it came up. The compositor
+    /// Revision zero is no document: a plugin that has none of its own (a native one) reports it to say it came up. The compositor
     /// numbers the documents it accepts from one and reports each of them with its autostart entries, so once one of those is in
     /// force a report of revision zero leaves its revision and its autostart children as they are; before one, it is the
     /// revision in force as it always was.

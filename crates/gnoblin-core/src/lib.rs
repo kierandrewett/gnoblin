@@ -1,9 +1,9 @@
-//! The core half of the Rust SDK for Gnoblin shells: safe wrappers over the installed `libgnoblin-core`.
+//! The core half of the Rust SDK for Gnoblin plugins: safe wrappers over the installed `libgnoblin-core`.
 //!
-//! A shell does not name this crate. It depends on `gnoblin`, which re-exports everything here at its root and adds the entry
-//! attribute `#[gnoblin::main]` and the desktop library (`gnoblin::std`); its documentation has the first shell. This crate holds
+//! A plugin does not name this crate. It depends on `gnoblin`, which re-exports everything here at its root and adds the entry
+//! attribute `#[gnoblin::main]` and the desktop library (`gnoblin::std`); its documentation has the first plugin. This crate holds
 //! `extern` declarations of the installed `libgnoblin-core` and the typed classes of its object model, and never a copy of the
-//! compositor: the link is to the library the user has installed, so a compatible update of that library changes what a shell runs
+//! compositor: the link is to the library the user has installed, so a compatible update of that library changes what a plugin runs
 //! on without recompiling it. `gnoblin-core-abi` is the contract behind the classes.
 //!
 //! The build needs a C compiler (the link stub, see `gnoblin_core_abi::build_support`) and `panic = "unwind"`, which is Cargo's
@@ -21,26 +21,26 @@
 //!   made.
 //!
 //! The desktop above the core (workspaces, layouts, styles and the scene) is the optional `gnoblin-std` crate, which `gnoblin`
-//! re-exports as `gnoblin::std`. The guide to [shells in Rust](https://gnoblin.org/docs/rust-shell) walks through a first shell, and
+//! re-exports as `gnoblin::std`. The guide to [plugins in Rust](https://gnoblin.org/docs/rust-plugin) walks through a first plugin, and
 //! the same API is also documented for [TypeScript](https://gnoblin.org/reference/typescript/) and
 //! [Python](https://gnoblin.org/reference/python/).
 //!
 //! [`host`] is the layer the language runtimes stand on (the node tree, signals, verbs and processes by name). It is plumbing for
-//! them, not API for a shell.
+//! them, not API for a plugin.
 //!
 //! ## Threads
 //!
-//! Everything a shell does happens on one thread, the shell thread. A thread a shell starts can hold a
+//! Everything a plugin does happens on one thread, the plugin thread. A thread a plugin starts can hold a
 //! [`host::Poster`] (which is both `Send` and `Sync`) to log and to post work back.
 //!
 //! ## Panics
 //!
 //! A panic inside a callback is caught where the callback meets the core, reported to the core's log with the generation,
-//! and the next event is still delivered. A panic in the shell's entry function fails the load with the message.
+//! and the next event is still delivered. A panic in the plugin's entry function fails the load with the message.
 
 #[cfg(panic = "abort")]
 compile_error!(
-    "gnoblin shells and the core need panic = \"unwind\", and this build uses panic = \"abort\". A panic in a callback is \
+    "gnoblin plugins and the core need panic = \"unwind\", and this build uses panic = \"abort\". A panic in a callback is \
      caught at the ABI boundary and logged; with abort it would end the compositor. Remove `panic = \"abort\"` from the \
      [profile.*] section that builds this crate."
 );
@@ -77,7 +77,7 @@ pub use gnoblin_object::{Fail, Res, Timing, Val};
 pub use objects::*;
 
 /// The layer the language runtimes (Python, JavaScript) stand on: the node tree of the compositor, signals and verbs by name,
-/// processes, the write stage and the host handle. It is plumbing for them, not API for a shell: a shell uses the classes at the
+/// processes, the write stage and the host handle. It is plumbing for them, not API for a plugin: a plugin uses the classes at the
 /// root of this crate, and the documentation never teaches a path under `host`.
 pub mod host {
     pub use crate::callback::CallbackResult;
@@ -93,18 +93,18 @@ pub mod host {
     pub use crate::stage::WriteStage;
     pub use crate::timed::{Effect, EffectKind, Timing};
     pub use crate::tree::{Adoption, Answer, Client, Node, PendingCall, Rect};
-    pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, ShellValue, SignalEvent};
+    pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, PluginValue, SignalEvent};
 }
 
-/// The ABI major version this SDK was built for. A core of another major refuses to load the shell.
+/// The ABI major version this SDK was built for. A core of another major refuses to load the plugin.
 pub const ABI_MAJOR: u32 = gnoblin_core_abi::ABI_MAJOR;
 
-/// The ABI minor version this SDK was built against. An older core runs the shell; a function added in a later minor is
+/// The ABI minor version this SDK was built against. An older core runs the plugin; a function added in a later minor is
 /// reported as unsupported by the wrapper that needs it.
 pub const ABI_MINOR: u32 = gnoblin_core_abi::ABI_MINOR;
 
 /// The ABI version of the installed core, as `(major, minor, patch)`. Needs the core to be loaded, which it is inside a
-/// shell.
+/// plugin.
 pub fn installed_abi() -> (u32, u32, u32) {
     gnoblin::installed_abi_version()
 }

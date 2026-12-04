@@ -1,10 +1,10 @@
-//! Verbs and signals of the compositor's `gnoblin` namespace, and the descriptor of a shell that owns its event loop.
+//! Verbs and signals of the compositor's `gnoblin` namespace, and the descriptor of a plugin that owns its event loop.
 //!
 //! The tree's nodes are read and written through [`Node`](crate::host::Node). The `gnoblin` namespace is what is not a node: the
 //! session (`gnoblin.session`: log out, power off, the lock's state, the bell), the idle watch (`gnoblin.idle`), the outputs.
 //! A **verb** is one call on such an object: [`Host::call_verb`] sends it and [`Host::call_verb_with`] also takes the
-//! compositor's answer, on the shell thread, when the operation finishes. A **signal** is [`Host::subscribe`]: the callback runs
-//! on the shell thread for every time an object of the class raises it, with the payload in the schema's field order (the
+//! compositor's answer, on the plugin thread, when the operation finishes. A **signal** is [`Host::subscribe`]: the callback runs
+//! on the plugin thread for every time an object of the class raises it, with the payload in the schema's field order (the
 //! generated `fields` constants of each class name the positions: `gnoblin::session::fields::bell::COUNT`).
 //!
 //! An answer's bytes are the operation's value as JSON text (empty for a bare "done"); a refusal is the compositor's error code
@@ -33,7 +33,7 @@ impl Host {
         self.call_verb_inner(0, class, method, args, None).map(|_| ())
     }
 
-    /// Calls `method` of the one object of `class` and runs `on_answer` once, on the shell thread, when the compositor answers
+    /// Calls `method` of the one object of `class` and runs `on_answer` once, on the plugin thread, when the compositor answers
     /// (the operation's value as JSON in [`Answer::result`], or the compositor's error code in [`Answer::error`]). Cancel the wait
     /// with [`PendingCall::cancel`].
     pub fn call_verb_with<F>(&self, class: &str, method: &str, args: &[Value], on_answer: F) -> Result<PendingCall>
@@ -124,7 +124,7 @@ impl Host {
     }
 
     /// Calls `f`, with this generation's handle, every time an object of the compositor's `gnoblin` namespace raises `signal` of `class`
-    /// (`gnoblin.session`, `bell`), on the shell thread, with the payload in the schema's field order. The first call connects to
+    /// (`gnoblin.session`, `bell`), on the plugin thread, with the payload in the schema's field order. The first call connects to
     /// the compositor's owner socket, so a session that has none fails here and not silently later.
     pub fn subscribe<F>(&self, class: &str, signal: &str, f: F) -> Result<Subscription>
     where
@@ -148,7 +148,7 @@ impl Host {
         self.adopt(reg, slot)
     }
 
-    /// A descriptor that turns readable when [`Host::dispatch`] has something to do, for a shell that owns its event loop
+    /// A descriptor that turns readable when [`Host::dispatch`] has something to do, for a plugin that owns its event loop
     /// (tokio, calloop, GLib): poll it beside the loop's own sources and call `dispatch(0)` when it is readable, which drains it.
     ///
     /// It is level triggered and carries no data; one wake can be spurious, and then `dispatch(0)` returns `0`. It turns readable
@@ -160,7 +160,7 @@ impl Host {
 }
 
 impl Poster {
-    /// The same descriptor as [`Host::wake_fd`], for a thread that is not the shell's: an event loop of its own may be started
+    /// The same descriptor as [`Host::wake_fd`], for a thread that is not the plugin's: an event loop of its own may be started
     /// anywhere that holds a poster.
     pub fn wake_fd(&self) -> Result<OwnedFd> {
         wake_fd(self.api(), self.ctx())

@@ -1,66 +1,33 @@
-//! Which shell Gnoblin runs.
+//! Where a plugin is loaded from.
 //!
-//! A pure library: no compositor, no loader, no process state beyond [`Environment::from_env`]. The launcher
-//! uses it so a failure appears before a compositor starts, the core uses it for `--list-shells` and reload, the configuration
-//! lookup uses it for the file a shell's document is kept for, and `gnoblinctl` uses it for `shell list`. The five tiers, in
-//! precedence order:
+//! A pure library: no compositor, no loader, no process state beyond [`Environment::from_env`]. The plugin host asks it for the
+//! file of each plugin in the set `config.kdl` makes (`gnoblin_kdl::PluginSet`), and the configuration layer asks it where
+//! `config.kdl` is. The first match wins:
 //!
-//! | Tier | Source |
-//! | ---- | ------ |
-//! | 1 | the command line: a `PATH`, or `--shell NAME` ([`Request`]) |
-//! | 2 | `GNOBLIN_SHELL`: a path when it contains `/`, else a name |
-//! | 3 | `$XDG_CONFIG_HOME/gnoblin/shell.so` |
-//! | 4 | `$XDG_DATA_HOME/gnoblin/shells/` |
-//! | 5 | each `$XDG_DATA_DIRS` entry's `gnoblin/shells/`, in order |
+//! | Order | Source                                      | Where                                                     |
+//! | ----- | ------------------------------------------- | --------------------------------------------------------- |
+//! | 1     | [`Source::Path`]                            | The `path` of the plugin's block, `~/` expanded           |
+//! | 2     | [`Source::User`]                            | `$XDG_CONFIG_HOME/gnoblin/plugins/`                       |
+//! | 3     | [`Source::Installed`]                       | `$XDG_DATA_HOME/gnoblin/plugins/`, then each `$XDG_DATA_DIRS` entry's |
+//! | 4     | [`Source::Bundled`]                         | `<core libdir>/gnoblin/plugins/`                          |
 //!
-//! The first tier that yields exactly one shell wins. When none has one, the lookup selects nothing and the session runs its
-//! built-in desktop. See [`discover`] for the rules and [`DiscoveryError`] for the text.
-//!
-//! # What the launcher calls
+//! In a directory, the plugin `window-menu` is `libwindow_menu.so` (as Cargo builds it) or `window-menu.so`: `-` and `_` are
+//! one ([`file_names`]). Two of them in one directory are an error that names both. A user or installed plugin with a bundled
+//! plugin's name replaces the bundled one, and [`Found::replaces`] says which file it replaced.
 //!
 //! ```no_run
-//! use gnoblin_plugin_lookup::{Environment, Request, discover, list_shells};
+//! use gnoblin_plugin_lookup::{Environment, find};
 //!
 //! let mut environment = Environment::from_env();
-//! // environment.module_dir = Some(core_libdir.join("gnoblin/shells")); // where the core library is mapped from
-//!
-//! // `gnoblin`, `gnoblin ./myshell.so` or `gnoblin --shell tiler`:
-//! match discover(&environment, &Request::Discover) {
-//!     Ok(Some(shell)) => {
-//!         // shell.path is the module to load.
-//!         for warning in &shell.warnings {
-//!             eprintln!("gnoblin: warning: {warning}");
-//!         }
-//!     }
-//!     Ok(None) => {
-//!         // No tier has a shell: the session runs its built-in desktop.
-//!     }
-//!     Err(error) => {
-//!         eprintln!("gnoblin: {error}"); // the whole block, then exit 1: the compositor never starts
-//!         std::process::exit(1);
-//!     }
+//! environment.core_libdir = Some("/usr/lib64".into()); // where the core library is mapped from
+//! match find(&environment, "window-menu", None) {
+//!     Ok(found) => println!("{} ({})", found.path.display(), found.source),
+//!     Err(error) => eprintln!("gnoblin: {error}"),
 //! }
-//!
-//! // `gnoblin --list-shells`:
-//! println!("{}", list_shells(&environment, &Request::Discover).render());
 //! ```
-//!
-//! Reload and `--watch` call [`discover`] again with the same request and compare the [`Selection`]; they watch
-//! [`Selection::path`] and, when it is set, [`Selection::launcher`].
 
-mod candidate;
-mod discover;
 mod environment;
-mod error;
-mod launcher;
-mod list;
-mod tier;
-mod trace;
+mod find;
 
-pub use candidate::{Candidate, DEFAULT_NAME, Form, Target};
-pub use discover::{Selection, Warning, discover};
-pub use environment::{CONFIG_FILE_NAME, Environment, MODULE_EXTENSION, SHELL_STEM, SHELLS_DIRECTORY};
-pub use error::{DiscoveryError, Installed, Searched};
-pub use list::{BUILT_IN_DESKTOP, Listing, Row, list_shells};
-pub use tier::{Request, Source, Tier};
-pub use trace::{Trace, TraceLine};
+pub use environment::{CONFIG_FILE_NAME, Environment, PLUGINS_DIRECTORY};
+pub use find::{Found, LookupError, Source, file_names, find, find_in, search_dirs};

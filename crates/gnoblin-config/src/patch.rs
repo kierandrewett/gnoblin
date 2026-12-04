@@ -1,11 +1,11 @@
-//! A shell that owns some of the keys of the document, and not the whole of it: laying its keys over the document in force, and taking
+//! A plugin that owns some of the keys of the document, and not the whole of it: laying its keys over the document in force, and taking
 //! back the keys an earlier commit of its own set.
 //!
-//! A commit of the compositor's document carries the whole document, so a shell that writes only a few settings (the device settings, the
+//! A commit of the compositor's document carries the whole document, so a plugin that writes only a few settings (the device settings, the
 //! compositor's own) reads the document in force, takes out the key paths its last commit set ([`remove`]), lays what it sets now over
 //! the rest ([`overlay`]) and commits the result. A key it no longer sets is then gone from the document, and the section it leaves
-//! empty goes with it; a key some other writer set is not the shell's to take back, because only the paths the shell set are removed.
-//! [`leaves`] names those paths. The JavaScript runtime and the core library's own shell host both commit this way for the keys they own.
+//! empty goes with it; a key some other writer set is not the plugin's to take back, because only the paths the plugin set are removed.
+//! [`leaves`] names those paths. The core library's plugin host commits this way for the keys each plugin owns.
 
 use crate::value::Value;
 

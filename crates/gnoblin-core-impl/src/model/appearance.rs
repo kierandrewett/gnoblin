@@ -3,16 +3,16 @@
 //! The compositor publishes them as the properties of its `settings` object (`color_scheme` 0, 1 or 2, the accent as three sRGB components,
 //! `contrast` and `reduced_motion` as 0 or 1), from the `appearance` section of the configuration document; the Settings portal serves that
 //! object to toolkits. The owner connection ([`crate::verbs`]) keeps the object's properties and says when one changed, so the service reads
-//! what an application is told, and tells the shell when it changes.
+//! what an application is told, and tells the plugin when it changes.
 //!
-//! A write is the shell's override of the section: the ledger of the input manager holds it ([`super::input::settings`]), the shell host
-//! commits it with the rest of the shell's settings, and the compositor applies the committed document and publishes the new `settings`.
-//! Until the shell takes the override back with `reset`, a property reads what the shell wrote, and a change is a change of what the
+//! A write is the plugin's override of the section: the ledger of the input manager holds it ([`super::input::settings`]), the plugin host
+//! commits it with the rest of the plugin's settings, and the compositor applies the committed document and publishes the new `settings`.
+//! Until the plugin takes the override back with `reset`, a property reads what the plugin wrote, and a change is a change of what the
 //! property reads: a write is told at once, and the compositor publishing the same value later tells nothing more. A change is the
 //! property's own (`cx.changed`), which every language has as `<property>Changed`. The compositor publishes a colour one component at a
 //! time, so a change of colour may be told once for each component that moved.
 //!
-//! The connection is opened when the shell first gets the service, which is when it first uses `gnoblin.appearance`. A shell with none
+//! The connection is opened when the plugin first gets the service, which is when it first uses `gnoblin.appearance`. A plugin with none
 //! reads the stock values, and hears nothing but its own writes.
 
 use gnoblin_config::appearance::{Accent, AccentRgb, NAMED_ACCENTS};
@@ -26,7 +26,7 @@ use super::input::{
     self,
     settings::{DeviceSetting, DeviceSettingValue, accent_text},
 };
-use crate::events::{OwnerNotice, ShellEvent};
+use crate::events::{OwnerNotice, PluginEvent};
 use crate::session as host_session;
 
 /// What the session tells its applications, in the catalog's spelling.
@@ -114,7 +114,7 @@ fn published() -> Preferences {
     reading
 }
 
-/// What the properties read: what the compositor published, with what the shell wrote over it.
+/// What the properties read: what the compositor published, with what the plugin wrote over it.
 fn reading(cx: &Cx<'_>) -> Preferences {
     let mut reading = published();
     if let Some(DeviceSettingValue::Profile(scheme)) = input::written_setting(cx, DeviceSetting::ColorScheme) {
@@ -154,8 +154,8 @@ fn refresh(cx: &Cx<'_>, written: Option<&str>) {
 }
 
 /// Whether an event is the compositor publishing one of the appearance's properties.
-fn is_settings_event(event: &ShellEvent) -> bool {
-    matches!(event, ShellEvent::Owner(OwnerNotice::Property { class, .. }) if class == "settings")
+fn is_settings_event(event: &PluginEvent) -> bool {
+    matches!(event, PluginEvent::Owner(OwnerNotice::Property { class, .. }) if class == "settings")
 }
 
 /// Opens the owner connection and listens for what the compositor publishes, once for the generation, and notes what the properties read

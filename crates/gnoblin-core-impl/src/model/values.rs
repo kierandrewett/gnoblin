@@ -1,6 +1,6 @@
 //! What the model reads of the tree and how it turns it into values of the protocol.
 //!
-//! A window's or an output's properties are the tree's: this module reads one as the tick sees it (the shell's own pending writes
+//! A window's or an output's properties are the tree's: this module reads one as the tick sees it (the plugin's own pending writes
 //! included, what a getter answers) or as the compositor last published it (what an event compares), and falls back to the schema's
 //! default for a property nothing has written.
 
@@ -22,7 +22,7 @@ pub(super) fn class_name(node: u64) -> Option<String> {
     session::with(|session| session.tree_ref().ok().and_then(|tree| tree.class_of(node)))
 }
 
-/// Whether the generation is attached to the tree. A model that reads the tree attaches first, as every read of the SDK does, so a shell
+/// Whether the generation is attached to the tree. A model that reads the tree attaches first, as every read of the SDK does, so a plugin
 /// that only uses the model never has to.
 pub(super) fn attached(cx: &Cx<'_>) -> bool {
     session::with(|session| session.tree_ref().is_ok())
@@ -47,7 +47,7 @@ pub(super) fn nodes_of(class: &str) -> Vec<u64> {
 
 /// The windows back to front as this tick's tree stacks them: those under the root in tree order, then the ones the compositor made
 /// without a parent, by node number (the order they were mapped in). The compositor leaves a window it maps unparented and owns where it
-/// goes until a shell parents it, so a window nobody has raised is still a window of the stack, above every window under the root.
+/// goes until a plugin parents it, so a window nobody has raised is still a window of the stack, above every window under the root.
 pub(super) fn stacked_windows(tree: &TreeSession) -> Vec<u64> {
     let is_window = |node: u64| tree.class_of(node).as_deref() == Some("window");
     let mut order: Vec<u64> = tree
@@ -197,7 +197,7 @@ pub(super) fn size(cx: &Cx<'_>, width: f64, height: f64) -> Res<Val> {
     )
 }
 
-/// A number the shell gave that must be finite.
+/// A number the plugin gave that must be finite.
 pub(super) fn finite(value: &Val, target: &str) -> Res<f64> {
     let number = value.double()?;
     if number.is_finite() {

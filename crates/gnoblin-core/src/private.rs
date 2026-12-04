@@ -1,8 +1,8 @@
 //! What `#[gnoblin::main]` expands to call. Not public API: the names here change without notice.
 //!
-//! A native shell exports one symbol, `gnoshell_entry_v1`, which returns a static [`GnoblinShellEntry`]. The macro emits
+//! A native plugin exports one symbol, `gnoplugin_entry_v1`, which returns a static [`GnoblinPluginEntry`]. The macro emits
 //! that symbol and the static; the descriptor's function pointers are the ones in this module, so the macro itself holds
-//! no logic and no `unsafe`. `init` is where a shell generation starts: it checks the installed core's ABI major, installs
+//! no logic and no `unsafe`. `init` is where a plugin generation starts: it checks the installed core's ABI major, installs
 //! the panic hook that reports to the core, and calls the author's function.
 #![allow(unsafe_code)]
 
@@ -12,13 +12,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 
 pub use gnoblin_core_abi as abi;
-use gnoblin_core_abi::{GnoblinApi, GnoblinCtx, GnoblinShellStats};
-pub use gnoblin_core_abi::{GnoblinShellEntry, GnoblinStr};
+use gnoblin_core_abi::{GnoblinApi, GnoblinCtx, GnoblinPluginStats};
+pub use gnoblin_core_abi::{GnoblinPluginEntry, GnoblinStr};
 
 use crate::gnoblin::{CALLS, DROPS, Host, LogLevel, REGISTERED};
 use crate::sys;
 
-/// The shell's entry function, recorded by `gnoshell_entry_v1` before the core calls `init`.
+/// The plugin's entry function, recorded by `gnoplugin_entry_v1` before the core calls `init`.
 type UserFn = fn(&'static Host) -> Result<(), String>;
 
 static USER: OnceLock<UserFn> = OnceLock::new();
@@ -28,20 +28,20 @@ thread_local! {
     static CURRENT: std::cell::Cell<Option<&'static Host>> = const { std::cell::Cell::new(None) };
 }
 
-/// The handle of the generation that last started on this thread, for libraries a shell uses that have no `&Host` to hand
-/// (`gnoblin-std`'s `Workspace::new("main")`). A shell has one thread, and a reload starts the new generation on it, so this is
-/// the generation that is running; `None` outside a shell's entry.
+/// The handle of the generation that last started on this thread, for libraries a plugin uses that have no `&Host` to hand
+/// (`gnoblin-std`'s `Workspace::new("main")`). These statics belong to the plugin's own library, and a plugin's generations run on
+/// the host thread one after the other, so this is the plugin's generation that is running; `None` outside a plugin's entry.
 pub fn current_gnoblin() -> Option<&'static Host> {
     CURRENT.with(std::cell::Cell::get)
 }
 
-/// Records the author's function. Called by the generated `gnoshell_entry_v1`; a second call keeps the first.
+/// Records the author's function. Called by the generated `gnoplugin_entry_v1`; a second call keeps the first.
 pub fn set_user(user: UserFn) {
     let _ = USER.set(user);
 }
 
 /// The raw context handle of `g`'s generation: the first argument of every function in `libgnoblin-std`'s table, which
-/// the std SDK passes on behalf of the shell.
+/// the std SDK passes on behalf of the plugin.
 pub fn ctx_of(g: &Host) -> GnoblinCtx {
     g.ctx()
 }
@@ -57,8 +57,8 @@ pub fn last_error() -> String {
     crate::error::last_error_text()
 }
 
-/// A handle on the generation `ctx`, made by `libgnoblin-std` (which runs inside the shell's process and is given only the
-/// handle) to talk to the installed core as that generation: the same table, the same context, the same calls a shell makes.
+/// A handle on the generation `ctx`, made by `libgnoblin-std` (which runs inside the plugin's process and is given only the
+/// handle) to talk to the installed core as that generation: the same table, the same context, the same calls a plugin makes.
 ///
 /// # Errors
 ///
@@ -83,10 +83,10 @@ fn has_guest_operations(g: &Host) -> bool {
     )
 }
 
-/// Begins an `operation` of the core (`gnoblin.model`) for a library that is the core's guest in the shell's process (libgnoblin-services),
-/// which a method of its classes hands to the shell. The handle carries one reference the caller owns: it hands it to the shell as an
+/// Begins an `operation` of the core (`gnoblin.model`) for a library that is the core's guest in the plugin's process (libgnoblin-services),
+/// which a method of its classes hands to the plugin. The handle carries one reference the caller owns: it hands it to the plugin as an
 /// object of `gnoblin.model`, or lets it go with that namespace's `release`. The core holds the operation until it settles. The caller
-/// settles it once with [`operation_finish`]; one it has not settled when the generation ends fails with `cancelled` then. Shell thread.
+/// settles it once with [`operation_finish`]; one it has not settled when the generation ends fails with `cancelled` then. Plugin thread.
 ///
 /// # Errors
 ///
@@ -105,11 +105,11 @@ pub fn operation_begin(g: &Host) -> crate::host::Result<abi::GnoblinObj> {
 }
 
 /// Settles the operation `op` that [`operation_begin`] began: succeeded with no value for `Ok`, failed with the code (`unavailable`,
-/// `not_found`, ...) and the words for `Err`. Its listeners are told from the next turn. Shell thread.
+/// `not_found`, ...) and the words for `Err`. Its listeners are told from the next turn. Plugin thread.
 ///
 /// # Errors
 ///
-/// The operation settled already (`Refused`: it settles once, and a shell may have cancelled it), `op` is not an operation this function
+/// The operation settled already (`Refused`: it settles once, and a plugin may have cancelled it), `op` is not an operation this function
 /// may settle (`Type`) or is gone (`Stale`), the generation is not live, or the installed core predates the function (`Unsupported`).
 pub fn operation_finish(g: &Host, op: abi::GnoblinObj, outcome: Result<(), (&str, &str)>) -> crate::host::Result<()> {
     if !has_guest_operations(g) {
@@ -135,8 +135,8 @@ pub fn root(host: &'static Host) -> Result<&'static crate::Gnoblin, String> {
         Ok(()) => {
             host.dispatch(0).map_err(|error| error.to_string())?;
         }
-        // A core with no link to a compositor (the bare core a test host loads a shell on) has no tree to attach to, and the shell
-        // still starts: what it reads from the tree fails at the read, as it would have. Every other failure to attach is the shell's
+        // A core with no link to a compositor (the bare core a test host loads a plugin on) has no tree to attach to, and the plugin
+        // still starts: what it reads from the tree fails at the read, as it would have. Every other failure to attach is the plugin's
         // start error: a compositor that refuses or does not answer is not a bare core.
         Err(error) if no_compositor_link(&error) => {}
         Err(error) => return Err(error.to_string()),
@@ -171,25 +171,25 @@ impl<T, E: Display> IntoInit for Result<T, E> {
     }
 }
 
-/// The descriptor a shell exports, built at compile time.
-pub const fn entry(label: GnoblinStr) -> GnoblinShellEntry {
-    GnoblinShellEntry {
-        size: size_of::<GnoblinShellEntry>() as u32,
+/// The descriptor a plugin exports, built at compile time.
+pub const fn entry(label: GnoblinStr) -> GnoblinPluginEntry {
+    GnoblinPluginEntry {
+        size: size_of::<GnoblinPluginEntry>() as u32,
         abi_major: abi::ABI_MAJOR,
         abi_minor_built: abi::ABI_MINOR,
         flags: 0,
         init,
         shutdown,
-        stats: Some(shell_stats),
+        stats: Some(plugin_stats),
         label,
     }
 }
 
-/// Starts one generation: checks the ABI, installs the panic hook, calls the shell's function.
+/// Starts one generation: checks the ABI, installs the panic hook, calls the plugin's function.
 ///
 /// # Safety
 ///
-/// Called by the core's loader with a context it made for this generation, on the thread that becomes the shell thread.
+/// Called by the core's loader with a context it made for this generation, on the host thread.
 /// `api` is ignored in favour of the table `gnoblin_get_api` returns, so the version check is the NEEDED core's.
 pub unsafe extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
     let mut table: *const GnoblinApi = core::ptr::null();
@@ -204,13 +204,13 @@ pub unsafe extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
         return abi::E_ABI;
     };
     install_panic_hook(api, ctx);
-    // The handle is leaked: sixteen bytes per generation, so the author's closures may capture `g` for as long as the shell runs
+    // The handle is leaked: sixteen bytes per generation, so the author's closures may capture `g` for as long as the plugin runs
     // (`g.bind("Super+Return", || g.spawn("foot"))`). The core never unmaps a generation's code, so what the box costs is
     // what the library already costs, and a handle kept past its generation fails with `Retired` instead of acting.
     let g: &'static Host = Box::leak(Box::new(Host::new(api, ctx)));
     CURRENT.with(|current| current.set(Some(g)));
     let Some(user) = USER.get() else {
-        g.log_at(LogLevel::CoreError, "the shell's entry function was not recorded");
+        g.log_at(LogLevel::CoreError, "the plugin's entry function was not recorded");
         return abi::E_LOAD;
     };
     match catch_unwind(AssertUnwindSafe(|| user(g))) {
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
         Ok(Err(message)) => {
             // SAFETY: `set_last_error` reads `len` bytes at `msg` for the call.
             let _ = unsafe { (api.set_last_error)(ctx, message.as_ptr(), message.len()) };
-            g.log_at(LogLevel::CoreError, &format!("shell init error: {message}"));
+            g.log_at(LogLevel::CoreError, &format!("plugin init error: {message}"));
             abi::E_LOAD
         }
         // The panic hook has already reported the message to the core.
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
     }
 }
 
-/// The shell's retirement hook. The core runs registered shutdown hooks itself, so there is nothing left for the
+/// The plugin's retirement hook. The core runs registered shutdown hooks itself, so there is nothing left for the
 /// entry's own `shutdown` to do.
 pub extern "C" fn shutdown(_ctx: GnoblinCtx) {}
 
@@ -234,11 +234,11 @@ pub extern "C" fn shutdown(_ctx: GnoblinCtx) {}
 ///
 /// # Safety
 ///
-/// `out` must be null or point at a writable `GnoblinShellStats`.
-pub unsafe extern "C" fn shell_stats(out: *mut GnoblinShellStats) {
+/// `out` must be null or point at a writable `GnoblinPluginStats`.
+pub unsafe extern "C" fn plugin_stats(out: *mut GnoblinPluginStats) {
     // SAFETY: the caller guarantees `out` is null or writable.
     if let Some(out) = unsafe { out.as_mut() } {
-        *out = GnoblinShellStats {
+        *out = GnoblinPluginStats {
             registered: REGISTERED.load(Ordering::Relaxed),
             calls: CALLS.load(Ordering::Relaxed),
             drops: DROPS.load(Ordering::Relaxed),
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn shell_stats(out: *mut GnoblinShellStats) {
     }
 }
 
-/// Routes panics in this shell's libstd to the core's log with the generation. The shell is a separate copy of libstd,
+/// Routes panics in this plugin's libstd to the core's log with the generation. The plugin is a separate copy of libstd,
 /// so without this a panic would print only the default message on stderr and the core would not know which generation
 /// it came from.
 fn install_panic_hook(api: &'static GnoblinApi, ctx: GnoblinCtx) {
@@ -287,14 +287,14 @@ mod tests {
     }
 
     #[test]
-    fn every_other_attach_failure_is_the_shells_start_error() {
+    fn every_other_attach_failure_is_the_plugins_start_error() {
         for (kind, text) in [
             (ErrorKind::Failed, "tree_attach: the compositor is not listening"),
             (
                 ErrorKind::Refused,
                 "tree_attach: refused: this core has no link to a compositor",
             ),
-            (ErrorKind::Busy, "tree_attach: shell-already-attached"),
+            (ErrorKind::Busy, "tree_attach: plugin-already-attached"),
             (ErrorKind::Timeout, "tree_attach: no attach answer"),
             (ErrorKind::Failed, ""),
         ] {

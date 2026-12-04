@@ -1,0 +1,602 @@
+//! The plugin host: the thread that runs every native plugin of the session, in the compositor's process.
+//!
+//! The compositor starts one thread (`gnoblin_compositor::inproc_shell`) and runs [`run`] on it. That thread is the only place plugin
+//! code runs, and the compositor's own thread never waits for it. In order:
+//!
+//! 1. the thread gives the core the tree link the compositor made for it ([`host::set_tree_link_provider`]), so the first read of the
+//!    tree opens it;
+//! 2. std is opened on a context of the host's own that never retires ([`crate::std_host::install`]): its one object model (windows,
+//!    outputs, workspaces) is shared by every plugin and outlives each of them;
+//! 3. the plugin set is read from `config.kdl` (bundled plugins first, then the blocks in the order they were written, then the plugins
+//!    named with `--plugin`), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and the plugins load one at a
+//!    time, each into a generation chain of its own;
+//! 4. the guardian is told the host is ready;
+//! 5. the thread turns the one dispatch loop that serves every plugin. Between turns it serves each plugin's reload requests (its own,
+//!    and its `watch true` watcher's), and applies an edit of `config.kdl` live: a plugin switched off retires, one switched on loads, a
+//!    changed `path` reloads, a failed plugin whose block changed loads again.
+//!
+//! A plugin that fails to load is `failed` with its error, and the others run. Every transition is one log line whose target names
+//! the plugin, and `gnoblinctl plugin list` reads the same rows ([`PluginControl`]).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use gnoblin_client::wire::PluginRow;
+use gnoblin_compositor::inproc_shell::{InProcContext, InProcShellSpec, PluginControl, ShellError, ShellReports};
+use gnoblin_kdl::{PluginEntry, PluginSet};
+use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController};
+use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
+
+use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
+use crate::{guard, log};
+
+/// How long one turn of the dispatch loop waits for something to deliver. A stop is noticed within this.
+const TURN_MS: u32 = 100;
+
+/// The configuration revision the host reports: the plugins have no document of their own.
+const NO_DOCUMENT: u64 = 0;
+
+/// The quiet after the last event of a rebuild or a save before the watcher asks for a reload.
+const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DEBOUNCE;
+
+/// How long a watcher thread waits for a change before it looks at whether it should end.
+const WATCH_TURN: Duration = Duration::from_millis(200);
+
+/// The plugins named on the command line (`gnoblin --plugin PATH`), loaded after the set `config.kdl` makes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommandLine {
+    /// Each plugin file, in the order given.
+    pub plugins: Vec<PathBuf>,
+    /// Reload each of them when its file changes (`--watch`).
+    pub watch: bool,
+}
+
+/// The spec the compositor runs on the plugin host thread.
+pub(crate) fn spec(command_line: CommandLine) -> InProcShellSpec {
+    let rows = Rows::default();
+    let control = Arc::new(Control(rows.clone()));
+    InProcShellSpec::new("plugins", move |link, context| {
+        run(&command_line, &rows, link, &context)
+    })
+    .with_control(control)
+}
+
+/// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change.
+#[derive(Clone, Default)]
+struct Rows(Arc<Mutex<Vec<PluginRow>>>);
+
+impl Rows {
+    fn set(&self, rows: Vec<PluginRow>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = rows;
+    }
+}
+
+/// What `plugin.list` on the session's socket reaches.
+struct Control(Rows);
+
+impl PluginControl for Control {
+    fn list(&self) -> Vec<PluginRow> {
+        self.0.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// What `tree_attach` opens: the one link the compositor made for the host.
+pub(crate) struct OneLink(pub(crate) RefCell<Option<Box<dyn TreeLink>>>);
+
+impl TreeLinkProvider for OneLink {
+    fn open(&self, _mode: AttachMode) -> Result<Box<dyn TreeLink>, LinkError> {
+        self.0
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| LinkError("the tree link was used already".to_owned()))
+    }
+}
+
+/// A thread that turns a change of some files into a request on `controller`, until it is dropped.
+struct Watching {
+    ended: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Watching {
+    fn start(what: &str, files: &[PathBuf], controller: ReloadController) -> Option<Watching> {
+        let watch = match ModuleWatch::new(files, DEBOUNCE) {
+            Ok(watch) => watch,
+            Err(error) => {
+                log::error!("cannot watch {what}: {error}");
+                return None;
+            }
+        };
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ended);
+        let thread = std::thread::Builder::new()
+            .name("gnoblin-plugin-watch".to_owned())
+            .spawn(move || {
+                while !flag.load(Ordering::Acquire) {
+                    watch.forward_to(&controller, WATCH_TURN);
+                }
+            })
+            .map_err(|error| log::error!("cannot start the watcher thread for {what}: {error}"))
+            .ok()?;
+        Some(Watching {
+            ended,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        self.ended.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Where a plugin is in its life, as `gnoblinctl plugin list` shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Disabled,
+    Missing,
+    Running,
+    Failed,
+}
+
+impl State {
+    fn as_str(self) -> &'static str {
+        match self {
+            State::Disabled => "disabled",
+            State::Missing => "missing",
+            State::Running => "running",
+            State::Failed => "failed",
+        }
+    }
+}
+
+/// One plugin of the set and what the host has of it.
+struct Slot {
+    id: PluginId,
+    entry: PluginEntry,
+    state: State,
+    /// Where its file came from (`bundled`, `user`, `installed`, `path`), once it was found.
+    source: Option<&'static str>,
+    /// Its file, once it was found.
+    path: Option<PathBuf>,
+    plugin: Option<host::NativePlugin>,
+    error: Option<String>,
+    watching: Option<Watching>,
+}
+
+impl Slot {
+    fn row(&self) -> PluginRow {
+        PluginRow {
+            name: self.entry.name.clone(),
+            state: self.state.as_str().to_owned(),
+            source: self.source.unwrap_or("").to_owned(),
+            path: self
+                .path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            generation: self
+                .plugin
+                .as_ref()
+                .and_then(|plugin| plugin.current())
+                .map_or(0, |module| module.generation()),
+            error: self.error.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Retires the running generation, if there is one, and stops watching.
+    fn stop(&mut self) {
+        self.watching = None;
+        if let Some(mut plugin) = self.plugin.take() {
+            let removed = plugin.stop();
+            let name = self.entry.name.as_str();
+            log::info!(
+                plugin = name,
+                "the plugin {name} stopped ({removed} registrations removed)"
+            );
+        }
+    }
+}
+
+/// Every plugin of the session, in load order.
+struct Host {
+    command_line: CommandLine,
+    slots: Vec<Slot>,
+    ids: HashMap<String, PluginId>,
+    next_id: PluginId,
+    environment: gnoblin_config::Environment,
+}
+
+impl Host {
+    fn new(command_line: &CommandLine) -> Host {
+        let mut environment = gnoblin_config::Environment::from_env();
+        environment.core_libdir =
+            gnoblin_plugin_host::native::library_containing(run as fn(_, _, _, _) -> _ as *const ()).and_then(|core| {
+                core.parent()
+                    .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.to_owned()))
+            });
+        Host {
+            command_line: command_line.clone(),
+            slots: Vec::new(),
+            ids: HashMap::new(),
+            next_id: 1,
+            environment,
+        }
+    }
+
+    /// The plugin set: `config.kdl`'s (the bundled plugins alone when there is none), then the command line's.
+    fn read_set(&self) -> PluginSet {
+        let mut set = match gnoblin_config::locate(&self.environment) {
+            Ok(located) if located.exists() => {
+                let options = gnoblin_kdl::Options {
+                    home: self.environment.home.clone(),
+                    ..gnoblin_kdl::Options::default()
+                };
+                gnoblin_config::kdl::read(located.path(), &options).plugin_set()
+            }
+            _ => PluginSet::new(&[], gnoblin_kdl::BUNDLED),
+        };
+        for path in &self.command_line.plugins {
+            let name = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
+                .unwrap_or_default();
+            set.push(PluginEntry {
+                name,
+                enabled: true,
+                bundled: false,
+                configured: false,
+                path: Some(path.display().to_string()),
+                command: None,
+                isolate: false,
+                watch: self.command_line.watch,
+            });
+        }
+        set
+    }
+
+    fn id_of(&mut self, name: &str) -> PluginId {
+        if let Some(id) = self.ids.get(name) {
+            return *id;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.ids.insert(name.to_owned(), id);
+        id
+    }
+
+    /// Makes the running plugins what `set` says, in its order.
+    fn apply(&mut self, set: &PluginSet) {
+        let mut old: Vec<Slot> = std::mem::take(&mut self.slots);
+        // A plugin no longer in the set (its block was removed) stops first, last loaded first.
+        old.retain_mut(|slot| {
+            let kept = set.get(&slot.entry.name).is_some();
+            if !kept {
+                slot.stop();
+            }
+            kept
+        });
+        let mut order = Vec::new();
+        for entry in set.plugins() {
+            let id = self.id_of(&entry.name);
+            order.push(id);
+            let slot = match old.iter().position(|slot| slot.entry.name == entry.name) {
+                Some(at) => {
+                    let mut slot = old.remove(at);
+                    let edited = slot.entry != *entry;
+                    slot.entry = entry.clone();
+                    self.update(&mut slot, edited);
+                    slot
+                }
+                None => {
+                    let mut slot = Slot {
+                        id,
+                        entry: entry.clone(),
+                        state: State::Disabled,
+                        source: None,
+                        path: None,
+                        plugin: None,
+                        error: None,
+                        watching: None,
+                    };
+                    self.update(&mut slot, true);
+                    slot
+                }
+            };
+            self.slots.push(slot);
+        }
+        host::set_plugin_order(&order);
+    }
+
+    /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new).
+    fn update(&self, slot: &mut Slot, edited: bool) {
+        let name = slot.entry.name.clone();
+        if !slot.entry.enabled {
+            if slot.state != State::Disabled {
+                slot.stop();
+                log::info!(plugin = name.as_str(), "the plugin {name} is disabled");
+            }
+            slot.state = State::Disabled;
+            slot.error = None;
+            return;
+        }
+        if slot.entry.isolate || slot.entry.command.is_some() {
+            slot.stop();
+            slot.state = State::Failed;
+            slot.error = Some(if slot.entry.isolate {
+                "`isolate true`: plugins in a process of their own are not available in this build".to_owned()
+            } else {
+                "`command`: program plugins are not available in this build".to_owned()
+            });
+            log::error!(
+                plugin = name.as_str(),
+                "the plugin {name} cannot run: {}",
+                slot.error.as_deref().unwrap_or("")
+            );
+            return;
+        }
+        let found = match gnoblin_plugin_lookup::find(&self.environment, &name, slot.entry.path.as_deref()) {
+            Ok(found) => found,
+            Err(error) => {
+                slot.stop();
+                slot.state = State::Missing;
+                slot.error = Some(error.to_string());
+                log::warn!(plugin = name.as_str(), "the plugin {name} is missing: {error}");
+                return;
+            }
+        };
+        for replaced in &found.replaces {
+            log::info!(
+                plugin = name.as_str(),
+                "{} replaces {}",
+                found.path.display(),
+                replaced.display()
+            );
+        }
+        let moved = slot.path.as_deref() != Some(found.path.as_path());
+        slot.source = Some(found.source.as_str());
+        slot.path = Some(found.path.clone());
+        match slot.plugin.as_mut() {
+            Some(plugin) if plugin.current().is_some() => {
+                if moved {
+                    plugin.set_path(&found.path);
+                    plugin.controller().request(host::ReloadTrigger::Config);
+                }
+            }
+            Some(plugin) if edited || moved => {
+                // A failed plugin whose block changed loads again.
+                plugin.set_path(&found.path);
+                start(slot);
+            }
+            Some(_) => {}
+            None => {
+                slot.plugin = Some(host::native_plugin(PluginRef::new(slot.id, name.clone()), &found.path));
+                start(slot);
+            }
+        }
+        if slot.entry.watch && (slot.watching.is_none() || moved) {
+            log::info!(
+                plugin = name.as_str(),
+                "watching {} for a rebuild",
+                found.path.display()
+            );
+            let controller = host::plugin_controller(slot.id);
+            slot.watching = Watching::start(
+                &found.path.display().to_string(),
+                std::slice::from_ref(&found.path),
+                controller,
+            );
+        } else if !slot.entry.watch {
+            slot.watching = None;
+        }
+    }
+
+    fn rows(&self) -> Vec<PluginRow> {
+        self.slots.iter().map(Slot::row).collect()
+    }
+
+    /// Commits what each running generation wrote to its settings.
+    fn commit_settings(&self) {
+        for slot in &self.slots {
+            if let Some(module) = slot.plugin.as_ref().and_then(|plugin| plugin.current()) {
+                host::commit_document_changes(module.ctx());
+            }
+        }
+    }
+
+    /// Serves the reload request each plugin has waiting. True when something changed.
+    fn serve_requests(&mut self) -> bool {
+        let mut changed = false;
+        for slot in &mut self.slots {
+            let Some(plugin) = slot.plugin.as_mut() else {
+                continue;
+            };
+            let name = slot.entry.name.clone();
+            if plugin.current().is_none() {
+                // A failed plugin loads again when its watched file changes.
+                if plugin.controller().take_request().is_some() {
+                    start(slot);
+                    changed = true;
+                }
+                continue;
+            }
+            match plugin.serve_requests() {
+                Some(Ok(reloaded)) => {
+                    log::info!(
+                        plugin = name.as_str(),
+                        "the plugin {name} reloaded: generation {}",
+                        reloaded.generation
+                    );
+                    slot.error = None;
+                    changed = true;
+                }
+                Some(Err(failure)) => {
+                    log::warn!(
+                        plugin = name.as_str(),
+                        "the plugin {name} did not reload and keeps running: {failure}"
+                    );
+                    slot.error = Some(failure.to_string());
+                    changed = true;
+                }
+                None => {}
+            }
+        }
+        changed
+    }
+
+    /// Stops every plugin, the last loaded first.
+    fn stop(&mut self) {
+        for slot in self.slots.iter_mut().rev() {
+            slot.stop();
+        }
+    }
+}
+
+/// Starts the slot's plugin: `running`, or `failed` with the loader's text. The other plugins are untouched either way.
+fn start(slot: &mut Slot) {
+    let name = slot.entry.name.clone();
+    let Some(plugin) = slot.plugin.as_mut() else {
+        return;
+    };
+    match plugin.start() {
+        Ok(generation) => {
+            slot.state = State::Running;
+            slot.error = None;
+            log::info!(
+                plugin = name.as_str(),
+                "the plugin {name} runs from {} (generation {generation})",
+                plugin.path().display()
+            );
+        }
+        Err(error) => {
+            slot.state = State::Failed;
+            slot.error = Some(error.to_string());
+            log::error!(
+                plugin = name.as_str(),
+                "the plugin {name} did not start, the others run: {error}"
+            );
+        }
+    }
+}
+
+/// Runs on the plugin host thread: open std, load the set, report, serve, stop.
+fn run(
+    command_line: &CommandLine,
+    rows: &Rows,
+    link: Box<dyn TreeLink>,
+    context: &InProcContext,
+) -> Result<(), ShellError> {
+    host::reset_session();
+    host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
+    host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
+    host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
+    host::set_slot_link_provider(Arc::new(crate::slots::OwnerSlots::from_environment()));
+    let outcome = serve(
+        command_line,
+        rows,
+        &|| context.stop.requested(),
+        Arc::clone(&context.reports),
+    );
+    // The tree is detached by the compositor when this thread returns; what belongs to the plugins goes with it.
+    host::reset_session();
+    outcome
+}
+
+/// The host thread's whole life.
+fn serve(
+    command_line: &CommandLine,
+    rows: &Rows,
+    stopped: &dyn Fn() -> bool,
+    reports: Arc<dyn ShellReports>,
+) -> Result<(), ShellError> {
+    host::set_reports(Arc::clone(&reports));
+    match crate::std_host::install() {
+        crate::std_host::StdHostOutcome::Installed(path) => {
+            log::info!("std's object model is shared by every plugin ({})", path.display());
+        }
+        crate::std_host::StdHostOutcome::CoreOnly(why) => {
+            log::warn!("libgnoblin-std is not loaded ({why}): plugins that use std will not start");
+        }
+    }
+    let mut plugins = Host::new(command_line);
+    plugins.apply(&plugins.read_set());
+    rows.set(plugins.rows());
+    plugins.commit_settings();
+    match host::reported_revision() {
+        Some(revision) => reports.ready(revision),
+        None => {
+            reports.config_accepted(NO_DOCUMENT);
+            reports.ready(NO_DOCUMENT);
+        }
+    }
+    // `config.kdl` is the only control: a save is applied live.
+    let config_changes = ReloadController::new();
+    let _config_watch = gnoblin_config::locate(&plugins.environment)
+        .ok()
+        .and_then(|located| Watching::start("config.kdl", &[located.path().to_path_buf()], config_changes.clone()));
+    let outcome = turn_until_done(&mut plugins, rows, &config_changes, stopped);
+    plugins.stop();
+    rows.set(plugins.rows());
+    outcome
+}
+
+/// Turns the dispatch loop. `Ok` is a clean end (the compositor stopped, or a plugin asked to exit with code zero).
+fn turn_until_done(
+    plugins: &mut Host,
+    rows: &Rows,
+    config_changes: &ReloadController,
+    stopped: &dyn Fn() -> bool,
+) -> Result<(), ShellError> {
+    loop {
+        if stopped() {
+            return Ok(());
+        }
+        let turn = crate::registry::dispatch_any(TURN_MS);
+        plugins.commit_settings();
+        if let Some(code) = host::take_exit_request() {
+            return if code == 0 {
+                Ok(())
+            } else {
+                Err(format!("a plugin asked to exit with code {code}").into())
+            };
+        }
+        let mut changed = plugins.serve_requests();
+        if config_changes.take_request().is_some() {
+            log::info!("config.kdl changed: applying its plugin set");
+            let set = plugins.read_set();
+            plugins.apply(&set);
+            changed = true;
+        }
+        if changed {
+            rows.set(plugins.rows());
+            plugins.commit_settings();
+        }
+        match turn {
+            Some(code) if code < 0 => {
+                if stopped() {
+                    return Ok(());
+                }
+                // The core's last-error text for this thread says why: the link ended (the compositor detached the host for not
+                // draining its mailbox, or went away).
+                return Err(format!("the plugin host's dispatch loop ended: {}", guard::last_error()).into());
+            }
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(u64::from(TURN_MS))),
+        }
+    }
+}
+
+/// The file of a plugin, for a caller that names one by path: the dry run (`--role check`).
+pub(crate) fn plugin_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
+        .unwrap_or_default()
+}

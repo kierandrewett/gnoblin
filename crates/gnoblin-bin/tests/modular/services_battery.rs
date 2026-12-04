@@ -1,7 +1,7 @@
-//! Example 40 run for real: the shipped binary serving a shell that reads the battery from the services library, with a fake UPower on a
+//! Example 40 run for real: the shipped binary serving a plugin that reads the battery from the services library, with a fake UPower on a
 //! private bus that stands for the system bus (`DBUS_SYSTEM_BUS_ADDRESS`).
 //!
-//! What is asserted is what the shell logs: the battery as the fake serves it, a change of the charge told as `changed` with the new
+//! What is asserted is what the plugin logs: the battery as the fake serves it, a change of the charge told as `changed` with the new
 //! value, and `available` going false with `not-running` when the fake leaves the bus.
 
 use futures_lite::future::block_on;
@@ -9,7 +9,7 @@ use gnoblin_service_testkit::Bus;
 use zbus::Connection;
 use zbus::connection::Builder;
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, services_shells, staged_library_path};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, services_plugins, staged_library_path};
 
 const MANAGER_PATH: &str = "/org/freedesktop/UPower";
 const DEVICE_PATH: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
@@ -89,34 +89,34 @@ fn set_percentage(upower: &Connection, percentage: f64) {
     });
 }
 
-/// The line a shell logs for the battery the fake serves, at `percentage`.
+/// The line a plugin logs for the battery the fake serves, at `percentage`.
 fn reading(percentage: u32) -> String {
     format!("available=true reason= on_battery=true percentage={percentage} state=discharging time_left=3600")
 }
 
-/// The shell read the fake and was told a change; then the fake left and the shell was told.
+/// The plugin read the fake and was told a change; then the fake left and the plugin was told.
 #[track_caller]
 fn assert_the_battery_is_read_followed_and_lost(session: &mut Gnoblin, upower: Connection) {
-    session.wait_log("the shell read the fake's battery", |line| {
+    session.wait_log("the plugin read the fake's battery", |line| {
         line.contains("battery ") && line.contains(&reading(50))
     });
     set_percentage(&upower, 40.0);
-    session.wait_log("the shell was told the new charge", |line| {
+    session.wait_log("the plugin was told the new charge", |line| {
         line.contains("battery changed:") && line.contains(&reading(40))
     });
     drop(upower);
-    session.wait_log("the shell was told UPower left", |line| {
+    session.wait_log("the plugin was told UPower left", |line| {
         line.contains("battery changed:") && line.contains("available=false reason=not-running")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]
-fn example_40_a_rust_shell_reads_the_battery_is_told_a_change_and_hears_upower_leave() {
+fn example_40_a_rust_plugin_reads_the_battery_is_told_a_change_and_hears_upower_leave() {
     let bus = Bus::start();
     let upower = fake_upower(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_shells().battery.clone())
+        .with_arg(services_plugins().battery.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SYSTEM_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

@@ -217,7 +217,7 @@ fn run(cx: &Cx<'_>, context: Obj, spec_key: &str, device: &str, client: Option<O
     }
 }
 
-/// Calls the `on_press` of an object the shell implements.
+/// Calls the `on_press` of an object the plugin implements.
 fn call_handler(
     cx: &Cx<'_>,
     context: Obj,
@@ -225,13 +225,13 @@ fn call_handler(
     handler: Obj,
     client: Option<Obj>,
 ) -> Res<Val> {
-    let shell = cx.shell(handler)?;
+    let plugin = cx.shell(handler)?;
     let class = cx.class_of(handler)?;
     let method = cx.member_of(class, abi::MEMBER_METHOD, "on_press")?;
-    if !shell.has(method) {
+    if !plugin.has(method) {
         return Err(Fail::type_error("the handler does not implement `on_press`"));
     }
     let event = event_of(cx, context, registration, client)?;
     cx.hand_out(&event)?;
-    shell.call(method, &[event])
+    plugin.call(method, &[event])
 }

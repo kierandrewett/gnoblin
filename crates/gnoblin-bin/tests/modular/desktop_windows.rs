@@ -2,7 +2,7 @@
 //! what the compositor's tree then holds (where each window is, which is on top, which has the keyboard). The tree is read rather than
 //! a picture of the output: a capture of the headless output is not reliable after a partial redraw (gnoblin-kwcs).
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Window, flag_of, scene, snapshot};
 use gnoblin_proto::tree::snapshot_node::Properties;
 
@@ -325,7 +325,7 @@ fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// The theme cursor the shell shows over the desktop: the seat's `cursor_shape`, empty for none.
+/// The theme cursor the plugin shows over the desktop: the seat's `cursor_shape`, empty for none.
 fn cursor_shape(session: &Gnoblin) -> String {
     snapshot(&session.ipc())
         .into_iter()
@@ -473,7 +473,7 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Whether a canvas of the shell paints `text`.
+/// Whether a canvas of the plugin paints `text`.
 fn shows(session: &Gnoblin, text: &str) -> bool {
     snapshot(&session.ipc())
         .iter()

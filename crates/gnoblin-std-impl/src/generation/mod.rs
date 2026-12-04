@@ -58,6 +58,24 @@ thread_local! {
     static GENERATIONS: RefCell<HashMap<GnoblinCtx, Rc<GenerationRecord>>> = RefCell::new(HashMap::new());
     /// The generations that retired. Ctx values are never reused, so a retired one is refused for the life of the thread.
     static RETIRED: RefCell<HashSet<GnoblinCtx>> = RefCell::new(HashSet::new());
+    /// The plugin host's own generation on this thread (`gnoblin_std_init`), which never retires: when there is one, every other
+    /// generation of the thread shares its object model, so windows, outputs and workspaces outlive each plugin.
+    static HOST: Cell<Option<GnoblinCtx>> = const { Cell::new(None) };
+}
+
+/// Makes `ctx` the host's generation of this thread: its object model is the one every other generation of the thread uses.
+pub(crate) fn set_host(ctx: GnoblinCtx) {
+    HOST.with(|host| host.set(Some(ctx)));
+}
+
+/// The host's generation whose model `ctx` shares, when this thread has one and `ctx` is another generation.
+pub(crate) fn host_for(ctx: GnoblinCtx) -> Option<GnoblinCtx> {
+    HOST.with(Cell::get).filter(|host| *host != ctx)
+}
+
+/// The host's model, for a generation that shares it.
+fn shared(ctx: GnoblinCtx) -> Option<Rc<Std>> {
+    find(host_for(ctx)?)?.model()
 }
 
 /// The classes a shell is given one object of per library id: asking for the same id again gives the one object.
@@ -214,10 +232,10 @@ pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<GenerationRecord>> {
 /// The generation retired or is retiring (`E_RETIRED`).
 pub(crate) fn model_of(ctx: GnoblinCtx) -> Res<Option<Rc<Std>>> {
     match find(ctx) {
-        Some(generation) if !generation.retiring.get() => Ok(generation.model()),
+        Some(generation) if !generation.retiring.get() => Ok(generation.model().or_else(|| shared(ctx))),
         Some(_) => Err(retired_fail()),
         None if RETIRED.with(|retired| retired.borrow().contains(&ctx)) => Err(retired_fail()),
-        None => Ok(None),
+        None => Ok(shared(ctx)),
     }
 }
 
@@ -365,6 +383,19 @@ impl GenerationRecord {
         reached(ctx, RetireStep::Objects);
         if let Some(std) = &model {
             crate::bindings::retire(std);
+        } else if let Some(std) = shared(ctx) {
+            // A plugin's generation over the host's model: its listeners go, and the model, its windows and workspaces stay.
+            let mine: Vec<Rc<RegData>> = {
+                let mut st = std.st.borrow_mut();
+                let ids: Vec<Id> = st
+                    .regs
+                    .iter()
+                    .filter(|(_, reg)| reg.owner == ctx)
+                    .map(|(id, _)| *id)
+                    .collect();
+                ids.into_iter().filter_map(|id| st.regs.remove(&id)).collect()
+            };
+            drop(mine);
         }
         self.objects.clear();
         let styles = std::mem::take(&mut *self.collection_styles.borrow_mut());

@@ -1,6 +1,6 @@
 //! The retire list: native code that cannot be unmapped, kept bounded and visible.
 //!
-//! A native shell generation that has retired is still mapped, and stays mapped: a callback, a thread
+//! A native plugin generation that has retired is still mapped, and stays mapped: a callback, a thread
 //! or a TLS destructor of the retired code may still run, and `dlclose` under any of them is the crash this design exists
 //! to avoid. The price is one idle library copy per reload for the life of the process. That is acceptable only if it is
 //! bounded and visible, so the list does three things:
@@ -45,7 +45,7 @@ pub enum RetainedWhy {
     Retired,
     /// Its generation was staged and then abandoned (a reload that did not commit).
     Abandoned,
-    /// It was mapped and then refused: not a shell, a wrong ABI major, or a failing `init`.
+    /// It was mapped and then refused: not a plugin, a wrong ABI major, or a failing `init`.
     Failed,
 }
 
@@ -56,7 +56,7 @@ pub struct Retained {
     pub handle: usize,
     /// The module path as asked for.
     pub path: PathBuf,
-    /// The label the shell gave its entry descriptor, empty when it never got that far.
+    /// The label the plugin gave its entry descriptor, empty when it never got that far.
     pub label: String,
     /// Why it is kept.
     pub why: RetainedWhy,
@@ -81,7 +81,7 @@ impl fmt::Display for RetainedStats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} of {} retired shell libraries retained ({} mapped",
+            "{} of {} retired plugin libraries retained ({} mapped",
             self.count,
             self.max_retained,
             human_bytes(self.mapped_bytes)
@@ -224,8 +224,8 @@ mod tests {
     fn entry(handle: usize, bytes: u64) -> Retained {
         Retained {
             handle,
-            path: PathBuf::from(format!("/shells/{handle}.so")),
-            label: format!("shell{handle}"),
+            path: PathBuf::from(format!("/plugins/{handle}.so")),
+            label: format!("plugin{handle}"),
             why: RetainedWhy::Retired,
             mapped_bytes: bytes,
         }
@@ -299,12 +299,12 @@ mod tests {
         list.retain(entry(2, 812 * 1024));
         assert_eq!(
             list.stats().to_string(),
-            "2 of 32 retired shell libraries retained (2.2 MiB mapped)"
+            "2 of 32 retired plugin libraries retained (2.2 MiB mapped)"
         );
         list.release(1);
         assert_eq!(
             list.stats().to_string(),
-            "1 of 32 retired shell libraries retained (812 KiB mapped, 1 unloaded)"
+            "1 of 32 retired plugin libraries retained (812 KiB mapped, 1 unloaded)"
         );
         assert_eq!(human_bytes(0), "0 B");
     }

@@ -12,7 +12,7 @@
 //! # }
 //! ```
 //!
-//! An `Err` is not a panic and does not stop the shell: the SDK writes it to the core's log as a warning that names the
+//! An `Err` is not a panic and does not stop the plugin: the SDK writes it to the core's log as a warning that names the
 //! subscription, and the next event is delivered as usual.
 
 use std::fmt::Display;

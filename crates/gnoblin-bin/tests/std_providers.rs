@@ -4,9 +4,9 @@
 //! The session is the shipped binary on a headless backend. Windows are mapped by a real `wayland-client` connection and what
 //! each test asserts is where the compositor says it placed them (`gnoblinctl window get`), so it is what a user would see:
 //!
-//! - **Example 17.** A core-only native shell that holds no tree, in a session where no std is loaded: window management is the
+//! - **Example 17.** A core-only native plugin that holds no tree, in a session where no std is loaded: window management is the
 //!   core's `NullWm`, which places every window at the origin and has no cascade.
-//! - **The stock session.** The compositor role with no shell opens `libgnoblin-std.so.1` itself and std registers its window
+//! - **The stock session.** The compositor role with no plugin opens `libgnoblin-std.so.1` itself and std registers its window
 //!   manager: the second window cascades off the first, as the default desktop always did.
 //! - **A stock session on a prefix with no std.** The same binary and core copied beside no std library: the session starts,
 //!   says std is not loaded, and runs `NullWm`.
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use support::Mapper;
-use support::native_shell::*;
+use support::native_plugin::*;
 
 /// The directory of the binary under test, where `cargo xtask stage` puts the core and std libraries.
 fn stage_dir() -> PathBuf {
@@ -106,10 +106,10 @@ fn is_std(path: &str) -> bool {
 }
 
 #[test]
-fn example_17_a_core_only_shell_with_no_std_loaded_runs_nullwm() {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().idle, &[], &[]);
+fn example_17_a_core_only_plugin_with_no_std_loaded_runs_nullwm() {
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().idle, &[], &[]);
     session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
+    session.wait_log("the native plugin serves in process", |line| {
         line.contains("serves in process")
     });
 

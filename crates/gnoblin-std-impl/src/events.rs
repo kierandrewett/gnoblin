@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use gnoblin_core::host::{Host, LogLevel, ShellValue, Value};
+use gnoblin_core::host::{Host, LogLevel, PluginValue, Value};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_std_abi as abi;
 
@@ -330,6 +330,11 @@ pub(crate) fn hear_of_client(ctx: GnoblinCtx, node: NodeId) {
 ///
 /// The core refuses the ABI, the tree cannot be attached, or a subscription is refused.
 pub(crate) fn open(ctx: GnoblinCtx) -> Res<()> {
+    if let Some(host) = crate::generation::host_for(ctx) {
+        // A plugin's generation: a record of its own, for what it makes, over the host's one desktop.
+        crate::generation::of(ctx)?;
+        return open(host);
+    }
     let std = open_model(ctx)?;
     let g = {
         let mut st = std.st.borrow_mut();
@@ -366,6 +371,11 @@ fn start_stock_focus(g: &Host, ctx: GnoblinCtx) {
 ///
 /// The core refuses the ABI, the tree cannot be attached, or a subscription is refused.
 pub(crate) fn open_model(ctx: GnoblinCtx) -> Res<Rc<Std>> {
+    if let Some(host) = crate::generation::host_for(ctx) {
+        // A plugin's generation: a record of its own, for what it makes, over the host's one model.
+        crate::generation::of(ctx)?;
+        return open_model(host);
+    }
     if let Some(std) = state::find(ctx) {
         return Ok(std);
     }
@@ -425,10 +435,10 @@ fn subscribe(std: &Rc<Std>, g: &Host) -> Res<()> {
     let ended = Rc::clone(std);
     g.on_signal_named("tree", "track_ended", move |_, event| {
         if let (
-            Some(ShellValue::Uint(node)),
-            Some(ShellValue::Text(property)),
-            Some(ShellValue::Text(reason)),
-            Some(ShellValue::Uint(tween)),
+            Some(PluginValue::Uint(node)),
+            Some(PluginValue::Text(property)),
+            Some(PluginValue::Text(reason)),
+            Some(PluginValue::Uint(tween)),
         ) = (event.value(0), event.value(1), event.value(2), event.value(3))
         {
             handle(&ended, |st| {

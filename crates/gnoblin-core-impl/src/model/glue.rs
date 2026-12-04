@@ -1,8 +1,8 @@
 //! What the services of the model share: the events they hear, the timers they set, closures of their own, and the service objects.
 //!
 //! A service is one object a generation makes on first use (`kind = "service"`), and its state is kept per generation here beside it, in a
-//! table of the service's own. What happens outside a call of the shell (a program ended, the compositor answered, a request was offered)
-//! arrives as an event of the host's mailbox, on the shell thread, in `dispatch`. A service hears the ones it wants with [`hear`] and does
+//! table of the service's own. What happens outside a call of the plugin (a program ended, the compositor answered, a request was offered)
+//! arrives as an event of the host's mailbox, on the plugin thread, in `dispatch`. A service hears the ones it wants with [`hear`] and does
 //! its work as a call about its own object ([`crate::object::run_in`]), so it may queue signals and make objects exactly as a method
 //! does.
 
@@ -17,7 +17,7 @@ use gnoblin_object::server::Cx;
 use gnoblin_object::{Callable, ErrorCode, Fail, MemberId, Obj, Res, Val};
 use gnoblin_plugin_host::generation::{CallbackOutcome, Release};
 
-use crate::events::{AnswerNotice, OwnerNotice, ShellEvent};
+use crate::events::{AnswerNotice, OwnerNotice, PluginEvent};
 use crate::registry::{self, Subscription};
 use crate::session;
 
@@ -35,7 +35,7 @@ pub(super) fn closure(run: impl Fn(&[Val]) -> Res<Val> + 'static) -> Rc<dyn Call
     Rc::new(Native(run))
 }
 
-/// Listens for the events of the host's mailbox that `matches` picks, on the shell thread of the generation `ctx`. `handle` runs for each,
+/// Listens for the events of the host's mailbox that `matches` picks, on the plugin thread of the generation `ctx`. `handle` runs for each,
 /// in `dispatch`, under the callback budget. The registration is the generation's: it ends with it, or with [`registry::remove_id`].
 ///
 /// # Errors
@@ -44,12 +44,12 @@ pub(super) fn closure(run: impl Fn(&[Val]) -> Res<Val> + 'static) -> Rc<dyn Call
 pub(super) fn hear(
     ctx: GnoblinCtx,
     what: &'static str,
-    matches: impl Fn(&ShellEvent) -> bool + Send + Sync + 'static,
-    handle: impl Fn(&ShellEvent) + Send + Sync + 'static,
+    matches: impl Fn(&PluginEvent) -> bool + Send + Sync + 'static,
+    handle: impl Fn(&PluginEvent) + Send + Sync + 'static,
 ) -> Res<u64> {
     let subscription = Subscription {
         matches: Box::new(matches),
-        call: Arc::new(move |event: &ShellEvent| {
+        call: Arc::new(move |event: &PluginEvent| {
             handle(event);
             CallbackOutcome::Handled
         }),
@@ -73,8 +73,8 @@ pub(super) fn timer(ctx: GnoblinCtx, what: &'static str, ms: u32, run: impl Fn()
     let own = Arc::clone(&reg);
     let cleanup: Release = Box::new(move || session::with(|session| session.remove_timer(timer)));
     let subscription = Subscription {
-        matches: Box::new(move |event: &ShellEvent| matches!(event, ShellEvent::Timer(fired) if *fired == timer)),
-        call: Arc::new(move |_event: &ShellEvent| {
+        matches: Box::new(move |event: &PluginEvent| matches!(event, PluginEvent::Timer(fired) if *fired == timer)),
+        call: Arc::new(move |_event: &PluginEvent| {
             // A one-shot is spent: its registration goes once this callback returns.
             registry::remove_id(own.load(Ordering::Acquire));
             run();
@@ -106,7 +106,7 @@ pub(super) fn cancel(registration: u64) {
 }
 
 /// The service `class` of the generation `cx` is in, made on first use: the object and the reference `create` took for the caller, which
-/// is the shell's when it is handed out and is given back with [`Cx::unhold`] when it is not.
+/// is the plugin's when it is handed out and is given back with [`Cx::unhold`] when it is not.
 ///
 /// # Errors
 ///
@@ -118,7 +118,7 @@ pub(super) fn service(ctx: GnoblinCtx, class: &str) -> Res<(gnoblin_object::Clas
     })
 }
 
-/// The service `class` as a value for the shell to keep.
+/// The service `class` as a value for the plugin to keep.
 ///
 /// # Errors
 ///
@@ -139,13 +139,13 @@ impl<T: Default + 'static> PerGeneration<T> {
         }
     }
 
-    /// Runs `work` on the generation's state. `work` must not call into the shell or reach the same table again.
+    /// Runs `work` on the generation's state. `work` must not call into the plugin or reach the same table again.
     pub(super) fn with<R>(&self, ctx: GnoblinCtx, work: impl FnOnce(&mut T) -> R) -> R {
         work(self.table.borrow_mut().entry(ctx).or_default())
     }
 
     /// Runs `work` on the generation's state if it has any, without making it: a generation the service was never used in has none.
-    /// `work` must not call into the shell or reach the same table again.
+    /// `work` must not call into the plugin or reach the same table again.
     pub(super) fn peek<R>(&self, ctx: GnoblinCtx, work: impl FnOnce(&T) -> R) -> Option<R> {
         self.table.borrow().get(&ctx).map(work)
     }
@@ -156,7 +156,7 @@ impl<T: Default + 'static> PerGeneration<T> {
     }
 }
 
-/// Whether the generation is the shell's running one: a generation that is only staged is still loading its configuration.
+/// Whether the generation is the plugin's running one: a generation that is only staged is still loading its configuration.
 pub(super) fn loading(ctx: GnoblinCtx) -> bool {
     !matches!(
         registry::state_of(ctx),
@@ -196,16 +196,16 @@ pub(super) fn answer_once(
     let reg = Arc::new(AtomicU64::new(0));
     let own = Arc::clone(&reg);
     let subscription = Subscription {
-        matches: Box::new(move |event: &ShellEvent| match event {
-            ShellEvent::Answer(answer) => answer.token == token,
-            ShellEvent::Owner(OwnerNotice::Lost(_)) => ends_with_connection,
+        matches: Box::new(move |event: &PluginEvent| match event {
+            PluginEvent::Answer(answer) => answer.token == token,
+            PluginEvent::Owner(OwnerNotice::Lost(_)) => ends_with_connection,
             _ => false,
         }),
-        call: Arc::new(move |event: &ShellEvent| {
+        call: Arc::new(move |event: &PluginEvent| {
             registry::remove_id(own.load(Ordering::Acquire));
             match event {
-                ShellEvent::Answer(answer) => done(answer),
-                ShellEvent::Owner(OwnerNotice::Lost(_)) => done(&AnswerNotice {
+                PluginEvent::Answer(answer) => done(answer),
+                PluginEvent::Owner(OwnerNotice::Lost(_)) => done(&AnswerNotice {
                     token,
                     result: Vec::new(),
                     error: "unavailable".to_owned(),

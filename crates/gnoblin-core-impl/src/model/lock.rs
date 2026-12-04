@@ -1,6 +1,6 @@
-//! `session_lock`: what a shell's lock screen reads of the compositor's session lock, and what it asks of it.
+//! `session_lock`: what a plugin's lock screen reads of the compositor's session lock, and what it asks of it.
 //!
-//! The compositor's tree has one `lock` node. Its `state` is `not-locked`, `pending` or `locked`; the shell records that its lock screen is
+//! The compositor's tree has one `lock` node. Its `state` is `not-locked`, `pending` or `locked`; the plugin records that its lock screen is
 //! up in `engaged`, and asks the compositor to check a password with the node's `authenticate` call. The compositor answers later, under the
 //! call's token, and unlocks the session itself on an accepted check: nothing here can unlock.
 //!

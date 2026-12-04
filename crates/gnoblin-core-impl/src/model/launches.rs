@@ -1,6 +1,6 @@
 //! `launches`: launch feedback, the time between starting an application and its window appearing.
 //!
-//! A shell records a pending launch with `begin`. A window that joins `gnoblin.clients`, takes focus or names its application starts the
+//! A plugin records a pending launch with `begin`. A window that joins `gnoblin.clients`, takes focus or names its application starts the
 //! oldest pending launch that matches, and a launch that no window answers times out at its deadline (a timer of the session's clock).
 //! The service listens to the client collection from the turn it is made, so the windows that are there already answer none.
 //!

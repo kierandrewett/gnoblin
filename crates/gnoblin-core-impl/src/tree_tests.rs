@@ -1,7 +1,7 @@
-//! The tree, claim, timer, process and state functions of the table, called the way a shell calls them, over the fake compositor
+//! The tree, claim, timer, process and state functions of the table, called the way a plugin calls them, over the fake compositor
 //! of `gnoblin-testkit`.
 //!
-//! Everything runs on the test's own thread, which is the shell thread: the session is thread-local, the provider hands the core a
+//! Everything runs on the test's own thread, which is the plugin thread: the session is thread-local, the provider hands the core a
 //! link to the fake, and the tests drive the fake from the same thread between `dispatch` calls. The host is process-wide, so
 //! these take the same lock as the registry tests.
 #![allow(unsafe_code)]
@@ -35,7 +35,7 @@ impl TreeLinkProvider for Provider {
     }
 }
 
-/// A shell over the fake: an active generation that has attached, a window and a seat in the tree, and a clock the test moves.
+/// A plugin over the fake: an active generation that has attached, a window and a seat in the tree, and a clock the test moves.
 struct Rig {
     generation: Gen,
     comp: FakeCompositor,
@@ -310,7 +310,7 @@ unsafe extern "C" fn see_exit(user: *mut c_void, exit: *const GnoblinProcessExit
 // ---- reads and writes -------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_shell_reads_the_tree_and_a_property_that_was_never_set_reads_as_its_default() {
+fn a_plugin_reads_the_tree_and_a_property_that_was_never_set_reads_as_its_default() {
     let _serial = serial();
     let rig = rig();
     let ctx = rig.ctx();
@@ -396,7 +396,7 @@ fn a_write_the_schema_forbids_is_refused_before_it_is_sent_with_the_codes_the_ab
 }
 
 #[test]
-fn a_node_made_by_the_shell_lands_in_the_compositor_and_can_be_destroyed() {
+fn a_node_made_by_the_plugin_lands_in_the_compositor_and_can_be_destroyed() {
     let _serial = serial();
     let rig = rig();
     let ctx = rig.ctx();
@@ -539,7 +539,7 @@ fn a_call_is_answered_once_by_its_token_and_the_registration_goes_with_the_answe
         assert_ne!(pending, 0);
         rig.dispatch();
         assert_eq!(rig.comp.calls(), [(WINDOW, "close".to_owned())]);
-        // The compositor answers under the token the core allocated: the first call of this shell.
+        // The compositor answers under the token the core allocated: the first call of this plugin.
         rig.comp.answer(1, "closed", "");
         assert_eq!(rig.dispatch(), 1);
         assert_eq!(seen.lines(), ["answer code=0 result=closed error="]);
@@ -894,7 +894,7 @@ fn argv<'a>(words: &'a [&'a str]) -> Vec<GnoblinStr> {
 }
 
 #[test]
-fn a_program_the_shell_starts_reports_how_it_ended_and_one_that_is_killed_says_so() {
+fn a_program_the_plugin_starts_reports_how_it_ended_and_one_that_is_killed_says_so() {
     let _serial = serial();
     let rig = rig();
     let ctx = rig.ctx();
@@ -1166,7 +1166,7 @@ fn every_registering_function_is_owned_by_its_generation_and_dropped_exactly_onc
 }
 
 #[test]
-fn a_shell_thread_function_called_from_another_thread_is_refused_and_does_nothing() {
+fn a_plugin_thread_function_called_from_another_thread_is_refused_and_does_nothing() {
     let _serial = serial();
     let rig = rig();
     let ctx = rig.ctx();
@@ -1200,7 +1200,7 @@ fn a_shell_thread_function_called_from_another_thread_is_refused_and_does_nothin
 }
 
 #[test]
-fn a_tree_function_before_the_shell_has_attached_says_so() {
+fn a_tree_function_before_the_plugin_has_attached_says_so() {
     let _serial = serial();
     host::reset_session();
     let generation = Gen::active();

@@ -34,16 +34,12 @@ pub(crate) enum Verb {
     Version,
     /// The configuration document the compositor last accepted.
     ConfigGet,
-    /// Read the configuration again: `config.kdl` and its includes when the session has one, else the shell's document.
+    /// Read the configuration again: `config.kdl` and its includes when the session has one, else the plugin's document.
     ConfigReload,
     /// Check a configuration file on disk, without connecting: the user's `config.kdl` when no path is named.
     ConfigValidate { path: Option<PathBuf> },
-    /// What the shell the compositor runs in its own process is doing.
-    ShellStatus,
-    /// Reload that shell and report how it went.
-    ShellReload,
-    /// Reload it each time its module is rebuilt.
-    ShellWatch { path: Option<PathBuf>, once: bool },
+    /// Every plugin of the session, read-only.
+    PluginList,
 }
 
 /// Run a verb that needs the compositor.
@@ -65,9 +61,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
         Verb::ConfigValidate { path } => validate(path.as_deref(), json, out),
-        Verb::ShellStatus => crate::shell::status(client, json, out),
-        Verb::ShellReload => crate::shell::reload(client, json, out),
-        Verb::ShellWatch { path, once } => crate::shell::watch(client, path.as_deref(), *once, json, out, err),
+        Verb::PluginList => crate::plugin::list(client, json, out),
     };
     match outcome {
         Ok(code) => code,
@@ -244,7 +238,7 @@ fn config_get<T: Transport>(client: &mut Client<T>, json: bool, out: &mut dyn Wr
 }
 
 /// `config reload`: read the configuration again. A session with a `config.kdl` reads it and its includes itself; any other
-/// session asks the runtime to evaluate the shell again. A document that is refused leaves the last accepted one in force,
+/// session asks the runtime to evaluate the plugin again. A document that is refused leaves the last accepted one in force,
 /// and the refusal comes back as the compositor's `CONFIG_REJECTED` error with the diagnostic, so it reaches
 /// [`Failure::report`] like any other refused request.
 ///

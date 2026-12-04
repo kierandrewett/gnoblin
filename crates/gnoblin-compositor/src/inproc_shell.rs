@@ -232,18 +232,14 @@ impl ShellReports for GuardianReports {
     }
 }
 
-/// What the session's socket can ask of the in-process shell: reload it, and say how it is doing.
+/// What the session's socket can ask of the plugin host: the plugins it runs. Read-only, because `config.kdl` is the only control.
 ///
-/// The shell's host (`libgnoblin-core.so.1`, which this crate cannot name) implements it over its reload controller and
-/// hands it in with [`InProcShellSpec::with_control`]. Both methods are called from the IPC dispatcher's thread and must not
-/// block: a reload is a request the shell thread takes between its dispatches, and its outcome is read back with
-/// [`status`](Self::status).
-pub trait ShellControl: Send + Sync {
-    /// Asks for a reload and returns the status as it was when the request was taken (`pending` is set).
-    fn reload(&self) -> gnoblin_client::wire::ShellStatus;
-
-    /// The shell's generation and how its reloads went.
-    fn status(&self) -> gnoblin_client::wire::ShellStatus;
+/// The host (`libgnoblin-core.so.1`, which this crate cannot name) implements it and hands it in with
+/// [`InProcShellSpec::with_control`]. It is called from the IPC dispatcher's thread and must not block: it reads what the host thread
+/// last wrote.
+pub trait PluginControl: Send + Sync {
+    /// Every plugin of the session in load order, as `plugin.list` answers.
+    fn list(&self) -> Vec<gnoblin_client::wire::PluginRow>;
 }
 
 /// A request, from the compositor, that the shell stop. The shell's link reports it too (its descriptor turns readable and
@@ -336,7 +332,7 @@ pub struct InProcShellSpec {
     name: String,
     entry: ShellEntry,
     reports: Arc<dyn ShellReports>,
-    control: Option<Arc<dyn ShellControl>>,
+    control: Option<Arc<dyn PluginControl>>,
     limits: MailboxLimits,
     grace: Duration,
 }
@@ -357,16 +353,16 @@ impl InProcShellSpec {
         }
     }
 
-    /// What `shell.reload` and `shell.status` on the session's socket reach, instead of nothing.
+    /// What `plugin.list` on the session's socket reaches, instead of nothing.
     #[must_use]
-    pub fn with_control(mut self, control: Arc<dyn ShellControl>) -> Self {
+    pub fn with_control(mut self, control: Arc<dyn PluginControl>) -> Self {
         self.control = Some(control);
         self
     }
 
-    /// The control the socket's shell members reach, if the shell has one.
+    /// The control `plugin.list` reaches, if the host has one.
     #[must_use]
-    pub fn control(&self) -> Option<Arc<dyn ShellControl>> {
+    pub fn control(&self) -> Option<Arc<dyn PluginControl>> {
         self.control.clone()
     }
 

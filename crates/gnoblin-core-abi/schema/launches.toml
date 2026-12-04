@@ -1,6 +1,6 @@
 # The `launches` module of `gnoblin.model`: launch feedback, the time between starting an application and its window appearing.
 #
-# A shell records a pending launch with `begin`. A window of the application that appears, takes focus or names its application starts the
+# A plugin records a pending launch with `begin`. A window of the application that appears, takes focus or names its application starts the
 # oldest pending launch that matches; a launch that no window answers times out at its deadline. A window that existed before the launch
 # does not start it. The registry keeps 64 launches: the oldest finished one is dropped for a new one, and with all pending, `begin` ends
 # the new launch at once.
@@ -215,7 +215,7 @@ type = "object:launch"
 name = "reason"
 type = "string"
 
-# `gnoblin.launches`: the launches the shell tracks, and the windows that answer them.
+# `gnoblin.launches`: the launches the plugin tracks, and the windows that answer them.
 [[object]]
 name = "launches"
 export = { js = "LaunchFeedback", py = "LaunchFeedback", rust = "LaunchFeedback" }

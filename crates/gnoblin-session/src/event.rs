@@ -114,7 +114,7 @@ pub enum EventKind {
 pub struct AutostartEntry {
     /// The entry's name, the key of its table in the configuration.
     pub name: String,
-    /// The program and its arguments, run directly without a shell.
+    /// The program and its arguments, run directly without a plugin.
     pub command: Vec<String>,
 }
 

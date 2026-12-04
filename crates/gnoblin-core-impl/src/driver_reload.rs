@@ -1,35 +1,35 @@
-//! The reload scenarios of the test driver: a native shell run by `NativeShell` over the fake compositor, driven by a script of steps
+//! The reload scenarios of the test driver: a native plugin run by `NativePlugin` over the fake compositor, driven by a script of steps
 //! on the command line (examples 10 and 18).
 //!
-//! `gnoblin-fixture-launcher reload MODULE STEP...` starts the shell at `MODULE`, then performs each step in order and prints what
+//! `gnoblin-fixture-launcher reload MODULE STEP...` starts the plugin at `MODULE`, then performs each step in order and prints what
 //! it saw as `key=value` lines the integration tests (`tests/reload.rs`) assert on. A step is a word, with an argument after a
 //! colon when it takes one:
 //!
 //! | step            | what it does                                                                                       |
 //! | --------------- | -------------------------------------------------------------------------------------------------- |
-//! | `pump`          | runs the shell's turns until the tree settles                                                      |
+//! | `pump`          | runs the plugin's turns until the tree settles                                                      |
 //! | `open:ID`       | a client opens window `ID` in the compositor                                                        |
-//! | `chord:TEXT`    | the user presses a chord the shell claimed                                                          |
-//! | `advance:MS`    | the manual clock moves `MS` milliseconds and the shell's timers that fell due run                    |
-//! | `lock`          | publishes `lock.requested`, which the reload fixture shell answers                                  |
+//! | `chord:TEXT`    | the user presses a chord the plugin claimed                                                          |
+//! | `advance:MS`    | the manual clock moves `MS` milliseconds and the plugin's timers that fell due run                    |
+//! | `lock`          | publishes `lock.requested`, which the reload fixture plugin answers                                  |
 //! | `mark:NAME`     | prints `mark NAME`, so a test can cut the output into the part before and the part after            |
 //! | `copy:SRC`      | replaces the module file with `SRC`, atomically, as a finished build does                           |
 //! | `truncate:N`    | cuts the module file to `N` bytes, as a build still writing it would leave it                       |
 //! | `garbage`       | overwrites the module file with text that is not a library (longer than an ELF header)             |
 //! | `remove`        | deletes the module file, as a failed or running build leaves it                                     |
-//! | `reload`        | `NativeShell::reload` for a user's request, and what came of it                                     |
-//! | `request`       | asks the controller for a reload; `serve` then takes it as the shell thread's loop does             |
+//! | `reload`        | `NativePlugin::reload` for a user's request, and what came of it                                     |
+//! | `request`       | asks the controller for a reload; `serve` then takes it as the plugin thread's loop does             |
 //! | `build:COMMAND` | runs a build command (`sh -c COMMAND`), reporting it to the controller                              |
 //! | `status`        | the controller's status                                                                             |
-//! | `dump`          | the tree as the compositor holds it: windows, the shell's nodes, claims, how many nodes were made   |
+//! | `dump`          | the tree as the compositor holds it: windows, the plugin's nodes, claims, how many nodes were made   |
 //! | `limit:N`       | the retire list refuses a load once `N` libraries are kept                                           |
 //! | `stats`         | the running generation's and every retired generation's counters, and the core's                    |
 //! | `put:DEST=SRC`  | replaces the file `DEST` with `SRC`, atomically: an edit of a file a script imports, not the module  |
 //! | `sleep:MS`      | waits `MS` real milliseconds, for a file watcher that runs on the clock and not on the manual one    |
-//! | `wait_programs` | waits until every program the shell started has ended, so what it wrote is on disk before `stop`    |
-//! | `programs`      | prints `programs running=N pids=A,B` for the programs the shell has running now                      |
+//! | `wait_programs` | waits until every program the plugin started has ended, so what it wrote is on disk before `stop`    |
+//! | `programs`      | prints `programs running=N pids=A,B` for the programs the plugin has running now                      |
 //! | `writes:ID:KEY` | prints how many times a transaction set property `KEY` of node `ID` since the scene started          |
-//! | `stop`          | ends the shell                                                                                       |
+//! | `stop`          | ends the plugin                                                                                       |
 #![allow(unsafe_code)]
 
 use std::fs;
@@ -43,7 +43,7 @@ use gnoblin_testkit::compositor::FakeCompositor;
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxOp};
 
 use crate::driver_examples::{FIRST, world};
-use crate::host::{self, BuildStep, NativeShell, ReloadTrigger, RetirePolicy};
+use crate::host::{self, BuildStep, NativePlugin, ReloadTrigger, RetirePolicy};
 
 macro_rules! out {
     ($($arg:tt)*) => {{
@@ -51,14 +51,14 @@ macro_rules! out {
     }};
 }
 
-/// How long `wait_programs` waits for the programs a shell started: they are short, so this only bounds a step list whose shell
+/// How long `wait_programs` waits for the programs a plugin started: they are short, so this only bounds a step list whose plugin
 /// started one that never ends.
 const PROGRAMS_WAIT: Duration = Duration::from_secs(10);
 
 struct ReloadScene {
     comp: FakeCompositor,
     clock: ManualClock,
-    shell: NativeShell,
+    plugin: NativePlugin,
     module: PathBuf,
     /// The windows that were open at some point, to say which are gone.
     windows: Vec<u64>,
@@ -76,11 +76,11 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let mut scene = ReloadScene {
         comp,
         clock,
-        shell: host::native_shell(&module),
+        plugin: host::native_plugin(host::PluginRef::new(0, "reload"), &module),
         module,
         windows: vec![FIRST],
     };
-    match scene.shell.start() {
+    match scene.plugin.start() {
         Ok(generation) => out!("started generation={generation}"),
         Err(error) => {
             out!("start_failed {error}");
@@ -99,7 +99,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
 impl ReloadScene {
     fn pump(&self) {
         for _ in 0..4 {
-            self.shell.dispatch(0);
+            self.plugin.dispatch(0);
         }
     }
 
@@ -145,12 +145,12 @@ impl ReloadScene {
                 .map_err(|error| fail(&format!("garbage: {error}")))?,
             "remove" => fs::remove_file(&self.module).map_err(|error| fail(&format!("remove: {error}")))?,
             "mark" => out!("mark {argument}"),
-            "reload" => self.reload(ReloadTrigger::User),
+            "reload" => self.reload(ReloadTrigger::Config),
             "request" => {
-                let already = host::reload_controller().request(ReloadTrigger::User);
+                let already = host::reload_controller().request(ReloadTrigger::Config);
                 out!("request already_waiting={already}");
             }
-            "serve" => match self.shell.serve_requests() {
+            "serve" => match self.plugin.serve_requests() {
                 Some(outcome) => {
                     self.print_reload(&outcome);
                     // The new generation's claims go out with its first transaction, as after `reload`.
@@ -193,7 +193,7 @@ impl ReloadScene {
                 out!("writes id={id} key={key} count={count}");
             }
             "stop" => {
-                let removed = self.shell.stop();
+                let removed = self.plugin.stop();
                 out!("stopped removed={removed}");
             }
             other => {
@@ -204,16 +204,16 @@ impl ReloadScene {
         Ok(())
     }
 
-    /// Runs the shell's turns until every program it started has ended, or [`PROGRAMS_WAIT`] is up, and prints `programs running=N`
-    /// with how many still ran. `stop` takes the programs the shell has running down with it (SIGTERM to each group), so a program
+    /// Runs the plugin's turns until every program it started has ended, or [`PROGRAMS_WAIT`] is up, and prints `programs running=N`
+    /// with how many still ran. `stop` takes the programs the plugin has running down with it (SIGTERM to each group), so a program
     /// that has not written yet when it comes writes nothing: a step list that reads what a program wrote waits here first.
     ///
-    /// The programs are counted as the children of this process that have not ended, from `/proc`: the shell's runtime keeps its
+    /// The programs are counted as the children of this process that have not ended, from `/proc`: the plugin's runtime keeps its
     /// programs in a table of its own, which the core cannot count.
     fn wait_programs(&self) -> Result<(), i32> {
         let deadline = Instant::now() + PROGRAMS_WAIT;
         loop {
-            self.shell.dispatch(0);
+            self.plugin.dispatch(0);
             let running = live_children()
                 .map_err(|error| fail(&format!("wait_programs: {error}")))?
                 .len();
@@ -231,7 +231,7 @@ impl ReloadScene {
     }
 
     fn reload(&mut self, trigger: ReloadTrigger) {
-        let outcome = self.shell.reload(trigger);
+        let outcome = self.plugin.reload(trigger);
         self.print_reload(&outcome);
         self.pump();
     }
@@ -303,12 +303,12 @@ impl ReloadScene {
     }
 
     fn stats(&self) {
-        if let Some(module) = self.shell.current() {
-            crate::driver::shell_stats_line("current", module);
+        if let Some(module) = self.plugin.current() {
+            crate::driver::plugin_stats_line("current", module);
             crate::driver::core_stats_line("core", module.ctx());
         }
-        for module in self.shell.retired() {
-            match module.shell_stats() {
+        for module in self.plugin.retired() {
+            match module.plugin_stats() {
                 Some(stats) => out!(
                     "retired generation={} registered={} calls={} drops={}",
                     module.generation(),

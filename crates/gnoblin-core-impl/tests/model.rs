@@ -5,7 +5,7 @@
 //!
 //! Every recorded `model_*` scenario of the removed TypeScript library is replayed here over the same fake compositor and the same actions, through
 //! the object protocol's table and nothing else, and each step's log is compared with the fixture's line for line. What cannot be compared
-//! is what only a dynamically typed shell can do: pass a number where a function goes, a record with a key that is not a field. Those
+//! is what only a dynamically typed plugin can do: pass a number where a function goes, a record with a key that is not a field. Those
 //! calls are refused by the types of the generated SDKs, so the fixture's `refused` entries have no counterpart here; the refusals a
 //! native call can make are checked in `refusals`.
 
@@ -47,7 +47,7 @@ impl TreeLinkProvider for Provider {
     }
 }
 
-/// What the compositor holds before the shell attaches: a 1000 by 600 output `DP-1` and the windows `3` and `4`, as the TypeScript
+/// What the compositor holds before the plugin attaches: a 1000 by 600 output `DP-1` and the windows `3` and `4`, as the TypeScript
 /// scenarios have it.
 fn world(comp: &FakeCompositor, extra_windows: &[(u64, &str, &str)]) {
     comp.add_desktop(1000.0, 600.0);
@@ -84,7 +84,7 @@ fn method_name(signal: &str) -> String {
     name
 }
 
-/// A shell over the fake compositor: a generation that attached, and the table of `gnoblin.model` to call.
+/// A plugin over the fake compositor: a generation that attached, and the table of `gnoblin.model` to call.
 struct Rig {
     ctx: u64,
     api: Api,
@@ -263,7 +263,7 @@ impl Rig {
 
     // ---- the compositor's side ---------------------------------------------------------------------------------------------
 
-    /// Runs the turns the shell would: the pump, the queued calls, the timers.
+    /// Runs the turns the plugin would: the pump, the queued calls, the timers.
     fn settle(&self) {
         for _ in 0..8 {
             // SAFETY: `dispatch` is a function of the core's table.
@@ -296,7 +296,7 @@ impl Rig {
     }
 
     /// Ends a step: what the listeners logged since the last one must be what the fixture's step logged, but for the entries the
-    /// call names in `skip`: a `rec` whose label only a dynamically typed shell can fill.
+    /// call names in `skip`: a `rec` whose label only a dynamically typed plugin can fill.
     #[track_caller]
     fn step(&self, label: &str, skip: &[&str]) {
         let steps = self.fixture["steps"].as_array().expect("the fixture has steps");
@@ -543,9 +543,9 @@ fn a_listener_of_created_is_told_of_the_windows_there() {
     rig.finish();
 }
 
-/// The shell reads the tree a batch at a time: a window that opens and closes inside one batch is gone by the time the batch is read, so
-/// the shell is told of neither (`created` and `closed` are a pair, and a shell that hears the first hears the second). A window that
-/// a batch of its own told of closes in a later batch and is told closed. A shell that wants to close a window and see it close waits
+/// The plugin reads the tree a batch at a time: a window that opens and closes inside one batch is gone by the time the batch is read, so
+/// the plugin is told of neither (`created` and `closed` are a pair, and a plugin that hears the first hears the second). A window that
+/// a batch of its own told of closes in a later batch and is told closed. A plugin that wants to close a window and see it close waits
 /// until it has been told the window exists.
 #[test]
 fn a_window_that_opens_and_closes_within_one_batch_is_told_of_to_nobody() {
@@ -557,7 +557,7 @@ fn a_window_that_opens_and_closes_within_one_batch_is_told_of_to_nobody() {
     rig.settle();
     rig.log.borrow_mut().clear();
 
-    // Both changes wait in the link until the shell's next turn, as they do for a shell that was slow to wake.
+    // Both changes wait in the link until the plugin's next turn, as they do for a plugin that was slow to wake.
     rig.comp.create_window(100, "flash", "app.flash");
     rig.comp.destroy(100);
     rig.settle();
@@ -1378,7 +1378,7 @@ fn a_selection_is_refused_a_priority_that_is_not_a_number() {
         "{}",
         last_error()
     );
-    // The roots cannot be changed, and a window cannot be made by a shell.
+    // The roots cannot be changed, and a window cannot be made by a plugin.
     let add = rig.call(
         clients,
         "add",
@@ -1393,7 +1393,7 @@ fn a_selection_is_refused_a_priority_that_is_not_a_number() {
 }
 
 #[test]
-fn a_list_of_a_shell_tells_its_listeners_what_joins_and_leaves() {
+fn a_list_of_a_plugin_tells_its_listeners_what_joins_and_leaves() {
     let rig = Rig::new("model_dead_objects", &[]);
     rig.boot();
     let list = rig.api.create(rig.class("client_collection"), &[]).expect("a list");
@@ -1516,7 +1516,7 @@ unsafe extern "C" fn stage_peek(
     1
 }
 
-/// A `Set` the shell sent: `(value, seconds, delay, tween, samples in the curve)`.
+/// A `Set` the plugin sent: `(value, seconds, delay, tween, samples in the curve)`.
 type SentSet = (MirrorValue, Option<f64>, Option<f64>, Option<u64>, usize);
 
 impl Rig {
@@ -1538,7 +1538,7 @@ impl Rig {
         unsafe { (host::api().set_write_stage)(self.ctx, None, None, stage.cast_mut().cast()) }
     }
 
-    /// The sets of `key` the shell sent after `mark`.
+    /// The sets of `key` the plugin sent after `mark`.
     fn sets(&self, mark: usize, key: &str) -> Vec<SentSet> {
         self.comp
             .ops_since(mark)
@@ -1803,6 +1803,6 @@ fn a_fractional_window_size_is_rounded_to_whole_pixels_and_lands_instead_of_bein
             rig.comp.number(3, "height")
         ),
         (10.5, 20.25, 333.0, 800.0),
-        "the rect's size is whole, its place is as the shell wrote it"
+        "the rect's size is whole, its place is as the plugin wrote it"
     );
 }

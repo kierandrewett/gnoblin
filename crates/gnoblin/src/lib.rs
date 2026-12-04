@@ -1,8 +1,8 @@
-//! The Rust SDK for Gnoblin shells. A shell depends on this crate alone.
+//! The Rust SDK for Gnoblin plugins. A plugin depends on this crate alone.
 //!
-//! A shell is an ordinary Rust crate built as a `cdylib`. This crate holds safe wrappers over the installed `libgnoblin-core`
+//! A plugin is an ordinary Rust crate built as a `cdylib`. This crate holds safe wrappers over the installed `libgnoblin-core`
 //! and `libgnoblin-std` and never a copy of them: the link is to the libraries the user has installed, so a compatible update
-//! changes what a shell runs on without recompiling it.
+//! changes what a plugin runs on without recompiling it.
 //!
 //! ```no_run
 //! // Cargo.toml: [lib] crate-type = ["cdylib"]   [dependencies] gnoblin = "0.2"
@@ -21,14 +21,14 @@
 //! }
 //! ```
 //!
-//! Build it with `cargo build` and run it with `gnoblin ./target/debug/libmyshell.so`. The build needs a C compiler (the link
+//! Build it with `cargo build` and run it with `gnoblin ./target/debug/libmyplugin.so`. The build needs a C compiler (the link
 //! stub of each library) and `panic = "unwind"`, which is Cargo's default.
 //!
 //! ## What is where
 //!
 //! - [`Gnoblin`]: the root of the object model, which the entry function receives: `clients`, `outputs`, `input`, `session`,
 //!   `process` and the other services of the core. It also logs ([`Gnoblin::log`]), binds key chords ([`Gnoblin::bind`]) and keeps
-//!   state across a reload ([`Gnoblin::keep_state`]). Every callback a shell gives the root or a class of the model receives the
+//!   state across a reload ([`Gnoblin::keep_state`]). Every callback a plugin gives the root or a class of the model receives the
 //!   root as its first argument, so no closure has to capture it.
 //! - [`Client`], [`Output`] and the rest of the classes of the core, at the root of this crate.
 //! - [`Result`] and [`Fail`]: what a call returns and how it fails. The failures of the core and of the std library all convert
@@ -42,8 +42,8 @@
 //!   `use gnoblin::services::prelude::*;` brings the root's classes and
 //!   `g.objects()?.services()?`, the handle a service is got from, into scope.
 //!
-//! A shell that wants none of the desktop builds with `gnoblin = { version = "0.2", default-features = false }`: it links the
-//! core library alone and never loads the std library. The services library is loaded only by a shell built with the feature
+//! A plugin that wants none of the desktop builds with `gnoblin = { version = "0.2", default-features = false }`: it links the
+//! core library alone and never loads the std library. The services library is loaded only by a plugin built with the feature
 //! `services`, and needs the core alone.
 
 pub use gnoblin_core::*;
@@ -54,13 +54,13 @@ pub use gnoblin_macros::main;
 pub type Result<T, E = Fail> = ::core::result::Result<T, E>;
 
 /// The desktop library above the core: [`Workspace`](std::Workspace)s, layouts, transitions, styles, the scene, the window
-/// frame and the policies, as classes with typed properties, methods and signals. A shell brings what it uses into scope with
+/// frame and the policies, as classes with typed properties, methods and signals. A plugin brings what it uses into scope with
 /// `use gnoblin::std::prelude::*;` or by name, `use gnoblin::std::{Workspace, Workspaces};`.
 #[cfg(feature = "std")]
 pub mod std {
     pub use gnoblin_std::*;
 
-    /// The names a desktop shell wants in scope: `use gnoblin::std::prelude::*;`.
+    /// The names a desktop plugin wants in scope: `use gnoblin::std::prelude::*;`.
     ///
     /// It brings this crate under the name `gnoblin`, so `#[gnoblin::main]` and `gnoblin::Result` work with nothing else
     /// imported, the classes of the core (`Gnoblin`, `Client`, `Output`, ...), the classes of the std library, [`Result`](crate::Result),
@@ -81,7 +81,7 @@ pub mod std {
 }
 
 /// The desktop services: what a bar reads from the rest of the system, one module per service (`gnoblin::services::power`). The
-/// library depends on the core only, so a shell that uses no std can use it. Its clients of system services run at process scope
+/// library depends on the core only, so a plugin that uses no std can use it. Its clients of system services run at process scope
 /// and survive a reload.
 ///
 /// ```no_run
@@ -99,7 +99,7 @@ pub mod std {
 pub mod services {
     pub use gnoblin_services::*;
 
-    /// The names a shell that uses services wants in scope: `use gnoblin::services::prelude::*;`.
+    /// The names a plugin that uses services wants in scope: `use gnoblin::services::prelude::*;`.
     ///
     /// It brings this crate under the name `gnoblin`, so `#[gnoblin::main]` and `gnoblin::Result` work with nothing else imported,
     /// the classes of the core (`Gnoblin`, `Client`, ...), [`Result`](crate::Result) and [`ObjectsServicesExt`], whose `services()`

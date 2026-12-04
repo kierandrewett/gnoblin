@@ -1,4 +1,4 @@
-//! A scripted scenario for the std library's tests: the launcher loads a shell, plays the script the test wrote, and prints what the
+//! A scripted scenario for the std library's tests: the launcher loads a plugin, plays the script the test wrote, and prints what the
 //! windows look like after each step.
 //!
 //! The script is a file of lines (`GNOBLIN_TEST_SCRIPT` names it); the same lines are played by the test itself over the TypeScript
@@ -14,7 +14,7 @@
 //! seat KEY VALUE              a property of the seat (`true`, `false` or a number)
 //! window ID KEY VALUE         a property of a window (`true`, `false` or a number)
 //! gesture KIND FINGERS PHASE DX DY SCALE ROTATION   a touchpad gesture step
-//! pump                        the shell's turns run
+//! pump                        the plugin's turns run
 //! step NAME ID...             prints the named windows
 //! ```
 #![allow(unsafe_code)]
@@ -77,13 +77,13 @@ fn describe(comp: &FakeCompositor, id: u64) {
     );
 }
 
-pub(crate) fn run(shell: &Path) -> i32 {
+pub(crate) fn run(plugin: &Path) -> i32 {
     let Some(script) = std::env::var_os("GNOBLIN_TEST_SCRIPT").and_then(|path| std::fs::read_to_string(path).ok())
     else {
         out!("no script: set GNOBLIN_TEST_SCRIPT to a readable file");
         return 2;
     };
-    let (comp, module) = match start(shell) {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };

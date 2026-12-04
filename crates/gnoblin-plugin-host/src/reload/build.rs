@@ -1,10 +1,10 @@
-//! The developer loop's build step: `cargo build` for a shell project, and what to do with its failure.
+//! The developer loop's build step: `cargo build` for a plugin project, and what to do with its failure.
 //!
-//! The compositor never runs a build. A developer who wants a shell rebuilt when its source changes runs this beside it
-//! (`cargo xtask watch-shell`): the build writes the `.so`, and the compositor's own watcher reloads it. A failed build
-//! leaves the artifact as it was, so the running shell stays; [`BuildStep::run`] says what went wrong, and
+//! The compositor never runs a build. A developer who wants a plugin rebuilt when its source changes runs this beside it
+//! (`cargo xtask watch-plugin`): the build writes the `.so`, and the plugin host's own watcher (`watch true`) reloads it. A
+//! failed build leaves the artifact as it was, so the running plugin stays; [`BuildStep::run`] says what went wrong, and
 //! [`ReloadController::report_build_failure`](super::ReloadController::report_build_failure) puts the compiler's output in
-//! the log and in `gnoblinctl shell status`.
+//! the log.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// A build that did not produce a shell.
+/// A build that did not produce a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildFailure {
     /// The project directory.
@@ -51,7 +51,7 @@ impl fmt::Display for BuildFailure {
 
 impl std::error::Error for BuildFailure {}
 
-/// A build that produced a shell.
+/// A build that produced a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
     /// The `.so` the build wrote.
@@ -60,7 +60,7 @@ pub struct Built {
     pub took: Duration,
 }
 
-/// One way to build a shell project.
+/// One way to build a plugin project.
 #[derive(Clone, Debug)]
 pub struct BuildStep {
     project: PathBuf,
@@ -91,7 +91,7 @@ impl BuildStep {
         self
     }
 
-    /// Any command that builds the shell in `project`, for a build that is not cargo. Its artifact is named with
+    /// Any command that builds the plugin in `project`, for a build that is not cargo. Its artifact is named with
     /// [`with_artifact`](Self::with_artifact).
     pub fn command<I, S>(project: impl Into<PathBuf>, program: impl Into<OsString>, args: I) -> Self
     where
@@ -131,7 +131,7 @@ impl BuildStep {
     ///
     /// # Errors
     ///
-    /// [`BuildFailure`]: the build could not start, exited with a failure, or finished without a shell library.
+    /// [`BuildFailure`]: the build could not start, exited with a failure, or finished without a plugin library.
     pub fn run(&self) -> Result<Built, BuildFailure> {
         let started = Instant::now();
         let failure = |status: Option<i32>, stderr: String| BuildFailure {
@@ -286,8 +286,8 @@ mod tests {
     #[test]
     fn a_successful_build_names_its_artifact_and_a_missing_one_is_a_failure() {
         let dir = project();
-        let artifact = dir.path().join("libshell.so");
-        let step = BuildStep::command(dir.path(), "sh", ["-c", "echo built > libshell.so"]).with_artifact(&artifact);
+        let artifact = dir.path().join("libplugin.so");
+        let step = BuildStep::command(dir.path(), "sh", ["-c", "echo built > libplugin.so"]).with_artifact(&artifact);
         let built = step.run().expect("the build succeeds");
         assert_eq!(built.artifact, artifact);
 

@@ -1,8 +1,8 @@
-//! `processes` and `process`: the programs a shell starts, and how each one ended.
+//! `processes` and `process`: the programs a plugin starts, and how each one ended.
 //!
 //! The children are the session's (`gnoblin-plugin-host`'s `Processes`: one waiter thread per child, a process group of its own, a timeout
 //! and bounded capture), so a program a generation's `init` starts waits until that generation takes over, and one a reload starts again with
-//! the same arguments is adopted. This module is the object a shell holds for each of them: the end of a program arrives as an event of the
+//! the same arguments is adopted. This module is the object a plugin holds for each of them: the end of a program arrives as an event of the
 //! host's mailbox, and is told from the turn after it was seen, to the process's own `exited` signal and to `processes`.
 
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ use super::glue::{self, PerGeneration};
 use super::listener::{self, Registered};
 use super::operation;
 use super::values::{enum_name, fields_of};
-use crate::events::{ExitNotice, ShellEvent};
+use crate::events::{ExitNotice, PluginEvent};
 use crate::session;
 use crate::stage;
 
@@ -67,7 +67,7 @@ fn stream(cx: &Cx<'_>, value: &Val) -> Res<StreamMode> {
     }
 }
 
-/// The options of a spawn, from the record a shell gave.
+/// The options of a spawn, from the record a plugin gave.
 fn options_of(cx: &Cx<'_>, options: Option<&Val>) -> Res<SpawnOptions> {
     let mut out = SpawnOptions::default();
     let Some(options) = options.filter(|value| !value.is_none()) else {
@@ -162,7 +162,7 @@ pub(super) fn spawn(cx: &Cx<'_>, argv: Vec<String>, options: Option<&Val>) -> Re
             waiting: None,
         },
     )?;
-    // The library holds a running process until its end is told, whatever the shell does with the handle.
+    // The library holds a running process until its end is told, whatever the plugin does with the handle.
     cx.hold(obj)?;
     PROCESSES.with(|processes| processes.with(ctx, |table| table.running.push((started.id, obj))));
     cx.handout(obj)
@@ -197,9 +197,9 @@ fn hook(ctx: GnoblinCtx, service: Obj) -> Res<()> {
     glue::hear(
         ctx,
         "process exit",
-        |event| matches!(event, ShellEvent::Exit(_)),
+        |event| matches!(event, PluginEvent::Exit(_)),
         move |event| {
-            if let ShellEvent::Exit(notice) = event {
+            if let PluginEvent::Exit(notice) = event {
                 let notice = notice.clone();
                 let _ = crate::object::run_in(ctx, service, |cx| exited(cx, &notice));
             }

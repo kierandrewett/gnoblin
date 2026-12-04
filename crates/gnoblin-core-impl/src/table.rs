@@ -97,7 +97,7 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     uptime_ms: api_uptime_ms,
 };
 
-/// UTF-8 text the shell lent for the call, or a recorded `E_ERR` for a null pointer or invalid text.
+/// UTF-8 text the plugin lent for the call, or a recorded `E_ERR` for a null pointer or invalid text.
 ///
 /// # Safety
 ///
@@ -921,7 +921,7 @@ unsafe extern "C" fn api_uptime_ms() -> u64 {
     })
 }
 
-/// Logs that a table was handed out, once per request: useful when a shell fails to find a core of the right major.
+/// Logs that a table was handed out, once per request: useful when a plugin fails to find a core of the right major.
 pub(crate) fn note_table_request(want_major: u32, built_minor: u32) {
     log::debug!("table requested for ABI {want_major}.{built_minor}");
 }

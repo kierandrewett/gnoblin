@@ -2,7 +2,7 @@
 //!
 //! `gnoblin-object` does the protocol; this module gives it the catalog (written by `gnoblin-sdkgen` at build time) and the hooks that
 //! tie it to the registry: a generation's end retires its objects (through its shutdown hook, or through the lifecycle observer when an
-//! abandoned generation's hooks never run), and the turn that tells listeners is a post to the shell thread.
+//! abandoned generation's hooks never run), and the turn that tells listeners is a post to the plugin thread.
 //! The classes of the model are added by the lanes that own its modules, each a catalog file and an implementation here.
 #![allow(unsafe_code)]
 
@@ -23,7 +23,7 @@ mod catalog {
 use catalog::{CATALOG, CATALOG_HASH};
 
 thread_local! {
-    /// The model's objects: one per thread, and a shell has one thread.
+    /// The model's objects: one per thread, and a plugin has one thread.
     static LIB: Library = build();
 }
 
@@ -38,7 +38,7 @@ pub(crate) fn with_lib<R>(work: impl FnOnce(&Library) -> R) -> R {
     LIB.with(work)
 }
 
-/// Runs `work` as a call about `obj` of the generation `ctx`, between the calls of the shell: the model telling its objects what the
+/// Runs `work` as a call about `obj` of the generation `ctx`, between the calls of the plugin: the model telling its objects what the
 /// compositor sent.
 pub(crate) fn run_in<R>(
     ctx: GnoblinCtx,
@@ -81,7 +81,7 @@ fn user_of(ctx: GnoblinCtx) -> *mut c_void {
 
 unsafe extern "C" fn retire(user: *mut c_void) {
     let ctx = user as usize as GnoblinCtx;
-    // What the bindings began and did not finish is ended while the shell's code is mapped and its objects are still held.
+    // What the bindings began and did not finish is ended while the plugin's code is mapped and its objects are still held.
     let _ = std::panic::catch_unwind(|| crate::model::end_inflight(ctx));
     retired(ctx);
 }
@@ -95,7 +95,7 @@ fn retired(ctx: GnoblinCtx) {
     crate::model::forget(ctx);
 }
 
-/// [`retired`] for the generation `id`, from the core's lifecycle observer on the generation's shell thread.
+/// [`retired`] for the generation `id`, from the core's lifecycle observer on the generation's plugin thread.
 pub(crate) fn retired_generation(id: gnoblin_plugin_host::generation::GenerationId) {
     retired(gnoblin_plugin_host::handle::encode(
         gnoblin_plugin_host::handle::KIND_CTX,

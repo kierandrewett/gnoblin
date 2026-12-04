@@ -1,7 +1,7 @@
 //! `operation`, `output_operation`, `timer` and `timers`: a request the compositor answers later, a call that waits for its time, and the
 //! service that sets it.
 //!
-//! An operation settles once. A shell hears it with `then`, `catch` and the `settled` signal, and follows it with `map` (a new operation
+//! An operation settles once. A plugin hears it with `then`, `catch` and the `settled` signal, and follows it with `map` (a new operation
 //! that carries what a function makes of the value) and `timeout` (a new one that fails `timed_out` when this one is late). Both make
 //! their operation with [`begin`] and chain it to the source ([`Chained`]), which the source runs in the turn after it settled.
 //!
@@ -9,10 +9,10 @@
 //! that comes later settles nothing, as the operation settled already. An owner of a request it can drop registers the way with
 //! [`on_cancel`], which runs once when the operation is cancelled and never when it settles by itself (`timeout` ends its timer so).
 //!
-//! A library that is the core's guest in the shell's process (libgnoblin-services) begins and settles operations of its own through two
+//! A library that is the core's guest in the plugin's process (libgnoblin-services) begins and settles operations of its own through two
 //! functions of the core's table, `operation_begin` and `operation_finish` ([`guest_begin`], [`guest_finish`]), so a method of its classes
-//! hands the shell the same `operation` the core's methods do. Such an operation settles once, and one its library has not settled when
-//! the generation ends settles failed with `cancelled` then ([`end_guests`]), while the shell's code is mapped, so nothing waits on it
+//! hands the plugin the same `operation` the core's methods do. Such an operation settles once, and one its library has not settled when
+//! the generation ends settles failed with `cancelled` then ([`end_guests`]), while the plugin's code is mapped, so nothing waits on it
 //! for ever.
 #![allow(unsafe_code)]
 use std::cell::{Cell, RefCell};
@@ -64,7 +64,7 @@ pub(super) struct OperationState {
     on_failed: Vec<Rc<dyn Callable>>,
     followers: Vec<Chained>,
     on_cancel: Option<Hook>,
-    /// The library holds the operation until it settles ([`begin`]), whatever the shell does with the value it got.
+    /// The library holds the operation until it settles ([`begin`]), whatever the plugin does with the value it got.
     held: bool,
     /// A guest library began it ([`guest_begin`]) and settles it ([`guest_finish`]).
     guest: bool,
@@ -217,7 +217,7 @@ fn announce(cx: &Cx<'_>, op: Obj, told: Told) {
     });
 }
 
-/// A new pending operation the library holds until it settles, whatever the shell does with the value it got: the request the library
+/// A new pending operation the library holds until it settles, whatever the plugin does with the value it got: the request the library
 /// itself makes of the compositor or of the system (a session verb, a process's end), and the operation `map` and `timeout` make.
 pub(super) fn begin(cx: &Cx<'_>) -> Res<Obj> {
     let op = cx.spawn("operation", OperationState::new(true, None))?;
@@ -225,7 +225,7 @@ pub(super) fn begin(cx: &Cx<'_>) -> Res<Obj> {
     Ok(op)
 }
 
-/// Settles an operation [`begin`] made; the library lets go of it once the shell has been told. A result that comes after a `cancel`
+/// Settles an operation [`begin`] made; the library lets go of it once the plugin has been told. A result that comes after a `cancel`
 /// settles nothing.
 pub(super) fn finish(cx: &Cx<'_>, op: Obj, outcome: Result<(), (&str, &str)>) {
     settle_coded(cx, op, outcome);
@@ -322,7 +322,7 @@ pub(crate) fn guest_finish(ctx: abi::GnoblinCtx, op: Obj, outcome: Result<(), (&
     })?
 }
 
-/// The generation `ctx` is ending while the shell's code is mapped: every operation a guest library began and has not settled fails with
+/// The generation `ctx` is ending while the plugin's code is mapped: every operation a guest library began and has not settled fails with
 /// `cancelled`, and its listeners are told now, as this generation has no next turn.
 pub(super) fn end_guests(ctx: abi::GnoblinCtx) {
     let Some(ops) = GUESTS.with(|guests| guests.borrow_mut().remove(&ctx)) else {
@@ -505,7 +505,7 @@ fn base<'a>(class: ClassBuilder<'a, OperationState>) -> ClassBuilder<'a, Operati
         })
 }
 
-/// Whether a timer still waits, and the count of the pending timers a shell made, which it gives back when the timer ends.
+/// Whether a timer still waits, and the count of the pending timers a plugin made, which it gives back when the timer ends.
 struct TimerWait {
     waiting: Cell<bool>,
     /// The count of `gnoblin.timers.after`'s pending timers this one is part of; none for a timer the library made for itself.
@@ -564,10 +564,10 @@ unsafe extern "C" fn forget(user: *mut c_void) {
 /// The most a timer may wait: a day, in milliseconds.
 const MAX_TIMER_MS: f64 = 86_400_000.0;
 
-/// The most timers a shell may have pending at once: a configuration past it is looping.
+/// The most timers a plugin may have pending at once: a configuration past it is looping.
 const MAX_PENDING_TIMERS: usize = 1024;
 
-/// The state of the `timers` service: how many of the timers a shell made are pending.
+/// The state of the `timers` service: how many of the timers a plugin made are pending.
 struct Timers {
     pending: Rc<Cell<usize>>,
 }
@@ -583,7 +583,7 @@ fn check_ms(call: &str, ms: f64) -> Res<()> {
     }
 }
 
-/// Starts a timer for `run` in `ms` milliseconds and returns the object that stands for it. `pending` counts the shell's pending timers.
+/// Starts a timer for `run` in `ms` milliseconds and returns the object that stands for it. `pending` counts the plugin's pending timers.
 fn start(cx: &Cx<'_>, ms: f64, run: Rc<dyn Callable>, pending: &Rc<Cell<usize>>) -> Res<Val> {
     check_ms("gnoblin.timers.after", ms)?;
     if pending.get() >= MAX_PENDING_TIMERS {
@@ -606,7 +606,7 @@ fn start(cx: &Cx<'_>, ms: f64, run: Rc<dyn Callable>, pending: &Rc<Cell<usize>>)
 }
 
 /// Starts a timer that runs `work` in `ms` milliseconds, in a call about the timer. The library holds the timer until it ran or ended.
-/// A timer given a `counted` count is one of a shell's, and the count holds it until it ends.
+/// A timer given a `counted` count is one of a plugin's, and the count holds it until it ends.
 fn start_with(cx: &Cx<'_>, ms: f64, counted: Option<&Rc<Cell<usize>>>, work: Hook) -> Res<Obj> {
     let pending = Rc::new(TimerWait {
         waiting: Cell::new(true),

@@ -1,13 +1,13 @@
-//! Example 27 run for real: the shipped binary serving a shell that starts the decorations and fills each frame
+//! Example 27 run for real: the shipped binary serving a plugin that starts the decorations and fills each frame
 //! with the stock titlebar, with real Wayland clients that map windows asking for server-side decorations.
 //!
 //! What is asserted is what the compositor's tree holds: the titlebar of the framed window is a canvas under the window whose paint list
-//! shows its title, the window of a client that draws its own frame gets none, and the window the shell closes the way its close button
+//! shows its title, the window of a client that draws its own frame gets none, and the window the plugin closes the way its close button
 //! does fades out and is asked to close, and is gone once the client answers. One core and one std are mapped.
 
 use std::time::{Duration, Instant};
 
-use crate::support::native_shell::{Gnoblin, std_shells, wait_for_nodes};
+use crate::support::native_plugin::{Gnoblin, std_plugins, wait_for_nodes};
 use crate::support::{Mapper, scene};
 
 use super::native_std::{assert_one_core_one_std, start_std};
@@ -41,8 +41,8 @@ fn is_under(nodes: &[gnoblin_proto::tree::snapshot_node::Properties], node: u64,
 }
 
 #[track_caller]
-fn the_shell_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) {
-    session.wait_log("the shell started the decorations", |line| {
+fn the_plugin_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) {
+    session.wait_log("the plugin started the decorations", |line| {
         line.contains("frame: running")
     });
     let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
@@ -56,7 +56,7 @@ fn the_shell_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) 
         .find(|window| window.app_id == "framed")
         .expect("the framed window is in the scene")
         .id;
-    // The canvases reach the tree after the line: the shell sends what it wrote from its next turn.
+    // The canvases reach the tree after the line: the plugin sends what it wrote from its next turn.
     wait_for_nodes(
         session,
         "the tree holds the titlebar, which draws the window's title",
@@ -64,7 +64,7 @@ fn the_shell_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) 
     );
 
     mapper.map_window("closeme", "close me");
-    session.wait_log("the shell closed a window with its close button's action", |line| {
+    session.wait_log("the plugin closed a window with its close button's action", |line| {
         line.contains("frame: closing closeme")
     });
     // The window fades first and is asked to close after the fade (180 ms); the client answers as an application with nothing to save does.
@@ -89,7 +89,7 @@ fn the_shell_frames_windows_and_closes_one_with_the_fade(session: &mut Gnoblin) 
 }
 
 #[test]
-fn example_27_a_std_shell_frames_windows_and_closes_one_with_the_fade() {
-    let mut session = start_std(&std_shells().frame);
-    the_shell_frames_windows_and_closes_one_with_the_fade(&mut session);
+fn example_27_a_std_plugin_frames_windows_and_closes_one_with_the_fade() {
+    let mut session = start_std(&std_plugins().frame);
+    the_plugin_frames_windows_and_closes_one_with_the_fade(&mut session);
 }

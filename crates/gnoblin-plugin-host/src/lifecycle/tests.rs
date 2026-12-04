@@ -1,14 +1,14 @@
-//! Tests of the lifecycle: a fake native shell (an entry descriptor of this test's, run without a library behind it), and a
+//! Tests of the lifecycle: a fake native plugin (an entry descriptor of this test's, run without a library behind it), and a
 //! recording observer and the entry's functions write what happened, in order, to this thread's event list.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinShellEntry, GnoblinStr};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinPluginEntry, GnoblinStr};
 
 use super::Lifecycle;
-use crate::generation::{GenerationHost, GenerationId, GenerationState, LifecycleObserver};
+use crate::generation::{GenerationHost, GenerationId, GenerationState, LifecycleObserver, PluginRef};
 use crate::guard::set_error;
 use crate::handle::{KIND_CTX, decode};
 use crate::native::{ABORTING_TABLE, LoadError, NativeLoader};
@@ -48,7 +48,7 @@ impl LifecycleObserver for Recorder {
         record(format!("staged {id}"));
     }
 
-    fn activated(&self, id: GenerationId, _on_shell_thread: bool) {
+    fn activated(&self, id: GenerationId, _on_host_thread: bool) {
         record(format!("activated {id}"));
     }
 
@@ -56,7 +56,7 @@ impl LifecycleObserver for Recorder {
         record(format!("ending {old} for {successor:?}"));
     }
 
-    fn retired(&self, id: GenerationId, was: GenerationState, _on_shell_thread: bool) {
+    fn retired(&self, id: GenerationId, was: GenerationState, _on_host_thread: bool) {
         record(format!("retired {id} {was:?}"));
     }
 
@@ -76,12 +76,12 @@ fn generation(ctx: GnoblinCtx) -> GenerationId {
     decode(KIND_CTX, ctx).expect("a context the host made")
 }
 
-/// The shell's `init`: registers one shutdown hook, so the test sees when the generation's hooks run.
+/// The plugin's `init`: registers one shutdown hook, so the test sees when the generation's hooks run.
 extern "C" fn init(_api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 {
     let id = generation(ctx);
     record(format!("init {id}"));
     if refusing(RefusingStep::Init) {
-        set_error("the shell refused to start");
+        set_error("the plugin refused to start");
         return abi::E_ERR;
     }
     let hook = HOST.register_shutdown(id, Box::new(move || record(format!("hook {id}"))), None);
@@ -93,8 +93,8 @@ extern "C" fn shutdown(ctx: GnoblinCtx) {
     record(format!("shutdown {}", generation(ctx)));
 }
 
-static ENTRY: GnoblinShellEntry = GnoblinShellEntry {
-    size: size_of::<GnoblinShellEntry>() as u32,
+static ENTRY: GnoblinPluginEntry = GnoblinPluginEntry {
+    size: size_of::<GnoblinPluginEntry>() as u32,
     abi_major: abi::ABI_MAJOR,
     abi_minor_built: abi::ABI_MINOR,
     flags: 0,
@@ -111,7 +111,7 @@ fn loader() -> &'static NativeLoader<()> {
     LazyLock::force(&LOADER)
 }
 
-/// The module file the fake shell is loaded from: the loader only needs it to exist.
+/// The module file the fake plugin is loaded from: the loader only needs it to exist.
 struct ModuleFile {
     _dir: tempfile::TempDir,
     path: PathBuf,
@@ -130,10 +130,15 @@ impl ModuleFile {
     }
 }
 
+/// The plugin these tests load.
+fn fake() -> PluginRef {
+    PluginRef::new(1, "fake")
+}
+
 /// A lifecycle whose first generation serves, and that generation.
 fn started(module: &ModuleFile) -> (Lifecycle<()>, GenerationId) {
     REFUSE.set(None);
-    let mut lifecycle = Lifecycle::new(loader());
+    let mut lifecycle = Lifecycle::new(loader(), fake());
     let first = lifecycle.start(module.path()).expect("the first generation starts");
     take_events();
     (lifecycle, first)
@@ -251,22 +256,64 @@ fn an_abandoned_stage_never_ends_and_leaves_the_serving_generation_alone() {
 fn a_failed_start_leaves_nothing_and_a_refused_reload_is_kept_for_the_status() {
     let module = ModuleFile::new();
     REFUSE.set(Some(RefusingStep::Init));
-    let mut lifecycle = Lifecycle::new(loader());
-    let error = lifecycle.start(module.path()).expect_err("the shell refuses to start");
+    let mut lifecycle = Lifecycle::new(loader(), fake());
+    let error = lifecycle.start(module.path()).expect_err("the plugin refuses to start");
     REFUSE.set(None);
     assert!(matches!(error, LoadError::Init { .. }), "{error}");
-    assert!(error.to_string().contains("the shell refused to start"), "{error}");
+    assert!(error.to_string().contains("the plugin refused to start"), "{error}");
     assert!(lifecycle.current().is_none());
 
     let controller = ReloadController::new();
-    let mut shell = crate::reload::NativeShell::new(loader(), module.path(), controller.clone());
-    let first = shell.start().expect("the shell starts");
+    let mut plugin = crate::reload::NativePlugin::new(loader(), fake(), module.path(), controller.clone());
+    let first = plugin.start().expect("the plugin starts");
     REFUSE.set(Some(RefusingStep::Vet));
-    let failure = shell.reload(ReloadTrigger::User).expect_err("refused");
+    let failure = plugin.reload(ReloadTrigger::Config).expect_err("refused");
     REFUSE.set(None);
     assert!(failure.to_string().contains("had an init past its budget"), "{failure}");
     let status = controller.status();
     assert_eq!((status.generation, status.failures), (Some(first), 1));
-    shell.stop();
+    plugin.stop();
+    take_events();
+}
+
+#[test]
+fn two_plugins_each_have_a_chain_and_a_reload_or_failure_of_one_leaves_the_other_alone() {
+    let module = ModuleFile::new();
+    REFUSE.set(None);
+    let mut first = Lifecycle::new(loader(), PluginRef::new(1, "first"));
+    let mut second = Lifecycle::new(loader(), PluginRef::new(2, "second"));
+    let a = first.start(module.path()).expect("the first plugin starts");
+    let b = second.start(module.path()).expect("the second plugin starts");
+    assert_eq!(HOST.plugin_of(a), Some(1));
+    assert_eq!(HOST.plugin_of(b), Some(2));
+    assert_eq!((HOST.registrations_of(a), HOST.registrations_of(b)), (1, 1));
+    take_events();
+
+    // The first plugin reloads: its old generation ends and retires; the second plugin's hook is never run and still there.
+    let staged = first.stage(module.path()).expect("staged");
+    let a2 = staged.generation();
+    first.commit(staged).expect("committed");
+    assert_eq!(HOST.plugin_of(a2), Some(1), "a reload stays in its plugin's chain");
+    assert_eq!(HOST.state_of(a), Some(GenerationState::Retired));
+    assert_eq!(HOST.state_of(b), Some(GenerationState::Active));
+    assert_eq!(HOST.registrations_of(b), 1);
+    assert!(
+        take_events().iter().all(|event| !event.ends_with(&format!(" {b}"))),
+        "nothing happened to the second plugin's generation"
+    );
+
+    // A reload of the second plugin that fails leaves the first one serving, untouched.
+    REFUSE.set(Some(RefusingStep::Init));
+    assert!(second.stage(module.path()).is_err());
+    REFUSE.set(None);
+    assert_eq!(HOST.state_of(a2), Some(GenerationState::Active));
+    assert_eq!(HOST.registrations_of(a2), 1);
+    assert_eq!(second.current().map(|module| module.generation()), Some(b));
+
+    // Stopping one ends only its own generation.
+    second.stop();
+    assert_eq!(HOST.state_of(b), Some(GenerationState::Retired));
+    assert_eq!(HOST.state_of(a2), Some(GenerationState::Active));
+    first.stop();
     take_events();
 }

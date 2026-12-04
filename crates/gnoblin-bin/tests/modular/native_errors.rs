@@ -1,27 +1,27 @@
-//! Example 39 (`examples/39-native-errors`), run for real: the shipped binary serving a shell that makes the failures a call can have and
+//! Example 39 (`examples/39-native-errors`), run for real: the shipped binary serving a plugin that makes the failures a call can have and
 //! logs what each one says.
 //!
-//! What it asserts is what the shell logs about the failure it caught. A call the library refuses gives a `Fail` with a `code` and a
+//! What it asserts is what the plugin logs about the failure it caught. A call the library refuses gives a `Fail` with a `code` and a
 //! `target`, `Class#id.member`. The failure modes, each of which must be told apart from the others:
 //!
 //! - a refused write: a second `InputContext` whose name is taken is refused with `already_exists`, and the target names the manager's
 //!   member that was called (`InputManager`, `add_context`, which has no id and so no `#`);
 //! - a call on an object that is gone: a window that has closed is still a `Client`, and `close()` on it is refused with `not_found` and
-//!   the target `Client#<id>.close`, the id being the window's own. The shell logs a line when it is told a window appeared, and the
+//!   the target `Client#<id>.close`, the id being the window's own. The plugin logs a line when it is told a window appeared, and the
 //!   window is closed after that line: a window that opens and closes within one batch of the tree is told of neither way;
 //! - a bad argument: a context with no name has no code;
 //! - nothing is the wrong way round: the first context is accepted and a closed window is never answered.
 
 use crate::support::Mapper;
-use crate::support::native_shell::{Gnoblin, Home, Launch, shells};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, plugins};
 
-/// The line the shell logged that holds `needle`, once it has.
+/// The line the plugin logged that holds `needle`, once it has.
 #[track_caller]
 fn logged(session: &mut Gnoblin, needle: &str) -> String {
     session.wait_log(needle, |line| line.contains(needle)).text
 }
 
-/// The target a line names, as `target=<text>` up to the next space (the log adds its own fields after the shell's text).
+/// The target a line names, as `target=<text>` up to the next space (the log adds its own fields after the plugin's text).
 fn target_of(line: &str) -> &str {
     line.split_once("target=")
         .and_then(|(_, target)| target.split_whitespace().next())
@@ -30,7 +30,7 @@ fn target_of(line: &str) -> &str {
 
 #[track_caller]
 fn the_failures_say_why(session: &mut Gnoblin) {
-    session.wait_log("the shell is running", |line| line.contains("errors: running"));
+    session.wait_log("the plugin is running", |line| line.contains("errors: running"));
 
     // A refused write: the name is taken.
     let taken = logged(session, "errors: a taken name is refused: ");
@@ -63,9 +63,9 @@ fn the_failures_say_why(session: &mut Gnoblin) {
     );
 
     // A call on an object that is gone: the window closed, and its `Client` says it is gone. The window is closed once
-    // the shell has been told of it. The shell's model reads the tree a batch at a time, and a window that opens and
-    // closes inside one batch is gone when the batch is read, so the shell is told of it neither way: closed once the
-    // compositor had published it, the shell still logged no closed window (Fedora 43 job 139077575345), because the
+    // the plugin has been told of it. The plugin's model reads the tree a batch at a time, and a window that opens and
+    // closes inside one batch is gone when the batch is read, so the plugin is told of it neither way: closed once the
+    // compositor had published it, the plugin still logged no closed window (Fedora 43 job 139077575345), because the
     // open and the close reached it in one batch.
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("foot", "Terminal");
@@ -95,8 +95,8 @@ fn the_failures_say_why(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_39_a_core_shell_reads_the_code_and_target_of_a_failed_call() {
-    let launch = Launch::compositor(&[]).with_arg(&shells().errors);
+fn example_39_a_core_plugin_reads_the_code_and_target_of_a_failed_call() {
+    let launch = Launch::compositor(&[]).with_arg(&plugins().errors);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
     the_failures_say_why(&mut session);

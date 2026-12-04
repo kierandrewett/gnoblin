@@ -1,4 +1,4 @@
-//! The settings a shell writes to the configuration document: what it wrote to `keyboard`, `mouse` and `touchpad`, to the compositor's own
+//! The settings a plugin writes to the configuration document: what it wrote to `keyboard`, `mouse` and `touchpad`, to the compositor's own
 //! settings and to the session's appearance, checked when it is written and kept as one ledger.
 //!
 //! The compositor reads the device settings from the `input` section of the configuration document, once for each kind of device and not for
@@ -7,8 +7,8 @@
 //! `appearance` section, which the compositor applies as soon as the document is committed. The ledger is the generation's: it holds what was
 //! written, in the order each setting was first written, and a number that grows with each change. `document` is its text in the document's
 //! own spelling (`{"input":{"mouse":{"speed":0.5}},"compositor":{"user-shaders":false},"appearance":{"color-scheme":"prefer-dark"}}`); a host
-//! commits it, and commits it again when `document_revision` has grown: the JavaScript runtime for a TypeScript shell, and for every other
-//! shell the core's shell host (`crate::document`). Writing none takes a setting back to the system's. This module reaches no compositor: a
+//! commits it, and commits it again when `document_revision` has grown: the JavaScript runtime for a TypeScript plugin, and for every other
+//! plugin the core's plugin host (`crate::document`). Writing none takes a setting back to the system's. This module reaches no compositor: a
 //! write is checked against the ranges the configuration schema accepts, and nothing more.
 
 use gnoblin_config::appearance::{Accent, AccentRgb};
@@ -185,7 +185,7 @@ pub(super) fn number_text(number: f64) -> String {
     }
 }
 
-/// What a shell wrote to the settings of the devices in this generation.
+/// What a plugin wrote to the settings of the devices in this generation.
 #[derive(Default)]
 pub(in crate::model) struct SettingsLedger {
     /// Each written setting, in the order it was first written.
@@ -263,7 +263,7 @@ impl SettingsLedger {
     }
 }
 
-/// What a setting holds as a value for the shell: none when it is not written.
+/// What a setting holds as a value for the plugin: none when it is not written.
 pub(super) fn read(cx: &Cx<'_>, setting: DeviceSetting) -> Res<Val> {
     let Some(value) = with(cx.ctx(), |table| table.settings.get(setting)) else {
         return Ok(Val::None);

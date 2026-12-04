@@ -2,7 +2,7 @@
 //! a drag, which the first candidate that takes it follows to its end; a press that ends before it is a click.
 //!
 //! The compositor sends a claimed pointer chord as `start`, `update`, `end` and `cancel`, and this matcher keeps one press for each claim
-//! from `start` to the end of its hooks. A press asks nothing of the shell while the table or the matchers are borrowed: what it decides at a
+//! from `start` to the end of its hooks. A press asks nothing of the plugin while the table or the matchers are borrowed: what it decides at a
 //! message it decides from a turn queued for it (`Cx::later`), in the order the messages came.
 //!
 //! - **A press** records where it was, the window under it and, from the turn that follows, the candidates: the registrations of the claim

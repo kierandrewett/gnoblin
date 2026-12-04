@@ -198,16 +198,16 @@ pub(super) fn call(cx: &Cx<'_>, hook: &InputHook, member: &str, event: Val) -> H
     }
 }
 
-/// Calls `member` of an object the shell implements. None when it does not implement it.
+/// Calls `member` of an object the plugin implements. None when it does not implement it.
 fn call_method(cx: &Cx<'_>, object: Obj, member: &str, event: Val) -> Res<Option<Val>> {
-    let shell = cx.shell(object)?;
+    let plugin = cx.shell(object)?;
     let class = cx.class_of(object)?;
     let method = cx.member_of(class, abi::MEMBER_METHOD, member)?;
-    if !shell.has(method) {
+    if !plugin.has(method) {
         return Ok(None);
     }
     cx.hand_out(&event)?;
-    shell.call(method, &[event]).map(Some)
+    plugin.call(method, &[event]).map(Some)
 }
 
 /// Whether the hook takes the input: a function or an object that answers `false`, or throws, declines it, and a binding that only swallows

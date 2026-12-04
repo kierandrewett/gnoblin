@@ -1,8 +1,8 @@
-# The `input` module of `gnoblin.model`: the input matcher. A shell binds a trigger (`Super+Return`, `Super+Shift+1`) on an input context, and the
+# The `input` module of `gnoblin.model`: the input matcher. A plugin binds a trigger (`Super+Return`, `Super+Shift+1`) on an input context, and the
 # library claims the chord on the seat, shares one claim between the bindings of one trigger, and runs the right binding when the chord is
 # pressed.
 #
-# One context exists for each seat the compositor reports, and a shell may add contexts of its own that hold the devices of the first seat. A
+# One context exists for each seat the compositor reports, and a plugin may add contexts of its own that hold the devices of the first seat. A
 # binding belongs to a collection: the context's own, a device's, or a layout's. When a chord is pressed the candidates are the bindings that
 # match it, in this order: the tier first (a device's binding, then a layout's, then the context's), then the higher priority, then the older
 # binding. A binding that answers `false` declines, and the next candidate is tried; any other answer, or none, handles the press, and a throw
@@ -440,7 +440,7 @@ type = "double"
 since = "0.2.0"
 optional = true
 
-# Handles the presses of a key chord. A shell implements it to give a binding a state of its own; `bind` takes a function for the plain case.
+# Handles the presses of a key chord. A plugin implements it to give a binding a state of its own; `bind` takes a function for the plain case.
 [[object]]
 name = "key_binding"
 since = "0.2.0"
@@ -460,7 +460,7 @@ optional = true
 name = "event"
 type = "object:binding_event"
 
-# Follows a pointer drag from its start to its end. A shell implements it to give a drag a state of its own; `bind` takes a function for the
+# Follows a pointer drag from its start to its end. A plugin implements it to give a drag a state of its own; `bind` takes a function for the
 # plain case, which is called for each step with `phase` set. The drag starts when the pointer has gone `threshold` pixels from the press. The
 # candidates of a press are asked in the order of the tiers and priorities; the first that answers `true` to `on_start` has the drag, and one
 # that answers `false` leaves it to the next. A binding that throws in `on_update` has lost the drag and is told `on_cancel`.
@@ -567,7 +567,7 @@ since = "0.2.0"
 name = "event"
 type = "object:binding_event"
 
-# The compositor ended the drag, the window under it closed, the binding was removed, or the shell was reloaded.
+# The compositor ended the drag, the window under it closed, the binding was removed, or the plugin was reloaded.
 [[object.method]]
 name = "on_cancel"
 since = "0.2.0"
@@ -619,7 +619,7 @@ since = "0.2.0"
 name = "event"
 type = "object:binding_event"
 
-# The compositor ended the gesture, the window under it closed, the binding was removed, or the shell was reloaded.
+# The compositor ended the gesture, the window under it closed, the binding was removed, or the plugin was reloaded.
 [[object.method]]
 name = "on_cancel"
 since = "0.2.0"
@@ -629,7 +629,7 @@ since = "0.2.0"
 name = "event"
 type = "object:binding_event"
 
-# One binding of a collection. The library keeps it until it is unbound, so the shell may let go of the object.
+# One binding of a collection. The library keeps it until it is unbound, so the plugin may let go of the object.
 [[object]]
 name = "binding"
 since = "0.2.0"
@@ -718,7 +718,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 '''
 
-# The bindings of one holder, by id, in the order they were added: a context's own, a device's, or a layout's. A shell makes one with no
+# The bindings of one holder, by id, in the order they were added: a context's own, a device's, or a layout's. A plugin makes one with no
 # arguments to give a layout its bindings, and a context follows it with `attach_layout`.
 [[object]]
 name = "binding_collection"
@@ -732,14 +732,14 @@ type = "uint"
 since = "0.2.0"
 readonly = true
 
-# The tier its bindings have in the contexts that follow it: `device` for a device's, `layout` for one a shell made, `context` for a context's.
+# The tier its bindings have in the contexts that follow it: `device` for a device's, `layout` for one a plugin made, `context` for a context's.
 [[object.property]]
 name = "tier"
 type = "enum:binding_tier"
 since = "0.2.0"
 readonly = true
 
-# The name of the context or the device that owns the collection, empty for a collection a shell made.
+# The name of the context or the device that owns the collection, empty for a collection a plugin made.
 [[object.property]]
 name = "owner"
 type = "string"
@@ -772,7 +772,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements: its `on_press` runs when the chord is pressed. Otherwise as `bind`.
+# Binds an object the plugin implements: its `on_press` runs when the chord is pressed. Otherwise as `bind`.
 [[object.method]]
 name = "bind_binding"
 since = "0.2.0"
@@ -783,7 +783,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements: its `on_press` runs when the chord is pressed.
+# The object the plugin implements: its `on_press` runs when the chord is pressed.
 [[object.method.param]]
 name = "handler"
 type = "object:key_binding"
@@ -794,7 +794,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a drag: `trigger` must be a pointer drag such as `Super+MouseLeft+Drag`. Otherwise as `bind`.
+# Binds an object the plugin implements to a drag: `trigger` must be a pointer drag such as `Super+MouseLeft+Drag`. Otherwise as `bind`.
 [[object.method]]
 name = "bind_drag"
 since = "0.2.0"
@@ -805,7 +805,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the drag.
+# The object the plugin implements to follow the drag.
 [[object.method.param]]
 name = "handler"
 type = "object:pointer_drag_binding"
@@ -816,7 +816,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a touchpad gesture: `trigger` must be a gesture such as `Swipe3Left`. Otherwise as `bind`.
+# Binds an object the plugin implements to a touchpad gesture: `trigger` must be a gesture such as `Swipe3Left`. Otherwise as `bind`.
 [[object.method]]
 name = "bind_gesture"
 since = "0.2.0"
@@ -827,7 +827,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the gesture.
+# The object the plugin implements to follow the gesture.
 [[object.method.param]]
 name = "handler"
 type = "object:gesture_binding"
@@ -1055,13 +1055,13 @@ name = "focus_change_on_pointer_rest"
 type = "bool"
 since = "0.2.0"
 
-# The user asked for reduced motion: the shell's animations take no time.
+# The user asked for reduced motion: the plugin's animations take no time.
 [[object.property]]
 name = "reduced_motion"
 type = "bool"
 since = "0.2.0"
 
-# Whether the compositor plays its own animations on window nodes. True until a shell turns it off.
+# Whether the compositor plays its own animations on window nodes. True until a plugin turns it off.
 [[object.property]]
 name = "builtin_motion"
 type = "bool"
@@ -1223,7 +1223,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements for this device. As `binding_collection.bind_binding` on its `bindings`.
+# Binds an object the plugin implements for this device. As `binding_collection.bind_binding` on its `bindings`.
 [[object.method]]
 name = "bind_binding"
 since = "0.2.0"
@@ -1234,7 +1234,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements: its `on_press` runs when the chord is pressed.
+# The object the plugin implements: its `on_press` runs when the chord is pressed.
 [[object.method.param]]
 name = "handler"
 type = "object:key_binding"
@@ -1245,7 +1245,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a drag for this device. As `binding_collection.bind_drag` on its `bindings`.
+# Binds an object the plugin implements to a drag for this device. As `binding_collection.bind_drag` on its `bindings`.
 [[object.method]]
 name = "bind_drag"
 since = "0.2.0"
@@ -1256,7 +1256,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the drag.
+# The object the plugin implements to follow the drag.
 [[object.method.param]]
 name = "handler"
 type = "object:pointer_drag_binding"
@@ -1267,7 +1267,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a touchpad gesture for this device. As `binding_collection.bind_gesture` on its `bindings`.
+# Binds an object the plugin implements to a touchpad gesture for this device. As `binding_collection.bind_gesture` on its `bindings`.
 [[object.method]]
 name = "bind_gesture"
 since = "0.2.0"
@@ -1278,7 +1278,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the gesture.
+# The object the plugin implements to follow the gesture.
 [[object.method.param]]
 name = "handler"
 type = "object:gesture_binding"
@@ -1479,7 +1479,7 @@ kind = "handle"
 base = "device"
 
 # An input context: the bindings of a group of devices and the claims they make on the seat. The compositor reports one for each seat; a
-# shell makes more with a name and adds them to `contexts`, and they hold the devices of the first seat. Context bindings apply to all the
+# plugin makes more with a name and adds them to `contexts`, and they hold the devices of the first seat. Context bindings apply to all the
 # devices held. Pointer and keyboard focus stay the seat's.
 [[object]]
 name = "input_context"
@@ -1542,7 +1542,7 @@ type = "uint"
 since = "0.2.0"
 readonly = true
 
-# Whether a shell made the context, as opposed to the compositor's seat.
+# Whether a plugin made the context, as opposed to the compositor's seat.
 [[object.property]]
 name = "scripted"
 type = "bool"
@@ -1585,8 +1585,8 @@ since = "0.2.0"
 readonly = true
 
 # Whether the compositor plays its own animations on window nodes: the fade in when a window maps, the fade out when it closes, unmaps or hides,
-# and the tween of a placement towards its value. True until a shell turns it off, which it does once, at startup, when it animates windows itself.
-# It affects only the changes that start after the write. The compositor turns it on again when the shell lets go of the tree. Reduced motion
+# and the tween of a placement towards its value. True until a plugin turns it off, which it does once, at startup, when it animates windows itself.
+# It affects only the changes that start after the write. The compositor turns it on again when the plugin lets go of the tree. Reduced motion
 # still turns every animation off.
 [[object.property]]
 name = "builtin_motion"
@@ -1651,7 +1651,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements for this context. As `binding_collection.bind_binding` on its `bindings`.
+# Binds an object the plugin implements for this context. As `binding_collection.bind_binding` on its `bindings`.
 [[object.method]]
 name = "bind_binding"
 since = "0.2.0"
@@ -1662,7 +1662,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements: its `on_press` runs when the chord is pressed.
+# The object the plugin implements: its `on_press` runs when the chord is pressed.
 [[object.method.param]]
 name = "handler"
 type = "object:key_binding"
@@ -1673,7 +1673,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a drag for this context. As `binding_collection.bind_drag` on its `bindings`.
+# Binds an object the plugin implements to a drag for this context. As `binding_collection.bind_drag` on its `bindings`.
 [[object.method]]
 name = "bind_drag"
 since = "0.2.0"
@@ -1684,7 +1684,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the drag.
+# The object the plugin implements to follow the drag.
 [[object.method.param]]
 name = "handler"
 type = "object:pointer_drag_binding"
@@ -1695,7 +1695,7 @@ name = "options"
 type = "object:binding_options"
 optional = true
 
-# Binds an object the shell implements to a touchpad gesture for this context. As `binding_collection.bind_gesture` on its `bindings`.
+# Binds an object the plugin implements to a touchpad gesture for this context. As `binding_collection.bind_gesture` on its `bindings`.
 [[object.method]]
 name = "bind_gesture"
 since = "0.2.0"
@@ -1706,7 +1706,7 @@ returns = "object:binding"
 name = "trigger"
 type = "string"
 
-# The object the shell implements to follow the gesture.
+# The object the plugin implements to follow the gesture.
 [[object.method.param]]
 name = "handler"
 type = "object:gesture_binding"
@@ -1779,13 +1779,13 @@ type = "object:input_point"
 name = "clear_focus"
 since = "0.2.0"
 
-# Makes the bindings of `layout` (a collection a shell made) live for this context, for the windows `owns` accepts. Without `owns` they apply to
+# Makes the bindings of `layout` (a collection a plugin made) live for this context, for the windows `owns` accepts. Without `owns` they apply to
 # every window. Bindings the layout gains or loses later follow. A layout that is attached already is refused.
 [[object.method]]
 name = "attach_layout"
 since = "0.2.0"
 
-# A collection a shell made.
+# A collection a plugin made.
 [[object.method.param]]
 name = "layout"
 type = "object:binding_collection"
@@ -1806,7 +1806,7 @@ since = "0.2.0"
 name = "layout"
 type = "object:binding_collection"
 
-# The input of the desktop: one context for each seat, followed by the contexts a shell added, and the devices of every context. It is one
+# The input of the desktop: one context for each seat, followed by the contexts a plugin added, and the devices of every context. It is one
 # object for each generation.
 [[object]]
 name = "input_manager"
@@ -1821,7 +1821,7 @@ since = "0.2.0"
 readonly = true
 always = true
 
-# Every context: the seats' first, then the shell's in the order it added them.
+# Every context: the seats' first, then the plugin's in the order it added them.
 [[object.property]]
 name = "contexts"
 type = "list<object:input_context>"
@@ -1842,7 +1842,7 @@ type = "object:client"
 since = "0.2.0"
 readonly = true
 
-# Puts a context a shell made into `contexts`, over the first seat's devices. Refused when the name is taken, the context was removed, or the
+# Puts a context a plugin made into `contexts`, over the first seat's devices. Refused when the name is taken, the context was removed, or the
 # compositor reports no seat. Adding a context that is there changes nothing.
 [[object.method]]
 name = "add_context"
@@ -1872,12 +1872,12 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 '''
 
-# The context a shell made. Adding a context that is there changes nothing.
+# The context a plugin made. Adding a context that is there changes nothing.
 [[object.method.param]]
 name = "context"
 type = "object:input_context"
 
-# Takes a context a shell added out of `contexts`: its devices go back to their seat's context and its bindings stop. False for a context that
+# Takes a context a plugin added out of `contexts`: its devices go back to their seat's context and its bindings stop. False for a context that
 # is not there. Refused for a seat's own context.
 [[object.method]]
 name = "remove_context"
@@ -1913,7 +1913,7 @@ returns = "object:input_context"
 name = "name"
 type = "string"
 
-# The settings the shell wrote to devices, as the JSON text of the sections of the configuration document that hold them
+# The settings the plugin wrote to devices, as the JSON text of the sections of the configuration document that hold them
 # (`{"input":{"mouse":{"speed":0.5}}}`). `{}` when none is written. The host commits it to the compositor.
 [[object.property]]
 name = "document"

@@ -116,6 +116,8 @@ impl Notice {
 
 /// A listener the shell registered: its callback and the closure behind `user`, freed exactly once when the last reference goes.
 pub(crate) struct RegData {
+    /// The generation that registered it: when the model is shared by several plugins, it goes when that generation retires.
+    pub(crate) owner: GnoblinCtx,
     pub(crate) coll: Id,
     pub(crate) event: u32,
     cb: GnoblinStdEventFn,
@@ -125,6 +127,7 @@ pub(crate) struct RegData {
 
 impl RegData {
     pub(crate) fn new(
+        owner: GnoblinCtx,
         coll: Id,
         event: u32,
         cb: GnoblinStdEventFn,
@@ -132,6 +135,7 @@ impl RegData {
         drop_user: Option<GnoblinDropFn>,
     ) -> RegData {
         RegData {
+            owner,
             coll,
             event,
             cb,
@@ -384,7 +388,7 @@ pub(crate) fn lookup_quiet(ctx: GnoblinCtx) -> Res<Rc<Std>> {
 
 /// The state of `ctx` if it is open, without an error.
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Std>> {
-    crate::generation::find(ctx)?.model()
+    crate::generation::model_of(ctx).ok().flatten()
 }
 
 /// The library state that owns registration `reg`.

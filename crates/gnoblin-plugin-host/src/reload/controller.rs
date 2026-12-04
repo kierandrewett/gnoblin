@@ -1,4 +1,4 @@
-//! The handle that asks for a reload and reports what the reloads did.
+//! The handle that asks one plugin for a reload and reports what its reloads did.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -13,17 +13,17 @@ use super::build::BuildFailure;
 /// What asked for a reload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReloadTrigger {
-    /// The running shell asked (`request_reload`).
-    Shell,
-    /// The user asked (`gnoblinctl shell reload`), or the host did on a restart.
-    User,
+    /// The running plugin asked (`request_reload`).
+    Plugin,
+    /// `config.kdl` changed the plugin's block (its `path`, or a plugin that failed was given another try).
+    Config,
     /// The watcher saw these files change. Empty when it may have lost events and cannot say which.
     Files(Vec<PathBuf>),
 }
 
 impl ReloadTrigger {
-    /// The trigger two requests that arrive before the reload runs become: one reload, for the stronger reason. A user's
-    /// request outranks the shell's, and the files of two watcher requests are joined.
+    /// The trigger two requests that arrive before the reload runs become: one reload, for the stronger reason. A change of
+    /// `config.kdl` outranks the plugin's own request, and the files of two watcher requests are joined.
     fn merged(self, later: ReloadTrigger) -> ReloadTrigger {
         match (self, later) {
             (ReloadTrigger::Files(mut earlier), ReloadTrigger::Files(more)) => {
@@ -32,10 +32,10 @@ impl ReloadTrigger {
                 earlier.dedup();
                 ReloadTrigger::Files(earlier)
             }
-            (ReloadTrigger::User, _) | (_, ReloadTrigger::User) => ReloadTrigger::User,
-            (ReloadTrigger::Files(files), ReloadTrigger::Shell)
-            | (ReloadTrigger::Shell, ReloadTrigger::Files(files)) => ReloadTrigger::Files(files),
-            (ReloadTrigger::Shell, ReloadTrigger::Shell) => ReloadTrigger::Shell,
+            (ReloadTrigger::Config, _) | (_, ReloadTrigger::Config) => ReloadTrigger::Config,
+            (ReloadTrigger::Files(files), ReloadTrigger::Plugin)
+            | (ReloadTrigger::Plugin, ReloadTrigger::Files(files)) => ReloadTrigger::Files(files),
+            (ReloadTrigger::Plugin, ReloadTrigger::Plugin) => ReloadTrigger::Plugin,
         }
     }
 }
@@ -43,8 +43,8 @@ impl ReloadTrigger {
 impl fmt::Display for ReloadTrigger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ReloadTrigger::Shell => f.write_str("the shell asked for it"),
-            ReloadTrigger::User => f.write_str("it was requested"),
+            ReloadTrigger::Plugin => f.write_str("the plugin asked for it"),
+            ReloadTrigger::Config => f.write_str("config.kdl changed"),
             ReloadTrigger::Files(files) if files.is_empty() => f.write_str("the watcher may have lost events"),
             ReloadTrigger::Files(files) => {
                 f.write_str("changed:")?;
@@ -62,12 +62,12 @@ impl fmt::Display for ReloadTrigger {
 pub struct ReloadRecord {
     /// What asked for it.
     pub trigger: ReloadTrigger,
-    /// The generation that became current, or the failure text (`reload of /x/libshell.so failed, still running
+    /// The generation that became current, or the failure text (`reload of /x/libplugin.so failed, still running
     /// generation 3: ...`).
     pub outcome: Result<GenerationId, String>,
 }
 
-/// What `gnoblinctl shell status` shows about reloading.
+/// What `gnoblinctl plugin list` shows about reloading one plugin.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReloadStatus {
     /// The running generation, `None` before the first load.
@@ -82,10 +82,10 @@ pub struct ReloadStatus {
     pub pending: Option<ReloadTrigger>,
     /// The last reload, whatever came of it.
     pub last: Option<ReloadRecord>,
-    /// The failed build whose output is the reason the shell has not changed, until a build succeeds.
+    /// The failed build whose output is the reason the plugin has not changed, until a build succeeds.
     pub last_build_failure: Option<BuildFailure>,
-    /// Why the first load failed, while no generation runs because of it. A shell in this state serves nothing, the
-    /// compositor's own window management has the windows, and a reload that loads clears it.
+    /// Why the first load failed, while no generation runs because of it. A plugin in this state serves nothing, and a reload
+    /// that loads clears it.
     pub failed: Option<String>,
     /// The retire list, as of the last reload.
     pub retained: Option<RetainedStats>,
@@ -95,7 +95,7 @@ impl fmt::Display for ReloadStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(error) = &self.failed {
             writeln!(f, "state: failed")?;
-            writeln!(f, "the shell did not start: {error}")?;
+            writeln!(f, "the plugin did not start: {error}")?;
         }
         match self.generation {
             Some(generation) => writeln!(f, "generation {generation} is running")?,
@@ -140,11 +140,11 @@ struct ControllerState {
     status: ReloadStatus,
 }
 
-/// Asks the shell thread to reload, and tells what the reloads did.
+/// Asks the host thread to reload one plugin, and tells what its reloads did.
 ///
 /// A cheap handle: clones share one state, and every method may be called from any thread. [`request`](Self::request) only
-/// records the wish; the shell thread's loop takes it with [`take_request`](Self::take_request) between dispatches, as
-/// [`NativeShell::serve_requests`](super::NativeShell::serve_requests) does. Requests that arrive before it looks are one
+/// records the wish; the host thread's loop takes it with [`take_request`](Self::take_request) between dispatches, as
+/// [`NativePlugin::serve_requests`](super::NativePlugin::serve_requests) does. Requests that arrive before it looks are one
 /// reload.
 #[derive(Clone, Default)]
 pub struct ReloadController {
@@ -181,7 +181,7 @@ impl ReloadController {
         already
     }
 
-    /// The request nobody has taken, once. The shell thread calls this between dispatches.
+    /// The request nobody has taken, once. The host thread calls this between dispatches.
     pub fn take_request(&self) -> Option<ReloadTrigger> {
         self.lock().status.pending.take()
     }
@@ -191,7 +191,7 @@ impl ReloadController {
         self.lock().status.pending.is_some()
     }
 
-    /// What `gnoblinctl shell status` shows.
+    /// What `gnoblinctl plugin list` shows.
     pub fn status(&self) -> ReloadStatus {
         self.lock().status.clone()
     }
@@ -219,7 +219,7 @@ impl ReloadController {
         }
     }
 
-    /// A build step succeeded: the failure it replaces is no longer the reason the shell has not changed.
+    /// A build step succeeded: the failure it replaces is no longer the reason the plugin has not changed.
     pub fn report_build_success(&self) {
         let mut shared = self.lock();
         shared.status.last_build_failure = None;
@@ -256,18 +256,18 @@ impl ReloadController {
             trigger,
             outcome: Err(message.clone()),
         });
-        // A reload that fails while the shell has not started is the reason it has not.
+        // A reload that fails while the plugin has not started is the reason it has not.
         if shared.status.failed.is_some() {
             shared.status.failed = Some(message);
         }
     }
 
-    /// The shell ended: no generation is running.
+    /// The plugin ended: no generation is running.
     pub(super) fn record_stopped(&self) {
         self.lock().status.generation = None;
     }
 
-    /// The first load failed: no generation runs, and `error` says why until one does. The shell host calls this for the
+    /// The first load failed: no generation runs, and `error` says why until one does. The plugin host calls this for the
     /// state it holds a failed start in, waiting for a reload; it is not a reload, so no counter moves.
     pub fn record_start_failed(&self, error: String) {
         self.lock().status.failed = Some(error);
@@ -283,37 +283,37 @@ mod tests {
     }
 
     #[test]
-    fn requests_before_the_shell_thread_looks_are_one_reload() {
+    fn requests_before_the_host_thread_looks_are_one_reload() {
         let controller = ReloadController::new();
         assert!(!controller.has_request());
-        assert!(!controller.request(ReloadTrigger::Shell));
+        assert!(!controller.request(ReloadTrigger::Plugin));
         assert!(
-            controller.request(ReloadTrigger::Shell),
+            controller.request(ReloadTrigger::Plugin),
             "the second is told one was waiting"
         );
-        assert_eq!(controller.take_request(), Some(ReloadTrigger::Shell));
+        assert_eq!(controller.take_request(), Some(ReloadTrigger::Plugin));
         assert_eq!(controller.take_request(), None, "a request is taken once");
         assert!(!controller.has_request());
     }
 
     #[test]
-    fn a_user_request_outranks_the_shell_and_file_requests_join() {
+    fn a_config_change_outranks_the_plugin_and_file_requests_join() {
         let controller = ReloadController::new();
-        controller.request(ReloadTrigger::Shell);
-        controller.request(ReloadTrigger::User);
-        controller.request(ReloadTrigger::Shell);
-        assert_eq!(controller.take_request(), Some(ReloadTrigger::User));
+        controller.request(ReloadTrigger::Plugin);
+        controller.request(ReloadTrigger::Config);
+        controller.request(ReloadTrigger::Plugin);
+        assert_eq!(controller.take_request(), Some(ReloadTrigger::Config));
 
         controller.request(files(&["/b.so"]));
         controller.request(files(&["/a.so", "/b.so"]));
         assert_eq!(controller.take_request(), Some(files(&["/a.so", "/b.so"])));
 
-        controller.request(ReloadTrigger::Shell);
+        controller.request(ReloadTrigger::Plugin);
         controller.request(files(&["/a.so"]));
         assert_eq!(
             controller.take_request(),
             Some(files(&["/a.so"])),
-            "a change names the cause better than the shell"
+            "a change names the cause better than the plugin"
         );
     }
 
@@ -322,18 +322,18 @@ mod tests {
         let controller = ReloadController::new();
         let other = controller.clone();
         std::thread::spawn(move || {
-            other.request(ReloadTrigger::User);
+            other.request(ReloadTrigger::Config);
         })
         .join()
         .expect("the requesting thread ends");
-        assert_eq!(controller.take_request(), Some(ReloadTrigger::User));
+        assert_eq!(controller.take_request(), Some(ReloadTrigger::Config));
     }
 
     #[test]
     fn a_failed_build_is_kept_for_the_status_until_one_succeeds() {
         let controller = ReloadController::new();
         let failure = BuildFailure {
-            project: PathBuf::from("/work/shell"),
+            project: PathBuf::from("/work/plugin"),
             command: "cargo build".to_owned(),
             status: Some(101),
             stderr: "error[E0425]: cannot find value `x` in this scope\n".to_owned(),
@@ -361,7 +361,7 @@ mod tests {
         controller.record_started(1, RetainedStats::default());
         controller.record_committed(files(&["/a.so"]), 2, RetainedStats::default());
         controller.record_failed(
-            ReloadTrigger::User,
+            ReloadTrigger::Config,
             "reload of /a.so failed, still running generation 2: x".to_owned(),
             RetainedStats::default(),
         );
@@ -372,7 +372,7 @@ mod tests {
         assert!(text.contains("1 reload(s) committed, 1 failed"), "{text}");
         assert!(
             text.contains(
-                "last reload (it was requested) failed: reload of /a.so failed, still running generation 2: x"
+                "last reload (config.kdl changed) failed: reload of /a.so failed, still running generation 2: x"
             ),
             "{text}"
         );
@@ -381,11 +381,11 @@ mod tests {
     #[test]
     fn a_failed_start_is_the_status_until_a_generation_runs() {
         let controller = ReloadController::new();
-        controller.record_start_failed("/x/libshell.so: undefined symbol: gnoblin_shell_v1".to_owned());
+        controller.record_start_failed("/x/libplugin.so: undefined symbol: gnoblin_future_v1".to_owned());
         let status = controller.status();
         assert_eq!(
             status.failed.as_deref(),
-            Some("/x/libshell.so: undefined symbol: gnoblin_shell_v1")
+            Some("/x/libplugin.so: undefined symbol: gnoblin_future_v1")
         );
         assert_eq!(
             (status.reloads, status.failures),
@@ -395,15 +395,15 @@ mod tests {
         let text = status.to_string();
         assert!(text.contains("state: failed"), "{text}");
         assert!(
-            text.contains("the shell did not start: /x/libshell.so: undefined symbol: gnoblin_shell_v1"),
+            text.contains("the plugin did not start: /x/libplugin.so: undefined symbol: gnoblin_future_v1"),
             "{text}"
         );
         assert!(text.contains("no generation is running"), "{text}");
 
         // A reload that fails too is the reason now, and counts as a failure.
         controller.record_failed(
-            ReloadTrigger::User,
-            "reload of /x/libshell.so failed, no generation is running: still broken".to_owned(),
+            ReloadTrigger::Config,
+            "reload of /x/libplugin.so failed, no generation is running: still broken".to_owned(),
             RetainedStats::default(),
         );
         let status = controller.status();
@@ -414,7 +414,7 @@ mod tests {
         );
 
         // One that loads clears it.
-        controller.record_committed(ReloadTrigger::User, 1, RetainedStats::default());
+        controller.record_committed(ReloadTrigger::Config, 1, RetainedStats::default());
         let status = controller.status();
         assert_eq!((status.failed, status.generation, status.reloads), (None, Some(1), 1));
         assert!(!controller.status().to_string().contains("state: failed"));

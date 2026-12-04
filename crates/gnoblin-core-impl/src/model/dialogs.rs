@@ -1,11 +1,11 @@
 //! `dialogs` and `authentication`: policy over the compositor's own consent, passphrase and authentication dialogs.
 //!
-//! The compositor draws these dialogs itself; a shell never does. A shell that claims the `dialogs.observe` slot is shown each request for
+//! The compositor draws these dialogs itself; a plugin never does. A plugin that claims the `dialogs.observe` slot is shown each request for
 //! a short window before the dialog opens (250 ms on the compositor's side) and may refuse it by policy. The library holds the slot while
 //! any listener could use it, and gives each request back as one of two fixed verdicts: `deny` when a listener declined it and `pass` for
-//! everything else, so a request never waits on a shell. A listener that did nothing, one that failed and one that ran out its budget all
+//! everything else, so a request never waits on a plugin. A listener that did nothing, one that failed and one that ran out its budget all
 //! leave the request to the built-in dialog: the generation tells the slot connection it took the request up, so the connection's hold
-//! (which refuses a request that no generation takes up, in the gap of a reload or when the shell is gone) does not answer for a listener
+//! (which refuses a request that no generation takes up, in the gap of a reload or when the plugin is gone) does not answer for a listener
 //! that is still running, and a verdict that never comes leaves the request to the compositor's own window. There is no way to allow a
 //! request and none to read or give a secret: the two byte strings `deny` and `pass` are all the library ever sends.
 //!
@@ -22,10 +22,10 @@ use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::glue::{self, PerGeneration};
 use super::listener::{self, Registered};
-use crate::events::{ShellEvent, SlotNotice};
+use crate::events::{PluginEvent, SlotNotice};
 use crate::session;
 
-/// The slot a shell claims to observe the built-in dialogs.
+/// The slot a plugin claims to observe the built-in dialogs.
 const SLOT: &str = "dialogs.observe";
 
 /// What a request is.
@@ -85,7 +85,7 @@ struct DialogTable {
 
 thread_local! {
     static DIALOGS: PerGeneration<DialogTable> = PerGeneration::new();
-    /// The generations that hold the slot now. The claim belongs to the shell instance and outlives a generation: it is given back when
+    /// The generations that hold the slot now. The claim belongs to the plugin instance and outlives a generation: it is given back when
     /// an observer wants none, and kept through the gap between one generation and the next.
     static OBSERVERS: RefCell<BTreeSet<GnoblinCtx>> = const { RefCell::new(BTreeSet::new()) };
 }
@@ -257,7 +257,7 @@ fn sync(cx: &Cx<'_>) {
         }
     } else {
         DIALOGS.with(|dialogs| dialogs.with(ctx, |table| table.claimed = false));
-        // The claim is the shell instance's: another generation that observes the slot keeps it.
+        // The claim is the plugin instance's: another generation that observes the slot keeps it.
         let others = OBSERVERS.with(|observers| {
             let mut observers = observers.borrow_mut();
             observers.remove(&ctx);
@@ -289,9 +289,9 @@ fn hook(cx: &Cx<'_>) -> Res<()> {
     glue::hear(
         ctx,
         "dialog requests",
-        |event| matches!(event, ShellEvent::Slot(_)),
+        |event| matches!(event, PluginEvent::Slot(_)),
         move |event| {
-            if let ShellEvent::Slot(notice) = event {
+            if let PluginEvent::Slot(notice) = event {
                 let notice = notice.clone();
                 let _ = crate::object::run_in(ctx, service, |cx| slot_event(cx, notice));
             }
@@ -312,7 +312,7 @@ fn slot_event(cx: &Cx<'_>, notice: SlotNotice) {
             message,
             subject,
         } => {
-            // A request of a slot this shell never claimed is not its to answer.
+            // A request of a slot this plugin never claimed is not its to answer.
             if slot == SLOT {
                 offered(cx, request, deadline, &title, &message, &subject);
             }
@@ -562,9 +562,9 @@ pub(super) fn register(builder: &mut Builder) {
 
 /// The generation ended. A request it was shown and has not answered is refused, never passed: the verdict a listener would have given is
 /// not known. When a reload is committing and the generation that takes over observes the slot, the claim stays with it. When the one
-/// that takes over has no listener, the claim is given back: that shell has no dialog policy, and the built-in dialog serves its requests,
-/// as it would for a shell that never had one. With nothing to take over (a shutdown, a crash) the claim is kept, and the slot connection
-/// refuses what nobody answers; a claim that nobody observes for the grace is handled by `SlotTimings::after_grace`, because the shell that
+/// that takes over has no listener, the claim is given back: that plugin has no dialog policy, and the built-in dialog serves its requests,
+/// as it would for a plugin that never had one. With nothing to take over (a shutdown, a crash) the claim is kept, and the slot connection
+/// refuses what nobody answers; a claim that nobody observes for the grace is handled by `SlotTimings::after_grace`, because the plugin that
 /// held the policy is gone. A generation that never held the slot (one whose load failed) leaves the claim as it was.
 pub(super) fn forget(ctx: GnoblinCtx) {
     let Some(table) = DIALOGS.with(|dialogs| dialogs.take(ctx)) else {

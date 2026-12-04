@@ -254,6 +254,7 @@ pub(crate) unsafe extern "C" fn transition_finished(
             st.regs.insert(
                 id,
                 Rc::new(RegData::new(
+                    ctx,
                     transition,
                     gnoblin_std_abi::STD_EVENT_TRANSITION_FINISHED,
                     cb,

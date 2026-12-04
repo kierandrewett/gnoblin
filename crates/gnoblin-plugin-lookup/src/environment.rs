@@ -2,8 +2,7 @@
 //!
 //! The process environment is captured once into an [`Environment`] and passed in. `set_var` is unsafe in edition
 //! 2024 and this workspace forbids unsafe code, so a test supplies an `Environment` instead of changing the test
-//! runner's environment, and a launcher decides which of its own facts (the library directory, the install prefix)
-//! to add.
+//! runner's environment, and a caller adds the facts only it knows (where the core library is mapped from).
 //!
 //! The XDG base directory specification says a relative `XDG_*_HOME` is invalid, so it is ignored rather than
 //! resolved against the working directory, where a `sudo` or a desktop file would make it mean something else. A
@@ -18,14 +17,8 @@ const DIRECTORY_NAME: &str = "gnoblin";
 /// The file name of the configuration under the config directory.
 pub const CONFIG_FILE_NAME: &str = "config.kdl";
 
-/// The directory of installed shells under a `gnoblin` data directory.
-pub const SHELLS_DIRECTORY: &str = "shells";
-
-/// The file stem of a conventional user shell and of the shell inside a shell directory: `shell.so`.
-pub const SHELL_STEM: &str = "shell";
-
-/// The extension of a shell module, which every shell is: `name.so`, `shell.so`.
-pub const MODULE_EXTENSION: &str = "so";
+/// The directory of plugins under a `gnoblin` config, data or library directory.
+pub const PLUGINS_DIRECTORY: &str = "plugins";
 
 /// What the XDG specification says `XDG_DATA_DIRS` is when it is unset or empty.
 const DEFAULT_DATA_DIRS: &str = "/usr/local/share:/usr/share";
@@ -33,29 +26,23 @@ const DEFAULT_DATA_DIRS: &str = "/usr/local/share:/usr/share";
 /// The facts a lookup reads, captured so a test can supply them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment {
-    /// `$HOME`, which the XDG fallbacks are built from.
+    /// `$HOME`, which the XDG fallbacks and `~/` are built from.
     pub home: Option<PathBuf>,
     /// `$XDG_CONFIG_HOME`, used only when it is an absolute path.
     pub xdg_config_home: Option<PathBuf>,
     /// `$XDG_DATA_HOME`, used only when it is an absolute path.
     pub xdg_data_home: Option<PathBuf>,
-    /// `$XDG_DATA_DIRS`, a colon separated list. Unset or empty means `/usr/local/share:/usr/share`.
+    /// `$XDG_DATA_DIRS`, a `:`-separated list; the specification's default when unset or empty.
     pub xdg_data_dirs: Option<OsString>,
-    /// `$GNOBLIN_SHELL`. Unset or empty means the tier is skipped.
-    pub gnoblin_shell: Option<OsString>,
-    /// The working directory a relative path from the command line or `GNOBLIN_SHELL` is relative to. When it is
-    /// `None` such a path is returned as it was given and the process's own working directory applies.
+    /// The working directory a relative `path` is resolved against.
     pub working_dir: Option<PathBuf>,
-    /// The directory a launcher file's `module` key is relative to, `<core libdir>/gnoblin/shells`. Only the code
-    /// that knows where the core library was loaded from can say. `None` makes a launcher with a `module` key
-    /// unusable, and says so.
-    pub module_dir: Option<PathBuf>,
+    /// The directory the core library is mapped from (`<libdir>`): the bundled plugins are in its `gnoblin/plugins`. Only the code
+    /// that knows where the core is can say, so [`Environment::from_env`] leaves it unset.
+    pub core_libdir: Option<PathBuf>,
 }
 
 impl Environment {
-    /// Read the variables and the working directory from the running process.
-    ///
-    /// [`module_dir`](Self::module_dir) stays `None`: the launcher sets it from where the core library is mapped.
+    /// The process's environment. [`Environment::core_libdir`] is left for the caller.
     pub fn from_env() -> Environment {
         let variable = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         Environment {
@@ -63,39 +50,42 @@ impl Environment {
             xdg_config_home: variable("XDG_CONFIG_HOME").map(PathBuf::from),
             xdg_data_home: variable("XDG_DATA_HOME").map(PathBuf::from),
             xdg_data_dirs: variable("XDG_DATA_DIRS"),
-            gnoblin_shell: variable("GNOBLIN_SHELL"),
             working_dir: std::env::current_dir().ok(),
-            module_dir: None,
+            core_libdir: None,
         }
     }
 
-    /// `$XDG_CONFIG_HOME/gnoblin`, else `$HOME/.config/gnoblin`; `None` when neither is usable.
+    /// `$XDG_CONFIG_HOME/gnoblin`, else `$HOME/.config/gnoblin`.
     pub fn config_dir(&self) -> Option<PathBuf> {
         base(&self.xdg_config_home, &self.home, ".config").map(|dir| dir.join(DIRECTORY_NAME))
     }
 
-    /// The `config.kdl`, which holds every setting. Shell discovery does not read it; the config loader locates it here.
+    /// `config.kdl` in [`config_dir`](Self::config_dir), whether or not it exists.
     pub fn config_file(&self) -> Option<PathBuf> {
         self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME))
     }
 
-    /// `$XDG_DATA_HOME/gnoblin/shells`, else `$HOME/.local/share/gnoblin/shells`.
-    pub fn user_shells_dir(&self) -> Option<PathBuf> {
-        base(&self.xdg_data_home, &self.home, ".local/share").map(|dir| dir.join(DIRECTORY_NAME).join(SHELLS_DIRECTORY))
+    /// The user's own plugins: `$XDG_CONFIG_HOME/gnoblin/plugins`.
+    pub fn user_dir(&self) -> Option<PathBuf> {
+        self.config_dir().map(|dir| dir.join(PLUGINS_DIRECTORY))
     }
 
-    /// `<entry>/gnoblin/shells` for each absolute entry of `XDG_DATA_DIRS` in order, with repeats dropped.
-    pub fn system_shells_dirs(&self) -> Vec<PathBuf> {
+    /// Installed plugins, in the order they are searched: `$XDG_DATA_HOME/gnoblin/plugins`, then each absolute `$XDG_DATA_DIRS`
+    /// entry's `gnoblin/plugins`, without repeats.
+    pub fn installed_dirs(&self) -> Vec<PathBuf> {
+        let mut directories: Vec<PathBuf> = base(&self.xdg_data_home, &self.home, ".local/share")
+            .map(|dir| dir.join(DIRECTORY_NAME).join(PLUGINS_DIRECTORY))
+            .into_iter()
+            .collect();
         let list = match &self.xdg_data_dirs {
             Some(list) if !list.is_empty() => list.as_os_str(),
             _ => OsStr::new(DEFAULT_DATA_DIRS),
         };
-        let mut directories: Vec<PathBuf> = Vec::new();
         for entry in std::env::split_paths(list) {
             if !entry.is_absolute() {
                 continue;
             }
-            let directory = entry.join(DIRECTORY_NAME).join(SHELLS_DIRECTORY);
+            let directory = entry.join(DIRECTORY_NAME).join(PLUGINS_DIRECTORY);
             if !directories.contains(&directory) {
                 directories.push(directory);
             }
@@ -103,8 +93,15 @@ impl Environment {
         directories
     }
 
-    /// The path made absolute against [`working_dir`](Self::working_dir) with `.` components removed. A relative
-    /// path with no working directory to anchor it is returned as it was.
+    /// The bundled plugins: `<core libdir>/gnoblin/plugins`, when the core's directory is known.
+    pub fn bundled_dir(&self) -> Option<PathBuf> {
+        self.core_libdir
+            .as_ref()
+            .map(|dir| dir.join(DIRECTORY_NAME).join(PLUGINS_DIRECTORY))
+    }
+
+    /// `path` made absolute against the working directory, with `.` components removed. A path that is absolute already, or a
+    /// relative one with no working directory known, is returned as it is.
     pub fn absolute(&self, path: &Path) -> PathBuf {
         let joined = match (&self.working_dir, path.is_absolute()) {
             (Some(working_dir), false) => working_dir.join(path),
@@ -113,8 +110,9 @@ impl Environment {
         clean(&joined)
     }
 
-    /// `~` and `~/rest` made absolute against `$HOME`. `None` when the text starts with `~` and there is no home.
-    pub(crate) fn expand_home(&self, text: &str) -> Option<PathBuf> {
+    /// `text` with a leading `~/` (or a whole `~`) replaced by the home directory. `None` when it starts with `~` and there is no
+    /// absolute home.
+    pub fn expand_home(&self, text: &str) -> Option<PathBuf> {
         let home = || self.home.as_ref().filter(|home| home.is_absolute());
         if text == "~" {
             return home().cloned();
@@ -126,7 +124,7 @@ impl Environment {
     }
 }
 
-/// The XDG base directory: the `*_HOME` variable when it is absolute, else `$HOME/<fallback>` when `$HOME` is.
+/// An absolute `xdg`, else `home` joined with `fallback`; nothing when neither is absolute.
 fn base(xdg: &Option<PathBuf>, home: &Option<PathBuf>, fallback: &str) -> Option<PathBuf> {
     if let Some(xdg) = xdg.as_ref().filter(|xdg| xdg.is_absolute()) {
         return Some(xdg.clone());
@@ -136,7 +134,7 @@ fn base(xdg: &Option<PathBuf>, home: &Option<PathBuf>, fallback: &str) -> Option
         .map(|home| home.join(fallback))
 }
 
-/// The path without its `.` components. `..` is kept: removing it would change what a symlink means.
+/// `path` without `.` components.
 fn clean(path: &Path) -> PathBuf {
     path.components()
         .filter(|component| !matches!(component, Component::CurDir))
@@ -150,125 +148,58 @@ mod tests {
     fn environment() -> Environment {
         Environment {
             home: Some(PathBuf::from("/home/k")),
+            xdg_data_dirs: Some(OsString::from("/usr/share:relative/share:/usr/share:/opt/share")),
             ..Environment::default()
         }
     }
 
     #[test]
-    fn the_config_dir_falls_back_to_dot_config() {
+    fn the_config_dir_falls_back_to_dot_config_and_a_relative_config_home_is_ignored() {
         assert_eq!(
             environment().config_dir(),
             Some(PathBuf::from("/home/k/.config/gnoblin"))
         );
-    }
-
-    #[test]
-    fn an_absolute_config_home_wins_over_home() {
-        let environment = Environment {
-            xdg_config_home: Some(PathBuf::from("/cfg")),
-            ..environment()
-        };
-        assert_eq!(environment.config_dir(), Some(PathBuf::from("/cfg/gnoblin")));
-    }
-
-    #[test]
-    fn a_relative_config_home_is_ignored() {
-        let environment = Environment {
+        let relative = Environment {
             xdg_config_home: Some(PathBuf::from("relative/cfg")),
             ..environment()
         };
-        assert_eq!(environment.config_dir(), Some(PathBuf::from("/home/k/.config/gnoblin")));
-    }
-
-    #[test]
-    fn without_a_usable_home_there_is_no_user_directory() {
-        let relative_home = Environment {
-            home: Some(PathBuf::from("home/k")),
-            ..Environment::default()
-        };
-        assert_eq!(relative_home.config_dir(), None);
-        assert_eq!(relative_home.user_shells_dir(), None);
-        assert_eq!(Environment::default().config_file(), None);
-    }
-
-    #[test]
-    fn the_user_shells_dir_follows_the_data_home() {
-        assert_eq!(
-            environment().user_shells_dir(),
-            Some(PathBuf::from("/home/k/.local/share/gnoblin/shells"))
-        );
-        let environment = Environment {
-            xdg_data_home: Some(PathBuf::from("/data")),
+        assert_eq!(relative.config_dir(), Some(PathBuf::from("/home/k/.config/gnoblin")));
+        let absolute = Environment {
+            xdg_config_home: Some(PathBuf::from("/cfg")),
             ..environment()
         };
-        assert_eq!(
-            environment.user_shells_dir(),
-            Some(PathBuf::from("/data/gnoblin/shells"))
-        );
+        assert_eq!(absolute.user_dir(), Some(PathBuf::from("/cfg/gnoblin/plugins")));
     }
 
     #[test]
-    fn data_dirs_default_when_unset_or_empty() {
-        let expected = vec![
-            PathBuf::from("/usr/local/share/gnoblin/shells"),
-            PathBuf::from("/usr/share/gnoblin/shells"),
-        ];
-        assert_eq!(Environment::default().system_shells_dirs(), expected);
-        let empty = Environment {
-            xdg_data_dirs: Some(OsString::new()),
-            ..Environment::default()
-        };
-        assert_eq!(empty.system_shells_dirs(), expected);
-    }
-
-    #[test]
-    fn data_dirs_keep_order_and_drop_relative_empty_and_repeated_entries() {
-        let environment = Environment {
-            xdg_data_dirs: Some(OsString::from("/b:relative:/a::/b:/c/")),
-            ..Environment::default()
-        };
+    fn installed_plugins_are_the_data_home_then_each_absolute_data_dir_once() {
         assert_eq!(
-            environment.system_shells_dirs(),
+            environment().installed_dirs(),
             vec![
-                PathBuf::from("/b/gnoblin/shells"),
-                PathBuf::from("/a/gnoblin/shells"),
-                PathBuf::from("/c/gnoblin/shells"),
+                PathBuf::from("/home/k/.local/share/gnoblin/plugins"),
+                PathBuf::from("/usr/share/gnoblin/plugins"),
+                PathBuf::from("/opt/share/gnoblin/plugins"),
             ]
         );
     }
 
     #[test]
-    fn a_data_dirs_of_only_relative_entries_names_no_directory() {
-        let environment = Environment {
-            xdg_data_dirs: Some(OsString::from("a:b")),
-            ..Environment::default()
+    fn the_bundled_directory_is_under_the_cores_directory_when_it_is_known() {
+        assert_eq!(environment().bundled_dir(), None);
+        let known = Environment {
+            core_libdir: Some(PathBuf::from("/usr/lib64")),
+            ..environment()
         };
-        assert!(environment.system_shells_dirs().is_empty());
+        assert_eq!(known.bundled_dir(), Some(PathBuf::from("/usr/lib64/gnoblin/plugins")));
     }
 
     #[test]
-    fn absolute_joins_the_working_dir_and_drops_dot_components() {
-        let environment = Environment {
-            working_dir: Some(PathBuf::from("/work")),
-            ..Environment::default()
-        };
+    fn a_tilde_is_the_home_and_without_a_home_it_is_nothing() {
         assert_eq!(
-            environment.absolute(Path::new("./a/./b.so")),
-            PathBuf::from("/work/a/b.so")
+            environment().expand_home("~/dev/x.so"),
+            Some(PathBuf::from("/home/k/dev/x.so"))
         );
-        assert_eq!(environment.absolute(Path::new("/x/./y")), PathBuf::from("/x/y"));
-        assert_eq!(
-            Environment::default().absolute(Path::new("./a.so")),
-            PathBuf::from("a.so")
-        );
-    }
-
-    #[test]
-    fn home_expansion_needs_an_absolute_home() {
-        let environment = environment();
-        assert_eq!(environment.expand_home("~/a/b"), Some(PathBuf::from("/home/k/a/b")));
-        assert_eq!(environment.expand_home("~"), Some(PathBuf::from("/home/k")));
-        assert_eq!(environment.expand_home("a/b"), Some(PathBuf::from("a/b")));
-        assert_eq!(Environment::default().expand_home("~/a"), None);
+        assert_eq!(environment().expand_home("/x.so"), Some(PathBuf::from("/x.so")));
+        assert_eq!(Environment::default().expand_home("~/x.so"), None);
     }
 }

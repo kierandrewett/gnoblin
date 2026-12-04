@@ -1,12 +1,12 @@
-//! Example 8, a shell with no dependency on workspaces or scene graphs (`examples/08-no-workspaces`), in a real session.
+//! Example 8, a plugin with no dependency on workspaces or scene graphs (`examples/08-no-workspaces`), in a real session.
 //!
 //! The tiler writes the rectangle of each raw window of the tree and nothing else. What these tests assert is the claim of the spec: the
 //! tree of such a session holds no node of any class the compositor's own session does not (no workspace, camera, canvas, view, tween
-//! or effect: a shell makes those, and this one makes none), no std library is mapped, and the windows still tile as they come and go.
+//! or effect: a plugin makes those, and this one makes none), no std library is mapped, and the windows still tile as they come and go.
 
 use std::collections::BTreeSet;
 
-use crate::support::native_shell::{Gnoblin, Start, shells, wait_for_window};
+use crate::support::native_plugin::{Gnoblin, Start, plugins, wait_for_window};
 use crate::support::{Mapper, snapshot};
 
 /// The classes of the nodes the tree of `session` holds.
@@ -14,11 +14,11 @@ fn classes(session: &Gnoblin) -> BTreeSet<String> {
     snapshot(&session.ipc()).into_iter().map(|node| node.class).collect()
 }
 
-/// The classes of a session whose shell holds nothing and places nothing, with one window open: what the compositor itself makes.
+/// The classes of a session whose plugin holds nothing and places nothing, with one window open: what the compositor itself makes.
 fn compositor_classes() -> BTreeSet<String> {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().idle, &[], &[]);
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().idle, &[], &[]);
     session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
+    session.wait_log("the native plugin serves in process", |line| {
         line.contains("serves in process")
     });
     let mut mapper = Mapper::connect(&session.wayland());
@@ -60,7 +60,7 @@ fn tiles_raw_windows_and_makes_no_node(session: &mut Gnoblin, screen: (f64, f64)
     let extra: Vec<&String> = held.difference(&baseline).collect();
     assert!(
         extra.is_empty(),
-        "the shell made nodes of classes the compositor does not ({extra:?}); the tree holds {held:?} and the compositor alone {baseline:?}"
+        "the plugin made nodes of classes the compositor does not ({extra:?}); the tree holds {held:?} and the compositor alone {baseline:?}"
     );
     assert!(
         session
@@ -80,11 +80,11 @@ fn tiles_raw_windows_and_makes_no_node(session: &mut Gnoblin, screen: (f64, f64)
 
 #[test]
 fn example_8_the_rust_tiler_tiles_raw_windows_and_the_tree_holds_no_node_of_its_own() {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().tiler, &[], &[]);
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().tiler, &[], &[]);
     session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
+    session.wait_log("the native plugin serves in process", |line| {
         line.contains("serves in process")
     });
-    let screen = crate::support::native_shell::screen_size(&session.ipc());
+    let screen = crate::support::native_plugin::screen_size(&session.ipc());
     tiles_raw_windows_and_makes_no_node(&mut session, screen);
 }

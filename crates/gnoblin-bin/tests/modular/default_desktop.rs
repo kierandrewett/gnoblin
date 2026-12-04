@@ -1,4 +1,4 @@
-//! The built-in default desktop run for real: `gnoblin` with no shell named and none in any tier, installed in a prefix with the
+//! The built-in default desktop run for real: `gnoblin` with no plugin named and none in any tier, installed in a prefix with the
 //! desktop beside its core, started as the guardian on a headless backend with real Wayland clients.
 //!
 //! What is asserted is what the session holds: the stock `ext_workspace_manager_v1` client is told the four workspaces `1` to `4`,
@@ -7,7 +7,7 @@
 //! `Super+5`, past the last one, does nothing.
 
 use crate::screen_of;
-use crate::support::native_shell::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
 use crate::support::{Mapper, Window, scene, snapshot};
 
 use super::native_frame::draws_under;
@@ -32,7 +32,7 @@ fn hidden(session: &Gnoblin, app: &str) -> bool {
 }
 
 #[test]
-fn with_no_shell_named_the_session_runs_the_built_in_desktop() {
+fn with_no_plugin_named_the_session_runs_the_built_in_desktop() {
     let prefix = Prefix::new();
     let desktop = prefix.install_desktop();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));

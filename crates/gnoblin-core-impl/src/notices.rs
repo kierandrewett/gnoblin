@@ -1,29 +1,29 @@
-//! The notices of a generation: the sentences its libraries and the core have for the shell's diagnostics.
+//! The notices of a generation: the sentences its libraries and the core have for the plugin's diagnostics.
 //!
-//! A library that logs at [`LOG_NOTICE`](gnoblin_core_abi::LOG_NOTICE) says something the shell's author must read: a callback of
-//! theirs threw, a style was not applied, the compositor refused a transaction. The core keeps the sentence for the shell
+//! A library that logs at [`LOG_NOTICE`](gnoblin_core_abi::LOG_NOTICE) says something the plugin's author must read: a callback of
+//! theirs threw, a style was not applied, the compositor refused a transaction. The core keeps the sentence for the plugin
 //! (`take_notices`) and says it once per *site*. A callback that threw is one site wherever it threw from and whatever it threw, so a
 //! listener that fails on every event is reported once, not once per event; a sentence with no stack is its own site.
 //!
-//! A shell that takes notices says them itself (its diagnostics are logged as warnings by the shell's role), so the core logs a notice
-//! as a warning only until the shell has taken its first. A shell that never takes them finds every first sentence in the log.
+//! A plugin that takes notices says them itself (its diagnostics are logged as warnings by the plugin's role), so the core logs a notice
+//! as a warning only until the plugin has taken its first. A plugin that never takes them finds every first sentence in the log.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-/// The most sentences kept for a shell that has not taken them yet: the oldest go first.
+/// The most sentences kept for a plugin that has not taken them yet: the oldest go first.
 const PENDING_KEPT: usize = 256;
 /// The most sites remembered for one generation. A generation that outgrows it says its repeats once more, which is better than a
-/// list that grows for as long as the shell runs.
+/// list that grows for as long as the plugin runs.
 const SITES_KEPT: usize = 4096;
 
 #[derive(Default)]
 struct Book {
-    /// What the shell has not taken, oldest first.
+    /// What the plugin has not taken, oldest first.
     pending: Vec<String>,
     /// The sites said so far.
     said: HashSet<String>,
-    /// Whether the shell has taken notices: it says them itself from then on.
+    /// Whether the plugin has taken notices: it says them itself from then on.
     taken: bool,
 }
 
@@ -38,8 +38,8 @@ fn site_of(text: &str) -> &str {
         .unwrap_or(text)
 }
 
-/// Keeps `text` for the shell of generation `generation`, once per site. Answers whether the core is to log it as a warning: it is
-/// new, and no shell takes notices to say it.
+/// Keeps `text` for the plugin of generation `generation`, once per site. Answers whether the core is to log it as a warning: it is
+/// new, and no plugin takes notices to say it.
 pub(crate) fn say(generation: u64, text: &str) -> bool {
     let mut books = BOOKS.lock().unwrap_or_else(PoisonError::into_inner);
     let book = books.entry(generation).or_default();
@@ -56,7 +56,7 @@ pub(crate) fn say(generation: u64, text: &str) -> bool {
     !book.taken
 }
 
-/// What the shell of generation `generation` has not taken, joined by a zero byte. The shell says them from now on.
+/// What the plugin of generation `generation` has not taken, joined by a zero byte. The plugin says them from now on.
 pub(crate) fn take(generation: u64) -> String {
     let mut books = BOOKS.lock().unwrap_or_else(PoisonError::into_inner);
     let book = books.entry(generation).or_default();

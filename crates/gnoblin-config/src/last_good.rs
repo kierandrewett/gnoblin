@@ -251,8 +251,8 @@ impl StoreError {
         matches!(self, StoreError::Io { error, .. } if error.kind() == io::ErrorKind::NotFound)
     }
 
-    /// True when the stored document was accepted from another configuration file: the session now runs another shell than the one that
-    /// stored it, so nothing is stored for this one. That is a normal state when the shell changes, not a fault.
+    /// True when the stored document was accepted from another configuration file (another `XDG_CONFIG_HOME`), so nothing is stored
+    /// for this one. That is a normal state when the configuration file moves, not a fault.
     #[must_use]
     pub fn is_other_source(&self) -> bool {
         matches!(self, StoreError::OtherSource { .. })
@@ -316,7 +316,7 @@ impl Resolution {
         self.config.as_ref()
     }
 
-    /// The status name a shell or `gnoblinctl` shows.
+    /// The status name a plugin or `gnoblinctl` shows.
     pub fn status_name(&self) -> &'static str {
         self.status.as_str()
     }
@@ -488,7 +488,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_status_names_what_the_shell_shows() {
+    fn a_status_names_what_gnoblinctl_shows() {
         assert_eq!(Status::Current.as_str(), "current");
         assert_eq!(
             Status::LastGood {

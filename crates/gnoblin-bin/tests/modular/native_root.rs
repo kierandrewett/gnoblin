@@ -1,31 +1,31 @@
-//! Example 35 (`examples/35-native-root`), run for real: the shipped binary serving a shell that uses the members of the `gnoblin` root
+//! Example 35 (`examples/35-native-root`), run for real: the shipped binary serving a plugin that uses the members of the `gnoblin` root
 //! object of the core: the timers, the build identity, `find`, `motion` and the compositor's settings.
 //!
-//! What it asserts is what the shell logs about what the library answered, and in a session of the user's own settings what the shell reads
+//! What it asserts is what the plugin logs about what the library answered, and in a session of the user's own settings what the plugin reads
 //! of them: `motion(200)` is 200 while the seat does not ask for reduced motion and 0 in a session whose accepted document asks for it
 //! (`appearance.reduced-motion`, applied when the compositor starts and not only when a document is committed), and
 //! `compositor.userShaders` is true until the setting is switched off. A timer that is cancelled never runs, and a filter narrows the list.
-//! A Rust shell names the kind as a type, so a kind the core does not list is a build error there and the shell logs the kinds it can ask
+//! A Rust plugin names the kind as a type, so a kind the core does not list is a build error there and the plugin logs the kinds it can ask
 //! for.
 
 use std::path::Path;
 
 use serde_json::json;
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, shells};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, plugins};
 use crate::support::{Mapper, snapshot};
 
 use super::shader_filter::home_with_document;
 
-/// A session of the shell of the example in `home`.
+/// A session of the plugin of the example in `home`.
 fn session(home: Home) -> Gnoblin {
-    let launch = Launch::compositor(&[]).with_arg(&shells().root);
+    let launch = Launch::compositor(&[]).with_arg(&plugins().root);
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     session
 }
 
-/// The line the shell logs when the window `title` appeared, once it has.
+/// The line the plugin logs when the window `title` appeared, once it has.
 #[track_caller]
 fn created(session: &mut Gnoblin, title: &str) -> String {
     let marker = format!("root: created {title}:");
@@ -34,10 +34,10 @@ fn created(session: &mut Gnoblin, title: &str) -> String {
         .text
 }
 
-/// Everything the example's shell does on its own, before and after windows appear, with the settings the session has.
+/// Everything the example's plugin does on its own, before and after windows appear, with the settings the session has.
 #[track_caller]
 fn the_root_answers(session: &mut Gnoblin, motion: &str, shaders: &str) {
-    session.wait_log("the shell is running", |line| line.contains("root: running"));
+    session.wait_log("the plugin is running", |line| line.contains("root: running"));
     let log = session.log_text();
 
     // The build identity is a method, and says which API the build speaks.
@@ -61,7 +61,7 @@ fn the_root_answers(session: &mut Gnoblin, motion: &str, shaders: &str) {
     );
     assert!(
         log.contains("root: find lists the kinds Window, Output"),
-        "the kinds a Rust shell can find: {log}"
+        "the kinds a Rust plugin can find: {log}"
     );
 
     // A window that no filter keeps, and one that the filters narrow to.
@@ -88,7 +88,7 @@ fn the_root_answers(session: &mut Gnoblin, motion: &str, shaders: &str) {
 }
 
 #[test]
-fn example_35_a_core_shell_reads_the_root_members_with_the_defaults() {
+fn example_35_a_core_plugin_reads_the_root_members_with_the_defaults() {
     let mut session = session(Home::new());
     the_root_answers(&mut session, "200", "true");
 }
@@ -98,20 +98,20 @@ fn home_with_settings() -> Home {
     home_with_document(json!({"compositor": {"user-shaders": false}})).0
 }
 
-/// A home whose last accepted document asks for reduced motion (`appearance.reduced-motion`). A Rust shell commits no document, so the
+/// A home whose last accepted document asks for reduced motion (`appearance.reduced-motion`). A Rust plugin commits no document, so the
 /// compositor applies it from the document it started with and the seat asks for it before any window exists.
 fn home_with_reduced_motion() -> Home {
     home_with_document(json!({"appearance": {"reduced-motion": true}})).0
 }
 
 #[test]
-fn example_35_a_core_shell_sees_switched_off_shaders() {
+fn example_35_a_core_plugin_sees_switched_off_shaders() {
     let mut session = session(home_with_settings());
     the_root_answers(&mut session, "200", "false");
 }
 
 #[test]
-fn example_35_a_core_shell_sees_reduced_motion_the_seat_asks_for() {
+fn example_35_a_core_plugin_sees_reduced_motion_the_seat_asks_for() {
     let mut session = session(home_with_reduced_motion());
     the_root_answers(&mut session, "0", "true");
 }

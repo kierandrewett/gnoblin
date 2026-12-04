@@ -23,7 +23,7 @@ const DOCS: &[&str] = &[
 ];
 
 /// Fenced languages whose lines are shell commands.
-const SHELL_FENCES: &[&str] = &["sh", "bash", "console", "shell", "zsh", "fish", ""];
+const PLUGIN_FENCES: &[&str] = &["sh", "bash", "console", "shell", "zsh", "fish", ""];
 
 /// The fewest examples the docs must hold. A parse that stops finding them fails loudly
 /// rather than passing vacuously.
@@ -41,21 +41,21 @@ struct Example {
 fn examples(file: &'static str, source: &str) -> Vec<Example> {
     let mut found = Vec::new();
     let mut in_fence = false;
-    let mut shell_fence = false;
+    let mut plugin_fence = false;
     for (index, raw) in source.lines().enumerate() {
         let line = index + 1;
         if let Some((language, _)) = fence(raw) {
             if in_fence {
                 in_fence = false;
-                shell_fence = false;
+                plugin_fence = false;
             } else {
                 in_fence = true;
-                shell_fence = SHELL_FENCES.contains(&language);
+                plugin_fence = PLUGIN_FENCES.contains(&language);
             }
             continue;
         }
         if in_fence {
-            if shell_fence && raw.contains("gnoblinctl") {
+            if plugin_fence && raw.contains("gnoblinctl") {
                 let text = strip_prompt(raw);
                 found.push(Example { file, line, text });
             }
@@ -86,7 +86,7 @@ fn fence(raw: &str) -> Option<(&str, &str)> {
     Some((language, options.trim()))
 }
 
-/// The line without a leading shell prompt, the way the docs write it.
+/// The line without a leading plugin prompt, the way the docs write it.
 fn strip_prompt(raw: &str) -> String {
     let trimmed = raw.trim_start();
     let stripped = trimmed
@@ -96,7 +96,7 @@ fn strip_prompt(raw: &str) -> String {
     stripped.trim_end().to_string()
 }
 
-/// The arguments after `gnoblinctl`, stopped at the first shell operator. An example that
+/// The arguments after `gnoblinctl`, stopped at the first plugin operator. An example that
 /// pipes or redirects keeps only the part that runs `gnoblinctl`.
 fn arguments(text: &str) -> Vec<&str> {
     let Some(start) = text.find("gnoblinctl") else {

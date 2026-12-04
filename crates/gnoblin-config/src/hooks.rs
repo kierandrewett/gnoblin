@@ -318,7 +318,7 @@ pub(crate) fn gesture(section: &mut Gesture, map: &BTreeMap<String, Value>, path
         out.problem(
             &path.key("command"),
             Fault::Missing {
-                expected: "a command argv; to act in the shell instead, bind the gesture there with a `Swipe3` binding in `keys`",
+                expected: "a command argv; to act in a plugin instead, bind the gesture there with a `Swipe3` binding in `keys`",
             },
         );
         valid = false;

@@ -1,10 +1,10 @@
-//! Example 36 (`examples/36-native-clients`), run for real: the shipped binary serving a shell that passes a window, as the core's
+//! Example 36 (`examples/36-native-clients`), run for real: the shipped binary serving a plugin that passes a window, as the core's
 //! `Client`, to the classes of `libgnoblin-std` that take one: `Decorations.insetOf`, `WindowMenus.show` and the clients of a workspace
 //! (`add`, `contains`).
 //!
-//! What it asserts is what the shell logs about what the libraries answered. A live window is accepted by each member and the library
+//! What it asserts is what the plugin logs about what the libraries answered. A live window is accepted by each member and the library
 //! resolves it to the right window: the menu it opens is the window's (`menu.client` is the client's id). The failure modes are the ones a
-//! shell can reach:
+//! plugin can reach:
 //!
 //! - the window's id as text where a `Client` is taken, and an object of another class of the core (the root object), cannot be written:
 //!   the typed API takes `&Client`;
@@ -15,26 +15,26 @@
 //! protocol itself, in `crates/gnoblin-std-impl/tests/client_handles.rs`.
 
 use crate::support::Mapper;
-use crate::support::native_shell::{Gnoblin, std_shells};
+use crate::support::native_plugin::{Gnoblin, std_plugins};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
-/// The line the shell logged that holds `needle`, once it has.
+/// The line the plugin logged that holds `needle`, once it has.
 #[track_caller]
 fn logged(session: &mut Gnoblin, needle: &str) -> String {
     session.wait_log(needle, |line| line.contains(needle)).text
 }
 
 #[track_caller]
-fn the_shell_passes_a_client(session: &mut Gnoblin) {
-    session.wait_log("the shell is running", |line| line.contains("clients: running"));
+fn the_plugin_passes_a_client(session: &mut Gnoblin) {
+    session.wait_log("the plugin is running", |line| line.contains("clients: running"));
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("foot", "Terminal");
 
     // Each member takes the window the core made, and the library resolves it to the right one.
     logged(session, "clients: Terminal: the frame takes 0 0 0 0");
     logged(session, "clients: Terminal: it is in main: true");
-    // The workspace told the shell of the window with the core's `Client`: the very object the core's own collection gives.
+    // The workspace told the plugin of the window with the core's `Client`: the very object the core's own collection gives.
     logged(session, "clients: Terminal: the library's client is the core's: true");
     logged(session, "clients: Terminal: the menu is for the window: true");
     // The members the library adds to the core's `Client` and `Output`: the window's workspace and a move away and back, which a move to
@@ -98,7 +98,7 @@ fn the_shell_passes_a_client(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_36_a_core_shell_passes_a_client_to_the_std_classes() {
-    let mut session = start_std(&std_shells().clients);
-    the_shell_passes_a_client(&mut session);
+fn example_36_a_core_plugin_passes_a_client_to_the_std_classes() {
+    let mut session = start_std(&std_plugins().clients);
+    the_plugin_passes_a_client(&mut session);
 }

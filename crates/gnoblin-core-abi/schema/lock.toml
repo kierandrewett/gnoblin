@@ -1,8 +1,8 @@
-# The `lock` module of `gnoblin.model`: what a shell's lock screen reads of the compositor's session lock, and what it asks of it.
+# The `lock` module of `gnoblin.model`: what a plugin's lock screen reads of the compositor's session lock, and what it asks of it.
 #
-# The compositor's tree has one `lock` node. Its `state` is `not-locked`, `pending` or `locked`; the shell records that its lock screen is
+# The compositor's tree has one `lock` node. Its `state` is `not-locked`, `pending` or `locked`; the plugin records that its lock screen is
 # up with `engage`, and asks the compositor to check a password with `authenticate`. The compositor answers later, and unlocks the session
-# itself on an accepted check: nothing here can unlock. The stock lock screen is `gnoblin.std`'s (`lock`); a shell with none leaves the
+# itself on an accepted check: nothing here can unlock. The stock lock screen is `gnoblin.std`'s (`lock`); a plugin with none leaves the
 # compositor's own lock card in charge ([the lock screen guide](/docs/guides/lock-screen)).
 #
 # The password is the call's secret text. It goes straight into the transaction, which wipes it once it is sent, and is never kept, logged

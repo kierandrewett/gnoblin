@@ -1286,10 +1286,12 @@ dependencies = [
  "gnoblin-compositor",
  "gnoblin-config",
  "gnoblin-core-abi",
+ "gnoblin-kdl",
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-object",
  "gnoblin-plugin-host",
+ "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-provider-wire",
  "gnoblin-schema",
@@ -1555,6 +1557,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-fixture-plugin-fault"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-hot"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-min"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-plus"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-settings"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-verbs"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-wake"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "gnoblin-fixture-shell-anim"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1569,28 +1621,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-fault"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-hot"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-fixture-shell-layouts"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-min"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1604,39 +1635,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-plus"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-fixture-shell-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-settings"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-verbs"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-wake"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
- "rustix 1.1.6",
 ]
 
 [[package]]
@@ -1806,7 +1808,6 @@ name = "gnoblin-plugin-lookup"
 version = "0.2.0-alpha.0"
 dependencies = [
  "tempfile",
- "toml",
 ]
 
 [[package]]

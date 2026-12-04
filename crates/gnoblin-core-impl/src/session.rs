@@ -1,13 +1,13 @@
-//! The state of one shell instance that lives on its shell thread: the tree it is attached to, the programs it started, the input
+//! The state of one plugin instance that lives on its plugin thread: the tree it is attached to, the programs it started, the input
 //! claims it holds, its timers and the state it keeps across reloads.
 //!
-//! The generation host (`gnoblin-plugin-host`) owns generations and the registrations each one made. What belongs to the *shell
+//! The generation host (`gnoblin-plugin-host`) owns generations and the registrations each one made. What belongs to the *plugin
 //! instance*, and outlives a generation, is here: nodes belong to the instance (a reload's generation finds the windows where the
 //! old one left them), and so does the mirror, the gate that keeps one transaction in flight and the programs a reload may adopt.
-//! One session per shell thread, in a thread-local, because every function that touches it is a shell-thread function.
+//! One session per plugin thread, in a thread-local, because every function that touches it is a plugin-thread function.
 //!
-//! The rule that keeps this sound: **nothing in here calls into the host or into shell code while the session is borrowed.** A
-//! method collects what to publish and returns it; the caller publishes after the borrow ends. A shell callback may therefore call
+//! The rule that keeps this sound: **nothing in here calls into the host or into plugin code while the session is borrowed.** A
+//! method collects what to publish and returns it; the caller publishes after the borrow ends. A plugin callback may therefore call
 //! any table function, and the registry's release closures (which run while a generation retires) may reach back here.
 
 use std::cell::RefCell;
@@ -25,25 +25,25 @@ use gnoblin_tree_client::session::{NodeEvent, SessionError, TickMark, TreeSessio
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, NodeId, TreeIncoming, TreeLink, TxAnimation};
 
 use crate::catalog;
-use crate::events::{AnswerNotice, ClaimNotice, ExitNotice, NodeNotice, ShellEvent, SignalDelivery};
+use crate::events::{AnswerNotice, ClaimNotice, ExitNotice, NodeNotice, PluginEvent, SignalDelivery};
 use crate::hub::{Hub, HubLink, SharedHub};
 use crate::log;
 use crate::slots::{SlotConnection, SlotLinkProvider, SlotTimings};
 use crate::values::OwnedValue;
 use crate::verbs::{VerbLink, VerbLinkProvider};
 
-/// How a shell wants the tree.
+/// How a plugin wants the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachMode {
-    /// As the shell: the only connection that may change the tree.
+    /// As the plugin: the only connection that may change the tree.
     Holder,
     /// As an observer: reads the snapshot and the change stream.
     Observer,
 }
 
-/// What the host gives the core to reach a compositor's tree: a way to open a link on the shell thread when the shell attaches.
+/// What the host gives the core to reach a compositor's tree: a way to open a link on the plugin thread when the plugin attaches.
 ///
-/// The provider is not `Send`: it is set on the shell thread and called there, so a link that holds a non-`Send` handle (the
+/// The provider is not `Send`: it is set on the plugin thread and called there, so a link that holds a non-`Send` handle (the
 /// in-memory fake of the tests) is as welcome as a socket. The in-process compositor edge provides one over its tree queue; a
 /// test provides one over the fake compositor.
 pub trait TreeLinkProvider {
@@ -61,10 +61,10 @@ const RELAY_IDS: u64 = 1 << 31;
 const RELAY_TOKENS: u64 = 1 << 40;
 const RELAY_CLAIMS: i64 = 1 << 40;
 
-/// The most state a shell may keep across reloads, per the ABI.
+/// The most state a plugin may keep across reloads, per the ABI.
 const STATE_LIMIT: usize = abi::STATE_MAX_BYTES as usize;
 
-/// An input claim the shell holds.
+/// An input claim the plugin holds.
 struct ClaimRecord {
     seat: NodeId,
     owner: GenerationId,
@@ -107,7 +107,7 @@ struct NamedNode {
 /// not a registration (those the generation host drops). Taken when the generation is made, forgotten when it takes over.
 struct SessionStageMark {
     generation: GenerationId,
-    /// This tick's writes at that moment, when the shell was attached.
+    /// This tick's writes at that moment, when the plugin was attached.
     tick: Option<TickMark>,
     named: BTreeMap<(String, String), NamedNode>,
     /// The state entries the stage replaced or added, by key, as they were before the stage first touched them.
@@ -116,8 +116,8 @@ struct SessionStageMark {
     effects: HashMap<NodeId, u64>,
 }
 
-/// Which write of a node's `effects` was the shell's last (`node_effects_serial`). The compositor's tree can be written but its effects
-/// are not carried back to a shell, so a caller that wants to know whether a list is still the one it wrote asks whether anything wrote
+/// Which write of a node's `effects` was the plugin's last (`node_effects_serial`). The compositor's tree can be written but its effects
+/// are not carried back to a plugin, so a caller that wants to know whether a list is still the one it wrote asks whether anything wrote
 /// the node's effects since.
 #[derive(Default)]
 struct EffectsWrites {
@@ -126,15 +126,15 @@ struct EffectsWrites {
     last: HashMap<NodeId, u64>,
 }
 
-/// The shell instance's state. See the module docs.
+/// The plugin instance's state. See the module docs.
 pub(crate) struct Session {
     provider: Option<Box<dyn TreeLinkProvider>>,
     tree: Option<TreeSession>,
-    /// The one holder of the compositor's link, once the shell attached or a runtime opened its view. The tree session reads and
+    /// The one holder of the compositor's link, once the plugin attached or a runtime opened its view. The tree session reads and
     /// writes through it, and a runtime that keeps a mirror of its own (`tree_link_open`) is a second reader of the same link.
     hub: Option<SharedHub>,
-    /// Events a pump made before the shell's listeners could be told (the view's attach pumps), delivered by the next one.
-    stashed: Vec<ShellEvent>,
+    /// Events a pump made before the plugin's listeners could be told (the view's attach pumps), delivered by the next one.
+    stashed: Vec<PluginEvent>,
     processes: Processes,
     claims: BTreeMap<i64, ClaimRecord>,
     next_claim: i64,
@@ -154,20 +154,20 @@ pub(crate) struct Session {
     named: BTreeMap<(String, String), NamedNode>,
     /// The stage in progress, if a generation is staged.
     stage: Option<SessionStageMark>,
-    /// The shell's writes of nodes' `effects`.
+    /// The plugin's writes of nodes' `effects`.
     effects: EffectsWrites,
     clock: Arc<dyn Clock>,
-    /// Where the shell's reports to the guardian go, if the host has a guardian to tell.
+    /// Where the plugin's reports to the guardian go, if the host has a guardian to tell.
     reports: Option<Arc<dyn ShellReports>>,
-    /// The configuration revision the shell last reported accepted, if it reported one.
+    /// The configuration revision the plugin last reported accepted, if it reported one.
     reported_revision: Option<u64>,
-    /// How to reach the compositor's verbs, and the connection once a shell asked for it.
+    /// How to reach the compositor's verbs, and the connection once a plugin asked for it.
     verb_provider: Option<Box<dyn VerbLinkProvider>>,
     verbs: Option<Box<dyn VerbLink>>,
-    /// Whether something besides the idle service uses the connection (a session verb, a signal, a native shell's call), so that the
+    /// Whether something besides the idle service uses the connection (a session verb, a signal, a native plugin's call), so that the
     /// idle service may not close it when its own last watch or hold ends.
     verbs_pinned: bool,
-    /// How to reach the compositor's dialog slot, and the connection once a shell wanted it.
+    /// How to reach the compositor's dialog slot, and the connection once a plugin wanted it.
     slot_provider: Option<Arc<dyn SlotLinkProvider>>,
     slots: Option<SlotConnection>,
     slot_timings: SlotTimings,
@@ -211,7 +211,7 @@ thread_local! {
     static SESSION: RefCell<Session> = RefCell::new(Session::default());
 }
 
-/// Runs `f` on this thread's session. `f` must not call the host or shell code (see the module docs).
+/// Runs `f` on this thread's session. `f` must not call the host or plugin code (see the module docs).
 pub(crate) fn with<R>(f: impl FnOnce(&mut Session) -> R) -> R {
     SESSION.with(|session| f(&mut session.borrow_mut()))
 }
@@ -222,7 +222,7 @@ const FLUSH_TOKEN_BIT: u64 = 1 << 63;
 impl Session {
     // ---- the host's seams --------------------------------------------------------------------------------------------
 
-    /// Installs the way to reach the compositor's tree, replacing any earlier one. The tree is not opened until the shell attaches.
+    /// Installs the way to reach the compositor's tree, replacing any earlier one. The tree is not opened until the plugin attaches.
     pub(crate) fn set_provider(&mut self, provider: Box<dyn TreeLinkProvider>) {
         self.provider = Some(provider);
     }
@@ -233,7 +233,7 @@ impl Session {
     }
 
     /// Installs the way to reach the compositor's verbs, replacing any earlier one. Like the tree provider, it outlives
-    /// [`Self::reset`]; the connection is not opened until a shell calls a verb or subscribes to a signal.
+    /// [`Self::reset`]; the connection is not opened until a plugin calls a verb or subscribes to a signal.
     pub(crate) fn set_verb_provider(&mut self, provider: Box<dyn VerbLinkProvider>) {
         self.verb_provider = Some(provider);
     }
@@ -284,13 +284,13 @@ impl Session {
             .ok_or_else(|| (abi::E_ERR, "the verbs connection is gone".to_owned()))
     }
 
-    /// The connection for verbs if a shell opened it already: a call that only reads (the status) never opens one.
+    /// The connection for verbs if a plugin opened it already: a call that only reads (the status) never opens one.
     pub(crate) fn verbs_if_open(&self) -> Option<&dyn VerbLink> {
         self.verbs.as_deref()
     }
 
     /// Installs the way to reach the compositor's dialog slot, replacing any earlier one. It outlives [`Self::reset`]; the connection is
-    /// not opened until a shell wants it.
+    /// not opened until a plugin wants it.
     pub(crate) fn set_slot_provider(&mut self, provider: Arc<dyn SlotLinkProvider>) {
         self.slot_provider = Some(provider);
     }
@@ -317,7 +317,7 @@ impl Session {
             .ok_or_else(|| "the slot connection is gone".to_owned())
     }
 
-    /// The slot connection if a shell opened it already: answering a request or giving a claim back never opens one.
+    /// The slot connection if a plugin opened it already: answering a request or giving a claim back never opens one.
     pub(crate) fn slots_if_open(&self) -> Option<&SlotConnection> {
         self.slots.as_ref()
     }
@@ -328,7 +328,7 @@ impl Session {
         self.stage.as_ref().is_some_and(|mark| mark.generation != id)
     }
 
-    /// Installs where the shell's reports to the guardian go. Like the provider, it outlives [`Self::reset`].
+    /// Installs where the plugin's reports to the guardian go. Like the provider, it outlives [`Self::reset`].
     pub(crate) fn set_reports(&mut self, reports: Arc<dyn ShellReports>) {
         self.reports = Some(reports);
     }
@@ -338,17 +338,17 @@ impl Session {
         self.reports.clone()
     }
 
-    /// Notes the revision the shell reported accepted.
+    /// Notes the revision the plugin reported accepted.
     pub(crate) fn note_reported(&mut self, revision: u64) {
         self.reported_revision = Some(revision);
     }
 
-    /// The revision the shell last reported accepted.
+    /// The revision the plugin last reported accepted.
     pub(crate) fn reported_revision(&self) -> Option<u64> {
         self.reported_revision
     }
 
-    /// Drops the tree and everything that belongs to it: the end of a shell instance. Claims are gone with the connection (the
+    /// Drops the tree and everything that belongs to it: the end of a plugin instance. Claims are gone with the connection (the
     /// compositor releases them), and so are the pending flushes.
     pub(crate) fn reset(&mut self) {
         *self = Session {
@@ -362,12 +362,12 @@ impl Session {
         };
     }
 
-    /// Whether the shell is attached to the tree.
+    /// Whether the plugin is attached to the tree.
     pub(crate) fn attached(&self) -> bool {
         self.tree.is_some()
     }
 
-    /// The descriptor the tree link becomes readable on, when the shell attached and the link has one (an in-memory link has
+    /// The descriptor the tree link becomes readable on, when the plugin attached and the link has one (an in-memory link has
     /// none). The relayed link is not here: its runtime reads it itself.
     pub(crate) fn link_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         self.tree.as_ref().and_then(TreeSession::wait_fd)
@@ -449,7 +449,7 @@ impl Session {
         Ok(())
     }
 
-    /// The hub, when the shell is attached.
+    /// The hub, when the plugin is attached.
     pub(crate) fn hub(&self) -> Option<SharedHub> {
         self.hub.as_ref().map(Rc::clone)
     }
@@ -465,23 +465,23 @@ impl Session {
         }
     }
 
-    /// The tree, when the shell has attached.
+    /// The tree, when the plugin has attached.
     pub(crate) fn tree(&mut self) -> Result<&mut TreeSession, (i32, String)> {
         self.tree.as_mut().ok_or_else(|| {
             (
                 abi::E_ERR,
-                "the shell has not attached to the tree: call tree_attach first".to_owned(),
+                "the plugin has not attached to the tree: call tree_attach first".to_owned(),
             )
         })
     }
 
-    /// The shell wrote `node`'s `effects`: the write takes the next serial.
+    /// The plugin wrote `node`'s `effects`: the write takes the next serial.
     pub(crate) fn note_effects_write(&mut self, node: NodeId) {
         self.effects.next += 1;
         self.effects.last.insert(node, self.effects.next);
     }
 
-    /// The serial of the last write of `node`'s `effects`, zero when the shell made none.
+    /// The serial of the last write of `node`'s `effects`, zero when the plugin made none.
     pub(crate) fn effects_serial(&self, node: NodeId) -> u64 {
         self.effects.last.get(&node).copied().unwrap_or(0)
     }
@@ -491,7 +491,7 @@ impl Session {
         self.tree.as_ref().ok_or_else(|| {
             (
                 abi::E_ERR,
-                "the shell has not attached to the tree: call tree_attach first".to_owned(),
+                "the plugin has not attached to the tree: call tree_attach first".to_owned(),
             )
         })
     }
@@ -503,8 +503,8 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// The link failed or a change batch was missed: the tree is dropped (the shell must attach again) and the reason returned.
-    pub(crate) fn pump(&mut self) -> Result<Vec<ShellEvent>, String> {
+    /// The link failed or a change batch was missed: the tree is dropped (the plugin must attach again) and the reason returned.
+    pub(crate) fn pump(&mut self) -> Result<Vec<PluginEvent>, String> {
         let mut events = std::mem::take(&mut self.stashed);
         if let Some(tree) = self.tree.as_mut() {
             let pumped = match tree.pump() {
@@ -523,16 +523,16 @@ impl Session {
                 self.refusals.extend(pumped.effects.diagnostics.iter().cloned());
             }
             for change in pumped.changes {
-                events.extend(node_notices(change).into_iter().map(ShellEvent::Node));
+                events.extend(node_notices(change).into_iter().map(PluginEvent::Node));
             }
             for message in pumped.incoming {
-                events.extend(shell_event(message));
+                events.extend(plugin_event(message));
             }
             if !self.flush_waiters.is_empty() && tree.is_settled() {
                 let result = tree.serial().to_string().into_bytes();
                 let error = std::mem::take(&mut self.refusals).join("; ");
                 for token in self.flush_waiters.drain(..) {
-                    events.push(ShellEvent::Answer(AnswerNotice {
+                    events.push(PluginEvent::Answer(AnswerNotice {
                         token,
                         result: result.clone(),
                         error: error.clone(),
@@ -541,7 +541,7 @@ impl Session {
             }
         }
         for (process, exit) in self.processes.drain() {
-            events.push(ShellEvent::Exit(exit_notice(process, exit)));
+            events.push(PluginEvent::Exit(exit_notice(process, exit)));
         }
         Ok(events)
     }
@@ -615,7 +615,7 @@ impl Session {
             }
             fired.push(*id);
             match timer.period {
-                // A timer that is behind starts its next period from now: a stalled shell is not owed a burst.
+                // A timer that is behind starts its next period from now: a stalled plugin is not owed a burst.
                 Some(period) => timer.due = now + period.max(Duration::from_millis(1)),
                 None => spent.push(*id),
             }
@@ -643,7 +643,7 @@ impl Session {
 
     // ---- input claims ------------------------------------------------------------------------------------------------
 
-    /// Allocates the id of a claim. Ids are the shell instance's, never reused, and shared by every kind of claim.
+    /// Allocates the id of a claim. Ids are the plugin instance's, never reused, and shared by every kind of claim.
     pub(crate) fn next_claim_id(&mut self) -> i64 {
         self.next_claim += 1;
         self.next_claim
@@ -787,7 +787,7 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// The shell has not attached, or the write was refused.
+    /// The plugin has not attached, or the write was refused.
     pub(crate) fn adopt_node(
         &mut self,
         owner: GenerationId,
@@ -799,7 +799,7 @@ impl Session {
         let tree = self.tree.as_mut().ok_or_else(|| {
             (
                 abi::E_ERR,
-                "the shell has not attached to the tree: call tree_attach first".to_owned(),
+                "the plugin has not attached to the tree: call tree_attach first".to_owned(),
             )
         })?;
         if let Some(named) = self.named.get_mut(&key) {
@@ -809,7 +809,7 @@ impl Session {
                 named.ephemeral = ephemeral;
                 return Ok((named.node, adopted));
             }
-            // The shell destroyed it, or the compositor did: the name is free again.
+            // The plugin destroyed it, or the compositor did: the name is free again.
             self.named.remove(&key);
         }
         let node = tree.create(class).map_err(|error| (abi::E_ERR, error.to_string()))?;
@@ -833,7 +833,13 @@ impl Session {
         let gone: Vec<(String, String)> = self
             .named
             .iter()
-            .filter(|(_, named)| named.ephemeral && named.claimed_by != id)
+            .filter(|(_, named)| {
+                named.ephemeral && named.claimed_by != id && {
+                    // A generation the host no longer knows retired; one of another plugin keeps its nodes.
+                    let owner = crate::registry::plugin_of(named.claimed_by);
+                    owner.is_none() || owner == crate::registry::plugin_of(id)
+                }
+            })
             .map(|(key, _)| key.clone())
             .collect();
         for key in gone {
@@ -868,7 +874,8 @@ impl Session {
         if let Some(tree) = self.tree.as_ref() {
             self.effects.last.retain(|node, _| tree.exists(*node));
         }
-        self.processes.begin_stage_of(id);
+        self.processes
+            .begin_stage_replacing(id, crate::registry::serving_of_plugin_of(id));
         self.stage = Some(SessionStageMark {
             generation: id,
             tick: self.tree.as_ref().map(TreeSession::mark_tick),
@@ -887,7 +894,7 @@ impl Session {
         if let Some(tree) = self.tree.as_mut() {
             restored = match mark.tick {
                 Some(tick) => tree.rollback_tick(tick),
-                // The shell attached during this very `init`: everything the tick holds is the stage's.
+                // The plugin attached during this very `init`: everything the tick holds is the stage's.
                 None => tree.discard_tick(),
             };
             if !restored {
@@ -925,10 +932,17 @@ impl Session {
     fn activated(&mut self, id: GenerationId) {
         // The stage committed: its mark is no longer needed.
         self.stage = self.stage.take().filter(|mark| mark.generation != id);
+        // Only the claims of the plugin `id` belongs to are released: another plugin's bindings stay where they are.
+        let plugin = crate::registry::plugin_of(id);
         let old: Vec<i64> = self
             .claims
             .iter()
-            .filter(|(_, claim)| claim.owner != id && claim.sent)
+            .filter(|(_, claim)| {
+                claim.owner != id && claim.sent && {
+                    let owner = crate::registry::plugin_of(claim.owner);
+                    owner.is_none() || owner == plugin
+                }
+            })
             .map(|(claim, _)| *claim)
             .collect();
         for claim in old {
@@ -970,7 +984,7 @@ impl Session {
     }
 }
 
-/// The shell host's lifecycle hooks, over this thread's session.
+/// The plugin host's lifecycle hooks, over this thread's session.
 pub(crate) struct Lifecycle;
 
 impl LifecycleObserver for Lifecycle {
@@ -978,15 +992,15 @@ impl LifecycleObserver for Lifecycle {
         with(|session| session.staged(id));
     }
 
-    fn activated(&self, id: GenerationId, on_shell_thread: bool) {
-        if on_shell_thread {
+    fn activated(&self, id: GenerationId, on_plugin_thread: bool) {
+        if on_plugin_thread {
             with(|session| session.activated(id));
         }
     }
 
-    fn retired(&self, id: GenerationId, was: GenerationState, on_shell_thread: bool) {
+    fn retired(&self, id: GenerationId, was: GenerationState, on_plugin_thread: bool) {
         crate::notices::forget(id);
-        if on_shell_thread {
+        if on_plugin_thread {
             with(|session| session.retired(id, was));
             // The objects and the model of a generation whose shutdown hook never ran (an abandoned one) go now.
             crate::object::retired_generation(id);
@@ -1008,7 +1022,7 @@ impl LifecycleObserver for Lifecycle {
 
 /// The ABI code and text for a failed link: a compositor that already has a holder is `E_BUSY`, a refusal `E_REFUSED`.
 fn link_failure(what: &str, text: &str) -> (i32, String) {
-    let code = if text.contains("shell-already-attached") {
+    let code = if text.contains("plugin-already-attached") {
         abi::E_BUSY
     } else if text.contains("refused") {
         abi::E_REFUSED
@@ -1064,20 +1078,20 @@ fn node_notices(change: NodeEvent) -> Vec<NodeNotice> {
                 value: Some(value),
             }]
         }
-        // A node placed under a parent is not an event of its own in the ABI: a window's parent is the root, and a shell that
+        // A node placed under a parent is not an event of its own in the ABI: a window's parent is the root, and a plugin that
         // cares reads `node_parent`.
         NodeEvent::Parented { .. } => Vec::new(),
     }
 }
 
 /// The event a message of the tree link is, or `None` for one nobody listens to.
-fn shell_event(message: TreeIncoming) -> Option<ShellEvent> {
+fn plugin_event(message: TreeIncoming) -> Option<PluginEvent> {
     Some(match message {
-        TreeIncoming::Answer { token, result, error } => ShellEvent::Answer(AnswerNotice { token, result, error }),
+        TreeIncoming::Answer { token, result, error } => PluginEvent::Answer(AnswerNotice { token, result, error }),
         TreeIncoming::Event(event) => {
             let class = catalog::class_id("tree")?;
             let signal = catalog::signal_id(class, "event")?;
-            ShellEvent::Signal(SignalDelivery {
+            PluginEvent::Signal(SignalDelivery {
                 class,
                 signal,
                 node: event.node,
@@ -1107,7 +1121,7 @@ fn shell_event(message: TreeIncoming) -> Option<ShellEvent> {
         } => {
             let class = catalog::class_id("tree")?;
             let signal = catalog::signal_id(class, "track_ended")?;
-            ShellEvent::Signal(SignalDelivery {
+            PluginEvent::Signal(SignalDelivery {
                 class,
                 signal,
                 node,
@@ -1119,14 +1133,14 @@ fn shell_event(message: TreeIncoming) -> Option<ShellEvent> {
                 ],
             })
         }
-        TreeIncoming::Chord(chord) => ShellEvent::Claim(ClaimNotice {
+        TreeIncoming::Chord(chord) => PluginEvent::Claim(ClaimNotice {
             kind: abi::CLAIM_EVENT_CHORD,
             claim: chord.claim,
             state: chord.state,
             text: chord.chord,
             ..claim_blank()
         }),
-        TreeIncoming::Gesture(gesture) => ShellEvent::Claim(ClaimNotice {
+        TreeIncoming::Gesture(gesture) => PluginEvent::Claim(ClaimNotice {
             kind: abi::CLAIM_EVENT_GESTURE,
             claim: gesture.claim,
             state: gesture.phase,
@@ -1138,7 +1152,7 @@ fn shell_event(message: TreeIncoming) -> Option<ShellEvent> {
             rotation: gesture.rotation,
             ..claim_blank()
         }),
-        TreeIncoming::PointerChord(drag) => ShellEvent::Claim(ClaimNotice {
+        TreeIncoming::PointerChord(drag) => PluginEvent::Claim(ClaimNotice {
             kind: abi::CLAIM_EVENT_POINTER_CHORD,
             claim: drag.claim,
             state: drag.phase,
@@ -1151,7 +1165,7 @@ fn shell_event(message: TreeIncoming) -> Option<ShellEvent> {
             time: drag.time,
             ..claim_blank()
         }),
-        TreeIncoming::PointerButton(button) => ShellEvent::Claim(ClaimNotice {
+        TreeIncoming::PointerButton(button) => PluginEvent::Claim(ClaimNotice {
             kind: abi::CLAIM_EVENT_POINTER_BUTTON,
             claim: button.claim,
             state: button.state,
@@ -1209,7 +1223,7 @@ mod tests {
 
     #[test]
     fn the_event_signal_is_built_in_the_schemas_field_order() {
-        let ShellEvent::Signal(delivery) = shell_event(TreeIncoming::Event(TreeEvent {
+        let PluginEvent::Signal(delivery) = plugin_event(TreeIncoming::Event(TreeEvent {
             frame: 3,
             seq: 4,
             node: 9,
@@ -1236,7 +1250,7 @@ mod tests {
 
     #[test]
     fn the_track_end_signal_is_built_in_the_schemas_field_order() {
-        let ShellEvent::Signal(delivery) = shell_event(TreeIncoming::TrackEnded {
+        let PluginEvent::Signal(delivery) = plugin_event(TreeIncoming::TrackEnded {
             node: 5,
             property: "x".to_owned(),
             completed: true,

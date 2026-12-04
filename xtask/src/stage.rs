@@ -102,7 +102,7 @@ fn build(options: &StageOptions) -> Result<(), String> {
             Err(format!("`cargo build {}` failed ({status})", named.join(" ")))
         }
     };
-    // The built-in desktop is built beside the core, where the guardian of this tree finds it when no tier has a shell.
+    // The built-in desktop is built beside the core, where the guardian of this tree finds it when no tier has a plugin.
     run(&[
         "gnoblin-core-impl",
         "gnoblin-std-impl",
@@ -196,7 +196,7 @@ pub fn run(args: &[String]) -> ExitCode {
         let std = stage_std_dir(&dir)?;
         if let Some(services) = stage_services_dir(&dir)? {
             println!(
-                "[stage] {} -> {SERVICES_BUILT_NAME}: a shell that uses services finds the library beside the core",
+                "[stage] {} -> {SERVICES_BUILT_NAME}: a plugin that uses services finds the library beside the core",
                 services.display()
             );
         }
@@ -216,7 +216,7 @@ pub fn run(args: &[String]) -> ExitCode {
             );
             if let Some(std) = std {
                 println!(
-                    "[stage] {} -> {STD_BUILT_NAME}: a std shell finds the std library beside the core",
+                    "[stage] {} -> {STD_BUILT_NAME}: a std plugin finds the std library beside the core",
                     std.display()
                 );
             }

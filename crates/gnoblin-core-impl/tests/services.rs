@@ -2,7 +2,7 @@
 //! The services of `gnoblin.model` that talk to the session: `session` and `runtime`, `processes`, `idle`, `launches`, `dialogs` and
 //! `authentication`, `session_lock`, `virtual_output` and `insets`, through the object protocol's table and nothing else.
 //!
-//! The compositor's owner connection and its dialog slot are fakes the test scripts: `FakeOwner` records the calls and requests a shell makes
+//! The compositor's owner connection and its dialog slot are fakes the test scripts: `FakeOwner` records the calls and requests a plugin makes
 //! and holds the properties it publishes, and `FakeSlot` offers requests and records the verdicts. They stand for the connections the
 //! removed TypeScript library's tests (`host_api`, `host_idle`, `host_launches`, `lock`, `xr`, `error_codes`) faked with `JsSessionLink`, `JsIdleLink`
 //! and `SlotLink`. Programs are real: a process test starts `/bin/sh`.
@@ -131,9 +131,9 @@ struct SlotState {
     claimed: Vec<String>,
     released: Vec<String>,
     answers: Vec<(u64, Vec<u8>)>,
-    /// Whether the compositor has a shell holding the slot now.
+    /// Whether the compositor has a plugin holding the slot now.
     live: bool,
-    /// The requests the compositor's built-in dialog took because no shell held the slot: they wait for the user.
+    /// The requests the compositor's built-in dialog took because no plugin held the slot: they wait for the user.
     builtin: Vec<u64>,
 }
 
@@ -147,7 +147,7 @@ impl Slot {
 
     fn offer(&self, request: u64, title: &str, message: &str, subject: &[u8]) {
         let mut state = self.state();
-        // The compositor offers a request to the shell that holds the slot, and shows its own dialog when none does.
+        // The compositor offers a request to the plugin that holds the slot, and shows its own dialog when none does.
         if !state.live {
             state.builtin.push(request);
             return;
@@ -162,7 +162,7 @@ impl Slot {
         });
     }
 
-    /// A request that ends in the same poll that offered it: the compositor's window closed before the shell could answer.
+    /// A request that ends in the same poll that offered it: the compositor's window closed before the plugin could answer.
     fn offer_and_finish(&self, request: u64, title: &str) {
         let mut state = self.state();
         state.events.push_back(SlotEvent::Offered {
@@ -253,7 +253,7 @@ fn api_of(ctx: u64) -> Api {
 }
 
 impl Rig {
-    /// A shell over the fake compositor with the fake owner connection and slot, and a generation that attached.
+    /// A plugin over the fake compositor with the fake owner connection and slot, and a generation that attached.
     fn new() -> Rig {
         Rig::with(true, true)
     }
@@ -397,7 +397,7 @@ impl Rig {
         let _ = reg;
     }
 
-    /// Runs the turns the shell would.
+    /// Runs the turns the plugin would.
     fn settle(&self) {
         for _ in 0..6 {
             // SAFETY: `dispatch` is a function of the core's table.
@@ -466,7 +466,7 @@ fn session_status_reports_the_published_lock_state_and_revision() {
 }
 
 #[test]
-fn a_shell_with_no_owner_connection_reports_unavailable_and_refuses_every_verb() {
+fn a_plugin_with_no_owner_connection_reports_unavailable_and_refuses_every_verb() {
     let rig = Rig::with(false, false);
     let session = rig.service("session");
     let status = rig.prop(session, "status").record().expect("a record").to_vec();
@@ -1046,7 +1046,7 @@ fn a_lost_connection_ends_the_holds_and_resumes_the_watches() {
 }
 
 #[test]
-fn a_shell_with_no_idle_connection_has_watches_that_never_fire_and_holds_that_are_not_alive() {
+fn a_plugin_with_no_idle_connection_has_watches_that_never_fire_and_holds_that_are_not_alive() {
     let rig = Rig::with(false, false);
     let idle = rig.service("idle");
     let log = Rc::new(RefCell::new(Vec::new()));
@@ -1419,7 +1419,7 @@ fn a_request_that_ended_in_its_window_is_not_answered_and_an_unknown_kind_passes
     rig.call(dialogs, "add_listener", &[dialog_listener(&rig, &log, &["Screenshot"])]);
     rig.until("the slot claim", || !rig.slot.state().claimed.is_empty());
     rig.slot.offer_and_finish(1, "consent:Screenshot");
-    // The connection publishes both events before the shell takes a turn, as a window that closed before the shell looked: the turn
+    // The connection publishes both events before the plugin takes a turn, as a window that closed before the plugin looked: the turn
     // waits until both are queued, however long the connection's thread takes to publish them.
     let end = Instant::now() + Duration::from_secs(10);
     while host::queued_events() < 2 {
@@ -1578,7 +1578,7 @@ fn a_request_in_the_reload_gap_is_refused_never_served_by_the_built_in_dialog() 
     );
 }
 
-/// What the slot connection does once the policy shell has really gone and the grace has passed, with the switch (`slots::AFTER_GRACE`)
+/// What the slot connection does once the policy plugin has really gone and the grace has passed, with the switch (`slots::AFTER_GRACE`)
 /// set to `BuiltIn`: the claim is given back, so the compositor's built-in dialog takes every request. It is the compositor's
 /// dialog, so it waits for the user: the core answers nothing for these requests and approves none, and every verdict it ever sent was `deny`
 /// or `pass`, the two words that exist.
@@ -1600,7 +1600,7 @@ fn with_the_switch_on_the_built_in_dialog_serves_after_the_grace_and_waits_for_t
         assert!(Instant::now() < end, "the unobserved claim was never given back");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!rig.slot.state().live, "no shell holds the slot any more");
+    assert!(!rig.slot.state().live, "no plugin holds the slot any more");
     rig.slot.offer(51, "consent:Screenshot", "", b"app");
     std::thread::sleep(Duration::from_millis(250));
     let state = rig.slot.state();
@@ -1623,9 +1623,9 @@ fn with_the_switch_on_the_built_in_dialog_serves_after_the_grace_and_waits_for_t
     );
 }
 
-/// The default (`slots::AFTER_GRACE` is `Deny`): the claim stays and every request is refused until a policy shell runs again.
+/// The default (`slots::AFTER_GRACE` is `Deny`): the claim stays and every request is refused until a policy plugin runs again.
 #[test]
-fn by_default_after_the_grace_the_claim_stays_and_every_request_is_refused_until_a_shell_returns() {
+fn by_default_after_the_grace_the_claim_stays_and_every_request_is_refused_until_a_plugin_returns() {
     assert_eq!(gnoblin_core_impl::slots::AFTER_GRACE, AfterGrace::Deny);
     let rig = Rig::new();
     let log = Rc::new(RefCell::new(Vec::new()));
@@ -1649,26 +1649,29 @@ fn by_default_after_the_grace_the_claim_stays_and_every_request_is_refused_until
         rig.slot.state().builtin.is_empty(),
         "the built-in dialog served nothing"
     );
-    // A shell that comes back takes the slot and answers from its own listeners again.
+    // A plugin that comes back takes the slot and answers from its own listeners again.
     let next = Generation::start("back");
     let log = Rc::new(RefCell::new(Vec::new()));
     on(&rig, &next).add_dialog_listener(&log, &[]);
     rig.slot.offer(62, "consent:Other", "", b"app");
     let end = Instant::now() + Duration::from_secs(5);
     while rig.slot.answered(62).is_none() {
-        assert!(Instant::now() < end, "the returning shell's request was never answered");
+        assert!(
+            Instant::now() < end,
+            "the returning plugin's request was never answered"
+        );
         // SAFETY: `dispatch` is a function of the core's table.
         unsafe { (host::api().dispatch)(next.ctx, 5) };
     }
     assert_eq!(rig.slot.answered(62).as_deref(), Some("pass"));
-    // The request the gap refused was shown to the returning shell late, and its verdict is moot: only the refusal was ever sent.
+    // The request the gap refused was shown to the returning plugin late, and its verdict is moot: only the refusal was ever sent.
     assert_eq!(rig.slot.verdicts(61), 1);
     assert_eq!(rig.slot.answered(61).as_deref(), Some("deny"));
     assert!(log.borrow().contains(&"Other".to_owned()));
     host::close_generation(next.ctx);
 }
 
-/// A session in which no shell ever installed a dialog policy holds no claim: the compositor's built-in dialog serves every request as it
+/// A session in which no plugin ever installed a dialog policy holds no claim: the compositor's built-in dialog serves every request as it
 /// always has, and the core answers nothing and refuses nothing.
 #[test]
 fn a_session_that_never_installed_a_policy_leaves_every_request_to_the_built_in_dialog() {
@@ -2073,7 +2076,7 @@ fn compositor_settings_read_what_the_main_seat_publishes() {
     assert_eq!(again, compositor, "the settings are one object for the generation");
 }
 
-/// The ledger of `gnoblin.compositor` is the generation's: what a shell wrote reads back, the seat still says what the running compositor read,
+/// The ledger of `gnoblin.compositor` is the generation's: what a plugin wrote reads back, the seat still says what the running compositor read,
 /// and the document the host commits holds the `compositor` section.
 #[test]
 fn compositor_user_shaders_is_written_to_the_document_and_reads_back_until_the_next_login() {
@@ -2088,10 +2091,10 @@ fn compositor_user_shaders_is_written_to_the_document_and_reads_back_until_the_n
     };
     assert_eq!((document().as_str(), revision()), ("{}", 0));
 
-    write(Val::Bool(false)).expect("a shell may write it");
+    write(Val::Bool(false)).expect("a plugin may write it");
     assert!(
         !rig.flag(compositor, "user_shaders"),
-        "it reads what the shell wrote, though the compositor holds true until the next login"
+        "it reads what the plugin wrote, though the compositor holds true until the next login"
     );
     assert_eq!(
         (document().as_str(), revision()),
@@ -2134,7 +2137,7 @@ fn compositor_user_shaders_is_written_to_the_document_and_reads_back_until_the_n
 
 /// A write is heard on the settings object, as a device setting is on the device.
 #[test]
-fn compositor_user_shaders_tells_its_listeners_when_a_shell_writes_it() {
+fn compositor_user_shaders_tells_its_listeners_when_a_plugin_writes_it() {
     let rig = Rig::new();
     let compositor = rig.object(rig.prop(root_of(&rig), "compositor"));
     let member = rig.member(compositor, abi::MEMBER_PROPERTY, "user_shaders");
@@ -2275,9 +2278,9 @@ fn appearance_reads_the_stock_values_until_the_compositor_publishes_others() {
     );
 }
 
-/// A scheme change of the compositor's `settings` object reaches the shell as the change of the property, with the new value, once for each change.
+/// A scheme change of the compositor's `settings` object reaches the plugin as the change of the property, with the new value, once for each change.
 #[test]
-fn a_shell_hears_the_colour_scheme_the_compositor_publishes_with_the_new_value() {
+fn a_plugin_hears_the_colour_scheme_the_compositor_publishes_with_the_new_value() {
     let rig = Rig::new();
     let appearance = root_appearance(&rig);
     let told = Told::default();
@@ -2350,10 +2353,10 @@ fn the_accent_contrast_and_reduced_motion_are_read_from_the_settings_object_and_
     assert_eq!(motion.1.bool(), Ok(true));
 }
 
-/// A write is the shell's override of the `appearance` section: the document the host commits has it, the property reads it back and
+/// A write is the plugin's override of the `appearance` section: the document the host commits has it, the property reads it back and
 /// tells it, the compositor publishing the same value later tells nothing more, and `reset` takes it back.
 #[test]
-fn a_write_is_the_shells_override_of_the_appearance_section() {
+fn a_write_is_the_plugins_override_of_the_appearance_section() {
     let rig = Rig::new();
     let appearance = root_appearance(&rig);
     let input = rig.object(rig.prop(root_of(&rig), "input"));
@@ -2397,7 +2400,7 @@ fn a_write_is_the_shells_override_of_the_appearance_section() {
         document(),
         r##"{"appearance":{"color-scheme":"prefer-dark","accent":"#3584e4","high-contrast":true,"reduced-motion":true}}"##
     );
-    // The document is one the compositor's validator accepts, and it means what the shell wrote.
+    // The document is one the compositor's validator accepts, and it means what the plugin wrote.
     let config =
         gnoblin_config::Config::from_json_bytes(document().as_bytes()).expect("the compositor accepts the document");
     let section = config.appearance.expect("the appearance section");
@@ -2451,7 +2454,7 @@ fn a_write_is_the_shells_override_of_the_appearance_section() {
 }
 
 #[test]
-fn a_shell_with_no_owner_connection_reads_the_stock_appearance_and_still_writes_its_override() {
+fn a_plugin_with_no_owner_connection_reads_the_stock_appearance_and_still_writes_its_override() {
     let rig = Rig::with(false, false);
     let appearance = root_appearance(&rig);
     assert!(rig.is(&rig.prop(appearance, "color_scheme"), "default"));

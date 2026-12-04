@@ -3,12 +3,12 @@
 //! It ports the behaviour of the removed TypeScript library's host:
 //!
 //! - [`world`]: the model of one generation, and how a batch of what the compositor sent becomes events;
-//! - [`collection`]: `client_collection` and `output_collection`, with `where`, listeners and the lists a shell keeps;
+//! - [`collection`]: `client_collection` and `output_collection`, with `where`, listeners and the lists a plugin keeps;
 //! - [`client`] and [`output`]: a window and an output as handles over tree nodes, readable after they are gone;
 //! - [`gnoblin`]: the service that holds the roots, `find`, the timers and the focus history;
 //! - [`operation`]: the request an output's `apply` makes, and the timer;
 //! - [`properties`]: bindings that follow the properties a function reads;
-//! - [`listener`]: what `add_listener` does with a listener the shell implements;
+//! - [`listener`]: what `add_listener` does with a listener the plugin implements;
 //! - [`input`]: the input matcher, its contexts, devices, bindings and claims;
 //! - the services of the session, each one object a generation makes on first use and a module of its own: [`session`] (the session, the
 //!   configuration reload and the build identity), [`process`], [`idle`], [`launches`], [`dialogs`] (and the polkit view of them),
@@ -26,7 +26,7 @@ use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{Obj, Res};
 
-use crate::events::ShellEvent;
+use crate::events::PluginEvent;
 
 mod appearance;
 mod client;
@@ -54,7 +54,7 @@ use world::{PumpBatch, World};
 pub(crate) use operation::{guest_begin, guest_finish};
 
 thread_local! {
-    /// The model of each generation that uses it: one per generation, on the shell thread.
+    /// The model of each generation that uses it: one per generation, on the plugin thread.
     static WORLDS: RefCell<HashMap<GnoblinCtx, World>> = RefCell::new(HashMap::new());
 }
 
@@ -129,12 +129,12 @@ pub(crate) fn apply_asked(ctx: GnoblinCtx, node: u64, token: u64) {
 }
 
 /// What a pump of the tree link brought: the model reads it as one batch and queues the events it implies.
-pub(crate) fn pumped(ctx: GnoblinCtx, events: &[ShellEvent]) {
+pub(crate) fn pumped(ctx: GnoblinCtx, events: &[PluginEvent]) {
     pumped_world(ctx, events);
     input::pumped(ctx);
 }
 
-fn pumped_world(ctx: GnoblinCtx, events: &[ShellEvent]) {
+fn pumped_world(ctx: GnoblinCtx, events: &[PluginEvent]) {
     let Some(root) = WORLDS.with(|worlds| worlds.borrow().get(&ctx).map(|world| world.client_root)) else {
         return;
     };
@@ -158,21 +158,21 @@ fn pumped_world(ctx: GnoblinCtx, events: &[ShellEvent]) {
     }
 }
 
-/// The generation is ending, and the shell's code is still mapped: what its bindings began and did not finish ends, and so does every
+/// The generation is ending, and the plugin's code is still mapped: what its bindings began and did not finish ends, and so does every
 /// operation a guest library began and did not settle; the hooks and the operations' listeners hear it.
 pub(crate) fn end_inflight(ctx: GnoblinCtx) {
     input::end_inflight(ctx);
     operation::end_guests(ctx);
 }
 
-/// The revision of what the shell of the generation `ctx` wrote to its settings, zero while it wrote nothing: the cheap question, asked
+/// The revision of what the plugin of the generation `ctx` wrote to its settings, zero while it wrote nothing: the cheap question, asked
 /// every turn, before the text is built ([`written_settings`]).
 pub(crate) fn written_revision(ctx: GnoblinCtx) -> u64 {
     input::written_revision(ctx)
 }
 
-/// What the shell of the generation `ctx` wrote to the settings of the devices and of the compositor: the revision of what it wrote and the
-/// sections of the configuration document they make. None while it wrote nothing. The shell host commits it ([`crate::document`]).
+/// What the plugin of the generation `ctx` wrote to the settings of the devices and of the compositor: the revision of what it wrote and the
+/// sections of the configuration document they make. None while it wrote nothing. The plugin host commits it ([`crate::document`]).
 pub(crate) fn written_settings(ctx: GnoblinCtx) -> Option<(u64, String)> {
     input::written(ctx)
 }
@@ -192,7 +192,7 @@ pub(crate) fn forget(ctx: GnoblinCtx) {
     operation::forget_guests(ctx);
 }
 
-/// The object of `obj` as a value for the shell, with a reference it must release.
+/// The object of `obj` as a value for the plugin, with a reference it must release.
 fn handout(cx: &Cx<'_>, obj: Obj) -> Res<gnoblin_object::Val> {
     cx.handout(obj)
 }

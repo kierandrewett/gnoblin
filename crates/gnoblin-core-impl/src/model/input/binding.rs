@@ -1,4 +1,4 @@
-//! `binding` and `binding_collection`: what a shell binds, and the rules a collection keeps. A collection owns its bindings by id, refuses
+//! `binding` and `binding_collection`: what a plugin binds, and the rules a collection keeps. A collection owns its bindings by id, refuses
 //! two with one trigger at one priority, and tells the contexts that follow it when a binding is added, removed or moved to another
 //! trigger. A refusal leaves the collection, and every context that follows it, as it was.
 
@@ -16,7 +16,7 @@ use super::{
 pub(super) const DEFAULT_THRESHOLD: f64 = 4.0;
 
 impl BindingAction {
-    /// The object of the shell the binding holds, if it holds one.
+    /// The object of the plugin the binding holds, if it holds one.
     pub(super) fn object(&self) -> Option<Obj> {
         match self {
             BindingAction::Handler(object) | BindingAction::Drag(object) | BindingAction::Gesture(object) => {
@@ -204,7 +204,7 @@ fn plans_of(held: &BindingSet, collection: Obj, binding: Obj) -> Vec<FollowPlan>
         .collect()
 }
 
-/// Makes a collection. A context's own and a device's are held by their owner; one a shell made is held by the library until it ends.
+/// Makes a collection. A context's own and a device's are held by their owner; one a plugin made is held by the library until it ends.
 pub(super) fn new_collection(cx: &Cx<'_>, tier: BindingTier, owner: &str) -> Res<Obj> {
     let obj = cx.spawn("binding_collection", ())?;
     cx.hold(obj)?;
@@ -621,7 +621,7 @@ pub(super) fn bind_gesture(cx: &Cx<'_>, collection: Obj, args: &[Val]) -> Res<Va
     bind_object(cx, collection, args, "bind_gesture", "on_begin", BindingAction::Gesture)
 }
 
-/// Binds an object the shell implements: it must implement `required`, the method that tells the binding is there.
+/// Binds an object the plugin implements: it must implement `required`, the method that tells the binding is there.
 fn bind_object(
     cx: &Cx<'_>,
     collection: Obj,
@@ -740,7 +740,7 @@ pub(super) fn register(builder: &mut Builder) {
     let _ = builder
         .class::<()>("binding_collection")
         .ctor(|cx, _| {
-            // A collection a shell makes is a layout's: it applies to the windows a context's `attach_layout` says.
+            // A collection a plugin makes is a layout's: it applies to the windows a context's `attach_layout` says.
             let me = cx.me();
             with(cx.ctx(), |table| {
                 table.collections.insert(

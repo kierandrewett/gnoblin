@@ -1,16 +1,16 @@
-//! Example 33 run for real: the shipped binary serving a shell that works with the output profiles, displays and
+//! Example 33 run for real: the shipped binary serving a plugin that works with the output profiles, displays and
 //! viewports of `libgnoblin-std` through its generated classes, on the headless backend's one output.
 //!
-//! The shell lists the displays (the library keeps one `single` display for the output), shows its second workspace on the display
+//! The plugin lists the displays (the library keeps one `single` display for the output), shows its second workspace on the display
 //! through the display's viewport, adds an output profile for the output and hears the compositor take its request, adds a display of
 //! its own over the profile (which takes the output from the display of the library) and removes it again (which gives the output a
-//! display of the library's), and tries what the checks refuse. What is asserted is what the shell logs and what the compositor's tree
+//! display of the library's), and tries what the checks refuse. What is asserted is what the plugin logs and what the compositor's tree
 //! holds: the output's scale after the profile, and the workspace shown. One core and one std are mapped.
 //!
 //! A second output, so a `mirror` and a `span` display, is the replay's (`tests/displays.rs` of the std crate), over the fake compositor:
 //! the shipped binary's headless backend has one output.
 
-use crate::support::native_shell::{Gnoblin, std_shells};
+use crate::support::native_plugin::{Gnoblin, std_plugins};
 use crate::support::snapshot;
 
 use super::native_std::{assert_one_core_one_std, start_std};
@@ -27,7 +27,7 @@ fn scale(session: &Gnoblin) -> Option<f64> {
 
 #[track_caller]
 fn the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(session: &mut Gnoblin) {
-    session.wait_log("the shell started", |line| line.contains("displays: running"));
+    session.wait_log("the plugin started", |line| line.contains("displays: running"));
     let listed = session.wait_log("the library keeps a display for the output", |line| {
         line.contains("displays: listed display-")
     });
@@ -53,8 +53,8 @@ fn the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(ses
         scale(session).is_some_and(|scale| (scale - 1.25).abs() < 1e-9)
     });
 
-    // The shell's display takes the output from the library's, and the second display over the same profile is refused.
-    session.wait_log("the display of the shell's own is listed alone", |line| {
+    // The plugin's display takes the output from the library's, and the second display over the same profile is refused.
+    session.wait_log("the display of the plugin's own is listed alone", |line| {
         line.contains("displays: listed main:single:1:one")
     });
     let overlap = session.wait_log("a second display over the output is refused", |line| {
@@ -84,13 +84,13 @@ fn the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(ses
         line.contains("displays: refused selectors:")
     });
     assert!(selectors.text.contains("must list at least one"), "{}", selectors.text);
-    session.wait_log("the shell is done", |line| line.contains("displays: done"));
+    session.wait_log("the plugin is done", |line| line.contains("displays: done"));
     assert_one_core_one_std(session);
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]
-fn example_33_a_std_shell_lists_the_displays_applies_a_profile_and_adds_and_removes_a_display() {
-    let mut session = start_std(&std_shells().displays);
+fn example_33_a_std_plugin_lists_the_displays_applies_a_profile_and_adds_and_removes_a_display() {
+    let mut session = start_std(&std_plugins().displays);
     the_displays_are_listed_a_profile_is_applied_and_a_display_comes_and_goes(&mut session);
 }

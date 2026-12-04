@@ -1,4 +1,4 @@
-//! Example 34 run for real: the shipped binary serving a shell that makes workspaces, tiles real windows with each
+//! Example 34 run for real: the shipped binary serving a plugin that makes workspaces, tiles real windows with each
 //! layout of the library and with one of its own, drags a divider with a pointer binding of the core, and shows another workspace.
 //!
 //! The windows are real Wayland toplevels, the chords come from a virtual keyboard, the drag from a virtual pointer, and what is asserted is
@@ -19,7 +19,7 @@ use wayland_protocols::ext::workspace::v1::client::{
     ext_workspace_manager_v1::{self as manager, ExtWorkspaceManagerV1},
 };
 
-use crate::support::native_shell::{BTN_LEFT, Gnoblin, Pointer, Typist, screen_size, std_shells};
+use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Pointer, Typist, screen_size, std_plugins};
 use crate::support::{Mapper, scene, snapshot};
 
 use super::native_std::{assert_one_core_one_std, start_std};
@@ -210,7 +210,7 @@ fn wait_rects(session: &mut Gnoblin, what: &str, check: impl Fn(&Rects) -> bool)
     });
 }
 
-/// Presses `Super+n` and waits until the shell says the layout `name` is on `main`.
+/// Presses `Super+n` and waits until the plugin says the layout `name` is on `main`.
 #[track_caller]
 fn choose(session: &mut Gnoblin, keys: &mut Typist, n: u32, name: &str) {
     let line = format!("workspaces: main has the {name} layout: true");
@@ -223,7 +223,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
     session.wait_log("the list holds both workspaces", |line| {
         line.contains("workspaces: the list holds 2 workspaces: main at 0, side at 1")
     });
-    session.wait_log("the shell is running", |line| line.contains("workspaces: running"));
+    session.wait_log("the plugin is running", |line| line.contains("workspaces: running"));
     // The first workspace of the list is the one the primary output shows: the seat's `active_workspace`.
     session.wait_for("the seat's active workspace is main", |session| {
         snapshot(&session.ipc()).iter().any(|node| {
@@ -332,7 +332,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
         *now != before_carousel
     });
 
-    // A layout the shell implements: four columns of one width and one height, side by side.
+    // A layout the plugin implements: four columns of one width and one height, side by side.
     choose(session, &mut keys, 8, "columns");
     wait_rects(session, "four columns", |now| {
         let columns = ["a", "b", "c", "d"].map(|name| now[name]);
@@ -357,7 +357,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
         })
     });
     // The session declares no workspaces, so the manager lists the one implicit workspace and it stays the active one whichever workspace
-    // the shell shows: what the client is told follows the declarations, and the seat's property above is what the shell wrote.
+    // the plugin shows: what the client is told follows the declarations, and the seat's property above is what the plugin wrote.
     keys.super_plus(key(0));
     session.wait_log("main is shown again", |line| {
         line.contains("workspaces: show main: true")
@@ -367,8 +367,8 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
 }
 
 #[test]
-fn example_34_a_std_shell_tiles_real_windows_with_each_layout_and_drags_a_divider() {
-    let mut session = start_std(&std_shells().workspaces);
+fn example_34_a_std_plugin_tiles_real_windows_with_each_layout_and_drags_a_divider() {
+    let mut session = start_std(&std_plugins().workspaces);
     assert_the_workspaces_tile_real_windows_and_a_divider_moves(&mut session);
     assert_one_core_one_std(&session);
 }

@@ -1,8 +1,8 @@
-//! Example 29 run for real: the shipped binary serving a shell that starts the window menu of `libgnoblin-std`,
+//! Example 29 run for real: the shipped binary serving a plugin that starts the window menu of `libgnoblin-std`,
 //! with a real Wayland client that asks for its window menu.
 //!
 //! A client asks with `xdg_toplevel.show_window_menu` and the serial of a button press, which the test earns with a click of a virtual
-//! pointer. What is asserted is what the shell logs of the menu and what the compositor's tree holds of it: the card opens at the client's
+//! pointer. What is asserted is what the plugin logs of the menu and what the compositor's tree holds of it: the card opens at the client's
 //! request, the keyboard (a virtual keyboard) moves over its entries with the arrow keys and a letter, Return runs the entry the
 //! keyboard is on after the card has closed, a press anywhere else closes it, and the card of a secure window is secure. One core and one
 //! std are mapped.
@@ -10,8 +10,8 @@
 use gnoblin_proto::tree::snapshot_node::Properties;
 
 use crate::screen_of;
-use crate::support::native_shell::{
-    BTN_LEFT, Gnoblin, KEY_DOWN, KEY_ENTER, KEY_G, Pointer, Typist, std_shells, wait_for_nodes,
+use crate::support::native_plugin::{
+    BTN_LEFT, Gnoblin, KEY_DOWN, KEY_ENTER, KEY_G, Pointer, Typist, std_plugins, wait_for_nodes,
 };
 use crate::support::{Mapper, Window, scene};
 
@@ -51,13 +51,13 @@ fn click_on(session: &mut Gnoblin, mapper: &mut Mapper, pointer: &mut Pointer, a
     });
 }
 
-/// The canvases the shell made, as the tree holds them.
+/// The canvases the plugin made, as the tree holds them.
 fn canvases(nodes: &[Properties]) -> usize {
     nodes.iter().filter(|node| node.class == "canvas").count()
 }
 
-/// Whether the tree holds the menu's layer: a canvas as big as the screen, which takes every press outside the cards. The shell logs a card
-/// when it makes one, and the compositor takes what the shell wrote in two transactions of its own, the canvases and then, from the toolkit's
+/// Whether the tree holds the menu's layer: a canvas as big as the screen, which takes every press outside the cards. The plugin logs a card
+/// when it makes one, and the compositor takes what the plugin wrote in two transactions of its own, the canvases and then, from the toolkit's
 /// next turn, their places and sizes. A press that goes out before the second lands on what lies under the layer, and the card stays open.
 fn has_layer(nodes: &[Properties], screen: (f64, f64)) -> bool {
     nodes.iter().any(|node| {
@@ -73,7 +73,7 @@ fn has_layer(nodes: &[Properties], screen: (f64, f64)) -> bool {
 
 #[track_caller]
 fn a_client_asks_for_its_menu_and_the_card_answers(session: &mut Gnoblin) {
-    session.wait_log("the shell started the menu", |line| line.contains("menus: running"));
+    session.wait_log("the plugin started the menu", |line| line.contains("menus: running"));
     let (width, height) = screen_of(session);
     let mut mapper = Mapper::connect(&session.wayland());
     let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
@@ -97,7 +97,7 @@ fn a_client_asks_for_its_menu_and_the_card_answers(session: &mut Gnoblin) {
     });
     assert!(canvases(&open) > quiet, "the card is canvases of the tree");
 
-    // The arrows and a letter move the keyboard over the entries the shell gave the menu.
+    // The arrows and a letter move the keyboard over the entries the plugin gave the menu.
     let mut typist = Typist::connect(&session.wayland());
     typist.tap(KEY_DOWN);
     session.wait_log("the keyboard is on Alpha", |line| {
@@ -155,7 +155,7 @@ fn a_client_asks_for_its_menu_and_the_card_answers(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_29_a_std_shell_starts_the_window_menu_and_a_client_asks_for_it() {
-    let mut session = start_std(&std_shells().menus);
+fn example_29_a_std_plugin_starts_the_window_menu_and_a_client_asks_for_it() {
+    let mut session = start_std(&std_plugins().menus);
     a_client_asks_for_its_menu_and_the_card_answers(&mut session);
 }

@@ -19,8 +19,8 @@ output "DP-2" {
     mode "2560x1440@144"
     position x=0 y=0
 }
-myshell {
-    path "~/.local/lib/gnoblin/myshell.so"
+myplugin {
+    path "~/.local/lib/gnoblin/myplugin.so"
 }
 overview false
 dwindle {

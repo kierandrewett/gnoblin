@@ -49,7 +49,7 @@ pub enum EffectKind {
     Shadow,
     /// A stroke around the node.
     Border,
-    /// A shader the shell wrote, in WGSL.
+    /// A shader the plugin wrote, in WGSL.
     Shader,
     /// One colour filling the node's rounded shape, below its content and above a backdrop blur.
     Background,
@@ -213,8 +213,8 @@ impl Node {
         })
     }
 
-    /// The serial of the last write of this node's `effects` that this shell made: zero when it made none. Every write of the list
-    /// (`set_effects`) takes the next serial of the shell, so a caller that read the serial after its own
+    /// The serial of the last write of this node's `effects` that this plugin made: zero when it made none. Every write of the list
+    /// (`set_effects`) takes the next serial of the plugin, so a caller that read the serial after its own
     /// write knows later whether the list is still its own: the same serial says nothing wrote it since, another says something did.
     /// The effects themselves are not read back; this is the only read of them. A write a failed reload's stage made is not counted.
     ///

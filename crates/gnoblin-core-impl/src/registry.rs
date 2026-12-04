@@ -1,12 +1,12 @@
-//! The ABI face of the shell host: contexts, registrations, the event queue and the dispatch loop, as C handles.
+//! The ABI face of the plugin host: contexts, registrations, the event queue and the dispatch loop, as C handles.
 //!
 //! The machinery is `gnoblin-plugin-host`'s ([`GenerationHost`]): generations, the registrations each owns, queued events and the
 //! dispatch loop, with their invariants. This module is what is specific to
-//! the C ABI: a handle the shell holds is an encoded generation or registration id, a callback is an `extern "C"` function
+//! the C ABI: a handle the plugin holds is an encoded generation or registration id, a callback is an `extern "C"` function
 //! with a `user` pointer and an optional `drop_user`, an error is a code and a last-error text, and an event is a
 //! `GnoblinEvent` built from a published [`SignalDelivery`].
 //!
-//! `dispatch` is also where the shell thread's own work happens, once per turn: the tree link is read and its change batches
+//! `dispatch` is also where the plugin thread's own work happens, once per turn: the tree link is read and its change batches
 //! applied (so a callback reads the tree as the whole batch left it), the events that brings are published to the mailbox with
 //! the timers that fell due and the programs that ended, the host delivers them, and what the callbacks wrote goes out as one
 //! transaction.
@@ -25,7 +25,7 @@ pub use gnoblin_plugin_host::generation::GenerationState;
 use gnoblin_plugin_host::generation::{CallbackOutcome, GenerationHost, Listener, Release, RemoveError, Work};
 use gnoblin_plugin_host::handle::{KIND_CTX, KIND_REG, decode, encode};
 
-pub use crate::events::{ShellEvent, SignalDelivery};
+pub use crate::events::{PluginEvent, SignalDelivery};
 use crate::guard::{PANICS, set_code_error, set_error};
 use crate::session::{self, Lifecycle};
 pub use crate::values::OwnedValue;
@@ -36,7 +36,7 @@ use crate::{budget, catalog, log, wake};
 static LIFECYCLE: Lifecycle = Lifecycle;
 
 /// The one host of the process: every generation, registration and queued event.
-pub(crate) static HOST: GenerationHost<ShellEvent> = GenerationHost::with_observer(&LIFECYCLE);
+pub(crate) static HOST: GenerationHost<PluginEvent> = GenerationHost::with_observer(&LIFECYCLE);
 
 /// How long one wait for the compositor's link may last, when nothing else (a post, a timer) is due sooner. The link has no
 /// descriptor the host sleeps on together with its mailbox, so a quiet turn is a short sleep; a post or a published signal wakes
@@ -52,7 +52,7 @@ fn signal_label(class: u32, signal: u32) -> String {
 
 // ---- contexts ---------------------------------------------------------------------------------------------------------
 
-/// Makes a context for a module that is about to run `init`, staged, owned by the calling thread (which becomes the shell
+/// Makes a context for a module that is about to run `init`, staged, owned by the calling thread (which becomes the plugin
 /// thread). The generation number is the context's sequence number. The loader does this for a real module; the tests do it
 /// for a context of their own, and the std host for the library it loads into the compositor's process.
 pub(crate) fn new_context(module_path: &str, reload_count: u32, isolate: bool) -> GnoblinCtx {
@@ -63,8 +63,23 @@ pub(crate) fn new_context(module_path: &str, reload_count: u32, isolate: bool) -
         state_dir: String::new(),
         reload_count,
         isolate,
+        ..GenerationInfo::default()
     });
     encode(KIND_CTX, id)
+}
+
+/// The plugin generation `id` belongs to; `None` once the host no longer knows the generation. Contexts the core makes for itself (the std
+/// host's, a test's) belong to plugin 0.
+pub(crate) fn plugin_of(id: u64) -> Option<gnoblin_plugin_host::generation::PluginId> {
+    HOST.plugin_of(id)
+}
+
+/// The generation of `id`'s plugin that serves on this thread, other than `id`: the one a staged `id` replaces.
+pub(crate) fn serving_of_plugin_of(id: u64) -> Option<u64> {
+    let plugin = plugin_of(id)?;
+    HOST.active_on_this_thread()
+        .into_iter()
+        .find(|active| *active != id && plugin_of(*active) == Some(plugin))
 }
 
 /// The generation number of a context handle.
@@ -78,7 +93,7 @@ pub(crate) fn state_of(ctx: GnoblinCtx) -> Option<GenerationState> {
 }
 
 /// The path of the module a generation index was loaded from, for a registration that asks whether two generations are the
-/// same shell.
+/// same plugin.
 pub(crate) fn module_path_of(index: u64) -> Option<String> {
     HOST.info(index).map(|info| info.module_path.clone())
 }
@@ -104,12 +119,12 @@ pub(crate) fn finish_retire(ctx: GnoblinCtx) -> usize {
 
 /// Checks that `handle` names a context the caller may use for `what`, returning its index. Records the last error and
 /// counts a stale call when it does not.
-pub(crate) fn check_ctx(handle: GnoblinCtx, what: &str, shell_thread: bool) -> Result<u64, i32> {
+pub(crate) fn check_ctx(handle: GnoblinCtx, what: &str, plugin_thread: bool) -> Result<u64, i32> {
     let Some(index) = decode(KIND_CTX, handle) else {
         set_code_error(abi::E_STALE, format!("{what}: {handle:#x} is not a context handle"));
         return Err(abi::E_STALE);
     };
-    HOST.check(index, shell_thread).map_err(|error| error.report(what))?;
+    HOST.check(index, plugin_thread).map_err(|error| error.report(what))?;
     Ok(index)
 }
 
@@ -149,12 +164,12 @@ pub(crate) enum Registering {
     },
 }
 
-/// The release of a registration: the shell's `drop_user`, called once with the `user` pointer it came with.
+/// The release of a registration: the plugin's `drop_user`, called once with the `user` pointer it came with.
 pub(crate) fn release_of(user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> Option<Release> {
     let user = user as usize;
     drop_user.map(|drop_user| {
         let release: Release = Box::new(move || {
-            // SAFETY: `drop_user` and `user` came from the same registration call; the shell guarantees the function
+            // SAFETY: `drop_user` and `user` came from the same registration call; the plugin guarantees the function
             // accepts that pointer, and this is the one call the registration is owed.
             unsafe { drop_user(user as *mut c_void) };
         });
@@ -162,7 +177,7 @@ pub(crate) fn release_of(user: *mut c_void, drop_user: Option<GnoblinDropFn>) ->
     })
 }
 
-/// Runs a shell's signal callback for one event, building the ABI's event struct from the published delivery.
+/// Runs a plugin's signal callback for one event, building the ABI's event struct from the published delivery.
 fn call_signal(cb: GnoblinEventFn, user: usize, event: &SignalDelivery) -> CallbackOutcome {
     // The payload as the ABI struct: values point into `event` and into `scope`, which outlive the call.
     let mut scope = RawScope::default();
@@ -219,12 +234,12 @@ pub(crate) fn register(
             HOST.register_listener(
                 owner,
                 Listener {
-                    matches: Box::new(move |event: &ShellEvent| {
-                        matches!(event, ShellEvent::Signal(event)
+                    matches: Box::new(move |event: &PluginEvent| {
+                        matches!(event, PluginEvent::Signal(event)
                             if class == event.class && signal == event.signal && (node == 0 || node == event.node))
                     }),
-                    call: Arc::new(move |event: &ShellEvent| match event {
-                        ShellEvent::Signal(delivery) => {
+                    call: Arc::new(move |event: &PluginEvent| match event {
+                        PluginEvent::Signal(delivery) => {
                             let _watch = budget::watch(owner, &label);
                             call_signal(cb, user, delivery)
                         }
@@ -257,10 +272,10 @@ pub(crate) fn register(
 /// A registration that is not for a signal: the events it takes, what it does with one, and what to clean up when it ends.
 pub(crate) struct Subscription {
     /// Whether an event is for this registration. Called with the host's lock held: keep it to a comparison.
-    pub matches: Box<dyn Fn(&ShellEvent) -> bool + Send + Sync>,
-    /// Calls the shell's callback for an event this registration matched.
-    pub call: Arc<dyn Fn(&ShellEvent) -> CallbackOutcome + Send + Sync>,
-    /// Runs when the registration ends, before the shell's `drop_user`: the core's own state that went with it (a timer, a claim).
+    pub matches: Box<dyn Fn(&PluginEvent) -> bool + Send + Sync>,
+    /// Calls the plugin's callback for an event this registration matched.
+    pub call: Arc<dyn Fn(&PluginEvent) -> CallbackOutcome + Send + Sync>,
+    /// Runs when the registration ends, before the plugin's `drop_user`: the core's own state that went with it (a timer, a claim).
     pub cleanup: Option<Release>,
 }
 
@@ -274,9 +289,9 @@ pub(crate) fn subscribe(
     drop_user: Option<GnoblinDropFn>,
 ) -> Result<u64, i32> {
     let owner = check_ctx(ctx, what, true)?;
-    let shell_release = release_of(user, drop_user);
+    let plugin_release = release_of(user, drop_user);
     let Subscription { matches, call, cleanup } = subscription;
-    let release: Option<Release> = match (cleanup, shell_release) {
+    let release: Option<Release> = match (cleanup, plugin_release) {
         (None, release) => release,
         (Some(cleanup), None) => Some(cleanup),
         (Some(cleanup), Some(release)) => Some(Box::new(move || {
@@ -284,10 +299,10 @@ pub(crate) fn subscribe(
             release();
         })),
     };
-    // Every callback of the shell is timed against the budget, whatever event it is for.
+    // Every callback of the plugin is timed against the budget, whatever event it is for.
     let label: Arc<str> = Arc::from(what);
     let inner = call;
-    let call: Arc<dyn Fn(&ShellEvent) -> CallbackOutcome + Send + Sync> = Arc::new(move |event: &ShellEvent| {
+    let call: Arc<dyn Fn(&PluginEvent) -> CallbackOutcome + Send + Sync> = Arc::new(move |event: &PluginEvent| {
         let _watch = budget::watch(owner, &label);
         inner(event)
     });
@@ -302,7 +317,7 @@ pub(crate) fn owner_of(ctx: GnoblinCtx, what: &str) -> Result<u64, i32> {
     check_ctx(ctx, what, true)
 }
 
-/// Removes a registration by its id (a one-shot callback removing itself, or a cancelled pending call). The shell's `drop_user`
+/// Removes a registration by its id (a one-shot callback removing itself, or a cancelled pending call). The plugin's `drop_user`
 /// runs now, or after the callback that is running returns.
 pub(crate) fn remove_id(id: u64) {
     let _ = HOST.remove(id);
@@ -320,7 +335,7 @@ pub(crate) fn remove_pending(id: u64) -> Result<(), i32> {
         Err(RemoveError::WrongThread) => {
             set_code_error(
                 abi::E_THREAD,
-                "remove must be called on the shell thread of the registration's generation",
+                "remove must be called on the plugin thread of the registration's generation",
             );
             Err(abi::E_THREAD)
         }
@@ -342,7 +357,7 @@ pub(crate) fn remove(handle: GnoblinReg) -> i32 {
     }
 }
 
-/// `post`: queues `f(user)` for the shell thread of `ctx`.
+/// `post`: queues `f(user)` for the plugin thread of `ctx`.
 pub(crate) fn post(ctx: GnoblinCtx, f: GnoblinPostFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> i32 {
     let owner = match check_ctx(ctx, "post", false) {
         Ok(owner) => owner,
@@ -353,7 +368,7 @@ pub(crate) fn post(ctx: GnoblinCtx, f: GnoblinPostFn, user: *mut c_void, drop_us
     let work: Work = Box::new(move || {
         let _watch = budget::watch(owner, &label);
         // SAFETY: `f` and `user` came from one `post` call; the host takes the post off the queue before it runs it, so
-        // this is the only call it gets, and it consumes `user` (the shell's trampoline reclaims its box).
+        // this is the only call it gets, and it consumes `user` (the plugin's trampoline reclaims its box).
         unsafe { f(user as *mut c_void) };
     });
     let discard: Release = Box::new(move || {
@@ -386,28 +401,28 @@ pub(crate) fn stats(ctx: GnoblinCtx) -> Result<GnoblinStats, i32> {
     })
 }
 
-/// `report_panic`: logs a panic a shell caught, tagged with its generation. A report from a retired generation is still
+/// `report_panic`: logs a panic a plugin caught, tagged with its generation. A report from a retired generation is still
 /// logged (marked as such): a panic is diagnostic output, not an action on the compositor.
 pub(crate) fn report_panic(ctx: GnoblinCtx, message: &str) -> i32 {
-    // A panic in `init` is reported here before the load fails, and the loader shows this text as the reason: the shell's own words,
+    // A panic in `init` is reported here before the load fails, and the loader shows this text as the reason: the plugin's own words,
     // with where it happened.
     set_error(message);
     let Some(index) = decode(KIND_CTX, ctx) else {
-        log::error!("PANIC in a shell with an unknown context: {message}");
+        log::error!("PANIC in a plugin with an unknown context: {message}");
         return abi::E_STALE;
     };
     if HOST.state_of(index) == Some(GenerationState::Retired) {
         log::error!(
             generation = index,
-            "PANIC in retired shell generation {index}: {message}"
+            "PANIC in retired plugin generation {index}: {message}"
         );
     } else {
-        log::error!(generation = index, "PANIC in shell generation {index}: {message}");
+        log::error!(generation = index, "PANIC in plugin generation {index}: {message}");
     }
     abi::E_OK
 }
 
-/// `log`: one line from a shell, tagged with its generation.
+/// `log`: one line from a plugin, tagged with its generation.
 pub(crate) fn log_line(ctx: GnoblinCtx, level: u32, message: &str) -> i32 {
     let index = match check_ctx(ctx, "log", false) {
         Ok(index) => index,
@@ -424,8 +439,8 @@ pub(crate) fn log_line(ctx: GnoblinCtx, level: u32, message: &str) -> i32 {
     abi::E_OK
 }
 
-/// A sentence for the shell's diagnostics, from a library (`LOG_NOTICE`) or the core: kept once per site for the shell to take, and
-/// logged as a warning only while no shell takes notices.
+/// A sentence for the plugin's diagnostics, from a library (`LOG_NOTICE`) or the core: kept once per site for the plugin to take, and
+/// logged as a warning only while no plugin takes notices.
 pub(crate) fn notice(generation: u64, message: &str) {
     if crate::notices::say(generation, message) {
         log::warn!(generation = generation, "{message}");
@@ -434,13 +449,13 @@ pub(crate) fn notice(generation: u64, message: &str) {
     }
 }
 
-/// `take_notices`: the sentences of `ctx` the shell has not taken, joined by a zero byte.
+/// `take_notices`: the sentences of `ctx` the plugin has not taken, joined by a zero byte.
 pub(crate) fn take_notices(ctx: GnoblinCtx) -> Result<String, i32> {
     let index = check_ctx(ctx, "take_notices", true)?;
     Ok(crate::notices::take(index))
 }
 
-/// `set_last_error`: sets this thread's error text on behalf of a shell whose `init` is returning a failure.
+/// `set_last_error`: sets this thread's error text on behalf of a plugin whose `init` is returning a failure.
 pub(crate) fn set_last_error(ctx: GnoblinCtx, message: &str) -> i32 {
     if decode(KIND_CTX, ctx).is_none() {
         return abi::E_STALE;
@@ -451,15 +466,15 @@ pub(crate) fn set_last_error(ctx: GnoblinCtx, message: &str) -> i32 {
 
 // ---- the event queue and the dispatch loop --------------------------------------------------------------------------
 
-/// Queues a signal for the shell, waking its dispatch loop. The compositor side calls this from any thread.
+/// Queues a signal for the plugin, waking its dispatch loop. The compositor side calls this from any thread.
 pub(crate) fn publish(delivery: SignalDelivery) {
-    HOST.publish(ShellEvent::Signal(delivery));
+    HOST.publish(PluginEvent::Signal(delivery));
     wake::signal();
 }
 
-/// Queues any event for the shell, waking its dispatch loop: the verbs' answers, which a thread of the owner connection brings. Any
+/// Queues any event for the plugin, waking its dispatch loop: the verbs' answers, which a thread of the owner connection brings. Any
 /// thread.
-pub(crate) fn publish_event(event: ShellEvent) {
+pub(crate) fn publish_event(event: PluginEvent) {
     HOST.publish(event);
     wake::signal();
 }
@@ -469,20 +484,20 @@ pub(crate) fn queued_events() -> usize {
     HOST.queued_events()
 }
 
-/// Drops the events nobody has dispatched: what the connections of an ended shell instance queued.
+/// Drops the events nobody has dispatched: what the connections of an ended plugin instance queued.
 pub(crate) fn discard_events() {
     let dropped = HOST.discard_events();
     if dropped > 0 {
-        log::debug!("the end of a shell instance dropped {dropped} queued events");
+        log::debug!("the end of a plugin instance dropped {dropped} queued events");
     }
 }
 
-/// The shell thread's own turn of work: reads the tree link, applies what it sent, and publishes what that brings with the
+/// The plugin thread's own turn of work: reads the tree link, applies what it sent, and publishes what that brings with the
 /// timers that fell due and the programs that ended.
 ///
 /// # Errors
 ///
-/// The tree link failed or a change batch was missed. The tree is dropped (the shell must attach again).
+/// The tree link failed or a change batch was missed. The tree is dropped (the plugin must attach again).
 fn pump_into_host(ctx: GnoblinCtx) -> Result<(), String> {
     let events = session::with(session::Session::pump)?;
     if let Some(generation) = decode(KIND_CTX, ctx) {
@@ -496,9 +511,16 @@ fn pump_into_host(ctx: GnoblinCtx) -> Result<(), String> {
     }
     let fired = session::with(|session| session.take_due(is_active));
     for timer in fired {
-        HOST.publish(ShellEvent::Timer(timer));
+        HOST.publish(PluginEvent::Timer(timer));
     }
     Ok(())
+}
+
+/// One turn of the dispatch loop for every generation active on this thread, through the first of them (in load order). `None` when no
+/// generation is active here: the plugin host waits instead.
+pub(crate) fn dispatch_any(timeout_ms: u32) -> Option<i32> {
+    let first = HOST.active_on_this_thread().into_iter().next()?;
+    Some(dispatch(encode(KIND_CTX, first), timeout_ms))
 }
 
 /// `dispatch`: runs the posts of `ctx`, then delivers every queued event, waiting up to `timeout_ms` for the first. Returns the
@@ -566,19 +588,19 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
     i32::try_from(called).unwrap_or(i32::MAX)
 }
 
-/// `next_timer`: how long until the next timer of an active generation falls due. Shell thread.
+/// `next_timer`: how long until the next timer of an active generation falls due. Plugin thread.
 pub(crate) fn next_timer(ctx: GnoblinCtx) -> Result<Option<Duration>, i32> {
     check_ctx(ctx, "next_timer", true)?;
     Ok(session::with(|session| session.next_due_in(is_active)))
 }
 
-/// Brings the wake descriptor in step with the shell thread's session: the next timer of an active generation and the tree link's
-/// descriptor. Shell thread. Free until a shell asks for the descriptor.
+/// Brings the wake descriptor in step with the plugin thread's session: the next timer of an active generation and the tree link's
+/// descriptor. Plugin thread. Free until a plugin asks for the descriptor.
 pub(crate) fn sync_wake() {
     session::with(|session| wake::sync(session.next_due_in(is_active), session.link_fd()));
 }
 
-/// `wake_fd`: a duplicate of the wake descriptor, for the shell to poll.
+/// `wake_fd`: a duplicate of the wake descriptor, for the plugin to poll.
 pub(crate) fn wake_fd(ctx: GnoblinCtx) -> i32 {
     let owner = match check_ctx(ctx, "wake_fd", false) {
         Ok(owner) => owner,
@@ -591,8 +613,8 @@ pub(crate) fn wake_fd(ctx: GnoblinCtx) -> i32 {
             return abi::E_ERR;
         }
     };
-    // From the shell thread the set is brought in step before the shell first polls it; from another thread it is as the shell
-    // thread last left it, and the shell thread's own calls keep it so.
+    // From the plugin thread the set is brought in step before the plugin first polls it; from another thread it is as the plugin
+    // thread last left it, and the plugin thread's own calls keep it so.
     if HOST.check(owner, true).is_ok() {
         sync_wake();
         // Something may have been queued before the set existed.

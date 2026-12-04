@@ -1,5 +1,5 @@
-//! Canary tests of the generation host: the lifetime guarantees a shell relies on, proven with closures standing in for a
-//! shell's callbacks (the dlopen-level proofs are `gnoblin-core-impl`'s `tests/scenarios.rs`).
+//! Canary tests of the generation host: the lifetime guarantees a plugin relies on, proven with closures standing in for a
+//! plugin's callbacks (the dlopen-level proofs are `gnoblin-core-impl`'s `tests/scenarios.rs`).
 //!
 //! Each test is named for the failure it would catch:
 //!
@@ -110,7 +110,7 @@ fn a_callback_of_a_retired_generation_is_never_run_again() {
     let fresh = Probe::default();
     listen(&host, new, &fresh);
     host.publish(7);
-    // The queue is the shell's, not a generation's: what was published while nobody was active goes to the next active
+    // The queue is the plugin's, not a generation's: what was published while nobody was active goes to the next active
     // generation, and only its callback is left to receive it.
     assert_eq!(
         host.dispatch(new, 0),
@@ -326,7 +326,7 @@ fn a_panic_in_a_callback_is_contained_and_the_next_event_is_still_delivered() {
             matches: Box::new(|event: &Event| *event == 1),
             call: Arc::new(move |_| {
                 flag.fetch_add(1, Ordering::SeqCst);
-                panic!("a shell callback panics");
+                panic!("a plugin callback panics");
             }),
         },
         panicking.release(),
@@ -409,10 +409,10 @@ fn a_registration_of_a_staged_generation_receives_nothing_until_it_activates() {
 }
 
 #[test]
-fn shell_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_shell_thread() {
+fn plugin_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_plugin_thread() {
     let host = Arc::new(host());
     let owner = active(&host, "shell");
-    let shell_thread = thread::current().id();
+    let plugin_thread = thread::current().id();
     let ran_on = Arc::new(Mutex::new(None));
 
     let other = {
@@ -452,7 +452,7 @@ fn shell_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_
         )
     );
     assert_eq!(host.dispatch(owner, 100), Ok(1));
-    assert_eq!(*ran_on.lock().unwrap(), Some(shell_thread));
+    assert_eq!(*ran_on.lock().unwrap(), Some(plugin_thread));
 }
 
 #[test]

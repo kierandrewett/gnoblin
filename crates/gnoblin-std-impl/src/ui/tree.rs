@@ -23,6 +23,15 @@ pub(crate) fn all() -> Vec<Rc<Ui>> {
     crate::generation::uis().into_iter().map(|(_, ui)| ui).collect()
 }
 
+/// The toolkit of this thread that `serves` says yes to, in the order the generations were made: a service one plugin started, which a
+/// part of another plugin's toolkit asks for (a frame's menu button opens the window menu).
+pub(crate) fn serving(serves: impl Fn(&Ui) -> bool) -> Option<Rc<Ui>> {
+    crate::generation::uis()
+        .into_iter()
+        .map(|(_, ui)| ui)
+        .find(|ui| serves(ui))
+}
+
 /// Whether the decorations of a generation other than `ctx` are started. The toolkit of a generation that ended is gone, so this
 /// asks only the generations that are still there: the one a reload commits before the old one ends, and the one a failed reload
 /// left staged beside the running one.

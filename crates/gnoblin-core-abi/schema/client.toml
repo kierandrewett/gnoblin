@@ -1,7 +1,7 @@
 # The `client` module of `gnoblin.model`: windows and outputs as objects, and the `gnoblin` service that holds the roots.
 #
 # A `client` is a toplevel window the compositor manages and an `output` a connected display. Both are made and ended by the compositor:
-# a shell never creates one. An object that is gone keeps its last values readable (`alive` is false) and refuses a write.
+# a plugin never creates one. An object that is gone keeps its last values readable (`alive` is false) and refuses a write.
 namespace = "gnoblin.model"
 version = "0.2.0"
 local = true
@@ -342,7 +342,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Who draws the window's frame, as the compositor negotiated it: `server` when the shell's titlebar does, `client` when the client
+# Who draws the window's frame, as the compositor negotiated it: `server` when the plugin's titlebar does, `client` when the client
 # draws its own, `none` for a window nobody frames.
 [[object.property]]
 name = "decoration"
@@ -357,8 +357,8 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# How the compositor answers this window's client when it asks to draw its next frame. It takes effect only while a shell holds
-# the tree, and the compositor sets every window back to `auto` when the shell lets go.
+# How the compositor answers this window's client when it asks to draw its next frame. It takes effect only while a plugin holds
+# the tree, and the compositor sets every window back to `auto` when the plugin lets go.
 [[object.property]]
 name = "frame_policy"
 type = "enum:frame_policy"
@@ -376,7 +376,7 @@ default = 30.0
 raises = ["not_found", "invalid_argument"]
 unit = "Hz"
 
-# Whether the compositor tells the shell when the window's pixels reach the screen: while it is true each frame that draws the
+# Whether the compositor tells the plugin when the window's pixels reach the screen: while it is true each frame that draws the
 # window writes `presented`. False by default, because a window written every frame is a change in every batch.
 [[object.property]]
 name = "report_presented"
@@ -438,7 +438,7 @@ since = "0.2.0"
 raises = ["not_found", "invalid_argument"]
 
 # The size the compositor last published for the window: what the client committed, as against `width` and `height`, which are
-# what the shell asked for.
+# what the plugin asked for.
 [[object.property]]
 name = "committed_size"
 type = "object:size"
@@ -543,7 +543,7 @@ name = "close"
 since = "0.2.0"
 raises = ["not_found"]
 
-# Gives the window the keyboard focus: a write of the seat's `focus`, which is how a shell hands it out.
+# Gives the window the keyboard focus: a write of the seat's `focus`, which is how a plugin hands it out.
 [[object.method]]
 name = "focus"
 since = "0.2.0"
@@ -769,7 +769,7 @@ since = "0.2.0"
 name = "client"
 type = "object:client"
 
-# The window completed its initial setup: told for a window that was there at the start of the shell, and for each one that
+# The window completed its initial setup: told for a window that was there at the start of the plugin, and for each one that
 # arrives.
 [[object.signal]]
 name = "ready"
@@ -892,7 +892,7 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# Whether this is the primary output, the one the stock shell's bars are on.
+# Whether this is the primary output, the one the stock plugin's bars are on.
 [[object.property]]
 name = "primary"
 type = "bool"
@@ -1057,7 +1057,7 @@ type = "object:output"
 name = "error"
 type = "string"
 
-# The output appeared: it was plugged in while the shell ran, or made by the compositor.
+# The output appeared: it was plugged in while the plugin ran, or made by the compositor.
 [[object.signal]]
 name = "connected"
 since = "0.2.0"
@@ -1124,7 +1124,7 @@ type = "object:output"
 name = "geometry"
 type = "object:rect"
 
-# The desktop's object model: the roots every shell starts from. One exists for each generation. The library's other services (the
+# The desktop's object model: the roots every plugin starts from. One exists for each generation. The library's other services (the
 # session, the input manager, dialogs, idle, launches) are added to it by the modules that serve them.
 [[object]]
 name = "gnoblin"
@@ -1244,7 +1244,7 @@ since = "0.2.0"
 readonly = true
 always = true
 
-# The colour scheme, accent, contrast and reduced-motion preferences the session tells its applications, and the shell's override of them
+# The colour scheme, accent, contrast and reduced-motion preferences the session tells its applications, and the plugin's override of them
 # (`appearance` module): `gnoblin.appearance`.
 [[object.property]]
 name = "appearance"
@@ -1260,7 +1260,7 @@ since = "0.2.0"
 returns = "object:build_version"
 
 # The milliseconds an animation of `duration` is to take: 0 while the first seat asks for reduced motion, `duration` when it does not
-# or when the compositor has no seat. A shell passes every duration it animates over through it.
+# or when the compositor has no seat. A plugin passes every duration it animates over through it.
 [[object.method]]
 name = "motion"
 since = "0.2.0"
@@ -1282,7 +1282,7 @@ name = "duration"
 type = "double"
 
 # The live windows that match `query`, in list order; every window when it is left out. For a test a table cannot say, take
-# `clients.to_list()` and filter it in the shell's own language. `find("Window", filter)` is the same call.
+# `clients.to_list()` and filter it in the plugin's own language. `find("Window", filter)` is the same call.
 [[object.method]]
 name = "find_clients"
 since = "0.2.0"
@@ -1607,7 +1607,7 @@ since = "0.2.0"
 name = "client"
 type = "object:client"
 
-# The same as `clients.ready`: the window completed its initial setup: told for a window that was there at the start of the shell,
+# The same as `clients.ready`: the window completed its initial setup: told for a window that was there at the start of the plugin,
 # and for each one that arrives.
 [[object.signal]]
 name = "client_ready"
@@ -1664,7 +1664,7 @@ type = "object:output"
 name = "error"
 type = "string"
 
-# The same as `outputs.connected`: the output appeared: it was plugged in while the shell ran, or made by the compositor.
+# The same as `outputs.connected`: the output appeared: it was plugged in while the plugin ran, or made by the compositor.
 [[object.signal]]
 name = "output_connected"
 since = "0.2.0"

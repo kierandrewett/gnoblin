@@ -1,0 +1,26 @@
+[package]
+name = "gnoblin-fixture-plugin-min"
+description = "Test fixture: a minimal plugin that links only the core SDK. It registers one callback that prints and one that panics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "plugin_min"
+crate-type = ["cdylib"]
+
+[features]
+# Test only: build against the SDK of a hypothetical ABI 1.1 (see `gnoblin-core-abi`).
+next-minor = ["gnoblin/next-minor"]
+# Test only: build against the SDK of a hypothetical ABI 2.0, a plugin the 1.x core must refuse.
+next-major = ["gnoblin/next-major"]
+
+[dependencies]
+gnoblin = { path = "../../../gnoblin", default-features = false }
+
+# The plugin uses the workspace lints, `forbid(unsafe_code)` included: a plugin author writes no unsafe, so the macro's
+# expansion must not need it either.
+[lints]
+workspace = true

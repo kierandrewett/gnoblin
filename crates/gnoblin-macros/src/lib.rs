@@ -1,33 +1,33 @@
-//! The attribute macros of the Gnoblin shell SDK.
+//! The attribute macros of the Gnoblin plugin SDK.
 //!
-//! `#[gnoblin::main]` turns an ordinary function into a shell. The function stays as the author wrote it; the macro adds
-//! the one symbol a native shell exports, `gnoshell_entry_v1`, and the descriptor behind it. Everything the descriptor
-//! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a shell
+//! `#[gnoblin::main]` turns an ordinary function into a native plugin. The function stays as the author wrote it; the macro adds
+//! the one symbol a native plugin exports, `gnoplugin_entry_v1`, and the descriptor behind it. Everything the descriptor
+//! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a plugin
 //! depends on (`::gnoblin::__private`), so the macro emits no `unsafe` and no logic of its own.
 //!
 //! ```ignore
 //! #[gnoblin::main]
 //! fn main(g: &gnoblin::Gnoblin) {
-//!     g.log("hello from a shell");
+//!     g.log("hello from a plugin");
 //! }
 //! ```
 //!
 //! The function takes `&Gnoblin` and returns `()` or `Result<(), E>` for any `E: Display`. An `Err` fails the load and its
 //! text is shown to the user.
 //!
-//! The handle the function receives lives for the whole shell, so the macro reads `g: &Gnoblin` as `g: &'static Gnoblin`: a
-//! closure may keep `g` without cloning it. (A callback the shell gives the root receives the root as its first argument, so it
-//! seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
+//! The handle the function receives lives as long as the plugin's generation, so the macro reads `g: &Gnoblin` as
+//! `g: &'static Gnoblin`: a closure may keep `g` without cloning it. (A callback the plugin gives the root receives the root as its
+//! first argument, so it seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
 //!
 //! The macro is written against `proc_macro` alone, with no `syn`, so the SDK's build graph stays small: it reads the
 //! function's name and nothing else, and leaves type checking to the compiler.
 
 use proc_macro::{Delimiter, Group, Ident, Punct, Spacing, TokenStream, TokenTree};
 
-/// Marks the function that starts a native shell.
+/// Marks the function that starts a native plugin.
 ///
-/// Exactly one function per shell crate carries it. The generated entry point records the function, and the SDK calls it
-/// once per generation on the shell thread with the generation's `Gnoblin` handle.
+/// Exactly one function per plugin crate carries it. The generated entry point records the function, and the SDK calls it
+/// once per generation on the host thread with the generation's `Gnoblin` handle.
 #[proc_macro_attribute]
 pub fn main(args: TokenStream, item: TokenStream) -> TokenStream {
     if !args.is_empty() {
@@ -52,7 +52,7 @@ fn function_name(item: &TokenStream) -> Result<String, &'static str> {
     while let Some(token) = tokens.next() {
         let TokenTree::Ident(ident) = token else { continue };
         match ident.to_string().as_str() {
-            "async" => return Err("#[gnoblin::main] cannot be async: a shell's entry function runs to completion"),
+            "async" => return Err("#[gnoblin::main] cannot be async: a plugin's entry function runs to completion"),
             "fn" => {
                 let Some(TokenTree::Ident(name)) = tokens.next() else {
                     return Err("#[gnoblin::main] must be on a function with a name");
@@ -137,11 +137,11 @@ const _: () = {{
         ::gnoblin::__private::IntoInit::into_init({name}(gnoblin))
     }}
 
-    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinShellEntry =
+    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinPluginEntry =
         ::gnoblin::__private::entry(::gnoblin::__private::GnoblinStr::borrowed(env!("CARGO_PKG_NAME")));
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn gnoshell_entry_v1() -> *const ::gnoblin::__private::GnoblinShellEntry {{
+    pub extern "C" fn gnoplugin_entry_v1() -> *const ::gnoblin::__private::GnoblinPluginEntry {{
         ::gnoblin::__private::set_user(__gnoblin_user);
         &__GNOBLIN_ENTRY
     }}

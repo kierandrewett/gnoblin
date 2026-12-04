@@ -1,13 +1,13 @@
-//! What the shell host's mailbox carries: one event type for everything a shell can wait for.
+//! What the plugin host's mailbox carries: one event type for everything a plugin can wait for.
 //!
-//! The compositor side publishes [`SignalDelivery`]s (any thread, through `host::publish`). The shell thread's own pump adds the
+//! The compositor side publishes [`SignalDelivery`]s (any thread, through `host::publish`). The plugin thread's own pump adds the
 //! rest, from what the tree link and the clock bring: a change of the tree, an event of an input claim, the answer to a call, a
 //! timer that fell due, the end of a program. Each registration's `matches` function picks the events that are for it, so a new
 //! kind of registration needs no change to the host.
 
 use crate::values::OwnedValue;
 
-/// A signal to deliver to the shell, by class and signal id.
+/// A signal to deliver to the plugin, by class and signal id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SignalDelivery {
     /// The catalog class id.
@@ -79,7 +79,7 @@ pub struct AnswerNotice {
     pub error: String,
 }
 
-/// How a program the shell started ended.
+/// How a program the plugin started ended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExitNotice {
     /// The process, as `spawn` numbered it.
@@ -116,7 +116,7 @@ pub enum OwnerNotice {
     IdleGone(String),
 }
 
-/// What the shell's slot connection learned: the requests the compositor offers to a slot the shell claimed.
+/// What the plugin's slot connection learned: the requests the compositor offers to a slot the plugin claimed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SlotNotice {
     /// A request was offered to a slot this connection claimed.
@@ -149,7 +149,7 @@ pub enum SlotNotice {
 
 /// Everything a registration can be told.
 #[derive(Clone, Debug, PartialEq)]
-pub enum ShellEvent {
+pub enum PluginEvent {
     /// A signal of the compositor or of the tree.
     Signal(SignalDelivery),
     /// A change of the tree.

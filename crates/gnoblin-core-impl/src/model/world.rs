@@ -14,7 +14,7 @@ use gnoblin_tree_client::session::WriteError;
 use gnoblin_tree_client::tree_mirror::TxError;
 
 use super::values::{self, class_name, live, nodes_of, published, record, rect, tree_class};
-use crate::events::ShellEvent;
+use crate::events::PluginEvent;
 use crate::values::OwnedValue;
 
 /// The properties a window keeps readable after it is gone.
@@ -287,13 +287,13 @@ fn output_seen(node: u64, class: u32) -> OutputSeen {
     }
 }
 
-/// A collection: a root the compositor fills, a list a shell keeps, or a selection of another collection.
+/// A collection: a root the compositor fills, a list a plugin keeps, or a selection of another collection.
 pub(super) struct CollState {
     pub(super) kind: CollKind,
     /// The collection a selection narrows.
     pub(super) parent: Option<Obj>,
     pub(super) query: Option<ModelQuery>,
-    /// The query record a selection was made with, as the shell gave it: what `query` reads back, so a library that styles the
+    /// The query record a selection was made with, as the plugin gave it: what `query` reads back, so a library that styles the
     /// selection matches the same windows.
     pub(super) query_record: Val,
     /// The members of a root or a list, in order.
@@ -437,11 +437,11 @@ pub(super) struct World {
     pub(super) outputs: HashMap<u64, Obj>,
     /// The selections, in the order they were made.
     pub(super) tracked: Vec<Obj>,
-    /// The lists of windows a shell keeps, in the order they were made.
+    /// The lists of windows a plugin keeps, in the order they were made.
     pub(super) lists: Vec<Obj>,
     pub(super) booted: bool,
     pub(super) opened: bool,
-    /// The windows that were there when the shell started: told `ready` once it has.
+    /// The windows that were there when the plugin started: told `ready` once it has.
     pub(super) preexisting: Vec<Obj>,
     /// The windows in the order they were last focused.
     pub(super) focus: Vec<Obj>,
@@ -496,7 +496,7 @@ impl World {
         Ok(())
     }
 
-    /// The shell opened: the windows that were there are told `ready`.
+    /// The plugin opened: the windows that were there are told `ready`.
     pub(super) fn open(&mut self, cx: &Cx<'_>) {
         if self.opened || !self.booted {
             return;
@@ -822,13 +822,13 @@ pub(super) struct PumpBatch {
 }
 
 impl PumpBatch {
-    pub(super) fn of(events: &[ShellEvent]) -> PumpBatch {
+    pub(super) fn of(events: &[PluginEvent]) -> PumpBatch {
         let mut batch = PumpBatch::default();
         let tree = crate::catalog::class_id("tree");
         let pointer = tree.and_then(|class| crate::catalog::signal_id(class, "event"));
         for event in events {
             match event {
-                ShellEvent::Node(notice) => {
+                PluginEvent::Node(notice) => {
                     let Some(class) = crate::catalog::class(notice.class) else {
                         continue;
                     };
@@ -848,8 +848,8 @@ impl PumpBatch {
                         _ => {}
                     }
                 }
-                ShellEvent::Answer(answer) => batch.answers.push((answer.token, answer.error.clone())),
-                ShellEvent::Signal(signal) if Some(signal.class) == tree && Some(signal.signal) == pointer => {
+                PluginEvent::Answer(answer) => batch.answers.push((answer.token, answer.error.clone())),
+                PluginEvent::Signal(signal) if Some(signal.class) == tree && Some(signal.signal) == pointer => {
                     // The schema's field order: frame, seq, node, kind, x, y, button.
                     if let [_, _, _, OwnedValue::Text(kind), x, y, button, ..] = signal.values.as_slice() {
                         batch.pointer.push((
@@ -959,7 +959,7 @@ impl World {
         Ok(())
     }
 
-    /// The turn: what the compositor sent and the shell's own turn, in the order the TypeScript library took them.
+    /// The turn: what the compositor sent and the plugin's own turn, in the order the TypeScript library took them.
     pub(super) fn turn(&mut self, cx: &Cx<'_>, batch: PumpBatch) -> Res<()> {
         if !batch.is_empty() || !self.booted {
             self.plan(cx, batch)?;
@@ -977,7 +977,7 @@ pub(super) fn gone(what: &str, id: u64, member: &str, noun: &str) -> Fail {
 
 /// The failure of a write or a call the tree refused before it was sent. `target` names the node and member; the error of the tree says
 /// why, and the code follows it: a node that is not there is `not_found`, an id that is in use `already_exists`, a move that would make a
-/// node its own ancestor `invalid_argument`, the root `denied` and a shell with no ids left `unavailable`. The ABI code stays
+/// node its own ancestor `invalid_argument`, the root `denied` and a plugin with no ids left `unavailable`. The ABI code stays
 /// `E_NO_SUCH_NODE`, as it was for each of them.
 pub(super) fn write_fail(target: &str, error: &WriteError) -> Fail {
     let code = match error {
@@ -990,7 +990,7 @@ pub(super) fn write_fail(target: &str, error: &WriteError) -> Fail {
     Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: {error}")).with_code(code)
 }
 
-/// The failure of a call made before the shell attached to the tree (`invalid_state`): the code and the words the session gave.
+/// The failure of a call made before the plugin attached to the tree (`invalid_state`): the code and the words the session gave.
 pub(super) fn detached((code, text): (i32, String)) -> Fail {
     Fail::new(code, text).with_code(ErrorCode::InvalidState)
 }

@@ -1,16 +1,14 @@
-//! The compositor and shell roles, served from the library: what `gnoblin_main` runs.
+//! The compositor and check roles, served from the library: what `gnoblin_main` runs.
 //!
-//! The `gnoblin` launcher is a thin program: it parses the command line, resolves the shell, runs the guardian and the
-//! services itself, and hands `--role compositor` or `--role shell` to the core, which links the compositor, the compat
-//! adapters and the shell host. The compositor role reads the logging configuration and installs the log of the
-//! compositor process (the log is a per-library singleton, so the copy that logs the compositor's records must be installed
-//! by the library that holds them), builds the [`SessionConfig`] from the environment and the documents, optionally adds
-//! the in-process shell, and runs the session until it ends. The shell role is the same shell host in a process of its own
-//! (`--isolate`): it attaches to the compositor over its socket ([`crate::shell_role`]).
+//! The `gnoblin` launcher is a thin program: it parses the command line, runs the guardian and the services itself, and hands
+//! `--role compositor` or `--role check` to the core, which links the compositor, the compat adapters and the plugin host. The
+//! compositor role reads the logging configuration and installs the log of the compositor process (the log is a per-library
+//! singleton, so the copy that logs the compositor's records must be installed by the library that holds them), builds the
+//! [`SessionConfig`] from the environment and the documents, adds the plugin host thread, and runs the session until it ends. The
+//! plugin host loads the plugins `config.kdl` enables and the ones the command line adds ([`crate::native_plugin`]).
 //!
-//! The command line is the launcher's, forwarded as it was parsed: the program name, `--role compositor`, `--role shell` or
-//! `--role check`, the flag `--watch`, and at most one positional argument, the path of a shell module. Nothing else is
-//! accepted, so the two parsers cannot disagree about a flag.
+//! The command line is the launcher's, forwarded as it was parsed: the program name, `--role compositor` or `--role check`, the flag
+//! `--watch`, and `--plugin PATH` any number of times. Nothing else is accepted, so the two parsers cannot disagree about a flag.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -22,7 +20,8 @@ use gnoblin_compositor::{
 use gnoblin_log::ProcessRole;
 use gnoblin_log::init::{Console, LogOptions, LogSettings, init};
 
-use crate::{log, native_shell};
+use crate::native_plugin::CommandLine;
+use crate::{log, native_plugin};
 
 /// The exit code of a command line the core does not serve, as the launcher's own usage errors.
 pub const EXIT_USAGE: i32 = 2;
@@ -33,21 +32,17 @@ pub const EXIT_FAILED: i32 = 1;
 /// Which role the core serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoreRole {
-    /// The compositor, with the shell in its process when it is given a module.
+    /// The compositor, with the plugin host in its process.
     Compositor,
-    /// The shell host in a process of its own.
-    Shell,
-    /// The dry run of a shell module over a tree with nothing in it (`check_role`).
+    /// The dry run of one plugin module over a tree with nothing in it (`check_role`).
     Check,
 }
 
-/// The module a shell runs and how it is loaded and watched.
+/// The module the dry run loads.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShellModule {
+pub struct PluginModule {
     /// The module file.
     pub path: PathBuf,
-    /// Reload the shell when its module changes (`--watch`).
-    pub watch: bool,
 }
 
 /// What the launcher asked the core to do.
@@ -55,59 +50,57 @@ pub struct ShellModule {
 pub struct CoreRequest {
     /// The role.
     pub role: CoreRole,
-    /// The shell module: for the compositor, the shell to run in its process (`None` runs the compositor alone); for the
-    /// shell role, always there.
-    pub shell: Option<ShellModule>,
+    /// The plugins the command line adds (`--plugin PATH`, in order) and whether they are watched (`--watch`).
+    pub plugins: CommandLine,
 }
 
-/// Reads the command line the launcher forwards:
-/// `<program> --role compositor|shell|check [--watch] [PATH]`.
+/// Reads the command line the launcher forwards: `<program> --role compositor|check [--watch] [--plugin PATH]...`.
 ///
 /// # Errors
 ///
-/// The text to print: a role this core does not serve, a flag it does not know, a second positional argument, flags with no
-/// module to apply to, or a shell role with no module.
+/// The text to print: a role this core does not serve, a flag it does not know, a positional argument, `--watch` with no plugin to
+/// apply to, or a check role without exactly one plugin.
 pub fn parse(args: &[OsString]) -> Result<CoreRequest, String> {
     let mut words = args.iter().skip(1);
     let mut role = None;
-    let mut path = None;
-    let mut watch = false;
+    let mut plugins = CommandLine::default();
     while let Some(word) = words.next() {
         let text = word.to_string_lossy();
         if text == "--role" {
             let name = words.next().map(|name| name.to_string_lossy().into_owned());
             role = Some(match name.as_deref() {
                 Some("compositor") => CoreRole::Compositor,
-                Some("shell") => CoreRole::Shell,
                 Some("check") => CoreRole::Check,
                 other => {
                     return Err(format!(
-                        "the core serves `--role compositor`, `--role shell` and `--role check`, not `--role {}`",
+                        "the core serves `--role compositor` and `--role check`, not `--role {}`",
                         other.unwrap_or_default()
                     ));
                 }
             });
         } else if text == "--watch" {
-            watch = true;
+            plugins.watch = true;
+        } else if text == "--plugin" {
+            let Some(path) = words.next() else {
+                return Err("`--plugin` needs the plugin module's path".to_owned());
+            };
+            plugins.plugins.push(PathBuf::from(path));
         } else if text.starts_with('-') && text.len() > 1 {
             return Err(format!("the core does not know the flag `{text}`"));
-        } else if path.replace(PathBuf::from(word)).is_some() {
-            return Err("the core takes one shell path".to_owned());
+        } else {
+            return Err(format!("the core takes plugins as `--plugin PATH`, not `{text}`"));
         }
     }
     let Some(role) = role else {
-        return Err(
-            "the core serves `--role compositor`, `--role shell` and `--role check`; no role was named".to_owned(),
-        );
+        return Err("the core serves `--role compositor` and `--role check`; no role was named".to_owned());
     };
-    let shell = match path {
-        Some(path) => Some(ShellModule { path, watch }),
-        None if role == CoreRole::Shell => return Err("`--role shell` needs the shell module's path".to_owned()),
-        None if role == CoreRole::Check => return Err("`--role check` needs the shell module's path".to_owned()),
-        None if watch => return Err("`--watch` applies to a shell module, and none was given".to_owned()),
-        None => None,
-    };
-    Ok(CoreRequest { role, shell })
+    if plugins.watch && plugins.plugins.is_empty() {
+        return Err("`--watch` applies to the plugins named with `--plugin`, and none was given".to_owned());
+    }
+    if role == CoreRole::Check && plugins.plugins.len() != 1 {
+        return Err("`--role check` loads one plugin: give it as `--plugin PATH`".to_owned());
+    }
+    Ok(CoreRequest { role, plugins })
 }
 
 /// Serves the request and returns the process's exit code. Runs on the calling thread until the session ends.
@@ -135,9 +128,10 @@ pub fn run(args: &[OsString]) -> i32 {
         guard
     });
     match request.role {
-        CoreRole::Compositor => serve(request.shell),
-        CoreRole::Shell => crate::shell_role::serve_isolated(request.shell.expect("the shell role was given a module")),
-        CoreRole::Check => crate::check_role::serve(&request.shell.expect("the check role was given a module")),
+        CoreRole::Compositor => serve(request.plugins),
+        CoreRole::Check => crate::check_role::serve(&PluginModule {
+            path: request.plugins.plugins[0].clone(),
+        }),
     }
 }
 
@@ -167,8 +161,8 @@ fn log_options(logging: &Logging) -> LogOptions {
     options
 }
 
-/// Runs the compositor in the foreground, with the shell the request names in process.
-fn serve(shell: Option<ShellModule>) -> i32 {
+/// Runs the compositor in the foreground, with the plugin host in its process.
+fn serve(plugins: CommandLine) -> i32 {
     // The guardian keeps one control socket open to this process and sends each privileged child's connection down it,
     // tagged with the role it was made for. A control socket that cannot be adopted is a refusal rather than a session
     // without privileged children: every child the guardian starts after it would talk into a socket nobody reads.
@@ -203,15 +197,10 @@ fn serve(shell: Option<ShellModule>) -> i32 {
         return EXIT_FAILED;
     }
     // The providers std registers (window management, portal dialogs, the visual settings) are put in the process's slots,
-    // which the session takes when it serves.
+    // which the session takes when it serves. Std itself is opened on the plugin host thread, where its one object model is
+    // shared by every plugin.
     config.providers = crate::providers::slots();
-    match shell {
-        // A shell given on the command line decides for itself whether to load std (its `open` registers std's defaults), so
-        // a shell that does not runs the core's own defaults.
-        Some(module) => config.shell = Some(native_shell::spec(module)),
-        // No shell in this process: the compositor opens std for the stock session.
-        None => crate::std_host::install_stock(),
-    }
+    config.shell = Some(native_plugin::spec(plugins));
     match Compositor::run(config) {
         Ok(SessionEnd::Stopped) => 0,
         // The guardian reads this code as a logout and ends the session rather than restarting it.
@@ -231,72 +220,67 @@ mod tests {
         words.iter().map(OsString::from).collect()
     }
 
-    fn module(path: &str) -> ShellModule {
-        ShellModule {
-            path: PathBuf::from(path),
-            watch: false,
-        }
-    }
-
     #[test]
-    fn the_compositor_role_with_no_shell_is_a_request_for_none() {
+    fn the_compositor_role_with_no_plugin_adds_none() {
         assert_eq!(
             parse(&args(&["gnoblin", "--role", "compositor"])),
             Ok(CoreRequest {
                 role: CoreRole::Compositor,
-                shell: None
+                plugins: CommandLine::default(),
             })
         );
     }
 
     #[test]
-    fn a_positional_argument_is_the_shell_path() {
+    fn each_plugin_flag_adds_a_plugin_in_order() {
         assert_eq!(
-            parse(&args(&["gnoblin", "--role", "compositor", "/x/libshell.so"])),
+            parse(&args(&[
+                "gnoblin",
+                "--role",
+                "compositor",
+                "--watch",
+                "--plugin",
+                "/x/liba.so",
+                "--plugin",
+                "/x/libb.so"
+            ])),
             Ok(CoreRequest {
                 role: CoreRole::Compositor,
-                shell: Some(module("/x/libshell.so"))
-            })
-        );
-    }
-
-    #[test]
-    fn the_flags_of_a_module_come_before_its_path() {
-        assert_eq!(
-            parse(&args(&["gnoblin", "--role", "shell", "--watch", "/x/libshell.so"])),
-            Ok(CoreRequest {
-                role: CoreRole::Shell,
-                shell: Some(ShellModule {
-                    path: PathBuf::from("/x/libshell.so"),
+                plugins: CommandLine {
+                    plugins: vec![PathBuf::from("/x/liba.so"), PathBuf::from("/x/libb.so")],
                     watch: true,
-                })
+                },
             })
         );
     }
 
     #[test]
-    fn the_check_role_takes_a_module_and_refuses_to_run_without_one() {
+    fn the_check_role_takes_one_plugin_and_refuses_to_run_without_one() {
         assert_eq!(
-            parse(&args(&["gnoblin", "--role", "check", "/x/libshell.so"])),
+            parse(&args(&["gnoblin", "--role", "check", "--plugin", "/x/libplugin.so"])),
             Ok(CoreRequest {
                 role: CoreRole::Check,
-                shell: Some(module("/x/libshell.so"))
+                plugins: CommandLine {
+                    plugins: vec![PathBuf::from("/x/libplugin.so")],
+                    watch: false,
+                },
             })
         );
         assert!(parse(&args(&["gnoblin", "--role", "check"])).is_err());
     }
 
     #[test]
-    fn another_role_a_flag_a_second_path_or_a_flag_without_a_path_is_refused() {
+    fn another_role_a_flag_a_positional_path_or_a_watch_without_a_plugin_is_refused() {
         for bad in [
             &["gnoblin", "--role", "services"][..],
+            &["gnoblin", "--role", "plugin"][..],
             &["gnoblin", "--role"][..],
             &["gnoblin", "--role", "compositor", "--isolate"][..],
-            &["gnoblin", "--role", "compositor", "a.so", "b.so"][..],
-            &["gnoblin", "a.so"][..],
-            &["gnoblin", "--role", "shell"][..],
+            &["gnoblin", "--role", "compositor", "a.so"][..],
+            &["gnoblin", "--role", "compositor", "--plugin"][..],
+            &["gnoblin", "--plugin", "a.so"][..],
             &["gnoblin", "--role", "compositor", "--watch"][..],
-            &["gnoblin", "--role", "compositor", "--language"][..],
+            &["gnoblin", "--role", "check", "--plugin", "a.so", "--plugin", "b.so"][..],
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }

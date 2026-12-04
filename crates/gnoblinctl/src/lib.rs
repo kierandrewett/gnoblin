@@ -92,7 +92,7 @@ mod connection;
 mod dump;
 mod logs;
 mod output;
-mod shell;
+mod plugin;
 mod tree;
 mod value;
 mod verbs;
@@ -134,10 +134,6 @@ pub fn run(
         cli::Invocation::IpcDump { source } => dump::run(&source, out, err),
         cli::Invocation::Completions { shell, output } => completions(shell, output, out, err),
         cli::Invocation::Log { request } => logs::run(&request, out, err),
-        cli::Invocation::ShellList { json } => match shell::list(json, out) {
-            Ok(code) => code,
-            Err(failure) => failure.report(err, json),
-        },
         cli::Invocation::Verb {
             verb: verbs::Verb::ConfigValidate { path },
             json,
