@@ -32,12 +32,20 @@ const BUTTON_RIGHT: u32 = 0x111;
 /// The size of the headless output.
 pub(super) const SCREEN: (u32, u32) = (1024, 768);
 
+/// What a session's `config.kdl` holds for clients the test does not dispatch: the compositor does not ping. A test's window is a
+/// client the test thread reads from only when it asks it something, so its pings go unanswered; once the session has run for the
+/// check-alive timeout (5 s, which a loaded machine reaches in any of these tests) the window is marked unresponsive and the alerts
+/// plugin opens its not-responding alert, which takes the keyboard from the menu or the keyboard mode under test.
+pub(super) const NO_PINGS: &str = "window-management {\n    check-alive-timeout 0\n}\n";
+
 /// Starts the session with the bundled plugins and waits until it serves. The prefix is the session's install: keep it for the session's
 /// life, bound before the session so it is dropped after it.
 fn start() -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
-    let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", NO_PINGS);
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
     session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")
@@ -697,10 +705,15 @@ fn choose(session: &mut Gnoblin, pointer: &mut Pointer, label: &str) {
     session.wait_for(&format!("{label} closes the menu"), |session| !menu_open(session));
 }
 
+/// Whether a transition is playing: the library holds a `tween` node while the compositor plays the tracks of a transition (a
+/// workspace slide is one), and drops it once the compositor says they have all ended.
+fn transition_playing(session: &Gnoblin) -> bool {
+    snapshot(&session.ipc()).iter().any(|node| node.class == "tween")
+}
+
 /// Shows the workspace at `key`'s position with Super, and waits until the window of `app` is hidden, or (`back_at`) shown where it was
 /// and the slide that brings it there is over. The tree holds a sliding window at rest from the start, while the compositor still
-/// carries it across the output: a press during the slide lands where the window is passing. The slide is not in the tree, so its
-/// length (250 ms) is waited out, with room to spare.
+/// carries it across the output: a press during the slide lands where the window is passing.
 fn switch(session: &mut Gnoblin, keys: &mut Typist, key: u32, app: &str, back_at: Option<Rect4>) {
     keys.super_plus(key);
     match back_at {
@@ -709,7 +722,9 @@ fn switch(session: &mut Gnoblin, keys: &mut Typist, key: u32, app: &str, back_at
                 &format!("{app} is back at {rest:?} after Super+{}", key - 1),
                 |session| shown(session, app) && rect_of(session, app) == Some(rest),
             );
-            std::thread::sleep(std::time::Duration::from_millis(600));
+            session.wait_for(&format!("the slide of Super+{} is over", key - 1), |session| {
+                !transition_playing(session)
+            });
         }
         None => session.wait_for(&format!("{app} is hidden after Super+{}", key - 1), |session| {
             !shown(session, app)
@@ -797,7 +812,8 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
         submenu = label_of(session, "Move to workspace");
         submenu.is_some()
     });
-    let (x, y) = middle(submenu.expect("the entry"));
+    let entry = submenu.expect("the entry");
+    let (x, y) = middle(entry);
     pointer.move_to(x, y);
     session.wait_for(
         "the pointer on Move to workspace opens the list of workspaces",
@@ -807,6 +823,9 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     session.wait_for("Escape closes the list", |session| {
         menu_open(session) && label_of(session, "Workspace 4").is_none()
     });
+    // The pointer moving onto another part of the same row (left of the label: the row's check column) does not open the list the
+    // keyboard closed: the next Escape closes the menu.
+    pointer.move_to((entry.0 - 2.0) as u32, y);
     keys.tap(KEY_ESCAPE);
     session.wait_for("a second Escape closes the menu", |session| !menu_open(session));
 
@@ -815,6 +834,9 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     open_menu(&mut session, &mut pointer, "menu", "the menu opens for Move");
     choose(&mut session, &mut pointer, "Move");
     session.wait_for("Move starts the keyboard move", |session| shows(session, MOVE_HINT));
+    session.wait_for("the keyboard move holds the keyboard", |session| {
+        !flag_of(&session.ipc(), "menu", "focused")
+    });
     step_to(&mut session, &mut keys, KEY_RIGHT, "menu", (x + 16.0, y, width, height));
     keys.tap(KEY_ENTER);
     session.wait_for("Return ends the move", |session| !shows(session, MOVE_HINT));
@@ -823,11 +845,15 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
         Some((x + 16.0, y, width, height)),
         "Return keeps the place"
     );
+    wait_focused(&mut session, "menu");
 
     open_menu(&mut session, &mut pointer, "menu", "the menu opens for Resize");
     choose(&mut session, &mut pointer, "Resize");
     session.wait_for("Resize starts the keyboard resize", |session| {
         shows(session, RESIZE_HINT)
+    });
+    session.wait_for("the keyboard resize holds the keyboard", |session| {
+        !flag_of(&session.ipc(), "menu", "focused")
     });
     step_to(
         &mut session,
@@ -840,6 +866,7 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     session.wait_for("Escape ends the resize and puts the size back", |session| {
         !shows(session, RESIZE_HINT) && rect_of(session, "menu") == Some((x + 16.0, y, width, height))
     });
+    wait_focused(&mut session, "menu");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
