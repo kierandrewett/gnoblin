@@ -270,8 +270,12 @@ fn layout_pass(std: &Rc<Std>, g: &Host) {
     }
     let plays = {
         let mut st = std.st.borrow_mut();
-        let focus = nodes::focused_window(&st.g, &st.clients);
-        st.last_focus = focus;
+        // The window that had the keyboard stays `last_focus` until another takes it: the compositor drops the keyboard the moment a
+        // window closes, while the window's node is still in the tree (its picture fades out), so its close still hands the keyboard
+        // on (`client_destroyed`).
+        if let Some(focus) = nodes::focused_window(&st.g, &st.clients) {
+            st.last_focus = Some(focus);
+        }
         let plays = st.start_slides();
         st.sync_visibility();
         plays

@@ -166,6 +166,42 @@ fn a_click_on_the_titlebar_of_a_window_under_another_focuses_and_raises_it() {
 }
 
 #[test]
+fn closing_the_focused_window_gives_the_keyboard_to_another_window_of_its_workspace() {
+    // gnoblin-81rw: after the focused window closed, no window had the keyboard.
+    let (_prefix, mut session) = start();
+    let mut first_client = open(&mut session, "first", (500, 400));
+    let mut second = open(&mut session, "second", (500, 400));
+    wait_focused(&mut session, "second");
+    second.close_window(0);
+    session.wait_for("the closed window left the tree", |session| {
+        window_of(session, "second").is_none()
+    });
+    wait_focused(&mut session, "first");
+
+    // A window focused by a click, then closed, hands the keyboard on too.
+    let _third = open(&mut session, "third", (500, 400));
+    wait_focused(&mut session, "third");
+    let first = window_of(&session, "first").expect("the first window");
+    let third = window_of(&session, "third").expect("the third window");
+    // A spot on the first window's content that the third does not cover.
+    let spot = if first.x + 20.0 < third.x {
+        (first.x + 10.0, first.y + first.height / 2.0)
+    } else {
+        (first.x + first.width / 2.0, first.y + first.height - 10.0)
+    };
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(spot.0 as u32, spot.1 as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(&mut session, "first");
+    first_client.close_window(0);
+    session.wait_for("the first window left the tree", |session| {
+        window_of(session, "first").is_none()
+    });
+    wait_focused(&mut session, "third");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
 fn the_launcher_gives_the_keyboard_back_when_it_closes() {
     // gnoblin-x5wt: after Escape, or a launch, typing went nowhere until a click.
     let (_prefix, mut session) = start();

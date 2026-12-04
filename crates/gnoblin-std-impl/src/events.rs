@@ -154,6 +154,9 @@ impl State {
             }
         }
         self.clients.retain(|one| *one != id);
+        if was_focused {
+            self.last_focus = None;
+        }
         self.unverified.remove(&id);
         let root = self.roots[0];
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
