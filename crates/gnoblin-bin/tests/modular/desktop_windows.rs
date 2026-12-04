@@ -13,6 +13,12 @@ const KEY_ENTER: u32 = 28;
 const KEY_H: u32 = 35;
 const KEY_Z: u32 = 44;
 const KEY_SPACE: u32 = 57;
+const KEY_F7: u32 = 65;
+const KEY_F8: u32 = 66;
+const KEY_UP: u32 = 103;
+const KEY_LEFT: u32 = 105;
+const KEY_RIGHT: u32 = 106;
+const KEY_DOWN: u32 = 108;
 
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
@@ -381,5 +387,90 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
     session.wait_for("leaving the handle gives the cursor back", |session| {
         cursor_shape(session).is_empty()
     });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The rectangle of the window of `app`: x, y, width, height.
+fn rect_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f64)> {
+    window_of(session, app).map(|window| (window.x, window.y, window.width, window.height))
+}
+
+/// Whether a canvas of the shell paints `text`.
+fn shows(session: &Gnoblin, text: &str) -> bool {
+    snapshot(&session.ipc())
+        .iter()
+        .any(|node| node.class == "canvas" && paint_of(node).contains(text))
+}
+
+/// What the keyboard mode shows while it moves, and while it resizes.
+const MOVE_HINT: &str = "Move: arrow keys";
+const RESIZE_HINT: &str = "Resize: arrow keys";
+
+/// Presses `key`, waits until the window of `app` changes, and checks that it has `expected`.
+fn step_to(session: &mut Gnoblin, keys: &mut Typist, key: u32, app: &str, expected: (f64, f64, f64, f64)) {
+    let before = rect_of(session, app);
+    keys.tap(key);
+    session.wait_for(&format!("{app} moves from {before:?}"), |session| {
+        rect_of(session, app) != before
+    });
+    assert_eq!(rect_of(session, app), Some(expected), "{app} after the key");
+}
+
+#[test]
+fn alt_f7_and_alt_f8_move_and_resize_a_window_with_the_keys_return_keeps_it_and_escape_puts_it_back() {
+    // Alt+F7 moves the focused window with the arrow keys and Alt+F8 resizes it, 16 pixels a key. Return keeps the change, Escape puts
+    // the window back where the mode found it, and either way the window has the keyboard again.
+    let (_prefix, mut session) = start();
+    let _window = open(&mut session, "keys", (400, 300));
+    wait_focused(&mut session, "keys");
+    let (x, _, width, height) = rect_of(&session, "keys").expect("the window");
+    let mut keys = Typist::connect(&session.wayland());
+
+    keys.alt_plus(KEY_F7);
+    session.wait_for("Alt+F7 starts the move", |session| shows(session, MOVE_HINT));
+    // The first key may also bring the titlebar onto the work area, so the steps after it are measured from where it left the window.
+    let start = rect_of(&session, "keys");
+    keys.tap(KEY_DOWN);
+    session.wait_for("Down moves the window", |session| rect_of(session, "keys") != start);
+    let (_, y, _, _) = rect_of(&session, "keys").expect("the window");
+    assert_eq!(
+        rect_of(&session, "keys"),
+        Some((x, y, width, height)),
+        "Down moves the window down only"
+    );
+    step_to(&mut session, &mut keys, KEY_RIGHT, "keys", (x + 16.0, y, width, height));
+    step_to(
+        &mut session,
+        &mut keys,
+        KEY_DOWN,
+        "keys",
+        (x + 16.0, y + 16.0, width, height),
+    );
+    keys.tap(KEY_ENTER);
+    session.wait_for("Return ends the move", |session| !shows(session, MOVE_HINT));
+    assert_eq!(
+        rect_of(&session, "keys"),
+        Some((x + 16.0, y + 16.0, width, height)),
+        "Return keeps the place"
+    );
+    wait_focused(&mut session, "keys");
+
+    let (x, y) = (x + 16.0, y + 16.0);
+    keys.alt_plus(KEY_F8);
+    session.wait_for("Alt+F8 starts the resize", |session| shows(session, RESIZE_HINT));
+    step_to(&mut session, &mut keys, KEY_DOWN, "keys", (x, y, width, height + 16.0));
+    step_to(
+        &mut session,
+        &mut keys,
+        KEY_LEFT,
+        "keys",
+        (x, y, width - 16.0, height + 16.0),
+    );
+    step_to(&mut session, &mut keys, KEY_UP, "keys", (x, y, width - 16.0, height));
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape ends the resize and puts the size back", |session| {
+        !shows(session, RESIZE_HINT) && rect_of(session, "keys") == Some((x, y, width, height))
+    });
+    wait_focused(&mut session, "keys");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

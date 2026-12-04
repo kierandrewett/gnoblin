@@ -449,8 +449,13 @@ impl Compositor {
         // The X11 factory outlives this start: a commit that changes the `xwayland` table builds the
         // next server through it, so the search path and the XSETTINGS owner stay the same.
         let xwayland_path = config.xwayland_path.take().or_else(|| std::env::var_os("PATH"));
-        let mut xwayland_factory =
-            xwayland::factory(xwayland_path.clone(), config.xsettings.take(), Arc::clone(&reporter));
+        let x11_status = Arc::new(std::sync::Mutex::new(xwayland::X11Status::default()));
+        let mut xwayland_factory = xwayland::factory(
+            xwayland_path.clone(),
+            config.xsettings.take(),
+            Arc::clone(&reporter),
+            Arc::clone(&x11_status),
+        );
         let applied = config.xwayland.clone();
         let server = match xwayland_factory(applied.clone()) {
             // No X11: the server has no X server, no grab manager and no process.
@@ -505,6 +510,7 @@ impl Compositor {
                     xwayland_path,
                     xwayland_factory,
                     Arc::clone(&reporter),
+                    x11_status,
                 ),
                 power: config.power.take(),
                 started_with: config.started_with.take().unwrap_or_else(|| {

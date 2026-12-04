@@ -11,6 +11,7 @@
 //! | the workspaces `config.kdl` declares, in order, else `1` to `4`; each floating | `Workspace`, `FloatingLayout`   |
 //! | a titlebar and edge and corner resize handles on every window    | `Decorations`                   |
 //! | the window menu, with Always on top                              | `WindowMenus`                   |
+//! | Alt+F7 moves and Alt+F8 resizes the focused window with the arrow keys; Return keeps it, Escape puts it back | `Repositioning` |
 //! | the not-responding alert: Wait or Force quit                     | `NotRespondingAlerts`           |
 //! | the answers to maximise, minimise, fullscreen, close, move, resize | `WindowState`                 |
 //! | Super+drag moves a window, Super+right-drag resizes it           | `MoveBinding`, `ResizeBinding`  |
@@ -32,9 +33,9 @@ use gnoblin::services::notifications::{Notifications, ServerOptions};
 use gnoblin::services::prelude::ObjectsServicesExt as _;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
-    Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, ResizeBinding,
-    ResizeBindingOptions, ShowOptions, StripLayout, Toast, WindowMenus, WindowState, Workspace, WorkspaceOptions,
-    WorkspaceSlideBinding, WorkspaceSlideBindingOptions, Workspaces,
+    Decorations, FloatingLayout, Launcher, MoveBinding, MoveBindingOptions, NotRespondingAlerts, Repositioning,
+    ResizeBinding, ResizeBindingOptions, ShowOptions, StripLayout, Toast, WindowMenus, WindowState, Workspace,
+    WorkspaceOptions, WorkspaceSlideBinding, WorkspaceSlideBindingOptions, Workspaces,
 };
 
 /// The workspaces the desktop makes when the configuration declares none, by id. The first is shown until another is selected.
@@ -42,6 +43,10 @@ const DEFAULT_WORKSPACES: [&str; 4] = ["1", "2", "3", "4"];
 
 /// The key that brings a minimised window back.
 const RESTORE_KEY: &str = "Super+Shift+H";
+
+/// The keys that move and resize the focused window with the arrow keys.
+const MOVE_KEY: &str = "Alt+F7";
+const RESIZE_KEY: &str = "Alt+F8";
 
 /// How far outside a window's edges its resize handles reach, in pixels.
 const RESIZE_REACH: f64 = 6.0;
@@ -122,6 +127,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     decorations.set_resize_handles(RESIZE_REACH)?;
     decorations.start()?;
     WindowMenus::get(&objects)?.start()?;
+    // Alt+F7 and Alt+F8 below, and the window menu's Move and Resize: the arrow keys move or resize the window, Return keeps it, Escape
+    // puts it back.
+    Repositioning::get(&objects)?.start()?;
     NotRespondingAlerts::get(&objects)?.start()?;
     WindowState::get(&objects)?.start()?;
 
@@ -243,6 +251,25 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }),
         None,
     )?;
+
+    // Alt+F7 moves the focused window with the arrow keys and Alt+F8 resizes it. A window the mode does not take (maximised,
+    // fullscreen, tiled) is left alone.
+    for (key, resize) in [(MOVE_KEY, false), (RESIZE_KEY, true)] {
+        seat.bind_with(
+            key,
+            Some(move |g: &Gnoblin, _event| {
+                if let Some(client) = g.clients()?.focused()? {
+                    if resize {
+                        client.resize_with_keys()?;
+                    } else {
+                        client.move_with_keys()?;
+                    }
+                }
+                Ok(true)
+            }),
+            None,
+        )?;
+    }
 
     // Return in the launcher starts what was typed.
     let library = objects.clone();
