@@ -9,7 +9,8 @@
 //! session does and what the process maps:
 //!
 //! - a std plugin runs, on the std library of the prefix;
-//! - a plugin that needs the core only runs and maps no std, even when std is installed;
+//! - a plugin that needs the core only runs, and adds no std of its own: when std is installed the process maps it once, the
+//!   plugin host's (it opens std beside the core for the model every plugin shares), from the prefix;
 //! - a std plugin on a prefix with no std is refused with a message that says std is missing and where it looked, and the
 //!   compositor runs on.
 //!
@@ -77,10 +78,7 @@ fn is_std(path: &str) -> bool {
 }
 
 fn wait_serving_plugin(session: &mut Gnoblin) {
-    session.wait_serving();
-    session.wait_log("the plugin serves", |line| {
-        line.contains("the plugin ") && line.contains(" serves ")
-    });
+    session.wait_plugin_runs();
 }
 
 /// Whether the dynamic loader of this machine finds std on its own, as it does on a machine with gnoblin-std installed under
@@ -153,17 +151,19 @@ fn a_services_plugin_runs_from_a_prefix_the_loader_does_not_search_on_the_servic
 }
 
 #[test]
-fn a_core_only_plugin_runs_from_the_same_prefix_and_maps_no_std_though_std_is_installed() {
+fn a_core_only_plugin_runs_from_the_same_prefix_and_adds_no_std_of_its_own_though_std_is_installed() {
     let install = Install::new(true);
     assert!(install.lib().join("libgnoblin-std.so.1").exists());
     let mut session = install.start(&plugins().minimal);
     wait_serving_plugin(&mut session);
 
+    // The plugin host opens the prefix's std for the model every plugin shares; the core-only plugin maps no second copy.
     let mapped = ours(&session);
     assert!(!mapped.is_empty(), "the process maps the core");
+    let stds: Vec<&String> = mapped.iter().filter(|path| is_std(path)).collect();
     assert!(
-        !mapped.iter().any(|path| is_std(path)),
-        "a core-only plugin maps no std: {mapped:#?}"
+        stds.len() == 1 && Path::new(stds[0]).starts_with(install.lib()),
+        "one std mapping, the host's, from the prefix: {mapped:#?}"
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

@@ -568,7 +568,9 @@ fn serve(
             log::info!("std's object model is shared by every plugin ({})", path.display());
         }
         crate::std_host::StdHostOutcome::CoreOnly(why) => {
-            log::warn!("libgnoblin-std is not loaded ({why}): plugins that use std will not start");
+            log::warn!(
+                "libgnoblin-std is not loaded ({why}): plugins that use std will not start, windows are placed at the origin by NullWm and portal requests are refused no-ui"
+            );
         }
     }
     let mut plugins = Host::new(command_line);
