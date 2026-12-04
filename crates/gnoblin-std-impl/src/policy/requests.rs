@@ -19,8 +19,10 @@
 //! - A drag on a frame's titlebar is the same move drag, so a drop at a screen edge tiles the window when the seat's `edge_tiling` is on.
 //!   A maximised or snapped window taken by its titlebar goes back to the size it floated at first; a window a tiling layout places is not
 //!   dragged.
+//!
+//! The floating and windowed rectangles a window goes back to are kept in the library's record of the window (`plugin_state.rs` `Rests`),
+//! which every plugin shares: a window one plugin maximised is restored to its size by another (the move binding, a titlebar, a menu).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin_core::host::{Rect, Subscription};
@@ -38,6 +40,7 @@ use crate::nodes;
 use crate::object::client::{client_node, optional_client_node};
 use crate::object::record::{edit, enumeration, look, record};
 use crate::object::with_lib;
+use crate::plugin_state::Rests;
 use crate::state::lookup_quiet;
 use crate::ui::{Ui, ui_of};
 
@@ -95,13 +98,6 @@ struct HeldListener {
     plugin: Rc<PluginImpl>,
 }
 
-/// The rectangles a window goes back to.
-#[derive(Clone, Copy, Default)]
-struct Rests {
-    floating: Option<Rect>,
-    windowed: Option<Rect>,
-}
-
 /// A drag a request started.
 struct RequestDrag {
     client: u64,
@@ -124,7 +120,6 @@ pub(crate) struct WindowRequests {
     all: Vec<HeldListener>,
     /// The listeners of one window.
     own: Vec<(u64, HeldListener)>,
-    kept: HashMap<u64, Rests>,
     drag: Option<RequestDrag>,
     /// The seat's pointer subscriptions, which wake the toolkit for a drag a request started.
     listening: Vec<Subscription>,
@@ -251,75 +246,40 @@ fn answer(ui: &Rc<Ui>, client: u64, kind: u32) {
 
 // ---- the answers ----------------------------------------------------------------------------------------------------------------------
 
+/// The rectangles `client` goes back to, from the library's record of the window that every plugin shares.
+fn rests_of(ui: &Ui, client: u64) -> Rests {
+    look(ui.ctx, |st| Ok(st.rec.get(&client).map(|rec| rec.state.rests())))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// Changes the rectangles `client` goes back to, in the library's record of the window.
 fn remember(ui: &Ui, client: u64, change: impl FnOnce(&mut Rests)) {
-    change(ui.policy.borrow_mut().requests.kept.entry(client).or_default());
-}
-
-fn forget(ui: &Ui, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -> Option<Rect> {
-    take(ui.policy.borrow_mut().requests.kept.entry(client).or_default())
-}
-
-/// A window and the rectangles it goes back to when it stops being maximised (`floating`) or fullscreen (`windowed`).
-pub(crate) type RestRect = (u64, Option<Rect>, Option<Rect>);
-
-impl WindowRequests {
-    /// The rectangles every window goes back to, by window id, for a reload to hand on (`workspace/carry.rs`). A window with none is
-    /// left out.
-    pub(super) fn rests(&self) -> Vec<RestRect> {
-        let mut rests: Vec<RestRect> = self
-            .kept
-            .iter()
-            .filter(|(_, kept)| kept.floating.is_some() || kept.windowed.is_some())
-            .map(|(client, kept)| (*client, kept.floating, kept.windowed))
-            .collect();
-        rests.sort_by_key(|(client, ..)| *client);
-        rests
-    }
-
-    /// Keeps the rectangles a reload handed over; a rectangle that is `None` leaves the one this generation holds.
-    pub(super) fn restore_rests(&mut self, rests: &[RestRect]) {
-        for (client, floating, windowed) in rests {
-            let kept = self.kept.entry(*client).or_default();
-            if floating.is_some() {
-                kept.floating = *floating;
-            }
-            if windowed.is_some() {
-                kept.windowed = *windowed;
-            }
+    let _ = edit(ui.ctx, |st| {
+        if let Some(rec) = st.rec.get_mut(&client) {
+            change(rec.state.rests_mut());
         }
-    }
+        Ok(())
+    });
 }
 
-/// A window's frame took another room: the FRAME keeps its place, so the rectangle the window returns to from maximise moves in by what
-/// the top and left gained and stays inside the work area. The library does the same for what it keeps itself (`follow_frame`).
-pub(super) fn follow_frame(ui: &Ui, client: u64, was: &crate::floating::Inset, now: &crate::floating::Inset) {
-    let Some(area) = look(ui.ctx, |st| Ok(st.work_area_of_client(client))).ok().flatten() else {
-        return;
-    };
-    let mut policy = ui.policy.borrow_mut();
-    let Some(floating) = policy
-        .requests
-        .kept
-        .get_mut(&client)
-        .and_then(|kept| kept.floating.as_mut())
-    else {
-        return;
-    };
-    let moved = Rect::new(
-        floating.x + now.left - was.left,
-        floating.y + now.top - was.top,
-        floating.width,
-        floating.height,
-    );
-    *floating = crate::plugin_state::fit_content(&moved, now, &area);
+/// Takes a rectangle `client` goes back to out of the library's record of the window.
+fn forget(ui: &Ui, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -> Option<Rect> {
+    edit(ui.ctx, |st| {
+        Ok(st.rec.get_mut(&client).and_then(|rec| take(rec.state.rests_mut())))
+    })
+    .ok()
+    .flatten()
 }
 
-/// Fills the work area and keeps the floating rectangle. Refused (false) when the window is maximised or fullscreen already.
+/// Fills the work area and keeps the floating rectangle in the library's shared record. Refused (false) when the window is maximised or
+/// fullscreen already.
 pub(crate) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
     if nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
         return false;
     }
-    let before = edit(ui.ctx, |st| {
+    let done = edit(ui.ctx, |st| {
         if st.snap_of(client).is_some() {
             st.unsnap_client(client, false);
         }
@@ -327,18 +287,16 @@ pub(crate) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
         let inset = st.inset_of(client);
         if let Some(rec) = st.rec.get_mut(&client) {
             rec.state.left_at(before);
+            rec.state.rests_mut().floating = Some(before);
         }
         nodes::write_flag(&st.g, client, "maximised", true);
         if let Some(area) = st.work_area_of_client(client) {
             nodes::write_rect(&st.g, client, &shrink(&area, &inset));
         }
-        Ok(before)
+        Ok(())
     });
-    match before {
-        Ok(before) => {
-            remember(ui, client, |kept| kept.floating = Some(before));
-            true
-        }
+    match done {
+        Ok(()) => true,
         Err(fail) => {
             ui.warn(&format!("the window could not be maximised: {fail}"));
             false
@@ -360,27 +318,14 @@ pub(crate) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
 
 /// The move binding (Super+drag) took a maximised window: it leaves maximised and goes back to the size it floated at, placed so the
 /// press holds it at the same share of its width and height as it held the maximised window; the drag then moves it from there. False
-/// when the window is not maximised, or is fullscreen. The plugin that maximised the window may be another one than the binding's, so
-/// the rectangle it floated at is the library's record of it, which every maximise writes, when this plugin kept none.
+/// when the window is not maximised, or is fullscreen. The rectangle it floated at is the one in the library's shared record, so a window
+/// maximised by another plugin than the binding's goes back to its size too.
 pub(crate) fn unmaximise_under(ui: &Rc<Ui>, client: u64, press: (f64, f64)) -> bool {
     if !alive(ui, client) || !nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
         return false;
     }
     let at = nodes::rect_of(&ui.g, client);
-    let kept = ui
-        .policy
-        .borrow()
-        .requests
-        .kept
-        .get(&client)
-        .and_then(|rests| rests.floating)
-        .or_else(|| {
-            look(ui.ctx, |st| {
-                Ok(st.rec.get(&client).and_then(|rec| rec.state.float_rect()))
-            })
-            .ok()
-            .flatten()
-        });
+    let kept = rests_of(ui, client).floating;
     unmaximise(ui, client);
     if let Some(back) = kept {
         let share = |offset: f64, size: f64| {
@@ -596,13 +541,7 @@ pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) 
     };
     let at = nodes::rect_of(&ui.g, client);
     let floated = if nodes::flag(&ui.g, client, "maximised") {
-        let kept = ui
-            .policy
-            .borrow()
-            .requests
-            .kept
-            .get(&client)
-            .and_then(|rests| rests.floating);
+        let kept = rests_of(ui, client).floating;
         unmaximise(ui, client);
         kept
     } else {
@@ -930,15 +869,7 @@ pub(super) fn register(builder: &mut Builder) {
         .method("kept", |_, cx, args| {
             let ui = ui_of(cx)?;
             let client = client_node(cx.ctx(), "kept", &args[0])?;
-            let kept = ui
-                .policy
-                .borrow()
-                .requests
-                .kept
-                .get(&client)
-                .copied()
-                .unwrap_or_default();
-            Ok(rects_val(kept))
+            Ok(rects_val(rests_of(&ui, client)))
         })
         .method("keep", |_, cx, args| {
             let ui = ui_of(cx)?;
