@@ -1,6 +1,6 @@
-# The `xr` module of `gnoblin.std`: what a shell sees of a headset, and the room of panels the library builds for it.
+# The `xr` module of `gnoblin.std`: what a plugin sees of a headset, and the room of panels the library builds for it.
 #
-# The XR program (`gnoblin-xr`) is a separate process. What the shell sees of it is nodes of the tree: the seat named `xr`, which is the
+# The XR program (`gnoblin-xr`) is a separate process. What the plugin sees of it is nodes of the tree: the seat named `xr`, which is the
 # session, the camera named `head`, whose pose the program writes, and a `controller` node for each hand. While the seat exists the
 # library has a session (`gnoblin.extensions.xr`): it builds a node named `room` under the tree's root with the `head` camera and one
 # `view` for each window, places the views on a ring round the viewer, and runs the drags that move, resize, turn and scale a panel.
@@ -157,7 +157,7 @@ name = "dialog"
 type = "bool"
 since = "0.2.0"
 
-# An extension the shell knows, as `gnoblin.extensions.list` lists it.
+# An extension the plugin knows, as `gnoblin.extensions.list` lists it.
 [[object]]
 name = "extension_info"
 since = "0.2.0"
@@ -202,14 +202,14 @@ type = "string"
 since = "0.2.0"
 default = "Trigger+Thumbstick+Drag"
 
-# What the stock shell builds for a session (`gnoblin.extensions.configure("xr", options)`).
+# What the stock plugin builds for a session (`gnoblin.extensions.configure("xr", options)`).
 [[object]]
 name = "xr_options"
 export = { js = "XROptions", py = "XROptions" }
 since = "0.2.0"
 kind = "record"
 
-# Whether the library builds a room when a session starts. A room already in the tree (a node named `room`) is the shell's, and no
+# Whether the library builds a room when a session starts. A room already in the tree (a node named `room`) is the plugin's, and no
 # room is built beside it.
 [[object.property]]
 name = "room"
@@ -576,7 +576,7 @@ optional = true
 since = "0.2.0"
 readonly = true
 
-# The extensions the shell knows, with where each is in its life. The XR extension is `ready` while it has a session and `unloaded`
+# The extensions the plugin knows, with where each is in its life. The XR extension is `ready` while it has a session and `unloaded`
 # otherwise.
 [[object.property]]
 name = "list"
@@ -584,7 +584,7 @@ type = "list<object:extension_info>"
 since = "0.2.0"
 readonly = true
 
-# Says what the stock shell builds for the extension `name` (only `xr`): `room: false` builds no room of the library's; `layout` is the
+# Says what the stock plugin builds for the extension `name` (only `xr`): `room: false` builds no room of the library's; `layout` is the
 # stock room's ring and bindings; `accept` chooses the windows that get a panel. It takes effect for the next session.
 [[object.method]]
 name = "configure"
@@ -595,7 +595,7 @@ since = "0.2.0"
 name = "name"
 type = "string"
 
-# What the stock shell builds for the extension.
+# What the stock plugin builds for the extension.
 [[object.method.param]]
 name = "options"
 type = "object:xr_options"
@@ -666,7 +666,7 @@ optional = true
 since = "0.2.0"
 readonly = true
 
-# The room the headset shows: the stock one the library built, or the one a shell's viewport named. None when there is neither.
+# The room the headset shows: the stock one the library built, or the one a plugin's viewport named. None when there is neither.
 [[object.property]]
 name = "room"
 type = "object:xr_room"
@@ -901,7 +901,7 @@ type = "list<string>"
 since = "0.2.0"
 readonly = true
 
-# The inputs the shell withholds from the window under the ray, in the order `trigger`, `grip`, `thumbstick`, `primary`, `secondary`: the
+# The inputs the plugin withholds from the window under the ray, in the order `trigger`, `grip`, `thumbstick`, `primary`, `secondary`: the
 # union of every owner's claim.
 [[object.property]]
 name = "claimed"
@@ -1361,7 +1361,7 @@ default = "native"
 name = "event"
 type = "object:xr_drag_event"
 
-# The hand was lost, the binding removed or disabled, the panel gone, the session ended or the shell reloaded. A panel that was not
+# The hand was lost, the binding removed or disabled, the panel gone, the session ended or the plugin reloaded. A panel that was not
 # pinned before the drag goes back to the ring after this.
 [[object.method]]
 name = "on_cancel"

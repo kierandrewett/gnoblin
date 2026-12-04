@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use gnoblin_client::{Client, Inherited, Reporter, UnixTransport, inherited_stream, privilege};
-use gnoblin_compositor::inproc_shell::{GuardianReports, ShellReports};
+use gnoblin_compositor::inproc_plugin::{GuardianReports, PluginReports};
 use gnoblin_log::ProcessRole;
 use gnoblin_log::init::{LogOptions, LogSettings, init};
 use gnoblin_proto::Version;
@@ -27,7 +27,7 @@ use crate::{host, log};
 /// Serves the shell role and returns the process's exit code.
 pub(crate) fn serve_isolated(module: ShellModule) -> i32 {
     let _log = init(
-        ProcessRole::Shell,
+        ProcessRole::Plugin,
         &LogOptions::from_environment(&LogSettings::default()),
     );
     let link = match connect() {
@@ -37,7 +37,7 @@ pub(crate) fn serve_isolated(module: ShellModule) -> i32 {
             return EXIT_FAILED;
         }
     };
-    let reports: Arc<dyn ShellReports> = Arc::new(GuardianReports::new(Arc::new(Mutex::new(Reporter::new(|name| {
+    let reports: Arc<dyn PluginReports> = Arc::new(GuardianReports::new(Arc::new(Mutex::new(Reporter::new(|name| {
         std::env::var(name).ok()
     })))));
     host::reset_session();

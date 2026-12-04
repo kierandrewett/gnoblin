@@ -145,7 +145,7 @@ fn service(ui: &Ui) -> Option<Rc<SessionLock>> {
     ui.lock.borrow().service.clone()
 }
 
-/// The screen's clock, in milliseconds since the Unix epoch: the shell's, or the system's.
+/// The screen's clock, in milliseconds since the Unix epoch: the plugin's, or the system's.
 fn now(ui: &Ui) -> Option<Closure> {
     ui.lock.borrow().now.clone()
 }
@@ -265,7 +265,7 @@ fn show(ui: &Rc<Ui>) {
         world.failures_seen = failures;
     }
     // The compositor refused the focus (the tree has no seat yet): the screen is up all the same.
-    let _ = crate::shell::focus_canvas(ui, entry);
+    let _ = crate::plugin::focus_canvas(ui, entry);
     if let Some(service) = service(ui)
         && let Err(fail) = service.engage(true)
     {
@@ -328,7 +328,7 @@ fn build(
     Ok((scrim, time, password, message))
 }
 
-/// The clock of the screen follows the shell's `now`.
+/// The clock of the screen follows the plugin's `now`.
 fn follow_clock(ui: &Ui) {
     let (clock, source) = {
         let world = ui.lock.borrow();
@@ -360,7 +360,7 @@ fn hold_keyboard(ui: &Rc<Ui>) {
         shown.before = Some(held);
     }
     // The compositor refused the focus (the tree has no seat): the compositor's card takes the keys.
-    let _ = crate::shell::focus_canvas(ui, entry);
+    let _ = crate::plugin::focus_canvas(ui, entry);
 }
 
 /// The password the user typed goes to the compositor to be checked.

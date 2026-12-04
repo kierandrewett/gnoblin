@@ -430,7 +430,7 @@ pub struct HeaderStyle {
     pub notes: &'static [&'static str],
     /// Headers this one needs.
     pub includes: &'static [&'static str],
-    /// The symbol a native shell exports, for the core's header only.
+    /// The symbol a native plugin exports, for the core's header only.
     pub entry_symbol: Option<&'static str>,
 }
 
@@ -443,11 +443,11 @@ pub const CORE_HEADER: HeaderStyle = HeaderStyle {
     link_name: "gnoblin-core",
     version_prefix: "ABI",
     notes: &[
-        " * `const GnoblinShellEntry *gnoshell_entry_v1(void)`, and reaches everything else through the",
+        " * `const GnoblinPluginEntry *gnoplugin_entry_v1(void)`, and reaches everything else through the",
         " * function table returned by gnoblin_get_api(). Strings are UTF-8 (pointer, length), not NUL terminated.",
     ],
     includes: &[],
-    entry_symbol: Some(gnoblin_core_abi::SHELL_ENTRY_SYMBOL),
+    entry_symbol: Some(gnoblin_core_abi::PLUGIN_ENTRY_SYMBOL),
 };
 
 /// The header of `libgnoblin-std`: `include/gnoblin/std.h`.
@@ -499,7 +499,7 @@ pub fn render_header_with(reflection: &Reflection, style: &HeaderStyle) -> Resul
     );
     let link = format!(" * Link with -l{0} (pkg-config: {0}).", style.link_name);
     if style.entry_symbol.is_some() {
-        let _ = writeln!(text, "{link} A native shell exports one symbol,");
+        let _ = writeln!(text, "{link} A native plugin exports one symbol,");
     } else {
         let _ = writeln!(text, "{link}");
     }
@@ -522,7 +522,7 @@ pub fn render_header_with(reflection: &Reflection, style: &HeaderStyle) -> Resul
     match style.entry_symbol {
         Some(symbol) => {
             let _ = writeln!(text, "#define GNOBLIN_SONAME \"{}\"", reflection.soname);
-            let _ = writeln!(text, "#define GNOBLIN_SHELL_ENTRY_SYMBOL \"{symbol}\"\n");
+            let _ = writeln!(text, "#define GNOBLIN_PLUGIN_ENTRY_SYMBOL \"{symbol}\"\n");
         }
         None => {
             let _ = writeln!(text, "#define GNOBLIN_STD_SONAME \"{}\"\n", reflection.soname);

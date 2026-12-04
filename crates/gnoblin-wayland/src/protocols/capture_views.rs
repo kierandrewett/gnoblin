@@ -2,7 +2,7 @@
 //!
 //! When the backend's renderer draws a View's subtree into a texture ([`gnoblin_backend::Capabilities::draws`]) the
 //! composer keeps no picture of the View on the CPU: the display shows the texture, and nothing is copied. A consumer
-//! that needs the pixels (an `ext-image-copy-capture` session, a PipeWire stream, the shell's `capture` still) is
+//! that needs the pixels (an `ext-image-copy-capture` session, a PipeWire stream, the plugin's `capture` still) is
 //! served from a **read-back**: the loop asks the backend for the View's picture once per revision, only for a View
 //! some consumer is reading, and publishes it where the CPU pictures of the other Views are published, so every
 //! consumer reads the same map ([`CaptureTables::view_pictures`](super::CaptureTables)).

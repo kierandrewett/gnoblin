@@ -6,7 +6,7 @@
 //! carrying the configuration serial after every change. A client builds a configuration
 //! against that serial: it enables or disables heads and sets a mode, position, transform,
 //! scale or adaptive sync on each. `test` asks whether the host would accept the layout
-//! and changes nothing; `apply` asks the compositor to make it so, through the same engine a shell's
+//! and changes nothing; `apply` asks the compositor to make it so, through the same engine a plugin's
 //! `screen.apply` uses. The crate queues the configuration ([`PendingConfig`]); the compositor answers it.
 //!
 //! ## Failure modes first

@@ -26,7 +26,7 @@ use crate::wire::{from_raw, lend, read_args};
 pub trait Provider: 'static {
     /// Runs `work` with the library, or answers `None` when the library is gone: the thread's slot is being destroyed and so is the
     /// library in it. That is a legitimate state, not a bug in the caller. Dropping the library drops every closure and listener it
-    /// still holds, which runs the shell's `drop_user` of each, and what a shell drops there may be an object it holds (`release`) or a
+    /// still holds, which runs the plugin's `drop_user` of each, and what a plugin drops there may be an object it holds (`release`) or a
     /// listener (`unlisten`): calls into the table of the very library that is being dropped, from inside its own destructor. A
     /// `thread_local!` answers none of them, so an implementation uses `LocalKey::try_with` and gives `None` for the error.
     fn with<R>(work: impl FnOnce(&Library) -> R) -> Option<R>;
@@ -544,7 +544,7 @@ unsafe extern "C" fn implement<P: Provider>(
         unsafe {
             let imp = read_ext(imp, "implement")?;
             let Some(invoke) = imp.invoke else {
-                return Err(Fail::type_error("implement: the shell gave no function to call"));
+                return Err(Fail::type_error("implement: the plugin gave no function to call"));
             };
             let words = if imp.implemented.is_null() || imp.n_words == 0 {
                 Vec::new()

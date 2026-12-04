@@ -112,8 +112,8 @@ impl State {
         self.layer_settled();
     }
 
-    /// What the shell wrote on a layer surface's node, when it places the surface and the session is unlocked. A locked
-    /// session ignores it, so the protocol's own placement stands under the lock and the shell's returns with the unlock.
+    /// What the plugin wrote on a layer surface's node, when it places the surface and the session is unlocked. A locked
+    /// session ignores it, so the protocol's own placement stands under the lock and the plugin's returns with the unlock.
     fn layer_override(&self, index: usize) -> Option<LayerOverride> {
         if !self.surface_overrides_apply() {
             return None;
@@ -121,19 +121,19 @@ impl State {
         self.composer.layer_override(self.layers.entries.get(index)?.node?)
     }
 
-    /// What the session derives from a layer surface's committed state and from what the shell wrote on its node: its
-    /// layer, zone, edge and keyboard interactivity, and the shell's rectangle and strip when the shell places it. The
+    /// What the session derives from a layer surface's committed state and from what the plugin wrote on its node: its
+    /// layer, zone, edge and keyboard interactivity, and the plugin's rectangle and strip when the plugin places it. The
     /// order the surfaces of an output are arranged in is read from it, so it is current before they are.
     fn layer_take(&mut self, index: usize) {
         let cached = self.layers.entries[index].surface.with_cached_state(|state| *state);
-        let shell = self.layer_override(index);
+        let plugin = self.layer_override(index);
         let entry = &mut self.layers.entries[index];
         entry.layer = cached.layer;
         entry.exclusive = cached.exclusive_zone;
         entry.edge = reservation_edge(&cached);
         entry.keyboard = cached.keyboard_interactivity;
-        entry.placed = shell;
-        entry.reserve_override = shell.and_then(|shell| shell.reserve);
+        entry.placed = plugin;
+        entry.reserve_override = plugin.and_then(|plugin| plugin.reserve);
     }
 
     /// Places every layer surface of an output, in the order the protocol arranges them. `committed` is the surface whose
@@ -172,41 +172,41 @@ impl State {
         }
     }
 
-    /// Places a layer surface and tells it, its popups, the composer and the shell. Returns what the surfaces after it find
+    /// Places a layer surface and tells it, its popups, the composer and the plugin. Returns what the surfaces after it find
     /// of the output: `usable` less the strip this one reserves.
     ///
     /// The protocol's rectangle comes from the anchors, margins and size the client asked for, against `usable`, or against
-    /// `full` when the surface asked for a zone of `-1`. When the shell placed the surface (`placement_override` on its node)
-    /// the shell's rectangle stands instead, an axis it left at 0 keeping the protocol's, and the client is configured at
+    /// `full` when the surface asked for a zone of `-1`. When the plugin placed the surface (`placement_override` on its node)
+    /// the plugin's rectangle stands instead, an axis it left at 0 keeping the protocol's, and the client is configured at
     /// that size: it still receives its configure, and still sees the anchors and margins it asked for. The strip it reserves
-    /// is the shell's `reserve` when the shell wrote one.
+    /// is the plugin's `reserve` when the plugin wrote one.
     fn layer_place(&mut self, index: usize, full: Rect, usable: Rect, refresh: bool) -> Rect {
         let cached = self.layers.entries[index].surface.with_cached_state(|state| *state);
-        let shell = self.layers.entries[index].placed;
+        let plugin = self.layers.entries[index].placed;
         let bounds = if matches!(cached.exclusive_zone, ExclusiveZone::DontCare) {
             full
         } else {
             usable
         };
         let protocol = place(bounds, &cached);
-        let rect = match shell {
-            Some(shell) => Rect::new(
-                shell.rect.x,
-                shell.rect.y,
-                if shell.rect.width > 0 {
-                    shell.rect.width
+        let rect = match plugin {
+            Some(plugin) => Rect::new(
+                plugin.rect.x,
+                plugin.rect.y,
+                if plugin.rect.width > 0 {
+                    plugin.rect.width
                 } else {
                     protocol.width
                 },
-                if shell.rect.height > 0 {
-                    shell.rect.height
+                if plugin.rect.height > 0 {
+                    plugin.rect.height
                 } else {
                     protocol.height
                 },
             ),
             None => protocol,
         };
-        let configured = match shell {
+        let configured = match plugin {
             Some(_) => Size::from((
                 i32::try_from(rect.width).unwrap_or(i32::MAX),
                 i32::try_from(rect.height).unwrap_or(i32::MAX),
@@ -243,14 +243,14 @@ impl State {
         log::debug!(area = "layer", namespace = %entry.namespace,
             ?rect,
             mapped,
-            placed_by_shell = shell.is_some(),
+            placed_by_plugin = plugin.is_some(),
             "configured"
         );
         let reserved = entry.reserve();
         let node = entry.node;
         if let Some(node) = node {
             self.composer
-                .update_layer_node(node, &self.layers.entries[index].info, rect, shell.is_some());
+                .update_layer_node(node, &self.layers.entries[index].info, rect, plugin.is_some());
             // What the client last committed is what the composer draws, at the rectangle it was just given.
             if refresh {
                 let content = crate::state::committed_content(surface.wl_surface()).map(|(buffer, content)| {
@@ -313,9 +313,9 @@ impl State {
         self.layer_settled();
     }
 
-    /// Follows what the shell wrote on the layer surfaces' nodes: a surface it started or stopped placing, moved, resized
-    /// or gave another strip to reserve is placed again, and the session's lock or the shell's detach hands every surface
-    /// back to the protocol. A node the shell wrote that the compositor does not honour is written back.
+    /// Follows what the plugin wrote on the layer surfaces' nodes: a surface it started or stopped placing, moved, resized
+    /// or gave another strip to reserve is placed again, and the session's lock or the plugin's detach hands every surface
+    /// back to the protocol. A node the plugin wrote that the compositor does not honour is written back.
     pub(crate) fn follow_layer_overrides(&mut self) {
         let mut stale = std::collections::BTreeSet::new();
         for index in 0..self.layers.entries.len() {

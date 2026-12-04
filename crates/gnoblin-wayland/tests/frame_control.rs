@@ -1,7 +1,7 @@
-//! A shell that holds the tree controls two things the compositor does for each window: when the window's client is
-//! told to draw its next frame (`frame_policy`), and what the shell hears of the frame that showed it (`presented`).
+//! A plugin that holds the tree controls two things the compositor does for each window: when the window's client is
+//! told to draw its next frame (`frame_policy`), and what the plugin hears of the frame that showed it (`presented`).
 //! Every test runs a real client over a real socket, asks for frame callbacks and presentation feedback as a toolkit
-//! does, and reads what the client was answered and what the shell was told.
+//! does, and reads what the client was answered and what the plugin was told.
 
 use gnoblin_wayland_testkit::session;
 
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_wayland_testkit::session::frame::{Answers, Presented};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session, Window};
 use wayland_protocols::wp::presentation_time::client::wp_presentation;
 
@@ -53,20 +53,20 @@ fn answers_within(client: &mut Client, window: &Window, span: Duration) -> u32 {
 }
 
 #[test]
-fn a_held_window_is_answered_once_the_shell_sets_it_back_to_auto() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_held_window_is_answered_once_the_plugin_sets_it_back_to_auto() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.paced", "Paced");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let answers: Answers = Arc::default();
 
         ask_and_draw(&mut client, &window, &answers);
         client.wait_until("the first frame callback", |_| answered(&answers) == 1);
 
-        shell.write(node, &[("frame_policy", text("hold"))]);
+        plugin.write(node, &[("frame_policy", text("hold"))]);
         ask_and_draw(&mut client, &window, &answers);
         assert_still_unanswered(
             &mut client,
@@ -75,17 +75,17 @@ fn a_held_window_is_answered_once_the_shell_sets_it_back_to_auto() {
             "a held window is drawn, and its client is left waiting",
         );
 
-        shell.write(node, &[("frame_policy", text("auto"))]);
+        plugin.write(node, &[("frame_policy", text("auto"))]);
         client.wait_until("the held callback", |_| answered(&answers) == 2);
     });
 }
 
 #[test]
-fn a_window_the_shell_never_paced_is_answered_after_every_frame() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_window_the_plugin_never_paced_is_answered_after_every_frame() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.plain", "Plain");
         let answers: Answers = Arc::default();
@@ -98,16 +98,16 @@ fn a_window_the_shell_never_paced_is_answered_after_every_frame() {
 
 #[test]
 fn a_throttled_window_is_answered_no_faster_than_its_rate() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.paced", "Paced");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
 
         let free = answers_within(&mut client, &window, Duration::from_millis(500));
-        shell.write(node, &[("frame_policy", text("throttle")), ("frame_rate", TreeValue::Double(50.0))]);
+        plugin.write(node, &[("frame_policy", text("throttle")), ("frame_rate", TreeValue::Double(50.0))]);
         let throttled = answers_within(&mut client, &window, Duration::from_secs(1));
         assert!(
             (20..=60).contains(&throttled),
@@ -121,60 +121,60 @@ fn a_throttled_window_is_answered_no_faster_than_its_rate() {
 }
 
 #[test]
-fn a_held_window_is_answered_again_when_the_shell_lets_go_of_the_tree() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_held_window_is_answered_again_when_the_plugin_lets_go_of_the_tree() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.paced", "Paced");
-        let node = shell.wait_window_node();
-        let seat = shell.wait_seat_node();
-        shell.write(
+        let node = plugin.wait_window_node();
+        let seat = plugin.wait_seat_node();
+        plugin.write(
             node,
             &[
                 ("frame_policy", text("hold")),
                 ("report_presented", TreeValue::Bool(true)),
             ],
         );
-        shell.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
+        plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
         let answers: Answers = Arc::default();
         ask_and_draw(&mut client, &window, &answers);
-        assert_still_unanswered(&mut client, &answers, 0, "held while the shell holds the tree");
+        assert_still_unanswered(&mut client, &answers, 0, "held while the plugin holds the tree");
 
-        shell.detach();
+        plugin.detach();
         client.wait_until("the callback of a window nobody holds", |_| answered(&answers) == 1);
-        shell.wait_published(node, "frame_policy", &text("auto"));
-        shell.wait_published(node, "report_presented", &TreeValue::Bool(false));
-        shell.wait_published(seat, "builtin_motion", &TreeValue::Bool(true));
+        plugin.wait_published(node, "frame_policy", &text("auto"));
+        plugin.wait_published(node, "report_presented", &TreeValue::Bool(false));
+        plugin.wait_published(seat, "builtin_motion", &TreeValue::Bool(true));
     });
 }
 
 #[test]
-fn the_shell_hears_the_instant_the_window_reached_the_screen_that_its_client_was_told() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn the_plugin_hears_the_instant_the_window_reached_the_screen_that_its_client_was_told() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        let seat = shell.wait_seat_node();
-        shell.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
+        plugin.attach();
+        let seat = plugin.wait_seat_node();
+        plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
         let mut client = Client::connect(session.socket());
         let presentation: wp_presentation::WpPresentation = client
             .globals
             .bind(&client.qh, 1..=2, ())
             .expect("the session advertises wp_presentation");
         let window = client.map_window("org.example.timed", "Timed");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let answers: Answers = Arc::default();
         ask_and_draw(&mut client, &window, &answers);
         client.wait_until("a frame callback", |_| answered(&answers) == 1);
         assert_eq!(
-            shell.published(node, "presented"),
+            plugin.published(node, "presented"),
             None,
-            "a window the shell did not ask about is not stamped"
+            "a window the plugin did not ask about is not stamped"
         );
 
-        shell.write(node, &[("report_presented", TreeValue::Bool(true))]);
+        plugin.write(node, &[("report_presented", TreeValue::Bool(true))]);
         let presented: Presented = Arc::default();
         let _feedback = presentation.feedback(&window.surface, &client.qh, Arc::clone(&presented));
         client.attach_buffer(&window.surface, 200, 150);
@@ -185,13 +185,13 @@ fn the_shell_hears_the_instant_the_window_reached_the_screen_that_its_client_was
         assert!(told > 0, "the client was told a real time");
         let deadline = Instant::now() + session::TIMEOUT;
         loop {
-            let heard = shell.published_all(node, "presented");
+            let heard = plugin.published_all(node, "presented");
             if heard.contains(&TreeValue::Uint(told)) {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "the shell was never told {told}, the same reading of the same clock the client was told: {heard:?}"
+                "the plugin was never told {told}, the same reading of the same clock the client was told: {heard:?}"
             );
             thread::sleep(Duration::from_millis(10));
         }

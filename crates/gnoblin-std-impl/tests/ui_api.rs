@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! The UI toolkit of `libgnoblin-std` on its own terms: what a shell's `widget` may replace, what the signals and the hooks tell, what
+//! The UI toolkit of `libgnoblin-std` on its own terms: what a plugin's `widget` may replace, what the signals and the hooks tell, what
 //! happens to a canvas when its node goes, what the session values read, and what the toolkit refuses. The fixtures of `tests/ui.rs`
 //! hold the toolkit to what the TypeScript toolkit did; these hold the parts of the object protocol that toolkit never had.
 
@@ -19,7 +19,7 @@ fn scratch() -> Rig {
     Rig::scratch(1000.0, 800.0)
 }
 
-/// A `widget` the shell implements: the members it defines, by name, run `run` with their name.
+/// A `widget` the plugin implements: the members it defines, by name, run `run` with their name.
 fn implement(rig: &Rig, members: &[&str], mut run: impl FnMut(&str, &[Val]) -> Res<Val> + 'static) -> Val {
     let widget = rig.api.class("widget").expect("the interface");
     let ids: Vec<(u32, String)> = members
@@ -39,10 +39,10 @@ fn implement(rig: &Rig, members: &[&str], mut run: impl FnMut(&str, &[Val]) -> R
                 .iter()
                 .find(|(id, _)| *id == member)
                 .map(|(_, name)| name.clone())
-                .expect("a member the shell defined");
+                .expect("a member the plugin defined");
             run(&name, args)
         })
-        .expect("the shell implements the interface");
+        .expect("the plugin implements the interface");
     Val::Object { class: widget, obj }
 }
 
@@ -86,7 +86,7 @@ fn content_of(rig: &Rig, canvas: &W) -> Vec<PaintOp> {
 }
 
 #[test]
-fn a_shell_widget_arranges_paints_and_sizes_in_place_of_the_library() {
+fn a_plugin_widget_arranges_paints_and_sizes_in_place_of_the_library() {
     let mut rig = scratch();
     let parent = rig.make("box", &[("width", d(200.0)), ("height", d(50.0)), ("direction", en(1))]);
     let kids = Rc::new(RefCell::new(Vec::<W>::new()));
@@ -136,13 +136,13 @@ fn a_shell_widget_arranges_paints_and_sizes_in_place_of_the_library() {
         parent.add(kid);
     }
     rig.settle();
-    assert!(refreshed.get() >= 1, "the shell's refresh ran");
-    assert!(arranged.get() >= 1, "the shell's arrangement ran");
-    // The row of the library would have put the children at 0, 10 and 20: the shell's hook put them where it said.
+    assert!(refreshed.get() >= 1, "the plugin's refresh ran");
+    assert!(arranged.get() >= 1, "the plugin's arrangement ran");
+    // The row of the library would have put the children at 0, 10 and 20: the plugin's hook put them where it said.
     let placed: Vec<f64> = kids.borrow().iter().map(|kid| kid.num("x")).collect();
     assert_eq!(placed, [0.0, 7.0, 14.0]);
     assert_eq!(parent.kid(0).num("y"), 3.0);
-    // The shell's paint is what the node holds, not the box's background.
+    // The plugin's paint is what the node holds, not the box's background.
     assert_eq!(
         content_of(&rig, &parent),
         [PaintOp::Rect {
@@ -166,7 +166,7 @@ fn a_shell_widget_arranges_paints_and_sizes_in_place_of_the_library() {
         "the row of the library puts the second child at 10"
     );
 
-    // A canvas given no width of its own takes the natural width the shell gave.
+    // A canvas given no width of its own takes the natural width the plugin gave.
     let sized = rig.make("canvas", &[]);
     sized.set(
         "behaviour",
@@ -271,7 +271,7 @@ fn a_handler_stops_an_event_and_a_signal_tells_what_reached_a_canvas() {
 fn a_canvas_whose_node_goes_reads_as_it_was_and_says_so() {
     let mut rig = scratch();
     rig.comp.create_window(3, "win", "app");
-    // The library attaches when the shell opens it, so the window mapped after that reaches the shell on the next turn.
+    // The library attaches when the plugin opens it, so the window mapped after that reaches the plugin on the next turn.
     rig.settle();
     let card = rig.make("box", &[("x", d(4.0)), ("width", d(30.0)), ("height", d(20.0))]);
     let label = rig.make("text", &[("text", t("hello"))]);
@@ -307,7 +307,7 @@ fn a_canvas_whose_node_goes_reads_as_it_was_and_says_so() {
     assert!(card.try_call("mount_top", &[]).is_err());
     assert!(card.try_call("focus", &[]).is_err());
     assert!(card.try_call("add", &[label.val()]).is_err());
-    // Its object goes when the shell says so, and nothing is left behind.
+    // Its object goes when the plugin says so, and nothing is left behind.
     card.destroy();
     assert!(card.try_set("x", d(1.0)).is_err(), "the handle is stale");
 }
@@ -447,7 +447,7 @@ fn what_a_canvas_refuses() {
         ),
         "canvas",
     );
-    // A canvas the shell removed is gone, and cannot be put back.
+    // A canvas the plugin removed is gone, and cannot be put back.
     parent.call("remove", &[child.val()]);
     assert!(!child.flag("alive") && !grandchild.flag("alive"));
     refused(parent.try_call("add", &[child.val()]), "destroyed");
@@ -535,7 +535,7 @@ fn a_canvas_that_fails_to_paint_is_counted_each_turn_and_reported_once() {
     let lines = rig.reported();
     assert_eq!(lines.len(), 1, "and said once: {lines:?}");
     assert!(lines[0].contains("draw op 1: a colour is"), "{}", lines[0]);
-    // The node never got the paint list the shell gave, and the canvas is still alive.
+    // The node never got the paint list the plugin gave, and the canvas is still alive.
     assert_eq!(rig.comp.value(bad.node(), "content"), None);
     assert!(bad.flag("alive"));
 }
@@ -553,7 +553,7 @@ fn paint_op(kind: u32, given: &[(usize, Val)]) -> Val {
     Val::Record { class: 0, fields }
 }
 
-/// `ui.encode_paint_list` of `ops`, as the shell's call would see its answer.
+/// `ui.encode_paint_list` of `ops`, as the plugin's call would see its answer.
 fn encoded(rig: &Rig, ops: Vec<Val>) -> Result<Vec<u8>, String> {
     let class = rig.api.class("ui").expect("the class");
     let member = rig
@@ -683,7 +683,7 @@ fn a_paint_list_with_one_bad_op_is_refused_whole_and_names_the_op() {
         let message = encoded(&rig, vec![good.clone(), op]).expect_err(what);
         assert!(message.contains(want), "{what}: {message}");
     }
-    // The shell that gave something that is not a list of ops is told so, and nothing is encoded.
+    // The plugin that gave something that is not a list of ops is told so, and nothing is encoded.
     let class = rig.api.class("ui").expect("the class");
     let member = rig
         .api

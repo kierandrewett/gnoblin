@@ -105,7 +105,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
             warnings: Vec::new(),
         });
     }
-    locate_shell(environment)
+    locate_plugin(environment)
 }
 
 /// The file the last accepted document is kept for when there is no `config.kdl`: the shell that discovery selects, or the
@@ -115,7 +115,7 @@ pub fn locate(environment: &Environment) -> Result<ConfigPath, LocateError> {
 /// # Errors
 ///
 /// [`LocateError`] when discovery refuses, or when there is no home to build the first-login path from.
-pub fn locate_shell(environment: &Environment) -> Result<ConfigPath, LocateError> {
+pub fn locate_plugin(environment: &Environment) -> Result<ConfigPath, LocateError> {
     match discover(environment, &Request::Discover) {
         Ok(Some(selection)) => Ok(ConfigPath {
             tier: Some(selection.chosen_by),

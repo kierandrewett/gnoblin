@@ -1,6 +1,6 @@
 //! The passphrase dialog: a lock, the question, who asks, a masked entry, Cancel and Unlock.
 //!
-//! The compositor draws this when no shell has claimed `prompt.secret`, or the claimant went away,
+//! The compositor draws this when no plugin has claimed `prompt.secret`, or the claimant went away,
 //! so the keyring can always be unlocked. Its one
 //! difference from [`ConsentUi`](crate::ConsentUi) is that it holds a secret, which shapes how keys
 //! reach it:
@@ -204,7 +204,7 @@ mod tests {
     use super::*;
     use gnoblin_portal_core::model::ScreenKey;
     use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup, key_events};
 
     fn setup() -> Setup {
         Setup {
@@ -306,11 +306,11 @@ mod tests {
 
     #[test]
     fn the_frame_shows_one_mark_per_typed_character_and_never_the_text() {
-        let mut shell = DialogShell::new(setup());
+        let mut plugin = DialogPlugin::new(setup());
         let mut ui = dialog();
-        let empty = shell.render(&mut ui, Tick::new(0));
+        let empty = plugin.render(&mut ui, Tick::new(0));
         typed(&mut ui, "swordfish");
-        let full = shell.render(&mut ui, Tick::new(0));
+        let full = plugin.render(&mut ui, Tick::new(0));
         assert_ne!(empty.bytes(), full.bytes(), "the entry draws what was typed");
         assert_eq!(ui.typed(), 9);
     }
@@ -332,9 +332,9 @@ mod tests {
     #[test]
     fn the_lock_the_title_and_the_requester_are_drawn_under_any_style() {
         for style in styles() {
-            let mut shell = DialogShell::new(Setup { style, ..setup() });
+            let mut plugin = DialogPlugin::new(Setup { style, ..setup() });
             let mut ui = dialog();
-            let shown = shell.shown(&mut ui, Tick::new(0));
+            let shown = plugin.shown(&mut ui, Tick::new(0));
             for wanted in ["Unlock the keyring", "Requested by keyring", "Cancel", "Unlock"] {
                 assert!(
                     shown.texts.iter().any(|text| text == wanted),
@@ -356,10 +356,10 @@ mod tests {
     #[test]
     fn a_styled_dialog_still_never_draws_the_typed_text() {
         for style in styles() {
-            let mut shell = DialogShell::new(Setup { style, ..setup() });
+            let mut plugin = DialogPlugin::new(Setup { style, ..setup() });
             let mut ui = dialog();
             typed(&mut ui, "swordfish");
-            let shown = shell.shown(&mut ui, Tick::new(0));
+            let shown = plugin.shown(&mut ui, Tick::new(0));
             assert!(
                 shown.texts.iter().all(|text| !text.contains("swordfish")),
                 "{:?}",
@@ -375,13 +375,13 @@ mod tests {
     #[test]
     fn unlock_is_reached_by_keyboard_under_any_style() {
         for style in styles() {
-            let mut shell = DialogShell::new(Setup { style, ..setup() });
+            let mut plugin = DialogPlugin::new(Setup { style, ..setup() });
             let mut ui = dialog();
             typed(&mut ui, "pw");
-            shell.layout(&mut ui, Tick::new(0));
+            plugin.layout(&mut ui, Tick::new(0));
             // Tab walks Cancel then Unlock in every layout, and Enter presses the focused button.
             for key in [ScreenKey::Tab, ScreenKey::Tab, ScreenKey::Enter] {
-                shell.run(&mut ui, key_events(key, false), Tick::new(0));
+                plugin.run(&mut ui, key_events(key, false), Tick::new(0));
             }
             assert!(
                 matches!(ui.take_result(), Some(SecretResult::Answered(_))),

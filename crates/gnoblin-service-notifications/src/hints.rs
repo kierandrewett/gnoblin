@@ -1,7 +1,7 @@
 //! The hints of a `Notify`: what the agent keeps of the `a{sv}` an application sent.
 //!
 //! `urgency`, `resident`, `transient`, `desktop-entry` and the image (`image-data`, or the file `image-path` names) are read; every
-//! other hint is only listed by name, so a shell can tell that an application asked for something (a sound, a category) it may want to
+//! other hint is only listed by name, so a plugin can tell that an application asked for something (a sound, a category) it may want to
 //! honour. A hint of a type the specification does not give it is ignored, as a server must (it must not refuse the notification).
 
 use std::collections::HashMap;
@@ -30,7 +30,7 @@ pub fn parse(hints: &HashMap<String, OwnedVariant>) -> Hints {
         Some(Variant::Str(entry)) => entry.to_string(),
         _ => String::new(),
     };
-    // The specification's order: the pixels, then a path; the icon of the notification is the shell's to draw.
+    // The specification's order: the pixels, then a path; the icon of the notification is the plugin's to draw.
     let image = ["image-data", "image_data", "icon_data"]
         .iter()
         .find_map(|name| hints.get(*name).and_then(|value| raw_image(value)))

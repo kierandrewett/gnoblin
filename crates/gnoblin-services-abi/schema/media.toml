@@ -2,8 +2,8 @@
 # announce themselves on the session bus with MPRIS (`org.mpris.MediaPlayer2.*`), with what they play and the controls to drive them.
 #
 # The library's client runs on the library's D-Bus thread, once for the whole process: it connects to the session bus the first time a
-# shell gets the service, follows every bus name that starts with `org.mpris.MediaPlayer2.` for the rest of the process, and is not asked
-# again when a shell reloads, so a new generation reads the players the client already knows at once. A player that starts later is read
+# plugin gets the service, follows every bus name that starts with `org.mpris.MediaPlayer2.` for the rest of the process, and is not asked
+# again when a plugin reloads, so a new generation reads the players the client already knows at once. A player that starts later is read
 # from the moment it appears. It reads each player again whenever the player says a property changed (`PropertiesChanged`) and hears
 # `Seeked`; it never polls. A player that is not there is not an error: `players` is then empty.
 namespace = "gnoblin.services"
@@ -89,7 +89,7 @@ readonly = true
 
 # The player that last started playing: a player that went from not playing to `playing` since the client began, or that was already
 # playing when the client found it. A player that pauses or stops stays active; it is the convention a now-playing label wants, not
-# something MPRIS says, so a shell may ignore it and pick from `players`. When the active player leaves, it is the player that started
+# something MPRIS says, so a plugin may ignore it and pick from `players`. When the active player leaves, it is the player that started
 # playing before it and is still there. Absent while no player in `players` has played.
 [[object.property]]
 name = "active"
@@ -120,7 +120,7 @@ name = "player"
 type = "object:media_player"
 
 # `MediaPlayer`: one media player, a bus name `org.mpris.MediaPlayer2.<name>`. It is the same object for as long as the generation holds
-# it, and each property that changes tells its own `<property>Changed` event, a write of the shell's own included. After the player left
+# it, and each property that changes tells its own `<property>Changed` event, a write of the plugin's own included. After the player left
 # it reads its last values and refuses what changes it.
 #
 # The controls are operations that settle when the player has answered the call (its D-Bus method returned): they succeed when the
@@ -199,7 +199,7 @@ readonly = true
 
 # The track's length in seconds (`mpris:length`, which MPRIS gives in microseconds). Absent when the player gave none, or one of zero or
 # less, as a live stream does, and while the player has no track: it reads `undefined` in TypeScript, `None` in Python and `None` in
-# Rust's `Option`. A length of 0 does not exist, so absent is the only way a shell is told there is none.
+# Rust's `Option`. A length of 0 does not exist, so absent is the only way a plugin is told there is none.
 [[object.property]]
 name = "length"
 type = "double"
@@ -210,7 +210,7 @@ optional = true
 # How far into the track the player is, in seconds, 0 or more, and no more than `length` when that is known. The library does not poll
 # the player: it reads the number from the clock it keeps, which starts at the last `Position` it read and from there runs at the
 # player's `Rate` while `playback` is `playing`, stands still otherwise, and starts again at each `Seeked` the player sends, so a read
-# is as good as the player's own signals; a shell that draws a progress bar redraws it from its own timer and reads the value then.
+# is as good as the player's own signals; a plugin that draws a progress bar redraws it from its own timer and reads the value then.
 # `position_changed` tells when the clock was set again: the player seeked or its state or rate changed, or the library read a position
 # that differs from the clock's by more than a second. It does not tell as time goes by.
 [[object.property]]

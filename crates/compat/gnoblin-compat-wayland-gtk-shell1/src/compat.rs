@@ -31,7 +31,7 @@ pub const NAME: &str = "gtk-shell1";
 pub const MATRIX: &str = include_str!("../support-matrix.json");
 
 /// The upstream protocol these calls belong to.
-pub const SHELL: &str = "gtk_shell1";
+pub const PLUGIN: &str = "gtk_shell1";
 
 /// The per-surface half of the protocol.
 pub const SURFACE: &str = "gtk_surface1";
@@ -68,7 +68,7 @@ pub enum Call {
 impl gnoblin_compat_core::Call for Call {
     fn interface(&self) -> &'static str {
         match self {
-            Self::GetGtkSurface | Self::SetStartupId | Self::SystemBell | Self::NotifyLaunch => SHELL,
+            Self::GetGtkSurface | Self::SetStartupId | Self::SystemBell | Self::NotifyLaunch => PLUGIN,
             _ => SURFACE,
         }
     }
@@ -169,7 +169,7 @@ impl Adapter for Screening<'_> {
     }
 
     fn upstream(&self) -> Upstream {
-        Upstream::new(SHELL, crate::SHELL_VERSION)
+        Upstream::new(PLUGIN, crate::PLUGIN_VERSION)
     }
 
     fn support_matrix(&self) -> &SupportMatrix {

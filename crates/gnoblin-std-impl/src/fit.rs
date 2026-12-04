@@ -7,7 +7,7 @@ use gnoblin_core::host::Rect;
 use crate::desks::output_rect;
 use crate::floating::shrink;
 use crate::nodes;
-use crate::shell_state::fit_content;
+use crate::plugin_state::fit_content;
 use crate::state::{NodeId, State};
 
 /// A rectangle that moved to another output: shrunk to the area when larger, then moved inside it.
@@ -69,7 +69,7 @@ impl State {
         }
     }
 
-    /// A frame came, went or changed (a reload toggled decorations, or the shell gave a client's frame another size): the content
+    /// A frame came, went or changed (a reload toggled decorations, or the plugin gave a client's frame another size): the content
     /// does not move by itself, so the rule is that the FRAME keeps its place: the content moves in by what the top and left gained
     /// and out by what they lost, and the result is clamped so the frame stays inside `area`. A maximised window fills the area
     /// again, a snapped one tiles to its zone again, and the rectangles a window returns to move the same way, so they do not bring

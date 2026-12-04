@@ -1,4 +1,4 @@
-//! Motion: the shell-played animations, the window tweens and the visual bell's flash.
+//! Motion: the plugin-played animations, the window tweens and the visual bell's flash.
 //!
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields.
 
@@ -47,11 +47,11 @@ pub(super) struct Flash {
     pub(super) reduced: bool,
 }
 
-/// A timed `set` of the shell that has tracks running: one for a number, three for a `rotation` or a `scale`.
+/// A timed `set` of the plugin that has tracks running: one for a number, three for a `rotation` or a `scale`.
 #[derive(Clone, Debug)]
-pub(super) struct ShellPlay {
+pub(super) struct PluginPlay {
     /// The end it reports when its last track is over; `completed` is cleared by any track that did not reach its target.
-    pub(super) end: ShellTrackEnd,
+    pub(super) end: PluginTrackEnd,
     /// How many of its tracks have not ended.
     pub(super) live: usize,
 }
@@ -110,7 +110,7 @@ impl Composer {
         self.advance_flash(elapsed_ms, first_step_ms);
     }
 
-    /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each shell write.
+    /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each plugin write.
     pub(super) fn reap_motion_ends(&mut self) {
         for end in self.motion.take_ended() {
             let owner = self
@@ -119,8 +119,8 @@ impl Composer {
                 .find(|(_, track)| **track == end.track)
                 .map(|(key, _)| *key);
             self.tracks.retain(|_, track| *track != end.track);
-            self.shell_tracks.retain(|_, track| *track != end.track);
-            self.note_shell_track_end(&end);
+            self.plugin_tracks.retain(|_, track| *track != end.track);
+            self.note_plugin_track_end(&end);
             if let Some((window, VisualProperty::Opacity)) = owner
                 && let Some(on_end) = self
                     .windows
@@ -133,51 +133,51 @@ impl Composer {
         }
     }
 
-    /// Applies what the shell's writes to animated properties and to `tween` nodes asked of the tracks, in the
+    /// Applies what the plugin's writes to animated properties and to `tween` nodes asked of the tracks, in the
     /// order the writes applied. A timed `set` plays a track to its target for each property it moves (three
     /// axes for a `rotation` or a `scale`); with reduced motion on, or for a key the scene cannot tween, the target
-    /// lands at once instead, so a shell that forgot to shorten its durations still gets instant changes. A write
+    /// lands at once instead, so a plugin that forgot to shorten its durations still gets instant changes. A write
     /// to a property ends the track running on it either way.
     ///
     /// Reduced motion is read when the write is applied: a track already running when it turns on
     /// finishes, and the next write lands at once.
-    pub fn apply_shell_motion(&mut self, motion: Vec<Motion>) {
+    pub fn apply_plugin_motion(&mut self, motion: Vec<Motion>) {
         for item in motion {
             match item {
                 Motion::Settle { node, key } => {
                     for property in animated_properties(&key) {
-                        self.end_shell_track(node, *property);
+                        self.end_plugin_track(node, *property);
                     }
                 }
-                Motion::Play(animation) => self.play_shell_animation(&animation),
-                Motion::Control { node, control } => self.control_shell_group(node, control),
+                Motion::Play(animation) => self.play_plugin_animation(&animation),
+                Motion::Control { node, control } => self.control_plugin_group(node, control),
             }
         }
         // The ends this caused (a track superseded or cancelled by a write) are known now, not at the next turn.
         self.reap_motion_ends();
     }
 
-    /// How many tracks the shell's timed writes have running.
+    /// How many tracks the plugin's timed writes have running.
     #[must_use]
-    pub fn shell_tracks_running(&self) -> usize {
-        self.shell_tracks.len()
+    pub fn plugin_tracks_running(&self) -> usize {
+        self.plugin_tracks.len()
     }
 
-    /// Ends the track the shell's timed `set` started on `node`'s `property`, leaving the value where it is.
-    pub(super) fn end_shell_track(&mut self, node: NodeId, property: VisualProperty) {
-        if let Some(track) = self.shell_tracks.remove(&(node, property)) {
+    /// Ends the track the plugin's timed `set` started on `node`'s `property`, leaving the value where it is.
+    pub(super) fn end_plugin_track(&mut self, node: NodeId, property: VisualProperty) {
+        if let Some(track) = self.plugin_tracks.remove(&(node, property)) {
             let _ = self.motion.cancel(track);
         }
     }
 
     /// Plays one timed `set`, or lands its target at once when it cannot be played (reduced motion, a duration
-    /// that rounds to nothing, a key the scene cannot tween). Either way the write ends once, and the shell is told.
-    pub(super) fn play_shell_animation(&mut self, animation: &Animation) {
+    /// that rounds to nothing, a key the scene cannot tween). Either way the write ends once, and the plugin is told.
+    pub(super) fn play_plugin_animation(&mut self, animation: &Animation) {
         let properties = animated_properties(&animation.key);
         for property in properties {
-            self.end_shell_track(animation.node, *property);
+            self.end_plugin_track(animation.node, *property);
         }
-        if !self.reduced_motion && self.start_shell_tracks(animation, properties) {
+        if !self.reduced_motion && self.start_plugin_tracks(animation, properties) {
             return;
         }
         let landed = land_at_once(&mut self.scene, animation);
@@ -190,7 +190,7 @@ impl Composer {
                 "an animated set could not land: the node keeps its value"
             );
         }
-        self.shell_ends.push(ShellTrackEnd {
+        self.plugin_ends.push(PluginTrackEnd {
             node: animation.node,
             key: animation.key.clone(),
             group: animation.group,
@@ -201,7 +201,7 @@ impl Composer {
     /// The value each of `properties` ends at for a timed `set`: a number for the one property of a number key, one
     /// axis each for a three-axis list. `None` for any other pairing, so nothing is started half way.
     #[allow(clippy::cast_possible_truncation)]
-    pub(super) fn shell_targets(
+    pub(super) fn plugin_targets(
         animation: &Animation,
         properties: &[VisualProperty],
     ) -> Option<Vec<(VisualProperty, f32)>> {
@@ -224,8 +224,8 @@ impl Composer {
     /// nothing or the scene refuses a track, in which case none is left running and the caller lands the target at
     /// once.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub(super) fn start_shell_tracks(&mut self, animation: &Animation, properties: &[VisualProperty]) -> bool {
-        let Some(targets) = Self::shell_targets(animation, properties) else {
+    pub(super) fn start_plugin_tracks(&mut self, animation: &Animation, properties: &[VisualProperty]) -> bool {
+        let Some(targets) = Self::plugin_targets(animation, properties) else {
             return false;
         };
         let duration_ms = (animation.seconds * 1000.0).round() as u32;
@@ -244,7 +244,7 @@ impl Composer {
             match self.motion.start_sampled(&mut self.scene, spec, curve.clone()) {
                 Ok(track) => started.push((property, track)),
                 Err(_) => {
-                    // The ones already running are stopped; their ends are not the shell's, no play holds them yet.
+                    // The ones already running are stopped; their ends are not the plugin's, no play holds them yet.
                     for (_, track) in started {
                         let _ = self.motion.cancel(track);
                     }
@@ -253,7 +253,7 @@ impl Composer {
             }
         }
         // The node keeps the target as its value, so a snapshot read mid-track agrees with the change the
-        // shell's mirror was told.
+        // plugin's mirror was told.
         let _ = self
             .scene
             .set_value(animation.node, &animation.key, animation.value.clone());
@@ -263,12 +263,12 @@ impl Composer {
         let paused = group.is_some_and(|group| self.scene.value(group, "paused") == Some(&TreeValue::Bool(true)));
         let reverse = group.is_some_and(|group| self.scene.value(group, "reverse") == Some(&TreeValue::Bool(true)));
         for (property, track) in &started {
-            self.shell_tracks.insert((animation.node, *property), *track);
+            self.plugin_tracks.insert((animation.node, *property), *track);
             self.track_plays.insert(*track, play);
             if let Some(group) = group {
                 self.groups.entry(group).or_default().insert(*track);
             }
-            // A track that joins a held or reversed group starts that way: the group's state is the shell's last
+            // A track that joins a held or reversed group starts that way: the group's state is the plugin's last
             // word on it, whatever order the writes came in.
             if paused {
                 let _ = self.motion.pause(*track);
@@ -277,10 +277,10 @@ impl Composer {
                 let _ = self.motion.set_reverse(*track, true);
             }
         }
-        self.shell_plays.insert(
+        self.plugin_plays.insert(
             play,
-            ShellPlay {
-                end: ShellTrackEnd {
+            PluginPlay {
+                end: PluginTrackEnd {
                     node: animation.node,
                     key: animation.key.clone(),
                     group,
@@ -293,7 +293,7 @@ impl Composer {
     }
 
     /// Moves, holds or turns the tracks that joined the `tween` node `group`.
-    pub(super) fn control_shell_group(&mut self, group: NodeId, control: TweenControl) {
+    pub(super) fn control_plugin_group(&mut self, group: NodeId, control: TweenControl) {
         let tracks: Vec<TrackId> = self
             .groups
             .get(&group)
@@ -311,12 +311,12 @@ impl Composer {
         }
     }
 
-    /// Notes that a player track ended: when it was the last of its timed `set`, the shell is owed the end.
-    pub(super) fn note_shell_track_end(&mut self, end: &TrackEnd) {
+    /// Notes that a player track ended: when it was the last of its timed `set`, the plugin is owed the end.
+    pub(super) fn note_plugin_track_end(&mut self, end: &TrackEnd) {
         let Some(play) = self.track_plays.remove(&end.track) else {
             return;
         };
-        let Some(entry) = self.shell_plays.get_mut(&play) else {
+        let Some(entry) = self.plugin_plays.get_mut(&play) else {
             return;
         };
         if let Some(group) = entry.end.group
@@ -330,16 +330,16 @@ impl Composer {
         entry.live = entry.live.saturating_sub(1);
         entry.end.completed &= end.reason == TrackEndReason::Completed;
         if entry.live == 0
-            && let Some(done) = self.shell_plays.remove(&play)
+            && let Some(done) = self.plugin_plays.remove(&play)
         {
-            self.shell_ends.push(done.end);
+            self.plugin_ends.push(done.end);
         }
     }
 
-    /// Takes the ends of the shell's timed `set`s since the last call, in the order they ended, for the tree to
+    /// Takes the ends of the plugin's timed `set`s since the last call, in the order they ended, for the tree to
     /// publish as `track_ended`.
-    pub fn take_shell_track_ends(&mut self) -> Vec<ShellTrackEnd> {
-        std::mem::take(&mut self.shell_ends)
+    pub fn take_plugin_track_ends(&mut self) -> Vec<PluginTrackEnd> {
+        std::mem::take(&mut self.plugin_ends)
     }
 
     /// Whether a visual bell's flash is still on screen, so the caller keeps frames coming.
@@ -397,7 +397,7 @@ impl Composer {
     }
 
     /// Starts an animation towards each property's target that differs from the node's value, when `animate` is set
-    /// and the compositor's own motion plays (motion is not reduced and the shell did not turn it off). A property
+    /// and the compositor's own motion plays (motion is not reduced and the plugin did not turn it off). A property
     /// starts from its current value, so a superseded animation continues from where it is. Otherwise the target is
     /// written at once. The animation takes the policy's `retarget_ms`.
     pub(super) fn retarget(&mut self, window: WindowId, animate: bool) {

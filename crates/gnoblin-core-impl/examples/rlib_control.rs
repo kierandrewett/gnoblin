@@ -11,7 +11,7 @@
 
 /// Keeps the core's exports alive in the linked output, as a real shell that called into the core would.
 #[unsafe(no_mangle)]
-pub extern "C" fn gnoshell_entry_v1() -> u32 {
+pub extern "C" fn gnoplugin_entry_v1() -> u32 {
     let (mut major, mut minor, mut patch) = (0, 0, 0);
     // SAFETY: the three pointers are live locals.
     unsafe { gnoblin_core_impl::gnoblin_abi_version(&mut major, &mut minor, &mut patch) };

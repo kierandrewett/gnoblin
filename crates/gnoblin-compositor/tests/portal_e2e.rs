@@ -34,7 +34,7 @@ use gnoblin_input_eis::Caps;
 use gnoblin_proto::CodecError;
 use support::ei::{EiClient, focused_client, frame, wait_for_key};
 use support::pipewire::Daemon;
-use support::tree::Shell;
+use support::tree::Plugin;
 use support::{PointerEvent, Session, Wire, wait_for};
 use xdg_desktop_portal_gnoblin::serve::{ServeOptions, serve};
 use xdg_desktop_portal_gnoblin::{BUS_NAME, IpcHost};
@@ -567,7 +567,7 @@ impl Rig {
             late,
         };
         let ipc = IpcClient::connect(transport, gnoblin_compositor::version()).expect("the session accepts this build");
-        let shell = IpcHost::pair(ipc);
+        let plugin = IpcHost::pair(ipc);
         let portal = zbus::block_on(Builder::address(bus.address()).build()).expect("the portal's bus connection");
         let (ready, serving) = mpsc::channel();
         let connection = portal.clone();
@@ -581,7 +581,7 @@ impl Rig {
                     // A private bus with no permission store: nothing on it is the backend's to change.
                     bus_owned: false,
                 };
-                let ended = zbus::block_on(serve(connection, Some(shell), options, &mut || {
+                let ended = zbus::block_on(serve(connection, Some(plugin), options, &mut || {
                     let _ = ready.send(());
                 }));
                 if let Err(error) = ended {
@@ -955,11 +955,11 @@ fn a_denied_input_capture_answers_cancelled() {
 fn an_approved_virtual_source_streams_the_view_the_app_named_and_closing_removes_it() {
     let daemon = Daemon::start();
     let mut rig = Rig::start(Some(&daemon));
-    let shell = Shell::with_view(&rig.session);
+    let plugin = Plugin::with_view(&rig.session);
     let caller = rig.caller("org.example.Cast");
     let session = zbus::block_on(caller.create_host_session(SCREEN_CAST));
     let (response, _) =
-        zbus::block_on(caller.select_virtual(&session, Some(shell.view))).expect("SelectSources answers");
+        zbus::block_on(caller.select_virtual(&session, Some(plugin.view))).expect("SelectSources answers");
     assert_eq!(response, RESPONSE_OK, "the selection is recorded");
 
     let (response, results) = with_dialogs(&mut rig.input, &[Answer::Allow], || {
@@ -979,10 +979,10 @@ fn an_approved_virtual_source_streams_the_view_the_app_named_and_closing_removes
 fn a_denied_virtual_source_answers_cancelled_and_makes_no_node() {
     let daemon = Daemon::start();
     let mut rig = Rig::start(Some(&daemon));
-    let shell = Shell::with_view(&rig.session);
+    let plugin = Plugin::with_view(&rig.session);
     let caller = rig.caller("org.example.Cast");
     let session = zbus::block_on(caller.create_host_session(SCREEN_CAST));
-    zbus::block_on(caller.select_virtual(&session, Some(shell.view))).expect("SelectSources answers");
+    zbus::block_on(caller.select_virtual(&session, Some(plugin.view))).expect("SelectSources answers");
 
     let (response, results) = with_dialogs(&mut rig.input, &[Answer::Deny], || {
         zbus::block_on(caller.start(SCREEN_CAST, &session))
@@ -1015,10 +1015,10 @@ fn a_virtual_source_that_names_no_view_is_refused_before_the_user_is_asked() {
 fn a_virtual_source_naming_a_view_that_is_not_there_makes_no_node() {
     let daemon = Daemon::start();
     let mut rig = Rig::start(Some(&daemon));
-    let shell = Shell::with_view(&rig.session);
+    let plugin = Plugin::with_view(&rig.session);
     let caller = rig.caller("org.example.Cast");
     let session = zbus::block_on(caller.create_host_session(SCREEN_CAST));
-    zbus::block_on(caller.select_virtual(&session, Some(shell.view + 1))).expect("SelectSources answers");
+    zbus::block_on(caller.select_virtual(&session, Some(plugin.view + 1))).expect("SelectSources answers");
 
     let started = with_dialogs(&mut rig.input, &[Answer::Allow], || {
         zbus::block_on(caller.start(SCREEN_CAST, &session))

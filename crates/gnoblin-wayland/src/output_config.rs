@@ -4,7 +4,7 @@
 //! hands it in, the backend. [`State::output_heads`] is the snapshot a client reads: every mode the backend lists for
 //! the output, the one in use, the layout position and whether the output is on. A configuration is not applied here:
 //! [`State::apply_head_requests`] turns each head's request into a change to the output's profile and runs them
-//! through [`State::apply_output_changes`], the engine a shell's `screen.apply` and the IPC's `output.apply` use, so
+//! through [`State::apply_output_changes`], the engine a plugin's `screen.apply` and the IPC's `output.apply` use, so
 //! all three get the same checks, the same test before the first output is driven, and the same rollback.
 
 use gnoblin_backend::Backend;
@@ -19,9 +19,9 @@ use crate::State;
 ///
 /// A field that names what the head already has changes nothing, so a client that sends its whole configuration
 /// back does not turn every output's automatic placement into a stored one. A scale is the exception: a client that
-/// names one makes it the output's own even at the value it has now, as `output apply` and a shell's `screen.apply` do,
+/// names one makes it the output's own even at the value it has now, as `output apply` and a plugin's `screen.apply` do,
 /// so a later `monitors.global-scale` leaves it alone. A transform other than normal and
-/// adaptive sync are refused as the shell's `apply` refuses them: nothing draws a rotation and nothing drives
+/// adaptive sync are refused as the plugin's `apply` refuses them: nothing draws a rotation and nothing drives
 /// variable refresh.
 ///
 /// # Errors
@@ -130,7 +130,7 @@ impl State {
     }
 
     /// Applies the heads a `zwlr_output_configuration_v1` asked for, or only checks them when `test_only` is set, through
-    /// the same engine as a shell's `screen.apply` ([`State::apply_output_changes`]).
+    /// the same engine as a plugin's `screen.apply` ([`State::apply_output_changes`]).
     ///
     /// `Ok` means the whole configuration was accepted and, when not a test, is in effect. `Err` means nothing was left
     /// changed: the engine put back whatever it had driven.
@@ -161,7 +161,7 @@ impl State {
 
     /// Answers the configurations the client asked for, in the order they were made.
     ///
-    /// The loop runs each one after the dispatch that queued it, through the engine a shell's `screen.apply` uses
+    /// The loop runs each one after the dispatch that queued it, through the engine a plugin's `screen.apply` uses
     /// ([`State::apply_head_requests`]). A configuration whose serial is stale is `cancelled`; a head that vanished is
     /// `failed`; otherwise the answer is `succeeded` or `failed`. A configuration that changed the outputs publishes the
     /// new heads at once, which bumps the serial, so a configuration queued behind it that was built on the old layout

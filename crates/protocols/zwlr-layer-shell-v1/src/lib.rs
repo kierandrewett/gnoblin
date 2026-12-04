@@ -25,20 +25,20 @@
 //! ## Drawing
 //!
 //! The composer draws a layer surface's buffer (`gnoblin-backend`, `render/compose/layers.rs`) at the rectangle this module
-//! computes, or the shell's, and `layer_draw.rs` is what the pointer, the keyboard and the frame callbacks do with it. A commit
+//! computes, or the plugin's, and `layer_draw.rs` is what the pointer, the keyboard and the frame callbacks do with it. A commit
 //! hands the composer the buffer and places every surface of the output again, because a bar's strip moves the surfaces that
 //! come after it (`State::layer_arrange`). The tests that read pixels, the pointer and the callbacks are in
 //! `tests/layer_draw.rs`; the ones above assert on the configure, the published rectangle and the work area.
 //!
-//! ## The shell's say
+//! ## The plugin's say
 //!
-//! Each layer surface has a `surface` node in the tree, made when the client creates it and removed with it. A shell that
+//! Each layer surface has a `surface` node in the tree, made when the client creates it and removed with it. A plugin that
 //! holds the tree reads what the client asked for there (`namespace`, `layer`, `anchor`, `margin`, `requested_size`,
 //! `exclusive_zone`) and may take the placement over with `placement_override`.
-//! The protocol's arithmetic (`place`) still runs and stays what the node shows while the shell does not place the
-//! surface. When it does, the shell's rectangle stands, the surface is configured at that size and the surface's popups
-//! and the published rectangle follow it, and the shell's `reserve` replaces the strip the exclusive zone takes out of
-//! the work area. A locked session, a shell that stops placing the surface and a shell that detaches all hand the surface
+//! The protocol's arithmetic (`place`) still runs and stays what the node shows while the plugin does not place the
+//! surface. When it does, the plugin's rectangle stands, the surface is configured at that size and the surface's popups
+//! and the published rectangle follow it, and the plugin's `reserve` replaces the strip the exclusive zone takes out of
+//! the work area. A locked session, a plugin that stops placing the surface and a plugin that detaches all hand the surface
 //! back to the protocol at the next frame (`State::follow_layer_overrides`).
 //!
 //! ## Failure modes first
@@ -77,7 +77,7 @@
 //! 8. **Two surfaces in one namespace collide.** A namespace is the client's name for its surface, not a key, so
 //!    two surfaces may share it: both are kept, each reserves its own strip, and the first to exit gives back
 //!    only its own — `two_bars_in_one_namespace_each_keep_their_own_strip`.
-//! 9. **A surface below the shell layer holds the keyboard.** Only top and overlay surfaces are granted
+//! 9. **A surface below the plugin layer holds the keyboard.** Only top and overlay surfaces are granted
 //!    exclusive focus, and a window that may take focus gets the keyboard from a bottom one —
 //!    `a_top_layer_surface_holds_the_keyboard_from_a_window_that_may_take_focus` and
 //!    `a_bottom_layer_surface_does_not_hold_the_keyboard_from_a_window`.
@@ -85,14 +85,14 @@
 //!     positioner put it, measured from the bar, and a reposition keeps it inside the bar's rectangle —
 //!     `a_popup_of_a_bar_is_placed_against_the_bar` and
 //!     `a_popup_of_a_bar_that_is_repositioned_stays_inside_the_bar`.
-//! 11. **A shell's placement outlives its permission.** A surface the shell stopped placing, the session's lock and the
-//!     shell's detach put the protocol's rectangle, configure and strip back, and a write to the node's rectangle that is
+//! 11. **A plugin's placement outlives its permission.** A surface the plugin stopped placing, the session's lock and the
+//!     plugin's detach put the protocol's rectangle, configure and strip back, and a write to the node's rectangle that is
 //!     not honoured is written back —
-//!     `a_layer_surface_goes_back_to_the_protocol_when_the_shell_lets_go_or_stops_placing_it` and
+//!     `a_layer_surface_goes_back_to_the_protocol_when_the_plugin_lets_go_or_stops_placing_it` and
 //!     `a_write_to_a_layer_surfaces_rectangle_without_the_override_is_not_honoured_and_is_written_back`.
-//! 12. **The shell's rectangle is not what the client is told.** The client is configured at the size the shell chose, an
-//!     axis the shell left at 0 keeps the protocol's —
-//!     `a_shell_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_strip`.
+//! 12. **The plugin's rectangle is not what the client is told.** The client is configured at the size the plugin chose, an
+//!     axis the plugin left at 0 keeps the protocol's —
+//!     `a_plugin_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_strip`.
 
 use smithay::reexports::wayland_server::GlobalDispatch;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -128,7 +128,7 @@ where
 pub struct ZwlrLayerShellV1LayerEntry {
     /// The protocol object, which is also what a configure is sent through.
     pub surface: LayerSurface,
-    /// The namespace the client named, which is how a shell recognises its own bars.
+    /// The namespace the client named, which is how a plugin recognises its own bars.
     pub namespace: String,
     /// The layer it asked to be drawn in.
     pub layer: Layer,
@@ -150,15 +150,15 @@ pub struct ZwlrLayerShellV1LayerEntry {
     /// Whether the client has committed since it made the surface. Until it has it is not placed and not told anything: the
     /// protocol answers the first commit with the first configure.
     pub committed: bool,
-    /// What the shell sees of it: the node the tree names it by, made when the client created the surface.
+    /// What the plugin sees of it: the node the tree names it by, made when the client created the surface.
     pub node: Option<NodeId>,
     /// What the client asked for and where it is, as the node publishes it.
     pub info: LayerNodeInfo,
-    /// What the shell wrote on the node and the compositor acted on at the last placement, when the shell placed the
+    /// What the plugin wrote on the node and the compositor acted on at the last placement, when the plugin placed the
     /// surface (`placement_override`) and the session was unlocked. Compared with what the node says now, so a change is
     /// noticed without a commit from the client.
     pub placed: Option<LayerOverride>,
-    /// The strip the shell chose for the surface to reserve instead of its own exclusive zone's.
+    /// The strip the plugin chose for the surface to reserve instead of its own exclusive zone's.
     pub reserve_override: Option<Insets>,
 }
 
@@ -186,7 +186,7 @@ impl ZwlrLayerShellV1LayerEntry {
         }
     }
 
-    /// Whether the surface takes a strip out of its output: it asked for an exclusive zone, or the shell gave it a strip.
+    /// Whether the surface takes a strip out of its output: it asked for an exclusive zone, or the plugin gave it a strip.
     pub fn reserves(&self) -> bool {
         matches!(self.exclusive, ExclusiveZone::Exclusive(_)) || !self.reserve().is_zero()
     }

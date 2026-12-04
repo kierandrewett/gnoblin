@@ -14,7 +14,7 @@
 //!    version its `gnoblin` namespace declares is the IPC version this process
 //!    serves — the plan makes that exactly the Gnoblin version.
 //! 2. The IPC socket is prepared and bound before anything else, on a directory
-//!    only this user can reach. Binding first is what lets a shell connect the
+//!    only this user can reach. Binding first is what lets a plugin connect the
 //!    moment it sees the file, and it is where a second compositor is refused
 //!    rather than allowed to overwrite a live socket.
 //! 3. The Wayland session starts on the backend [`SessionConfig::backend`] names, with
@@ -89,8 +89,8 @@ mod compat;
 mod config_source;
 mod cursor;
 mod eis;
-/// A shell that runs in the compositor process on its own thread, through the tree link and the mailbox the host serves.
-pub mod inproc_shell;
+/// A plugin that runs in the compositor process on its own thread, through the tree link and the mailbox the host serves.
+pub mod inproc_plugin;
 mod ipc;
 mod log_store;
 mod monitors;
@@ -220,11 +220,11 @@ pub struct SessionConfig {
     /// [`StartupDocument::apply`] sets it to the home the start-up document was read from.
     pub last_good: Option<DocumentHome>,
     /// The `config.kdl` this session reads its configuration from, or [`None`] for a session whose configuration is only what
-    /// a shell commits.
+    /// a plugin commits.
     ///
     /// [`StartupDocument::apply`] sets it when the configuration it located is a `config.kdl`. The session then applies the
     /// document at start, watches the files it read and applies an edit to any of them, and answers `config.reload` by reading
-    /// the files again. What a shell commits is laid under it: each section of the file replaces the shell's whole.
+    /// the files again. What a plugin commits is laid under it: each section of the file replaces the plugin's whole.
     pub config_source: Option<ConfigSource>,
     /// A tap a test feeds the input events a real device sends and the EIS protocol cannot carry (a touchpad's
     /// gestures), or [`None`] for the usual session. The session fills it when it starts serving.
@@ -232,10 +232,10 @@ pub struct SessionConfig {
     /// A tap a test hotplugs virtual outputs of a headless session with, or [`None`] for the usual session. The
     /// session fills it when it builds its backend.
     pub output_tap: Option<OutputTap>,
-    /// A shell to run in this process, on a thread of its own, or [`None`] for the usual session, whose shell is a
-    /// process that connects to the IPC socket. The shell holds the tree through an in-process link
-    /// ([`inproc_shell`]); the loop never runs its code.
-    pub shell: Option<inproc_shell::InProcShellSpec>,
+    /// A plugin to run in this process, on a thread of its own, or [`None`] for the usual session, whose plugin is a
+    /// process that connects to the IPC socket. The plugin holds the tree through an in-process link
+    /// ([`inproc_plugin`]); the loop never runs its code.
+    pub plugin: Option<inproc_plugin::InProcPluginSpec>,
     /// Where providers are registered. The default is empty slots, which is the core-only session: `NullWm`, no dialog UI
     /// and the default settings. The core library keeps one for the process and registers std in it; a test registers the
     /// provider it wants to run under. Registrations made before the session serves take effect when it does.
@@ -383,7 +383,7 @@ impl Compositor {
 
         // Everything the socket has to be — its directory, its mode, no live
         // compositor — is settled before a Wayland session exists to tear down, and
-        // the socket is bound before the loop starts so a shell that sees the file can
+        // the socket is bound before the loop starts so a plugin that sees the file can
         // connect.
         let prepared = ipc::SocketPath::prepare(&path, version).map_err(Error::Ipc)?;
         let (events, received) = ipc::events();
@@ -394,8 +394,8 @@ impl Compositor {
             .map_err(|error| Error::Ipc(ipc::IpcError::Tree(error)))?
             .with_user_shaders(config.wayland.user_shaders)
             .with_shader_refusals(config.wayland.shader_refusals.clone());
-        // The in-process shell, when the session has one, is served by the same tree host as a socket shell.
-        let shell_host = tree.clone();
+        // The in-process plugin, when the session has one, is served by the same tree host as a socket plugin.
+        let plugin_host = tree.clone();
         let (observer, pending) = ipc::wake(events.clone());
 
         // The display name a client puts in `WAYLAND_DISPLAY` is the Wayland socket's file
@@ -417,7 +417,7 @@ impl Compositor {
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned());
         let started_document = config.started_with.as_ref().map(gnoblin_config::Config::document_json);
-        // The accepted document the session starts with asks for reduced motion the way a commit does: a shell that commits no document of
+        // The accepted document the session starts with asks for reduced motion the way a commit does: a plugin that commits no document of
         // its own (a Rust or a Python one) would otherwise never see its setting take effect.
         let started_reduced_motion = config
             .started_with
@@ -519,7 +519,10 @@ impl Compositor {
                 last_good: config.last_good.take(),
                 config_source: config.config_source.take(),
                 polkit_helper: config.polkit_helper.take(),
-                shell: config.shell.as_ref().and_then(inproc_shell::InProcShellSpec::control),
+                plugin: config
+                    .plugin
+                    .as_ref()
+                    .and_then(inproc_plugin::InProcPluginSpec::control),
                 providers: config.providers.clone(),
                 reporter: Arc::clone(&reporter),
             },
@@ -538,7 +541,7 @@ impl Compositor {
         if let Some(name) = &privileged_display {
             environment.push(("GNOBLIN_PRIVILEGED_DISPLAY".to_owned(), name.clone()));
         }
-        // The programs this process starts for the user (a shell's, a shortcut's) get the same variables the guardian
+        // The programs this process starts for the user (a plugin's, a shortcut's) get the same variables the guardian
         // gives the children it starts from now on, not the ones this process was started with: a nested session's
         // `WAYLAND_DISPLAY` is its host's.
         gnoblin_client::children::publish(&environment);
@@ -552,20 +555,21 @@ impl Compositor {
             backend = backend_name,
             "serving"
         );
-        // The in-process shell starts last, when the tree it attaches to is served. Its thread is the only place it runs;
-        // the loop below never runs shell code.
-        let shell = match config.shell.take() {
+        // The in-process plugin starts last, when the tree it attaches to is served. Its thread is the only place it runs;
+        // the loop below never runs plugin code.
+        let plugin = match config.plugin.take() {
             // It reports to the guardian on the descriptor the compositor reports its own readiness on.
-            Some(spec) => match inproc_shell::InProcShell::spawn(&shell_host, spec.reporting_to(Arc::clone(&reporter)))
-            {
-                Ok(shell) => Some(shell),
-                Err(error) => {
-                    eis_gate.stop();
-                    ipc.shutdown();
-                    let _ = std::fs::remove_file(&path);
-                    return Err(Error::Shell(error));
+            Some(spec) => {
+                match inproc_plugin::InProcPlugin::spawn(&plugin_host, spec.reporting_to(Arc::clone(&reporter))) {
+                    Ok(plugin) => Some(plugin),
+                    Err(error) => {
+                        eis_gate.stop();
+                        ipc.shutdown();
+                        let _ = std::fs::remove_file(&path);
+                        return Err(Error::Plugin(error));
+                    }
                 }
-            },
+            }
             None => None,
         };
         // The watcher is joined below, and it only returns once a stop is requested. The stop
@@ -578,10 +582,10 @@ impl Compositor {
         let loop_result = server.run();
         // The loop answers nothing from here: a provider that ends now must not wait for it.
         config.providers.detach();
-        // The shell goes first: it talks to the tree and to the guardian, and neither is torn down yet.
-        if let Some(shell) = shell {
-            let end = shell.stop();
-            log::info!(%end, "the in-process shell is stopped");
+        // The plugin goes first: it talks to the tree and to the guardian, and neither is torn down yet.
+        if let Some(plugin) = plugin {
+            let end = plugin.stop();
+            log::info!(%end, "the in-process plugin is stopped");
         }
         eis_gate.stop();
         ipc.shutdown();
@@ -611,8 +615,8 @@ pub enum Error {
     Schema(SchemaError),
     /// The EIS socket could not be bound.
     Eis(std::io::Error),
-    /// The in-process shell's thread or mailbox could not be created.
-    Shell(std::io::Error),
+    /// The in-process plugin's thread or mailbox could not be created.
+    Plugin(std::io::Error),
     /// No IPC socket path could be resolved from the environment.
     IpcPath(String),
     /// The IPC socket could not be prepared or bound.
@@ -661,7 +665,7 @@ impl std::fmt::Display for Error {
             Error::IpcPath(reason) => write!(formatter, "{reason}"),
             Error::Ipc(error) => write!(formatter, "{error}"),
             Error::Eis(error) => write!(formatter, "the EIS socket cannot be served: {error}"),
-            Error::Shell(error) => write!(formatter, "the in-process shell cannot be started: {error}"),
+            Error::Plugin(error) => write!(formatter, "the in-process plugin cannot be started: {error}"),
             Error::Wayland(error) => write!(formatter, "the Wayland session cannot start: {error}"),
             Error::Loop(error) => write!(formatter, "the Wayland session stopped: {error}"),
             Error::Model(error) => write!(formatter, "the object graph refused the session: {error}"),

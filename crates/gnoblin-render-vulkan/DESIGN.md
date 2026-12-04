@@ -26,7 +26,7 @@ minimum". Every window effect must draw on Vulkan. The software renderer may lac
 ## 2. Where the renderer stands
 
 The crate draws an `OutputFrame` offscreen through `ash`, compiles the shared WGSL to SPIR-V with `naga`, clips rounded
-corners, runs shell shader passes and reads the picture back (`crates/gnoblin-render-vulkan/src/lib.rs:1-110`).
+corners, runs plugin shader passes and reads the picture back (`crates/gnoblin-render-vulkan/src/lib.rs:1-110`).
 
 ### 2.1 What is missing for production
 
@@ -354,11 +354,11 @@ background, the group composite and the shader wrapper all use the layer's `corn
 - New WGSL file `inset_shadow.wgsl`. `params` = offset x, offset y, blur, spread, all physical.
 
 CSS paints an inset shadow below the content. A window whose client is opaque therefore hides it, except where the
-client is translucent. That follows the owner's "as CSS does" rule; a shell that wants a glow over the content uses a
+client is translucent. That follows the owner's "as CSS does" rule; a plugin that wants a glow over the content uses a
 border or a shader.
 
 Neither shadow is a CSS Gaussian (CSS reaches half strength at the edge with sigma `blur / 2`). Changing that would
-redraw every shadow golden and every shell's look, so the existing falloff stays and the inset one mirrors it.
+redraw every shadow golden and every plugin's look, so the existing falloff stays and the inset one mirrors it.
 
 #### Background
 
@@ -590,7 +590,7 @@ A steady session makes no `vkAllocateMemory` call. The test counts them.
   device is dropped, and after every 16 new pipelines from the worker thread, which owns the cache.
 - The file is capped at 32 MiB. `VulkanOptions::pipeline_cache: Option<PathBuf>` lets tests use a temporary directory
   or none.
-- User shader pipelines stay keyed by source hash in the 64-entry cache. A shell reload that writes the same source
+- User shader pipelines stay keyed by source hash in the 64-entry cache. A plugin reload that writes the same source
   finds the pipeline built.
 - Descriptor sets: one arena per frame in flight, reset when that frame retires. A cached texture owns a long-lived set
   from a pool with `FREE_DESCRIPTOR_SET`, so a steady frame writes no texture descriptors.
@@ -630,17 +630,17 @@ The front buffer stays on screen during recovery, so the user sees a frozen fram
 - The CI renderer job installs the layer and fails when it was not enabled, the way it fails today when no device
   exists (`justfile:127-139`).
 
-### 8.8 Shell reloads
+### 8.8 Plugin reloads
 
-The renderer belongs to the backend and outlives every shell. A reload removes nodes; the caches that hang off them
+The renderer belongs to the backend and outlives every plugin. A reload removes nodes; the caches that hang off them
 release on the existing signals:
 
 - View and window pictures leave with the frame's `live_views` list.
 - Client textures stay, because clients outlive a reload, and leave when their surface does.
 - User shader pipelines stay in the cache, so the first frame after a reload does not recompile.
-- The redraw waker is installed by the backend, not the shell, so it survives.
+- The redraw waker is installed by the backend, not the plugin, so it survives.
 
-The test reloads the shell ten times and asserts the footprint and allocation count return to their first value.
+The test reloads the plugin ten times and asserts the footprint and allocation count return to their first value.
 
 ## 9. Choosing the renderer
 
@@ -756,7 +756,7 @@ Where a dmabuf comes from in a test, tried in order, and the CI recipe fails if 
 | a lost device is rebuilt and the next frame is whole (fault injection)         | `gnoblin-backend/src/headless.rs` tests               | S1   |
 | three losses move `auto` to GLES and update `effect_kinds`                     | same                                                  | S1   |
 | `auto` explains every refusal (pure `select.rs` table tests)                   | `gnoblin-backend/src/render/select.rs`                | S1   |
-| ten shell reloads leave the footprint where it started                         | new `gnoblin-wayland/tests/render_reload.rs`          | V1   |
+| ten plugin reloads leave the footprint where it started                         | new `gnoblin-wayland/tests/render_reload.rs`          | V1   |
 | `SlotDamage` accumulates what a slot missed                                    | `gnoblin-backend-drm/src/scanout.rs` tests            | D1   |
 | the conformance table's Vulkan rows hold                                       | `gnoblin-backend-drm/src/conformance.rs`, `parity.md` | D1   |
 | explicit sync: a commit waits for its acquire point; release follows the frame | new `gnoblin-wayland/tests/syncobj.rs`                | X1   |

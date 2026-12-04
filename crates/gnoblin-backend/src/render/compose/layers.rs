@@ -5,14 +5,14 @@
 //! configures the client and reserves the zone. The composer owns the scene, so what it keeps here is what a frame needs:
 //!
 //! - **A node per surface**, unparented like a window (class `surface`, `role` `layer`), made when the client creates the
-//!   surface. The node's offset and bounds are the rectangle the surface is placed at: the protocol's, or the shell's while it
+//!   surface. The node's offset and bounds are the rectangle the surface is placed at: the protocol's, or the plugin's while it
 //!   places the surface (`placement_override`). The node carries the surface's subsurfaces and popups as children, so they are
 //!   placed against it, move with it and are damaged with it, exactly as a window's are ([`TreeOwner::Layer`]).
 //! - **Its pixels**, the buffer the client last committed ([`Composer::set_layer_content`]), drawn at the node's origin at
 //!   the size the buffer has. A commit damages the surface's rectangle, so a frame is made for it.
 //! - **A place in the frame's order.** The protocol names four layers, bottom first: `background`, `bottom`, `top`, `overlay`.
-//!   `background` and `bottom` are drawn under every window and every node of the shell's own; `top` and `overlay` above them.
-//!   Surfaces in one layer are drawn in the order the shell's `stack` gives and then in the order they were created.
+//!   `background` and `bottom` are drawn under every window and every node of the plugin's own; `top` and `overlay` above them.
+//!   Surfaces in one layer are drawn in the order the plugin's `stack` gives and then in the order they were created.
 //!   A popup of a layer surface is drawn above every layer, so a menu of a bar on the `bottom` layer is not hidden behind the
 //!   windows it opens over ([`Composer::compose`]).
 //!
@@ -23,9 +23,9 @@
 //! 2. **A surface that goes leaves its pixels on the output.** Removing its node, or unmapping it, damages the rectangle it
 //!    covered: `a_layer_surface_that_goes_damages_what_it_covered`.
 //! 3. **A layer is drawn in the wrong place in the stack.** The order of the four layers is the protocol's whatever order the
-//!    surfaces were created in, and the shell's `stack` reorders only inside one layer: `layers_are_drawn_bottom_first_around_the_windows`.
-//! 4. **A hidden surface is drawn.** A surface the shell hid, and what hangs from it, is neither drawn nor picked:
-//!    `a_layer_surface_the_shell_hides_is_not_drawn`.
+//!    surfaces were created in, and the plugin's `stack` reorders only inside one layer: `layers_are_drawn_bottom_first_around_the_windows`.
+//! 4. **A hidden surface is drawn.** A surface the plugin hid, and what hangs from it, is neither drawn nor picked:
+//!    `a_layer_surface_the_plugin_hides_is_not_drawn`.
 
 use super::*;
 
@@ -48,7 +48,7 @@ pub(super) struct LayerNode {
 
 impl Composer {
     /// Makes the node of a layer-shell surface: a `surface` of role `layer` with what the client asked for, unparented
-    /// like a window so the shell may place it. The node is where the surface is drawn and what its subsurfaces and popups
+    /// like a window so the plugin may place it. The node is where the surface is drawn and what its subsurfaces and popups
     /// hang from, so it takes no hits itself: the pointer reaches the surface through the protocol engine's own lookup,
     /// which knows input regions.
     pub fn add_layer_node(&mut self, info: &LayerNodeInfo) -> Option<NodeId> {
@@ -98,17 +98,17 @@ impl Composer {
         }
     }
 
-    /// Brings a layer surface's node to what the surface asked for and, unless the shell places it (`shell_places`), to
-    /// the rectangle the protocol put it at. A rectangle the shell wrote that the compositor does not honour (the shell
-    /// is not placing the surface, or the session is locked) is written back, and published again so the shell sees it.
-    pub fn update_layer_node(&mut self, node: NodeId, info: &LayerNodeInfo, rect: Rect, shell_places: bool) {
+    /// Brings a layer surface's node to what the surface asked for and, unless the plugin places it (`plugin_places`), to
+    /// the rectangle the protocol put it at. A rectangle the plugin wrote that the compositor does not honour (the plugin
+    /// is not placing the surface, or the session is locked) is written back, and published again so the plugin sees it.
+    pub fn update_layer_node(&mut self, node: NodeId, info: &LayerNodeInfo, rect: Rect, plugin_places: bool) {
         let Some(layer) = self.layer_nodes.get_mut(&node) else {
             return;
         };
         let mut published = layer.published;
         layer.band = info.layer;
         self.publish_layer_info(node, info);
-        if !shell_places {
+        if !plugin_places {
             let held = self.scene.transform(node).copied();
             let bounds = self.scene.bounds(node);
             let wanted = Rect::new(rect.x, rect.y, rect.width, rect.height);
@@ -133,8 +133,8 @@ impl Composer {
                     .set_bounds(node, Rect::from_size(Size::new(wanted.width, wanted.height)));
             }
         }
-        let values = if shell_places {
-            // The shell's own rectangle stands: what it wrote is what it reads.
+        let values = if plugin_places {
+            // The plugin's own rectangle stands: what it wrote is what it reads.
             self.layer_shown(node)
         } else {
             [
@@ -170,7 +170,7 @@ impl Composer {
         }
     }
 
-    /// What the shell wrote on a layer surface's node while it places the surface, or `None` when it does not: no shell
+    /// What the plugin wrote on a layer surface's node while it places the surface, or `None` when it does not: no plugin
     /// holds the tree, or `placement_override` is not true. The protocol engine adds the session's lock to that.
     #[must_use]
     pub fn layer_override(&self, node: NodeId) -> Option<LayerOverride> {
@@ -223,9 +223,9 @@ impl Composer {
         let _ = self.scene.mark_dirty(node);
     }
 
-    /// The layer surfaces that are drawn, bottom first: in the order of the protocol's layers, then of the shell's `stack`
-    /// (read only while it places the surface), then of creation. A surface with no buffer, one the shell hid and one the
-    /// shell made fully transparent is not among them: nothing of it is on the output, so nothing of it is picked.
+    /// The layer surfaces that are drawn, bottom first: in the order of the protocol's layers, then of the plugin's `stack`
+    /// (read only while it places the surface), then of creation. A surface with no buffer, one the plugin hid and one the
+    /// plugin made fully transparent is not among them: nothing of it is on the output, so nothing of it is picked.
     #[must_use]
     pub fn layer_stack(&self) -> Vec<NodeId> {
         let mut drawn: Vec<(LayerBand, i64, NodeId)> = self
@@ -244,7 +244,7 @@ impl Composer {
         self.layer_nodes.get(&node).map(|layer| layer.band)
     }
 
-    /// Whether the shell hid a layer surface's node (`visible` false). A client's frame callbacks are not answered for a
+    /// Whether the plugin hid a layer surface's node (`visible` false). A client's frame callbacks are not answered for a
     /// surface nobody can see, and nothing of it is picked.
     #[must_use]
     pub fn layer_hidden(&self, node: NodeId) -> bool {
@@ -260,7 +260,7 @@ impl Composer {
         self.scene.local_point(node, point)
     }
 
-    /// The rectangle a layer surface's node covers on the output plane, rounded to whole pixels: where a shell that holds
+    /// The rectangle a layer surface's node covers on the output plane, rounded to whole pixels: where a plugin that holds
     /// the tree put it, or the protocol did. `None` for a node that has gone.
     #[must_use]
     pub fn layer_frame(&self, node: NodeId) -> Option<Rect> {

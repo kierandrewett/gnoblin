@@ -2,7 +2,7 @@
 //!
 //! The catalog lowers the augments of one core class into one service of `gnoblin.std` (`gnoblin_augment` for `core.gnoblin`,
 //! `output_collection_augment` for `core.output_collection`). The generators install each member on the core's class of every language
-//! when the std module is loaded, as a call of this service for the generation that is running, so a shell that loads no std library has
+//! when the std module is loaded, as a call of this service for the generation that is running, so a plugin that loads no std library has
 //! none of them and the core has no symbol of this library. What the members answer is what the libraries' own services answer:
 //!
 //! | member | answers |
@@ -29,7 +29,7 @@
 //! acts on first.
 //!
 //! The classes here hold `()`, which the object server reads as no state to protect: a call about one of their objects takes no borrow.
-//! That is what lets `gnoblin.requestTransition` run the shell's callback inside its call while the callback reads `gnoblin.workspaces`,
+//! That is what lets `gnoblin.requestTransition` run the plugin's callback inside its call while the callback reads `gnoblin.workspaces`,
 //! another member of the same object. A class here that was given a state would be borrowed for the whole call, and the callback's read
 //! would fail with `busy` (`gnoblin-object`'s `tests/protocol.rs` holds it).
 //!

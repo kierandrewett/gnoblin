@@ -17,7 +17,7 @@ use gnoblin_output::DisplayMode;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{NodeId, OutputId, Rect, Scale};
 use gnoblin_wayland::{Config, Server};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Handle, Session};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -958,22 +958,22 @@ fn a_setting_deleted_while_its_connector_is_unplugged_comes_back_with_no_monitor
 
 /// The screen node announced after the first `after` for the monitor that reports `identity`.
 #[track_caller]
-fn screen_of(shell: &Shell, identity: &str, after: usize) -> NodeId {
+fn screen_of(plugin: &Plugin, identity: &str, after: usize) -> NodeId {
     until(&format!("a screen node for {identity}"), || {
-        shell
+        plugin
             .screen_nodes()
             .into_iter()
             .skip(after)
-            .find(|node| shell.published(*node, "identity") == Some(TreeValue::Text(identity.to_owned())))
+            .find(|node| plugin.published(*node, "identity") == Some(TreeValue::Text(identity.to_owned())))
     })
 }
 
 #[test]
 fn a_monitor_a_deleted_section_turned_off_comes_back_on() {
-    let (shell, hooks) = Shell::new();
-    let (session, outputs) = Session::start_shelled_detached(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let (session, outputs) = Session::start_with_plugin_detached(hooks);
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         id_of(handle, DEFAULT_CONNECTOR);
         let row = Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480);
 
@@ -1002,10 +1002,10 @@ fn a_monitor_a_deleted_section_turned_off_comes_back_on() {
 
         // Monitor B takes A's place and the section turns it off too.
         outputs.disconnect_output(first);
-        let announced = shell.screen_nodes().len();
+        let announced = plugin.screen_nodes().len();
         plug_monitor(&outputs, "BBB:2:2");
-        let node = screen_of(&shell, "BBB:2:2", announced);
-        shell.wait_published(node, "enabled", &TreeValue::Bool(false));
+        let node = screen_of(&plugin, "BBB:2:2", announced);
+        plugin.wait_published(node, "enabled", &TreeValue::Bool(false));
 
         // The section leaves the document while B is on the connector, and B comes on.
         commit(handle, None, None);

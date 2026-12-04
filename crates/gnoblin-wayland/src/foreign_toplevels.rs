@@ -26,7 +26,7 @@ impl State {
             .windows()
             .map(|window| {
                 let entry = self.windows.get(&window.id);
-                // A shell that holds the tree writes these three on the window's node.
+                // A plugin that holds the tree writes these three on the window's node.
                 let flags = self.effective_state(window.id, window.state);
                 let mut states = States::default();
                 if flags.maximised {

@@ -33,7 +33,7 @@
 //! | `slot.release`                | client    | slot                                              |
 //! | `config.commit`               | privileged| document bytes                                    |
 //! | `config.current`              | privileged| nothing; the last accepted revision and document  |
-//! | `shell.reload`, `shell.status`| privileged| nothing; the in-process shell's status             |
+//! | `plugin.reload`, `plugin.status`| privileged| nothing; the in-process plugin's status             |
 //!
 //! Every observation payload starts with its revision, so the client can enforce
 //! the same ordering rule the graph does and never has to infer it.
@@ -100,11 +100,11 @@ pub mod member {
     /// Privileged runtime to compositor: the reload it was asked for was refused. The
     /// message says where the document is wrong.
     pub const CONFIG_REJECT: &str = "config.reject";
-    /// Privileged client to compositor: reload the shell the compositor runs in its own process. Answered at once with
-    /// the shell's status; the reload itself runs on the shell's thread, and the status says when it has.
-    pub const SHELL_RELOAD: &str = "shell.reload";
-    /// Privileged client to compositor: what the in-process shell is doing: its generation, how its reloads went.
-    pub const SHELL_STATUS: &str = "shell.status";
+    /// Privileged client to compositor: reload the plugin the compositor runs in its own process. Answered at once with
+    /// the plugin's status; the reload itself runs on the plugin's thread, and the status says when it has.
+    pub const SHELL_RELOAD: &str = "plugin.reload";
+    /// Privileged client to compositor: what the in-process plugin is doing: its generation, how its reloads went.
+    pub const SHELL_STATUS: &str = "plugin.status";
     /// Privileged client to compositor: ask the built-in portal UI to decide a
     /// request. The answer comes later, as the reply to this request.
     pub const PORTAL_UI: &str = "portal.ui";
@@ -166,8 +166,8 @@ pub mod code {
     pub const CONFIG_REJECTED: &str = "config-rejected";
     /// No runtime role is connected, so nothing can reload the configuration.
     pub const NO_RUNTIME: &str = "no-runtime";
-    /// The session runs no shell in the compositor's process, so there is nothing here to reload.
-    pub const NO_SHELL: &str = "no-shell";
+    /// The session runs no plugin in the compositor's process, so there is nothing here to reload.
+    pub const NO_PLUGIN: &str = "no-plugin";
     /// The runtime did not answer the reload within its deadline.
     pub const RELOAD_TIMEOUT: &str = "reload-timeout";
     /// No provider claims the slot, so the request was not offered.
@@ -214,7 +214,7 @@ pub const PORTAL_OPTION_WINDOW: &str = "window";
 /// What the user approved a screen cast of, as `cast.grant` names it.
 ///
 /// An output is named by its number, or by [`OUTPUT_FIRST`] for the first one the compositor has. A View is named
-/// by its node id, which the shell or an extension that made the View knows and a sandboxed app does not: the
+/// by its node id, which the plugin or an extension that made the View knows and a sandboxed app does not: the
 /// portal can only name a View the caller named itself. A window is named by its compositor identity (the `id` of
 /// its `window` object), and the user was asked about that one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,20 +444,20 @@ pub fn config_reload(request_id: u64) -> Envelope {
     Envelope::request(NAMESPACE, member::CONFIG_RELOAD, request_id, Vec::new())
 }
 
-/// A request to reload the shell the compositor runs in its own process. Privileged, and empty.
+/// A request to reload the plugin the compositor runs in its own process. Privileged, and empty.
 pub fn shell_reload(request_id: u64) -> Envelope {
     Envelope::request(NAMESPACE, member::SHELL_RELOAD, request_id, Vec::new())
 }
 
-/// A request for the status of the shell the compositor runs in its own process. Privileged, and empty.
+/// A request for the status of the plugin the compositor runs in its own process. Privileged, and empty.
 pub fn shell_status(request_id: u64) -> Envelope {
     Envelope::request(NAMESPACE, member::SHELL_STATUS, request_id, Vec::new())
 }
 
-/// What an in-process shell reports about itself: the answer to `shell.status` and `shell.reload`.
+/// What an in-process plugin reports about itself: the answer to `plugin.status` and `plugin.reload`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShellStatus {
-    /// The running generation, `None` before the first load and after the shell ended.
+    /// The running generation, `None` before the first load and after the plugin ended.
     pub generation: Option<u64>,
     /// Reloads that committed.
     pub reloads: u64,
@@ -469,14 +469,14 @@ pub struct ShellStatus {
     pub pending: bool,
     /// What the last reload came to: the generation that took over, or why it did not.
     pub last: Option<Result<u64, String>>,
-    /// Why the shell did not start, while it has not: the loader's text, with the file, line and column of the script. A
-    /// shell that failed its start serves nothing and waits for a reload; `None` once a generation runs.
+    /// Why the plugin did not start, while it has not: the loader's text, with the file, line and column of the script. A
+    /// plugin that failed its start serves nothing and waits for a reload; `None` once a generation runs.
     pub failed: Option<String>,
-    /// The whole status as the shell host prints it.
+    /// The whole status as the plugin host prints it.
     pub summary: String,
 }
 
-/// Encode the answer to `shell.status` and `shell.reload`.
+/// Encode the answer to `plugin.status` and `plugin.reload`.
 pub fn shell_status_payload(status: &ShellStatus) -> Vec<u8> {
     let mut writer = Writer::new();
     writer.u64(status.generation.unwrap_or(0));
@@ -506,7 +506,7 @@ pub fn shell_status_payload(status: &ShellStatus) -> Vec<u8> {
     writer.finish()
 }
 
-/// Decode the answer to `shell.status` and `shell.reload`.
+/// Decode the answer to `plugin.status` and `plugin.reload`.
 pub fn read_shell_status(payload: &[u8]) -> Result<ShellStatus, WireError> {
     let mut reader = FrameReader::new(payload);
     let generation = reader.u64()?;
@@ -1850,10 +1850,10 @@ mod tests {
 
     #[test]
     fn a_slot_claim_and_a_release_round_trip() {
-        let frame = slot_claim(1, "auth.polkit", Provider::Shell);
+        let frame = slot_claim(1, "auth.polkit", Provider::Plugin);
         assert_eq!(
             read_slot_claim(frame.payload().expect("payload")),
-            Ok(("auth.polkit".to_owned(), Provider::Shell))
+            Ok(("auth.polkit".to_owned(), Provider::Plugin))
         );
         let frame = slot_claim(2, "prompt.secret", Provider::Services);
         assert_eq!(
@@ -2149,13 +2149,13 @@ mod tests {
         );
     }
 
-    /// The status of a shell that did not start carries why, and the status of one that runs carries nothing.
+    /// The status of a plugin that did not start carries why, and the status of one that runs carries nothing.
     #[test]
     fn a_shell_status_carries_the_failed_start() {
         let failed = ShellStatus {
-            failed: Some("/x/libshell.so: undefined symbol: gnoblin_shell_v1".to_owned()),
+            failed: Some("/x/libplugin.so: undefined symbol: gnoblin_plugin_v1".to_owned()),
             last: Some(Err(
-                "reload of /x/libshell.so failed, no generation is running: y".to_owned()
+                "reload of /x/libplugin.so failed, no generation is running: y".to_owned()
             )),
             summary: "state: failed\n".to_owned(),
             ..ShellStatus::default()

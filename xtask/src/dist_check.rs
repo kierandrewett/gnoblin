@@ -136,18 +136,18 @@ fn check_shell_common(elf: &Elf) -> Vec<String> {
     let entry_only: Vec<&String> = elf
         .defined
         .iter()
-        .filter(|name| name.as_str() != abi::SHELL_ENTRY_SYMBOL)
+        .filter(|name| name.as_str() != abi::PLUGIN_ENTRY_SYMBOL)
         .collect();
     if !entry_only.is_empty() {
         problems.push(format!(
             "exports {entry_only:?}: a shell exports only `{}`",
-            abi::SHELL_ENTRY_SYMBOL
+            abi::PLUGIN_ENTRY_SYMBOL
         ));
     }
-    if !elf.defined.iter().any(|name| name == abi::SHELL_ENTRY_SYMBOL) {
+    if !elf.defined.iter().any(|name| name == abi::PLUGIN_ENTRY_SYMBOL) {
         problems.push(format!(
             "does not export `{}`: it is not a gnoblin shell",
-            abi::SHELL_ENTRY_SYMBOL
+            abi::PLUGIN_ENTRY_SYMBOL
         ));
     }
     let exports = core_exports();

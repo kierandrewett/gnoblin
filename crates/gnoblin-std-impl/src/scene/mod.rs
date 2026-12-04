@@ -1,6 +1,6 @@
-//! The scene: nodes, views and cameras a shell makes in the compositor's tree, with the checks of the TypeScript scene.
+//! The scene: nodes, views and cameras a plugin makes in the compositor's tree, with the checks of the TypeScript scene.
 //!
-//! The removed TypeScript library's scene was the reference. A scene node is a tree node the library made for the shell: the library remembers
+//! The removed TypeScript library's scene was the reference. A scene node is a tree node the library made for the plugin: the library remembers
 //! what kind it made (a plain node, a view, a camera, a flat camera), so a key means what it means there (a flat camera's `zoom` is the
 //! node's scale), and checks every write before it reaches the tree: a number is finite, a projection is one of the three names, a
 //! zoom is above zero. A write goes through the staging of a transition when one is being staged, so a camera can be moved, zoomed and
@@ -95,7 +95,7 @@ pub(crate) fn write(g: &Host, node: u64, label: &str, key: &str, value: Prop) ->
     }
     g.node(NodeId(node))
         .set(key, value.to_value())
-        .map_err(|error| with_context(error, &format!("{label}.{key}: the shell refused the write")))
+        .map_err(|error| with_context(error, &format!("{label}.{key}: the plugin refused the write")))
 }
 
 /// A failure of the core, with what the library was doing in front of its text.
@@ -131,7 +131,7 @@ impl SceneState {
     pub(crate) fn make(&mut self, g: &Host, kind: Kind) -> Res<u64> {
         let node = g
             .create_node(kind.class())
-            .map_err(|error| with_context(error, &format!("the shell could not make a {}", kind.label())))?;
+            .map_err(|error| with_context(error, &format!("the plugin could not make a {}", kind.label())))?;
         let id = node.id().0;
         self.kinds.insert(id, kind);
         Ok(id)
@@ -235,7 +235,7 @@ impl SceneState {
             }
             "source" if kind == Kind::View => match prop {
                 Prop::Node(0) => write(g, node, &label, key, prop),
-                // A window the core has not heard of yet (the shell's engine sees a window a moment before the core's tree does) is
+                // A window the core has not heard of yet (the plugin's engine sees a window a moment before the core's tree does) is
                 // taken on the engine's word that it is a client; a node the core knows must be a window.
                 Prop::Node(id)
                     if match g.node(NodeId(id)).class_name() {

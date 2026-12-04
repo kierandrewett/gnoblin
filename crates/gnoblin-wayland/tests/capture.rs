@@ -78,7 +78,7 @@ struct Handle {
     /// privileged and may bind a capture global; an application's may not.
     privileged_socket: PathBuf,
     control: ControlHandle,
-    /// The shell's side of the tree: the queue it writes a window node's `secure` through.
+    /// The plugin's side of the tree: the queue it writes a window node's `secure` through.
     tree: TreeQueue,
     observation: Arc<Mutex<SessionSnapshot>>,
     /// What each client holds, for the tests of the memory budget and the frame cache.
@@ -126,7 +126,7 @@ impl Handle {
         observation.only().expect("one mapped window").geometry
     }
 
-    /// Marks the window with `app_id` secure, or clears the mark, the way the stock shell does: it writes `secure`
+    /// Marks the window with `app_id` secure, or clears the mark, the way the stock plugin does: it writes `secure`
     /// on the window's node. Waits for the compositor to make the node and for the frame that applies the write.
     fn mark_secure(&self, app_id: &str, secure: bool) {
         let deadline = Instant::now() + TIMEOUT;
@@ -164,7 +164,7 @@ impl Handle {
                 match answer.recv_timeout(TIMEOUT).expect("the frame loop answered the write") {
                     Ok(()) => return,
                     Err(refusal) if refusal.code == Code::StaleBase && Instant::now() < deadline => continue,
-                    Err(refusal) => panic!("the shell's write was refused: {refusal}"),
+                    Err(refusal) => panic!("the plugin's write was refused: {refusal}"),
                 }
             }
             assert!(
@@ -176,7 +176,7 @@ impl Handle {
     }
 
     /// Puts a View of `side` by `side` pixels at `(x, y)` that draws the window with `app_id`: the window is taken
-    /// under a node of the shell's own, which is the View's `source`. Waits for the compositor to make the window's
+    /// under a node of the plugin's own, which is the View's `source`. Waits for the compositor to make the window's
     /// node and for the frame that applies the transaction.
     fn view_of_window(&self, app_id: &str, x: f64, y: f64, side: f64) {
         const SOURCE: NodeId = NodeId::new(0x100);
@@ -249,7 +249,7 @@ impl Handle {
                 {
                     Ok(()) => return,
                     Err(refusal) if refusal.code == Code::StaleBase && Instant::now() < deadline => continue,
-                    Err(refusal) => panic!("the shell's transaction was refused: {refusal}"),
+                    Err(refusal) => panic!("the plugin's transaction was refused: {refusal}"),
                 }
             }
             assert!(
@@ -2002,7 +2002,7 @@ fn a_capture_of_a_placed_window_is_its_placed_rectangle() {
 }
 
 #[test]
-fn a_window_the_shell_marks_secure_is_masked_in_its_capture() {
+fn a_window_the_plugin_marks_secure_is_masked_in_its_capture() {
     let session = Session::start();
     session.run(|session| {
         let mut secret_app = Client::app(session.socket());
@@ -2021,7 +2021,7 @@ fn a_window_the_shell_marks_secure_is_masked_in_its_capture() {
                 .is_some_and(|window| window.geometry == gnoblin_types::Rect::new(0, 0, 512, 768))
         });
 
-        // The shell marks the window the way a stock rule does: it writes `secure` on the window's node.
+        // The plugin marks the window the way a stock rule does: it writes `secure` on the window's node.
         session.mark_secure("org.gnoblin.Secret", true);
 
         let mut capture = Client::capturer(session.privileged_socket());
@@ -2037,18 +2037,18 @@ fn a_window_the_shell_marks_secure_is_masked_in_its_capture() {
             "the whole secure window is masked, not only its corner"
         );
 
-        // The unmarked window beside it still captures its colour, so the masking is the shell's doing.
+        // The unmarked window beside it still captures its colour, so the masking is the plugin's doing.
         let plain = capture_window(&mut capture, "Plain");
         assert_eq!(
             plain.pixel(5, 5),
             GREEN,
-            "the window the shell did not mark keeps its colour"
+            "the window the plugin did not mark keeps its colour"
         );
     });
 }
 
 #[test]
-fn a_shell_that_clears_the_secure_mark_unmasks_the_window() {
+fn a_plugin_that_clears_the_secure_mark_unmasks_the_window() {
     let session = Session::start();
     session.run(|session| {
         let mut secret_app = Client::app(session.socket());
@@ -2060,10 +2060,10 @@ fn a_shell_that_clears_the_secure_mark_unmasks_the_window() {
         assert_ne!(
             capture_window(&mut capture, "Secret").pixel(5, 5),
             RED,
-            "the shell's mark masks the window"
+            "the plugin's mark masks the window"
         );
 
-        // The shell's write is applied by the compositor loop, which the capture also waits on, so the
+        // The plugin's write is applied by the compositor loop, which the capture also waits on, so the
         // window is captured again until the cleared mark shows, under a deadline rather than a fixed sleep.
         session.mark_secure("org.gnoblin.Secret", false);
         let deadline = Instant::now() + Duration::from_secs(5);

@@ -108,7 +108,7 @@ fn above_zero(owner: &str, name: &str, value: f64) -> Res<f64> {
     }
 }
 
-/// A list of objects, each handed to the shell.
+/// A list of objects, each handed to the plugin.
 fn objects(cx: &Cx<'_>, list: impl IntoIterator<Item = Obj>) -> Res<Val> {
     list.into_iter()
         .map(|obj| cx.handout(obj))
@@ -829,13 +829,13 @@ fn scale_limits(min: f64, max: f64) -> Res<()> {
     Ok(())
 }
 
-/// Sets the handler of a binding to the shell's object `obj`, or takes it away for none.
+/// Sets the handler of a binding to the plugin's object `obj`, or takes it away for none.
 fn set_handler(cx: &Cx<'_>, binding: &BindingData, obj: Option<Obj>) -> Res<()> {
     let handler = match obj {
         Some(obj) => {
-            let shell = cx.shell(obj)?;
+            let plugin = cx.plugin(obj)?;
             cx.hold(obj)?;
-            Some(BindingHandler { obj, shell })
+            Some(BindingHandler { obj, plugin })
         }
         None => None,
     };
@@ -1123,9 +1123,9 @@ fn register_extension(builder: &mut Builder) {
             if world.rt.borrow().listeners.iter().any(|held| held.obj == obj) {
                 return Ok(Val::None);
             }
-            let shell = cx.shell(obj)?;
+            let plugin = cx.plugin(obj)?;
             cx.hold(obj)?;
-            world.rt.borrow_mut().listeners.push(HeldListener { obj, shell });
+            world.rt.borrow_mut().listeners.push(HeldListener { obj, plugin });
             Ok(Val::None)
         })
         .method("remove_listener", |_, cx, args| {

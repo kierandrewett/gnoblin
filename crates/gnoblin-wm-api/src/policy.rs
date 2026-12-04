@@ -1,6 +1,6 @@
 //! The window management options a configuration document carries, and the three choices in them.
 //!
-//! The compositor decides none of this itself. The values are published on the main seat, where the stock shell reads
+//! The compositor decides none of this itself. The values are published on the main seat, where the stock plugin reads
 //! them, and a window-manager provider reads only [`NewWindowFocus`].
 
 /// How far a moved or resized window may leave its work area.

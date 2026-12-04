@@ -10,7 +10,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Draws {
     /// The effect kinds it draws, by `gnoblin_render::Pass::name`, in the order the renderer lists them (the order a
-    /// shell reads them in). A node's effect of any other kind is named in the node's `skipped` list.
+    /// plugin reads them in). A node's effect of any other kind is named in the node's `skipped` list.
     pub effect_kinds: &'static [&'static str],
     /// Whether it draws a View's source subtree into a texture on the GPU. Otherwise a View is drawn on the CPU, which
     /// is the reference path.

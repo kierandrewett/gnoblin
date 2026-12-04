@@ -55,7 +55,7 @@
           "kind": "signal",
           "name": "configure",
           "support": "unsupported",
-          "reason": "the tiled states and edge constraints are not sent: the shell computes geometry from its own state and the adapter has no change hook to announce it"
+          "reason": "the tiled states and edge constraints are not sent: the plugin computes geometry from its own state and the adapter has no change hook to announce it"
         },
         {
           "kind": "signal",

@@ -918,7 +918,7 @@ pub fn startup_document(store: Option<&Store>, environment: &Environment) -> Res
     match kept(path.path())? {
         Some(config) => Ok(Some(config)),
         // The compositor starts from the shell's last accepted document then (`StartupDocument::from_config_file`).
-        None if kdl => match crate::locate_shell(environment) {
+        None if kdl => match crate::locate_plugin(environment) {
             Ok(shell) => kept(shell.path()),
             Err(_) => Ok(None),
         },

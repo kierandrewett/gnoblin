@@ -38,7 +38,7 @@ values = [
 ]
 
 # What a filter does to the picture. A `blur` softens it, `saturate`, `brightness` and `contrast` grade its colours, and a `shader` is a
-# program of the shell's own.
+# program of the plugin's own.
 [[enum]]
 name = "filter_kind"
 since = "0.2.0"
@@ -51,7 +51,7 @@ values = [
     "brightness",
     # Grades the contrast.
     "contrast",
-    # A program of the shell's own.
+    # A program of the plugin's own.
     "shader",
 ]
 
@@ -145,7 +145,7 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# A program of the shell's own, drawn over a window. `source` defines `fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) ->
+# A program of the plugin's own, drawn over a window. `source` defines `fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) ->
 # vec4<f32>`: `c` is the window's premultiplied colour at `uv` (the window's rectangle, `(0, 0)` at the top left), `p` is `params` and `t`
 # is the time in seconds, and the source may call `backdrop(uv)` for the colour of what is behind the window. The compositor draws it
 # unless `compositor.user-shaders` is switched off (it is on by default); while it is off the window's `warnings` say so. The compositor
@@ -260,7 +260,7 @@ default = 1.0
 field = "amount"
 range = [0, 2]
 
-# A shader of the shell's own, drawn over the window: the `shader` record, as a filter.
+# A shader of the plugin's own, drawn over the window: the `shader` record, as a filter.
 [[object.variant]]
 name = "shader_filter"
 tag = "shader"

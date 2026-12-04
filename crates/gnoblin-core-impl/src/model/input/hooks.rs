@@ -200,7 +200,7 @@ pub(super) fn call(cx: &Cx<'_>, hook: &InputHook, member: &str, event: Val) -> H
 
 /// Calls `member` of an object the shell implements. None when it does not implement it.
 fn call_method(cx: &Cx<'_>, object: Obj, member: &str, event: Val) -> Res<Option<Val>> {
-    let shell = cx.shell(object)?;
+    let shell = cx.plugin(object)?;
     let class = cx.class_of(object)?;
     let method = cx.member_of(class, abi::MEMBER_METHOD, member)?;
     if !shell.has(method) {

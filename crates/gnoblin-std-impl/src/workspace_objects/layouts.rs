@@ -2,8 +2,8 @@
 //! it extends the interface `layout` (`compute` and its hooks), run natively.
 //!
 //! A workspace holds a layout as an object. A layout of the library's own (the floating one, a built-in kind) is an object of a class that
-//! extends `layout`: it holds the library's layout (`OwnedLayout`), which the workspace uses while it has it. A layout a shell implements is an
-//! object of the interface itself, and the library calls the shell's methods (`shell_layout.rs`). Asking a workspace for its layout gives
+//! extends `layout`: it holds the library's layout (`OwnedLayout`), which the workspace uses while it has it. A layout a plugin implements is an
+//! object of the interface itself, and the library calls the plugin's methods (`plugin_layout.rs`). Asking a workspace for its layout gives
 //! the object it was given, or, for a layout the library made itself, an object made then and remembered.
 
 use std::collections::{HashMap, HashSet};
@@ -16,14 +16,14 @@ use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi as sabi;
 
 use super::look;
-use super::shell_layout::{self, LayoutMemberIds, ObjectLayout};
+use super::plugin_layout::{self, LayoutMemberIds, ObjectLayout};
 use super::values::{checked_rect, client_of, member_val, rect_of, rect_val, wire_of};
 use crate::floating::{DEFAULT_CASCADE_STEP, PlaceMode, apart_from, place_rect};
 use crate::layout::{Known, LayoutObj};
 use crate::object::record::{field, flag_field, number_field};
 use crate::state::Id;
 
-// The object that stands for each layout a shell was given or made is kept in the generation's record (`generation/`): by the layout's
+// The object that stands for each layout a plugin was given or made is kept in the generation's record (`generation/`): by the layout's
 // address, with a weak reference to check that the address still names that layout.
 
 /// What an object of a layout class of the library holds: the layout, and the workspace that uses it.
@@ -47,7 +47,7 @@ pub(super) fn remember(ctx: GnoblinCtx, layout: &Rc<LayoutObj>, obj: Obj) {
     }
 }
 
-/// The object that stands for `layout`, when a shell has one.
+/// The object that stands for `layout`, when a plugin has one.
 fn known(cx: &Cx<'_>, layout: &Rc<LayoutObj>) -> Option<Obj> {
     let found = crate::generation::find(cx.ctx())?
         .layouts
@@ -59,7 +59,7 @@ fn known(cx: &Cx<'_>, layout: &Rc<LayoutObj>) -> Option<Obj> {
     (same && cx.class_of(obj).is_ok()).then_some(obj)
 }
 
-/// The class and the state of the object a layout of the library is, or none for a layout a shell of the table made.
+/// The class and the state of the object a layout of the library is, or none for a layout a plugin of the table made.
 fn class_of_layout(layout: &Rc<LayoutObj>) -> Option<String> {
     match &layout.kind {
         crate::layout::Kind::Floating { .. } => Some("floating_layout".to_owned()),
@@ -68,8 +68,8 @@ fn class_of_layout(layout: &Rc<LayoutObj>) -> Option<String> {
     }
 }
 
-/// The object of `layout`, which `owner` uses: the one a shell has, or one made now for a layout the library made. Hands it out. None
-/// for a layout a shell of the table gave, which has no object.
+/// The object of `layout`, which `owner` uses: the one a plugin has, or one made now for a layout the library made. Hands it out. None
+/// for a layout a plugin of the table gave, which has no object.
 pub(super) fn object_of(cx: &mut Cx<'_>, layout: &Rc<LayoutObj>, owner: Id) -> Res<Val> {
     if let Some(obj) = known(cx, layout) {
         return cx.handout(obj);
@@ -89,7 +89,7 @@ pub(super) fn object_of(cx: &mut Cx<'_>, layout: &Rc<LayoutObj>, owner: Id) -> R
 }
 
 /// What a workspace `owner` uses of the object `obj` it was given: a layout of the library's own (which then places this workspace and
-/// no other), or a new layout that calls the shell's methods.
+/// no other), or a new layout that calls the plugin's methods.
 ///
 /// # Errors
 ///
@@ -97,9 +97,9 @@ pub(super) fn object_of(cx: &mut Cx<'_>, layout: &Rc<LayoutObj>, owner: Id) -> R
 pub(super) fn adopt(cx: &mut Cx<'_>, obj: Obj, owner: Option<Id>) -> Res<Rc<LayoutObj>> {
     let class = cx.class_of(obj)?;
     if class == cx.class_named("layout")? {
-        let shell = cx.shell(obj)?;
+        let plugin = cx.plugin(obj)?;
         let ids = LayoutMemberIds::of(cx)?;
-        let layout = LayoutObj::object(ObjectLayout::new(cx.ctx(), shell, ids));
+        let layout = LayoutObj::object(ObjectLayout::new(cx.ctx(), plugin, ids));
         remember(cx.ctx(), &layout, obj);
         return Ok(layout);
     }
@@ -135,27 +135,27 @@ pub(super) fn released(cx: &Cx<'_>, obj: Obj) {
 
 // ---- the members every layout of the library has ---------------------------------------------------------------------------------
 
-/// The people of the layout's `compute`, and its hooks, as the library runs them. The context of a call is a value a shell makes by
+/// The people of the layout's `compute`, and its hooks, as the library runs them. The context of a call is a value a plugin makes by
 /// hand, so the layout answers what it would answer a workspace with those clients and that area.
 pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassBuilder<'a, OwnedLayout> {
     class
         .method("compute", |held, cx, args| {
             let ctx = cx.ctx();
-            let context = shell_layout::context_of(ctx, &args[0])?;
+            let context = plugin_layout::context_of(ctx, &args[0])?;
             let placements = held.layout.compute(&context).map_err(Fail::from)?;
             let answer = placements
                 .iter()
-                .map(|placement| shell_layout::placement_val(ctx, placement))
+                .map(|placement| plugin_layout::placement_val(ctx, placement))
                 .collect::<Res<Vec<Val>>>()
                 .map(Val::List)?;
             cx.hand_out(&answer)?;
             Ok(answer)
         })
         .method("client_added", |held, cx, args| {
-            let context = shell_layout::context_of(cx.ctx(), &args[0])?;
+            let context = plugin_layout::context_of(cx.ctx(), &args[0])?;
             let client = client_of(cx.ctx(), "client_added", &args[1])?;
             let g = gnoblin_core::private::gnoblin_for(cx.ctx()).map_err(|error| Fail::err(error.to_string()))?;
-            // What the library knows of the windows, as its own layout pass hands it: the room each frame takes, and whether the shell
+            // What the library knows of the windows, as its own layout pass hands it: the room each frame takes, and whether the plugin
             // gave the new client floating bounds (the floating layout leaves those alone).
             let (insets, floated) = look(cx.ctx(), |st| {
                 let insets: HashMap<_, _> = context
@@ -183,7 +183,7 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
             Ok(Val::None)
         })
         .method("client_removed", |held, cx, args| {
-            let context = shell_layout::context_of(cx.ctx(), &args[0])?;
+            let context = plugin_layout::context_of(cx.ctx(), &args[0])?;
             let client = client_of(cx.ctx(), "client_removed", &args[1])?;
             if let Some(next) = held.layout.client_removed(&context, client)
                 && let Ok(g) = gnoblin_core::private::gnoblin_for(cx.ctx())
@@ -213,7 +213,7 @@ pub(super) fn layout_members<'a>(class: ClassBuilder<'a, OwnedLayout>) -> ClassB
                 held.layout
                     .find_split(client_of(cx.ctx(), "find_split", &args[0])?, x, y)
                     .iter()
-                    .map(shell_layout::split_val)
+                    .map(plugin_layout::split_val)
                     .collect(),
             ))
         })

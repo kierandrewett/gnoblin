@@ -1,10 +1,10 @@
-//! The C ABI between a shell and `libgnoblin-services`.
+//! The C ABI between a plugin and `libgnoblin-services`.
 //!
 //! `libgnoblin-services.so.1` is the optional library of desktop services: the battery, audio and the privacy indicator, and in later
-//! versions media players, notifications and the tray. It sits beside std, not above it: it depends on the core only, so a shell that
+//! versions media players, notifications and the tray. It sits beside std, not above it: it depends on the core only, so a plugin that
 //! uses only the core can read them without mapping std, and attaching it registers nothing with the core. Its clients of system
 //! services (UPower on the system bus, PipeWire, the session's privacy agent) run inside the library, at process scope, so their
-//! connections outlive shell generations.
+//! connections outlive plugin generations.
 //!
 //! It is reached the way std is, through one versioned table behind a few exported symbols (`exports.txt`). The table has one function
 //! past its header, `object_api`: every service is a class of the catalog of `gnoblin.services` (`schema/`, one file per module) served
@@ -35,7 +35,7 @@ pub const ABI_MINOR: u32 = 0;
 /// The library patch level: the `<patch>` of `libgnoblin-services.so.<major>.<minor>.<patch>`.
 pub const ABI_PATCH: u32 = 0;
 
-/// The SONAME of the services library, and so the name a shell that uses services records as NEEDED.
+/// The SONAME of the services library, and so the name a plugin that uses services records as NEEDED.
 pub const SONAME: &str = "libgnoblin-services.so.1";
 
 /// The name the linker is told to link (`-lgnoblin-services`).

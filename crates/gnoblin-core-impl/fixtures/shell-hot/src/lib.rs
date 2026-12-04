@@ -81,9 +81,9 @@ fn main(root: &Gnoblin) -> Result<(), String> {
 /// An entry descriptor built for ABI major 2, minor 3: what a shell written for a future core exports.
 #[cfg(feature = "wrong-abi")]
 mod foreign {
-    use gnoblin::__private::{GnoblinShellEntry, GnoblinStr, entry};
+    use gnoblin::__private::{GnoblinPluginEntry, GnoblinStr, entry};
 
-    static ENTRY: GnoblinShellEntry = {
+    static ENTRY: GnoblinPluginEntry = {
         let mut descriptor = entry(GnoblinStr::borrowed("shell-hot-wrong-abi"));
         descriptor.abi_major = 2;
         descriptor.abi_minor_built = 3;
@@ -92,7 +92,7 @@ mod foreign {
 
     #[allow(unsafe_code)]
     #[unsafe(no_mangle)]
-    pub extern "C" fn gnoshell_entry_v1() -> *const GnoblinShellEntry {
+    pub extern "C" fn gnoplugin_entry_v1() -> *const GnoblinPluginEntry {
         &ENTRY
     }
 }

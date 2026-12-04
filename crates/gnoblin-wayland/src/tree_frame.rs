@@ -10,7 +10,7 @@
 //! applied first in the next frame.
 //!
 //! The sending side is [`TreeQueue`]: it is `Send` and cloneable, so the socket that
-//! carries the shell's transactions can hold it on its own thread. The frame never waits
+//! carries the plugin's transactions can hold it on its own thread. The frame never waits
 //! on it; the lock is held only to move queued work out or back.
 
 use std::collections::{BTreeSet, VecDeque};
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use gnoblin_input::GestureDelivery;
 use gnoblin_paint::SharedPainter;
 use gnoblin_render::transaction::{
-    ClassInfo, Code, Motion, PropertyInfo, SeatInput, ShellTrackEnd, TreeApplied, TreeCall, TreeChange, TreeOp,
+    ClassInfo, Code, Motion, PluginTrackEnd, PropertyInfo, SeatInput, TreeApplied, TreeCall, TreeChange, TreeOp,
     TreeRefusal, TreeTransaction, TreeValue, validate_and_apply,
 };
 use gnoblin_render::tree_revision::TreeRevisions;
@@ -47,7 +47,7 @@ type Read = Box<dyn FnOnce(&mut Scene, u64) + Send>;
 type Keep = Box<dyn FnOnce() -> BTreeSet<NodeId> + Send>;
 
 struct Submission {
-    /// The serial the shell built the transaction against.
+    /// The serial the plugin built the transaction against.
     base: u64,
     transaction: TreeTransaction,
     /// Asked when the transaction applies, not when it was queued: a holder that detached in
@@ -59,12 +59,12 @@ struct Submission {
 #[derive(Default)]
 struct TreeQueued {
     reads: Vec<Read>,
-    /// Detached shells whose nodes the next frame destroys.
+    /// Detached plugins whose nodes the next frame destroys.
     reaps: Vec<Keep>,
     submissions: VecDeque<Submission>,
 }
 
-/// The changes of one frame that changed the tree, for the shell's mirror.
+/// The changes of one frame that changed the tree, for the plugin's mirror.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TreeBatch {
     /// The serial after the frame.
@@ -73,15 +73,15 @@ pub struct TreeBatch {
     pub changes: Vec<TreeChange>,
     /// Method calls, for the compositor to run.
     pub calls: Vec<TreeCall>,
-    /// Events the frame delivers to the shell, in the order they arrived.
+    /// Events the frame delivers to the plugin, in the order they arrived.
     pub events: Vec<FrameTreeEvent>,
     /// Answers to `authenticate` calls the compositor settled, in the order they settled.
     pub answers: Vec<TreeAnswer>,
-    /// Timed `set`s of the shell that ended since the last batch, in the order they ended.
-    pub tracks: Vec<ShellTrackEnd>,
+    /// Timed `set`s of the plugin that ended since the last batch, in the order they ended.
+    pub tracks: Vec<PluginTrackEnd>,
 }
 
-/// The outcome of one `authenticate` call, for the shell to see in the next batch.
+/// The outcome of one `authenticate` call, for the plugin to see in the next batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeAnswer {
     /// The token of the call this answers.
@@ -124,7 +124,7 @@ fn measure_answer(painter: &SharedPainter, call: &TreeCall) -> TreeAnswer {
     }
 }
 
-/// A request a client made of its window, which the shell decides on instead of the window
+/// A request a client made of its window, which the plugin decides on instead of the window
 /// manager. Its wire name is the `request` field of an `event`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeRequest {
@@ -137,18 +137,18 @@ pub enum TreeRequest {
     Minimize,
     /// A taskbar asked for a minimised window to come back.
     Unminimize,
-    /// A taskbar asked for the window to close. The shell decides, and answers by calling the node's `close`.
+    /// A taskbar asked for the window to close. The plugin decides, and answers by calling the node's `close`.
     Close,
     /// A window asked to be put on top of its siblings.
     Raise,
     /// A window asked to go under its siblings.
     Lower,
-    /// An activation token the client redeemed for its window, or a taskbar picked it; the shell decides whether it focuses.
+    /// An activation token the client redeemed for its window, or a taskbar picked it; the plugin decides whether it focuses.
     Activate,
 }
 
 impl TreeRequest {
-    /// The name the shell reads in the `request` field.
+    /// The name the plugin reads in the `request` field.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -168,7 +168,7 @@ impl TreeRequest {
     }
 }
 
-/// A pointer event for a shell node, in that node's local space. The shell decides what a press
+/// A pointer event for a plugin node, in that node's local space. The plugin decides what a press
 /// or a scroll means; the compositor only reports where the ray landed.
 #[derive(Clone, Copy, PartialEq)]
 pub enum TreeInput {
@@ -185,7 +185,7 @@ pub enum TreeInput {
     /// The ray left the node it was over.
     Leave,
     /// A key went down or up while the node holds seat keyboard focus. The keysym is the
-    /// layout-resolved symbol; the shell reads it as `keysym` and `pressed` as the edge.
+    /// layout-resolved symbol; the plugin reads it as `keysym` and `pressed` as the edge.
     Key { pressed: bool, keysym: Keysym },
 }
 
@@ -227,7 +227,7 @@ impl std::fmt::Debug for TreeInput {
 }
 
 impl TreeInput {
-    /// The name the shell reads in the `kind` field.
+    /// The name the plugin reads in the `kind` field.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -242,16 +242,16 @@ impl TreeInput {
     }
 }
 
-/// The xkbcommon name of a keysym (`Escape`, `a`, `KP_Enter`), the `key` a shell reads from a key
+/// The xkbcommon name of a keysym (`Escape`, `a`, `KP_Enter`), the `key` a plugin reads from a key
 /// event. A keysym xkbcommon does not name reads as its hex value, as xkbcommon itself spells it.
 #[must_use]
 pub fn keysym_name(keysym: Keysym) -> String {
     xkb::keysym_get_name(xkb::Keysym::new(keysym.get()))
 }
 
-/// The text a keysym types, the `text` a shell reads from a key event: `a`, `A`, `!`, a space. A key that types
+/// The text a keysym types, the `text` a plugin reads from a key event: `a`, `A`, `!`, a space. A key that types
 /// nothing (`Return`, `Tab`, `BackSpace`, `Escape`, an arrow, a modifier) reads as the empty string, and so does a
-/// control character: the shell reads those keys by `key`, never as text to insert.
+/// control character: the plugin reads those keys by `key`, never as text to insert.
 #[must_use]
 pub fn keysym_text(keysym: Keysym) -> String {
     let text = xkb::keysym_to_utf8(xkb::Keysym::new(keysym.get()));
@@ -267,25 +267,25 @@ pub fn keysym_text(keysym: Keysym) -> String {
 /// What a delivered event says: a client request that needs policy, or a pointer edge.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TreeFrameInput {
-    /// A client request the shell decides on.
+    /// A client request the plugin decides on.
     Request(TreeRequest),
     /// A request for the window's menu, anchored at a point in global logical coordinates: the pointer's place on the
-    /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The shell
+    /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The plugin
     /// decides whether to draw one.
     Menu { x: i32, y: i32 },
     /// A pointer edge over the node.
     Input(TreeInput),
     /// The node first has content. Sent once per window node, when it is created.
     Ready,
-    /// The session lock went `pending`: the lock node asks the shell to engage its lock screen.
+    /// The session lock went `pending`: the lock node asks the plugin to engage its lock screen.
     Requested,
-    /// A claimed chord changed state. The claim is the shell's, named by its `id`.
+    /// A claimed chord changed state. The claim is the plugin's, named by its `id`.
     Chord(ChordEvent),
-    /// A claimed touchpad gesture advanced. The claim is the shell's, named by its `id`.
+    /// A claimed touchpad gesture advanced. The claim is the plugin's, named by its `id`.
     Gesture(GestureDelivery),
-    /// A claimed pointer chord's drag advanced. The claim is the shell's, named by its `claim`.
+    /// A claimed pointer chord's drag advanced. The claim is the plugin's, named by its `claim`.
     PointerChord(PointerChordEvent),
-    /// A button of a pointer a `claim_pointer` claimed went down or up. The claim is the shell's, named by its `claim`.
+    /// A button of a pointer a `claim_pointer` claimed went down or up. The claim is the plugin's, named by its `claim`.
     PointerButton(PointerButtonEvent),
 }
 
@@ -360,12 +360,12 @@ mod tests {
     }
 
     #[test]
-    fn an_activation_request_is_named_for_the_shell() {
+    fn an_activation_request_is_named_for_the_plugin() {
         assert_eq!(TreeRequest::Activate.name(), "activate");
     }
 
     #[test]
-    fn every_toplevel_request_is_named_for_the_shell() {
+    fn every_toplevel_request_is_named_for_the_plugin() {
         for (request, name) in [
             (TreeRequest::Maximize, "maximize"),
             (TreeRequest::Unmaximize, "unmaximize"),
@@ -391,10 +391,10 @@ pub enum ChordState {
     Release,
 }
 
-/// A claimed chord changed state, for the shell that claimed it.
+/// A claimed chord changed state, for the plugin that claimed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChordEvent {
-    /// The claim's id, as the shell allocated it.
+    /// The claim's id, as the plugin allocated it.
     pub id: i64,
     /// The chord, canonicalised by the compositor.
     pub chord: String,
@@ -416,7 +416,7 @@ pub enum PointerChordPhase {
 }
 
 impl PointerChordPhase {
-    /// The name the shell reads in the `phase` field.
+    /// The name the plugin reads in the `phase` field.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -428,12 +428,12 @@ impl PointerChordPhase {
     }
 }
 
-/// A claimed pointer chord's drag advanced, for the shell that claimed it.
+/// A claimed pointer chord's drag advanced, for the plugin that claimed it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointerChordEvent {
     /// What happened.
     pub phase: PointerChordPhase,
-    /// The claim's id, as the shell allocated it.
+    /// The claim's id, as the plugin allocated it.
     pub claim: i64,
     /// The pointer's place in global logical coordinates.
     pub x: f64,
@@ -449,10 +449,10 @@ pub struct PointerChordEvent {
     pub time: u32,
 }
 
-/// A button of a claimed pointer changed state, for the shell that claimed the pointer.
+/// A button of a claimed pointer changed state, for the plugin that claimed the pointer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointerButtonEvent {
-    /// The claim's id, as the shell allocated it.
+    /// The claim's id, as the plugin allocated it.
     pub claim: i64,
     /// The button's `evdev` code.
     pub button: u32,
@@ -475,22 +475,22 @@ pub struct FrameTreeEvent {
     pub event: TreeFrameInput,
 }
 
-/// One transaction for each top-level node the shell made that is not in `keep`: the compositor's nodes it had
+/// One transaction for each top-level node the plugin made that is not in `keep`: the compositor's nodes it had
 /// parented inside go back under the root, then the node and what is left of its subtree is destroyed. A node is
 /// top-level when its parent is the compositor's or it has none. One transaction each, so a refusal (a popup the
 /// compositor parented inside the subtree cannot be moved out) leaves only that subtree behind.
 fn reap_transactions(scene: &Scene, keep: &BTreeSet<NodeId>) -> Vec<TreeTransaction> {
-    let shell_owned = |id: NodeId| scene.node(id).is_some_and(|node| node.owner() == Actor::Shell);
+    let plugin_owned = |id: NodeId| scene.node(id).is_some_and(|node| node.owner() == Actor::Plugin);
     let mut reaped = Vec::new();
     for id in scene.node_ids() {
-        if !shell_owned(id) || keep.contains(&id) || scene.parent(id).is_some_and(shell_owned) {
+        if !plugin_owned(id) || keep.contains(&id) || scene.parent(id).is_some_and(plugin_owned) {
             continue;
         }
         let mut ops = Vec::new();
         let mut pending = vec![id];
         while let Some(node) = pending.pop() {
             for child in scene.children(node).unwrap_or_default().iter().copied() {
-                if shell_owned(child) {
+                if plugin_owned(child) {
                     pending.push(child);
                 } else if let Some(root) = scene.root() {
                     ops.push(TreeOp::Insert {
@@ -504,7 +504,7 @@ fn reap_transactions(scene: &Scene, keep: &BTreeSet<NodeId>) -> Vec<TreeTransact
         ops.push(TreeOp::Destroy { node: id });
         reaped.push(TreeTransaction::new(ops));
     }
-    // The claims a shell wrote on an observer's controllers go with it: the node is the XR program's and stays, but
+    // The claims a plugin wrote on an observer's controllers go with it: the node is the XR program's and stays, but
     // nothing is left to give a claim back, so the program would withhold the input from its windows for ever.
     for id in scene.node_ids() {
         let claims = matches!(scene.value(id, "claimed"), Some(TreeValue::ListText(items)) if !items.is_empty());
@@ -561,11 +561,11 @@ impl TreeQueue {
         self.wake();
     }
 
-    /// Queues the destruction of every node a shell made, for the next frame: its connection has closed, and
-    /// nothing is left to destroy them or to keep them in step. Windows and other compositor nodes the shell had
+    /// Queues the destruction of every node a plugin made, for the next frame: its connection has closed, and
+    /// nothing is left to destroy them or to keep them in step. Windows and other compositor nodes the plugin had
     /// put under one of its nodes go back under the root first. `keep` is asked when the frame runs, and names the
-    /// shell-made nodes that belong to someone else (an observer's seats).
-    pub fn reap_shell_nodes(&self, keep: impl FnOnce() -> BTreeSet<NodeId> + Send + 'static) {
+    /// plugin-made nodes that belong to someone else (an observer's seats).
+    pub fn reap_plugin_nodes(&self, keep: impl FnOnce() -> BTreeSet<NodeId> + Send + 'static) {
         self.lock().reaps.push(Box::new(keep));
         self.wake();
     }
@@ -595,7 +595,7 @@ impl TreeQueue {
 /// the transactions are checked against, and where each published batch goes.
 #[derive(Clone)]
 pub struct TreeHooks {
-    /// The queue the shell's transactions and reads wait in.
+    /// The queue the plugin's transactions and reads wait in.
     pub queue: TreeQueue,
     /// The schema the transactions are checked against.
     pub classes: Arc<dyn ClassInfo + Send + Sync>,
@@ -659,7 +659,7 @@ pub struct TreeFrame {
     /// Transactions the budget deferred. Each is checked against its base when it applies, and
     /// runs first in the next frame.
     deferred: VecDeque<Submission>,
-    /// Changes the compositor made itself since the last frame, announced in the next batch ahead of the shell's changes.
+    /// Changes the compositor made itself since the last frame, announced in the next batch ahead of the plugin's changes.
     compositor: Vec<TreeChange>,
     /// Request events recorded since the last frame, delivered in the next batch.
     events: Vec<FrameTreeEvent>,
@@ -677,10 +677,10 @@ pub struct TreeFrame {
     /// `lock` calls the applied transactions made, in op order, for the compositor to run.
     lock_calls: Vec<TreeCall>,
     /// How many `heartbeat` calls on the lock node the applied transactions made since the compositor last took them:
-    /// the shell renewing its lease on the lock screen (`State::lock_card_wanted`). A heartbeat has nothing to keep
+    /// the plugin renewing its lease on the lock screen (`State::lock_card_wanted`). A heartbeat has nothing to keep
     /// but its arrival, so the count is all there is.
     lock_beats: usize,
-    /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the shell wrote, in the order
+    /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
     /// Method calls on window nodes (`close`), in op order, for the compositor to run.
@@ -690,21 +690,21 @@ pub struct TreeFrame {
     /// `apply` calls on screen nodes, in op order, for the compositor to run through the output engine. The text is the
     /// request; the compositor answers each under its token.
     output_calls: Vec<TreeCall>,
-    /// What the shell's writes to animated properties asked of the compositor's tracks, in op
+    /// What the plugin's writes to animated properties asked of the compositor's tracks, in op
     /// order, for the compositor to play or end. A pending track is not held in the batch: the
     /// compositor decides how it lands, so reduced motion is applied where the tracks are.
     motion: Vec<Motion>,
     /// Answers to authentications and `measure` calls, published with the next batch.
     answers: Vec<TreeAnswer>,
-    /// Ends of the shell's timed `set`s, published with the next batch.
-    tracks: Vec<ShellTrackEnd>,
+    /// Ends of the plugin's timed `set`s, published with the next batch.
+    tracks: Vec<PluginTrackEnd>,
     /// Measures the text of a `Canvas`'s `measure` call.
     painter: SharedPainter,
     /// Nodes the published batches destroyed, with the subtrees they took, since the compositor last
     /// took them. A destroyed seat takes its claims with it.
     destroyed: Vec<NodeId>,
     /// The nodes the last reaping frame left alone (an observer's seats), until the compositor takes them. A
-    /// reap is a shell that detached, so every seat claim on a node not named here was the shell's and goes.
+    /// reap is a plugin that detached, so every seat claim on a node not named here was the plugin's and goes.
     reaped: Option<BTreeSet<NodeId>>,
 }
 
@@ -767,54 +767,54 @@ impl TreeFrame {
     }
 
     /// Records a change the compositor made to the scene itself. It is published in the next
-    /// batch that a frame builds, ahead of the shell's changes in that frame.
+    /// batch that a frame builds, ahead of the plugin's changes in that frame.
     pub fn record(&mut self, change: TreeChange) {
         self.compositor.push(change);
     }
 
-    /// Records a request event for `node`, delivered to the shell in the next batch.
+    /// Records a request event for `node`, delivered to the plugin in the next batch.
     pub fn event(&mut self, node: NodeId, request: TreeRequest) {
         self.push_event(node, TreeFrameInput::Request(request));
     }
 
-    /// Records a window-menu request for `node` at the anchor `(x, y)`, delivered to the shell in the next batch.
+    /// Records a window-menu request for `node` at the anchor `(x, y)`, delivered to the plugin in the next batch.
     pub fn menu(&mut self, node: NodeId, x: i32, y: i32) {
         self.push_event(node, TreeFrameInput::Menu { x, y });
     }
 
-    /// Records that `node` has content for the first time, delivered to the shell in the next batch.
+    /// Records that `node` has content for the first time, delivered to the plugin in the next batch.
     pub fn ready(&mut self, node: NodeId) {
         self.push_event(node, TreeFrameInput::Ready);
     }
 
     /// Records that the session lock asked for the lock screen on the lock `node`, delivered to
-    /// the shell in the next batch.
+    /// the plugin in the next batch.
     pub fn requested(&mut self, node: NodeId) {
         self.push_event(node, TreeFrameInput::Requested);
     }
 
-    /// Records a claimed chord changing state on the seat `node`, delivered to the shell in the
+    /// Records a claimed chord changing state on the seat `node`, delivered to the plugin in the
     /// next batch.
     pub fn chord(&mut self, node: NodeId, event: ChordEvent) {
         self.push_event(node, TreeFrameInput::Chord(event));
     }
 
-    /// Records a claimed pointer chord's drag advancing on the seat `node`, delivered to the shell in the next batch.
+    /// Records a claimed pointer chord's drag advancing on the seat `node`, delivered to the plugin in the next batch.
     pub fn pointer_chord(&mut self, node: NodeId, event: PointerChordEvent) {
         self.push_event(node, TreeFrameInput::PointerChord(event));
     }
 
-    /// Records a button of a claimed pointer changing state on the seat `node`, delivered to the shell in the next batch.
+    /// Records a button of a claimed pointer changing state on the seat `node`, delivered to the plugin in the next batch.
     pub fn pointer_button(&mut self, node: NodeId, event: PointerButtonEvent) {
         self.push_event(node, TreeFrameInput::PointerButton(event));
     }
 
-    /// Records a claimed gesture advancing on the seat `node`, delivered to the shell in the next batch.
+    /// Records a claimed gesture advancing on the seat `node`, delivered to the plugin in the next batch.
     pub fn gesture(&mut self, node: NodeId, delivery: GestureDelivery) {
         self.push_event(node, TreeFrameInput::Gesture(delivery));
     }
 
-    /// Records a pointer edge over `node`, delivered to the shell in the next batch.
+    /// Records a pointer edge over `node`, delivered to the plugin in the next batch.
     pub fn input(&mut self, node: NodeId, input: TreeInput) {
         self.push_event(node, TreeFrameInput::Input(input));
     }
@@ -852,12 +852,12 @@ impl TreeFrame {
         std::mem::take(&mut self.lock_calls)
     }
 
-    /// Take the number of `heartbeat` calls the shell made on the lock node since the last take.
+    /// Take the number of `heartbeat` calls the plugin made on the lock node since the last take.
     pub fn take_lock_beats(&mut self) -> usize {
         std::mem::take(&mut self.lock_beats)
     }
 
-    /// Take the window nodes the shell wrote state or size on since the last take, each once, for the
+    /// Take the window nodes the plugin wrote state or size on since the last take, each once, for the
     /// compositor to turn into configures.
     pub fn take_window_writes(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.window_writes)
@@ -878,14 +878,14 @@ impl TreeFrame {
         std::mem::take(&mut self.output_calls)
     }
 
-    /// Take the motion the shell asked for since the last take, in the order the writes applied,
-    /// for the compositor to play. It is not published to the shell: a mirror learns the target
+    /// Take the motion the plugin asked for since the last take, in the order the writes applied,
+    /// for the compositor to play. It is not published to the plugin: a mirror learns the target
     /// from the change.
     pub fn take_motion(&mut self) -> Vec<Motion> {
         std::mem::take(&mut self.motion)
     }
 
-    /// Queue the answer to an `authenticate` call; the next published batch carries it to the shell.
+    /// Queue the answer to an `authenticate` call; the next published batch carries it to the plugin.
     /// An answer changes no scene, so it bumps no serial.
     pub fn answer(&mut self, token: u64, result: String, error: String) {
         self.answers.push(TreeAnswer { token, result, error });
@@ -893,9 +893,9 @@ impl TreeFrame {
         self.queue.wake();
     }
 
-    /// Queue the end of a timed `set` of the shell; the next published batch carries it as `track_ended`. It changes
+    /// Queue the end of a timed `set` of the plugin; the next published batch carries it as `track_ended`. It changes
     /// no scene, so it bumps no serial.
-    pub fn track_ended(&mut self, end: ShellTrackEnd) {
+    pub fn track_ended(&mut self, end: PluginTrackEnd) {
         self.tracks.push(end);
         // It rides the next published batch, so a frame must run to publish it.
         self.queue.wake();
@@ -907,8 +907,8 @@ impl TreeFrame {
         std::mem::take(&mut self.destroyed)
     }
 
-    /// Take the nodes a shell's detach left alone since the last take, or `None` when no shell detached. The
-    /// compositor drops every seat claim made on any other node: those claims were the detached shell's, and a
+    /// Take the nodes a plugin's detach left alone since the last take, or `None` when no plugin detached. The
+    /// compositor drops every seat claim made on any other node: those claims were the detached plugin's, and a
     /// claim outlives no connection.
     pub fn take_reaped(&mut self) -> Option<BTreeSet<NodeId>> {
         self.reaped.take()
@@ -929,7 +929,7 @@ impl TreeFrame {
         self.frames += 1;
         let frame = self.frames;
         // The compositor's own changes (seat and screen nodes) are already in the scene. With a
-        // holder attached they are announced in this frame's batch, ahead of the shell's changes,
+        // holder attached they are announced in this frame's batch, ahead of the plugin's changes,
         // so the holder hears of them once. With none, nobody has heard of them: the attach
         // snapshot read carries them, so they are dropped here and bump no serial.
         let announced = std::mem::take(&mut self.compositor);
@@ -946,8 +946,8 @@ impl TreeFrame {
         for read in reads {
             read(&mut *scene, frame_serial);
         }
-        // A detached shell's nodes go first: the reads above (an attach among them) have seen the tree as the
-        // shell left it, and the batch below tells that holder what went.
+        // A detached plugin's nodes go first: the reads above (an attach among them) have seen the tree as the
+        // plugin left it, and the batch below tells that holder what went.
         let mut reaped: Vec<Submission> = Vec::new();
         for keep in reaps {
             let keep = keep();
@@ -973,7 +973,7 @@ impl TreeFrame {
             .chain(self.deferred.drain(..))
             .chain(arrived)
             .collect();
-        // Compositor changes lead the batch, ahead of the shell's transaction changes.
+        // Compositor changes lead the batch, ahead of the plugin's transaction changes.
         let mut batch = TreeBatch {
             changes: announced,
             ..TreeBatch::default()
@@ -1004,7 +1004,7 @@ impl TreeFrame {
                     .revisions
                     .check(submission.base, self.serial, &batch.changes, &submission.transaction)
                 {
-                    Ok(()) => validate_and_apply(scene, self.classes.as_ref(), Actor::Shell, submission.transaction),
+                    Ok(()) => validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction),
                     Err(refusal) => Err(refusal),
                 }
             };
@@ -1013,11 +1013,11 @@ impl TreeFrame {
                     // A `lock` or a `heartbeat` call changes no node and is the compositor's alone: no batch carries
                     // it, so it must not advance the serial either, or every mirror that reads batches in order sees a
                     // gap.
-                    let shell_calls = done.calls.iter().any(|call| {
+                    let plugin_calls = done.calls.iter().any(|call| {
                         !(scene.class(call.node) == Some("lock")
                             && matches!(call.method.as_str(), "lock" | "heartbeat"))
                     });
-                    changed |= !(done.changes.is_empty() && done.motion.is_empty() && !shell_calls);
+                    changed |= !(done.changes.is_empty() && done.motion.is_empty() && !plugin_calls);
                     self.inputs.extend(done.inputs.iter().copied());
                     // The calls move into the batch, and the seat claims and password checks move out to
                     // the compositor: each call has exactly one owner from here, so a password is never
@@ -1043,7 +1043,7 @@ impl TreeFrame {
                     let (locks, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("lock") && call.method == "lock");
-                    // A `heartbeat` renews the shell's lease on the lock screen: it has no answer either.
+                    // A `heartbeat` renews the plugin's lease on the lock screen: it has no answer either.
                     let (beats, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("lock") && call.method == "heartbeat");
@@ -1054,13 +1054,13 @@ impl TreeFrame {
                     for call in &measures {
                         self.answers.push(measure_answer(&self.painter, call));
                     }
-                    // A `capture` writes the View's picture where the shell names: the compositor checks the path
-                    // and the lock and answers, so the shell is never handed the call back.
+                    // A `capture` writes the View's picture where the plugin names: the compositor checks the path
+                    // and the lock and answers, so the plugin is never handed the call back.
                     let (captures, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("view") && call.method == "capture");
                     self.view_captures.extend(captures);
-                    // An output `apply` is the compositor's to run and answer: the shell is never handed it back.
+                    // An output `apply` is the compositor's to run and answer: the plugin is never handed it back.
                     let (applies, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("screen") && call.method == "apply");
@@ -1095,9 +1095,9 @@ impl TreeFrame {
                 Err(refusal) => replies.push((submission.reply, Err(refusal))),
             }
         }
-        // The compositor announced its own destroys and the shell's applied ones alike; both
+        // The compositor announced its own destroys and the plugin's applied ones alike; both
         // leave the seat claims they held with nothing to fire. An event for a node this frame
-        // destroyed is dropped at send (F30): the shell hears of the destroy, not of the input.
+        // destroyed is dropped at send (F30): the plugin hears of the destroy, not of the input.
         let mut gone: Vec<NodeId> = Vec::new();
         for change in &batch.changes {
             if let TreeChange::Destroyed { removed, .. } = change {
@@ -1126,7 +1126,7 @@ impl TreeFrame {
 }
 
 /// The replies a frame's drain answered, held until [`DrainedReplies::send`].
-#[must_use = "the replies reach the shell only through send"]
+#[must_use = "the replies reach the plugin only through send"]
 pub(crate) struct DrainedReplies {
     serial: u64,
     replies: Vec<(Reply, Result<TreeApplied, TreeRefusal>)>,

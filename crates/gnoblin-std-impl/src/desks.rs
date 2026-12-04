@@ -264,7 +264,7 @@ impl State {
 
     /// Writes the workspaces of the list, one `id:name` item each, to the seat's `desktop_workspaces`, and the id of the workspace the
     /// primary output shows to its `active_workspace`; the compositor serves both to a client of `ext-workspace-v1`, the list as its
-    /// workspaces and the id as the `active` state of one. Each is written when it changes, and once a shell uses the workspace
+    /// workspaces and the id as the `active` state of one. Each is written when it changes, and once a plugin uses the workspace
     /// classes; a seat without the properties, or none, is left alone.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {
@@ -300,8 +300,8 @@ impl State {
 
     // ---- work areas -----------------------------------------------------------------------------------------------------
 
-    /// What a layout tiles in on `output`: its rectangle less the room the shell's own bars take from the top and the bottom
-    /// (`output_set_insets`; the panels themselves are the shell's UI, not this library's).
+    /// What a layout tiles in on `output`: its rectangle less the room the plugin's own bars take from the top and the bottom
+    /// (`output_set_insets`; the panels themselves are the plugin's UI, not this library's).
     pub(crate) fn area_of(&self, output: NodeId) -> Option<Rect> {
         let rect = output_rect(&self.g, output)?;
         let (top, bottom) = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
@@ -353,7 +353,7 @@ impl State {
     }
 
     /// Whether a fullscreen window that is not minimised is showing on `output`: the workspace the output shows (the one that spans
-    /// over it, when one does) holds it. The shell's bars give way to such a window, and take no room while it is there.
+    /// over it, when one does) holds it. The plugin's bars give way to such a window, and take no room while it is there.
     pub(crate) fn output_covered(&self, output: NodeId) -> bool {
         let Some(desk) = self
             .desk_of_output(output)

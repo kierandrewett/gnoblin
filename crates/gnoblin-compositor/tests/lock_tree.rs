@@ -2,11 +2,11 @@
 //!
 //! The lock's rules are tested where they live (`gnoblin-wayland/tests/session_lock.rs` with real Wayland
 //! clients, `gnoblin-lock`'s state machine). These tests are the tree's face of them, for the connections that
-//! are not the shell: the screensaver service and the compat adapters are *observers*, and `gnoblinctl lock`
+//! are not the plugin: the screensaver service and the compat adapters are *observers*, and `gnoblinctl lock`
 //! is one. The failure modes, each with its test:
 //!
 //! 1. A connection that is not the session owner's can neither observe the lock nor take it.
-//! 2. An observer may take the lock and may never unlock it: `authenticate` is the shell's, and an
+//! 2. An observer may take the lock and may never unlock it: `authenticate` is the plugin's, and an
 //!    observer's call to it is refused before any check runs.
 //! 3. Taking the lock twice is the same lock: no flap through `not-locked`, no second cover.
 //! 4. The state is observable and replays: an observer that attaches late reads what the others read.
@@ -212,7 +212,7 @@ fn taking_the_lock_twice_is_one_lock() {
 #[test]
 fn an_observer_cannot_unlock_through_authenticate() {
     // The failure mode: the screensaver service or an adapter (observers) answers the lock's password
-    // prompt, so any owner-uid process that can attach unlocks the session. `authenticate` is the shell's;
+    // prompt, so any owner-uid process that can attach unlocks the session. `authenticate` is the plugin's;
     // an observer's call is refused at the first op, and the session stays locked.
     let session = Session::start();
     let mut observed = observe(Wire::connect(session.socket()));

@@ -1,13 +1,13 @@
-//! The validator of the user shader pass: a shell's WGSL source in, a refusal with a line and a column, or the program the
+//! The validator of the user shader pass: a plugin's WGSL source in, a refusal with a line and a column, or the program the
 //! renderers compile out.
 //!
-//! This is renderer independent on purpose. The compositor runs it when a shell writes an `effects` list, so a bad shader is
+//! This is renderer independent on purpose. The compositor runs it when a plugin writes an `effects` list, so a bad shader is
 //! refused at write time on every renderer; a renderer runs it again when it compiles ([`Validated::wgsl`]), and that second
 //! run is what stops a pass that reached the frame some other way.
 //!
 //! # The contract
 //!
-//! The shell writes one function and may write constants, helper functions and structs:
+//! The plugin writes one function and may write constants, helper functions and structs:
 //!
 //! ```wgsl
 //! fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32>
@@ -20,11 +20,11 @@
 //! - the result is a premultiplied colour, which the wrapper clamps, tints, fades by the layer's opacity and cuts to the
 //!   layer's rounded silhouette.
 //!
-//! The wrapper adds `fn backdrop(uv: vec2<f32>) -> vec4<f32>`, which the shell may call: the premultiplied colour of what is
+//! The wrapper adds `fn backdrop(uv: vec2<f32>) -> vec4<f32>`, which the plugin may call: the premultiplied colour of what is
 //! behind the layer at `uv`, with the same coordinates as `effect`'s `uv`. A coordinate outside `0..1` reads the nearest edge
 //! pixel. What `backdrop` reads is [`OutputFrame::backdrop_input`](crate::frame::OutputFrame::backdrop_input): the layers below
 //! the pass's layer with every secure window and the lock card drawn black. There is no other way to read another window, and
-//! the pass has no way to write anywhere but its own pixel, so nothing it computes reaches the shell.
+//! the pass has no way to write anywhere but its own pixel, so nothing it computes reaches the plugin.
 //!
 //! The wrapper owns every binding. The source may not declare a variable, an override, a texture, a sampler, a buffer or an
 //! entry point, may not use pointers as parameters, and may not use a name the wrapper owns (`shade`, `backdrop`,
@@ -39,7 +39,7 @@
 //! | loops | only `for (var i = START; i < END; i++)` (or `<=`, or `i += STEP`, or `i = i + STEP`) with constant `START`, `END` and a positive `STEP`, and at most [`MAX_LOOP_TRIPS`] (64) trips; `loop` and `while` are refused | at the loop |
 //! | nested loops | at most [`MAX_LOOP_NEST`] (256) trips multiplied together, calls included | at the outer loop, where the product passes it |
 //! | texture samples | at most [`MAX_TEXTURE_SAMPLES`] (16) reads in the worst case of `effect`, a `for` body counted once per trip | at `effect` |
-//! | expressions | at most [`MAX_EXPRESSIONS`] (2048) in the shell's functions | at the function that passes it |
+//! | expressions | at most [`MAX_EXPRESSIONS`] (2048) in the plugin's functions | at the function that passes it |
 //! | recursion | none (`naga` refuses it) | where `naga` says |
 //!
 //! A loop is accepted by what it does, not by what it is called: its counter is written only by the header's update, so the
@@ -70,7 +70,7 @@ pub const MAX_LOOP_NEST: u64 = 256;
 /// The most texture reads, `backdrop` calls included, `effect` may make in its worst case.
 pub const MAX_TEXTURE_SAMPLES: u64 = 16;
 
-/// The most expressions the shell's functions may hold between them.
+/// The most expressions the plugin's functions may hold between them.
 pub const MAX_EXPRESSIONS: usize = 2048;
 
 /// The pass name a refusal carries: `the shader pass line 4, column 9: ...`.
@@ -102,7 +102,7 @@ pub struct Validated {
 }
 
 impl Validated {
-    /// The whole fragment module: the shared preamble, the wrapper's block and `backdrop`, the shell's source, `shade` and the
+    /// The whole fragment module: the shared preamble, the wrapper's block and `backdrop`, the plugin's source, `shade` and the
     /// entry point [`ENTRY`]. A renderer compiles this and nothing else.
     #[must_use]
     pub fn wgsl(&self) -> &str {
@@ -121,18 +121,18 @@ impl Validated {
         self.samples
     }
 
-    /// The expressions the shell's functions hold.
+    /// The expressions the plugin's functions hold.
     #[must_use]
     pub fn expressions(&self) -> usize {
         self.expressions
     }
 }
 
-/// Checks `source` and returns the program, or the first thing wrong with it, at the line and column of the shell's own text.
+/// Checks `source` and returns the program, or the first thing wrong with it, at the line and column of the plugin's own text.
 ///
 /// # Errors
 ///
-/// A [`ShaderError`] whose line and column count the shell's source (the first line is 1), or are 0 when the refusal has no
+/// A [`ShaderError`] whose line and column count the plugin's source (the first line is 1), or are 0 when the refusal has no
 /// place in it: a source that is empty or too long, or a missing or mistyped `effect`.
 pub fn validate(source: &str) -> Result<Validated, ShaderError> {
     if source.trim().is_empty() {
@@ -152,7 +152,7 @@ pub fn validate(source: &str) -> Result<Validated, ShaderError> {
         source,
         start: USER_PREFIX.len(),
     };
-    // The newline keeps a `//` comment on the shell's last line from reaching the suffix.
+    // The newline keeps a `//` comment on the plugin's last line from reaching the suffix.
     let wgsl = format!("{USER_PREFIX}{source}\n{USER_SUFFIX}");
     let module = Frontend::new().parse(&wgsl).map_err(|error| {
         let at = error.labels().find_map(|(span, _)| text.locate(span));
@@ -189,7 +189,7 @@ fn describe(error: &dyn std::error::Error) -> String {
     text
 }
 
-/// The shell's source and where it sits in the module `naga` was given.
+/// The plugin's source and where it sits in the module `naga` was given.
 struct Text<'a> {
     source: &'a str,
     /// The byte offset of the first byte of the source in the module.
@@ -197,7 +197,7 @@ struct Text<'a> {
 }
 
 impl Text<'_> {
-    /// The line and column in the shell's source of `span`, or [`None`] when the span lies in the wrapper.
+    /// The line and column in the plugin's source of `span`, or [`None`] when the span lies in the wrapper.
     fn locate(&self, span: Span) -> Option<(usize, usize)> {
         let range = span.to_range()?;
         let at = range.start.checked_sub(self.start)?;
@@ -211,7 +211,7 @@ impl Text<'_> {
     }
 
     /// The refusal for something `naga` reported at `at`. A refusal that lies in the wrapper, a missing `effect` or a name
-    /// clash, has no place in the shell's text and says what the source has to be.
+    /// clash, has no place in the plugin's text and says what the source has to be.
     fn refusal(&self, at: Option<(usize, usize)>, detail: String) -> ShaderError {
         match at {
             Some((line, column)) => refuse(line, column, detail),
@@ -225,7 +225,7 @@ impl Text<'_> {
         }
     }
 
-    /// A refusal of something at `span`, which has a place only when the span lies in the shell's text.
+    /// A refusal of something at `span`, which has a place only when the span lies in the plugin's text.
     fn at(&self, span: Span, detail: impl Into<String>) -> ShaderError {
         let (line, column) = self.locate(span).unwrap_or((0, 0));
         refuse(line, column, detail.into())
@@ -856,7 +856,7 @@ fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
     }
 
     #[test]
-    fn a_syntax_error_names_the_line_and_column_of_the_shell_source() {
+    fn a_syntax_error_names_the_line_and_column_of_the_plugin_source() {
         let source = "\
 fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
     let x = 1.0;

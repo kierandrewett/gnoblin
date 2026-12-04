@@ -26,12 +26,12 @@ use support::{Mapper, scene, take_lock};
 const SERVE_WITHIN: Duration = Duration::from_secs(2);
 
 /// Where the fixture shell puts the nth window it places.
-fn shell_place(n: u32) -> (f64, f64) {
+fn plugin_place(n: u32) -> (f64, f64) {
     (300.0 + 20.0 * f64::from(n), 200.0)
 }
 
 fn placed_by_the_shell(window: &support::Window, n: u32) -> bool {
-    let (x, y) = shell_place(n);
+    let (x, y) = plugin_place(n);
     (window.x - x).abs() < 0.5 && (window.y - y).abs() < 0.5
 }
 

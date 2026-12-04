@@ -126,7 +126,7 @@ fn idle_id(session: &Session) -> ObjectId {
 }
 
 /// One IPC connection that holds idle under names of its own. The holds belong to the
-/// connection, so dropping the value is what a shell exiting looks like to the compositor.
+/// connection, so dropping the value is what a plugin exiting looks like to the compositor.
 struct Holds {
     client: Client<UnixTransport>,
     idle: ObjectId,
@@ -255,7 +255,7 @@ fn an_ipc_inhibit_holds_idle_until_uninhibit() {
 
 #[test]
 fn a_connection_that_closes_gives_back_only_its_own_holds() {
-    // The failure mode: a shell is killed without retiring, and its hold keeps the display
+    // The failure mode: a plugin is killed without retiring, and its hold keeps the display
     // awake until the session ends; or the hold of a connection that is still there goes
     // with it.
     let session = Session::start();
@@ -309,7 +309,7 @@ fn a_connection_that_dies_mid_frame_gives_back_its_holds() {
 
 #[test]
 fn the_same_holder_name_on_two_connections_is_two_holds() {
-    // A name is scoped to the connection that used it: two shells that both call their hold
+    // A name is scoped to the connection that used it: two plugins that both call their hold
     // "player" neither merge into one hold nor release each other's.
     let session = Session::start();
     let mut first = Holds::connect(&session);

@@ -34,7 +34,7 @@
     <request name="create_source">
       <description summary="create a capture source for a View node">
         Creates an ext_image_capture_source_v1 that names the View node with the
-        id given as its two halves (the shell's nodes carry their owner's epoch in
+        id given as its two halves (the plugin's nodes carry their owner's epoch in
         the high half, so no View id fits 32 bits). The node must be a View that exists in the tree when the
         request arrives; otherwise the client gets an invalid_node protocol error.
       </description>

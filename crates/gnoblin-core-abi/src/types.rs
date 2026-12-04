@@ -257,7 +257,7 @@ abi_consts! {
     /// `GnoblinFailure.kind`: any other failure, which `GnoblinFailure.reason` says the reason of (`not_found`, `read_only`, ...).
     pub const FAIL_STATE: u32 = 3;
 
-    /// `GnoblinShellEntry.flags`: the shell runs its own event loop and drives `dispatch` itself.
+    /// `GnoblinPluginEntry.flags`: the shell runs its own event loop and drives `dispatch` itself.
     pub const SHELL_FLAG_FOREIGN_LOOP: u32 = 1;
 
     /// `tree_attach` mode: take the tree as the shell, the only one that may change it.
@@ -566,7 +566,7 @@ abi_structs! {
         pub stale_calls: u64,
     }
 
-    /// Counters a shell module keeps about itself, returned through `GnoblinShellEntry.stats`. The lifetime tests read
+    /// Counters a shell module keeps about itself, returned through `GnoblinPluginEntry.stats`. The lifetime tests read
     /// them to prove a retired generation is never called again.
     pub struct GnoblinShellStats {
         /// Registrations the shell made.
@@ -990,8 +990,8 @@ abi_structs! {
         pub apply: unsafe extern "C" fn(user: *mut c_void, document: GnoblinStr) -> i32,
     }
 
-    /// What a native shell module exports through its one symbol, `gnoshell_entry_v1`.
-    pub struct GnoblinShellEntry {
+    /// What a native shell module exports through its one symbol, `gnoplugin_entry_v1`.
+    pub struct GnoblinPluginEntry {
         /// Size of this struct, set by the shell.
         pub size: u32,
         /// The ABI major the shell was built against.
@@ -1502,7 +1502,7 @@ abi_structs! {
 
 // SAFETY: a `GnoblinStr` is a pointer and a length. The type itself never dereferences the pointer; whoever builds one
 // for a static (the SDK, from a string literal) guarantees the bytes live for the whole program. This is what lets a
-// `GnoblinShellEntry`, which holds one, be a `static`.
+// `GnoblinPluginEntry`, which holds one, be a `static`.
 #[allow(unsafe_code)]
 unsafe impl Sync for GnoblinStr {}
 

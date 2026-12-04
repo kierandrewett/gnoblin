@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinShellEntry, GnoblinStr};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinPluginEntry, GnoblinStr};
 
 use super::Lifecycle;
 use crate::generation::{GenerationHost, GenerationId, GenerationState, LifecycleObserver};
@@ -93,8 +93,8 @@ extern "C" fn shutdown(ctx: GnoblinCtx) {
     record(format!("shutdown {}", generation(ctx)));
 }
 
-static ENTRY: GnoblinShellEntry = GnoblinShellEntry {
-    size: size_of::<GnoblinShellEntry>() as u32,
+static ENTRY: GnoblinPluginEntry = GnoblinPluginEntry {
+    size: size_of::<GnoblinPluginEntry>() as u32,
     abi_major: abi::ABI_MAJOR,
     abi_minor_built: abi::ABI_MINOR,
     flags: 0,

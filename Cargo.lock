@@ -1555,14 +1555,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-anim"
+name = "gnoblin-fixture-plugin-anim"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-bindings"
+name = "gnoblin-fixture-plugin-bindings"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-layouts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-objects"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-fixture-plugin-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1583,13 +1604,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-layouts"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-fixture-shell-min"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1597,21 +1611,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-objects"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-fixture-shell-plus"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-fixture-shell-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",

@@ -6,7 +6,7 @@
 //! an output changed, the recorded reads are compared with what they give now, and a binding whose reads changed runs again, up to
 //! eight times in one turn: one still changing after that is left as it is and reported once.
 //!
-//! A binding runs the first time from the turn after the call that made it, because a closure of the shell never runs inside a call
+//! A binding runs the first time from the turn after the call that made it, because a closure of the plugin never runs inside a call
 //! of the protocol. A second binding of a property replaces the first; the owner's end, `dispose` and `unbind` end one.
 
 use std::cell::RefCell;
@@ -140,7 +140,7 @@ impl SceneWorld {
             | (Shape::Flag, value @ Val::Bool(_))
             | (Shape::Text, value @ Val::Text(_)) => value,
             (Shape::Numbers, Val::List(items)) => {
-                // A rotation or a scale is a vector in the catalog; a list of three numbers is what the shell computes.
+                // A rotation or a scale is a vector in the catalog; a list of three numbers is what the plugin computes.
                 let numbers: Vec<f64> = items.iter().map(Val::double).collect::<Res<_>>()?;
                 match <[f64; 3]>::try_from(numbers) {
                     Ok(triple) => triple_val(triple),
@@ -379,7 +379,7 @@ impl SceneWorld {
         }
     }
 
-    /// What the shell calls the subject of a binding in what is reported.
+    /// What the plugin calls the subject of a binding in what is reported.
     fn subject_label(&self, subject: &BindingSubject) -> String {
         match subject {
             BindingSubject::Node(node) => self.label(*node),

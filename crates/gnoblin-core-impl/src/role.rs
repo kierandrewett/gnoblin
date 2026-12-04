@@ -208,7 +208,7 @@ fn serve(shell: Option<ShellModule>) -> i32 {
     match shell {
         // A shell given on the command line decides for itself whether to load std (its `open` registers std's defaults), so
         // a shell that does not runs the core's own defaults.
-        Some(module) => config.shell = Some(native_shell::spec(module)),
+        Some(module) => config.plugin = Some(native_shell::spec(module)),
         // No shell in this process: the compositor opens std for the stock session.
         None => crate::std_host::install_stock(),
     }

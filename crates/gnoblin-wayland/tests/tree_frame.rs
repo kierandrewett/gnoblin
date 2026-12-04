@@ -14,7 +14,7 @@ use gnoblin_types::{Keysym, NodeId, Rect};
 use gnoblin_wayland::{TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput, TreeQueue};
 
 /// A schema with the classes the tests build: `node`, holding one animatable double, the `seat` and `lock` the
-/// compositor owns, and a `window` whose state flags and size the shell writes.
+/// compositor owns, and a `window` whose state flags and size the plugin writes.
 struct Table;
 
 impl ClassInfo for Table {
@@ -243,7 +243,7 @@ fn a_transaction_queued_after_the_drain_draws_one_frame_later() {
     let mut scene = scene();
     let replies = Replies::default();
 
-    // Frame one: the drain has run; the shell's transaction arrives while the frame composes.
+    // Frame one: the drain has run; the plugin's transaction arrives while the frame composes.
     frame.drain(&mut scene, clock(Duration::ZERO));
     submit(&frame, 0, add(FIRST), &replies);
     assert!(
@@ -323,14 +323,14 @@ fn lock_authenticate_calls_leave_the_batch_for_the_compositor() {
     assert!(frame.take_authentications().is_empty(), "taking drains the attempts");
     assert!(
         take_batches().iter().all(|batch| batch.calls.is_empty()),
-        "the password call never reaches the shell"
+        "the password call never reaches the plugin"
     );
     assert!(replies.lock().unwrap()[0].1.is_ok());
 }
 
 #[test]
 fn a_lock_call_is_the_compositors_and_advances_no_serial() {
-    // The failure mode: an observer's `lock` call bumped the serial while no batch carried it, so the shell's mirror,
+    // The failure mode: an observer's `lock` call bumped the serial while no batch carried it, so the plugin's mirror,
     // which reads batches in order, saw a gap and stopped (`Gap { expected, got }`).
     let mut frame = new_frame();
     let mut scene = scene();
@@ -376,13 +376,13 @@ fn a_lock_call_is_the_compositors_and_advances_no_serial() {
     assert_eq!(frame.serial(), serial, "a lock call advances no serial");
     assert!(
         take_batches().iter().all(|batch| batch.calls.is_empty()),
-        "the lock call never reaches the shell"
+        "the lock call never reaches the plugin"
     );
     assert!(replies.lock().unwrap()[1].1.is_ok(), "the call applies");
 }
 
 #[test]
-fn an_answer_reaches_the_shell_in_the_next_batch_without_a_serial_bump() {
+fn an_answer_reaches_the_plugin_in_the_next_batch_without_a_serial_bump() {
     let mut frame = new_frame();
     let mut scene = scene();
     frame.answer(5, "ok".to_owned(), String::new());
@@ -498,14 +498,14 @@ fn reads_see_the_last_published_serial_before_the_frame_transactions() {
 }
 
 #[test]
-fn a_frame_draws_with_no_shell_attached() {
+fn a_frame_draws_with_no_plugin_attached() {
     let mut frame = new_frame();
     let mut scene = scene();
 
     frame.drain(&mut scene, clock(Duration::ZERO));
     frame.drain(&mut scene, clock(Duration::ZERO));
 
-    assert!(take_batches().is_empty(), "no shell means no batches");
+    assert!(take_batches().is_empty(), "no plugin means no batches");
     assert_eq!(frame.serial(), 0);
     assert!(scene.contains(ROOT), "the scene is untouched and the frame still runs");
 }
@@ -683,7 +683,7 @@ fn a_transaction_whose_holder_detached_before_the_frame_is_refused_not_privilege
 }
 
 #[test]
-fn pointer_edges_reach_the_shell_in_the_order_they_arrive_in_one_batch() {
+fn pointer_edges_reach_the_plugin_in_the_order_they_arrive_in_one_batch() {
     let mut frame = new_frame();
     let mut scene = scene();
     frame.input(FIRST, TreeInput::Enter { x: 1.0, y: 2.0 });
@@ -745,7 +745,7 @@ fn pointer_edges_reach_the_shell_in_the_order_they_arrive_in_one_batch() {
 }
 
 #[test]
-fn key_edges_reach_the_shell_in_order_and_do_not_advance_the_serial() {
+fn key_edges_reach_the_plugin_in_order_and_do_not_advance_the_serial() {
     let mut frame = new_frame();
     let mut scene = scene();
     frame.input(
@@ -780,7 +780,7 @@ fn key_edges_reach_the_shell_in_order_and_do_not_advance_the_serial() {
     assert_eq!(names, ["key", "key"]);
     assert!(
         batches[0].events.iter().all(|event| event.node == FIRST),
-        "both key edges are for the focused shell node"
+        "both key edges are for the focused plugin node"
     );
 }
 
@@ -794,7 +794,7 @@ fn an_event_for_a_node_destroyed_in_the_same_frame_is_dropped_at_send() {
     frame.drain(&mut scene, clock(Duration::ZERO));
     take_batches();
 
-    // The compositor queues edges for both nodes, then the shell destroys FIRST in the next frame.
+    // The compositor queues edges for both nodes, then the plugin destroys FIRST in the next frame.
     frame.input(FIRST, TreeInput::Enter { x: 1.0, y: 1.0 });
     frame.input(SECOND, TreeInput::Enter { x: 2.0, y: 2.0 });
     frame.input(FIRST, TreeInput::Leave);
@@ -849,7 +849,7 @@ fn set(node: NodeId, key: &str, value: TreeValue) -> TreeOp {
 }
 
 #[test]
-fn the_shells_writes_to_a_window_are_kept_once_for_the_compositor_to_answer() {
+fn the_plugins_writes_to_a_window_are_kept_once_for_the_compositor_to_answer() {
     let mut frame = new_frame();
     let (window, plain) = (NodeId::new(0x300), NodeId::new(0x301));
     let mut scene = scene_with_window(window, plain);
@@ -924,8 +924,8 @@ fn a_close_call_on_a_window_is_kept_for_the_compositor() {
     assert!(frame.take_window_calls().is_empty(), "taking drains the calls");
 }
 
-/// A `capture` call on a View is kept for the compositor, which writes the picture, and never reaches the shell's batch:
-/// the path in its text is the compositor's to validate, and the shell hears the outcome as the answer.
+/// A `capture` call on a View is kept for the compositor, which writes the picture, and never reaches the plugin's batch:
+/// the path in its text is the compositor's to validate, and the plugin hears the outcome as the answer.
 #[test]
 fn a_capture_call_on_a_view_is_kept_for_the_compositor_and_leaves_the_batch() {
     let mut frame = new_frame();
@@ -965,11 +965,11 @@ fn a_capture_call_on_a_view_is_kept_for_the_compositor_and_leaves_the_batch() {
     assert!(frame.take_view_captures().is_empty(), "taking drains the captures");
     assert!(
         take_batches().iter().all(|batch| batch.calls.is_empty()),
-        "the capture is not handed to the shell"
+        "the capture is not handed to the plugin"
     );
 }
 
-/// A `measure` call of `text` in `font` at `size`, as the shell sends it: the size's bits as the one argument, and
+/// A `measure` call of `text` in `font` at `size`, as the plugin sends it: the size's bits as the one argument, and
 /// the font, a newline and the text as the call's text.
 fn measure_call(node: NodeId, token: u64, size: f64, font_and_text: &str) -> TreeOp {
     TreeOp::TreeCall {
@@ -1034,7 +1034,7 @@ fn a_canvas_measure_is_answered_in_the_same_batch_with_the_painters_extent() {
     assert!(answers.iter().all(|answer| answer.error.is_empty()));
     assert!(
         batches.iter().all(|batch| batch.calls.is_empty()),
-        "a measure is answered by the compositor, so it is not handed to the shell's batch"
+        "a measure is answered by the compositor, so it is not handed to the plugin's batch"
     );
 }
 

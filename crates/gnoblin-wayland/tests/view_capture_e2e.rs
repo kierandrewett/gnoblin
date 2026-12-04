@@ -1,7 +1,7 @@
 //! A `view`-role client reads a View's pixels from the compositor, end to end.
 //!
-//! The owner arranges a scene in-process through the tree queue, the way the shell does:
-//! a shell-owned node holds a client's window, and a `view` node draws that node's
+//! The owner arranges a scene in-process through the tree queue, the way the plugin does:
+//! a plugin-owned node holds a client's window, and a `view` node draws that node's
 //! subtree. A client with the `view` role then binds `gnoblin_view_source_manager_v1`,
 //! names the View, and reads it through `ext_image_copy_capture_v1` into its own `wl_shm`
 //! buffer. The tests assert the pixels that arrive, that a recoloured window is delivered
@@ -60,14 +60,14 @@ const REPAINTED: u32 = 0xFFC0_4020;
 /// The side of the window and of the View, in pixels.
 const SIDE: u32 = 64;
 
-/// The shell-owned node the window sits under, and the View's `source`.
+/// The plugin-owned node the window sits under, and the View's `source`.
 const PARENT: NodeId = NodeId::new(0x100);
 
-/// A shell-owned node between `PARENT` and the window that shifts the window to the origin
+/// A plugin-owned node between `PARENT` and the window that shifts the window to the origin
 /// of its source, so the View's top left is the window's top left wherever the layout put it.
 const PLACE: NodeId = NodeId::new(0x101);
 
-/// The View. Its id carries an owner epoch in the high half, as every shell node's does, so a capture source that
+/// The View. Its id carries an owner epoch in the high half, as every plugin node's does, so a capture source that
 /// could name only a 32-bit id could not name it.
 const VIEW: NodeId = NodeId::new((1 << 32) | 0x102);
 
@@ -153,7 +153,7 @@ impl Owner {
         }
     }
 
-    /// Applies `ops` as the shell and waits for the frame that answers them. A transaction
+    /// Applies `ops` as the plugin and waits for the frame that answers them. A transaction
     /// built from a stale read is refused `stale-base` when a node it names changed since, so
     /// it is built again from a fresh serial; any other refusal fails the test.
     fn transact(&self, ops: impl Fn() -> Vec<TreeOp>) {
@@ -192,7 +192,7 @@ impl Owner {
         }
     }
 
-    /// Calls `capture(path)` on `view` as the shell does and waits for the answer the compositor publishes.
+    /// Calls `capture(path)` on `view` as the plugin does and waits for the answer the compositor publishes.
     fn capture(&self, view: NodeId, path: &str) -> TreeAnswer {
         self.call(view, "capture", path)
     }
@@ -548,7 +548,7 @@ impl Window {
     }
 }
 
-/// The owner's scene: a shell parent node holding the window, and a View of that parent.
+/// The owner's scene: a plugin parent node holding the window, and a View of that parent.
 fn arrange(owner: &Owner) {
     let (window, placed, root) = owner.window();
     owner.transact(|| {
@@ -909,7 +909,7 @@ fn bar_paint_list() -> Vec<u8> {
     })
 }
 
-/// The owner's scene: a shell parent node holding one canvas that paints [`bar_paint_list`], and a View of the parent.
+/// The owner's scene: a plugin parent node holding one canvas that paints [`bar_paint_list`], and a View of the parent.
 fn arrange_canvas(owner: &Owner) {
     // The scene's root, read through the queue; there is no window in this scene.
     let (root, _) = owner.read(|scene| scene.root().expect("the scene has a root"));
@@ -974,7 +974,7 @@ impl Viewer {
     }
 }
 
-/// A canvas the shell paints reaches the pixels of a View: the bar's fill where nothing is drawn over it, the text
+/// A canvas the plugin paints reaches the pixels of a View: the bar's fill where nothing is drawn over it, the text
 /// where the text is, and the icon where the icon is.
 #[test]
 fn a_canvas_inside_a_view_is_captured_with_its_painted_pixels() {
@@ -1070,7 +1070,7 @@ fn png_pixel(path: &std::path::Path, x: u32, y: u32) -> ((u32, u32), u32) {
     )
 }
 
-/// A capture call writes the View's picture where the shell names, answers the path, and keeps the privacy
+/// A capture call writes the View's picture where the plugin names, answers the path, and keeps the privacy
 /// indicator's count of capture sessions up from before the pixels are read to after the file is written.
 #[test]
 fn a_capture_call_writes_a_png_of_the_view_while_the_indicator_is_on() {
@@ -1086,7 +1086,7 @@ fn a_capture_call_writes_a_png_of_the_view_while_the_indicator_is_on() {
         assert_eq!(
             (answer.error.as_str(), answer.result.as_str()),
             ("", target.to_str().expect("a utf-8 path")),
-            "the shell is answered with the path written"
+            "the plugin is answered with the path written"
         );
         let (size, colour) = png_pixel(&target, SIDE - 2, SIDE - 2);
         assert_eq!(size, (SIDE, SIDE), "the PNG is the View's size");
@@ -1288,7 +1288,7 @@ fn png_words(path: &std::path::Path) -> ((u32, u32), Vec<u32>) {
     ((info.width, info.height), words)
 }
 
-/// Writes `secure` on `node`, as the shell does for a window it marks.
+/// Writes `secure` on `node`, as the plugin does for a window it marks.
 fn mark_secure(owner: &Owner, node: NodeId, secure: bool) {
     owner.transact(|| {
         vec![TreeOp::Set {
@@ -1635,9 +1635,9 @@ fn a_buffer_smaller_than_the_view_is_refused_and_left_untouched() {
     });
 }
 
-// The password check through the compositor's lock path: a real lock client takes the lock, the shell calls
+// The password check through the compositor's lock path: a real lock client takes the lock, the plugin calls
 // `authenticate` on the compositor's `lock` node, and a scripted authenticator answers where PAM would. The same
-// session is driven from the owner's tree, so these are the calls the stock shell's `Lock:unlock` makes.
+// session is driven from the owner's tree, so these are the calls the stock plugin's `Lock:unlock` makes.
 
 const USER: &str = "kieran";
 const PASSWORD: &str = "correct horse";
@@ -1988,7 +1988,7 @@ const NEW_PLACE: NodeId = NodeId::new(0x107);
 
 /// A View whose *source* is destroyed is still a View: its stream is not the source's to end. The stream carries
 /// none of the destroyed source's pixels from the frame after the destroy (nothing stale is repeated), the node stays
-/// in the daemon and the indicator stays on, and when the shell gives the View a new source the stream carries that
+/// in the daemon and the indicator stays on, and when the plugin gives the View a new source the stream carries that
 /// source's pixels again without a new session.
 #[test]
 fn a_cast_of_a_view_whose_source_is_destroyed_carries_none_of_its_pixels_and_recovers_with_a_new_source() {
@@ -2003,7 +2003,7 @@ fn a_cast_of_a_view_whose_source_is_destroyed_carries_none_of_its_pixels_and_rec
         let consumer = FrameConsumer::connect(&daemon.socket(), stream.node);
         consumer.wait_for_frame("of the window's colour", |frame| frame.is_solid(rgb(SOURCE)));
 
-        // The window is the compositor's node, so a shell cannot destroy it with its holder: it goes back under the
+        // The window is the compositor's node, so a plugin cannot destroy it with its holder: it goes back under the
         // root in the same transaction that destroys the holder.
         let (window_node, _, root) = owner.window();
         owner.transact(|| {
@@ -2319,7 +2319,7 @@ impl GpuViewer {
     }
 }
 
-/// The View's PNG at the shell's request, and its pixel at `(x, y)`.
+/// The View's PNG at the plugin's request, and its pixel at `(x, y)`.
 fn png_of_view(handle: &Handle, owner: &Owner, name: &str, x: u32, y: u32) -> u32 {
     let runtime = std::fs::canonicalize(handle.socket().parent().expect("the socket's directory")).expect("a path");
     let target = runtime.join(name);
@@ -2333,7 +2333,7 @@ fn png_of_view(handle: &Handle, owner: &Owner, name: &str, x: u32, y: u32) -> u3
 }
 
 /// A View of a GPU-backed window that nobody marked secure shows the window's real pixels everywhere a View is read:
-/// to a view-role session into shared memory, to a session into a GPU buffer, and in the PNG the shell asks for.
+/// to a view-role session into shared memory, to a session into a GPU buffer, and in the PNG the plugin asks for.
 #[test]
 fn a_view_of_a_gpu_window_shows_its_real_pixels_to_every_reader() {
     let (mock, gpu) = mock_gpu::Mock::capable();
@@ -2567,7 +2567,7 @@ fn a_canvas_in_a_view_drawn_on_the_gpu_is_captured_with_its_painted_pixels_on(
     });
 }
 
-/// The shell's `capture` writes a PNG of a View drawn on the GPU: it waits for the readback of the turn it was made
+/// The plugin's `capture` writes a PNG of a View drawn on the GPU: it waits for the readback of the turn it was made
 /// in, is answered with the path, and the capture session is shown open until the file exists.
 #[test]
 fn a_still_of_a_view_drawn_on_the_gpu_is_written_and_answered() {
@@ -2590,7 +2590,7 @@ fn a_still_of_a_view_drawn_on_the_gpu_is_written_and_answered_on(
         assert_eq!(
             (answer.error.as_str(), answer.result.as_str()),
             ("", target.to_str().expect("a utf-8 path")),
-            "the shell is answered with the path written"
+            "the plugin is answered with the path written"
         );
         let (size, colour) = png_pixel(&target, SIDE - 2, SIDE - 2);
         assert_eq!(size, (SIDE, SIDE), "the PNG is the View's size");
@@ -2706,7 +2706,7 @@ fn start_for(gles: bool, daemon: Option<&Daemon>, lock_check: bool) -> Option<(S
     Some((Session::start_with_extras(None, hooks, extras), owner))
 }
 
-/// Writes `secure` on `node` and returns when the shell is answered, with no frame waited for after it: the next frame
+/// Writes `secure` on `node` and returns when the plugin is answered, with no frame waited for after it: the next frame
 /// a reader asks for is the first one after the compositor acknowledged the mark.
 fn mark_secure_acknowledged(owner: &Owner, node: NodeId, secure: bool) {
     mark_secure_acknowledged_pumping(owner, node, secure, || {});
@@ -2727,11 +2727,11 @@ fn mark_secure_acknowledged_pumping(owner: &Owner, node: NodeId, secure: bool, p
     );
 }
 
-/// A node the shell puts above the View's source, which the mark below goes on.
+/// A node the plugin puts above the View's source, which the mark below goes on.
 const ABOVE: NodeId = NodeId::new(0x108);
 
-/// A frame a reader asks for the moment the shell is told a node is secure holds none of that node's pixels, whichever
-/// renderer draws the View: the picture a reader copies is never older than the mark the shell was answered for.
+/// A frame a reader asks for the moment the plugin is told a node is secure holds none of that node's pixels, whichever
+/// renderer draws the View: the picture a reader copies is never older than the mark the plugin was answered for.
 #[test]
 fn the_first_frame_a_reader_asks_for_after_a_mark_is_acknowledged_holds_none_of_the_pixels() {
     for gles in [false, true] {
@@ -2890,7 +2890,7 @@ fn the_lock_cuts_every_reader_of_a_view_and_none_is_served_a_picture_from_before
     }
 }
 
-/// Puts the shell node `ABOVE` between the root and the View's source, and waits for the frames that apply it.
+/// Puts the plugin node `ABOVE` between the root and the View's source, and waits for the frames that apply it.
 fn put_above(owner: &Owner, root: NodeId) {
     owner.transact(|| {
         vec![
@@ -2941,7 +2941,7 @@ enum Pace {
 enum Mark {
     /// The window's own node.
     Source,
-    /// A shell node above the View's source.
+    /// A plugin node above the View's source.
     Ancestor,
 }
 

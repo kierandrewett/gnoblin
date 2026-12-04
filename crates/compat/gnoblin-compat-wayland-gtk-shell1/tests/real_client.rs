@@ -3,7 +3,7 @@
 //! The client half is generated from `protocols/gtk-shell.xml` — the same file the
 //! server half is generated from — so a client and the adapter can only agree if they
 //! agree about the protocol itself. The server half is this crate's own dispatch,
-//! driven through [`handle_shell_request`], with the compositor replaced by
+//! driven through [`handle_plugin_request`], with the compositor replaced by
 //! [`Host`]: a real `wl_surface`, a real seat-less display and the real code path a
 //! GTK application takes.
 //!
@@ -32,10 +32,10 @@ use std::sync::{Arc, Mutex};
 
 use gnoblin_compat_core::Mode;
 use gnoblin_compat_wayland_gtk_shell1::global::{
-    ShellData, ShellUserData, SurfaceData, handle_shell_request, handle_surface_request,
+    PluginData, PluginUserData, SurfaceData, handle_plugin_request, handle_surface_request,
 };
 use gnoblin_compat_wayland_gtk_shell1::names::{gtk_shell1, gtk_surface1};
-use gnoblin_compat_wayland_gtk_shell1::{Admission, Redirect, SHELL_VERSION};
+use gnoblin_compat_wayland_gtk_shell1::{Admission, PLUGIN_VERSION, Redirect};
 use gnoblin_types::WindowId;
 use gnoblin_wayland::{
     Activation, Dispatch2, GlobalDispatch2, Shell1Host, Surface, Titlebar, TitlebarActions, delegate_dispatch2,
@@ -133,17 +133,17 @@ impl Shell1Host for Host {
 }
 
 /// The dispatch the adapter's production impl uses, for this test's state.
-impl Dispatch2<gtk_shell1::GtkShell1, Host> for ShellUserData {
+impl Dispatch2<gtk_shell1::GtkShell1, Host> for PluginUserData {
     fn request(
         &self,
         state: &mut Host,
         _client: &Client,
-        _shell: &gtk_shell1::GtkShell1,
+        _plugin: &gtk_shell1::GtkShell1,
         request: gtk_shell1::Request,
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Host>,
     ) {
-        handle_shell_request(state, self.admission(), request, data_init);
+        handle_plugin_request(state, self.admission(), request, data_init);
     }
 }
 
@@ -161,7 +161,7 @@ impl Dispatch2<gtk_surface1::GtkSurface1, Host> for SurfaceData {
     }
 }
 
-impl GlobalDispatch2<gtk_shell1::GtkShell1, Host> for ShellData {
+impl GlobalDispatch2<gtk_shell1::GtkShell1, Host> for PluginData {
     fn bind(
         &self,
         state: &mut Host,
@@ -171,8 +171,8 @@ impl GlobalDispatch2<gtk_shell1::GtkShell1, Host> for ShellData {
         data_init: &mut DataInit<'_, Host>,
     ) {
         let admission = Arc::clone(self.admission());
-        let shell = data_init.init(resource, ShellUserData::new(admission));
-        shell.capabilities(0);
+        let plugin = data_init.init(resource, PluginUserData::new(admission));
+        plugin.capabilities(0);
         // The adapter's real bind is the session's; this one records the surface the
         // client creates so `surface()` can answer about it.
         let _ = state;
@@ -376,12 +376,12 @@ fn a_real_client_binds_the_redirect_and_rings_the_bell() {
         let (globals, mut queue) = registry_queue_init::<ClientState>(&connection).expect("the registry");
         let qh = queue.handle();
         let mut state = ClientState::default();
-        let shell: client::gtk_shell1::GtkShell1 = globals
-            .bind(&qh, 3..=SHELL_VERSION, ())
+        let plugin: client::gtk_shell1::GtkShell1 = globals
+            .bind(&qh, 3..=PLUGIN_VERSION, ())
             .expect("the redirect is advertised");
-        shell.set_startup_id(None);
-        shell.notify_launch("gnoblin-launch".to_owned());
-        shell.system_bell(None);
+        plugin.set_startup_id(None);
+        plugin.notify_launch("gnoblin-launch".to_owned());
+        plugin.system_bell(None);
         queue.roundtrip(&mut state).expect("a round trip");
         assert_eq!(state.capabilities, Some(0), "no global app menu is claimed");
     });
@@ -412,10 +412,10 @@ fn a_real_client_sets_an_application_id_and_presents() {
         let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
             globals.bind(&qh, 4..=6, ()).expect("a compositor");
         let surface = compositor.create_surface(&qh, ());
-        let shell: client::gtk_shell1::GtkShell1 = globals
-            .bind(&qh, 3..=SHELL_VERSION, ())
+        let plugin: client::gtk_shell1::GtkShell1 = globals
+            .bind(&qh, 3..=PLUGIN_VERSION, ())
             .expect("the redirect is advertised");
-        let gtk_surface = shell.get_gtk_surface(&surface, &qh, ());
+        let gtk_surface = plugin.get_gtk_surface(&surface, &qh, ());
         gtk_surface.set_dbus_properties(Some("org.example.Editor".to_owned()), None, None, None, None, None);
         gtk_surface.present(0);
         queue.roundtrip(&mut state).expect("a round trip");
@@ -444,13 +444,13 @@ fn an_off_adapter_answers_nothing() {
         let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
             globals.bind(&qh, 4..=6, ()).expect("a compositor");
         let surface = compositor.create_surface(&qh, ());
-        let shell: client::gtk_shell1::GtkShell1 = globals
-            .bind(&qh, 3..=SHELL_VERSION, ())
+        let plugin: client::gtk_shell1::GtkShell1 = globals
+            .bind(&qh, 3..=PLUGIN_VERSION, ())
             .expect("the global exists even when the adapter is off");
-        let gtk_surface = shell.get_gtk_surface(&surface, &qh, ());
+        let gtk_surface = plugin.get_gtk_surface(&surface, &qh, ());
         gtk_surface.set_dbus_properties(Some("org.example.Editor".to_owned()), None, None, None, None, None);
         gtk_surface.present(0);
-        shell.system_bell(None);
+        plugin.system_bell(None);
         queue.roundtrip(&mut state).expect("a round trip");
     });
     // The client's own registry setup round-trips, so the server has to be dispatching

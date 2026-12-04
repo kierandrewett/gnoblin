@@ -62,7 +62,7 @@ pub const NEXT_MAJOR_FEATURE: bool = cfg!(feature = "next-major");
 pub const LINK_NAME: &str = "gnoblin-core";
 
 /// The symbol a native shell exports.
-pub const SHELL_ENTRY_SYMBOL: &str = "gnoshell_entry_v1";
+pub const PLUGIN_ENTRY_SYMBOL: &str = "gnoplugin_entry_v1";
 
 /// The direct exports of the core library, one per line. The stub library, `dist-check` and the header read this.
 pub const EXPORTS_TEXT: &str = include_str!("../exports.txt");
@@ -164,7 +164,7 @@ mod tests {
         }
         let by_name = |name: &str| types::STRUCTS.iter().find(|layout| layout.name == name).unwrap();
         assert!(by_name("GnoblinApi").is_extensible());
-        assert!(by_name("GnoblinShellEntry").is_extensible());
+        assert!(by_name("GnoblinPluginEntry").is_extensible());
         assert!(!by_name("GnoblinStr").is_extensible());
         assert!(!by_name("GnoblinBuf").is_extensible());
     }

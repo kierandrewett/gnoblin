@@ -9,7 +9,7 @@
 //! The caller side is a real D-Bus client of the agent's object, so the signatures
 //! (`sssa{ss}sa(sa{sv})`, the cookie, the identities) are the ones polkitd uses. The
 //! provider side is the [`Offerer`] seam: a host that records the offer and answers it,
-//! standing in for the shell that would draw the dialog.
+//! standing in for the plugin that would draw the dialog.
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt as _;

@@ -11,11 +11,11 @@
 //! - `text` and `paint`: measuring text in this process and the bytes of a paint list;
 //! - `input`: pointer events and keys sent to canvases, bubbling, and the keyboard focus;
 //! - `entry`, `clock`, `bar` and `toast`: the widgets the library draws and updates by itself;
-//! - `session`: what the toolkit shares with the session, and the hooks a shell runs from its frame;
+//! - `session`: what the toolkit shares with the session, and the hooks a plugin runs from its frame;
 //! - `classes`: the catalog's classes (`ui.toml`, `widgets.toml`) implemented over the above.
 //!
-//! Nothing here runs a shell's closure inside a call of the object protocol: a handler runs when the compositor sends an event, and a
-//! shell's hook runs from the toolkit's turn.
+//! Nothing here runs a plugin's closure inside a call of the object protocol: a handler runs when the compositor sends an event, and a
+//! plugin's hook runs from the toolkit's turn.
 
 mod bar;
 pub(crate) mod classes;

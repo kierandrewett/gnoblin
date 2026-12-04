@@ -1,4 +1,4 @@
-//! The table function of the drag rules (`steps.rs`), and the pure geometry of drags and gestures: what a shell that matches its own
+//! The table function of the drag rules (`steps.rs`), and the pure geometry of drags and gestures: what a plugin that matches its own
 //! pointer events needs to get the library's drag behaviour without handing the library the chord.
 //!
 //! `binding_builtin` claims a chord and runs a drag from the press; `drag_step` leaves the claim, the press, the threshold and the
@@ -7,7 +7,7 @@
 //! tile and divider objects. It is a function of its inputs. What a drag keeps between its steps (where the window was, which sides a
 //! resize moves, the divider as it was found) the caller keeps, and gives back.
 //!
-//! None of these needs `open`: they read nothing of the library's state and touch nothing in the compositor's tree, so a shell that
+//! None of these needs `open`: they read nothing of the library's state and touch nothing in the compositor's tree, so a plugin that
 //! keeps its own workspaces does not get a second window manager beside its own by calling them.
 #![allow(unsafe_code)]
 
@@ -30,7 +30,7 @@ use super::steps::{
 use crate::builtin::{Pt, read_set};
 use crate::error::{Fail, Res};
 use crate::floating::Inset;
-use crate::shell_state::tile_rect;
+use crate::plugin_state::tile_rect;
 use crate::table::{call, fill_out, put, read_ext};
 
 fn rect_in(raw: &GnoblinStdRect) -> Rect {

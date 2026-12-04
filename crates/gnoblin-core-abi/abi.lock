@@ -485,16 +485,16 @@ field | GnoblinConfigVtable.size | u32 @0 +4 | 1.0
 field | GnoblinConfigVtable.reserved | u32 @4 +4 | 1.0
 field | GnoblinConfigVtable.apply | unsafe extern "C" fn(user: *mut c_void, document: GnoblinStr) -> i32 @8 +8 | 1.0
 
-struct | GnoblinShellEntry | size 56 align 8 extensible | 1.0
+struct | GnoblinPluginEntry | size 56 align 8 extensible | 1.0
 
-field | GnoblinShellEntry.size | u32 @0 +4 | 1.0
-field | GnoblinShellEntry.abi_major | u32 @4 +4 | 1.0
-field | GnoblinShellEntry.abi_minor_built | u32 @8 +4 | 1.0
-field | GnoblinShellEntry.flags | u32 @12 +4 | 1.0
-field | GnoblinShellEntry.init | unsafe extern "C" fn(api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 @16 +8 | 1.0
-field | GnoblinShellEntry.shutdown | unsafe extern "C" fn(ctx: GnoblinCtx) @24 +8 | 1.0
-field | GnoblinShellEntry.stats | Option<unsafe extern "C" fn(out: *mut GnoblinShellStats)> @32 +8 | 1.0
-field | GnoblinShellEntry.label | GnoblinStr @40 +16 | 1.0
+field | GnoblinPluginEntry.size | u32 @0 +4 | 1.0
+field | GnoblinPluginEntry.abi_major | u32 @4 +4 | 1.0
+field | GnoblinPluginEntry.abi_minor_built | u32 @8 +4 | 1.0
+field | GnoblinPluginEntry.flags | u32 @12 +4 | 1.0
+field | GnoblinPluginEntry.init | unsafe extern "C" fn(api: *const GnoblinApi, ctx: GnoblinCtx) -> i32 @16 +8 | 1.0
+field | GnoblinPluginEntry.shutdown | unsafe extern "C" fn(ctx: GnoblinCtx) @24 +8 | 1.0
+field | GnoblinPluginEntry.stats | Option<unsafe extern "C" fn(out: *mut GnoblinShellStats)> @32 +8 | 1.0
+field | GnoblinPluginEntry.label | GnoblinStr @40 +16 | 1.0
 
 struct | GnoblinClosure | size 32 align 8 extensible | 1.0
 

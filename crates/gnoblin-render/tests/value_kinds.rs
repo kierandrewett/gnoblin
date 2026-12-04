@@ -75,12 +75,12 @@ fn scene() -> Scene {
     scene
 }
 
-/// A shell node of `class` under the root.
+/// A plugin node of `class` under the root.
 fn node(scene: &mut Scene, raw: u64, class: &str) -> NodeId {
     let id = NodeId::new(raw);
     let mut spec = NodeSpec::new(Rect::new(0, 0, 100, 100));
     spec.parent = Some(NodeId::new(ROOT));
-    scene.insert_as(Actor::Shell, id, spec).unwrap();
+    scene.insert_as(Actor::Plugin, id, spec).unwrap();
     scene.set_class(id, Some(class.into())).unwrap();
     id
 }
@@ -94,9 +94,9 @@ fn set(node: NodeId, key: &str, value: TreeValue) -> TreeOp {
     }
 }
 
-/// Apply one `set` as the shell. `None` means it applied; `Some` is its refusal.
+/// Apply one `set` as the plugin. `None` means it applied; `Some` is its refusal.
 fn apply(scene: &mut Scene, op: TreeOp) -> Option<TreeRefusal> {
-    validate_and_apply(scene, &Kinds, Actor::Shell, TreeTransaction::new(vec![op])).err()
+    validate_and_apply(scene, &Kinds, Actor::Plugin, TreeTransaction::new(vec![op])).err()
 }
 
 fn assert_refused(refusal: Option<TreeRefusal>, code: Code) {
@@ -381,7 +381,7 @@ fn an_accepted_effects_list_is_the_nodes_effect_chain() {
     assert_eq!(scene.effect_nodes().collect::<Vec<_>>(), vec![win]);
     assert!(
         scene.value(win, "effects").is_some(),
-        "the snapshot still reads the list the shell set"
+        "the snapshot still reads the list the plugin set"
     );
 
     assert!(apply(&mut scene, set(win, "effects", TreeValue::Effects(Vec::new()))).is_none());
@@ -416,7 +416,7 @@ fn a_refused_effects_list_leaves_the_chain_alone() {
     assert_eq!(
         scene.effects(win).expect("the node exists").passes(),
         [blur],
-        "the chain the shell had is still the chain"
+        "the chain the plugin had is still the chain"
     );
 }
 
@@ -507,11 +507,11 @@ fn compositor_surface(scene: &mut Scene, raw: u64, role: Option<&str>) -> NodeId
     id
 }
 
-/// A shell may place a popup, a subsurface or a layer surface, and the refusal for any other node is `not-owner`: a lock
+/// A plugin may place a popup, a subsurface or a layer surface, and the refusal for any other node is `not-owner`: a lock
 /// surface, the cursor and a drag icon are the compositor's, and so is a node that names no role. Writing false is never
 /// refused, and a refused write leaves the node as it was.
 #[test]
-fn placement_override_is_refused_on_a_surface_the_shell_may_not_place() {
+fn placement_override_is_refused_on_a_surface_the_plugin_may_not_place() {
     let mut scene = scene();
     for (raw, role) in [(0x200, "popup"), (0x201, "subsurface"), (0x202, "layer")] {
         let surface = compositor_surface(&mut scene, raw, Some(role));

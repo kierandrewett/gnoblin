@@ -280,7 +280,7 @@ impl std::error::Error for Unavailable {}
 /// Every compositor call the backend makes, in one value.
 ///
 /// One struct rather than five constructor arguments. The composition root supplies capture
-/// from the compositor's IPC when a shell is reachable; every other call stays [`Missing`]
+/// from the compositor's IPC when a plugin is reachable; every other call stays [`Missing`]
 /// until its IPC member exists, and each refusal names what is missing.
 pub struct Backends {
     /// The capture call.

@@ -20,7 +20,7 @@ pub const MAX_ACTIONS: usize = 32;
 /// The most bytes the summary and the body may each have.
 pub const MAX_TEXT: usize = 64 * 1024;
 
-/// The capabilities a shell may ask the agent to advertise, besides `body`, which it always does.
+/// The capabilities a plugin may ask the agent to advertise, besides `body`, which it always does.
 pub const CAPABILITIES: [&str; 7] = [
     "actions",
     "body-hyperlinks",
@@ -185,7 +185,7 @@ impl Model {
         Ok(())
     }
 
-    /// What `GetCapabilities` answers: `body` and what a shell asked for.
+    /// What `GetCapabilities` answers: `body` and what a plugin asked for.
     #[must_use]
     pub fn capabilities(&self) -> Vec<String> {
         std::iter::once("body")
@@ -346,7 +346,7 @@ impl Model {
             .ok_or_else(|| Refusal::NotFound(format!("no notification {id} is open")))
     }
 
-    /// The user (or the shell for them) chose the action `key` of `id`. A `token` that is not empty is told first, as `ActivationToken`.
+    /// The user (or the plugin for them) chose the action `key` of `id`. A `token` that is not empty is told first, as `ActivationToken`.
     /// A notification that is not `resident` closes as dismissed afterwards.
     ///
     /// # Errors

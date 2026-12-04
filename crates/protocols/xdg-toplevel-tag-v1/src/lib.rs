@@ -2,7 +2,7 @@
 //!
 //! `xdg_toplevel_tag_manager_v1`: a client names a toplevel with a tag and a description.
 //!
-//! A tag identifies what kind of window a toplevel is ("main", "settings"), so a shell can
+//! A tag identifies what kind of window a toplevel is ("main", "settings"), so a plugin can
 //! tell windows apart without parsing titles. Smithay keeps the tag and description in the
 //! toplevel's surface data, where they live as long as the toplevel. The compositor reads
 //! the tag on each toplevel commit in `State::toplevel_committed`, stores it on the window,

@@ -20,7 +20,7 @@
 //!
 //! The alternative was to pass the connection as the child's standard input, which needs
 //! no `unsafe` but makes a control socket the process's stdin for the whole login: every
-//! helper the child spawns would inherit it, and a debugger or a shell attached to the
+//! helper the child spawns would inherit it, and a debugger or a plugin attached to the
 //! role would have no stdin left. An inherited descriptor with a number in the
 //! environment is what the plan describes and what `sd_listen_fds` does, so the shim is
 //! the smaller cost.

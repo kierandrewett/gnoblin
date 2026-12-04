@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-services-impl"
-description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator, media players, notifications) a shell reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; shells link it through the gnoblin-services SDK, never as a Rust dependency."
+description = "libgnoblin-services: the optional library of desktop services (the battery, audio, the privacy indicator, media players, notifications) a plugin reads through the classes of gnoblin.services. Built as a cdylib with SONAME libgnoblin-services.so.1; plugins link it through the gnoblin-services SDK, never as a Rust dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,8 +24,8 @@ pipewire = ["dep:pipewire", "dep:serde_json"]
 [dependencies]
 # The object protocol: the server that gives this library its classes.
 gnoblin-object = { path = "../gnoblin-object" }
-# The library acts on the compositor only through the installed core, as a shell's guest: it holds the same handle on the generation that
-# the shell does (`gnoblin_core::private::gnoblin_for`), posts its turns through the core's poster and hears a generation end through
+# The library acts on the compositor only through the installed core, as a plugin's guest: it holds the same handle on the generation that
+# the plugin does (`gnoblin_core::private::gnoblin_for`), posts its turns through the core's poster and hears a generation end through
 # its shutdown hook. It names the core SDK and the two ABI crates, never the core's implementation, and nothing of std.
 gnoblin-core = { path = "../gnoblin-core" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
@@ -34,7 +34,7 @@ gnoblin-services-abi = { path = "../gnoblin-services-abi" }
 zbus = { workspace = true, optional = true }
 # The one blocking wait of those threads, and the streams they race.
 futures-lite = { workspace = true, optional = true }
-# The channel the shell's commands reach the media client on, and its timer for a call that is not answered.
+# The channel the plugin's commands reach the media client on, and its timer for a call that is not answered.
 futures-channel = { workspace = true, optional = true }
 async-io = { workspace = true, optional = true }
 # The client of PipeWire's graph (the registry, nodes' `Props`, links, the `default` metadata), on a thread of the library's own.

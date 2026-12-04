@@ -32,7 +32,7 @@ impl ClassInfo for Classes {
 
 const ROOT: u64 = COMPOSITOR_ID_BASE | 1;
 
-/// A compositor-made window node, as the composer makes one: unparented, for the shell to place.
+/// A compositor-made window node, as the composer makes one: unparented, for the plugin to place.
 const WINDOW_A: u64 = COMPOSITOR_ID_BASE | 10;
 /// The toplevel surface node of [`WINDOW_A`], a compositor-made child of it.
 const SURFACE_A: u64 = COMPOSITOR_ID_BASE | 11;
@@ -67,9 +67,9 @@ fn scene() -> Scene {
     scene
 }
 
-/// A shell-made node of `class` (a `canvas` or a `node`) under `parent`.
-fn shell_node(scene: &mut Scene, raw: u64, parent: Option<NodeId>, class: &str) -> NodeId {
-    insert_class(scene, Actor::Shell, raw, parent, class)
+/// A plugin-made node of `class` (a `canvas` or a `node`) under `parent`.
+fn plugin_node(scene: &mut Scene, raw: u64, parent: Option<NodeId>, class: &str) -> NodeId {
+    insert_class(scene, Actor::Plugin, raw, parent, class)
 }
 
 fn new(class: &str, raw: u64) -> TreeOp {
@@ -105,21 +105,21 @@ fn assert_refused(refusal: &TreeRefusal, failed_op: i32, code: Code) {
 }
 
 // ---------------------------------------------------------------------------
-// R2: a shell cannot make a window or a surface node
+// R2: a plugin cannot make a window or a surface node
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_shell_cannot_make_a_window_node() {
+fn a_plugin_cannot_make_a_window_node() {
     let mut scene = scene();
-    let refusal = refused(&mut scene, Actor::Shell, vec![new("window", 1)]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![new("window", 1)]);
     assert_refused(&refusal, 0, Code::NotOwner);
     assert!(!scene.contains(id(1)), "no node was left behind");
 }
 
 #[test]
-fn a_shell_cannot_make_a_surface_node() {
+fn a_plugin_cannot_make_a_surface_node() {
     let mut scene = scene();
-    let refusal = refused(&mut scene, Actor::Shell, vec![new("surface", 1)]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![new("surface", 1)]);
     assert_refused(&refusal, 0, Code::NotOwner);
     assert!(!scene.contains(id(1)), "no node was left behind");
 }
@@ -129,7 +129,7 @@ fn a_refused_new_window_names_its_op_and_discards_the_batch() {
     let mut scene = scene();
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![new("canvas", 1), insert(id(1), id(ROOT)), new("window", 2)],
     );
     assert_refused(&refusal, 2, Code::NotOwner);
@@ -140,11 +140,11 @@ fn a_refused_new_window_names_its_op_and_discards_the_batch() {
 }
 
 #[test]
-fn a_shell_still_makes_every_other_class() {
+fn a_plugin_still_makes_every_other_class() {
     let mut scene = scene();
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![
             new("node", 1),
             new("canvas", 2),
@@ -152,7 +152,7 @@ fn a_shell_still_makes_every_other_class() {
             insert(id(1), id(ROOT)),
         ],
     )
-    .expect("a node and a canvas are the shell's to make");
+    .expect("a node and a canvas are the plugin's to make");
     assert_eq!(scene.class(id(2)), Some("canvas"));
 }
 
@@ -167,23 +167,23 @@ fn the_compositor_makes_window_and_surface_nodes() {
             new("surface", COMPOSITOR_ID_BASE | 31),
         ],
     )
-    .expect("the compositor makes the nodes the shell may not");
+    .expect("the compositor makes the nodes the plugin may not");
     assert_eq!(scene.class(id(COMPOSITOR_ID_BASE | 30)), Some("window"));
     assert_eq!(scene.class(id(COMPOSITOR_ID_BASE | 31)), Some("surface"));
 }
 
 // ---------------------------------------------------------------------------
-// R3: a shell cannot move or destroy the toplevel surface node
+// R3: a plugin cannot move or destroy the toplevel surface node
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_shell_cannot_move_the_toplevel_surface_node() {
+fn a_plugin_cannot_move_the_toplevel_surface_node() {
     let mut scene = scene();
     let (window, surface, root) = (id(WINDOW_A), id(SURFACE_A), id(ROOT));
     // Out of its window, under the root, under a node of its own, and under the other window.
-    let canvas = shell_node(&mut scene, 1, Some(root), "canvas");
+    let canvas = plugin_node(&mut scene, 1, Some(root), "canvas");
     for parent in [root, canvas, id(WINDOW_B)] {
-        let refusal = refused(&mut scene, Actor::Shell, vec![insert(surface, parent)]);
+        let refusal = refused(&mut scene, Actor::Plugin, vec![insert(surface, parent)]);
         assert_refused(&refusal, 0, Code::NotOwner);
         assert_eq!(
             scene.parent(surface),
@@ -194,18 +194,18 @@ fn a_shell_cannot_move_the_toplevel_surface_node() {
 }
 
 #[test]
-fn a_shell_cannot_destroy_the_toplevel_surface_node_or_its_window() {
+fn a_plugin_cannot_destroy_the_toplevel_surface_node_or_its_window() {
     let mut scene = scene();
-    let refusal = refused(&mut scene, Actor::Shell, vec![TreeOp::Destroy { node: id(SURFACE_A) }]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![TreeOp::Destroy { node: id(SURFACE_A) }]);
     assert_refused(&refusal, 0, Code::NotOwner);
-    let refusal = refused(&mut scene, Actor::Shell, vec![TreeOp::Destroy { node: id(WINDOW_A) }]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![TreeOp::Destroy { node: id(WINDOW_A) }]);
     assert_refused(&refusal, 0, Code::NotOwner);
 }
 
 #[test]
-fn a_shell_places_a_window_node_and_it_takes_its_toplevel_surface_along() {
+fn a_plugin_places_a_window_node_and_it_takes_its_toplevel_surface_along() {
     let mut scene = scene();
-    run(&mut scene, Actor::Shell, vec![insert(id(WINDOW_A), id(ROOT))]).expect("the shell places the window");
+    run(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_A), id(ROOT))]).expect("the plugin places the window");
     assert_eq!(scene.parent(id(WINDOW_A)), Some(id(ROOT)));
     assert_eq!(
         scene.parent(id(SURFACE_A)),
@@ -224,11 +224,11 @@ fn a_window_node_cannot_be_put_inside_another_window_node() {
     let root = id(ROOT);
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![insert(id(WINDOW_A), root), insert(id(WINDOW_B), root)],
     )
     .expect("two windows side by side under the root");
-    let refusal = refused(&mut scene, Actor::Shell, vec![insert(id(WINDOW_B), id(WINDOW_A))]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_B), id(WINDOW_A))]);
     assert_refused(&refusal, 0, Code::WindowNested);
 }
 
@@ -236,13 +236,13 @@ fn a_window_node_cannot_be_put_inside_another_window_node() {
 fn a_window_node_cannot_be_put_under_anything_inside_a_window_node() {
     let mut scene = scene();
     let root = id(ROOT);
-    run(&mut scene, Actor::Shell, vec![insert(id(WINDOW_A), root)]).expect("the window is placed");
+    run(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_A), root)]).expect("the window is placed");
     // A frame canvas, and a node three levels down in it.
-    let frame = shell_node(&mut scene, 1, Some(id(WINDOW_A)), "canvas");
-    let group = shell_node(&mut scene, 2, Some(frame), "node");
-    let deep = shell_node(&mut scene, 3, Some(group), "node");
+    let frame = plugin_node(&mut scene, 1, Some(id(WINDOW_A)), "canvas");
+    let group = plugin_node(&mut scene, 2, Some(frame), "node");
+    let deep = plugin_node(&mut scene, 3, Some(group), "node");
     for parent in [frame, group, deep, id(SURFACE_A)] {
-        let refusal = refused(&mut scene, Actor::Shell, vec![insert(id(WINDOW_B), parent)]);
+        let refusal = refused(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_B), parent)]);
         assert_refused(&refusal, 0, Code::WindowNested);
     }
 }
@@ -251,14 +251,14 @@ fn a_window_node_cannot_be_put_under_anything_inside_a_window_node() {
 fn a_node_that_holds_a_window_cannot_be_put_under_a_window_node() {
     let mut scene = scene();
     let root = id(ROOT);
-    run(&mut scene, Actor::Shell, vec![insert(id(WINDOW_A), root)]).expect("the window is placed");
-    // A group of the shell's that holds the other window, which is fine while it is not under a window.
-    let group = shell_node(&mut scene, 1, Some(root), "node");
-    let inner = shell_node(&mut scene, 2, Some(group), "node");
-    run(&mut scene, Actor::Shell, vec![insert(id(WINDOW_B), inner)]).expect("a window under plain nodes");
-    let frame = shell_node(&mut scene, 3, Some(id(WINDOW_A)), "canvas");
+    run(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_A), root)]).expect("the window is placed");
+    // A group of the plugin's that holds the other window, which is fine while it is not under a window.
+    let group = plugin_node(&mut scene, 1, Some(root), "node");
+    let inner = plugin_node(&mut scene, 2, Some(group), "node");
+    run(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_B), inner)]).expect("a window under plain nodes");
+    let frame = plugin_node(&mut scene, 3, Some(id(WINDOW_A)), "canvas");
     for parent in [id(WINDOW_A), frame] {
-        let refusal = refused(&mut scene, Actor::Shell, vec![insert(group, parent)]);
+        let refusal = refused(&mut scene, Actor::Plugin, vec![insert(group, parent)]);
         assert_refused(&refusal, 0, Code::WindowNested);
     }
 }
@@ -269,12 +269,12 @@ fn a_window_node_that_holds_nodes_cannot_be_put_under_a_window_node() {
     let root = id(ROOT);
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![insert(id(WINDOW_A), root), insert(id(WINDOW_B), root)],
     )
     .expect("two windows side by side under the root");
-    shell_node(&mut scene, 1, Some(id(WINDOW_B)), "canvas");
-    let refusal = refused(&mut scene, Actor::Shell, vec![insert(id(WINDOW_B), id(WINDOW_A))]);
+    plugin_node(&mut scene, 1, Some(id(WINDOW_B)), "canvas");
+    let refusal = refused(&mut scene, Actor::Plugin, vec![insert(id(WINDOW_B), id(WINDOW_A))]);
     assert_refused(&refusal, 0, Code::WindowNested);
     assert_eq!(scene.parent(id(WINDOW_B)), Some(root));
 }
@@ -285,16 +285,16 @@ fn nodes_move_freely_where_no_window_is_nested() {
     let root = id(ROOT);
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![insert(id(WINDOW_A), root), insert(id(WINDOW_B), root)],
     )
     .expect("two windows side by side under the root");
-    let group = shell_node(&mut scene, 1, Some(root), "node");
-    let canvas = shell_node(&mut scene, 2, Some(id(WINDOW_A)), "canvas");
+    let group = plugin_node(&mut scene, 1, Some(root), "node");
+    let canvas = plugin_node(&mut scene, 2, Some(id(WINDOW_A)), "canvas");
     // A window into a group and back, a frame canvas from one window to the other, a group of two windows.
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![
             insert(id(WINDOW_A), group),
             insert(id(WINDOW_B), group),
@@ -314,14 +314,14 @@ fn a_refusal_for_nesting_discards_the_whole_batch_and_names_its_op() {
     let root = id(ROOT);
     run(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![insert(id(WINDOW_A), root), insert(id(WINDOW_B), root)],
     )
     .expect("two windows side by side under the root");
-    let canvas = shell_node(&mut scene, 1, Some(root), "canvas");
+    let canvas = plugin_node(&mut scene, 1, Some(root), "canvas");
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![insert(canvas, id(WINDOW_A)), insert(id(WINDOW_B), canvas)],
     );
     assert_refused(&refusal, 1, Code::WindowNested);
@@ -359,12 +359,12 @@ fn the_scene_holds_the_rule_for_the_compositor_too() {
     assert!(matches!(error, SceneError::WindowNested { .. }), "got {error:?}");
 
     // A node under a window cannot become a window, and neither can one that holds a window.
-    let canvas = shell_node(&mut scene, 1, Some(id(WINDOW_A)), "canvas");
+    let canvas = plugin_node(&mut scene, 1, Some(id(WINDOW_A)), "canvas");
     let error = scene
         .set_class(canvas, Some("window".to_owned()))
         .expect_err("a window inside a window");
     assert!(matches!(error, SceneError::WindowNested { .. }), "got {error:?}");
-    let group = shell_node(&mut scene, 2, Some(root), "node");
+    let group = plugin_node(&mut scene, 2, Some(root), "node");
     scene
         .reparent(id(WINDOW_B), Some(group))
         .expect("a window under a plain node");

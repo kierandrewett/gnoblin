@@ -6,7 +6,7 @@
 //! directories, because a test of one package cannot make Cargo build another package's `cdylib`.
 //!
 //! What is covered: the core's SONAME, `NODELETE` and exported symbols; the launcher's single NEEDED; a shell with the core
-//! as its only NEEDED and one `gnoshell_entry_v1` export; exactly one core mapping with a shell loaded, and the
+//! as its only NEEDED and one `gnoplugin_entry_v1` export; exactly one core mapping with a shell loaded, and the
 //! negative control that a shell linking the implementation as a Rust library is caught; a panic in a callback and in a
 //! core export contained; a reload by unique copy with a staged generation, a retire without `dlclose` and no stale call;
 //! an abandoned reload; a shell built for ABI 1.0 on a core of 1.1 and the reverse; thread affinity; and loader errors.
@@ -216,7 +216,7 @@ fn a_shell_needs_the_core_only_and_exports_one_entry_symbol() {
     );
     assert_eq!(
         defined_symbols(&stage.shell_min),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()])
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()])
     );
     let undefined = undefined_symbols(&stage.shell_min);
     let wanted: BTreeSet<String> = undefined
@@ -680,7 +680,7 @@ fn a_library_that_is_not_a_shell_and_a_missing_file_and_a_non_library_are_refuse
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&core]);
     assert_eq!(code, 1);
     assert!(stdout.contains("not a gnoblin shell"), "{stdout}");
-    assert!(stdout.contains("gnoshell_entry_v1"), "{stdout}");
+    assert!(stdout.contains("gnoplugin_entry_v1"), "{stdout}");
 
     let missing = stage.dir.join("shells/does-not-exist.so");
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&missing]);

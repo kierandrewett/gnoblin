@@ -6,13 +6,13 @@
 //! was asked for:
 //!
 //! - [`begin`] refuses a call made while the generation already stages one, checks the options, keeps what the library holds that the
-//!   staged changes may move (the styles, the workspaces' layouts, gaps and names, the displays) with the shell's `rollback` when it
+//!   staged changes may move (the styles, the workspaces' layouts, gaps and names, the displays) with the plugin's `rollback` when it
 //!   gave one, and opens the generation's stage;
 //! - [`commit`] runs the library's passes against the staged state, ends staging and sends what was held as timed writes. A layout
 //!   that fails, or a write the host refuses, fails the transition: nothing staged is sent, and it is rolled back;
 //! - [`abort`] drops what was staged and rolls back.
 //!
-//! Rolling back puts back the library's own state first and then calls the shell's `rollback`. The TypeScript engine took the same two
+//! Rolling back puts back the library's own state first and then calls the plugin's `rollback`. The TypeScript engine took the same two
 //! things around its callback: a snapshot of the workspaces and the styles, put back when the
 //! callback or the commit threw.
 //!
@@ -98,7 +98,7 @@ impl Options {
 
 /// What a transaction that does not commit puts back (the callback failed, the commit was refused, or it was aborted).
 struct Undo {
-    /// The shell's own rollback, called after the library has put back its own state and before the failing call answers.
+    /// The plugin's own rollback, called after the library has put back its own state and before the failing call answers.
     rollback: Option<Rc<dyn Callable>>,
     /// The styles as they were when staging began.
     styles: StyleSnapshot,
@@ -279,7 +279,7 @@ fn nested() -> Fail {
 }
 
 /// Starts staging a transition of `std`'s generation: its writes are held, and what the library holds that they may change is kept to
-/// put back, with the shell's `rollback` when it gave one.
+/// put back, with the plugin's `rollback` when it gave one.
 pub(crate) fn begin(
     std: &Rc<Std>,
     raw: &abi::GnoblinStdTransitionOptions,
@@ -342,7 +342,7 @@ pub(crate) fn commit(std: &Rc<Std>) -> Res<Id> {
     };
     let failed = std.st.borrow_mut().compute_failed.take();
     let result = match failed {
-        // A layout that fails fails the transition. The shell's layout says it itself (`ShellLayout::compute`); a native one gives
+        // A layout that fails fails the transition. The plugin's layout says it itself (`PluginLayout::compute`); a native one gives
         // its own words.
         Some(message) if message.starts_with("the layout's compute failed") => {
             Err(Fail::refused(ErrorCode::Internal, message))
@@ -357,7 +357,7 @@ pub(crate) fn commit(std: &Rc<Std>) -> Res<Id> {
         Ok(id) => {
             schedule(std);
             // A transition that committed has nothing to put back: what it kept is let go, outside every borrow (a layout it held may
-            // be the last reference, and dropping it runs the shell's `drop_user`).
+            // be the last reference, and dropping it runs the plugin's `drop_user`).
             drop(undo);
             Ok(id)
         }
@@ -394,7 +394,7 @@ pub(crate) fn run<E: From<Fail>>(
 }
 
 /// The generation retires: a transition it left staging is closed, and the library's state is put back before it is handed on. The
-/// shell's rollback is not called; its generation is ending.
+/// plugin's rollback is not called; its generation is ending.
 pub(crate) fn retired(std: &Rc<Std>) {
     if let Some((_, _, undo)) = close(std) {
         let Undo {
@@ -416,7 +416,7 @@ fn put_back(std: &Rc<Std>, styles: StyleSnapshot, workspaces: WorkspaceSnapshot,
     st.restore_displays_value(displays, true);
 }
 
-/// Puts back what a transaction that does not commit changed: the library's own state first, then the shell's, by its rollback. A
+/// Puts back what a transaction that does not commit changed: the library's own state first, then the plugin's, by its rollback. A
 /// rollback that fails is reported and does not stop the failure that called it.
 fn roll_back(std: &Rc<Std>, undo: Undo) {
     let Undo {
@@ -426,7 +426,7 @@ fn roll_back(std: &Rc<Std>, undo: Undo) {
         displays,
     } = undo;
     put_back(std, styles, workspaces, displays);
-    // The layouts a transition's callback gave are dropped outside every borrow: dropping one runs the shell's `drop_user`.
+    // The layouts a transition's callback gave are dropped outside every borrow: dropping one runs the plugin's `drop_user`.
     std.drain();
     schedule(std);
     if let Some(rollback) = rollback

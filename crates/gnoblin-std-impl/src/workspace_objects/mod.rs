@@ -1,23 +1,23 @@
 //! The classes of `workspace.toml`: workspaces and the list of them, the desks and their policies, the clients a workspace holds and
-//! what the library remembers about each, the `layout` interface a shell implements, the floating layout and the built-in ones.
+//! what the library remembers about each, the `layout` interface a plugin implements, the floating layout and the built-in ones.
 //!
 //! The removed TypeScript library's workspaces, desks, membership and client state were the reference. The
 //! object model behind them was ported before the object protocol existed (`workspace.rs`, `desks.rs`, `collection.rs`,
-//! `shell_state.rs`, `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
+//! `plugin_state.rs`, `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
 //! and these classes see one set of workspaces, one list of clients and one layout pass.
-//! What this module adds is the objects: a name for each of them that a shell holds, and the signals the library tells them.
+//! What this module adds is the objects: a name for each of them that a plugin holds, and the signals the library tells them.
 //!
-//! A workspace object is a name for a workspace the library keeps; the library keeps the workspaces of the list whether a shell holds
+//! A workspace object is a name for a workspace the library keeps; the library keeps the workspaces of the list whether a plugin holds
 //! them or not. Asking again for the same workspace gives the same object. A layout is an object of its own that a workspace holds:
 //! a layout of the library's (the floating one, or a built-in kind) is an object of a class that extends the interface `layout`, and
-//! one a shell implements is an object of the interface itself, which the library calls from its layout pass (`shell_layout.rs`).
+//! one a plugin implements is an object of the interface itself, which the library calls from its layout pass (`plugin_layout.rs`).
 //!
 //! The library starts the desktop when one of these classes is used (`events::open`): a workspace is where its windows are, so the
 //! default workspace, the adoption of windows and the window policy come with the first call, as they come with `open` of the table.
 
 pub(crate) mod clients;
 pub(crate) mod layouts;
-pub(crate) mod shell_layout;
+pub(crate) mod plugin_layout;
 mod stock;
 mod values;
 mod workspaces;
@@ -38,7 +38,7 @@ pub(crate) use workspaces::{
     output_area, output_workspace, show_on_output, show_workspace,
 };
 
-// The object of each workspace, of each collection of clients and of the list of workspaces a shell was given is kept in the
+// The object of each workspace, of each collection of clients and of the list of workspaces a plugin was given is kept in the
 // generation's record (`generation/`): one for each, so asking again gives the one object, and the signals reach it.
 
 /// Runs `work` over the library's state as its desktop, for a change.

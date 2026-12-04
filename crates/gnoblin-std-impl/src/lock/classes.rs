@@ -13,7 +13,7 @@ use crate::ui::clock;
 use crate::ui::tree::ui_of;
 use crate::ui::widget::{CanvasHandle, Ui, WidgetKind};
 
-/// A closure a shell gave, or none: a value that is none takes the closure away.
+/// A closure a plugin gave, or none: a value that is none takes the closure away.
 fn closure_of(value: &Val) -> Res<Option<Closure>> {
     if value.is_none() {
         Ok(None)

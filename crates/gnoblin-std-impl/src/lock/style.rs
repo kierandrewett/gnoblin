@@ -1,4 +1,4 @@
-//! The look of the lock screen and what it says: the `lock_style` record, its stock values, and reading one a shell gave.
+//! The look of the lock screen and what it says: the `lock_style` record, its stock values, and reading one a plugin gave.
 
 use gnoblin_object::{Fail, Res, Val};
 

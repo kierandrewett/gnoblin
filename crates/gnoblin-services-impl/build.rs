@@ -1,7 +1,7 @@
 //! Link flags of the services library.
 //!
 //! The library's identity is set here, as std's is: the SONAME `libgnoblin-services.so.1` (Cargo derives the file name
-//! `libgnoblin_services_impl.so`; dist installs the file under the SONAME), `-z nodelete` (a retired shell generation's registrations
+//! `libgnoblin_services_impl.so`; dist installs the file under the SONAME), `-z nodelete` (a retired plugin generation's registrations
 //! and the library's own thread may still point into it, so it is never unmapped), and `-z defs` (an unresolved symbol fails the link,
 //! not the first call).
 //!
@@ -10,7 +10,7 @@
 //!
 //! The build tree is staged too: `target/<profile>/libgnoblin-services.so.1` is made a link to the library Cargo writes as
 //! `deps/libgnoblin_services_impl.so` (there whenever the crate is built, unlike the uplifted copy, which a dependency build does
-//! not write), so a test or a shell run from the build tree finds the SONAME beside the other binaries.
+//! not write), so a test or a plugin run from the build tree finds the SONAME beside the other binaries.
 
 use std::env;
 use std::fs;

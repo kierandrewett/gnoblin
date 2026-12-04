@@ -7,7 +7,7 @@
 //! test therefore re-runs this test binary as a child with its own `XCURSOR_PATH` and
 //! runs the session there. The child is selected by [`CHILD_MARKER`].
 //!
-//! The last tests put a shell on the session's tree and have it choose the cursor (`Seat.cursor_*`): what is drawn is
+//! The last tests put a plugin on the session's tree and have it choose the cursor (`Seat.cursor_*`): what is drawn is
 //! read back the same way, through the screencopy overlay.
 
 use gnoblin_wayland_testkit::stock;
@@ -124,16 +124,16 @@ fn with_theme(test: &str, theme: &str, cursors: &[(&str, u32)], body: impl FnOnc
     in_theme_child(test, cursors, || run_session(theme, body));
 }
 
-/// [`with_theme`] for a test that has a shell on the session's tree: `body` is given the shell's side of it.
-fn with_shell_theme(
+/// [`with_theme`] for a test that has a plugin on the session's tree: `body` is given the plugin's side of it.
+fn with_plugin_theme(
     test: &str,
     theme: &str,
     cursors: &[(&str, u32)],
-    body: impl FnOnce(&Handle, &Shell) + Send + 'static,
+    body: impl FnOnce(&Handle, &Plugin) + Send + 'static,
 ) {
     in_theme_child(test, cursors, || {
-        let (shell, hooks) = Shell::new();
-        run_session_with(theme, hooks, move |session| body(session, &shell));
+        let (plugin, hooks) = Plugin::new();
+        run_session_with(theme, hooks, move |session| body(session, &plugin));
     });
 }
 
@@ -162,7 +162,7 @@ fn run_session(theme: &str, body: impl FnOnce(&Handle) + Send + 'static) {
     run_session_with(theme, TreeHooks::default(), body);
 }
 
-/// [`run_session`] with a tree for a shell to hold.
+/// [`run_session`] with a tree for a plugin to hold.
 fn run_session_with(theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + Send + 'static) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
@@ -695,12 +695,12 @@ fn a_committed_cursor_theme_replaces_the_one_in_force() {
     );
 }
 
-// ---- The cursor a shell chooses ----------------------------------------------------------------------------------
+// ---- The cursor a plugin chooses ----------------------------------------------------------------------------------
 
-/// The solid colour of the image a shell draws as the cursor: opaque magenta.
+/// The solid colour of the image a plugin draws as the cursor: opaque magenta.
 const MAGENTA: u32 = 0xFFFF_00FF;
 
-/// The schema the shell is served: the main seat, the values of it that make up the cursor, its grab, and a plain node
+/// The schema the plugin is served: the main seat, the values of it that make up the cursor, its grab, and a plain node
 /// to hold one.
 struct SeatClasses;
 
@@ -730,14 +730,14 @@ impl ClassInfo for SeatClasses {
     }
 }
 
-/// The shell's side of the session: the tree it holds and everything the compositor published to it.
+/// The plugin's side of the session: the tree it holds and everything the compositor published to it.
 #[derive(Clone)]
-struct Shell {
+struct Plugin {
     queue: TreeQueue,
     batches: Arc<Mutex<Vec<TreeBatch>>>,
 }
 
-impl Shell {
+impl Plugin {
     fn new() -> (Self, TreeHooks) {
         let queue = TreeQueue::default();
         let batches: Arc<Mutex<Vec<TreeBatch>>> = Arc::default();
@@ -753,12 +753,12 @@ impl Shell {
         (Self { queue, batches }, hooks)
     }
 
-    /// Takes the tree, as a connected shell does.
+    /// Takes the tree, as a connected plugin does.
     fn attach(&self) {
         self.queue.read(|scene, _| scene.set_holder_attached(true));
     }
 
-    /// Lets go of the tree, as a shell whose connection dropped does.
+    /// Lets go of the tree, as a plugin whose connection dropped does.
     fn detach(&self) {
         self.queue.read(|scene, _| scene.set_holder_attached(false));
     }
@@ -842,13 +842,13 @@ impl Shell {
                     let _ = sender.send(result.map_err(|refusal| refusal.code));
                 },
             );
-            match receiver.recv_timeout(TIMEOUT).expect("the shell's write is answered") {
+            match receiver.recv_timeout(TIMEOUT).expect("the plugin's write is answered") {
                 Ok(_) => return,
                 Err(Code::StaleBase) => thread::sleep(Duration::from_millis(10)),
-                Err(code) => panic!("the shell's write was refused: {code:?}"),
+                Err(code) => panic!("the plugin's write was refused: {code:?}"),
             }
         }
-        panic!("the shell's write stayed stale");
+        panic!("the plugin's write stayed stale");
     }
 }
 
@@ -913,53 +913,53 @@ fn solid_png(edge: u32, rgba: [u8; 4]) -> Vec<u8> {
 }
 
 #[test]
-fn a_shells_cursor_shape_replaces_the_clients_until_the_shell_clears_it() {
-    with_shell_theme(
-        "a_shells_cursor_shape_replaces_the_clients_until_the_shell_clears_it",
+fn a_plugins_cursor_shape_replaces_the_clients_until_the_plugin_clears_it() {
+    with_plugin_theme(
+        "a_plugins_cursor_shape_replaces_the_clients_until_the_plugin_clears_it",
         THEME,
         &[("default", GREEN), ("text", BLUE)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
             let mut capture = Client::capturer(&session.privileged_socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
-            shell.attach();
-            shell.write(&[("cursor_shape", TreeValue::Text("text".to_owned()))]);
+            plugin.attach();
+            plugin.write(&[("cursor_shape", TreeValue::Text("text".to_owned()))]);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
 
-            shell.write(&[("cursor_shape", TreeValue::Text(String::new()))]);
+            plugin.write(&[("cursor_shape", TreeValue::Text(String::new()))]);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
         },
     );
 }
 
 #[test]
-fn a_shell_that_hides_the_cursor_shows_none_and_a_shell_that_detaches_gives_it_back() {
-    with_shell_theme(
-        "a_shell_that_hides_the_cursor_shows_none_and_a_shell_that_detaches_gives_it_back",
+fn a_plugin_that_hides_the_cursor_shows_none_and_a_plugin_that_detaches_gives_it_back() {
+    with_plugin_theme(
+        "a_plugin_that_hides_the_cursor_shows_none_and_a_plugin_that_detaches_gives_it_back",
         THEME,
         &[("default", GREEN)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
             let mut capture = Client::capturer(&session.privileged_socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
-            shell.attach();
-            shell.write(&[("cursor_hidden", TreeValue::Bool(true))]);
+            plugin.attach();
+            plugin.write(&[("cursor_hidden", TreeValue::Bool(true))]);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == RED);
 
-            // The shell goes with the cursor hidden: nobody is left to show it, so the compositor does.
-            shell.detach();
+            // The plugin goes with the cursor hidden: nobody is left to show it, so the compositor does.
+            plugin.detach();
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
             let deadline = Instant::now() + TIMEOUT;
-            while shell.published("cursor_hidden") != Some(TreeValue::Bool(false)) {
+            while plugin.published("cursor_hidden") != Some(TreeValue::Bool(false)) {
                 assert!(
                     Instant::now() < deadline,
-                    "the compositor never cleared the shell's hide"
+                    "the compositor never cleared the plugin's hide"
                 );
                 thread::sleep(Duration::from_millis(5));
             }
@@ -968,20 +968,20 @@ fn a_shell_that_hides_the_cursor_shows_none_and_a_shell_that_detaches_gives_it_b
 }
 
 #[test]
-fn a_shells_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape() {
-    with_shell_theme(
-        "a_shells_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape",
+fn a_plugins_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape() {
+    with_plugin_theme(
+        "a_plugins_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape",
         THEME,
         &[("default", GREEN), ("text", BLUE)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let mut capture = Client::capturer(&session.privileged_socket);
             let (x, y) = (at.x as u32, at.y as u32);
             capture_until(&mut capture, |frame| frame.pixel(x + 2, y + 2) == GREEN);
 
-            shell.attach();
-            shell.write(&[
+            plugin.attach();
+            plugin.write(&[
                 ("cursor_shape", TreeValue::Text("text".to_owned())),
                 ("cursor_image", TreeValue::Bytes(solid_png(4, [255, 0, 255, 255]))),
             ]);
@@ -996,15 +996,15 @@ fn a_shells_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape
             assert_ne!(frame.pixel(x + 4, y + 4), MAGENTA);
 
             // The hotspot is the image's far corner, so the image lies up and left of the pointer.
-            shell.write(&[
+            plugin.write(&[
                 ("cursor_hotspot_x", TreeValue::Int(3)),
                 ("cursor_hotspot_y", TreeValue::Int(3)),
             ]);
             let frame = capture_until(&mut capture, |frame| frame.pixel(x - 1, y - 1) == MAGENTA);
             assert_ne!(frame.pixel(x + 1, y + 1), MAGENTA);
 
-            // Without the image the shape the shell named is drawn.
-            shell.write(&[("cursor_image", TreeValue::Bytes(Vec::new()))]);
+            // Without the image the shape the plugin named is drawn.
+            plugin.write(&[("cursor_image", TreeValue::Bytes(Vec::new()))]);
             capture_until(&mut capture, |frame| frame.pixel(x + 2, y + 2) == BLUE);
         },
     );
@@ -1012,84 +1012,84 @@ fn a_shells_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shape
 
 #[test]
 fn an_image_that_is_not_a_png_draws_the_next_cursor() {
-    with_shell_theme(
+    with_plugin_theme(
         "an_image_that_is_not_a_png_draws_the_next_cursor",
         THEME,
         &[("default", GREEN), ("text", BLUE)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
             let mut capture = Client::capturer(&session.privileged_socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
-            shell.attach();
-            shell.write(&[
+            plugin.attach();
+            plugin.write(&[
                 ("cursor_image", TreeValue::Bytes(b"not a png".to_vec())),
                 ("cursor_shape", TreeValue::Text("text".to_owned())),
             ]);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
 
             // With no shape either, the client's cursor shows: a bad image never leaves no pointer.
-            shell.write(&[("cursor_shape", TreeValue::Text(String::new()))]);
+            plugin.write(&[("cursor_shape", TreeValue::Text(String::new()))]);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
         },
     );
 }
 
 #[test]
-fn a_shell_that_does_not_hold_the_tree_has_no_say_in_the_cursor() {
-    with_shell_theme(
-        "a_shell_that_does_not_hold_the_tree_has_no_say_in_the_cursor",
+fn a_plugin_that_does_not_hold_the_tree_has_no_say_in_the_cursor() {
+    with_plugin_theme(
+        "a_plugin_that_does_not_hold_the_tree_has_no_say_in_the_cursor",
         THEME,
         &[("default", GREEN), ("text", BLUE)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
             let mut capture = Client::capturer(&session.privileged_socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
-            // The write lands in the tree, but the shell holds nothing: the compositor clears it the next frame.
-            shell.write(&[("cursor_shape", TreeValue::Text("text".to_owned()))]);
+            // The write lands in the tree, but the plugin holds nothing: the compositor clears it the next frame.
+            plugin.write(&[("cursor_shape", TreeValue::Text("text".to_owned()))]);
             thread::sleep(Duration::from_millis(200));
             let frame = capture.capture(1);
             assert_eq!(
                 frame.pixel(x, y),
                 GREEN,
-                "a shell that does not hold the tree chooses nothing"
+                "a plugin that does not hold the tree chooses nothing"
             );
-            assert_eq!(shell.published("cursor_shape"), Some(TreeValue::Text(String::new())));
+            assert_eq!(plugin.published("cursor_shape"), Some(TreeValue::Text(String::new())));
         },
     );
 }
 
 #[test]
 fn a_pointer_grab_takes_the_clients_cursor_away_and_the_client_has_to_set_it_again() {
-    with_shell_theme(
+    with_plugin_theme(
         "a_pointer_grab_takes_the_clients_cursor_away_and_the_client_has_to_set_it_again",
         THEME,
         &[("default", GREEN), ("text", BLUE)],
-        |session, shell| {
+        |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Text);
             let (x, y) = tip_sample(at);
             let mut capture = Client::capturer(&session.privileged_socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
 
-            shell.attach();
+            plugin.attach();
             let node = NodeId::new(0x7301);
-            shell.run(vec![TreeOp::New {
+            plugin.run(vec![TreeOp::New {
                 class: "node".to_owned(),
                 id: node,
             }]);
             // The client that had the pointer has left, so its cursor is not the pointer's: the arrow is.
-            shell.call("grab", vec![1, node.get() as i64], "pointer");
+            plugin.call("grab", vec![1, node.get() as i64], "pointer");
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             // The pointer enters the client again when the grab ends, and the client sets its cursor as it enters.
             app.state.enter_serial = None;
-            shell.call("ungrab", vec![1], "");
+            plugin.call("ungrab", vec![1], "");
             app.set_pointer_shape(wp_cursor_shape_device_v1::Shape::Text);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
         },

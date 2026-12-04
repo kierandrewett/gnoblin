@@ -1,4 +1,4 @@
-//! What a shell's shader costs, measured without ever waiting for the GPU.
+//! What a plugin's shader costs, measured without ever waiting for the GPU.
 //!
 //! The watchdog needs to know how long a shader pass takes, and the GPU runs behind the CPU, so a draw call's own time says
 //! nothing. Waiting for the GPU after each draw (`glFinish`) would answer, and would also stall the compositor on every frame
@@ -33,7 +33,7 @@ pub(crate) const SAMPLE_FIRST: u64 = 3;
 /// After the first draws, one draw in this many is measured with a fence.
 pub(crate) const SAMPLE_EVERY: u64 = 30;
 
-/// The most measurements waiting for a result. When a shell keeps a driver from answering, the oldest are dropped.
+/// The most measurements waiting for a result. When a plugin keeps a driver from answering, the oldest are dropped.
 const MAX_PENDING: usize = 32;
 
 /// How long a measurement is kept before it is given up on: a query that never answers is dropped without a result, and a

@@ -9,7 +9,7 @@
 
 /// The per-backend status table in `crates/gnoblin-backend/parity.md`, read so the conformance tests can hold it to the code.
 pub mod backend_status;
-/// An in-memory compositor behind the tree link, which every shell runtime's tests share.
+/// An in-memory compositor behind the tree link, which every plugin runtime's tests share.
 pub mod compositor;
 /// Golden fixtures recorded from the TypeScript std, for the native std port to match.
 pub mod oracle;

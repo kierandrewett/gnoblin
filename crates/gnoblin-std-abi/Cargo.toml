@@ -6,17 +6,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 
 [features]
 # The link-stub helper a `build.rs` calls (`build_support`). The std SDK turns it on for its build dependency only, so no
-# shell carries the code.
+# plugin carries the code.
 build-support = ["gnoblin-core-abi/build-support"]
 # Test only: the table of a hypothetical std ABI 1.1 (one function appended, `uptime_ms`) at library patch 1. The upgrade tests build
 # `libgnoblin-std` with it. It is never on in a build that ships and `cargo xtask abi-check` refuses it.
 next-minor = []
-# Test only: a std library that reports ABI major 2 (its file is still `libgnoblin-std.so.1`), to show a std shell built for major 1
+# Test only: a std library that reports ABI major 2 (its file is still `libgnoblin-std.so.1`), to show a std plugin built for major 1
 # is refused. Same rules as `next-minor`.
 next-major = []
 

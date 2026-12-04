@@ -8,7 +8,7 @@
 //!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A shell that lists
 //!    `libgnoblin-std.so.1` as `NEEDED` has std opened first, from beside the core ([`crate::std_library`]), because a shell has
 //!    no run path and the loader's own path may not hold std; a shell that does not list it never causes std to be opened.
-//! 3. Look up `gnoshell_entry_v1` and check the descriptor's ABI major.
+//! 3. Look up `gnoplugin_entry_v1` and check the descriptor's ABI major.
 //! 4. Make a generation for it (staged) and call `init(api, ctx)` under `catch_unwind`.
 //! 5. A failed module, and a retired one, is never `dlclose`d by default: a callback, a thread or a TLS destructor may still
 //!    reach its code. The one exception is [`NativeModule::try_unload`], which is off unless the policy allows it and the
@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinShellEntry, GnoblinShellStats};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinPluginEntry, GnoblinShellStats};
 
 use crate::generation::{GenerationHost, GenerationId, GenerationInfo, GenerationState};
 use crate::guard::{PANICS, code_name, last_error, payload_text, set_error};
@@ -131,7 +131,7 @@ pub enum LoadError {
         /// Where std was looked for and what became of it, boxed so a load error stays small.
         missing: Box<StdMissing>,
     },
-    /// The file loaded but exports no `gnoshell_entry_v1`.
+    /// The file loaded but exports no `gnoplugin_entry_v1`.
     NotAShell {
         /// The module path as asked for.
         path: PathBuf,
@@ -230,7 +230,7 @@ impl fmt::Display for LoadError {
             },
             LoadError::NotAShell { path } => write!(
                 f,
-                "{}: not a gnoblin shell: the library exports no `gnoshell_entry_v1` (was it built with gnoblin-core and #[gnoblin::main]?)",
+                "{}: not a gnoblin shell: the library exports no `gnoplugin_entry_v1` (was it built with gnoblin-core and #[gnoblin::main]?)",
                 path.display()
             ),
             LoadError::AbiMajor {
@@ -291,7 +291,7 @@ pub struct NativeLoader<E: 'static> {
     copy_seq: AtomicU64,
     /// The entry every module of this crate's test loaders runs, instead of a library's: set by [`Self::with_fake_entry`].
     #[cfg(test)]
-    fake_entry: OnceLock<&'static GnoblinShellEntry>,
+    fake_entry: OnceLock<&'static GnoblinPluginEntry>,
 }
 
 impl<E: 'static> NativeLoader<E> {
@@ -447,14 +447,14 @@ impl<E: 'static> NativeLoader<E> {
             _ => classify_dlopen(path, &target, &message),
         })?;
         // SAFETY: `handle` is a live handle from `dlopen`, and the symbol name is a NUL-terminated literal.
-        let symbol = unsafe { dlsym(handle, c"gnoshell_entry_v1".as_ptr()) };
+        let symbol = unsafe { dlsym(handle, c"gnoplugin_entry_v1".as_ptr()) };
         if symbol.is_null() {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
             return Err(LoadError::NotAShell { path: path.to_owned() });
         }
-        // SAFETY: a native shell's one export is `extern "C" fn() -> *const GnoblinShellEntry` (`gnoshell_entry_v1`).
+        // SAFETY: a native shell's one export is `extern "C" fn() -> *const GnoblinPluginEntry` (`gnoplugin_entry_v1`).
         let entry_fn =
-            unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *const GnoblinShellEntry>(symbol) };
+            unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *const GnoblinPluginEntry>(symbol) };
         // SAFETY: calling the shell's entry function; it returns a pointer to a static descriptor in its mapping.
         let entry = catch_unwind(AssertUnwindSafe(|| unsafe { entry_fn() })).unwrap_or(core::ptr::null());
         // SAFETY: the descriptor is a `static` in the module's mapping, which stays mapped for as long as the entry is
@@ -463,7 +463,7 @@ impl<E: 'static> NativeLoader<E> {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
             return Err(LoadError::NotAShell { path: path.to_owned() });
         };
-        let needed = core::mem::offset_of!(GnoblinShellEntry, stats);
+        let needed = core::mem::offset_of!(GnoblinPluginEntry, stats);
         if entry.abi_major != abi::ABI_MAJOR || (entry.size as usize) < needed {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
             return Err(LoadError::AbiMajor {
@@ -480,7 +480,7 @@ impl<E: 'static> NativeLoader<E> {
         &'static self,
         path: &Path,
         handle: usize,
-        entry: &'static GnoblinShellEntry,
+        entry: &'static GnoblinPluginEntry,
         mapped_bytes: u64,
         reload_count: u32,
     ) -> Result<NativeModule<E>, LoadError> {
@@ -554,7 +554,7 @@ pub struct NativeModule<E: 'static> {
     generation: GenerationId,
     ctx: GnoblinCtx,
     handle: usize,
-    entry: &'static GnoblinShellEntry,
+    entry: &'static GnoblinPluginEntry,
     mapped_bytes: u64,
     label: String,
     path: PathBuf,
@@ -610,7 +610,7 @@ impl<E: 'static> NativeModule<E> {
     /// The counters the shell keeps about itself, when it provides them.
     pub fn shell_stats(&self) -> Option<GnoblinShellStats> {
         let entry = self.entry;
-        let end = core::mem::offset_of!(GnoblinShellEntry, stats) + size_of::<usize>();
+        let end = core::mem::offset_of!(GnoblinPluginEntry, stats) + size_of::<usize>();
         if !abi::table_has(entry.size, end) {
             return None;
         }
@@ -900,7 +900,7 @@ fn classify_dlopen(path: &Path, copy: &Path, message: &str) -> LoadError {
 impl<E: 'static> NativeLoader<E> {
     /// Makes every module this loader loads run `entry` instead of a library's (no copy, no `dlopen`, handle 0): for this crate's
     /// tests, whose fake shells have no library. The module file must still exist.
-    pub(crate) fn with_fake_entry(self, entry: &'static GnoblinShellEntry) -> Self {
+    pub(crate) fn with_fake_entry(self, entry: &'static GnoblinPluginEntry) -> Self {
         let _ = self.fake_entry.set(entry);
         self
     }

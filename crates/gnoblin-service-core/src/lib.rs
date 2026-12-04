@@ -6,7 +6,7 @@
 //!
 //! - [`slot`], the slot registry. Every optional capability is a slot with one provider
 //!   ([`CapabilitySlot`]). The state is published as the `session` object's `slot_*`
-//!   properties so a shell, `gnoblinctl` and the recovery overlay read the same answer.
+//!   properties so a plugin, `gnoblinctl` and the recovery overlay read the same answer.
 //! - [`agent`], the request state machine shared by every agent that offers a request.
 //!   It holds no bus name and no bus handle, so its failure modes are tested without a bus.
 //! - [`host`], the privileged connection the agents offer through, and the [`LinkedAgent`]

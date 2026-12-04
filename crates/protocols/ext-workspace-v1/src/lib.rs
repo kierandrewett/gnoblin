@@ -4,16 +4,16 @@
 //! A panel or an overview lists the session's workspaces and shows which one is active. This module serves that read
 //! side. The compositor keeps no workspaces of its own: the desktop arranges them (the workspaces the desktop has,
 //! `Seat.desktop_workspaces`, or while it names none the ones the configuration declares, `Seat.workspaces`, and the one
-//! the shell shows, `Seat.active_workspace`), so what a client hears is what those properties say, and a session where
+//! the plugin shows, `Seat.active_workspace`), so what a client hears is what those properties say, and a session where
 //! neither lists any has the one implicit workspace, id `1`.
 //!
 //! ## What a client sees
 //!
 //! - One workspace group holding every output the session has (`output_enter` for each `wl_output` the client bound,
-//!   `output_leave` when an output goes), and every workspace: workspaces are not per output here, because the shell's
+//!   `output_leave` when an output goes), and every workspace: workspaces are not per output here, because the plugin's
 //!   are not.
-//! - Each workspace has its `id` (the listed id), its `name`, and the `active` state when it is the one the shell
-//!   named in `Seat.active_workspace`. With no shell, or one that has not named a workspace, a session with a single
+//! - Each workspace has its `id` (the listed id), its `name`, and the `active` state when it is the one the plugin
+//!   named in `Seat.active_workspace`. With no plugin, or one that has not named a workspace, a session with a single
 //!   workspace reports it active and a session with several reports none, because the compositor does not know.
 //! - A client that binds late is told everything it missed in one batch ending in `done`; later changes arrive the
 //!   same way, one `done` per batch, from [`follow`], which the session runs once per turn.
@@ -22,7 +22,7 @@
 //!
 //! The group and every workspace advertise **no capabilities**: `activate`, `deactivate`, `remove`, `assign` and
 //! `create_workspace` are not offered, and a client that sends them anyway is ignored, as the protocol allows for a
-//! request whose capability is absent. Switching a workspace is the shell's act and the session has no request that
+//! request whose capability is absent. Switching a workspace is the plugin's act and the session has no request that
 //! carries a client's wish to it; the capability bits are for that request to switch on when it exists, and a client
 //! that honours them (it must) shows a read-only list until then.
 //!
@@ -39,8 +39,8 @@
 //! 1. **An application learns the workspace layout**: the manager is in `tests/access.rs`'s privileged list.
 //! 2. **A client binds and is told nothing**: `a_client_is_told_the_session_workspaces_when_it_binds`.
 //! 3. **The declared workspaces are not what is listed**: `declared_workspaces_are_listed_with_their_names`.
-//! 4. **The active workspace is stale or invented**: `the_shells_active_workspace_is_the_active_one` and
-//!    `no_shell_and_several_workspaces_means_none_active`.
+//! 4. **The active workspace is stale or invented**: `the_plugins_active_workspace_is_the_active_one` and
+//!    `no_plugin_and_several_workspaces_means_none_active`.
 //! 5. **A change is sent without its `done`, or a late binder misses the state**: every test reads only up to a
 //!    `done`, and `a_late_client_is_told_the_same_state`.
 //! 6. **A request the compositor does not offer moves something**: `requests_without_capabilities_are_ignored`.
@@ -82,7 +82,7 @@ pub struct WorkspaceListing {
     pub id: String,
     /// The name a panel shows.
     pub name: String,
-    /// Whether the shell shows it now.
+    /// Whether the plugin shows it now.
     pub active: bool,
 }
 
@@ -105,7 +105,7 @@ pub trait Host: Sized + 'static {
     fn workspaces(&mut self) -> &mut Workspaces;
 }
 
-/// The workspaces a session has, from its declared `id:name` items and the id the shell named active.
+/// The workspaces a session has, from its declared `id:name` items and the id the plugin named active.
 ///
 /// An item with no colon is an id that is also its name. No declared items is the one implicit workspace.
 pub fn workspaces_of(declared: &[String], active: Option<&str>) -> Vec<WorkspaceListing> {
@@ -130,7 +130,7 @@ pub fn workspaces_of(declared: &[String], active: Option<&str>) -> Vec<Workspace
     let named = active.and_then(|id| workspaces.iter().position(|workspace| workspace.id == id));
     match named {
         Some(index) => workspaces[index].active = true,
-        // The shell named none, or one that is not listed: with a single workspace there is no doubt which it is.
+        // The plugin named none, or one that is not listed: with a single workspace there is no doubt which it is.
         None if workspaces.len() == 1 => workspaces[0].active = true,
         None => {}
     }
@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn a_single_declared_workspace_is_active_whatever_the_shell_says() {
+    fn a_single_declared_workspace_is_active_whatever_the_plugin_says() {
         let list = workspaces_of(&declared(&["only:Only"]), Some("gone"));
         assert_eq!(active_ids(&list), ["only"]);
     }

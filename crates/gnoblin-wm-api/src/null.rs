@@ -3,7 +3,7 @@
 //! It is the least a compositor can do and still run. A new window is placed at the origin of the first output at its
 //! natural size and keeps the paint order it arrived in; nothing is cascaded, tiled or kept inside the work area. It has no
 //! focus policy: a click focuses nothing, a new window takes no focus, and the compositor never moves keyboard focus on its
-//! own. Focus belongs to whoever holds the tree, and a core-only session with no shell has no focused window.
+//! own. Focus belongs to whoever holds the tree, and a core-only session with no plugin has no focused window.
 //!
 //! It refuses nothing a request can reasonably ask for and drops none: a maximise, fullscreen or minimise is recorded and
 //! answered with the window's new rectangle, and an explicit move or resize is applied as asked. Only a window that is

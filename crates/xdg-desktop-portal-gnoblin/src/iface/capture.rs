@@ -26,7 +26,7 @@
 //!
 //! `SelectSources` `types` is the portal's: [`SOURCE_MONITOR`] shares an output (the one the `output` option names,
 //! or the first), and [`SOURCE_VIRTUAL`] shares a **View**, a scene node that draws a subtree of the desktop (the
-//! shell's or an extension's own picture). The portal API cannot name a node, so the View is named by this
+//! plugin's or an extension's own picture). The portal API cannot name a node, so the View is named by this
 //! backend's own [`OPTION_VIEW`] option, a `t` holding the node id; the frontend forwards unknown options. A
 //! virtual source with no `view` is refused at `SelectSources`, before the user is asked. The consent dialog,
 //! the privacy indicator, the audit log and the lock rule are the ones a monitor share has: the user is asked, a
@@ -68,7 +68,7 @@ use crate::log;
 pub const SOURCE_MONITOR: u32 = 1;
 /// `types` bit: one application window.
 pub const SOURCE_WINDOW: u32 = 2;
-/// `types` bit: a virtual monitor. In this backend it is a View, a scene node the shell or an extension draws and
+/// `types` bit: a virtual monitor. In this backend it is a View, a scene node the plugin or an extension draws and
 /// names: the stream is what the View draws, at the View's size. The View is named by the [`OPTION_VIEW`] option of
 /// `SelectSources`.
 pub const SOURCE_VIRTUAL: u32 = 4;

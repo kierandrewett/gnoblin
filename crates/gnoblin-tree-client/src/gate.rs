@@ -2,13 +2,13 @@
 //! writes sent again.
 //!
 //! This is the part of the tree protocol that belongs to the protocol and not to a language, so it lives here and not in
-//! a shell: the core library's own session ([`crate::session`]) drives a [`TxGate`], and a shell over the core carries
+//! a plugin: the core library's own session ([`crate::session`]) drives a [`TxGate`], and a plugin over the core carries
 //! no copy. The rules:
 //!
 //! - One transaction is in flight. A second one built on the same base would be refused stale, so nothing is sent until
 //!   the reply has come and the mirror has reached the serial the reply names.
 //! - A refusal is matched to its transaction by position: the compositor answers in order, but a refusal carries the
-//!   serial the tree had then and not the one the shell stamped.
+//!   serial the tree had then and not the one the plugin stamped.
 //! - A `stale-base` or `unknown-node` refusal is cured by a newer base, so the transaction's ops go again ahead of the
 //!   next tick's writes, at most [`STALE_RETRIES`] times in a row. A refusal applies nothing, so what goes again is the
 //!   whole transaction, every kind of op; a refusal that names no op (the base is older than the compositor's history)
@@ -233,7 +233,7 @@ fn partition_refused(failed_op: i64, ops: Vec<SentOp>) -> RefusedOps {
     out
 }
 
-/// Keeps one instant write of each property per transaction, the last one. A shell may write `x` twice in a tick (a
+/// Keeps one instant write of each property per transaction, the last one. A plugin may write `x` twice in a tick (a
 /// handler, then a layout), and only the final value is its intent. The kept write stays where it was, so a write to a node
 /// the transaction makes still comes after the `New`. A write that animates (`seconds` or `samples`) is not merged: its
 /// curve is its own.
@@ -272,7 +272,7 @@ pub fn coalesce_sets(ops: Vec<TxOp>) -> Vec<TxOp> {
         .collect()
 }
 
-/// One shell's transactions in flight: the sent log, the gate that keeps one transaction on the wire, and the ops
+/// One plugin's transactions in flight: the sent log, the gate that keeps one transaction on the wire, and the ops
 /// waiting to go again.
 #[derive(Debug, Default)]
 pub struct TxGate {
@@ -359,9 +359,9 @@ impl TxGate {
                 })
                 .unwrap_or_else(|| "op not recorded".to_owned());
             if names_an_ended_node(reply, &ops, mirror) {
-                // The shell wrote a reference to a node the compositor ended before the write arrived (a window that closed as the
-                // shell gave it the focus). The shell cannot know, and the write has nothing left to do: the op is given up, as one
-                // on a destroyed node is, and the shell is not told of a mistake it did not make.
+                // The plugin wrote a reference to a node the compositor ended before the write arrived (a window that closed as the
+                // plugin gave it the focus). The plugin cannot know, and the write has nothing left to do: the op is given up, as one
+                // on a destroyed node is, and the plugin is not told of a mistake it did not make.
                 log::debug!(
                     area = "tx",
                     "transaction {} refused at op {}: the node it names has ended; {}",
@@ -420,8 +420,8 @@ impl TxGate {
     /// Keeps the ops of a transaction refused for an out-of-date base, to be sent again on the next base ahead of the next
     /// tick's writes, so the newest write lands last. The gate stays shut until the mirror reaches the serial the
     /// compositor refused at: every batch up to it came ahead of the reply, so the mirror that has read them is the base
-    /// to send again on. The serial the shell stamped is no guide, because a refusal never advances the serial and the
-    /// batch that made the base stale may be one the shell already read.
+    /// to send again on. The serial the plugin stamped is no guide, because a refusal never advances the serial and the
+    /// batch that made the base stale may be one the plugin already read.
     ///
     /// Which ops go again: a refused transaction applied nothing, so every op of it is intact and goes again, in order,
     /// whatever its kind. The one exception is a call whose text is a secret (a password check): its text is wiped once
@@ -560,7 +560,7 @@ impl TxGate {
         tx.ops = now;
         self.retry = later;
         // The compositor refuses a transaction of more than `TREE_MAX_OPS` ops whole, before any op runs, so a tick that
-        // long (a shell that frames a hundred windows at boot) would never land. Its ops go as several transactions, in
+        // long (a plugin that frames a hundred windows at boot) would never land. Its ops go as several transactions, in
         // order: these now, the rest first on the next base, as the ops behind a secret call do. A node the first part
         // makes is in the mirror by then, so the rest finds it.
         if tx.ops.len() > gnoblin_proto::TREE_MAX_OPS {
@@ -882,7 +882,7 @@ mod tests {
         let mut effects = GateEffects::default();
         let mut tx = send_x(&mut gate, &mirror, &mut tick, 1.0);
         for round in 0..=STALE_RETRIES {
-            // The compositor published a batch of its own, then refused: the serial moved ahead of the shell's base.
+            // The compositor published a batch of its own, then refused: the serial moved ahead of the plugin's base.
             mirror.advance_serial(tx.serial + u64::from(round));
             let refusal = reply(mirror.serial(), false, 0, "stale-base");
             gate.handle_reply(&mut mirror, &mut tick, &refusal, &mut effects);

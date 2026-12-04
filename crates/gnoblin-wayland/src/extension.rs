@@ -273,14 +273,14 @@ impl Shell1Host for State {
             TitlebarAction::Lower => WindowRequest::Lower,
             TitlebarAction::None => return Titlebar::Performed,
             // Three configured actions have no request: the horizontal and vertical halves of a
-            // maximise, and the window menu, which is a shell surface this session does not have yet.
+            // maximise, and the window menu, which is a plugin surface this session does not have yet.
             TitlebarAction::ToggleMaximizeHorizontally => {
                 return Titlebar::Unavailable("there is no horizontal-maximise request");
             }
             TitlebarAction::ToggleMaximizeVertically => {
                 return Titlebar::Unavailable("there is no vertical-maximise request");
             }
-            TitlebarAction::Menu => return Titlebar::Unavailable("the window menu is a shell surface"),
+            TitlebarAction::Menu => return Titlebar::Unavailable("the window menu is a plugin surface"),
         };
         self.window_request(window, request);
         Titlebar::Performed

@@ -7,7 +7,7 @@
 //! which takes milliseconds, and a source that does not compile is a named startup error
 //! ([`VulkanError::Shader`]) instead of a frame that fails at its first draw.
 //!
-//! A shell's own shader is the exception, because its source is not known until the shell writes
+//! A plugin's own shader is the exception, because its source is not known until the plugin writes
 //! it: [`compile_user`] validates it ([`user::validate`]) and compiles the module that returns when
 //! a frame first draws it, and a refusal is a reason (a `String`) for that source and never an
 //! error of the renderer.
@@ -80,7 +80,7 @@ pub(super) fn compile(pass: &'static str, source: &str, stage: StageKind) -> Res
         .map_err(|error| refused(format!("the module could not be written as SPIR-V: {error}")))
 }
 
-/// A shell's shader pass compiled for Vulkan.
+/// A plugin's shader pass compiled for Vulkan.
 pub(super) struct UserModule {
     /// The SPIR-V of the fragment stage.
     pub words: Vec<u32>,
@@ -88,14 +88,14 @@ pub(super) struct UserModule {
     pub backdrop: bool,
 }
 
-/// Checks a shell's WGSL with the validator every renderer shares, then compiles the module it returns to SPIR-V.
+/// Checks a plugin's WGSL with the validator every renderer shares, then compiles the module it returns to SPIR-V.
 ///
-/// The validator runs again here although the compositor ran it when the shell wrote the effect: a pass that reached the
+/// The validator runs again here although the compositor ran it when the plugin wrote the effect: a pass that reached the
 /// frame some other way is refused, and never run unchecked.
 ///
 /// # Errors
 ///
-/// The reason, with the shell's own line and column when there is one.
+/// The reason, with the plugin's own line and column when there is one.
 pub(super) fn compile_user(source: &str) -> Result<UserModule, String> {
     let validated = user::validate(source).map_err(|error| error.to_string())?;
     let words = compile("shader", validated.wgsl(), StageKind::Fragment).map_err(|error| match error {

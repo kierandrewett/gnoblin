@@ -43,9 +43,9 @@ use gnoblin_wayland::{
 
 use gnoblin_xwayland::{Capabilities, Handle, Settings, Status, Xwayland};
 
-/// The stand-in shell the window-request tests of `gnoblin-wayland` use: it holds the tree, reads what the compositor
-/// publishes and writes the answers a real shell writes. It is the same code, so the two suites cannot drift apart.
-use gnoblin_wayland_testkit::session::shell::Shell;
+/// The stand-in plugin the window-request tests of `gnoblin-wayland` use: it holds the tree, reads what the compositor
+/// publishes and writes the answers a real plugin writes. It is the same code, so the two suites cannot drift apart.
+use gnoblin_wayland_testkit::session::plugin::Plugin;
 
 /// The real Wayland client of the testkit, which copies for an X11 client to paste.
 use gnoblin_wayland_testkit::session::{CLIPBOARD_BYTES, Client as WaylandClient};
@@ -172,7 +172,7 @@ impl Session {
         Self::start_with_tree(settings, path, TreeHooks::default())
     }
 
-    /// A session whose tree publishes through `tree`, as a shell's connection would hear it.
+    /// A session whose tree publishes through `tree`, as a plugin's connection would hear it.
     fn start_with_tree(settings: Settings, path: Option<std::ffi::OsString>, tree: TreeHooks) -> Self {
         Self::start_on(Headless::new(), settings, path, tree)
     }
@@ -650,7 +650,7 @@ fn a_missing_binary_is_a_disabled_session() {
     });
 }
 
-/// What a shell connected to the session has heard so far: every batch the tree published.
+/// What a plugin connected to the session has heard so far: every batch the tree published.
 type Heard = Arc<Mutex<Vec<TreeBatch>>>;
 
 /// The batches published so far, once `predicate` holds for them.
@@ -663,13 +663,13 @@ fn wait_for_batches(heard: &Heard, predicate: impl Fn(&[TreeBatch]) -> bool) -> 
         }
         assert!(
             Instant::now() < deadline,
-            "the shell never heard what the test waits for; heard: {batches:#?}"
+            "the plugin never heard what the test waits for; heard: {batches:#?}"
         );
         thread::sleep(Duration::from_millis(10));
     }
 }
 
-/// The nodes a shell has been told are ready, in the order it heard them.
+/// The nodes a plugin has been told are ready, in the order it heard them.
 fn ready_nodes(batches: &[TreeBatch]) -> Vec<gnoblin_types::NodeId> {
     batches
         .iter()
@@ -679,7 +679,7 @@ fn ready_nodes(batches: &[TreeBatch]) -> Vec<gnoblin_types::NodeId> {
         .collect()
 }
 
-/// The changes a shell has been told about, in the order it heard them.
+/// The changes a plugin has been told about, in the order it heard them.
 fn changes_heard(batches: &[TreeBatch]) -> Vec<TreeChange> {
     batches.iter().flat_map(|batch| batch.changes.iter().cloned()).collect()
 }
@@ -701,7 +701,7 @@ fn xwayland_version(path: &std::ffi::OsStr) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// An X11 window is the same window node to the shell that a Wayland toplevel is: created as
+/// An X11 window is the same window node to the plugin that a Wayland toplevel is: created as
 /// a `window` with its title and application id, announced ready once when it has content,
 /// given a size, and destroyed when the window goes.
 ///
@@ -709,7 +709,7 @@ fn xwayland_version(path: &std::ffi::OsStr) -> Option<(u32, u32)> {
 /// a Wayland object id that Smithay does not let a compositor pair with the window, so no
 /// content ever reaches a node. The test is skipped, with a printed reason, on such a server.
 #[test]
-fn an_x11_window_node_reaches_the_shell_like_a_wayland_window() {
+fn an_x11_window_node_reaches_the_plugin_like_a_wayland_window() {
     let Some(path) = display_path() else {
         return;
     };
@@ -1068,40 +1068,40 @@ fn xwayland_with_surfaces() -> Option<std::ffi::OsString> {
     Some(path)
 }
 
-/// An X11 client's own maximise, fullscreen, iconify and activate messages are requests the shell hears on the
-/// window's node, exactly as an `xdg_toplevel`'s are: nothing changes until the shell answers by writing the node, and
+/// An X11 client's own maximise, fullscreen, iconify and activate messages are requests the plugin hears on the
+/// window's node, exactly as an `xdg_toplevel`'s are: nothing changes until the plugin answers by writing the node, and
 /// the answer is the window's `_NET_WM_STATE` and its size.
 #[test]
-fn an_x11_clients_own_state_requests_are_answered_by_the_shell() {
+fn an_x11_clients_own_state_requests_are_answered_by_the_plugin() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
-        let window = client.create_window("shell asked", "ShellAsked", false);
+        let window = client.create_window("plugin asked", "PluginAsked", false);
         client.accept_delete(window);
         client.map(window);
-        handle.wait_for_title("shell asked");
+        handle.wait_for_title("plugin asked");
         client.paint(window);
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let steady = client.size(window);
 
-        // Maximise: a request, and no change until the shell answers.
+        // Maximise: a request, and no change until the plugin answers.
         client.net_wm_state(window, 1, MAXIMISED_VERT, Some(MAXIMISED_HORZ));
-        shell.wait_request(node, "maximize", 1);
+        plugin.wait_request(node, "maximize", 1);
         thread::sleep(Duration::from_millis(200));
         assert!(
             !client.has_state(window, MAXIMISED_VERT) && !client.has_state(window, MAXIMISED_HORZ),
-            "nothing maximises the window until the shell answers: {:?}",
+            "nothing maximises the window until the plugin answers: {:?}",
             client.state_names(window)
         );
-        assert_eq!(client.size(window), steady, "the size is the shell's to change");
-        shell.write(
+        assert_eq!(client.size(window), steady, "the size is the plugin's to change");
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(true)),
@@ -1114,8 +1114,8 @@ fn an_x11_clients_own_state_requests_are_answered_by_the_shell() {
         client.wait_for_size(window, (640, 480));
 
         client.net_wm_state(window, 0, MAXIMISED_VERT, Some(MAXIMISED_HORZ));
-        shell.wait_request(node, "unmaximize", 1);
-        shell.write(
+        plugin.wait_request(node, "unmaximize", 1);
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(false)),
@@ -1129,10 +1129,10 @@ fn an_x11_clients_own_state_requests_are_answered_by_the_shell() {
 
         // Fullscreen.
         client.net_wm_state(window, 1, FULLSCREEN, None);
-        shell.wait_request(node, "fullscreen", 1);
+        plugin.wait_request(node, "fullscreen", 1);
         thread::sleep(Duration::from_millis(200));
-        assert!(!client.has_state(window, FULLSCREEN), "the shell has not answered yet");
-        shell.write(
+        assert!(!client.has_state(window, FULLSCREEN), "the plugin has not answered yet");
+        plugin.write(
             node,
             &[
                 ("fullscreen", TreeValue::Bool(true)),
@@ -1143,8 +1143,8 @@ fn an_x11_clients_own_state_requests_are_answered_by_the_shell() {
         client.wait_for_state(window, FULLSCREEN, true);
         client.wait_for_size(window, (1024, 768));
         client.net_wm_state(window, 0, FULLSCREEN, None);
-        shell.wait_request(node, "unfullscreen", 1);
-        shell.write(
+        plugin.wait_request(node, "unfullscreen", 1);
+        plugin.write(
             node,
             &[
                 ("fullscreen", TreeValue::Bool(false)),
@@ -1157,33 +1157,33 @@ fn an_x11_clients_own_state_requests_are_answered_by_the_shell() {
 
         // Iconify.
         client.wm_change_state(window, 3);
-        shell.wait_request(node, "minimize", 1);
+        plugin.wait_request(node, "minimize", 1);
         thread::sleep(Duration::from_millis(200));
-        assert!(!client.has_state(window, HIDDEN), "the shell has not answered yet");
-        shell.write(node, &[("minimised", TreeValue::Bool(true))]);
+        assert!(!client.has_state(window, HIDDEN), "the plugin has not answered yet");
+        plugin.write(node, &[("minimised", TreeValue::Bool(true))]);
         client.wait_for_state(window, HIDDEN, true);
         client.wm_change_state(window, 1);
-        shell.wait_request(node, "unminimize", 1);
-        shell.write(node, &[("minimised", TreeValue::Bool(false))]);
+        plugin.wait_request(node, "unminimize", 1);
+        plugin.write(node, &[("minimised", TreeValue::Bool(false))]);
         client.wait_for_state(window, HIDDEN, false);
 
-        // Activate: another request, which the shell hears again on top of the one the map made.
-        let activations = shell.requests(node).iter().filter(|name| **name == "activate").count();
+        // Activate: another request, which the plugin hears again on top of the one the map made.
+        let activations = plugin.requests(node).iter().filter(|name| **name == "activate").count();
         client.root_message(window, "_NET_ACTIVE_WINDOW", [1, 0, 0, 0, 0]);
-        shell.wait_request(node, "activate", activations + 1);
+        plugin.wait_request(node, "activate", activations + 1);
 
-        // Close: the shell hears a request, and the client is asked nothing until the shell calls `close`.
+        // Close: the plugin hears a request, and the client is asked nothing until the plugin calls `close`.
         client.root_message(window, "_NET_CLOSE_WINDOW", [1, 0, 0, 0, 0]);
-        shell.wait_request(node, "close", 1);
-        shell.call(node, "close");
+        plugin.wait_request(node, "close", 1);
+        plugin.call(node, "close");
         client.wait_for_delete(window);
     });
 }
 
-/// With no shell holding the tree the compositor's record decides, and applies what the client asked for: its
+/// With no plugin holding the tree the compositor's record decides, and applies what the client asked for: its
 /// `_NET_WM_STATE` and its size follow the request, and the client can leave the state again.
 #[test]
-fn without_a_shell_an_x11_clients_own_state_requests_are_applied_by_the_fallback() {
+fn without_a_plugin_an_x11_clients_own_state_requests_are_applied_by_the_fallback() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
@@ -1281,9 +1281,9 @@ fn an_x11_client_can_move_and_resize_itself_and_ask_for_its_frame() {
 const XT_REAL_SIZE: (u16, u16) = (640, 400);
 
 /// ICCCM 4.1.5: a client's `ConfigureRequest` on a window that is mapped is answered, and a floating window is granted
-/// the size it asks for. With no shell the record decides.
+/// the size it asks for. With no plugin the record decides.
 #[test]
-fn an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_shell() {
+fn an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_plugin() {
     let Some(path) = display_path() else {
         return;
     };
@@ -1308,18 +1308,18 @@ fn an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_she
     });
 }
 
-/// The same request while a shell holds the tree and the window has no node yet: the window draws nothing at 1x1, so
-/// it has no node for the shell to place, and nothing but the compositor can grant it the size it needs to draw.
+/// The same request while a plugin holds the tree and the window has no node yet: the window draws nothing at 1x1, so
+/// it has no node for the plugin to place, and nothing but the compositor can grant it the size it needs to draw.
 #[test]
-fn an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_shell_holds_the_tree() {
+fn an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_plugin_holds_the_tree() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
         let window = client.create_window_sized("xt unpainted", "XTerm", false, (1, 1));
@@ -1333,18 +1333,18 @@ fn an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_shell_holds_t
     });
 }
 
-/// The shell places a window it has a node for, and a floating window's own request for a size is still granted: the
-/// shell keeps the position and the node follows the size the client now draws at.
+/// The plugin places a window it has a node for, and a floating window's own request for a size is still granted: the
+/// plugin keeps the position and the node follows the size the client now draws at.
 #[test]
-fn a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_shell_holds_the_tree() {
+fn a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_plugin_holds_the_tree() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
         let window = client.create_window_sized("xt placed", "XTerm", false, (1, 1));
@@ -1352,8 +1352,8 @@ fn a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_shell_holds_the
         client.map(window);
         handle.wait_for_title("xt placed");
         client.paint(window);
-        let node = shell.wait_window_node();
-        shell.write(
+        let node = plugin.wait_window_node();
+        plugin.write(
             node,
             &[
                 ("x", TreeValue::Double(40.0)),
@@ -1367,30 +1367,30 @@ fn a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_shell_holds_the
         client.wait_for_configure_size(window, XT_REAL_SIZE);
         client.wait_for_size(window, XT_REAL_SIZE);
         client.paint(window);
-        assert_eq!(client.position(window), (40, 30), "the shell's position is kept");
+        assert_eq!(client.position(window), (40, 30), "the plugin's position is kept");
     });
 }
 
-/// A window the shell has maximised is not granted a size of its own: the client is still told, by a `ConfigureNotify`
+/// A window the plugin has maximised is not granted a size of its own: the client is still told, by a `ConfigureNotify`
 /// with the geometry it has, that its request was not granted.
 #[test]
-fn a_request_the_shell_does_not_grant_is_answered_with_the_geometry_the_window_has() {
+fn a_request_the_plugin_does_not_grant_is_answered_with_the_geometry_the_window_has() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
         let window = client.create_window("xt denied", "XTerm", false);
         client.map(window);
         handle.wait_for_title("xt denied");
         client.paint(window);
-        let node = shell.wait_window_node();
-        shell.write(
+        let node = plugin.wait_window_node();
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(true)),
@@ -1406,7 +1406,7 @@ fn a_request_the_shell_does_not_grant_is_answered_with_the_geometry_the_window_h
         assert_eq!(
             client.size(window),
             (800, 600),
-            "a maximised window keeps the shell's size"
+            "a maximised window keeps the plugin's size"
         );
     });
 }
@@ -1432,17 +1432,17 @@ fn a_size_asked_for_before_the_window_maps_is_granted() {
 }
 
 /// A dialog maps below the minimum size its hints name, as a toolkit that sizes its dialog after it maps does, and
-/// asks for a size that holds the minimum: it is granted it, while a shell holds the tree.
+/// asks for a size that holds the minimum: it is granted it, while a plugin holds the tree.
 #[test]
 fn an_x11_dialog_with_a_minimum_size_is_granted_the_size_it_asks_for() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
         let parent = client.create_window("dialog parent", "Parent", false);
@@ -1908,65 +1908,65 @@ fn an_x11_window_the_session_focuses_gets_the_keys_and_the_clicks_on_it() {
     });
 }
 
-/// The same while a shell holds the tree: the window the shell focuses gets the X focus and the keys, and the window it
+/// The same while a plugin holds the tree: the window the plugin focuses gets the X focus and the keys, and the window it
 /// stacks on top gets the click where the two overlap.
 #[test]
-fn an_x11_window_the_shell_focuses_and_raises_gets_the_keys_and_the_clicks_on_it() {
+fn an_x11_window_the_plugin_focuses_and_raises_gets_the_keys_and_the_clicks_on_it() {
     let Some(path) = xwayland_with_surfaces() else {
         return;
     };
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_tree(real_settings(), Some(path), hooks);
     let xwayland = session.handle.xwayland.clone();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let display = wait_ready(&xwayland);
         let client = XClient::connect(display);
-        let lower = client.create_window("lower shell window", "LowerShell", false);
+        let lower = client.create_window("lower plugin window", "LowerPlugin", false);
         client.listen_for_input(lower);
         client.map(lower);
-        handle.wait_for_title("lower shell window");
+        handle.wait_for_title("lower plugin window");
         client.paint(lower);
-        let lower_node = shell.wait_window_node();
-        let upper = client.create_window("upper shell window", "UpperShell", false);
+        let lower_node = plugin.wait_window_node();
+        let upper = client.create_window("upper plugin window", "UpperPlugin", false);
         client.listen_for_input(upper);
         client.map(upper);
-        handle.wait_for_title("upper shell window");
+        handle.wait_for_title("upper plugin window");
         client.paint(upper);
-        let upper_node = *shell
+        let upper_node = *plugin
             .wait_window_nodes(2)
             .iter()
             .find(|node| **node != lower_node)
             .expect("the second window's node");
 
-        // The shell gives the lower window the keyboard.
-        let seat = shell.wait_seat_node();
-        shell.write(seat, &[("focus", TreeValue::Node(Some(lower_node)))]);
+        // The plugin gives the lower window the keyboard.
+        let seat = plugin.wait_seat_node();
+        plugin.write(seat, &[("focus", TreeValue::Node(Some(lower_node)))]);
         client.wait_for_focus(lower);
         handle.tap_key(KEY_A);
         client.wait_for_event(
-            "`a` typed on the window the shell focused",
+            "`a` typed on the window the plugin focused",
             |event| matches!(event, Event::KeyPress(key) if key.event == lower && key.detail == X_KEY_A),
         );
 
-        // The shell stacks the lower window over the upper one; a click where they overlap is the lower one's.
-        let root = shell.root();
-        shell.stack(root, &[upper_node, lower_node]);
+        // The plugin stacks the lower window over the upper one; a click where they overlap is the lower one's.
+        let root = plugin.root();
+        plugin.stack(root, &[upper_node, lower_node]);
         let snapshot = handle.wait_for(|snapshot| {
-            snapshot.windows().any(|window| window.title == "lower shell window")
+            snapshot.windows().any(|window| window.title == "lower plugin window")
                 && snapshot.stacking().first()
                     == snapshot
                         .windows()
-                        .find(|window| window.title == "lower shell window")
+                        .find(|window| window.title == "lower plugin window")
                         .map(|window| &window.id)
         });
         let lower_now = snapshot
             .windows()
-            .find(|window| window.title == "lower shell window")
+            .find(|window| window.title == "lower plugin window")
             .cloned()
             .expect("the lower window");
         handle.click_middle_of(&lower_now);
-        client.wait_for_event("the left button pressed on the window the shell raised", |event| {
+        client.wait_for_event("the left button pressed on the window the plugin raised", |event| {
             matches!(event, Event::ButtonPress(button) if button.event == lower && button.detail == X_BUTTON_LEFT)
         });
     });

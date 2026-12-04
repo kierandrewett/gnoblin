@@ -1,6 +1,6 @@
 //! What `#[gnoblin::main]` expands to call. Not public API: the names here change without notice.
 //!
-//! A native shell exports one symbol, `gnoshell_entry_v1`, which returns a static [`GnoblinShellEntry`]. The macro emits
+//! A native shell exports one symbol, `gnoplugin_entry_v1`, which returns a static [`GnoblinPluginEntry`]. The macro emits
 //! that symbol and the static; the descriptor's function pointers are the ones in this module, so the macro itself holds
 //! no logic and no `unsafe`. `init` is where a shell generation starts: it checks the installed core's ABI major, installs
 //! the panic hook that reports to the core, and calls the author's function.
@@ -13,12 +13,12 @@ use std::sync::atomic::Ordering;
 
 pub use gnoblin_core_abi as abi;
 use gnoblin_core_abi::{GnoblinApi, GnoblinCtx, GnoblinShellStats};
-pub use gnoblin_core_abi::{GnoblinShellEntry, GnoblinStr};
+pub use gnoblin_core_abi::{GnoblinPluginEntry, GnoblinStr};
 
 use crate::gnoblin::{CALLS, DROPS, Host, LogLevel, REGISTERED};
 use crate::sys;
 
-/// The shell's entry function, recorded by `gnoshell_entry_v1` before the core calls `init`.
+/// The shell's entry function, recorded by `gnoplugin_entry_v1` before the core calls `init`.
 type UserFn = fn(&'static Host) -> Result<(), String>;
 
 static USER: OnceLock<UserFn> = OnceLock::new();
@@ -35,7 +35,7 @@ pub fn current_gnoblin() -> Option<&'static Host> {
     CURRENT.with(std::cell::Cell::get)
 }
 
-/// Records the author's function. Called by the generated `gnoshell_entry_v1`; a second call keeps the first.
+/// Records the author's function. Called by the generated `gnoplugin_entry_v1`; a second call keeps the first.
 pub fn set_user(user: UserFn) {
     let _ = USER.set(user);
 }
@@ -172,9 +172,9 @@ impl<T, E: Display> IntoInit for Result<T, E> {
 }
 
 /// The descriptor a shell exports, built at compile time.
-pub const fn entry(label: GnoblinStr) -> GnoblinShellEntry {
-    GnoblinShellEntry {
-        size: size_of::<GnoblinShellEntry>() as u32,
+pub const fn entry(label: GnoblinStr) -> GnoblinPluginEntry {
+    GnoblinPluginEntry {
+        size: size_of::<GnoblinPluginEntry>() as u32,
         abi_major: abi::ABI_MAJOR,
         abi_minor_built: abi::ABI_MINOR,
         flags: 0,

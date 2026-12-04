@@ -31,9 +31,9 @@ pub struct Sent {
     pub app_id: String,
     /// The state flags last sent.
     pub states: States,
-    /// The outputs the shell has been told about.
+    /// The outputs the plugin has been told about.
     pub outputs: Vec<OutputId>,
-    /// Whether the initial batch has been sent, so a shell gets a `done` even when
+    /// Whether the initial batch has been sent, so a plugin gets a `done` even when
     /// every value is the default one.
     pub introduced: bool,
 }

@@ -125,7 +125,7 @@ impl PolkitDialog {
         dialog
     }
 
-    /// The card, for the shell that draws it.
+    /// The card, for the plugin that draws it.
     pub(crate) fn ui_mut(&mut self) -> &mut PolkitUi {
         &mut self.ui
     }

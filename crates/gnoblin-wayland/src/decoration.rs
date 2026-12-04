@@ -26,7 +26,7 @@ impl State {
     }
 
     /// Sends a window the decoration the session draws for it now, and publishes it on the node: the answer a
-    /// Wayland client that bound the manager hears, and the frame the shell gives an X11 window.
+    /// Wayland client that bound the manager hears, and the frame the plugin gives an X11 window.
     pub(crate) fn apply_decoration(&mut self, window: WindowId) {
         let available = self.composer.decorations_available();
         let Some(entry) = self.windows.get(&window) else {
@@ -66,8 +66,8 @@ impl State {
         }
     }
 
-    /// Keeps the windows' answers in line with whether the shell draws decorations. The shell's declaration is
-    /// released when the shell no longer holds the tree (its connection dropped, or it crashed), and a change in
+    /// Keeps the windows' answers in line with whether the plugin draws decorations. The plugin's declaration is
+    /// released when the plugin no longer holds the tree (its connection dropped, or it crashed), and a change in
     /// whether decorations are available is sent to every window, so a reload that turns them off or on never leaves
     /// a window that asked for server-side without a frame.
     pub(crate) fn follow_decorations_available(&mut self) {
@@ -84,6 +84,6 @@ impl State {
         for window in windows {
             self.apply_decoration(window);
         }
-        log::debug!(area = "decoration", available, "the shell's decorations changed");
+        log::debug!(area = "decoration", available, "the plugin's decorations changed");
     }
 }

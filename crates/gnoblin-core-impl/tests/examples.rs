@@ -175,7 +175,7 @@ fn assert_core_only(shell: &Path) {
     );
     assert_eq!(
         defined_symbols(shell),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
         "the shell defines no gnoblin_* symbol: the core's are the only ones in the process"
     );
     let wanted: BTreeSet<String> = undefined_symbols(shell)

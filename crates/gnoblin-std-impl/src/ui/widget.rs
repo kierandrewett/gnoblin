@@ -1,8 +1,8 @@
 //! What the toolkit keeps for one generation: the canvases, how they are told apart, and the handle an object holds on its canvas.
 //!
-//! A canvas is a [`Widget`] in the generation's [`Canvases`]. The object the shell holds is a [`CanvasHandle`] that names it by a [`Cid`]; the
-//! widget stays in the world until its object ends, so a canvas the compositor destroyed (or the shell did) still reads as it was
-//! with `alive` false. Nothing here calls into the shell: every piece of work that does works on copies it took out of the world first,
+//! A canvas is a [`Widget`] in the generation's [`Canvases`]. The object the plugin holds is a [`CanvasHandle`] that names it by a [`Cid`]; the
+//! widget stays in the world until its object ends, so a canvas the compositor destroyed (or the plugin did) still reads as it was
+//! with `alive` false. Nothing here calls into the plugin: every piece of work that does works on copies it took out of the world first,
 //! because a closure or a hook may call back into the toolkit.
 
 use std::cell::{Cell, RefCell};
@@ -12,7 +12,7 @@ use std::rc::Rc;
 use gnoblin_core::Timers;
 use gnoblin_core::host::{Host, Subscription};
 use gnoblin_core_abi::GnoblinCtx;
-use gnoblin_object::server::ShellImpl;
+use gnoblin_object::server::PluginImpl;
 use gnoblin_object::{Closure, MemberId, Obj};
 
 /// The toolkit's own name for a canvas: never reused, and ordered by when the canvas was made, which is the order the frame updates
@@ -95,7 +95,7 @@ impl WidgetKind {
             WidgetKind::Clock => "clock",
             WidgetKind::Bar => "bar",
             WidgetKind::Toast => "toast",
-            // A mark and a separator are boxes to a shell: it never makes one.
+            // A mark and a separator are boxes to a plugin: it never makes one.
             WidgetKind::MenuMark | WidgetKind::MenuSeparator => "box",
             WidgetKind::MenuItem => "menu_item",
             WidgetKind::MenuPanel => "menu_panel",
@@ -103,7 +103,7 @@ impl WidgetKind {
         }
     }
 
-    /// The class's name as a shell's log knows it (the names the TypeScript toolkit's classes have).
+    /// The class's name as a plugin's log knows it (the names the TypeScript toolkit's classes have).
     pub(crate) fn title(self) -> &'static str {
         match self {
             WidgetKind::Canvas => "Canvas",
@@ -264,7 +264,7 @@ pub(crate) struct EntryPart {
     pub(crate) shift: bool,
     pub(crate) control: bool,
     /// The launcher this entry is, if it is one.
-    pub(crate) launcher: Option<crate::shell::LauncherPart>,
+    pub(crate) launcher: Option<crate::plugin::LauncherPart>,
 }
 
 /// What a clock adds to a text.
@@ -308,12 +308,12 @@ pub(crate) enum Special {
     Item(Box<crate::menus::ItemPart>),
     Panel(Box<crate::menus::PanelPart>),
     Menu(Box<crate::menus::MenuPart>),
-    Shell(crate::shell::ShellPart),
+    Plugin(crate::plugin::PluginPart),
     Password(Box<crate::lock::PasswordPart>),
     Reposition(Box<crate::policy::GrabPart>),
 }
 
-/// The members of the `widget` interface, by id: what a shell that implements it is asked.
+/// The members of the `widget` interface, by id: what a plugin that implements it is asked.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct WidgetIds {
     pub(crate) refresh: MemberId,
@@ -325,11 +325,11 @@ pub(crate) struct WidgetIds {
     pub(crate) on_key: MemberId,
 }
 
-/// A `widget` a shell implemented for a canvas: the interface's object (held, so it stays), and what the shell defined of it.
+/// A `widget` a plugin implemented for a canvas: the interface's object (held, so it stays), and what the plugin defined of it.
 #[derive(Clone)]
 pub(crate) struct Behaviour {
     pub(crate) obj: Obj,
-    pub(crate) shell: Rc<ShellImpl>,
+    pub(crate) plugin: Rc<PluginImpl>,
 }
 
 /// One canvas.
@@ -406,13 +406,13 @@ pub(crate) struct Canvases {
     pub(crate) by_node: HashMap<u64, Cid>,
     /// The canvas that held the keyboard focus when the seat's focus last moved, for `focus_changed`.
     pub(crate) focus_seen: Option<Cid>,
-    /// Makes every bar give way: the shell's question about an output.
+    /// Makes every bar give way: the plugin's question about an output.
     pub(crate) bars_cover: Option<Closure>,
     /// The primary output, for a bar that names none.
     pub(crate) bars_primary: Option<Closure>,
     /// Whether each bar was on show when the library's turn last looked, so a bar that gave way or came back is drawn again.
     pub(crate) bars_seen: Vec<(Cid, bool)>,
-    /// The room the bars handed the library for each output, so only an output a bar took room from is given back: room a shell set
+    /// The room the bars handed the library for each output, so only an output a bar took room from is given back: room a plugin set
     /// itself (`output_set_insets`) on an output with no bar is left as it was.
     pub(crate) bars_room: HashMap<u64, (f64, f64)>,
 }
@@ -499,8 +499,8 @@ pub(crate) struct Ui {
     pub(crate) frames: RefCell<crate::frame::FrameWorld>,
     /// The window menu: what it was started with, and the menu that is open.
     pub(crate) menus: RefCell<crate::menus::State>,
-    /// The not-responding alerts, the launcher and the overview (`crate::shell`).
-    pub(crate) shell: RefCell<crate::shell::ShellWorld>,
+    /// The not-responding alerts, the launcher and the overview (`crate::plugin`).
+    pub(crate) plugin: RefCell<crate::plugin::PluginWorld>,
     /// The stock lock screen (`crate::lock`).
     pub(crate) lock: RefCell<crate::lock::LockWorld>,
     /// The window policy: focus, the requests of windows and the keyboard move and resize (`crate::policy`).

@@ -1,14 +1,14 @@
 //! The services ABI's table and exports.
 //!
-//! `libgnoblin-services` serves the desktop services a shell reads (the battery, and in later versions audio, media players,
+//! `libgnoblin-services` serves the desktop services a plugin reads (the battery, and in later versions audio, media players,
 //! notifications and the rest) as the classes of the namespace `gnoblin.services`, through the object protocol. Its table therefore
-//! has one function beyond the header: `object_api`, which hands out the protocol's table. Everything a shell does with the library
+//! has one function beyond the header: `object_api`, which hands out the protocol's table. Everything a plugin does with the library
 //! goes through the classes, so a service added to the catalog adds no function here.
 //!
 //! The rules are the core's and std's: no Rust type crosses the boundary, strings are `(pointer, length)` UTF-8, inputs are borrowed for
 //! the call, each side frees what it allocated, the table starts with `size: u32` and only grows within a major. The library takes the
-//! **core's** generation context (`GnoblinCtx`), acts on the compositor only through the installed core, and never runs a shell
-//! callback inside a call: what changed is told from the next turn of the shell's dispatch.
+//! **core's** generation context (`GnoblinCtx`), acts on the compositor only through the installed core, and never runs a plugin
+//! callback inside a call: what changed is told from the next turn of the plugin's dispatch.
 
 use gnoblin_core_abi::{GnoblinCtx, GnoblinObjectApi, GnoblinStr};
 use gnoblin_core_abi::{abi_aliases, abi_callbacks, abi_consts, abi_exports, abi_structs};
@@ -35,7 +35,7 @@ abi_structs! {
         /// The object protocol (`gnoblin_core_abi::GnoblinObjectApi`) of `namespace`: the classes this library serves, `gnoblin.services`.
         /// The table is static, the same for every context, and valid for the life of the process. `E_NO_SUCH_MEMBER` for a namespace
         /// this library does not serve. A generation is attached the first time it makes an object; nothing is registered with the
-        /// core, so a shell that uses a service changes no policy of the desktop.
+        /// core, so a plugin that uses a service changes no policy of the desktop.
         pub object_api: unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32,
     }
 }

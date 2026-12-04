@@ -2,7 +2,7 @@ namespace = "tree"
 version = "0.2.0"
 
 # The `tree` messages: the owner-socket protocol of the scene tree.
-# Requests are methods (shell to compositor); events and replies are signals (compositor to shell).
+# Requests are methods (plugin to compositor); events and replies are signals (compositor to plugin).
 # The owner socket is the only transport for this namespace; it is not in the sensitive table.
 [[object]]
 name = "tree"
@@ -13,13 +13,13 @@ since = "0.2.0"
 name = "attach"
 since = "0.2.0"
 
-# The protocol version the shell speaks.
+# The protocol version the plugin speaks.
 [[object.method.param]]
 name = "version"
 type = "uint"
 since = "0.2.0"
 
-# How the connection attaches: `holder` (the default when empty) takes the tree as the shell and is the only one that
+# How the connection attaches: `holder` (the default when empty) takes the tree as the plugin and is the only one that
 # may change it; `observer` reads the snapshot and the change stream and may only create and destroy its own seats and
 # send pointer input.
 [[object.method.param]]
@@ -27,8 +27,8 @@ name = "mode"
 type = "string"
 since = "0.2.0"
 
-# Apply one transaction. `base_serial` is the last change batch the shell applied; `serial`
-# is the shell's transaction counter, monotone per connection. Secret: a `call` op carries a
+# Apply one transaction. `base_serial` is the last change batch the plugin applied; `serial`
+# is the plugin's transaction counter, monotone per connection. Secret: a `call` op carries a
 # `text` that may be a password, so every transact frame is flagged and redacted by the envelope.
 [[object.method]]
 name = "transact"
@@ -75,7 +75,7 @@ name = "token"
 type = "uint"
 since = "0.2.0"
 
-# The reply to `attach`: the epoch this shell holds, the root node id and the serial of the snapshot.
+# The reply to `attach`: the epoch this plugin holds, the root node id and the serial of the snapshot.
 # The schema has no typed method return, so the reply is a signal.
 [[object.signal]]
 name = "attached"
@@ -173,7 +173,7 @@ since = "0.2.0"
 # deltas. A `menu` request is the exception: its `x`, `y` are the anchor the menu opens at, in global logical
 # coordinates (the point on the client's surface for `show_window_menu`, the window's corner for the keyboard's
 # window-menu key, the caller's anchor for `window.request_menu`). The compositor sends it only when a client's serial
-# is one it issued. A window request changes nothing until the shell answers: by writing the window's `maximised`,
+# is one it issued. A window request changes nothing until the plugin answers: by writing the window's `maximised`,
 # `fullscreen`, `minimised`, `width` and `height`, which the compositor turns into the client's configure, or by
 # calling `close` or `kill`.
 [[object.signal]]
@@ -266,12 +266,12 @@ type = "string"
 since = "0.2.0"
 
 # A track that an animated `set` started has ended. The compositor sends it once per `set` that carried `seconds`,
-# when the last of that write's tracks (`rotation` and `scale` are three) is over, so a shell learns the end of an
+# when the last of that write's tracks (`rotation` and `scale` are three) is over, so a plugin learns the end of an
 # animation from the compositor's clock and not from its own. `node` and `property` name the write (`property` is the
 # schema key: `x`, `opacity`, `rotation`). `reason` is `completed` when the track reached its target, and
 # `cancelled` for every other end: it ran back to its start (`tween.reverse`), a plain write or a newer animation took
 # the property, or the node went. `tween` is the `tween` node the write joined, zero when it joined none. It is sent
-# for an end the shell caused too (its own plain write to the property), as the last word on the track.
+# for an end the plugin caused too (its own plain write to the property), as the last word on the track.
 [[object.signal]]
 name = "track_ended"
 since = "0.2.0"
@@ -319,7 +319,7 @@ name = "class"
 type = "string"
 since = "0.2.0"
 
-# The shell's pre-allocated id for a new node.
+# The plugin's pre-allocated id for a new node.
 [[object.property]]
 name = "id"
 type = "uint"

@@ -71,8 +71,8 @@ impl Ui {
         Ok(timers)
     }
 
-    /// A clock a part is timed by, in milliseconds: the one the shell gave it, or the core's. `what` names the clock in the report when the
-    /// shell's throws, and the core's is read then.
+    /// A clock a part is timed by, in milliseconds: the one the plugin gave it, or the core's. `what` names the clock in the report when the
+    /// plugin's throws, and the core's is read then.
     pub(crate) fn clock_ms(&self, source: Option<&Closure>, what: &str) -> f64 {
         match source {
             Some(source) => source
@@ -103,7 +103,7 @@ impl Ui {
                 self.warn(&format!("onUiFrame threw: {fail}"));
             }
         }
-        crate::shell::turn(self);
+        crate::plugin::turn(self);
         crate::frame::turn(self);
         crate::policy::turn(self);
         let roots = self.w.borrow().roots();
@@ -160,7 +160,7 @@ impl Ui {
         }
     }
 
-    /// Asks the shell's implementation of `widget` for `member` of `cid`, when it defined it. `None`: it did not, and the library's own
+    /// Asks the plugin's implementation of `widget` for `member` of `cid`, when it defined it. `None`: it did not, and the library's own
     /// behaviour runs.
     pub(crate) fn hook_call(
         &self,
@@ -170,13 +170,13 @@ impl Ui {
     ) -> Option<Result<Val, String>> {
         let behaviour = self.read(cid, |widget| widget.behaviour.clone()).flatten()?;
         let member = pick(&self.ids().widget);
-        if member == 0 || !behaviour.shell.has(member) {
+        if member == 0 || !behaviour.plugin.has(member) {
             return None;
         }
-        Some(behaviour.shell.call(member, args).map_err(|fail| fail.message))
+        Some(behaviour.plugin.call(member, args).map_err(|fail| fail.message))
     }
 
-    /// Updates the canvas's fields from live state, then lets the shell's own refresh run.
+    /// Updates the canvas's fields from live state, then lets the plugin's own refresh run.
     fn refresh(self: &Rc<Self>, cid: Cid) -> Result<(), String> {
         match self.read(cid, |widget| widget.kind) {
             Some(WidgetKind::Entry) => entry::refresh(self, cid)?,
@@ -189,14 +189,14 @@ impl Ui {
             _ => {}
         }
         crate::frame::refresh(self, cid)?;
-        crate::shell::refresh(self, cid)?;
+        crate::plugin::refresh(self, cid)?;
         if let Some(done) = self.hook_call(cid, |ids| ids.refresh, &[]) {
             done?;
         }
         Ok(())
     }
 
-    /// Places the children: the shell's arrangement when it defined one, else the library's.
+    /// Places the children: the plugin's arrangement when it defined one, else the library's.
     fn arrange(self: &Rc<Self>, cid: Cid) -> Result<(), String> {
         match self.hook_call(cid, |ids| ids.arrange, &[]) {
             Some(done) => done.map(drop),
@@ -225,7 +225,7 @@ impl Ui {
         }
     }
 
-    /// What a width that was never given is: a text's measured width, an icon's size, nothing for the rest, or what the shell's
+    /// What a width that was never given is: a text's measured width, an icon's size, nothing for the rest, or what the plugin's
     /// `natural_width` says.
     pub(crate) fn natural_width(&self, cid: Cid) -> f64 {
         match self.hook_call(cid, |ids| ids.natural_width, &[]) {
@@ -268,7 +268,7 @@ impl Ui {
         }
     }
 
-    /// The operations the canvas paints: the shell's when it defined `paint`, else the library's own.
+    /// The operations the canvas paints: the plugin's when it defined `paint`, else the library's own.
     pub(crate) fn paint_ops(&self, cid: Cid) -> Result<Vec<PaintOp>, String> {
         match self.hook_call(cid, |ids| ids.paint, &[]) {
             Some(done) => paint::read(&done?),
@@ -438,8 +438,8 @@ impl Ui {
     /// Asks for a turn when a canvas that keeps time needs one: a toast's fade follows its age, so a turn runs while one is up, and a
     /// clock changes its text on the minute or second of the time it shows.
     fn plan_wake(self: &Rc<Self>) {
-        /// What a canvas that keeps time is waiting for. A clock's reading is taken outside the canvases' borrow: the shell's clock runs
-        /// shell code.
+        /// What a canvas that keeps time is waiting for. A clock's reading is taken outside the canvases' borrow: the plugin's clock runs
+        /// plugin code.
         enum Due {
             After(u64),
             Clock(String, Option<gnoblin_object::Closure>),
@@ -466,7 +466,7 @@ impl Ui {
         }
         for delay in [
             crate::frame::wake_in(self),
-            crate::shell::wake_in(self),
+            crate::plugin::wake_in(self),
             crate::lock::wake_in(self),
             crate::policy::wake_in(self),
         ]

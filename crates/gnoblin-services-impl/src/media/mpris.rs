@@ -1,11 +1,11 @@
 //! The client of MPRIS on the session bus.
 //!
-//! It runs on the library's D-Bus thread, started once for the process, and never on a shell's thread: a generation reads what it last
+//! It runs on the library's D-Bus thread, started once for the process, and never on a plugin's thread: a generation reads what it last
 //! published. It follows every bus name that starts with `org.mpris.MediaPlayer2.` ([`NamespaceNames`], so a player that starts after the
-//! shell is read from the moment it appears), subscribes to the players' signals on `/org/mpris/MediaPlayer2` before it lists the names, and
+//! plugin is read from the moment it appears), subscribes to the players' signals on `/org/mpris/MediaPlayer2` before it lists the names, and
 //! then reads each player (`GetAll` of both interfaces, and `Position`) and reads it again whenever it says a property changed
-//! (`PropertiesChanged`). `Seeked` sets the player's clock. One loop does it all, with the shell's commands (a control, a write) as a
-//! third source of events, so nothing here is shared with the shell's thread but the reading and the channel the commands arrive on.
+//! (`PropertiesChanged`). `Seeked` sets the player's clock. One loop does it all, with the plugin's commands (a control, a write) as a
+//! third source of events, so nothing here is shared with the plugin's thread but the reading and the channel the commands arrive on.
 //!
 //! A player that owns its name before it serves its objects cannot be read yet: it is tried again once a second, five times.
 
@@ -39,7 +39,7 @@ const PATH: &str = "/org/mpris/MediaPlayer2";
 const RETRY: Duration = Duration::from_secs(1);
 const RETRIES: u32 = 5;
 
-/// What the shell's commands arrive on: set while the client is connected.
+/// What the plugin's commands arrive on: set while the client is connected.
 static SENDER: Mutex<Option<UnboundedSender<MediaCommand>>> = Mutex::new(None);
 
 fn sender() -> MutexGuard<'static, Option<UnboundedSender<MediaCommand>>> {
@@ -69,7 +69,7 @@ async fn follow() {
     MEDIA.publish(Reading::without(Reason::NoBus(error)));
 }
 
-/// A player the client follows: its instance, the bus name a shell knows it by and the connection that owns the name.
+/// A player the client follows: its instance, the bus name a plugin knows it by and the connection that owns the name.
 #[derive(Clone)]
 struct FollowedPlayer {
     instance: u64,
@@ -109,7 +109,7 @@ impl Players {
     }
 
     /// The players the names own when the client starts. They are all read before any is put in the reading, and the service turns
-    /// available in the same step, so a shell that is told it is available finds the players that were there.
+    /// available in the same step, so a plugin that is told it is available finds the players that were there.
     async fn first(&mut self, connection: &Connection, owned: Vec<(String, String)>) {
         let mut read_all = Vec::new();
         for (name, owner) in owned {
@@ -186,7 +186,7 @@ enum MprisEvent {
     Name(NameChange),
     /// A player signalled.
     Signal(zbus::Message),
-    /// The shell asked for something.
+    /// The plugin asked for something.
     Command(MediaCommand),
     /// A player that could not be read is due to be tried again.
     Retry,
@@ -276,7 +276,7 @@ async fn signalled(connection: &Connection, players: &Players, message: &zbus::M
     }
 }
 
-/// The shell asked for a control or a write.
+/// The plugin asked for a control or a write.
 async fn commanded(connection: &Connection, players: &Players, command: MediaCommand) {
     match command {
         MediaCommand::Call { instance, call, reply } => {

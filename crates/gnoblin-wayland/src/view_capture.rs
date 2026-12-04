@@ -1,6 +1,6 @@
-//! `View:capture(path)`: one PNG of a View's picture, written where the shell names.
+//! `View:capture(path)`: one PNG of a View's picture, written where the plugin names.
 //!
-//! The shell calls `capture` on a View node with the path as the call's text. The compositor answers on the call's
+//! The plugin calls `capture` on a View node with the path as the call's text. The compositor answers on the call's
 //! token with the path it wrote, or with an error code and an empty result. The call is a still and not a stream:
 //! streams of a View are the `gnoblin_view_source_v1` protocol's, for the clients that hold the `view` role, and
 //! the portal's. A still takes the same road a stream does, so no rule can be skipped:
@@ -14,7 +14,7 @@
 //!   shows, except that each `secure` node in its source is replaced by the mask an output capture draws over a secure
 //!   layer (`Composer::view_pictures`), so a secure node's pixels never reach the file.
 //!
-//! The path is the shell's, and the shell is trusted, but a path is still checked: it must be absolute, free of `.` and
+//! The path is the plugin's, and the plugin is trusted, but a path is still checked: it must be absolute, free of `.` and
 //! `..`, name a `.png` file whose directory exists inside the session's runtime directory (the directory of the
 //! Wayland socket), and name no directory or link. The file is written to a name of its own and renamed over the
 //! target with mode `0600`, so a half-written picture is never seen under the target's name and a link at the target
@@ -45,7 +45,7 @@ const STILL_OWNER: ClientId = ClientId::new(0);
 /// The most bytes a PNG may take. A View is a few megapixels at the largest, so this only stops a runaway picture.
 const MAX_PNG_BYTES: usize = 128 << 20;
 
-/// The error codes the shell is answered with.
+/// The error codes the plugin is answered with.
 mod code {
     /// The session is locked, or the lock embargoes capture.
     pub const LOCKED: &str = "locked";
@@ -151,7 +151,7 @@ impl State {
             })
     }
 
-    /// Answers the shell's `capture` calls on View nodes, in op order: each writes a PNG and answers its path, or
+    /// Answers the plugin's `capture` calls on View nodes, in op order: each writes a PNG and answers its path, or
     /// answers the reason it did not.
     ///
     /// A View drawn on the GPU has no picture on the CPU yet: its calls wait for the loop to read the picture back at

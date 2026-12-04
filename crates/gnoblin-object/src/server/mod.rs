@@ -8,14 +8,14 @@
 //! - the argument checks the catalog implies, so an implementation reads values of the types it declared;
 //! - references, parents and children, and what a `release` or a `destroy` ends;
 //! - the native state of an object, borrowed for the length of one call about it: shared for a getter and a `_ref` member (`method_ref`,
-//!   `set_ref`), so a closure of the shell that such a member runs may call the object's getters and other `_ref` members, and unique for
+//!   `set_ref`), so a closure of the plugin that such a member runs may call the object's getters and other `_ref` members, and unique for
 //!   a member that changes the state, where a call about the same object from inside is refused with `E_BUSY`. A class registered with
 //!   `()` for state has none to protect and takes no borrow;
-//! - closures and implemented interfaces the shell gave (`wire::RawClosure`, [`ShellImpl`]), adopted only when a call succeeds;
+//! - closures and implemented interfaces the plugin gave (`wire::RawClosure`, [`PluginImpl`]), adopted only when a call succeeds;
 //! - signals and property changes, queued by the implementation and told to listeners from the next turn, never inside a call;
 //! - the extern "C" functions of `GnoblinObjectApi` ([`api_table`]).
 //!
-//! An implementation reaches all of it through [`Cx`]. A library holds one [`Library`] per thread (the shell thread) and tells the
+//! An implementation reaches all of it through [`Cx`]. A library holds one [`Library`] per thread (the plugin thread) and tells the
 //! module how it posts a turn and records an error through [`Hooks`].
 
 mod api;
@@ -23,8 +23,8 @@ mod check;
 mod cx;
 mod object;
 mod ops;
+mod plugin;
 mod registry;
-mod shell;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -34,8 +34,8 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx};
 
 pub use api::{Provider, api_table};
 pub use cx::Cx;
+pub use plugin::PluginImpl;
 pub use registry::{Builder, ClassBuilder, Inits};
-pub use shell::ShellImpl;
 
 use crate::catalog::CatalogDef;
 use crate::client::Api;
@@ -62,7 +62,7 @@ pub struct Hooks {
 /// What a library tells of every property read while a tracker is installed: the object, its class and the member.
 pub type Tracker = Box<dyn Fn(Obj, ClassId, MemberId)>;
 
-/// A library's objects, on the shell thread.
+/// A library's objects, on the plugin thread.
 pub struct Library {
     pub(crate) catalog: &'static CatalogDef,
     pub(crate) classes: Vec<ClassImpl>,
@@ -162,7 +162,7 @@ impl Library {
         Ok(state)
     }
 
-    /// The generation ended: every object, listener and closure goes now, while the shell's code is still mapped, so each
+    /// The generation ended: every object, listener and closure goes now, while the plugin's code is still mapped, so each
     /// `drop_user` runs once.
     pub fn retire(&self, ctx: GnoblinCtx) {
         let state = self.ctxs.borrow_mut().remove(&ctx);

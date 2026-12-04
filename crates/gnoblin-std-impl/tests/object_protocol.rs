@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 //! The object protocol of `libgnoblin-std` through its C table, in this process: `entry_model` and `focus_policy` made, edited and
-//! listened to the way a shell does, over a real core generation. The `#[ignore]`d test measures what a call costs.
+//! listened to the way a plugin does, over a real core generation. The `#[ignore]`d test measures what a call costs.
 
 use std::cell::RefCell;
 use std::rc::Rc;

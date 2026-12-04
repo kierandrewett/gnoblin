@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! A shell closure that a call of a stateful class runs, and that calls the same object back (lane x92p).
+//! A plugin closure that a call of a stateful class runs, and that calls the same object back (lane x92p).
 //!
 //! Written before the fix: `Library::with_native` held a unique borrow of an object's state for the whole call, so the closure's read of the
 //! object the call was about was refused with `E_BUSY`, though the member only reads its state (a handle). The menu's cases are in
@@ -15,7 +15,7 @@ use gnoblin_core_abi as abi;
 use gnoblin_object::{Fail, Val};
 use rig::{Rig, W, d, t};
 
-/// What a layout of the shell read of the workspace, by the hook that read it.
+/// What a layout of the plugin read of the workspace, by the hook that read it.
 type Heard = Rc<RefCell<Vec<(String, Result<Val, Fail>)>>>;
 
 #[test]
@@ -25,7 +25,7 @@ fn a_layouts_set_split_run_by_the_workspaces_set_split_reads_the_workspace() {
     let slot: Rc<Cell<Option<W>>> = Rc::new(Cell::new(None));
     let seen: Heard = Rc::new(RefCell::new(Vec::new()));
     let (workspace_for, seen_for) = (Rc::clone(&slot), Rc::clone(&seen));
-    // The layout of the shell: it places nothing, and when a divider is moved or put back it reads the workspace that asked.
+    // The layout of the plugin: it places nothing, and when a divider is moved or put back it reads the workspace that asked.
     let layout = rig.implement("layout", &["compute", "set_split", "reset_split"], move |name, _| {
         if name == "compute" {
             return Ok(Val::List(Vec::new()));

@@ -1,9 +1,9 @@
-//! What a shell that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
-//! shell's bars take from it, a workspace stretched over several outputs, the areas a window is in, and the window a reload gives
+//! What a plugin that keeps its own objects asks of the desk, beyond the objects themselves: the facts about an output, the room the
+//! plugin's bars take from it, a workspace stretched over several outputs, the areas a window is in, and the window a reload gives
 //! back to its workspace.
 //!
 //! The TypeScript library reads these from its own desk table (`host/desks.ts`, `work_area.ts`, `displays.ts`); with the library's
-//! desks behind its workspaces, a shell reaches them here.
+//! desks behind its workspaces, a plugin reaches them here.
 #![allow(unsafe_code)]
 
 use gnoblin_core::host::Rect;
@@ -15,7 +15,7 @@ use gnoblin_std_abi::{
 
 use crate::desks::output_rect;
 use crate::error::{Fail, Res};
-use crate::shell_state::Snap;
+use crate::plugin_state::Snap;
 use crate::state::{NodeId, State};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
@@ -64,7 +64,7 @@ impl State {
         }
     }
 
-    /// The room the shell's bars take from the top and the bottom of `output` changed: every workspace is laid out in what is left.
+    /// The room the plugin's bars take from the top and the bottom of `output` changed: every workspace is laid out in what is left.
     pub(crate) fn set_insets(&mut self, output: NodeId, top: f64, bottom: f64) {
         let before = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
         if before == (top, bottom) {

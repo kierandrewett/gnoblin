@@ -1,10 +1,10 @@
-//! What the pointer and gesture bindings of this module share: the object a shell makes (`policy_binding` and its subclasses), and the
+//! What the pointer and gesture bindings of this module share: the object a plugin makes (`policy_binding` and its subclasses), and the
 //! way it becomes a binding of the core's input matcher.
 //!
 //! The matcher is the core's (`gnoblin.model`'s `input`): the chord, the threshold, the tiers, the priority, the decline, the claim and its
 //! hand-over across a reload. This library is its guest. A binding of this module is installed by making an object that implements the
 //! core's `pointer_drag_binding` or `gesture_binding` through the object protocol and binding it on an input context, so the drag or
-//! the gesture reaches this library's rules the way it would reach a shell's own binding.
+//! the gesture reaches this library's rules the way it would reach a plugin's own binding.
 
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
@@ -173,7 +173,7 @@ fn shared(class: ClassBuilder<'_, PolicyBinding>) -> ClassBuilder<'_, PolicyBind
                 .map(Val::text)
                 .transpose()?;
             h.install(&ui, name)?;
-            // The binding lives as long as it is installed, whatever the shell does with the object.
+            // The binding lives as long as it is installed, whatever the plugin does with the object.
             if let Err(fail) = cx.hold(cx.me()) {
                 h.uninstall();
                 return Err(fail);

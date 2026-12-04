@@ -1,8 +1,8 @@
 //! What the library's clients of D-Bus services share: a thread of their own, and following a bus name.
 //!
 //! Each client (UPower's on the system bus, the session's privacy agent on the session bus) runs on a thread the library starts once for
-//! the process, and never on a shell's thread: a generation reads what the client last published. A client follows whether its service's
-//! name has an owner (`NameOwnerChanged`), so a service that starts after the shell, or restarts, is read from the moment it appears.
+//! the process, and never on a plugin's thread: a generation reads what the client last published. A client follows whether its service's
+//! name has an owner (`NameOwnerChanged`), so a service that starts after the plugin, or restarts, is read from the moment it appears.
 
 use std::io;
 use std::sync::Arc;

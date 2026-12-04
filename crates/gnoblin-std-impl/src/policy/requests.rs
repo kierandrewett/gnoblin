@@ -1,6 +1,6 @@
-//! `window_state`: the answers to the requests windows make of the shell, and the drags that `move` and `resize` start.
+//! `window_state`: the answers to the requests windows make of the plugin, and the drags that `move` and `resize` start.
 //!
-//! The compositor waits for the shell to answer each request of a window (`maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `minimize`,
+//! The compositor waits for the plugin to answer each request of a window (`maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `minimize`,
 //! `unminimize`, `close`, `raise`, `lower`, `activate`, `move`, `resize` and `menu`). A listener (`request_listener`) hears each one first, a
 //! window's own listeners before the listeners of every window, in the order they were added; the first that calls `handle` answers it. If none
 //! does, the stock policy runs, so two answers never meet. A listener that throws is reported and skipped. `menu` is answered by the window
@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin_core::host::{Rect, Subscription};
-use gnoblin_object::server::{Builder, ShellImpl};
+use gnoblin_object::server::{Builder, PluginImpl};
 use gnoblin_object::{Closure, ErrorCode, Fail, Obj, Res, Val};
 use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
 
@@ -88,11 +88,11 @@ fn kind_of(name: &str) -> Option<u32> {
         .and_then(|at| u32::try_from(at + 1).ok())
 }
 
-/// A listener a shell added.
+/// A listener a plugin added.
 #[derive(Clone)]
 struct HeldListener {
     obj: Obj,
-    shell: Rc<ShellImpl>,
+    plugin: Rc<PluginImpl>,
 }
 
 /// The rectangles a window goes back to.
@@ -139,7 +139,7 @@ struct ClientAsk {
     handled: bool,
 }
 
-/// The clock the drag's limit runs by, in milliseconds: the shell's, or the core's (see `Ui::core_now`).
+/// The clock the drag's limit runs by, in milliseconds: the plugin's, or the core's (see `Ui::core_now`).
 fn clock(ui: &Ui) -> f64 {
     let source = ui.policy.borrow().requests.now.clone();
     ui.clock_ms(source.as_ref(), "the clock of the window requests")
@@ -204,11 +204,11 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
             let member = listener_member();
             let mut handled = false;
             for listener in listeners {
-                let Some(member) = member.filter(|member| listener.shell.has(*member)) else {
+                let Some(member) = member.filter(|member| listener.plugin.has(*member)) else {
                     continue;
                 };
                 let value = cx.handout(made)?;
-                if let Err(fail) = listener.shell.call(member, std::slice::from_ref(&value)) {
+                if let Err(fail) = listener.plugin.call(member, std::slice::from_ref(&value)) {
                     ui.warn(&format!("a request listener threw: {fail}"));
                 }
                 if cx
@@ -311,7 +311,7 @@ pub(super) fn follow_frame(ui: &Ui, client: u64, was: &crate::floating::Inset, n
         floating.width,
         floating.height,
     );
-    *floating = crate::shell_state::fit_content(&moved, now, &area);
+    *floating = crate::plugin_state::fit_content(&moved, now, &area);
 }
 
 /// Fills the work area and keeps the floating rectangle. Refused (false) when the window is maximised or fullscreen already.
@@ -704,11 +704,11 @@ pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
 
 // ---- the classes ----------------------------------------------------------------------------------------------------------------------
 
-/// A listener as a shell gave it.
+/// A listener as a plugin gave it.
 fn listener_of(cx: &gnoblin_object::server::Cx<'_>, value: &Val) -> Res<HeldListener> {
     let obj = value.object()?;
-    let shell = cx.shell(obj)?;
-    Ok(HeldListener { obj, shell })
+    let plugin = cx.plugin(obj)?;
+    Ok(HeldListener { obj, plugin })
 }
 
 fn rects_val(kept: Rests) -> Val {

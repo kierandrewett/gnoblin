@@ -27,7 +27,7 @@ mod catalog {
 use catalog::{CATALOG, CATALOG_HASH};
 
 thread_local! {
-    /// The library's objects: one per thread, and a shell has one thread.
+    /// The library's objects: one per thread, and a plugin has one thread.
     static LIB: Library = build();
 }
 

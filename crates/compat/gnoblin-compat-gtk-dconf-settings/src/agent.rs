@@ -6,7 +6,7 @@
 //!
 //! The runtime directory is per login and is not persisted, so the layer is written again at every
 //! session start, and nothing a toolkit wrote is read back. The layer is also written again whenever
-//! the compositor's `settings` object changes (a configuration reload, a shell's write of
+//! the compositor's `settings` object changes (a configuration reload, a plugin's write of
 //! `gnoblin.appearance`), because that object is what the Settings portal serves: the layer and the
 //! portal say the same thing, and a program that reads GSettings after the change reads the new value.
 
@@ -330,7 +330,7 @@ mod tests {
         layer
     }
 
-    /// A shell's write of the colour scheme reaches the `settings` object while the session runs. The layer is written again with
+    /// A plugin's write of the colour scheme reaches the `settings` object while the session runs. The layer is written again with
     /// the new value, so a GSettings program started afterwards reads it, where it used to read the one the session started with.
     #[test]
     fn a_change_of_the_settings_object_rewrites_the_layer() {

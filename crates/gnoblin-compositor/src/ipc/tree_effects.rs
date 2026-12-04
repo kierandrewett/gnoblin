@@ -1,4 +1,4 @@
-//! The compositor's check of a `shader` effect a shell writes.
+//! The compositor's check of a `shader` effect a plugin writes.
 //!
 //! An `effect` entry becomes a render pass in `gnoblin_render::tree_effects`, which this module does not repeat. What it
 //! cannot do there is look at a shader's source: the source is compiled with the renderers' validator
@@ -12,7 +12,7 @@ use gnoblin_render_frame::shader::watchdog::ShaderRefusals;
 
 /// What a write of a `shader` entry is checked against besides the source: the `compositor.user-shaders` setting, and the sources the
 /// frame-cost watchdog has refused for the session. The refusals are shared with the composer, so a source it refuses after the
-/// shell wrote it is refused the next time the shell writes it.
+/// plugin wrote it is refused the next time the plugin writes it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ShaderWrites {
     accepted: bool,

@@ -9,7 +9,7 @@ use std::io::Write as _;
 
 use gnoblin::Gnoblin;
 use gnoblin::host::schema::gnoblin::{idle, session};
-use gnoblin::host::{Answer, ShellValue, Value};
+use gnoblin::host::{Answer, PluginValue, Value};
 
 fn say(line: &str) {
     let _ = writeln!(std::io::stdout().lock(), "[shell-verbs] {line}");
@@ -28,7 +28,7 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     let g = root.host();
     g.subscribe(session::CLASS, session::signal::BELL, |_, event| {
         match event.value(session::fields::bell::COUNT) {
-            Some(ShellValue::Uint(count)) => say(&format!("bell count={count} from object {}", event.node().0)),
+            Some(PluginValue::Uint(count)) => say(&format!("bell count={count} from object {}", event.node().0)),
             other => say(&format!("bell with a payload of the wrong shape: {other:?}")),
         }
     })?;

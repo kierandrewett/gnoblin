@@ -24,7 +24,7 @@
 pub mod keyring;
 /// Client types the compat host links its compat adapters with. See the module docs.
 pub mod link;
-/// The notification daemon, claiming `org.freedesktop.Notifications` as `notifications.server` and a shell's `serve` say.
+/// The notification daemon, claiming `org.freedesktop.Notifications` as `notifications.server` and a plugin's `serve` say.
 pub mod notifications;
 /// The logind power backend for `gnoblin.session.poweroff()`, `reboot()`, `suspend()` and `hibernate()`.
 pub mod power;
@@ -63,7 +63,7 @@ pub fn location_agent() -> Box<dyn link::LinkedAgent> {
 }
 
 /// The notification daemon, as a linked agent. It holds `org.gnoblin.Notifications1` from the start, claims
-/// `org.freedesktop.Notifications` as `notifications.server` and a shell's `serve` say, and never takes the name from another program.
+/// `org.freedesktop.Notifications` as `notifications.server` and a plugin's `serve` say, and never takes the name from another program.
 pub fn notifications_agent() -> Box<dyn link::LinkedAgent> {
     Box::new(notifications::NotificationsAgent::new())
 }

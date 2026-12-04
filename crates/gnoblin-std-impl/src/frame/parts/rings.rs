@@ -12,7 +12,7 @@ fn alpha_byte(alpha: f64) -> String {
     format!("{:02x}", (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
-/// The colour of a ring now: the shell's function of the window when it gave one, else the colour it has.
+/// The colour of a ring now: the plugin's function of the window when it gave one, else the colour it has.
 fn colour_of(ui: &Ui, frame: FrameId, part: &BorderPart) -> Result<String, String> {
     let (Some(of), Some(node)) = (&part.color_of, ui.frame_node(frame)) else {
         return Ok(part.color.clone());

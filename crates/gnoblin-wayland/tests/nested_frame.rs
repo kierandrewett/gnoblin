@@ -7,8 +7,8 @@
 //!
 //! | The host answers                                  | Test                                                                          |
 //! | ------------------------------------------------- | ----------------------------------------------------------------------------- |
-//! | server-side (a shell declares decorations)        | `a_host_that_answers_server_side_gets_no_frame_and_was_asked_for_one`           |
-//! | client-side (the default of a host with no shell) | the frame tests: size, pointer offset, close, move, maximise, resize, menu     |
+//! | server-side (a plugin declares decorations)        | `a_host_that_answers_server_side_gets_no_frame_and_was_asked_for_one`           |
+//! | client-side (the default of a host with no plugin) | the frame tests: size, pointer offset, close, move, maximise, resize, menu     |
 //! | nothing: the host has no `xdg-decoration`         | `a_host_without_xdg_decoration_is_client_side_for_auto_and_bare_for_off`        |
 //!
 //! The host here is Gnoblin's own compositor, which is the host the frame is for in a hosted session and which answers
@@ -31,7 +31,7 @@ mod nested_host;
 use nested_host::*;
 
 use gnoblin_wayland_testkit::session;
-use session::shell::Shell;
+use session::plugin::Plugin;
 
 const BORDER: i32 = FRAME_BORDER as i32;
 const TITLE: i32 = FRAME_TITLE_HEIGHT as i32;
@@ -114,7 +114,7 @@ fn from_corner(window: &gnoblin_wayland::ObservedWindow, dx: i32, dy: i32) -> Po
     Point::new(window.geometry.x + dx, window.geometry.y + dy)
 }
 
-/// A framed session on a host with no shell, drawn once and mapped.
+/// A framed session on a host with no plugin, drawn once and mapped.
 fn mapped_session(host: &Handle) -> (Nested, Probe, gnoblin_wayland::ObservedWindow) {
     let mut nested = Nested::connect(&framed(host)).expect("the session connects");
     let mut probe = Probe::drawing(RED);
@@ -136,7 +136,7 @@ fn a_host_that_answers_client_side_gets_a_frame_around_an_output_the_size_of_its
         assert_eq!(
             nested.decoration_answer(output.id),
             Some(DecorationAnswer::Client),
-            "a host with no shell holding the tree cannot promise a frame"
+            "a host with no plugin holding the tree cannot promise a frame"
         );
         assert!(nested.frame_drawn(output.id), "so the session draws one");
         assert_eq!(
@@ -385,21 +385,21 @@ fn dragging_a_corner_resizes_the_window_and_the_output_follows_by_the_content() 
 
 #[test]
 fn a_host_that_answers_server_side_gets_no_frame_and_was_asked_for_one() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |host| {
-        shell.attach();
-        shell.declare_decorations(true);
-        shell.wait_decorations_declared(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
+        plugin.wait_decorations_declared(true);
 
         let mut nested = Nested::connect(&framed(host)).expect("the session connects");
         let mut probe = Probe::drawing(RED);
         let output = only_output(&nested);
         draw(&mut nested, &mut probe);
 
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration_wanted", &text("server"));
-        shell.wait_published(node, "decoration", &text("server"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration_wanted", &text("server"));
+        plugin.wait_published(node, "decoration", &text("server"));
         assert_eq!(
             nested.decoration_answer(output.id),
             Some(DecorationAnswer::Server),
@@ -407,7 +407,7 @@ fn a_host_that_answers_server_side_gets_no_frame_and_was_asked_for_one() {
         );
         assert!(
             !nested.frame_drawn(output.id),
-            "so the session draws none: the host, or the shell it runs, owns the frame"
+            "so the session draws none: the host, or the plugin it runs, owns the frame"
         );
         let window = host
             .wait_for(|observation| observation.only().is_some_and(|window| window.mapped))
@@ -425,11 +425,11 @@ fn a_host_that_answers_server_side_gets_no_frame_and_was_asked_for_one() {
 #[test]
 fn the_session_asks_for_a_server_side_frame_whatever_it_draws_when_the_host_refuses() {
     for setting in [NestedDecorations::Auto, NestedDecorations::Off] {
-        let (shell, hooks) = Shell::new();
-        let session = Session::start_shelled(hooks);
+        let (plugin, hooks) = Plugin::new();
+        let session = Session::start_with_plugin(hooks);
         session.run(move |host| {
-            // A shell that holds the tree and draws no decorations: the host answers client-side.
-            shell.attach();
+            // A plugin that holds the tree and draws no decorations: the host answers client-side.
+            plugin.attach();
             let mut nested = Nested::connect(&NestedConfig {
                 decorations: setting,
                 ..NestedConfig::new(host.socket())
@@ -439,10 +439,10 @@ fn the_session_asks_for_a_server_side_frame_whatever_it_draws_when_the_host_refu
             let output = only_output(&nested);
             draw(&mut nested, &mut probe);
 
-            let node = shell.wait_window_node();
-            shell.wait_published(node, "decoration_wanted", &text("server"));
+            let node = plugin.wait_window_node();
+            plugin.wait_published(node, "decoration_wanted", &text("server"));
             assert_ne!(
-                shell.published(node, "decoration"),
+                plugin.published(node, "decoration"),
                 Some(text("server")),
                 "the host promised no frame: {setting:?}"
             );
@@ -525,23 +525,23 @@ fn off_draws_no_frame_for_a_host_that_answers_client_side() {
 }
 
 #[test]
-fn a_right_click_on_the_title_bar_asks_the_shell_for_the_window_menu_where_it_was_made() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_right_click_on_the_title_bar_asks_the_plugin_for_the_window_menu_where_it_was_made() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |host| {
-        // A shell that holds the tree and draws no decorations: the host answers client-side, so the session draws its
-        // frame, and the host's requests of a window are the shell's to answer.
-        shell.attach();
+        // A plugin that holds the tree and draws no decorations: the host answers client-side, so the session draws its
+        // frame, and the host's requests of a window are the plugin's to answer.
+        plugin.attach();
         let mut nested = Nested::connect(&framed(host)).expect("the session connects");
         let mut probe = Probe::drawing(RED);
         draw(&mut nested, &mut probe);
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let window = host
             .wait_for(|observation| observation.only().is_some_and(|window| window.mapped))
             .only()
             .expect("one mapped window")
             .clone();
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("x", TreeValue::Double(100.0)),
@@ -553,14 +553,14 @@ fn a_right_click_on_the_title_bar_asks_the_shell_for_the_window_menu_where_it_wa
         let at = Point::new(100 + 40, 100 + TITLE / 2);
         // The pointer is moved until the session has heard of the window being there: a press needs its enter.
         let deadline = Instant::now() + TIMEOUT;
-        while shell.menu_anchors(node).is_empty() {
-            assert!(Instant::now() < deadline, "the shell was never asked for the menu");
+        while plugin.menu_anchors(node).is_empty() {
+            assert!(Instant::now() < deadline, "the plugin was never asked for the menu");
             point_at(host, &mut nested, &mut probe, at);
             click(host, &mut nested, &mut probe, BTN_RIGHT, true);
             click(host, &mut nested, &mut probe, BTN_RIGHT, false);
         }
         assert_eq!(
-            shell.menu_anchors(node)[0],
+            plugin.menu_anchors(node)[0],
             (at.x, at.y),
             "the menu opens where the pointer was, whatever the frame's size"
         );

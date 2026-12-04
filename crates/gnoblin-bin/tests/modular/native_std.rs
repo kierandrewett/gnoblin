@@ -309,7 +309,7 @@ fn example_9_a_native_shell_links_the_installed_libraries_and_nothing_else_and_t
     assert!(facts.needed.iter().any(|name| is_core(name)), "{facts:?}");
     assert_eq!(
         symbols(shell, "--defined-only").into_iter().collect::<Vec<_>>(),
-        ["gnoshell_entry_v1"]
+        ["gnoplugin_entry_v1"]
     );
 
     // The loader's own answer: with the prefix as the only place to look, both libraries resolve to the prefix's files, and without it

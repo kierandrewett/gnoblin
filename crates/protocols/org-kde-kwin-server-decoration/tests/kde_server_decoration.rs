@@ -2,13 +2,13 @@
 //!
 //! The scenarios are the failure modes listed at the top of `src/protocols/kde_server_decoration.rs`. The protocol
 //! is answered by the policy `xdg-decoration` already has, so each test reads what the client was told (`mode` and
-//! `default_mode`) and, where a shell is attached, what the shell was told (`decoration_wanted` and `decoration`
+//! `default_mode`) and, where a plugin is attached, what the plugin was told (`decoration_wanted` and `decoration`
 //! on the window's node), the same two sides `tests/decoration.rs` reads.
 
 use gnoblin_wayland_testkit::session;
 
 use gnoblin_render::transaction::TreeValue;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session, Window};
 use wayland_protocols_plasma::server_decoration::client::{
     org_kde_kwin_server_decoration::OrgKdeKwinServerDecoration,
@@ -85,7 +85,7 @@ fn a_disabled_protocol_is_not_advertised() {
 }
 
 #[test]
-fn a_client_is_told_client_side_while_no_shell_draws_decorations() {
+fn a_client_is_told_client_side_while_no_plugin_draws_decorations() {
     Session::start().run(|session| {
         let mut client = Client::connect(session.socket());
         assert!(client.has_global("org_kde_kwin_server_decoration_manager"));
@@ -101,16 +101,16 @@ fn a_client_is_told_client_side_while_no_shell_draws_decorations() {
 }
 
 #[test]
-fn a_shell_that_draws_decorations_makes_it_server_side() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+fn a_plugin_that_draws_decorations_makes_it_server_side() {
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (manager, default) = bind(&mut client);
         assert_eq!(
             default, SERVER,
-            "a shell draws a frame, so the server's default is server-side"
+            "a plugin draws a frame, so the server's default is server-side"
         );
 
         let (window, _object) = decorated_window(&mut client, &manager);
@@ -120,11 +120,11 @@ fn a_shell_that_draws_decorations_makes_it_server_side() {
             "a client that asked for nothing wants the server's default"
         );
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration", &text("server"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration", &text("server"));
 
-        // The shell stops drawing: the manager hears the new default and the object is moved to the client's frame.
-        shell.declare_decorations(false);
+        // The plugin stops drawing: the manager hears the new default and the object is moved to the client's frame.
+        plugin.declare_decorations(false);
         client.wait_until("the default to change", |app| app.kde_default_mode == Some(CLIENT));
         assert_eq!(modes(&mut client, 2), [SERVER, CLIENT]);
     });
@@ -132,10 +132,10 @@ fn a_shell_that_draws_decorations_makes_it_server_side() {
 
 #[test]
 fn a_request_for_client_side_is_honoured_and_acknowledged() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (manager, _) = bind(&mut client);
         let (window, object) = decorated_window(&mut client, &manager);
@@ -144,24 +144,24 @@ fn a_request_for_client_side_is_honoured_and_acknowledged() {
         object.request_mode(CLIENT);
         assert_eq!(modes(&mut client, 2), [SERVER, CLIENT], "the request is acknowledged");
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration_wanted", &text("client"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration_wanted", &text("client"));
 
         // Asking for the frame again is the same answer the other way, and an unchanged mode is still acknowledged.
         object.request_mode(CLIENT);
         assert_eq!(modes(&mut client, 3), [SERVER, CLIENT, CLIENT]);
         object.request_mode(SERVER);
         assert_eq!(modes(&mut client, 4), [SERVER, CLIENT, CLIENT, SERVER]);
-        shell.wait_published(node, "decoration", &text("server"));
+        plugin.wait_published(node, "decoration", &text("server"));
     });
 }
 
 #[test]
 fn a_request_made_before_the_toplevel_is_applied_to_it() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (manager, _) = bind(&mut client);
 
@@ -181,10 +181,10 @@ fn a_request_made_before_the_toplevel_is_applied_to_it() {
         surface.commit();
         client.roundtrip();
         client.attach_buffer(&surface, 200, 150);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration_wanted", &text("client"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration_wanted", &text("client"));
         assert_eq!(
-            shell.published(node, "decoration"),
+            plugin.published(node, "decoration"),
             None,
             "the window keeps the schema's default, `client`"
         );

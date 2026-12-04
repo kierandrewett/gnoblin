@@ -8,7 +8,7 @@
 //!
 //! A write (a volume, a mute, a default) goes to the client's thread as an [`AudioCommand`]. A volume or a mute reads as written from the
 //! call on: the write is kept over the client's readings ([`WriteOverlay`]) until PipeWire has taken it, so a reading the client publishes in between
-//! does not flick it back. `set_default` hands the shell a core `operation` (`gnoblin_core::private::operation_begin`) that the client
+//! does not flick it back. `set_default` hands the plugin a core `operation` (`gnoblin_core::private::operation_begin`) that the client
 //! settles once PipeWire has taken the write.
 
 #[cfg(feature = "pipewire")]
@@ -26,7 +26,7 @@ use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use crate::backend::{Reason, Reply, ServiceReading};
 
-/// The highest volume a shell may set: 150 % on the cubic scale, as desktops' sliders allow.
+/// The highest volume a plugin may set: 150 % on the cubic scale, as desktops' sliders allow.
 const MAX_VOLUME: f64 = 1.5;
 
 /// Which way sound goes through a device or a stream, as the catalog's `audio_direction` names it.
@@ -135,7 +135,7 @@ fn round(value: f64) -> f64 {
     (value * 10_000.0).round() / 10_000.0
 }
 
-/// A volume a shell wrote.
+/// A volume a plugin wrote.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Volumes {
     /// Every channel at one cubic volume.
@@ -144,7 +144,7 @@ pub(crate) enum Volumes {
     Each(Vec<f64>),
 }
 
-/// What a shell asks of the client.
+/// What a plugin asks of the client.
 pub(crate) enum AudioCommand {
     /// Write the volume or the mute of node `id`: the write numbered `serial` ([`WriteOverlay`]).
     Props {
@@ -165,7 +165,7 @@ fn send(command: AudioCommand) -> Result<(), AudioCommand> {
     Err(command)
 }
 
-/// A write of a shell that PipeWire has not taken yet: the node reads as written until then.
+/// A write of a plugin that PipeWire has not taken yet: the node reads as written until then.
 #[derive(Clone, Debug, Default)]
 struct VolumeWrite {
     /// The number of the last write, which the client confirms.
@@ -357,7 +357,7 @@ fn stream_handle(cx: &Cx<'_>, id: u32, last: &StreamReading) -> Res<Obj> {
     Ok(obj)
 }
 
-/// Device `id` as a value for the shell, with a reference it releases; none for a device not in the graph.
+/// Device `id` as a value for the plugin, with a reference it releases; none for a device not in the graph.
 fn device_value(cx: &Cx<'_>, id: Option<u32>) -> Res<Val> {
     let Some((id, device)) =
         id.and_then(|id| AUDIO.with_reading(|reading| reading.devices.get(&id).cloned().map(|device| (id, device))))
@@ -569,7 +569,7 @@ fn write(ctx: GnoblinCtx, id: u32, volumes: Option<Volumes>, muted: Option<bool>
     Ok(())
 }
 
-/// A volume a shell wrote, checked against the catalog's range.
+/// A volume a plugin wrote, checked against the catalog's range.
 fn checked_volume(value: f64, what: &str) -> Res<f64> {
     if value.is_finite() && (0.0..=MAX_VOLUME).contains(&value) {
         Ok(value)

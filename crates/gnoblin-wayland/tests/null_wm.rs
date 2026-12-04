@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gnoblin_types::{Point, Rect};
 use gnoblin_wayland::{SessionSnapshot, TreeHooks};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Handle, Session};
 
 /// The `xdg_toplevel.state` value of a fullscreen configure.
@@ -84,24 +84,24 @@ fn a_session_with_no_provider_has_no_focus_policy() {
 
 #[test]
 fn a_holder_decides_in_a_session_with_no_provider_and_the_provider_decides_again_on_detach() {
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_core_only(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Held", "Held");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
 
         window.toplevel.set_fullscreen(None);
         client.roundtrip();
-        shell.wait_request(node, "fullscreen", 1);
+        plugin.wait_request(node, "fullscreen", 1);
         settle(&mut client);
         assert!(
             !client.state.states.contains(&FULLSCREEN),
             "the holder was asked and has not answered, so nothing was configured"
         );
 
-        shell.detach();
+        plugin.detach();
         // Give the frame that reads the detach time to run before the request that follows it.
         thread::sleep(Duration::from_millis(100));
         window.toplevel.set_fullscreen(None);

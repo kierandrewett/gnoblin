@@ -3,8 +3,8 @@
 //! A client with an application menu (Qt with the platform theme's global menu, GTK with `appmenu-gtk-module`,
 //! LibreOffice) exports it on the session bus as a `com.canonical.dbusmenu` object and tells the compositor where:
 //! a DBus service name and an object path, for one `wl_surface`. The compositor draws no menu. It publishes the
-//! address on the window's node as `appmenu_service` and `appmenu_path`, and a shell that shows a global menu
-//! connects to it and reads what the object exports. A property change is the tree's own change event, so the shell
+//! address on the window's node as `appmenu_service` and `appmenu_path`, and a plugin that shows a global menu
+//! connects to it and reads what the object exports. A property change is the tree's own change event, so the plugin
 //! hears a new or a withdrawn menu as it hears any other change of the window.
 //!
 //! ## Lifetime
@@ -13,7 +13,7 @@
 //!
 //! - `set_address` sets it, and a second one replaces it.
 //! - `release`, or a client that went away, withdraws it. The node's two properties return to the schema's default,
-//!   empty, so a shell never connects to a menu whose owner is gone.
+//!   empty, so a plugin never connects to a menu whose owner is gone.
 //! - An object made for a surface that has no toplevel yet keeps its address and applies it when the toplevel appears
 //!   ([`toplevel_created`]); a toplevel destroyed takes its node, and the properties, with it.
 //!
@@ -22,7 +22,7 @@
 //!
 //! ## What an address may be
 //!
-//! The protocol says both strings are DBus names "in Latin-1 matching the DBus specifications", and the shell will
+//! The protocol says both strings are DBus names "in Latin-1 matching the DBus specifications", and the plugin will
 //! open a bus connection to the service, so an address that is not one is dropped and logged: a service is a unique
 //! name (`:1.42`) or a well-known name (two or more dot-separated elements of letters, digits, `_` and `-`, the first
 //! not a digit), at most 255 bytes; a path is `/` or `/` followed by elements of letters, digits and `_` separated by
@@ -33,7 +33,7 @@
 //!
 //! Each is a test in `tests/kde_appmenu.rs`, except the last, which the wire guarantees:
 //!
-//! 1. **The address never reaches the shell**: `a_set_address_is_published_on_the_window_node`.
+//! 1. **The address never reaches the plugin**: `a_set_address_is_published_on_the_window_node`.
 //! 2. **A replaced address leaves the old one behind**: `a_second_address_replaces_the_first`.
 //! 3. **A menu outlives its object**: `releasing_the_appmenu_clears_the_node`; a second object's address stays in
 //!    force when the first is released: `releasing_one_of_two_objects_keeps_the_others_address`. A client that

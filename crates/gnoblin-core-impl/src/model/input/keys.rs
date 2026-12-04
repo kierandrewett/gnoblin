@@ -225,7 +225,7 @@ fn call_handler(
     handler: Obj,
     client: Option<Obj>,
 ) -> Res<Val> {
-    let shell = cx.shell(handler)?;
+    let shell = cx.plugin(handler)?;
     let class = cx.class_of(handler)?;
     let method = cx.member_of(class, abi::MEMBER_METHOD, "on_press")?;
     if !shell.has(method) {

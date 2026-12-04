@@ -1,21 +1,21 @@
 //! XML protocol `wlr_foreign_toplevel_management_unstable_v1` (`<protocol name="wlr_foreign_toplevel_management_unstable_v1">`); interfaces served: `zwlr_foreign_toplevel_manager_v1`.
 //!
-//! `zwlr_foreign_toplevel_manager_v1` (version 3): the toplevel list a shell's taskbar reads.
+//! `zwlr_foreign_toplevel_manager_v1` (version 3): the toplevel list a plugin's taskbar reads.
 //!
-//! Shells use the wlroots protocol today: a taskbar lists windows, activates one, closes
+//! Plugins use the wlroots protocol today: a taskbar lists windows, activates one, closes
 //! one, minimises it, maximises it and fullscreens it. The window record both protocols
 //! are fed from is [`foreign_toplevel_shared`](super::foreign_toplevel_shared); the
 //! standardised read-only list is [`ext_foreign_toplevel_list_v1`](super::ext_foreign_toplevel_list_v1).
 //!
 //! ## Where the requests go
 //!
-//! A request from a shell is a request from a *privileged* client, so it is not
-//! attributed: `activate` is the shell telling the session which window the user
+//! A request from a plugin is a request from a *privileged* client, so it is not
+//! attributed: `activate` is the plugin telling the session which window the user
 //! picked in its taskbar. Every request, `close` included, goes to
-//! `State::window_request`(crate::State): while a session shell holds the tree it is an event on the
+//! `State::window_request`(crate::State): while a session plugin holds the tree it is an event on the
 //! window's node (`activate`, `maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `minimize`,
-//! `unminimize`, `close`) and the shell decides, answering by writing the node or calling its `close`.
-//! With no shell the window manager decides, and `close` is the protocol's own
+//! `unminimize`, `close`) and the plugin decides, answering by writing the node or calling its `close`.
+//! With no plugin the window manager decides, and `close` is the protocol's own
 //! `xdg_toplevel.close`, which goes to the client because only the client decides whether it exits.
 //!
 //! Access is decided per client (`gnoblin_wayland_api::access`): a taskbar inside an application
@@ -32,7 +32,7 @@
 //! 2. **A handle outlives its client.** The handle objects are resources of the
 //!    client's connection; when it disconnects they are destroyed and removed from
 //!    the tracking table, so the next window creates handles only for the connections
-//!    that are still there: `a_shell_that_disconnects_leaves_no_handle_behind`.
+//!    that are still there: `a_plugin_that_disconnects_leaves_no_handle_behind`.
 //! 3. **A state event is sent for a window that did not change.** Every field is
 //!    compared against what was last sent, so an idle session sends nothing and a
 //!    taskbar does not repaint on every iteration:
@@ -72,7 +72,7 @@ gnoblin_log::logger!(log = "wayland");
 
 /// The version of `zwlr_foreign_toplevel_manager_v1` this session serves.
 ///
-/// Three: the version shells build against, with `set_fullscreen`/`unset_fullscreen`
+/// Three: the version plugins build against, with `set_fullscreen`/`unset_fullscreen`
 /// from two and the `parent` event from three.
 pub const MANAGER_VERSION: u32 = 3;
 
@@ -121,8 +121,8 @@ pub trait Host: CoreHost + Sized + 'static {
     /// The published window list.
     fn foreign_toplevels(&mut self) -> &mut ForeignToplevels;
 
-    /// Asks the window manager to do `request` to `window`. The compositor decides what each request means: the shell, or
-    /// the window manager when no shell holds the tree.
+    /// Asks the window manager to do `request` to `window`. The compositor decides what each request means: the plugin, or
+    /// the window manager when no plugin holds the tree.
     fn window_request(&mut self, window: WindowId, request: WindowRequest);
 
     /// The surface of `window`, if it has one.
@@ -364,7 +364,7 @@ fn toplevel_activated<D: Host>(state: &mut D, window: WindowId, seat: &WlSeat) {
     let _ = seat;
     // A taskbar is one of the session's own privileged clients and the click on its
     // row is the trusted input context: the plan's rule is about a *client*
-    // demanding focus, not about a shell reporting the user's action.
+    // demanding focus, not about a plugin reporting the user's action.
     log::debug!(area = "toplevel", %window, "activated by a taskbar");
     state.window_request(window, WindowRequest::Activate);
 }

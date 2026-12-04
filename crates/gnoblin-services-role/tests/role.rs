@@ -245,7 +245,7 @@ fn an_offer_the_role_cannot_draw_is_declined_at_once() {
 
 #[test]
 fn an_answer_reaches_the_agent_that_offered_the_request() {
-    // The role's own offers are answered by a shell; the answer comes back as one frame and
+    // The role's own offers are answered by a plugin; the answer comes back as one frame and
     // only the role sees its value. An unknown request is refused by both agents, which is a
     // refusal and not a failure of the connection.
     let (role_end, peer_end) = UnixStream::pair().expect("a socket pair");

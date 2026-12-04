@@ -1,15 +1,15 @@
 # The `notifications` module of `gnoblin.services`: the session's notification daemon. Gnoblin owns `org.freedesktop.Notifications`
 # (the Desktop Notifications Specification 1.2) in its services role, stores and expires what applications send, and routes what the user
-# does with it back to them; the shell draws it.
+# does with it back to them; the plugin draws it.
 #
 # The library is a client of the services role's agent, which serves a private `org.gnoblin.Notifications1` for it. The client runs on the
-# library's D-Bus thread, once for the whole process: it connects to the session bus the first time a shell gets the service, follows the
-# agent for the rest of the process, and is not asked again when a shell reloads, so a new generation reads the notifications that are
-# open at once. The name and the notifications belong to the services role, not to the shell: a reload or a crash of the shell never gives
-# the name back, a notification that arrives while no shell is attached is kept and listed to the next one, and one that expires meanwhile
+# library's D-Bus thread, once for the whole process: it connects to the session bus the first time a plugin gets the service, follows the
+# agent for the rest of the process, and is not asked again when a plugin reloads, so a new generation reads the notifications that are
+# open at once. The name and the notifications belong to the services role, not to the plugin: a reload or a crash of the plugin never gives
+# the name back, a notification that arrives while no plugin is attached is kept and listed to the next one, and one that expires meanwhile
 # expires on time and is told to the application that sent it.
 #
-# Gnoblin claims the name only when a shell calls `serve` (`notifications.server = "auto"`, the default), when the services role
+# Gnoblin claims the name only when a plugin calls `serve` (`notifications.server = "auto"`, the default), when the services role
 # starts (`"on"`) or never (`"off"`), and never takes it from another daemon: with Mako or dunst running, `serve` fails `busy` and
 # `owner` says who holds the name.
 namespace = "gnoblin.services"
@@ -22,7 +22,7 @@ title = "Notifications"
 name = "urgency"
 since = "0.2.0"
 values = [
-    # Minor: a notification a shell may draw smaller or not at all.
+    # Minor: a notification a plugin may draw smaller or not at all.
     "low",
     # The default.
     "normal",
@@ -41,18 +41,18 @@ values = [
     "dismissed",
     # The application that sent it asked for it to close (`CloseNotification`). Number 3.
     "closed",
-    # Anything else: the shell called `stop`, the services role's agent left, or the agent made room for more than 256 notifications.
+    # Anything else: the plugin called `stop`, the services role's agent left, or the agent made room for more than 256 notifications.
     # Number 4.
     "undefined",
 ]
 
-# What the shell can show, which `serve` tells applications through `GetCapabilities`. Every one is optional and false when absent.
+# What the plugin can show, which `serve` tells applications through `GetCapabilities`. Every one is optional and false when absent.
 [[object]]
 name = "server_options"
 since = "0.2.0"
 kind = "record"
 
-# The shell draws a button for each action of a notification. Without it applications are told there are no actions, and a
+# The plugin draws a button for each action of a notification. Without it applications are told there are no actions, and a
 # notification has none of its own: `notification.actions` is empty.
 [[object.property]]
 name = "actions"
@@ -60,42 +60,42 @@ type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell draws the markup of a body (`<b>`, `<i>`, `<u>` and `<a href>` of the specification), so applications may send it.
+# The plugin draws the markup of a body (`<b>`, `<i>`, `<u>` and `<a href>` of the specification), so applications may send it.
 [[object.property]]
 name = "body_markup"
 type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell makes the links of a body something the user can follow.
+# The plugin makes the links of a body something the user can follow.
 [[object.property]]
 name = "body_hyperlinks"
 type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell draws the images a body refers to.
+# The plugin draws the images a body refers to.
 [[object.property]]
 name = "body_images"
 type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell draws a notification's icon (`app_icon`) as a still image.
+# The plugin draws a notification's icon (`app_icon`) as a still image.
 [[object.property]]
 name = "icon_static"
 type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell keeps notifications on the screen or in a list until the user acts, so the agent keeps them too (`persistence`).
+# The plugin keeps notifications on the screen or in a list until the user acts, so the agent keeps them too (`persistence`).
 [[object.property]]
 name = "persistence"
 type = "bool"
 since = "0.2.0"
 optional = true
 
-# The shell draws a field the user answers a notification in, which `reply` sends back. Without it `reply` fails `unsupported`.
+# The plugin draws a field the user answers a notification in, which `reply` sends back. Without it `reply` fails `unsupported`.
 [[object.property]]
 name = "inline_reply"
 type = "bool"
@@ -177,8 +177,8 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# Whether Gnoblin owns `org.freedesktop.Notifications` for this session: true from the moment a shell's `serve` succeeded (or the
-# services role claimed the name at start, with `notifications.server = "on"`) until `stop` or the end of the session. A reload of the shell
+# Whether Gnoblin owns `org.freedesktop.Notifications` for this session: true from the moment a plugin's `serve` succeeded (or the
+# services role claimed the name at start, with `notifications.server = "on"`) until `stop` or the end of the session. A reload of the plugin
 # does not change it.
 [[object.property]]
 name = "serving"
@@ -194,7 +194,7 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# The notifications that are open, oldest first. They belong to the services role, so a shell that was not attached when one arrived finds
+# The notifications that are open, oldest first. They belong to the services role, so a plugin that was not attached when one arrived finds
 # it here. Empty while `available` is false.
 [[object.property]]
 name = "open"
@@ -202,8 +202,8 @@ type = "list<object:notification>"
 since = "0.2.0"
 readonly = true
 
-# Claims `org.freedesktop.Notifications` and tells applications what the shell can show (`options`; every capability is off without it).
-# Calling it again, for example from a shell that reloaded, only changes the capabilities. The operation succeeds once the agent holds the
+# Claims `org.freedesktop.Notifications` and tells applications what the plugin can show (`options`; every capability is off without it).
+# Calling it again, for example from a plugin that reloaded, only changes the capabilities. The operation succeeds once the agent holds the
 # name, and fails with `busy` while another daemon holds it (the words name it, and `owner` does too), with `denied` when the
 # configuration says `notifications.server = "off"` or the caller is in a sandbox, with `invalid_argument` for a capability the agent does not
 # know, with `unavailable` while the agent is not on the session bus, with `timed_out` when it does not answer within three seconds, and
@@ -214,7 +214,7 @@ since = "0.2.0"
 returns = "object:gnoblin.model.operation"
 raises = ["busy", "denied", "invalid_argument", "unavailable", "timed_out"]
 
-# What the shell can show. Without it every capability is off.
+# What the plugin can show. Without it every capability is off.
 [[object.method.param]]
 name = "options"
 type = "object:server_options"
@@ -269,7 +269,7 @@ type = "enum:close_reason"
 # its last values and refuses what changes it.
 #
 # `invoke`, `dismiss` and `reply` are operations that settle when the agent has answered: they succeed when it took the call, and fail with
-# `not_found` when the notification (or the action) is gone, with `unsupported` for a `reply` the shell did not advertise (`inline_reply`),
+# `not_found` when the notification (or the action) is gone, with `unsupported` for a `reply` the plugin did not advertise (`inline_reply`),
 # with `invalid_state` while Gnoblin does not hold the name, with `denied` when the caller is in a sandbox, with `unavailable` while the
 # agent is not on the session bus, with `timed_out` when it does not answer within three seconds, and with `cancelled` when the generation
 # ends first.
@@ -314,7 +314,7 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# The text under the summary. It may carry the markup of the specification when the shell advertised `body_markup`. Empty when there is none.
+# The text under the summary. It may carry the markup of the specification when the plugin advertised `body_markup`. Empty when there is none.
 [[object.property]]
 name = "body"
 type = "string"
@@ -328,7 +328,7 @@ type = "enum:urgency"
 since = "0.2.0"
 readonly = true
 
-# What the user may do with it: the buttons the application asked for, in its order. Empty unless the shell advertised `actions`.
+# What the user may do with it: the buttons the application asked for, in its order. Empty unless the plugin advertised `actions`.
 [[object.property]]
 name = "actions"
 type = "list<object:notification_action>"
@@ -343,7 +343,7 @@ since = "0.2.0"
 readonly = true
 
 # How long the application asked the notification to stay, in milliseconds: -1 for the server's default, which is 5000 for `low` and
-# `normal` and for ever for `critical`, 0 for ever. The agent closes it as `expired` when the time is over, whether a shell is attached or not.
+# `normal` and for ever for `critical`, 0 for ever. The agent closes it as `expired` when the time is over, whether a plugin is attached or not.
 [[object.property]]
 name = "expire_ms"
 type = "double"
@@ -366,7 +366,7 @@ since = "0.2.0"
 readonly = true
 
 # The names of the hints the application sent, sorted, including the ones the library reads into other properties. The values are not
-# kept: a shell that honours a hint it knows (`sound-name`, `category`) can tell here that the application asked.
+# kept: a plugin that honours a hint it knows (`sound-name`, `category`) can tell here that the application asked.
 [[object.property]]
 name = "hints"
 type = "list<string>"
@@ -382,7 +382,7 @@ returns = "bytes"
 
 # Tells the application that the user chose the action `action_key`: the specification's `ActionInvoked`. A notification that is not
 # `resident` then closes as `dismissed`. It fails with `not_found` for a key the notification has no action for. The library sends no
-# activation token: see `design/contrib-services.md`, "Phase 4", for why a shell cannot mint one a compositor accepts.
+# activation token: see `design/contrib-services.md`, "Phase 4", for why a plugin cannot mint one a compositor accepts.
 [[object.method]]
 name = "invoke"
 since = "0.2.0"

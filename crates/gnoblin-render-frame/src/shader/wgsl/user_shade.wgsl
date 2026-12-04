@@ -1,6 +1,6 @@
-// What a user shader pass adds after the shell's source: the body the shared entry point calls.
+// What a user shader pass adds after the plugin's source: the body the shared entry point calls.
 //
-// `effect` is the shell's function. It gets the node's own premultiplied colour at this point
+// `effect` is the plugin's function. It gets the node's own premultiplied colour at this point
 // of the layer (`c`), the point as a coordinate over the layer's rectangle with (0, 0) at the
 // top-left (`uv`), the eight numbers it was given (`p`) and the pass's time in seconds (`t`),
 // and returns a premultiplied colour.

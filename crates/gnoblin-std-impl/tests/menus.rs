@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 //! The window menu of `libgnoblin-std`, held to the recorded fixtures.
 //!
-//! Each test replays a recorded `menus_*` scenario of the TypeScript library as a shell written over the object protocol: the same
+//! Each test replays a recorded `menus_*` scenario of the TypeScript library as a plugin written over the object protocol: the same
 //! windows, the same requests, keys and presses sent by the fake compositor, the same steps. What the fixture recorded of the TypeScript
 //! run is what the native run must find at every step (`ui/rig.rs` says what is compared).
 //!
@@ -27,13 +27,13 @@ use rig::{LEFT, RIGHT, Rig, W, b, callback, d, js, t};
 const FRAME: usize = 7;
 
 /// A desktop of 1000 by 800 with `windows` windows as the oracle's menu scenarios had them (400 by 300), the desktop's workspaces
-/// open, and the window menu started with the keyboard move and resize the policy gave the TypeScript shell.
-fn shell(name: &'static str, windows: u64) -> (Rig, W) {
-    shell_with(name, windows, &[], &[])
+/// open, and the window menu started with the keyboard move and resize the policy gave the TypeScript plugin.
+fn plugin(name: &'static str, windows: u64) -> (Rig, W) {
+    plugin_with(name, windows, &[], &[])
 }
 
-/// As [`shell`], for a scenario in which the TypeScript lock screen made canvases in the steps `steps` and set the `extra` properties.
-fn shell_with(name: &'static str, windows: u64, steps: &[&str], extra: &[(u64, &str)]) -> (Rig, W) {
+/// As [`plugin`], for a scenario in which the TypeScript lock screen made canvases in the steps `steps` and set the `extra` properties.
+fn plugin_with(name: &'static str, windows: u64, steps: &[&str], extra: &[(u64, &str)]) -> (Rig, W) {
     let mut rig = Rig::with_plain_windows(name, 1000.0, 800.0, windows);
     let mut shared = vec![(21, "decorations_available")];
     shared.extend_from_slice(extra);
@@ -203,7 +203,7 @@ fn probe(rig: &mut Rig, canvas: &W) {
 
 #[test]
 fn card_geometry_and_paint() {
-    let (mut rig, menus) = shell("menus_card", 1);
+    let (mut rig, menus) = plugin("menus_card", 1);
     rig.settle();
     rig.step("boot");
     ask(&mut rig, &menus, 3, 300.0, 200.0, "open_at_anchor");
@@ -291,7 +291,7 @@ fn coordinates(value: &Val) -> Value {
 
 #[test]
 fn keyboard_navigation() {
-    let (mut rig, menus) = shell("menus_keys", 1);
+    let (mut rig, menus) = plugin("menus_keys", 1);
     rig.settle();
     rig.step("boot");
     ask(&mut rig, &menus, 3, 50.0, 50.0, "open");
@@ -447,7 +447,7 @@ fn keyboard_navigation() {
 
 #[test]
 fn pointer_selection_and_press() {
-    let (mut rig, menus) = shell("menus_pointer", 1);
+    let (mut rig, menus) = plugin("menus_pointer", 1);
     rig.settle();
     rig.step("boot");
     set(&mut rig, 3, "maximised", MirrorValue::Bool(true));
@@ -487,7 +487,7 @@ fn pointer_selection_and_press() {
 
 #[test]
 fn workspace_submenu() {
-    let (mut rig, menus) = shell("menus_submenu", 1);
+    let (mut rig, menus) = plugin("menus_submenu", 1);
     for id in ["1", "2", "3"] {
         let workspace = rig.make("workspace", &[("id", t(id))]);
         rig.make("workspaces", &[]).call("add", &[workspace.val()]);
@@ -562,7 +562,7 @@ fn workspace_id(rig: &Rig, node: u64) -> String {
 
 #[test]
 fn entries_run() {
-    let (mut rig, menus) = shell("menus_actions", 2);
+    let (mut rig, menus) = plugin("menus_actions", 2);
     rig.settle();
     rig.step("boot");
     ask(&mut rig, &menus, 3, 50.0, 50.0, "open");
@@ -655,7 +655,7 @@ fn ccall(rig: &Rig, obj: gnoblin_object::Obj, name: &str, args: &[Val]) -> Val {
 
 #[test]
 fn two_menus_do_not_stack_and_a_window_that_goes_closes_its_menu() {
-    let (mut rig, menus) = shell("menus_lifecycle", 2);
+    let (mut rig, menus) = plugin("menus_lifecycle", 2);
     rig.settle();
     rig.step("boot");
     ask(&mut rig, &menus, 3, 50.0, 50.0, "open_first");
@@ -678,9 +678,9 @@ fn two_menus_do_not_stack_and_a_window_that_goes_closes_its_menu() {
 
 #[test]
 fn a_secure_window_gets_a_secure_card_and_the_lock_closes_it() {
-    // The lock screen the TypeScript runtime puts up when the session locks is NpStdShellUi's: its canvases, the lock's `engaged` and the
+    // The lock screen the TypeScript runtime puts up when the session locks is NpStdPluginUi's: its canvases, the lock's `engaged` and the
     // keyboard it takes are not compared.
-    let (mut rig, menus) = shell_with("menus_secure_lock", 2, &["locking_closes"], &[(22, "engaged")]);
+    let (mut rig, menus) = plugin_with("menus_secure_lock", 2, &["locking_closes"], &[(22, "engaged")]);
     rig.settle();
     rig.step("boot");
     set(&mut rig, 3, "secure", MirrorValue::Bool(true));
@@ -698,14 +698,14 @@ fn a_secure_window_gets_a_secure_card_and_the_lock_closes_it() {
     rig.finish();
 }
 
-/// A `menu_provider` the shell implements: the members it defines, by name, run `run` with their name.
+/// A `menu_provider` the plugin implements: the members it defines, by name, run `run` with their name.
 fn provide(rig: &Rig, members: &[&str], run: impl FnMut(&str, &[Val]) -> Result<Val, Fail> + 'static) -> Val {
     rig.implement("menu_provider", members, run)
 }
 
 #[test]
-fn a_shell_changes_the_entries_and_replaces_the_card() {
-    let (mut rig, menus) = shell("menus_scripted", 1);
+fn a_plugin_changes_the_entries_and_replaces_the_card() {
+    let (mut rig, menus) = plugin("menus_scripted", 1);
     let ran: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let comp = rig.comp.clone();
     let title_of = move |client: &str| match comp.value(client.parse().expect("a node"), "title") {
@@ -766,7 +766,7 @@ fn a_shell_changes_the_entries_and_replaces_the_card() {
 
 #[test]
 fn an_entry_that_throws_has_closed_the_menu_first() {
-    let (mut rig, menus) = shell("menus_throwing_entry", 1);
+    let (mut rig, menus) = plugin("menus_throwing_entry", 1);
     let boom = rig.make("menu_entry", &[("label", t("Boom"))]);
     boom.set("run", callback(|_| Err(Fail::err("boom"))));
     let items = Val::List(vec![boom.val()]);
@@ -784,7 +784,7 @@ fn an_entry_that_throws_has_closed_the_menu_first() {
 
 #[test]
 fn the_menu_opens_at_the_pointer() {
-    let (mut rig, menus) = shell("menus_at_the_pointer", 1);
+    let (mut rig, menus) = plugin("menus_at_the_pointer", 1);
     rig.settle();
     rig.step("boot");
     rig.external(21, "pointer_x", MirrorValue::Double(220.0));

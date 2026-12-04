@@ -818,12 +818,12 @@ fn the_tree_hash_tells_apart_trees_that_differ_in_one_sibling_order() {
 
 // ---- Slice 3: ownership, caps, subtree removal ----
 //
-// Ids: the compositor allocates from `COMPOSITOR_ID_BASE` (bit 63 set); the shell's ids
-// are below `SHELL_ID_LIMIT` (bit 63 clear). Owner is the actor that inserted the node.
+// Ids: the compositor allocates from `COMPOSITOR_ID_BASE` (bit 63 set); the plugin's ids
+// are below `PLUGIN_ID_LIMIT` (bit 63 clear). Owner is the actor that inserted the node.
 // A node's `parented_by` is the actor that last gave it a parent (None when unparented).
 
 use gnoblin_render::Actor;
-use gnoblin_render::scene_ids::{COMPOSITOR_ID_BASE, MAX_DEPTH, MAX_NODES, SHELL_ID_LIMIT};
+use gnoblin_render::scene_ids::{COMPOSITOR_ID_BASE, MAX_DEPTH, MAX_NODES, PLUGIN_ID_LIMIT};
 
 fn cid(n: u64) -> NodeId {
     NodeId::new(COMPOSITOR_ID_BASE + n)
@@ -831,10 +831,10 @@ fn cid(n: u64) -> NodeId {
 
 #[test]
 fn id_ranges_cannot_collide() {
-    assert_eq!(SHELL_ID_LIMIT, 1 << 63);
+    assert_eq!(PLUGIN_ID_LIMIT, 1 << 63);
     assert_eq!(COMPOSITOR_ID_BASE, 1 << 63);
     assert!(cid(1).get() >= COMPOSITOR_ID_BASE);
-    assert!(id(1).get() < SHELL_ID_LIMIT);
+    assert!(id(1).get() < PLUGIN_ID_LIMIT);
 }
 
 #[test]
@@ -926,67 +926,70 @@ fn destroy_returns_removed_subtree_in_tree_order() {
 }
 
 #[test]
-fn shell_can_destroy_its_own_node() {
+fn plugin_can_destroy_its_own_node() {
     let mut scene = scene_with_output();
     scene
-        .insert_as(Actor::Shell, id(10), NodeSpec::new(rect(0, 0, 10, 10)))
+        .insert_as(Actor::Plugin, id(10), NodeSpec::new(rect(0, 0, 10, 10)))
         .unwrap();
-    assert_eq!(scene.remove_as(Actor::Shell, id(10)), Ok(vec![id(10)]));
+    assert_eq!(scene.remove_as(Actor::Plugin, id(10)), Ok(vec![id(10)]));
 }
 
 #[test]
-fn shell_destroy_of_compositor_node_is_not_owner() {
+fn plugin_destroy_of_compositor_node_is_not_owner() {
     let mut scene = scene_with_output();
     scene.insert(cid(1), NodeSpec::new(rect(0, 0, 10, 10))).unwrap();
-    assert_eq!(scene.remove_as(Actor::Shell, cid(1)), Err(SceneError::NotOwner(cid(1))));
+    assert_eq!(
+        scene.remove_as(Actor::Plugin, cid(1)),
+        Err(SceneError::NotOwner(cid(1)))
+    );
     assert!(scene.contains(cid(1)));
 }
 
 #[test]
-fn shell_cannot_insert_under_compositor_id_range() {
+fn plugin_cannot_insert_under_compositor_id_range() {
     let mut scene = scene_with_output();
     assert_eq!(
-        scene.insert_as(Actor::Shell, cid(5), NodeSpec::new(rect(0, 0, 1, 1))),
+        scene.insert_as(Actor::Plugin, cid(5), NodeSpec::new(rect(0, 0, 1, 1))),
         Err(SceneError::NotOwner(cid(5)))
     );
 }
 
 #[test]
-fn shell_moves_unparented_compositor_node() {
+fn plugin_moves_unparented_compositor_node() {
     let mut scene = scene_with_output();
     scene
-        .insert_as(Actor::Shell, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
+        .insert_as(Actor::Plugin, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
         .unwrap();
     scene.insert(cid(1), NodeSpec::new(rect(3, 4, 20, 30))).unwrap();
-    scene.reparent_as(Actor::Shell, cid(1), Some(id(10))).unwrap();
+    scene.reparent_as(Actor::Plugin, cid(1), Some(id(10))).unwrap();
     assert_eq!(scene.parent(cid(1)), Some(id(10)));
 }
 
 #[test]
-fn shell_cannot_move_compositor_parented_node_not_owner() {
+fn plugin_cannot_move_compositor_parented_node_not_owner() {
     let mut scene = scene_with_output();
     scene.insert(cid(1), NodeSpec::new(rect(0, 0, 100, 100))).unwrap();
     scene.insert(cid(2), child_of(cid(1), rect(0, 0, 10, 10))).unwrap();
     scene
-        .insert_as(Actor::Shell, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
+        .insert_as(Actor::Plugin, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
         .unwrap();
     assert_eq!(
-        scene.reparent_as(Actor::Shell, cid(2), Some(id(10))),
+        scene.reparent_as(Actor::Plugin, cid(2), Some(id(10))),
         Err(SceneError::NotOwner(cid(2)))
     );
     assert_eq!(scene.parent(cid(2)), Some(cid(1)));
 }
 
 #[test]
-fn shell_moves_node_it_parented() {
+fn plugin_moves_node_it_parented() {
     let mut scene = scene_with_output();
     scene
-        .insert_as(Actor::Shell, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
+        .insert_as(Actor::Plugin, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
         .unwrap();
     scene
-        .insert_as(Actor::Shell, id(11), child_of(id(10), rect(0, 0, 5, 5)))
+        .insert_as(Actor::Plugin, id(11), child_of(id(10), rect(0, 0, 5, 5)))
         .unwrap();
-    scene.reparent_as(Actor::Shell, id(11), None).unwrap();
+    scene.reparent_as(Actor::Plugin, id(11), None).unwrap();
     assert_eq!(scene.parent(id(11)), None);
 }
 
@@ -994,18 +997,18 @@ fn shell_moves_node_it_parented() {
 fn reparent_keeps_id_and_geometry() {
     let mut scene = scene_with_output();
     scene
-        .insert_as(Actor::Shell, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
+        .insert_as(Actor::Plugin, id(10), NodeSpec::new(rect(0, 0, 100, 100)))
         .unwrap();
     scene.insert(cid(1), NodeSpec::new(rect(7, 8, 20, 30))).unwrap();
     let before = scene.bounds(cid(1));
-    scene.reparent_as(Actor::Shell, cid(1), Some(id(10))).unwrap();
+    scene.reparent_as(Actor::Plugin, cid(1), Some(id(10))).unwrap();
     assert!(scene.contains(cid(1)));
     assert_eq!(scene.bounds(cid(1)), before);
 }
 
 #[test]
-fn shell_write_to_compositor_window_property_applies() {
-    // Ownership governs lifecycle and parentage only: the shell places and shows a
+fn plugin_write_to_compositor_window_property_applies() {
+    // Ownership governs lifecycle and parentage only: the plugin places and shows a
     // compositor-owned window by writing its properties, and the write applies.
     let mut scene = scene_with_output();
     scene.insert(cid(1), NodeSpec::new(rect(0, 0, 100, 100))).unwrap();

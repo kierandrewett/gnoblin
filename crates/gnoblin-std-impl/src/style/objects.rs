@@ -7,7 +7,7 @@
 //! writes to the arrays and the elements they handed out is done here by values (read a list, change it, write it back) and by the
 //! list objects, which make the scope's own copy of an inherited list on the first change.
 //!
-//! The one object of each scope and the scope of each core collection a shell asked for the style of are kept in the generation's record
+//! The one object of each scope and the scope of each core collection a plugin asked for the style of are kept in the generation's record
 //! (`generation/`), and go when it retires.
 
 use gnoblin_core_abi::GnoblinCtx;
@@ -347,7 +347,7 @@ fn style_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
     cx.handout(obj)
 }
 
-/// The object of a list of a style, for the shell to edit through.
+/// The object of a list of a style, for the plugin to edit through.
 fn list_val(cx: &mut Cx<'_>, style: Id, list: ListProp) -> Res<Val> {
     let class = match list {
         ListProp::Shadows => "shadow_list",
@@ -494,7 +494,7 @@ fn computed_val(st: &State, client: u64) -> Val {
     ])
 }
 
-/// A style of the scope the library made, as the value that hands it to the shell.
+/// A style of the scope the library made, as the value that hands it to the plugin.
 fn made_style(cx: &mut Cx<'_>, work: impl FnOnce(&mut State) -> StdRes<Id>) -> Res<Val> {
     let id = edit(cx.ctx(), work)?;
     style_val(cx, id)

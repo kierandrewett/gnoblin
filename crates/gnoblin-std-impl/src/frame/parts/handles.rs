@@ -241,7 +241,7 @@ fn origin_on_output(ui: &Ui, cid: Cid) -> Option<(f64, f64)> {
 ///
 /// The distance is taken from the seat's pointer and applied to the rectangle the window had at the press: the handle moves with the side
 /// it holds, so a distance in its own coordinates would be measured from a place that has moved. The press itself is placed on the output
-/// from where the event says it was on the handle ([`origin_on_output`]), not from the seat's pointer: the shell hears a frame's tree
+/// from where the event says it was on the handle ([`origin_on_output`]), not from the seat's pointer: the plugin hears a frame's tree
 /// changes before its events, so a motion that came with the press has already moved the seat's pointer, and a press measured from there
 /// would make that motion no distance at all.
 pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f64, u64), title: &str) -> bool {

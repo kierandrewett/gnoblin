@@ -1394,7 +1394,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     primary.bind_with(
         "Super+c",
         Some(|g: &Gnoblin, _event: BindingEvent| {
-            let count = g.shell_with(
+            let count = g.plugin_with(
                 "ls ~/Downloads | wc -l",
                 Some(&SpawnOptions {
                     cwd: None,

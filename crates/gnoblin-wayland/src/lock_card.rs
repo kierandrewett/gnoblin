@@ -4,29 +4,29 @@
 //! The card itself (its drawing and its entry) is the composition root's: it is a dialog like the passphrase dialog
 //! (`gnoblin-compositor`, `ipc/lock_card.rs`). This module is the part that has to live where the lock lives. It
 //! decides when the card is wanted, draws it over the cover, takes every key while it is up, and runs the password
-//! through the same PAM check the shell's `authenticate` call uses. The rules, each with its test:
+//! through the same PAM check the plugin's `authenticate` call uses. The rules, each with its test:
 //!
 //! - **Only the compositor's own lock.** The card serves a lock taken through the `lock` node (the screensaver service,
 //!   `gnoblin lock`): there the compositor owns the unlock. An `ext-session-lock-v1` client's lock belongs to that
 //!   client, which draws its own screen and checks its own password; the card is never drawn over it.
-//! - **Only when a shell holds the lock screen's lease, and not otherwise.** A shell that holds the tree and has
+//! - **Only when a plugin holds the lock screen's lease, and not otherwise.** A plugin that holds the tree and has
 //!   `engaged` the lock draws the screen and takes the keys, and renews its lease on it with the lock node's `heartbeat`
 //!   call while the screen is alive (it paints, and no password check it sent is left unanswered). `engaged` alone is
-//!   a claim, and a shell that engaged and then hung, or whose lock frame throws every frame, or whose check was lost,
+//!   a claim, and a plugin that engaged and then hung, or whose lock frame throws every frame, or whose check was lost,
 //!   would hold the lock UI with nothing to type into; a lease that is not renewed for [`LOCK_UI_LEASE_MS`] lapses and
-//!   the screen counts as not held. With no shell attached the card is wanted at once. With one attached, or one whose
+//!   the screen counts as not held. With no plugin attached the card is wanted at once. With one attached, or one whose
 //!   lease lapsed, the card waits [`LOCK_UI_GRACE_MS`] for it to engage or renew, and again after it lets go (a
-//!   reload's generation swap), so a shell that is merely slow, or reloading, does not flash the card. A shell that
-//!   detaches releases `engaged` here, so the next shell starts from a lock nobody holds and the card is back the
+//!   reload's generation swap), so a plugin that is merely slow, or reloading, does not flash the card. A plugin that
+//!   detaches releases `engaged` here, so the next plugin starts from a lock nobody holds and the card is back the
 //!   moment the old one is gone.
 //!   The screen counts as held only while the seat's keyboard focus is on a node under the `lock` node that takes input
-//!   (its entry). A shell that renews its lease on time but has lost the keyboard (a window that arrived under the lock
+//!   (its entry). A plugin that renews its lease on time but has lost the keyboard (a window that arrived under the lock
 //!   took the seat's focus, or a script moved it) holds a screen no key reaches, and nobody could type a password into
 //!   it, so the card takes the keys [`LOCK_UI_GRACE_MS`] after the keyboard left the screen.
 //! - **Not scriptable.** The card is a [`Modal`] only the composition root can set, through [`ControlHandle`] and not
 //!   through the tree. It is drawn after everything else in the frame, so no canvas is drawn over it, and while it is
-//!   up every key and button goes to it and to nothing else: no shell node, no client and no binding hears the password.
-//! - **The cover and the input gate are untouched.** The card is drawn over the cover and the shell's lock screen; the
+//!   up every key and button goes to it and to nothing else: no plugin node, no client and no binding hears the password.
+//! - **The cover and the input gate are untouched.** The card is drawn over the cover and the plugin's lock screen; the
 //!   lock state machine, the embargo and the barrier never see it. It is cleared the moment the lock leaves the locked
 //!   state, so no keystroke of the next session goes to a card that is gone.
 //!
@@ -43,15 +43,15 @@ use crate::session_lock::internal_locker;
 use crate::state::State;
 use crate::tree_frame::TreeAnswer;
 
-/// How long the shell has to hold the lock screen before the card is drawn over the cover, in session milliseconds.
+/// How long the plugin has to hold the lock screen before the card is drawn over the cover, in session milliseconds.
 pub const LOCK_UI_GRACE_MS: u64 = 1_000;
 
-/// How long a shell's lease on the lock screen lasts, in session milliseconds: the stock lock screen renews it twice
+/// How long a plugin's lease on the lock screen lasts, in session milliseconds: the stock lock screen renews it twice
 /// as often as this at least, so a lease that lapses is a screen that stopped, not one that is between two beats. The
 /// card follows [`LOCK_UI_GRACE_MS`] after the lapse.
 pub const LOCK_UI_LEASE_MS: u64 = 2_000;
 
-/// The token the card's password check runs under. A shell's tokens are its own counter, and the shell's checks
+/// The token the card's password check runs under. A plugin's tokens are its own counter, and the plugin's checks
 /// are refused when they name this one, so an answer under it is always the card's.
 pub(crate) const CARD_TOKEN: u64 = u64::MAX;
 
@@ -102,10 +102,10 @@ pub(crate) struct LockCardTables {
     card: Option<Modal>,
     events: Vec<ModalEvent>,
     answers: Vec<LockCardAnswer>,
-    /// Since when no shell has held the lock screen while the lock stood.
+    /// Since when no plugin has held the lock screen while the lock stood.
     absent_since: Option<Tick>,
-    /// The last time the shell renewed its lease on the lock screen, or when the lock was first seen engaged. `None`
-    /// while no shell has engaged it.
+    /// The last time the plugin renewed its lease on the lock screen, or when the lock was first seen engaged. `None`
+    /// while no plugin has engaged it.
     beat: Option<Tick>,
 }
 
@@ -116,15 +116,15 @@ impl State {
         self.lock.state() == LockState::Locked && self.lock.locker() == Some(internal_locker())
     }
 
-    /// Whether a shell holds the lock screen: it holds the tree, has engaged the lock, its lease on it has not lapsed,
-    /// and the keyboard is on the screen's entry. A lock first seen engaged starts the lease, so the shell has
+    /// Whether a plugin holds the lock screen: it holds the tree, has engaged the lock, its lease on it has not lapsed,
+    /// and the keyboard is on the screen's entry. A lock first seen engaged starts the lease, so the plugin has
     /// [`LOCK_UI_LEASE_MS`] to renew it.
     ///
-    /// The last condition is what makes a healthy shell no guarantee that somebody takes the password. A shell that
+    /// The last condition is what makes a healthy plugin no guarantee that somebody takes the password. A plugin that
     /// beats on time but has lost the keyboard (a window that arrived under the lock took the seat's focus, or a script
     /// moved it) holds a screen that no key reaches, and the lease alone would keep the card away for as long as the
-    /// shell stayed healthy: a session nobody can unlock. With no node to give the keys to, the screen holds nothing,
-    /// and the card takes them after [`LOCK_UI_GRACE_MS`] whatever the shell is doing. The lease clock is the shell's
+    /// plugin stayed healthy: a session nobody can unlock. With no node to give the keys to, the screen holds nothing,
+    /// and the card takes them after [`LOCK_UI_GRACE_MS`] whatever the plugin is doing. The lease clock is the plugin's
     /// own and does not restart when only the keyboard moves.
     fn lock_ui_held(&mut self) -> bool {
         if !(self.composer.holder_attached() && self.composer.lock_ui_engaged()) {
@@ -132,11 +132,11 @@ impl State {
             return false;
         }
         let beat = *self.lock_card.beat.get_or_insert(self.clock);
-        self.clock.since(beat) < LOCK_UI_LEASE_MS && self.composer.shell_lock_key_target().is_some()
+        self.clock.since(beat) < LOCK_UI_LEASE_MS && self.composer.plugin_lock_key_target().is_some()
     }
 
-    /// Renews the shell's lease on the lock screen, as many times as it called `heartbeat` since the last frame. A
-    /// heartbeat from a shell that has not engaged the lock renews nothing: its lease starts when it engages.
+    /// Renews the plugin's lease on the lock screen, as many times as it called `heartbeat` since the last frame. A
+    /// heartbeat from a plugin that has not engaged the lock renews nothing: its lease starts when it engages.
     pub(crate) fn renew_lock_ui_lease(&mut self, beats: usize) {
         if beats > 0 && self.composer.holder_attached() && self.composer.lock_ui_engaged() {
             self.lock_card.beat = Some(self.clock);
@@ -205,7 +205,7 @@ impl State {
         }
     }
 
-    /// Checks the password the card sent, through the same worker, rate limiter and unlock path as the shell's
+    /// Checks the password the card sent, through the same worker, rate limiter and unlock path as the plugin's
     /// `authenticate` call. The answer is the card's to take; the session unlocks on an accepted one.
     pub(crate) fn lock_card_submit(&mut self, password: SecretText) {
         let locked = self.lock_is_held();
@@ -234,8 +234,8 @@ impl State {
         self.lock_card.beat = None;
     }
 
-    /// A shell that no longer holds the tree no longer holds the lock screen: its `engaged` is released, so the card
-    /// is wanted at once and the next shell starts from a lock nobody holds.
+    /// A plugin that no longer holds the tree no longer holds the lock screen: its `engaged` is released, so the card
+    /// is wanted at once and the next plugin starts from a lock nobody holds.
     pub(crate) fn release_dead_lock_screen(&mut self) {
         if !self.composer.holder_attached() && self.composer.lock_ui_engaged() {
             self.composer.release_lock_engaged();

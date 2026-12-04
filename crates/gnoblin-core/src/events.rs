@@ -20,7 +20,7 @@ use crate::generated::{Screen, Window};
 use crate::gnoblin::{CALLS, Host, Subscription, drop_slot};
 use crate::owned::Value;
 use crate::tree::Node;
-use crate::value::{Class, MemberKind, NodeId, ShellValue, SignalEvent};
+use crate::value::{Class, MemberKind, NodeId, PluginValue, SignalEvent};
 
 /// A closure behind a `user` pointer, with the generation's handle to build nodes from.
 pub(crate) struct Slot<F> {
@@ -31,7 +31,7 @@ pub(crate) struct Slot<F> {
 /// What the core says about a change of the tree, borrowed for the callback.
 pub(crate) struct NodeNotice<'a> {
     pub node: NodeId,
-    pub value: Option<ShellValue<'a>>,
+    pub value: Option<PluginValue<'a>>,
 }
 
 unsafe extern "C" fn node_tramp<F: FnMut(&Host, &NodeNotice<'_>)>(
@@ -49,8 +49,8 @@ unsafe extern "C" fn node_tramp<F: FnMut(&Host, &NodeNotice<'_>)>(
     let value = if event.value.is_null() {
         None
     } else {
-        // SAFETY: a change's value is valid until the callback returns, which is what `ShellValue::from_raw` needs.
-        Some(unsafe { ShellValue::from_raw(&*event.value) })
+        // SAFETY: a change's value is valid until the callback returns, which is what `PluginValue::from_raw` needs.
+        Some(unsafe { PluginValue::from_raw(&*event.value) })
     };
     let notice = NodeNotice {
         node: NodeId(event.node),
@@ -107,15 +107,15 @@ impl NodeEvent {
     /// text, dx, dy, request, pressed.
     fn from_signal(event: &SignalEvent<'_>) -> Option<(NodeEvent, String)> {
         let text = |index: usize| match event.value(index) {
-            Some(ShellValue::Text(text)) => text.to_owned(),
+            Some(PluginValue::Text(text)) => text.to_owned(),
             _ => String::new(),
         };
         let number = |index: usize| match event.value(index) {
-            Some(ShellValue::Double(value)) => value,
+            Some(PluginValue::Double(value)) => value,
             _ => 0.0,
         };
         let uint = |index: usize| match event.value(index) {
-            Some(ShellValue::Uint(value)) => value,
+            Some(PluginValue::Uint(value)) => value,
             _ => 0,
         };
         if event.len() < 13 {
@@ -133,7 +133,7 @@ impl NodeEvent {
                 text: text(8),
                 dx: number(9),
                 dy: number(10),
-                pressed: matches!(event.value(12), Some(ShellValue::Bool(true))),
+                pressed: matches!(event.value(12), Some(PluginValue::Bool(true))),
             },
             request,
         ))
@@ -263,7 +263,7 @@ impl Host {
         let window = self.class("window")?;
         let property = self.member(window, MemberKind::Property, property)?;
         self.on_change_raw(None, window, property.id, move |g, notice| {
-            if let Some(ShellValue::Text(text)) = &notice.value {
+            if let Some(PluginValue::Text(text)) = &notice.value {
                 f(g, &Window::new(g.clone(), notice.node), text).settle(g, what);
             }
         })
@@ -309,7 +309,7 @@ impl Host {
         let seat_class = self.class("seat")?;
         let property = self.member(seat_class, MemberKind::Property, "focus")?;
         self.on_change_raw(None, seat_class, property.id, move |g, notice| {
-            if let Some(ShellValue::Node(node)) = &notice.value {
+            if let Some(PluginValue::Node(node)) = &notice.value {
                 if *node == NodeId::NIL {
                     f(g, None).settle(g, "on_focus_changed");
                 } else {

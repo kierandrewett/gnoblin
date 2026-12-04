@@ -13,7 +13,7 @@
 //! `Pass::Filter` grades everything the layer paints (shadows, background, inset shadows, content, borders) and may blur it.
 //!
 //! - A grade alone grades each piece as it is drawn. A solid colour is graded on the CPU by [`grade::apply`], exactly, and
-//!   the layer's pixels in the surface pass by `gnoblin_grade`; a shell's shader pass grades its own result.
+//!   the layer's pixels in the surface pass by `gnoblin_grade`; a plugin's shader pass grades its own result.
 //! - A blur draws the pieces into a *picture* of
 //!   their own at the layer's painted extent grown by the blur's reach, blurs the picture with the same sweeps as the
 //!   backdrop blur, and composes it over the frame with the layer's tint and opacity, graded as one. It is not clipped by

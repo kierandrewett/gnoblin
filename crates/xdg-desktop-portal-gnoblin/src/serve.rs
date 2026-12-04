@@ -8,8 +8,8 @@
 //!
 //! # The order, and why
 //!
-//! 1. **The backends from the shell, if there is one.** Every interface can need the shell, so
-//!    it is built into the backends before anything is exported. Without a shell the portal
+//! 1. **The backends from the plugin, if there is one.** Every interface can need the plugin, so
+//!    it is built into the backends before anything is exported. Without a plugin the portal
 //!    still starts: it serves what needs no prompt and refuses the rest.
 //! 2. **The objects, then the name.** A caller that resolves the name must find an object
 //!    behind it; a name without an object is a method call that never answers. The objects
@@ -31,7 +31,7 @@ use zbus::fdo::RequestNameReply;
 use crate::backends::{Backends, CaptureBackend, EisBackend, Missing};
 use crate::capture_relay::CaptureRelay;
 use crate::consent::Host;
-use crate::host::{IpcHost, IpcLoop, NoShell};
+use crate::host::{IpcHost, IpcLoop, NoPlugin};
 use crate::iface::{BUS_NAME, Portal};
 use crate::log;
 
@@ -62,7 +62,7 @@ pub const BUS_OWNED_ARGUMENT: &str = "--session-bus-owned";
 
 /// Export the objects, own the bus name and serve until the bus connection ends.
 ///
-/// `shell` is the privileged compositor connection and the loop that reads it. `ready` is
+/// `plugin` is the privileged compositor connection and the loop that reads it. `ready` is
 /// called once the portal is serving, and also when another portal already owns the name and
 /// this one is about to leave: either way the caller's start sequence may go on.
 ///
@@ -72,7 +72,7 @@ pub const BUS_OWNED_ARGUMENT: &str = "--session-bus-owned";
 /// instance owning it, or a loop thread that could not be started.
 pub async fn serve<T>(
     connection: Connection,
-    shell: Option<(IpcHost, IpcLoop<T>)>,
+    plugin: Option<(IpcHost, IpcLoop<T>)>,
     options: ServeOptions,
     ready: &mut dyn FnMut(),
 ) -> Result<(), Box<dyn std::error::Error>>
@@ -80,14 +80,14 @@ where
     T: Transport + Send + 'static,
 {
     let bus_owned = options.bus_owned;
-    let (host, loop_, capture, eis) = match shell {
+    let (host, loop_, capture, eis) = match plugin {
         Some((host, loop_)) => {
             let capture = Arc::new(CaptureRelay::new(host.clone(), options.pictures)) as Arc<dyn CaptureBackend>;
             let eis = Arc::new(crate::eis_relay::EisRelay::new(host.clone())) as Arc<dyn EisBackend>;
             (Box::new(host) as Box<dyn Host>, Some(loop_), capture, eis)
         }
         None => (
-            Box::new(NoShell) as Box<dyn Host>,
+            Box::new(NoPlugin) as Box<dyn Host>,
             None,
             Arc::new(Missing) as Arc<dyn CaptureBackend>,
             Arc::new(Missing) as Arc<dyn EisBackend>,

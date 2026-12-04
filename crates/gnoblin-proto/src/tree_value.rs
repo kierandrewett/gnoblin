@@ -194,7 +194,7 @@ pub struct ValueSlots<'a> {
     bytes: &'a mut Vec<u8>,
 }
 
-/// A wire record that carries a tree value: an `op` (a `set` the shell sends) and a `change` (a `set` the compositor
+/// A wire record that carries a tree value: an `op` (a `set` the plugin sends) and a `change` (a `set` the compositor
 /// publishes, and each property of a snapshot node). Sealed: the records are the schema's.
 pub trait ValueRecord: sealed::Sealed {
     /// The record's `value_*` fields.

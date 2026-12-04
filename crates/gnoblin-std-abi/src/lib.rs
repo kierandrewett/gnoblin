@@ -1,8 +1,8 @@
-//! The C ABI between a shell and `libgnoblin-std`.
+//! The C ABI between a plugin and `libgnoblin-std`.
 //!
 //! `libgnoblin-std.so.1` is the optional library above the core: the object model of a desktop (clients, collections,
 //! workspaces, layouts). It is reached the way the core is, through one versioned table of function pointers behind a few
-//! exported symbols (`exports.txt`), so a function added in a later minor is invisible to a shell built against an earlier one
+//! exported symbols (`exports.txt`), so a function added in a later minor is invisible to a plugin built against an earlier one
 //! instead of changing whether it loads. This crate is the std
 //! half of its code.
 //!
@@ -47,7 +47,7 @@ pub const NEXT_MINOR_FEATURE: bool = cfg!(feature = "next-minor");
 /// True when the crate was built with the test-only `next-major` feature. `cargo xtask abi-check` refuses such a build too.
 pub const NEXT_MAJOR_FEATURE: bool = cfg!(feature = "next-major");
 
-/// The SONAME of the std library, and so the name a std shell records as NEEDED.
+/// The SONAME of the std library, and so the name a std plugin records as NEEDED.
 pub const SONAME: &str = "libgnoblin-std.so.1";
 
 /// The name the linker is told to link (`-lgnoblin-std`).
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn the_soname_follows_the_core_naming_rule() {
-        // The test knob `next-major` changes the version a library reports and not the file name shells record.
+        // The test knob `next-major` changes the version a library reports and not the file name plugins record.
         assert_eq!(SONAME, format!("lib{LINK_NAME}.so.1"));
         assert_eq!(ABI_MAJOR, if NEXT_MAJOR_FEATURE { 2 } else { 1 });
     }

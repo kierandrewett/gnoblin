@@ -1,24 +1,24 @@
-//! An in-memory compositor behind the [`TreeLink`] seam: the fake every shell runtime's tests share.
+//! An in-memory compositor behind the [`TreeLink`] seam: the fake every plugin runtime's tests share.
 //!
-//! [`FakeCompositor`] answers a shell's transaction the way the real compositor does, with the real compositor's own
+//! [`FakeCompositor`] answers a plugin's transaction the way the real compositor does, with the real compositor's own
 //! pieces: the ops are read with the tree's wire codec (`gnoblin_render::tree_wire`), checked with the revision rule
 //! (`gnoblin_render::tree_revision`) and applied by the validator (`gnoblin_render::transaction::validate_and_apply`) to a
 //! scene, against the schema catalog's `tree` classes (`gnoblin_render::tree_classes`). A write the real compositor
 //! refuses (`read-only`, `wrong-type`, `unknown-member`, a stale base, ...) is refused here with the same code and op, and
 //! the change batch of an applied one is written with the same codec. The compositor's own writes (a window's title, a
 //! seat's pointer) go through the compositor's write rule (`gnoblin_render::transaction::compositor_set`), so a test
-//! cannot give the shell a value the compositor would never hold. A `shader` effect is taken as the compositor takes it:
+//! cannot give the plugin a value the compositor would never hold. A `shader` effect is taken as the compositor takes it:
 //! while user shaders are on (the compositor's default, until a seat's `user_shaders` says `false`), with its source
 //! compiled by the renderers' validator (`gnoblin_render_frame::shader::user`). The frame-cost watchdog, which refuses a
 //! source after frames over budget, has nothing to watch: the fake draws no frames.
 //!
 //! Beside the rules it can be made to misbehave in the ways a link to the real one does ([`Fault`]: a stale base raced by
-//! a batch, a late or dead link), and to give the refusals a shell must handle that no write of a working shell draws. It
-//! also keeps what the shell did to it (the ops it sent, the seat claims it holds) so a test asserts on the compositor's
-//! side. It is shared by the suites of the native shell core (`gnoblin-core-impl`) and the native std (`gnoblin-std-impl`), so
+//! a batch, a late or dead link), and to give the refusals a plugin must handle that no write of a working plugin draws. It
+//! also keeps what the plugin did to it (the ops it sent, the seat claims it holds) so a test asserts on the compositor's
+//! side. It is shared by the suites of the native plugin core (`gnoblin-core-impl`) and the native std (`gnoblin-std-impl`), so
 //! there is one fake.
 //!
-//! The fake is single-threaded (`Rc`): a test drives it from the thread that runs the shell.
+//! The fake is single-threaded (`Rc`): a test drives it from the thread that runs the plugin.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -60,7 +60,7 @@ pub struct Node {
     pub props: BTreeMap<String, MirrorValue>,
 }
 
-/// A call the shell sent, with the secret text it carried.
+/// A call the plugin sent, with the secret text it carried.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentCall {
     pub node: u64,
@@ -70,7 +70,7 @@ pub struct SentCall {
     pub text: String,
 }
 
-/// A `measure` call the shell sent.
+/// A `measure` call the plugin sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Measure {
     pub token: u64,
@@ -79,7 +79,7 @@ pub struct Measure {
     pub text: String,
 }
 
-/// A claim the shell holds on a seat: a chord, a gesture, a device, the buttons of a pointer or an input grab, by the id it
+/// A claim the plugin holds on a seat: a chord, a gesture, a device, the buttons of a pointer or an input grab, by the id it
 /// allocated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Claim {
@@ -105,11 +105,11 @@ pub struct Drag {
 }
 
 /// How the fake answers a transaction other than by the compositor's rules, or how the link behaves around it. Faults are
-/// queued with [`FakeCompositor::fault`] and each one takes the next transaction the shell sends, in order; once the
+/// queued with [`FakeCompositor::fault`] and each one takes the next transaction the plugin sends, in order; once the
 /// queue is empty every transaction meets the rules again.
 #[derive(Clone, Debug)]
 pub enum Fault {
-    /// `stale-base`: a batch the shell had not read changed a node the transaction names. `racing` is that batch: the
+    /// `stale-base`: a batch the plugin had not read changed a node the transaction names. `racing` is that batch: the
     /// compositor publishes it (the serial moves, the node's change is announced) and then refuses, applying nothing.
     /// `failed_op` is the index of the first op on a node `racing` changed when it is `None`, as the real check names
     /// it; `Some(-1)` is the refusal of a base older than the history the compositor keeps, which names no op.
@@ -118,16 +118,16 @@ pub enum Fault {
         racing: Vec<MirrorChange>,
     },
     /// `unknown-node` at `failed_op`, after the compositor destroyed `destroyed` and published it, for a test of how the
-    /// shell takes that code on a call. The compositor's rules answer that race `stale-base` (see [`Fault::StaleBase`]);
-    /// `unknown-node` reaches a shell only for a node it never read, which no working shell names.
+    /// plugin takes that code on a call. The compositor's rules answer that race `stale-base` (see [`Fault::StaleBase`]);
+    /// `unknown-node` reaches a plugin only for a node it never read, which no working plugin names.
     UnknownNode { failed_op: i64, destroyed: u64 },
     /// A refusal for a reason that is the script's and not the base's, spelled as the compositor's table spells it
-    /// (`read-only`, `not-finite`, `too-large`, `bad-value`, ...), for a test of how the shell takes a code that no write
-    /// of a working shell draws from the rules. `failed_op` is the first op that failed, or `-1` for the whole batch. It
+    /// (`read-only`, `not-finite`, `too-large`, `bad-value`, ...), for a test of how the plugin takes a code that no write
+    /// of a working plugin draws from the rules. `failed_op` is the first op that failed, or `-1` for the whole batch. It
     /// applies nothing and publishes nothing, so no newer base cures it: the same op sent again is refused again.
     Refuse { code: &'static str, failed_op: i64 },
     /// The compositor applies the transaction and answers it, but nothing it says from now on (this answer and
-    /// everything behind it, in order) reaches the shell until the shell has polled `polls` times: a compositor that
+    /// everything behind it, in order) reaches the plugin until the plugin has polled `polls` times: a compositor that
     /// is slow to answer.
     Late { polls: usize },
     /// The link dies as the transaction is sent: nothing is applied and `transact` fails, as a write to a socket the
@@ -160,7 +160,7 @@ impl ShaderCheck for ShaderGate {
 }
 
 pub struct Compositor {
-    /// The tree as the shell is told of it: every node, its parent, children and values. A test reads it; it writes a value
+    /// The tree as the plugin is told of it: every node, its parent, children and values. A test reads it; it writes a value
     /// through [`FakeCompositor::preset`] or [`FakeCompositor::external_set`], which keep [`Compositor::scene`] with it.
     pub nodes: BTreeMap<u64, Node>,
     /// The same tree as the compositor's scene, which the validator checks a transaction against.
@@ -170,7 +170,7 @@ pub struct Compositor {
     /// The claims made and not given up, in the order they were made.
     pub claims: Vec<Claim>,
     pub serial: u64,
-    /// The ops of each transaction the shell sent, in order.
+    /// The ops of each transaction the plugin sent, in order.
     pub sent: Vec<Vec<TxOp>>,
     pub measures: Vec<Measure>,
     pub queue: Vec<TreeIncoming>,
@@ -185,12 +185,12 @@ pub struct Compositor {
     /// How many of the batches the compositor publishes next are lost on the way.
     pub drop_batches: usize,
     /// Refuse every `n`th transaction `stale-base`, naming no op, and apply the others; `0` refuses none. A refusal of
-    /// that kind changes nothing the shell can read, so a suite that passes without it passes with it too. Set from
+    /// that kind changes nothing the plugin can read, so a suite that passes without it passes with it too. Set from
     /// `GNOBLIN_FAKE_REFUSE_EVERY`, so a whole suite can be run with refusals turned on.
     pub refuse_every: usize,
     /// How many transactions have landed (refused ones included), for `refuse_every`.
     pub landed: usize,
-    /// The claim calls the shell made, in order, unclaims included: `(method, id, second, text)`.
+    /// The claim calls the plugin made, in order, unclaims included: `(method, id, second, text)`.
     pub claim_calls: Vec<(String, i64, i64, String)>,
     /// The claims the compositor refused, as `(method, text)`: while [`Compositor::refuse_duplicate_claims`] is set, a
     /// claim of a chord, a gesture or a device that another live claim on the same seat holds.
@@ -199,7 +199,7 @@ pub struct Compositor {
     pub refuse_duplicate_claims: bool,
     /// The pointer chord drags in flight, by claim id.
     pub drags: BTreeMap<i64, Drag>,
-    /// How many of the transactions the shell sent [`FakeCompositor::take_ops`] has handed over already.
+    /// How many of the transactions the plugin sent [`FakeCompositor::take_ops`] has handed over already.
     pub reported: usize,
     /// While set, a transaction is recorded and held until [`FakeCompositor::release`], as a real compositor echoes
     /// them later.
@@ -359,7 +359,7 @@ impl Compositor {
                     .check(tx.base_serial, self.serial, &[], &transaction)
                     .map(|()| transaction)
             })
-            .and_then(|transaction| validate_and_apply(&mut self.scene, &*CLASSES, Actor::Shell, transaction));
+            .and_then(|transaction| validate_and_apply(&mut self.scene, &*CLASSES, Actor::Plugin, transaction));
         let applied = match applied {
             Ok(applied) => applied,
             Err(refusal) => return self.refuse(refusal),
@@ -367,7 +367,7 @@ impl Compositor {
         for call in &applied.calls {
             self.call(call);
         }
-        // The shell stamps a transaction with the serial after its base; a batch of the compositor's own may have taken
+        // The plugin stamps a transaction with the serial after its base; a batch of the compositor's own may have taken
         // that serial, and then the change goes out at the next one.
         let serial = tx.serial.max(self.serial + u64::from(!applied.changes.is_empty()));
         self.stamp(serial, &applied.changes);
@@ -430,7 +430,7 @@ impl Compositor {
         self.deliver(serial, changes);
     }
 
-    /// Queues a batch of changes for the shell, unless a drop is pending: then the batch is lost, and the one after it
+    /// Queues a batch of changes for the plugin, unless a drop is pending: then the batch is lost, and the one after it
     /// skips its serial.
     fn deliver(&mut self, serial: u64, changes: Vec<MirrorChange>) {
         if self.drop_batches > 0 {
@@ -440,7 +440,7 @@ impl Compositor {
         self.queue.push(TreeIncoming::Changes { serial, changes });
     }
 
-    /// Keeps a change the scene took in the tree the shell is told of.
+    /// Keeps a change the scene took in the tree the plugin is told of.
     fn apply_change(&mut self, change: &MirrorChange) {
         match change.kind {
             MirrorChangeKind::Created => {
@@ -474,7 +474,7 @@ impl Compositor {
         }
     }
 
-    /// Removes `node` and its subtree from the tree the shell is told of.
+    /// Removes `node` and its subtree from the tree the plugin is told of.
     fn remove(&mut self, node: u64) {
         let removed = self.subtree(node);
         self.detach(node);
@@ -484,25 +484,25 @@ impl Compositor {
     }
 
     /// A node the compositor holds already, as at boot or as it maps one: in both trees, under `parent` (`0` for none),
-    /// with `props` written as the compositor writes them. A window is placed under its parent as a shell places one, so
-    /// the shell may move it; any other node is parented by the compositor, which the shell may not undo.
+    /// with `props` written as the compositor writes them. A window is placed under its parent as a plugin places one, so
+    /// the plugin may move it; any other node is parented by the compositor, which the plugin may not undo.
     ///
     /// # Panics
     ///
     /// The scene refuses the node or one of its values: a fixture the real compositor could not hold.
     fn place(&mut self, id: u64, parent: u64, class: &str, props: Vec<(String, MirrorValue)>) {
         let node = NodeId::new(id);
-        let placed_by_shell = class == "window";
+        let placed_by_plugin = class == "window";
         let mut spec = NodeSpec::new(Rect::new(0, 0, 0, 0));
-        if parent != 0 && !placed_by_shell {
+        if parent != 0 && !placed_by_plugin {
             spec.parent = Some(NodeId::new(parent));
         }
         self.scene
             .insert(node, spec)
             .and_then(|()| self.scene.set_class(node, Some(class.to_owned())))
             .and_then(|()| {
-                if parent != 0 && placed_by_shell {
-                    self.scene.reparent_as(Actor::Shell, node, Some(NodeId::new(parent)))
+                if parent != 0 && placed_by_plugin {
+                    self.scene.reparent_as(Actor::Plugin, node, Some(NodeId::new(parent)))
                 } else {
                     Ok(())
                 }
@@ -530,7 +530,7 @@ impl Compositor {
     /// # Panics
     ///
     /// The rule refuses the value (a kind or a reference the schema does not allow): a value the real compositor never
-    /// holds, so a test that gives it to the shell tests nothing real.
+    /// holds, so a test that gives it to the plugin tests nothing real.
     fn write(&mut self, node: u64, key: &str, value: MirrorValue) {
         let shaders = self.shaders();
         let Some(entry) = self.nodes.get_mut(&node) else {
@@ -626,7 +626,7 @@ impl Compositor {
     }
 }
 
-/// The changes the scene took, as the shell reads them: written with the compositor's codec and read back with the link's.
+/// The changes the scene took, as the plugin reads them: written with the compositor's codec and read back with the link's.
 fn mirror_changes(serial: u64, changes: &[TreeChange]) -> Vec<MirrorChange> {
     match incoming_changes(changes_payload(serial, changes)) {
         Ok(TreeIncoming::Changes { changes, .. }) => changes,
@@ -722,7 +722,7 @@ impl FakeCompositor {
         c.queue.clear();
     }
 
-    /// The next `count` batches of changes the compositor publishes are lost on the way to the shell, so the batch
+    /// The next `count` batches of changes the compositor publishes are lost on the way to the plugin, so the batch
     /// after them skips serials.
     pub fn drop_batches(&self, count: usize) {
         self.0.borrow_mut().drop_batches = count;
@@ -754,7 +754,7 @@ impl FakeCompositor {
         }
     }
 
-    /// What the shell sent since the last call, as its ops in order.
+    /// What the plugin sent since the last call, as its ops in order.
     pub fn take_ops(&self) -> Vec<TxOp> {
         let mut c = self.0.borrow_mut();
         let from = c.reported.min(c.sent.len());
@@ -819,7 +819,7 @@ impl FakeCompositor {
         c.queue.push(TreeIncoming::PointerChord(message));
     }
 
-    /// What the link does with a transaction the shell sends: records it, holds it while [`Compositor::hold`] is set, and
+    /// What the link does with a transaction the plugin sends: records it, holds it while [`Compositor::hold`] is set, and
     /// otherwise answers it (see [`Self::respond`]).
     ///
     /// # Errors
@@ -885,7 +885,7 @@ impl FakeCompositor {
                         c.write(change.node, &change.key, value);
                     }
                 }
-                // With no racing batch the compositor's serial does not move: the refusal names the serial the shell's
+                // With no racing batch the compositor's serial does not move: the refusal names the serial the plugin's
                 // mirror holds already, as a base that is ahead of the compositor's gets.
                 if !racing.is_empty() {
                     c.publish(racing);
@@ -950,7 +950,7 @@ impl FakeCompositor {
         self.0.borrow_mut().publish(changes);
     }
 
-    /// A window that is in the tree already, as at boot. It is server-decorated: the shell's titlebar frames it.
+    /// A window that is in the tree already, as at boot. It is server-decorated: the plugin's titlebar frames it.
     pub fn add_window(&self, id: u64, title: &str, app_id: &str) {
         self.add_window_decorated(id, title, app_id, "server");
     }
@@ -973,7 +973,7 @@ impl FakeCompositor {
     }
 
     /// A window the compositor maps: created, parented under the root, given its title and app id. It is
-    /// server-decorated, as a client that asked for the shell's frame is.
+    /// server-decorated, as a client that asked for the plugin's frame is.
     pub fn create_window(&self, id: u64, title: &str, app_id: &str) {
         self.create_window_decorated(id, title, app_id, "server");
     }
@@ -1000,7 +1000,7 @@ impl FakeCompositor {
     }
 
     /// A window the compositor maps with a title and an app id and nothing else: no size and no decoration, as a test
-    /// about where the shell puts a window of no size of its own wants it. It is created, parented under the root and
+    /// about where the plugin puts a window of no size of its own wants it. It is created, parented under the root and
     /// given its two properties.
     pub fn create_bare_window(&self, id: u64, title: &str, app_id: &str) {
         self.add_node(
@@ -1041,7 +1041,7 @@ impl FakeCompositor {
         );
     }
 
-    /// A screen the compositor makes while the shell runs, as a hotplugged output: created, parented under the root,
+    /// A screen the compositor makes while the plugin runs, as a hotplugged output: created, parented under the root,
     /// then given its name, place, size and primary flag.
     pub fn create_screen(&self, id: u64, name: &str, rect: (f64, f64, f64, f64), primary: bool) {
         let (x, y, width, height) = rect;
@@ -1065,7 +1065,7 @@ impl FakeCompositor {
         ]);
     }
 
-    /// The compositor holds `value` as `key` of `node` and says nothing of it: a value a node has when the shell boots, or
+    /// The compositor holds `value` as `key` of `node` and says nothing of it: a value a node has when the plugin boots, or
     /// one a test publishes itself afterwards. It is written by the compositor's write rule (see [`Compositor::write`]),
     /// so a reference names a node that is there and a kind is the schema's.
     ///
@@ -1164,12 +1164,12 @@ impl FakeCompositor {
         });
     }
 
-    /// Sends the shell `message` as it is, for a test about what the link may carry and not about any one of its kinds.
+    /// Sends the plugin `message` as it is, for a test about what the link may carry and not about any one of its kinds.
     pub fn push(&self, message: TreeIncoming) {
         self.0.borrow_mut().queue.push(message);
     }
 
-    /// What the compositor has said that the shell has not read yet.
+    /// What the compositor has said that the plugin has not read yet.
     pub fn queued(&self) -> Vec<TreeIncoming> {
         self.0.borrow().queue.clone()
     }
@@ -1182,13 +1182,13 @@ impl FakeCompositor {
         self.0.borrow().sent.len()
     }
 
-    /// The transactions the shell sent after the first `mark`, each as its ops, refused ones included: `mark` is a
+    /// The transactions the plugin sent after the first `mark`, each as its ops, refused ones included: `mark` is a
     /// `sent_count` taken before.
     pub fn sent_since(&self, mark: usize) -> Vec<Vec<TxOp>> {
         self.0.borrow().sent.iter().skip(mark).cloned().collect()
     }
 
-    /// The token of every `authenticate` call the shell sent, refused attempts included, in order.
+    /// The token of every `authenticate` call the plugin sent, refused attempts included, in order.
     pub fn checks(&self) -> Vec<u64> {
         self.0
             .borrow()
@@ -1215,12 +1215,12 @@ impl FakeCompositor {
             })
     }
 
-    /// The ops of the transactions the shell sent after the first `mark`, in order: `mark` is a `sent_count` taken before.
+    /// The ops of the transactions the plugin sent after the first `mark`, in order: `mark` is a `sent_count` taken before.
     pub fn ops_since(&self, mark: usize) -> Vec<TxOp> {
         self.0.borrow().sent.iter().skip(mark).flatten().cloned().collect()
     }
 
-    /// The `(node, method)` of every call but `measure` the shell sent, in order.
+    /// The `(node, method)` of every call but `measure` the plugin sent, in order.
     pub fn calls(&self) -> Vec<(u64, String)> {
         self.0
             .borrow()
@@ -1234,7 +1234,7 @@ impl FakeCompositor {
             .collect()
     }
 
-    /// The `apply` calls the shell sent, in order: the screen node, the request text and the token.
+    /// The `apply` calls the plugin sent, in order: the screen node, the request text and the token.
     pub fn applies(&self) -> Vec<(u64, String, u64)> {
         self.0
             .borrow()
@@ -1254,7 +1254,7 @@ impl FakeCompositor {
             .collect()
     }
 
-    /// How many `Destroy` ops the shell sent for `node`.
+    /// How many `Destroy` ops the plugin sent for `node`.
     pub fn destroys_of(&self, node: u64) -> usize {
         self.0
             .borrow()
@@ -1377,7 +1377,7 @@ impl TreeLink for FakeCompositor {
 // ---- fixtures and the compositor's side of input ---------------------------------------------------------------------
 
 impl FakeCompositor {
-    /// The tree a shell boots over: the primary screen of `width` by `height` (node 20), one seat `seat0` (21) and the
+    /// The tree a plugin boots over: the primary screen of `width` by `height` (node 20), one seat `seat0` (21) and the
     /// lock (22).
     pub fn add_desktop(&self, width: f64, height: f64) {
         self.add_node(
@@ -1451,7 +1451,7 @@ impl FakeCompositor {
             .id
     }
 
-    /// How many `set` ops the shell sent with a duration: what an animation is, as opposed to an instant write.
+    /// How many `set` ops the plugin sent with a duration: what an animation is, as opposed to an instant write.
     pub fn timed_sets(&self) -> usize {
         self.0
             .borrow()
@@ -1517,7 +1517,7 @@ impl FakeCompositor {
             .collect()
     }
 
-    /// One phase of a touchpad gesture the shell claimed: `kind` is `swipe` or `pinch`.
+    /// One phase of a touchpad gesture the plugin claimed: `kind` is `swipe` or `pinch`.
     #[allow(clippy::too_many_arguments)]
     pub fn gesture(
         &self,
@@ -1570,7 +1570,7 @@ impl FakeCompositor {
     }
 
     /// What the fake holds, for a test that reads or changes it as the compositor would (the nodes, the queue of what
-    /// the shell has yet to be told, the transactions it sent).
+    /// the plugin has yet to be told, the transactions it sent).
     pub fn borrow(&self) -> std::cell::Ref<'_, Compositor> {
         self.0.borrow()
     }
@@ -1580,7 +1580,7 @@ impl FakeCompositor {
         self.0.borrow_mut()
     }
 
-    /// Every `authenticate` call the shell sent, with its arguments and the secret text it carried, in order.
+    /// Every `authenticate` call the plugin sent, with its arguments and the secret text it carried, in order.
     pub fn authentications(&self) -> Vec<SentCall> {
         self.0
             .borrow()
@@ -1607,7 +1607,7 @@ impl FakeCompositor {
     }
 }
 
-// ---- what the XR tests ask of the fake: nodes by class, the ops the shell sent, and nodes that come and go the way the XR
+// ---- what the XR tests ask of the fake: nodes by class, the ops the plugin sent, and nodes that come and go the way the XR
 // program's do (the program is an observer: its seat and controllers are unparented) ----------------------------------
 
 impl FakeCompositor {
@@ -1640,24 +1640,24 @@ impl FakeCompositor {
         self.0.borrow().nodes.contains_key(&node)
     }
 
-    /// Every transaction the shell has sent, oldest first.
+    /// Every transaction the plugin has sent, oldest first.
     pub fn transactions(&self) -> Vec<Vec<TxOp>> {
         self.0.borrow().sent.clone()
     }
 
-    /// Every op the shell has sent, oldest first.
+    /// Every op the plugin has sent, oldest first.
     pub fn ops(&self) -> Vec<TxOp> {
         self.0.borrow().sent.iter().flatten().cloned().collect()
     }
 
-    /// Forgets what the shell has sent, so the next assertion sees only what comes after.
+    /// Forgets what the plugin has sent, so the next assertion sees only what comes after.
     pub fn clear_sent(&self) {
         let mut c = self.0.borrow_mut();
         c.sent.clear();
         c.reported = 0;
     }
 
-    /// How many `Set` ops of `node` the shell has sent, per key.
+    /// How many `Set` ops of `node` the plugin has sent, per key.
     pub fn sets_of(&self, node: u64) -> Vec<String> {
         self.ops()
             .into_iter()
@@ -1668,7 +1668,7 @@ impl FakeCompositor {
             .collect()
     }
 
-    /// A node the XR program makes while the shell runs: created, optionally parented, with its properties.
+    /// A node the XR program makes while the plugin runs: created, optionally parented, with its properties.
     pub fn appear(&self, id: u64, parent: u64, class: &str, props: Vec<(&str, MirrorValue)>) {
         self.add_node(id, parent, class, props.clone());
         let mut changes: Vec<MirrorChange> = vec![MirrorChange {

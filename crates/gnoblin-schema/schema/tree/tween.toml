@@ -2,7 +2,7 @@ namespace = "tree"
 version = "0.2.0"
 
 # The `tween` class: the play state of the animated writes that joined it.
-# Draws nothing and has no place. A shell that wants to scrub, hold or reverse an animation makes one, then names it
+# Draws nothing and has no place. A plugin that wants to scrub, hold or reverse an animation makes one, then names it
 # in the `tween` field of each animated `set` of the animation (`messages.toml`, `op`); every track those writes start
 # joins it. Writing the node's properties drives all of those tracks at once, in the order the writes apply:
 #
@@ -13,7 +13,7 @@ version = "0.2.0"
 #   end a track and does not change `paused`, so a gesture writes it any number of times, forward and back. Writing 1
 #   to a track that is not paused lets it end at the next frame; writing 1 to a paused one holds it at its target.
 #
-# The compositor does not write the node: `progress` is what the shell last wrote, not a clock. A track that is over
+# The compositor does not write the node: `progress` is what the plugin last wrote, not a clock. A track that is over
 # is gone from the group; destroying the node leaves the tracks playing on their own. A write to a property that a
 # track runs on (a plain `set`, or a newer animation) takes that property from the group, as it takes it from any
 # animation.

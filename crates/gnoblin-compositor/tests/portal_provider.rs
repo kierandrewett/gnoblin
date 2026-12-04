@@ -1,9 +1,9 @@
-//! Replacing the built-in portal dialogs: a shell claims `portal.ui`, and the compositor routes a
+//! Replacing the built-in portal dialogs: a plugin claims `portal.ui`, and the compositor routes a
 //! consent request to it instead of drawing its own dialog.
 //!
 //! The built-in dialog is the default and the fallback; this is the path that replaces it.
 //! Nothing here is a mock: the compositor is a running session on
-//! its own sockets, the relay and the input role are real privileged connections, and the shell is
+//! its own sockets, the relay and the input role are real privileged connections, and the plugin is
 //! the real client library on the ordinary socket.
 //!
 //! # Failure modes first
@@ -30,7 +30,7 @@
 //! 5. **Releasing the claim leaves the slot dead.** The built-in dialog serves again:
 //!    `releasing_the_claim_restores_the_built_in_dialog`.
 //! 6. **Anyone can take the slot.** A second claimant, the services role and a `none` claim are
-//!    all refused: `a_second_shell_cannot_take_portal_ui`,
+//!    all refused: `a_second_plugin_cannot_take_portal_ui`,
 //!    `the_services_role_cannot_claim_portal_ui`, `a_none_claim_cannot_clear_another_connections_slot`.
 //! 7. **`prompt.secret` reaches its claimant, or the compositor's own dialog.** The offer arrives, the answer
 //!    reaches the host, and a claimant that leaves hands the same request to the built-in dialog instead of
@@ -141,8 +141,8 @@ struct Offer {
 }
 
 /// The next offer the claimant receives.
-fn next_offer(shell: &mut Client<UnixTransport>) -> Offer {
-    match shell.next_event().expect("the offer arrives") {
+fn next_offer(plugin: &mut Client<UnixTransport>) -> Offer {
+    match plugin.next_event().expect("the offer arrives") {
         Event::RequestOffered {
             request,
             slot,
@@ -178,24 +178,24 @@ fn settle_with_escape(relay: &mut Wire, input: &mut Wire, request_id: u64) -> (S
     panic!("the built-in dialog never served the request");
 }
 
-/// A session with the relay and input roles and a shell that claimed `portal.ui`.
+/// A session with the relay and input roles and a plugin that claimed `portal.ui`.
 fn session_with_claimant() -> (Session, Wire, Wire, Client<UnixTransport>) {
     let (session, mut ends) = Session::start_privileged(&["portal", "input"]);
     let relay = take(&mut ends, "portal");
     let input = take(&mut ends, "input");
-    let mut shell = socket_client(&session);
-    shell
-        .claim_slot("portal.ui", Provider::Shell)
-        .expect("a shell may claim portal.ui");
-    (session, relay, input, shell)
+    let mut plugin = socket_client(&session);
+    plugin
+        .claim_slot("portal.ui", Provider::Plugin)
+        .expect("a plugin may claim portal.ui");
+    (session, relay, input, plugin)
 }
 
 #[test]
 fn a_claimant_is_offered_the_consent_and_its_allow_settles_it() {
-    let (session, mut relay, _input, mut shell) = session_with_claimant();
+    let (session, mut relay, _input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(1, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     assert_eq!(offer.slot, "portal.ui");
     assert_eq!(offer.title, SCREENSHOT, "the title names the interface");
     assert_eq!(offer.message, "Share the screen?");
@@ -208,8 +208,8 @@ fn a_claimant_is_offered_the_consent_and_its_allow_settles_it() {
     // No key is pressed anywhere: the claimant's answer alone settles the request, which is the
     // proof that the built-in dialog did not open for it.
     thread::sleep(ARM_DELAY);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.answer(offer.request, b"allow").expect("the claimant answers");
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.answer(offer.request, b"allow").expect("the claimant answers");
 
     let reply = receive_for(&mut relay, 1);
     assert_eq!(outcome(&reply), ("handled".to_owned(), "allowed".to_owned()));
@@ -218,13 +218,13 @@ fn a_claimant_is_offered_the_consent_and_its_allow_settles_it() {
 
 #[test]
 fn an_allow_inside_the_arming_window_is_a_refusal() {
-    let (session, mut relay, _input, mut shell) = session_with_claimant();
+    let (session, mut relay, _input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(2, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     // No wait: a click that was already in progress when the dialog appeared must not allow.
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.answer(offer.request, b"allow").expect("the claimant answers");
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.answer(offer.request, b"allow").expect("the claimant answers");
 
     let reply = receive_for(&mut relay, 2);
     assert_eq!(outcome(&reply), ("cancelled".to_owned(), "user".to_owned()));
@@ -233,13 +233,13 @@ fn an_allow_inside_the_arming_window_is_a_refusal() {
 
 #[test]
 fn a_deny_refuses() {
-    let (session, mut relay, _input, mut shell) = session_with_claimant();
+    let (session, mut relay, _input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(3, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     thread::sleep(ARM_DELAY);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.answer(offer.request, b"deny").expect("the claimant answers");
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.answer(offer.request, b"deny").expect("the claimant answers");
 
     let reply = receive_for(&mut relay, 3);
     assert_eq!(outcome(&reply), ("cancelled".to_owned(), "user".to_owned()));
@@ -262,13 +262,13 @@ fn assert_no_built_in_dialog(relay: &mut Wire, input: &mut Wire) {
 
 #[test]
 fn a_deny_is_terminal_and_the_built_in_dialog_never_opens() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(11, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     thread::sleep(ARM_DELAY);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.answer(offer.request, b"deny").expect("the claimant answers");
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.answer(offer.request, b"deny").expect("the claimant answers");
 
     let reply = receive_for(&mut relay, 11);
     assert_eq!(outcome(&reply), ("cancelled".to_owned(), "user".to_owned()));
@@ -278,12 +278,12 @@ fn a_deny_is_terminal_and_the_built_in_dialog_never_opens() {
 
 #[test]
 fn an_early_allow_is_terminal_and_the_built_in_dialog_never_opens() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(12, &consent(30_000)));
-    let offer = next_offer(&mut shell);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.answer(offer.request, b"allow").expect("the claimant answers");
+    let offer = next_offer(&mut plugin);
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.answer(offer.request, b"allow").expect("the claimant answers");
 
     let reply = receive_for(&mut relay, 12);
     assert_eq!(
@@ -298,14 +298,14 @@ fn an_early_allow_is_terminal_and_the_built_in_dialog_never_opens() {
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn an_answer_that_is_neither_allow_nor_deny_falls_back_to_the_built_in_dialog() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(4, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     thread::sleep(ARM_DELAY);
-    shell.claim(offer.request).expect("the claimant claims the offer");
+    plugin.claim(offer.request).expect("the claimant claims the offer");
     // Close to `allow` is not `allow`: nothing the compositor does not understand is consent.
-    shell.answer(offer.request, b"Allow").expect("the claimant answers");
+    plugin.answer(offer.request, b"Allow").expect("the claimant answers");
 
     // The built-in dialog took the request, and Escape on it refuses.
     assert_eq!(
@@ -318,11 +318,11 @@ fn an_answer_that_is_neither_allow_nor_deny_falls_back_to_the_built_in_dialog() 
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn an_unresponsive_claimant_falls_back_to_the_built_in_dialog() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     // A 2 s request gives the claimant a 1 s window and the built-in dialog the rest.
     relay.send(&portal_ui(5, &consent(2_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     assert_eq!(offer.slot, "portal.ui");
     // The claimant never claims or answers. Past its window the built-in dialog serves the request.
     assert_eq!(
@@ -335,12 +335,12 @@ fn an_unresponsive_claimant_falls_back_to_the_built_in_dialog() {
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn a_declining_claimant_falls_back_to_the_built_in_dialog() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(6, &consent(30_000)));
-    let offer = next_offer(&mut shell);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    shell.decline(offer.request).expect("the claimant declines");
+    let offer = next_offer(&mut plugin);
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    plugin.decline(offer.request).expect("the claimant declines");
 
     assert_eq!(
         settle_with_escape(&mut relay, &mut input, 6),
@@ -352,12 +352,12 @@ fn a_declining_claimant_falls_back_to_the_built_in_dialog() {
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn a_claimant_that_disconnects_mid_request_falls_back_to_the_built_in_dialog() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(7, &consent(30_000)));
-    let offer = next_offer(&mut shell);
-    shell.claim(offer.request).expect("the claimant claims the offer");
-    drop(shell);
+    let offer = next_offer(&mut plugin);
+    plugin.claim(offer.request).expect("the claimant claims the offer");
+    drop(plugin);
 
     assert_eq!(
         settle_with_escape(&mut relay, &mut input, 7),
@@ -368,15 +368,15 @@ fn a_claimant_that_disconnects_mid_request_falls_back_to_the_built_in_dialog() {
 
 #[test]
 fn a_requester_that_cancels_ends_the_claimants_offer() {
-    let (session, mut relay, _input, mut shell) = session_with_claimant();
+    let (session, mut relay, _input, mut plugin) = session_with_claimant();
 
     relay.send(&portal_ui(8, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     relay.send(&portal_cancel(8));
 
     let reply = receive_for(&mut relay, 8);
     assert_eq!(outcome(&reply), ("cancelled".to_owned(), "user".to_owned()));
-    match shell.next_event().expect("the claimant is told the offer ended") {
+    match plugin.next_event().expect("the claimant is told the offer ended") {
         Event::RequestFinished { request, completion } => {
             assert_eq!(request, offer.request);
             assert_eq!(completion, RequestCompletion::Ended);
@@ -384,15 +384,15 @@ fn a_requester_that_cancels_ends_the_claimants_offer() {
         other => panic!("expected the offer to end, got {other:?}"),
     }
     // A late answer to an offer nobody waits for is refused and settles nothing.
-    assert!(shell.claim(offer.request).is_err(), "the offer is over");
+    assert!(plugin.claim(offer.request).is_err(), "the offer is over");
     drop(session);
 }
 
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn releasing_the_claim_restores_the_built_in_dialog() {
-    let (session, mut relay, mut input, mut shell) = session_with_claimant();
-    shell.release_slot("portal.ui").expect("the holder releases the slot");
+    let (session, mut relay, mut input, mut plugin) = session_with_claimant();
+    plugin.release_slot("portal.ui").expect("the holder releases the slot");
 
     relay.send(&portal_ui(9, &consent(30_000)));
     // Nobody claims the slot, so the built-in dialog serves the request and Escape refuses it.
@@ -419,11 +419,11 @@ fn with_no_claimant_the_built_in_dialog_serves_the_request() {
 }
 
 #[test]
-fn a_second_shell_cannot_take_portal_ui() {
-    let (session, _relay, _input, _shell) = session_with_claimant();
+fn a_second_plugin_cannot_take_portal_ui() {
+    let (session, _relay, _input, _plugin) = session_with_claimant();
     let mut second = socket_client(&session);
     match second
-        .claim_slot("portal.ui", Provider::Shell)
+        .claim_slot("portal.ui", Provider::Plugin)
         .expect_err("the slot is held")
     {
         ClientError::Refused { code, .. } => assert_eq!(code, code::DENIED),
@@ -451,7 +451,7 @@ fn the_services_role_cannot_claim_portal_ui() {
 
 #[test]
 fn a_none_claim_cannot_clear_another_connections_slot() {
-    let (session, _relay, _input, _shell) = session_with_claimant();
+    let (session, _relay, _input, _plugin) = session_with_claimant();
     let mut intruder = socket_client(&session);
     match intruder
         .claim_slot("portal.ui", Provider::None)
@@ -466,10 +466,10 @@ fn a_none_claim_cannot_clear_another_connections_slot() {
 fn a_prompt_secret_claimant_answers_the_host() {
     let (session, mut ends) = Session::start_privileged(&["services"]);
     let mut services = role_client(&mut ends, "services");
-    let mut shell = socket_client(&session);
-    shell
-        .claim_slot("prompt.secret", Provider::Shell)
-        .expect("a shell claims the passphrase prompt");
+    let mut plugin = socket_client(&session);
+    plugin
+        .claim_slot("prompt.secret", Provider::Plugin)
+        .expect("a plugin claims the passphrase prompt");
 
     let request = services
         .offer(
@@ -480,14 +480,14 @@ fn a_prompt_secret_claimant_answers_the_host() {
             Duration::from_secs(30),
         )
         .expect("the slot has a provider");
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     assert_eq!(offer.request, request);
     assert_eq!(offer.slot, "prompt.secret");
     assert_eq!(offer.title, "Unlock the keyring");
     assert_eq!(offer.subject, b"keyring");
 
-    shell.claim(request).expect("the claimant claims it");
-    shell.answer(request, b"correct horse").expect("the claimant answers");
+    plugin.claim(request).expect("the claimant claims it");
+    plugin.answer(request, b"correct horse").expect("the claimant answers");
 
     let mut answered = None;
     for _ in 0..4 {
@@ -539,7 +539,7 @@ fn answer_read_by(services: &mut Client<UnixTransport>, request: RequestId) -> V
 
 #[test]
 fn an_unclaimed_prompt_secret_is_answered_by_the_built_in_dialog() {
-    // The failure this prevents: no shell claims `prompt.secret` (no runtime, or it never started), the request
+    // The failure this prevents: no plugin claims `prompt.secret` (no runtime, or it never started), the request
     // is refused, and the keyring cannot be unlocked at all.
     let (session, mut ends) = Session::start_privileged(&["services", "input"]);
     let mut services = role_client(&mut ends, "services");
@@ -602,10 +602,10 @@ fn a_prompt_secret_claimant_that_leaves_hands_the_request_to_the_built_in_dialog
     let (session, mut ends) = Session::start_privileged(&["services", "input"]);
     let mut services = role_client(&mut ends, "services");
     let mut input = take(&mut ends, "input");
-    let mut shell = socket_client(&session);
-    shell
-        .claim_slot("prompt.secret", Provider::Shell)
-        .expect("a shell claims the passphrase prompt");
+    let mut plugin = socket_client(&session);
+    plugin
+        .claim_slot("prompt.secret", Provider::Plugin)
+        .expect("a plugin claims the passphrase prompt");
 
     let request = services
         .offer(
@@ -616,16 +616,16 @@ fn a_prompt_secret_claimant_that_leaves_hands_the_request_to_the_built_in_dialog
             Duration::from_secs(30),
         )
         .expect("the slot has a provider");
-    let offer = next_offer(&mut shell);
-    shell.claim(offer.request).expect("the claimant claims it");
-    drop(shell);
+    let offer = next_offer(&mut plugin);
+    plugin.claim(offer.request).expect("the claimant claims it");
+    drop(plugin);
 
     // The compositor has seen the claimant go once the slot can be claimed again, and the hand-over happens in
     // the same step, so the keys below find the dialog open.
     let mut successor = socket_client(&session);
     let mut freed = false;
     for _ in 0..250 {
-        if successor.claim_slot("prompt.secret", Provider::Shell).is_ok() {
+        if successor.claim_slot("prompt.secret", Provider::Plugin).is_ok() {
             freed = true;
             break;
         }
@@ -645,7 +645,7 @@ fn a_prompt_secret_claimant_that_leaves_hands_the_request_to_the_built_in_dialog
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
 #[test]
 fn a_locked_session_refuses_a_request_even_with_a_claimant() {
-    let (session, mut relay, _input, _shell) = session_with_claimant();
+    let (session, mut relay, _input, _plugin) = session_with_claimant();
     let mut locker = Locker::connect(session.wayland());
     locker.lock();
 
@@ -697,17 +697,17 @@ fn assert_not_owner<T: std::fmt::Debug>(result: Result<T, ClientError>, what: &s
 /// The last client is such a non-owner connection.
 fn session_with_outsider() -> (Session, Wire, Wire, Client<UnixTransport>, Client<UnixTransport>) {
     let foreign = own_uid().wrapping_add(1);
-    let (session, mut ends) = Session::start_privileged_configured(&["portal", "input", "shell"], |config| {
+    let (session, mut ends) = Session::start_privileged_configured(&["portal", "input", "plugin"], |config| {
         config.ipc_owner_uid = Some(foreign);
     });
     let relay = take(&mut ends, "portal");
     let input = take(&mut ends, "input");
-    let mut shell = role_client(&mut ends, "shell");
-    shell
-        .claim_slot("portal.ui", Provider::Shell)
+    let mut plugin = role_client(&mut ends, "plugin");
+    plugin
+        .claim_slot("portal.ui", Provider::Plugin)
         .expect("the owner's connection claims portal.ui");
     let outsider = socket_client(&session);
-    (session, relay, input, shell, outsider)
+    (session, relay, input, plugin, outsider)
 }
 
 // Needs the built-in portal dialogs, the stock `UiProvider`; the core refuses the request `no-ui` (`portal_no_ui.rs`).
@@ -726,7 +726,7 @@ fn a_connection_that_is_not_the_owner_cannot_claim_or_release_a_slot() {
     let mut outsider = socket_client(&session);
 
     for slot in ["portal.ui", "prompt.secret", "auth.polkit"] {
-        assert_not_owner(outsider.claim_slot(slot, Provider::Shell), "slot.claim");
+        assert_not_owner(outsider.claim_slot(slot, Provider::Plugin), "slot.claim");
         assert_not_owner(outsider.release_slot(slot), "slot.release");
     }
     // The refusal took nothing: no claimant exists, so the built-in dialog serves a request.
@@ -743,10 +743,10 @@ fn a_connection_that_is_not_the_owner_cannot_claim_answer_decline_or_offer_a_req
     // The failure this prevents: a connection that is not the owner's answers `allow` to a consent
     // request it was never offered. The owner's claimant is offered the request, and the outsider
     // names that request id.
-    let (session, mut relay, _input, mut shell, mut outsider) = session_with_outsider();
+    let (session, mut relay, _input, mut plugin, mut outsider) = session_with_outsider();
 
     relay.send(&portal_ui(21, &consent(30_000)));
-    let offer = next_offer(&mut shell);
+    let offer = next_offer(&mut plugin);
     thread::sleep(ARM_DELAY);
 
     assert_not_owner(outsider.claim(offer.request), "request.claim");
@@ -765,8 +765,10 @@ fn a_connection_that_is_not_the_owner_cannot_claim_answer_decline_or_offer_a_req
 
     // Nothing the outsider sent settled the request: the owner's claimant still holds it and its
     // answer is the one that counts.
-    shell.claim(offer.request).expect("the claimant still claims the offer");
-    shell.answer(offer.request, b"deny").expect("the claimant answers");
+    plugin
+        .claim(offer.request)
+        .expect("the claimant still claims the offer");
+    plugin.answer(offer.request, b"deny").expect("the claimant answers");
     let reply = receive_for(&mut relay, 21);
     assert_eq!(
         outcome(&reply),

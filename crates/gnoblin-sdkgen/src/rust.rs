@@ -4,7 +4,7 @@
 //! it does carry is every name and shape the schema and the ABI already say:
 //!
 //! - `schema.rs`: the catalog hash and, for every class, its name, its properties, methods and signals as `&str` constants,
-//!   so a shell names a member by a constant the compiler checks and not by a string that drifts;
+//!   so a plugin names a member by a constant the compiler checks and not by a string that drifts;
 //! - `classes.rs`: a typed wrapper over [`Node`](https://docs.rs) for every class that derives from `node` (`Window`,
 //!   `Seat`, `View`, ...) with a getter and a setter for every property the SDK can read as a Rust type, and a call for every
 //!   method;
@@ -30,7 +30,7 @@ const PATH: &str = "rust-core/generated.rs";
 const NODE_OWNED: &[&str] = &["id", "parent"];
 
 /// Members of a class that the hand-written part of the SDK defines with its own meaning. `Window::focus` gives the keyboard to
-/// the window through the seat; the schema's `focus` method asks the shell's focus policy and is reachable as `Node::call`.
+/// the window through the seat; the schema's `focus` method asks the plugin's focus policy and is reachable as `Node::call`.
 const HAND_WRITTEN: &[(&str, &str)] = &[("window", "focus")];
 
 impl Target for RustTarget {
@@ -306,7 +306,7 @@ fn classes(spec: &SdkSpec) -> String {
     code.line("//! setter for every property the SDK can read as a Rust type, and a call for every method of the class. A property of");
     code.line("//! another kind (a list of effects, bytes) is read and written with `Node::get` and `Node::set`. The members come from");
     code.line("//! the schema, so a new property appears here with the next run of the generator and a removed one fails the build");
-    code.line("//! of the shell that used it.");
+    code.line("//! of the plugin that used it.");
     code.blank();
     code.line("#![allow(dead_code)]");
     code.blank();

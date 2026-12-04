@@ -1,4 +1,4 @@
-//! `image-data`: raw pixels an application sends, as the PNG a shell is handed.
+//! `image-data`: raw pixels an application sends, as the PNG a plugin is handed.
 
 use crate::hints::MAX_IMAGE;
 

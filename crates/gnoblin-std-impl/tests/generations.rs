@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! The library over the generations of one shell, in this process, over the real core and the fake compositor: a generation that is
+//! The library over the generations of one plugin, in this process, over the real core and the fake compositor: a generation that is
 //! staged and thrown away (a reload whose `init` failed) retires in the library though its shutdown hooks never run, a retiring
 //! generation hands its windows to its successor and to no generation that was thrown away, and a generation that retires leaves no
 //! entry behind in the maps the library keeps per generation.
@@ -70,7 +70,7 @@ impl Session {
         }
     }
 
-    /// Opens the library's desktop on `ctx` and begins it, as a shell's `init` does.
+    /// Opens the library's desktop on `ctx` and begins it, as a plugin's `init` does.
     fn open_desktop(&self, ctx: GnoblinCtx) {
         // SAFETY: `open` and `begin_desktop` take only the context.
         assert_eq!(unsafe { (self.std.open)(ctx) }, abi::E_OK, "{}", last_error());

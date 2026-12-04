@@ -93,7 +93,7 @@ pub mod host {
     pub use crate::stage::WriteStage;
     pub use crate::timed::{Effect, EffectKind, Timing};
     pub use crate::tree::{Adoption, Answer, Client, Node, PendingCall, Rect};
-    pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, ShellValue, SignalEvent};
+    pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, PluginValue, SignalEvent};
 }
 
 /// The ABI major version this SDK was built for. A core of another major refuses to load the shell.

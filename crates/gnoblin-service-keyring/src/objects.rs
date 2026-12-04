@@ -1093,7 +1093,7 @@ impl SecretSessionObject {
     }
 }
 
-/// A password prompt the keyring raised. `Prompt` offers the request to the shell that claims
+/// A password prompt the keyring raised. `Prompt` offers the request to the plugin that claims
 /// `prompt.secret`, and the answer reaches the prompt through [`crate::PromptAnswers`], which
 /// emits `Completed` and removes this object. `Dismiss`, or an offer nobody can draw, finishes
 /// it at once as dismissed. Each finished prompt removes its own object, so repeated `Unlock`

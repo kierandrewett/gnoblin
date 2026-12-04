@@ -421,7 +421,7 @@ fn a_lost_terminal_event_ends_the_gesture() {
     assert_eq!(router.reserved(), Some(0));
 
     // The terminal frame never arrives. The stream expires and the reservation is over,
-    // so a shell animation ends instead of waiting forever.
+    // so a plugin animation ends instead of waiting forever.
     assert!(recogniser.expire(Tick::new(11)).is_none(), "not yet stale");
     let stale = recogniser.expire(Tick::new(12)).expect("the stream is stale");
     assert!(matches!(

@@ -1,7 +1,7 @@
 //! The consent core: a table of portal sessions, and the grants behind them.
 //!
 //! Design/rust-compositor.md's "Portals" card splits the backend in two: the portal
-//! owns app identity, session lifetime, cancellation and the response, while a shell
+//! owns app identity, session lifetime, cancellation and the response, while a plugin
 //! only shows the prompt and returns a typed choice. This module is the first half. It
 //! knows no D-Bus, no bus name on a D-Bus connection and no compositor: a caller arrives
 //! as a [`Requester`], a prompt leaves through [`Host`], and every decision is

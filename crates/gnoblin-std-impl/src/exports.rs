@@ -57,7 +57,7 @@ pub unsafe extern "C" fn gnoblin_std_get_api(want_major: u32, built_minor: u32, 
     catch_unwind(AssertUnwindSafe(|| {
         if want_major != ABI_MAJOR {
             set_last(format!(
-                "E_ABI: incompatible ABI: this shell was built for gnoblin std ABI {want_major}.{built_minor}; the installed libgnoblin-std is {ABI_MAJOR}.{ABI_MINOR}"
+                "E_ABI: incompatible ABI: this plugin was built for gnoblin std ABI {want_major}.{built_minor}; the installed libgnoblin-std is {ABI_MAJOR}.{ABI_MINOR}"
             ));
             return abi::E_ABI;
         }
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn gnoblin_std_last_error(buf: *mut u8, cap: usize) -> usi
 /// the configuration observer (`providers.rs`). A kind another registrant already holds is left to it.
 ///
 /// The compositor process calls it on a context of its own, so that the stock session has a window manager, dialogs and the
-/// visual settings with no shell that links std; a shell that uses std gets the same through `open`.
+/// visual settings with no plugin that links std; a plugin that uses std gets the same through `open`.
 #[unsafe(no_mangle)]
 pub extern "C" fn gnoblin_std_init(ctx: abi::GnoblinCtx) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {

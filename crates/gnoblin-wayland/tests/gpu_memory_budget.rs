@@ -20,7 +20,7 @@
 //!
 //! The lock is in `tests/session_lock.rs` (`budget_pressure_does_not_blank_a_lock_surface`), the eviction order and
 //! the lock's View pictures in the unit tests of `src/gpu_memory.rs`, and the idle cost of the published numbers in
-//! the `gnoblin` crate's `a_stock_shell_at_the_production_memory_period_does_no_work_when_nothing_happens`.
+//! the `gnoblin` crate's `a_stock_plugin_at_the_production_memory_period_does_no_work_when_nothing_happens`.
 
 use gnoblin_wayland_testkit::session;
 

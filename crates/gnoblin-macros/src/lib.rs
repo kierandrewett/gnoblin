@@ -1,7 +1,7 @@
 //! The attribute macros of the Gnoblin shell SDK.
 //!
 //! `#[gnoblin::main]` turns an ordinary function into a shell. The function stays as the author wrote it; the macro adds
-//! the one symbol a native shell exports, `gnoshell_entry_v1`, and the descriptor behind it. Everything the descriptor
+//! the one symbol a native shell exports, `gnoplugin_entry_v1`, and the descriptor behind it. Everything the descriptor
 //! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a shell
 //! depends on (`::gnoblin::__private`), so the macro emits no `unsafe` and no logic of its own.
 //!
@@ -137,11 +137,11 @@ const _: () = {{
         ::gnoblin::__private::IntoInit::into_init({name}(gnoblin))
     }}
 
-    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinShellEntry =
+    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinPluginEntry =
         ::gnoblin::__private::entry(::gnoblin::__private::GnoblinStr::borrowed(env!("CARGO_PKG_NAME")));
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn gnoshell_entry_v1() -> *const ::gnoblin::__private::GnoblinShellEntry {{
+    pub extern "C" fn gnoplugin_entry_v1() -> *const ::gnoblin::__private::GnoblinPluginEntry {{
         ::gnoblin::__private::set_user(__gnoblin_user);
         &__GNOBLIN_ENTRY
     }}

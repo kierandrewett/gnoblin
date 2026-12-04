@@ -2,7 +2,7 @@
 //! recorded fixtures `tiling_*.json` keep: the nine that `tests/objects.rs` leaves out because their scripts drag with a pointer chord or make
 //! a gesture.
 //!
-//! The script is played to `shell-policy` in the launcher, over the real core and the real `libgnoblin-std.so.1`. The shell binds the drags
+//! The script is played to `plugin-policy` in the launcher, over the real core and the real `libgnoblin-std.so.1`. The plugin binds the drags
 //! each layout brings through `swap_binding`, `split_resize_binding`, `move_binding` and `resize_binding` of the policy catalog, which are
 //! installed on the core's input context, and the probe bindings of its own. After each step the rectangles and the
 //! placement properties a layout writes must be the fixture's, number for number.
@@ -21,7 +21,7 @@ use gnoblin_testkit::oracle::{Fixtures, Value, json};
 
 struct Staged {
     dir: PathBuf,
-    shell: PathBuf,
+    plugin: PathBuf,
 }
 
 fn build_stage() -> Result<Staged, String> {
@@ -38,7 +38,7 @@ fn build_stage() -> Result<Staged, String> {
             "-p",
             "gnoblin-fixture-launcher",
             "-p",
-            "gnoblin-fixture-shell-policy",
+            "gnoblin-fixture-plugin-policy",
             "--features",
             "gnoblin-core-impl/test-driver",
         ],
@@ -49,18 +49,18 @@ fn build_stage() -> Result<Staged, String> {
     copy_to(&debug.join("libgnoblin_core_impl.so"), &dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &dir.join(LAUNCHER));
     copy_to(&debug.join("libgnoblin_std_impl.so"), &dir.join("libgnoblin-std.so.1"));
-    let shell = copy_to(
-        &debug.join("libshell_policy.so"),
-        &dir.join("shells/libshell_policy.so"),
+    let plugin = copy_to(
+        &debug.join("libplugin_policy.so"),
+        &dir.join("plugins/libplugin_policy.so"),
     );
-    Ok(Staged { dir, shell })
+    Ok(Staged { dir, plugin })
 }
 
 fn stage() -> &'static Staged {
     static STAGE: LazyLock<Result<Staged, String>> = LazyLock::new(build_stage);
     match &*STAGE {
         Ok(stage) => stage,
-        Err(message) => panic!("cannot build the objects shell: {message}"),
+        Err(message) => panic!("cannot build the objects plugin: {message}"),
     }
 }
 
@@ -73,7 +73,7 @@ fn list(text: &str) -> Value {
     )
 }
 
-/// What the shell printed, as the fixture holds it: one object for each step with the windows it listed.
+/// What the plugin printed, as the fixture holds it: one object for each step with the windows it listed.
 fn steps_of(stdout: &str) -> Value {
     let mut steps: Vec<Value> = Vec::new();
     for line in stdout.lines() {
@@ -117,7 +117,7 @@ fn steps_of(stdout: &str) -> Value {
     Value::Array(steps)
 }
 
-/// Plays `script` to the objects shell in the launcher.
+/// Plays `script` to the objects plugin in the launcher.
 fn native(script: &str) -> Value {
     let stage = stage();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -129,14 +129,14 @@ fn native(script: &str) -> Value {
     let (stdout, stderr, code) = run_with_env(
         &stage.dir,
         &["std_script"],
-        &[&stage.shell],
+        &[&stage.plugin],
         &[
             ("LD_LIBRARY_PATH", stage.dir.as_path()),
             ("GNOBLIN_TEST_SCRIPT", file.as_path()),
         ],
     );
     assert_eq!(code, 0, "{stdout}\n{stderr}");
-    assert!(stderr.contains("objects shell is running"), "{stderr}");
+    assert!(stderr.contains("objects plugin is running"), "{stderr}");
     assert!(!stderr.contains("cannot"), "{stderr}");
     assert!(!stdout.contains("bad script line"), "{stdout}");
     steps_of(&stdout)

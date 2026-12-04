@@ -83,7 +83,7 @@ pub fn is_std(name: &str) -> bool {
 }
 
 /// The dependency facts of a shell, core-only or std: it links the installed core, and std when it
-/// uses std, and no other library of ours; it defines nothing but `gnoshell_entry_v1` (no copy of the compositor, the core or std);
+/// uses std, and no other library of ours; it defines nothing but `gnoplugin_entry_v1` (no copy of the compositor, the core or std);
 /// every `gnoblin_` symbol it needs is one the core (or std) exports.
 #[track_caller]
 pub fn assert_shell_dependencies(shell: &Path, uses_std: bool) {
@@ -112,7 +112,7 @@ pub fn assert_shell_dependencies(shell: &Path, uses_std: bool) {
     );
     assert_eq!(
         symbols(shell, "--defined-only"),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
         "{} defines only the shell entry",
         shell.display()
     );

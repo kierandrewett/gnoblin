@@ -1,9 +1,9 @@
-//! The scene of a generation: the nodes the shell made and the objects that stand for them, and what the library hears of the tree.
+//! The scene of a generation: the nodes the plugin made and the objects that stand for them, and what the library hears of the tree.
 //!
 //! A node is made by the constructor of a class (`scene_node`, `view`, `camera3d`, `camera2d`) and held by an object that stays until
 //! `destroy`, until its parent object ends, or until the generation does. The registry maps the tree's node numbers to those objects,
 //! so a tree walk (`parent`, `children`, `find`) answers objects, and it keeps what the tree has no property for: a node's metres a
-//! unit, the name a shell gave it and how a view fits a workspace.
+//! unit, the name a plugin gave it and how a view fits a workspace.
 //!
 //! It also listens to the tree: a node of the scene told of a pointer edge announces the `pointer` signal of its object, and a
 //! window or an output that changes asks for a turn of the scene, which is when mirrors follow their workspaces and bindings run
@@ -58,11 +58,11 @@ pub(crate) struct Entry {
     /// The object that holds the node.
     pub(crate) obj: Obj,
     pub(crate) kind: Kind,
-    /// The id a shell gave, which `id` reads back.
+    /// The id a plugin gave, which `id` reads back.
     pub(crate) given: Option<String>,
     /// Metres in one unit of the node's space.
     pub(crate) metres: f64,
-    /// How a workspace picture fits the view (a place in `content_fit`, from one): stretch until the shell says.
+    /// How a workspace picture fits the view (a place in `content_fit`, from one): stretch until the plugin says.
     pub(crate) fit: u32,
     /// The tree's own root, which is the compositor's.
     pub(crate) root: bool,
@@ -165,14 +165,14 @@ fn ask(ctx: GnoblinCtx) {
     }
 }
 
-/// The generation ended (`generation/`). When it served (`served`), the nodes the shell made that have no parent of the library's go, with
+/// The generation ended (`generation/`). When it served (`served`), the nodes the plugin made that have no parent of the library's go, with
 /// everything under them. A generation thrown away unserved has its calls refused, so nothing is destroyed through it: its objects end with
 /// its other objects, and destroy nothing as they do (`ending`).
 pub(crate) fn end(world: &SceneWorld, served: bool) {
     if served {
         let tops: Vec<Obj> = {
             let entries = world.entries.borrow();
-            // The tree's root is the compositor's, and what hangs from it hangs from nothing the shell made.
+            // The tree's root is the compositor's, and what hangs from it hangs from nothing the plugin made.
             let made = |node: u64| entries.get(&node).is_some_and(|entry| !entry.root);
             entries
                 .iter()
@@ -212,7 +212,7 @@ impl Drop for NodeHandle {
 }
 
 impl SceneWorld {
-    /// Says a sentence the shell's author must read: a notice, once per site (see `LogLevel::Notice`).
+    /// Says a sentence the plugin's author must read: a notice, once per site (see `LogLevel::Notice`).
     pub(crate) fn warn(&self, message: &str) {
         #[cfg(any(test, feature = "testing"))]
         crate::ui::testing::note(message);
@@ -235,7 +235,7 @@ impl SceneWorld {
         }
     }
 
-    /// The entry of a node the shell made.
+    /// The entry of a node the plugin made.
     pub(crate) fn entry(&self, node: u64) -> Option<Entry> {
         self.entries.borrow().get(&node).cloned()
     }
@@ -275,7 +275,7 @@ impl SceneWorld {
         );
     }
 
-    /// The tree's own root as a scene node: the library knows it as a plain node, so a shell can mount nodes under it.
+    /// The tree's own root as a scene node: the library knows it as a plain node, so a plugin can mount nodes under it.
     pub(crate) fn root(&self) -> Res<u64> {
         let root = self.g.root().map_err(core_fail)?.id().0;
         self.state.borrow_mut().kinds.entry(root).or_insert(Kind::Node);

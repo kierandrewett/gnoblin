@@ -1,7 +1,7 @@
 //! The notification daemon the services role serves.
 //!
-//! `notifications.server` says when Gnoblin claims `org.freedesktop.Notifications` (`auto`: when a shell serves, `on`: now, `off`:
-//! never). The agent is started at once, so a shell's first `serve` finds the private interface; the value is decided on a thread of its
+//! `notifications.server` says when Gnoblin claims `org.freedesktop.Notifications` (`auto`: when a plugin serves, `on`: now, `off`:
+//! never). The agent is started at once, so a plugin's first `serve` finds the private interface; the value is decided on a thread of its
 //! own the way `keyring.enabled` is (`setting` has the rule), because a first boot has no accepted configuration yet and starting the
 //! role must not wait for one. Until it is decided the agent behaves as `auto`, which is the default.
 
@@ -45,7 +45,7 @@ pub fn mode_of(server: NotificationServer) -> Mode {
 }
 
 /// The notification daemon, as a linked agent: it holds `org.gnoblin.Notifications1` from the start and claims
-/// `org.freedesktop.Notifications` as the configuration and a shell's `serve` say.
+/// `org.freedesktop.Notifications` as the configuration and a plugin's `serve` say.
 #[derive(Default)]
 pub struct NotificationsAgent {
     /// The bus connection to serve on. `None` serves on the session bus the environment names, which is the shipped path; a test

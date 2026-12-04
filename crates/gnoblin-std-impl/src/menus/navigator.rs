@@ -1,7 +1,7 @@
 //! Keyboard selection across a menu and its open submenu. Each card keeps its selection when the submenu closes.
 //!
 //! The navigator holds rows (canvases of the toolkit, by name) and a place in each card; what a row says (its label, whether it can be
-//! run) is read through the functions each call is given, so the same code serves a card and a navigator a shell made.
+//! run) is read through the functions each call is given, so the same code serves a card and a navigator a plugin made.
 
 use crate::ui::Cid;
 

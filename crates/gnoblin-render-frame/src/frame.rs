@@ -869,7 +869,7 @@ impl OutputFrame {
     ///
     /// It is the layers below `index`, as a frame, damaged over the layer's own rectangle: what is already in the target
     /// when the layer is drawn, with one difference that is the point of the function. A secure layer below (a window the
-    /// shell marked, a lock surface, a secret prompt, the lock card) is drawn as an opaque black rectangle in its own place
+    /// plugin marked, a lock surface, a secret prompt, the lock card) is drawn as an opaque black rectangle in its own place
     /// and shape, whatever `capture.secure-treatment` says, so a shader sees what a screen capture would show and has no
     /// way to read a secure window's pixels. A renderer draws this frame into a scratch target of `region` and binds that
     /// as the shader's backdrop; it never samples the target of the frame it is drawing, which still shows the secure

@@ -1,4 +1,4 @@
-//! The user shader pass, probed pixel by pixel: a shell's WGSL drawn in place of a layer's own pixels, the uniforms it
+//! The user shader pass, probed pixel by pixel: a plugin's WGSL drawn in place of a layer's own pixels, the uniforms it
 //! reads, what happens to a source that does not compile, the backdrop it samples and the secure rule on that backdrop.
 //!
 //! Each case renders one small scene and reads named pixels back, with a tolerance of a few levels: the drivers differ in
@@ -150,7 +150,7 @@ fn a_user_shader_reads_its_uniforms() {
         16,
         16,
         [255, 128, 64, 255],
-        "p[0], p[7] and p[3] are what the shell wrote",
+        "p[0], p[7] and p[3] are what the plugin wrote",
     );
 }
 
@@ -634,7 +634,7 @@ fn a_frame_with_shaders_never_waits_for_the_gpu() {
     for mode in modes {
         renderer.shaders.clock.set_mode(&mut renderer.device, mode);
         // The first frame compiles the programs and makes the targets; the frames after it are the steady state. Both
-        // are frames a shell can cause, and neither blocks.
+        // are frames a plugin can cause, and neither blocks.
         for frame_number in 0..4 {
             let frame = frame_of(size, Color::BLACK, every_kind_of_shader_frame());
             let before = renderer.device.blocking_waits();

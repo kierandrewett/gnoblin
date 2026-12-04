@@ -30,7 +30,7 @@ pub(super) const VIEW_DEPTH: u8 = 4;
 pub(super) enum Landing {
     /// A window, with the point in the window node's local space: the client's.
     Window(WindowId, PointF),
-    /// A node that is not a window, with the point in its local space: the shell's.
+    /// A node that is not a window, with the point in its local space: the plugin's.
     Node(NodeId, PointF),
     /// Nothing: the ray went into a View's picture where nothing takes input.
     Nowhere,
@@ -771,7 +771,7 @@ impl Composer {
     ///
     /// It is the picture the View drew the last time it was rendered, unless a node in its source is `secure`: then it
     /// is the same subtree with those nodes replaced as an output capture replaces a secure layer, so no capture of a
-    /// View, whether the shell's still, a `view`-role session or a stream, ever holds a secure node's pixels.
+    /// View, whether the plugin's still, a `view`-role session or a stream, ever holds a secure node's pixels.
     #[must_use]
     pub fn view_pictures(&self) -> Vec<(NodeId, Arc<Image>)> {
         self.views

@@ -2,7 +2,7 @@
 //! `hibernate()`, carried out by `org.freedesktop.login1.Manager` on the system bus.
 //!
 //! Every action is asked with `interactive = false`. The session never asks logind to start a
-//! polkit prompt, because the shell confirms a power verb before it reaches the session. So a
+//! polkit prompt, because the plugin confirms a power verb before it reaches the session. So a
 //! request polkit would have to ask about is refused as [`PowerErrorKind::Denied`] instead of
 //! waiting for an answer nobody can give.
 //!

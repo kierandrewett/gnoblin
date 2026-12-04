@@ -1,14 +1,14 @@
 //! The client of the services role's notification agent: `org.gnoblin.Notifications1` on the session bus.
 //!
-//! It runs on the library's D-Bus thread, started once for the process, and never on a shell's thread: a generation reads what it last
-//! published. It follows whether the agent's name has an owner, so an agent that starts after the shell (the services role starting
+//! It runs on the library's D-Bus thread, started once for the process, and never on a plugin's thread: a generation reads what it last
+//! published. It follows whether the agent's name has an owner, so an agent that starts after the plugin (the services role starting
 //! late, or restarting) is read from the moment it appears. While the agent is there, the client subscribes to the agent's signals and
 //! then asks for its state and its notifications, so no change between the two is missed, and folds each signal; a notification that
-//! arrives with an image has the image fetched before it is told. The shell's calls (`serve`, `invoke`, ...) arrive on a channel and
+//! arrives with an image has the image fetched before it is told. The plugin's calls (`serve`, `invoke`, ...) arrive on a channel and
 //! settle their operation when the agent's method has returned.
 //!
-//! A call made before the client has had its first answer waits in the channel (a shell calls `serve` in its first lines, and the client
-//! connects while the shell starts). A call made while the agent is not on the bus fails at once, and so does one still waiting when the
+//! A call made before the client has had its first answer waits in the channel (a plugin calls `serve` in its first lines, and the client
+//! connects while the plugin starts). A call made while the agent is not on the bus fails at once, and so does one still waiting when the
 //! agent leaves.
 
 use std::cell::RefCell;
@@ -37,7 +37,7 @@ const AGENT: (&str, &str, &str) = (
 /// What the words of a failure call the agent.
 const AGENT_WORDS: &str = "the notification agent";
 
-/// Where the shell's calls go.
+/// Where the plugin's calls go.
 enum Link {
     /// The client has not been answered yet, or the agent changed hands: calls wait.
     Waiting(UnboundedSender<Command>),
@@ -113,7 +113,7 @@ impl WireEntry {
     }
 }
 
-/// Starts the D-Bus thread, which follows the agent for the rest of the process and publishes into [`NOTIFICATIONS`]. Calls the shell
+/// Starts the D-Bus thread, which follows the agent for the rest of the process and publishes into [`NOTIFICATIONS`]. Calls the plugin
 /// makes from now on wait for its first answer.
 pub(super) fn start() {
     let (sender, receiver) = unbounded();
@@ -159,7 +159,7 @@ async fn watch(
 enum Wake {
     /// The agent sent a signal.
     Signal(zbus::Message),
-    /// The shell asked for something.
+    /// The plugin asked for something.
     Command(Command),
     /// The agent's name changed hands.
     Owner,
@@ -277,14 +277,14 @@ async fn signalled(agent: &Proxy<'_>, message: &zbus::Message) {
     }
 }
 
-/// Reads the agent's state again, so a call that changed it is read before the shell is told it succeeded.
+/// Reads the agent's state again, so a call that changed it is read before the plugin is told it succeeded.
 async fn refresh_state(agent: &Proxy<'_>) {
     if let Ok((serving, owner)) = within(agent.call::<_, _, (bool, String)>("State", &())).await {
         NOTIFICATIONS.modify(|reading| reading.state(serving, owner));
     }
 }
 
-/// The shell asked for a call on the agent: it is made, and the operation settles with how it went.
+/// The plugin asked for a call on the agent: it is made, and the operation settles with how it went.
 async fn commanded(agent: &Proxy<'_>, command: Command) {
     let (reply, outcome, changes_state) = match command {
         Command::Serve { capabilities, reply } => (
@@ -293,7 +293,7 @@ async fn commanded(agent: &Proxy<'_>, command: Command) {
             true,
         ),
         Command::Stop { reply } => (reply, within(agent.call::<_, _, ()>("Stop", &())).await, true),
-        // The library sends no activation token: a shell cannot mint one a compositor accepts (design/contrib-services.md, Phase 4).
+        // The library sends no activation token: a plugin cannot mint one a compositor accepts (design/contrib-services.md, Phase 4).
         Command::Invoke { id, key, reply } => (
             reply,
             within(agent.call::<_, _, ()>("InvokeAction", &(id, key, ""))).await,

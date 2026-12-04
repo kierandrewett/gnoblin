@@ -1,7 +1,7 @@
 //! The paint list: what a `Canvas` node's `content` holds, its binary encoding and its decoder.
 //!
-//! A shell builds a paint list as a list of drawing operations (the UI toolkit of `libgnoblin-std`, `gnoblin-std-impl/src/ui`) and
-//! the shell's node layer encodes it into the `bytes` value the tree carries. The compositor decodes the
+//! A plugin builds a paint list as a list of drawing operations (the UI toolkit of `libgnoblin-std`, `gnoblin-std-impl/src/ui`) and
+//! the plugin's node layer encodes it into the `bytes` value the tree carries. The compositor decodes the
 //! same bytes here, both to refuse a malformed value at write time (`bad-paint`) and to
 //! draw it. One decoder serves both, so a value the tree accepts is a value the painter can draw.
 //!

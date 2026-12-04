@@ -23,7 +23,7 @@
 //! - Window state is the compositor's own record, kept by a window-manager provider (`gnoblin-wm-api`'s
 //!   `WindowManager`; [`Config::window_manager`] names it, `NullWm` with none). The stock provider is `gnoblin-std-wm`'s
 //!   and the composition root registers it. Every map, unmap, configure, focus change and close is a call on the
-//!   provider and comes back as an effect. While a shell holds the tree the record is only kept current and the shell
+//!   provider and comes back as an effect. While a plugin holds the tree the record is only kept current and the plugin
 //!   decides. Output rectangles come from `gnoblin-output`'s layout engine, so the record and the `wl_output` globals
 //!   agree on where a monitor is.
 //! - The frame path runs every iteration: the hook in `frame.rs` asks each output for its
@@ -50,7 +50,7 @@
 //! effects passes belong to later slices, and so does the capture and selection surface
 //! the lock embargo guards. Nothing here is a stub that silently pretends to work: a
 //! popup is placed, hit by the pointer, grabbed, dismissed and drawn above its window,
-//! a decoration request is answered with server-side decorations only while a shell that holds the tree draws them
+//! a decoration request is answered with server-side decorations only while a plugin that holds the tree draws them
 //! and with client-side decorations otherwise, and a frame is presented as
 //! [`gnoblin_backend::Present::Nothing`] because a headless output scans out nothing —
 //! the pixels are still composed and readable.
@@ -82,7 +82,7 @@
 //! - **`zwp_keyboard_shortcuts_inhibit_manager_v1`** — an inhibitor is granted to the
 //!   focused client and refused while the session is locked.
 //! - **`wp_presentation`** — a client that asks for feedback is answered after the frame it
-//!   described reached the output, with a timestamp read from the frame. A shell that holds the
+//!   described reached the output, with a timestamp read from the frame. A plugin that holds the
 //!   tree can ask for the same instant on a window's node (`report_presented`, `presented`), and
 //!   can pace a window's frame callbacks (`frame_policy`: `auto`, `hold`, `throttle`; see
 //!   `frame_policy`).
@@ -236,6 +236,7 @@ mod output_config;
 mod output_control;
 mod output_policy;
 mod output_sections;
+mod plugin_cursor;
 mod pointer_chord;
 mod popup;
 mod presentation;
@@ -248,7 +249,6 @@ mod selection_bridge;
 mod server;
 mod session_lock;
 mod shader_wake;
-mod shell_cursor;
 mod state;
 mod subsurface_position;
 mod surface_override;
@@ -306,8 +306,8 @@ pub use server::{
 pub use smithay::delegate_dispatch2;
 /// Smithay's dispatch traits, which the redirect adapters implement through this crate.
 pub use smithay::wayland::{Dispatch2, GlobalDispatch2};
-/// The tree's frame boundary: the queue the shell's transactions wait in, and the batch a
-/// frame publishes for the shell's mirror.
+/// The tree's frame boundary: the queue the plugin's transactions wait in, and the batch a
+/// frame publishes for the plugin's mirror.
 pub use tree_frame::{
     ChordEvent, ChordState, FrameTreeEvent, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
     TREE_FRAME_BUDGET, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput, TreeQueue, TreeRequest,

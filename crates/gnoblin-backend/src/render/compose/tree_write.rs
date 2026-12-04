@@ -1,9 +1,9 @@
-//! The composer's writes into the shell's tree.
+//! The composer's writes into the plugin's tree.
 //!
 //! Every node the composer makes, every value it reports and every node it removes goes through the methods here, and
 //! each records the change it made from what the scene took. A value goes through
 //! [`compositor_set`](gnoblin_render::transaction::compositor_set), which checks it against the class schema and skips a
-//! value the node already holds; a refused write changes nothing, publishes nothing and is logged. So the shell's
+//! value the node already holds; a refused write changes nothing, publishes nothing and is logged. So the plugin's
 //! mirror, which is built from a snapshot of the scene and then from these changes, holds what the scene holds. The
 //! property names are [`member`](super::member)'s.
 
@@ -89,7 +89,7 @@ impl Composer {
     }
 
     /// Inserts the node `id` of class `class` from `spec`, and queues its creation for the next batch: `created`, then
-    /// `parented` when `spec` names a parent, as a shell's `new` and `insert` would be told. Its values are written after,
+    /// `parented` when `spec` names a parent, as a plugin's `new` and `insert` would be told. Its values are written after,
     /// through [`Composer::write`].
     ///
     /// # Errors

@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-std-impl"
-description = "libgnoblin-std: the optional desktop object model above the core (clients, collections, workspaces, layouts). Built as a cdylib with SONAME libgnoblin-std.so.1; shells link it through the gnoblin-std SDK, never as a Rust dependency."
+description = "libgnoblin-std: the optional desktop object model above the core (clients, collections, workspaces, layouts). Built as a cdylib with SONAME libgnoblin-std.so.1; plugins link it through the gnoblin-std SDK, never as a Rust dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,14 +19,14 @@ next-minor = ["gnoblin-std-abi/next-minor"]
 # Test only: a std library that reports ABI major 2 (its file is still `libgnoblin-std.so.1`). See `gnoblin-std-abi`.
 next-major = ["gnoblin-std-abi/next-major"]
 # Test only: the hooks of the toolkit's tests (a fixed measurer of text) and the counter of trips to the core (`native_accesses`).
-# Enabled for this crate's own tests by a development dependency on itself; a shell never turns it on.
+# Enabled for this crate's own tests by a development dependency on itself; a plugin never turns it on.
 testing = []
 
 [dependencies]
 # The object protocol: the server that gives this library its classes (its `object` module).
 gnoblin-object = { path = "../gnoblin-object" }
-# The std library acts on the compositor only through the installed core: it is a shell's guest, and holds the same handle on the
-# generation that the shell does (`gnoblin_core::private::gnoblin_for`). It names the core SDK and the two ABI crates, never the
+# The std library acts on the compositor only through the installed core: it is a plugin's guest, and holds the same handle on the
+# generation that the plugin does (`gnoblin_core::private::gnoblin_for`). It names the core SDK and the two ABI crates, never the
 # core's implementation or its internals, so the same library runs on any ABI-compatible core.
 gnoblin-core = { path = "../gnoblin-core" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }

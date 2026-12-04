@@ -1,4 +1,4 @@
-//! The portal screens driven by key events, through the same shell the compositor uses.
+//! The portal screens driven by key events, through the same plugin the compositor uses.
 
 use gnoblin_portal::PortalScreen;
 use gnoblin_portal_core::model::{

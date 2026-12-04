@@ -23,7 +23,7 @@
 //!    drained every turn, so a client that connects to its own sandbox socket is served
 //!    like any other: `a_sandboxed_client_sees_no_privileged_global` in `tests/access.rs`.
 //! 2. **A sandboxed connection inherits the role of its creator.** Roles are recorded per
-//!    connection, never per process, so a privileged shell that creates a sandbox does
+//!    connection, never per process, so a privileged plugin that creates a sandbox does
 //!    not make the sandboxed application privileged: the same test, from the privileged
 //!    socket's creator.
 

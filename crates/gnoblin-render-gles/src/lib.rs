@@ -42,7 +42,7 @@
 //! destination rectangle and the target's size as attributes, so the fragment stage is the
 //! only stage with a uniform block: one block per shipped program, bound once, overwritten per
 //! draw. That is what makes "uniforms typed-checked and uploaded" a single small write of a
-//! 112-byte buffer. A shell's shader program has a second block, its own, beside it.
+//! 112-byte buffer. A plugin's shader program has a second block, its own, beside it.
 //!
 //! | Pass    | Shader                 | Draws                                        |
 //! | ------- | ---------------------- | -------------------------------------------- |
@@ -52,7 +52,7 @@
 //! | inset shadow | [`shaders::INSET_SHADOW`] | a [`Pass::Shadow`] with `inset`, inside its layer |
 //! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over the backdrop, or over a filtered layer's picture |
 //! | downsample | [`shaders::DOWNSAMPLE`] | a supersampled target, averaged to the mode |
-//! | shader  | a shell's source        | a [`Pass::Shader`], in place of the layer's pixels |
+//! | shader  | a plugin's source        | a [`Pass::Shader`], in place of the layer's pixels |
 //!
 //! A layer's effects (shadows, backdrop blur, background, inset shadows, filter and borders) are drawn in a fixed order by
 //! kind, whatever order they are listed in; [`effects`] has the order and the rules of the filter's picture and the
@@ -108,7 +108,7 @@
 //! 9. **A target is asked for past the driver's texture limit.** The size is checked against
 //!    `GL_MAX_TEXTURE_SIZE` before any object is made, and a refused resize keeps the old target:
 //!    `downsample_tests::a_target_past_the_drivers_limit_is_refused_and_the_old_one_stays`.
-//! 10. **A shell's shader reads a secure window.** A shader that calls `backdrop` samples a texture this renderer drew
+//! 10. **A plugin's shader reads a secure window.** A shader that calls `backdrop` samples a texture this renderer drew
 //!     from [`OutputFrame::backdrop_input`] into a target of its own, never the frame's target, which shows the secure
 //!     layers: `shader_tests::a_secure_window_reads_as_black_in_a_backdrop` and
 //!     `shader_tests::the_lock_card_reads_as_black_in_a_backdrop`.
@@ -122,9 +122,9 @@
 //!     ([`timing`]) and a frame with shaders makes no `glFinish` and no readback:
 //!     `shader_tests::a_frame_with_shaders_never_waits_for_the_gpu`.
 //!
-//! # The shell's shader pass
+//! # The plugin's shader pass
 //!
-//! A [`Pass::Shader`] draws in place of the layer's own pixels with a program compiled from the shell's source
+//! A [`Pass::Shader`] draws in place of the layer's own pixels with a program compiled from the plugin's source
 //! ([`program::link_user`]): two uniform blocks (group 0, bindings 0 and 1), the layer's pixels on unit 0 (group 1), and
 //! the backdrop on unit 1 (group 2) when the source calls `backdrop`. `naga` is told these numbers through
 //! [`gl::binding_map`], so the GLSL it writes states them and a draw only uploads bytes. Programs live in a
@@ -239,7 +239,7 @@ struct Passes {
     downsample: Program,
 }
 
-/// The compiled shader programs of the shells' user shader passes and the clock they read.
+/// The compiled shader programs of the plugins' user shader passes and the clock they read.
 struct UserShaders {
     /// Each source's program, or why it has none: a source that does not compile is compiled once and not once a frame.
     cache: ShaderCache<Result<Program, ShaderError>>,

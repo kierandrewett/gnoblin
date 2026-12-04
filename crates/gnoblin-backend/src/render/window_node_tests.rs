@@ -1,8 +1,8 @@
 //! The window node in the composer: one window node and one toplevel surface node per toplevel, both gone with it, the
-//! shell unable to make or move them, and the window's `extent` and `toplevel_id` published.
+//! plugin unable to make or move them, and the window's `extent` and `toplevel_id` published.
 //!
-//! Every assertion reads the scene the composer holds, which is the tree a shell sees, and the changes the composer queues
-//! for the shell's mirror. Member names are spelled as the schema spells them, so a rename shows here too.
+//! Every assertion reads the scene the composer holds, which is the tree a plugin sees, and the changes the composer queues
+//! for the plugin's mirror. Member names are spelled as the schema spells them, so a rename shows here too.
 
 use gnoblin_render::transaction::{ClassInfo, Code, PropertyInfo, TreeOp, TreeTransaction, validate_and_apply};
 use gnoblin_render::{Actor, SceneError};
@@ -225,10 +225,10 @@ fn the_toplevel_surface_node_goes_with_its_window_node() {
 }
 
 // ---------------------------------------------------------------------------
-// The shell cannot make or move them
+// The plugin cannot make or move them
 // ---------------------------------------------------------------------------
 
-/// The classes a shell's transaction names in these tests, with no properties.
+/// The classes a plugin's transaction names in these tests, with no properties.
 struct Classes;
 
 impl ClassInfo for Classes {
@@ -245,16 +245,16 @@ impl ClassInfo for Classes {
     }
 }
 
-fn shell(composer: &mut Composer, ops: Vec<TreeOp>) -> Result<(), Code> {
+fn plugin(composer: &mut Composer, ops: Vec<TreeOp>) -> Result<(), Code> {
     composer.with_scene(|scene| {
-        validate_and_apply(scene, &Classes, Actor::Shell, TreeTransaction::new(ops))
+        validate_and_apply(scene, &Classes, Actor::Plugin, TreeTransaction::new(ops))
             .map(|_| ())
             .map_err(|refusal| refusal.code)
     })
 }
 
 #[test]
-fn a_shell_cannot_move_or_destroy_the_toplevel_surface_node_or_make_a_window_or_surface_node() {
+fn a_plugin_cannot_move_or_destroy_the_toplevel_surface_node_or_make_a_window_or_surface_node() {
     let mut composer = composer();
     let node = map(&mut composer, WindowId::new(1), WINDOW);
     let toplevel = toplevel_of(&mut composer, node);
@@ -266,12 +266,12 @@ fn a_shell_cannot_move_or_destroy_the_toplevel_surface_node_or_make_a_window_or_
         index: None,
     };
     assert_eq!(
-        shell(&mut composer, vec![moved(root)]),
+        plugin(&mut composer, vec![moved(root)]),
         Err(Code::NotOwner),
         "out of its window"
     );
     assert_eq!(
-        shell(&mut composer, vec![TreeOp::Destroy { node: toplevel }]),
+        plugin(&mut composer, vec![TreeOp::Destroy { node: toplevel }]),
         Err(Code::NotOwner)
     );
     assert_eq!(
@@ -284,10 +284,10 @@ fn a_shell_cannot_move_or_destroy_the_toplevel_surface_node_or_make_a_window_or_
             class: class.to_owned(),
             id: NodeId::new(7),
         };
-        assert_eq!(shell(&mut composer, vec![made]), Err(Code::NotOwner), "new {class}");
+        assert_eq!(plugin(&mut composer, vec![made]), Err(Code::NotOwner), "new {class}");
     }
-    // What the shell may do: place the window, with the client's node inside it.
-    shell(
+    // What the plugin may do: place the window, with the client's node inside it.
+    plugin(
         &mut composer,
         vec![TreeOp::Insert {
             node,
@@ -295,19 +295,19 @@ fn a_shell_cannot_move_or_destroy_the_toplevel_surface_node_or_make_a_window_or_
             index: None,
         }],
     )
-    .expect("the shell places the window node");
+    .expect("the plugin places the window node");
     assert_eq!(composer.with_scene(|scene| scene.parent(toplevel)), Some(node));
 }
 
 #[test]
-fn a_window_node_cannot_be_put_in_another_window_node_by_the_shell_or_the_compositor() {
+fn a_window_node_cannot_be_put_in_another_window_node_by_the_plugin_or_the_compositor() {
     let mut composer = composer();
     let first = map(&mut composer, WindowId::new(1), WINDOW);
     let second = map(&mut composer, WindowId::new(2), Rect::new(300, 100, 80, 60));
     let toplevel = toplevel_of(&mut composer, first);
     let root = composer.with_scene(|scene| scene.root()).expect("the tree's root");
     for window in [first, second] {
-        shell(
+        plugin(
             &mut composer,
             vec![TreeOp::Insert {
                 node: window,
@@ -315,7 +315,7 @@ fn a_window_node_cannot_be_put_in_another_window_node_by_the_shell_or_the_compos
                 index: None,
             }],
         )
-        .expect("the shell places the window");
+        .expect("the plugin places the window");
     }
     for parent in [first, toplevel] {
         let nested = TreeOp::Insert {
@@ -324,7 +324,7 @@ fn a_window_node_cannot_be_put_in_another_window_node_by_the_shell_or_the_compos
             index: None,
         };
         assert_eq!(
-            shell(&mut composer, vec![nested]),
+            plugin(&mut composer, vec![nested]),
             Err(Code::WindowNested),
             "under {parent:?}"
         );
@@ -354,7 +354,7 @@ fn a_window_node_publishes_the_identifier_the_foreign_toplevel_list_uses() {
             change,
             TreeChange::Set { node: set, key, .. } if *set == node && key == "toplevel_id"
         )),
-        "the shell is told, with the node's other first values"
+        "the plugin is told, with the node's other first values"
     );
 }
 
@@ -371,7 +371,7 @@ fn the_extent_of_a_bare_window_is_its_rectangle_and_is_published_with_the_first_
 }
 
 #[test]
-fn the_extent_grows_with_a_client_margin_a_shell_frame_and_a_popup_and_shrinks_back() {
+fn the_extent_grows_with_a_client_margin_a_plugin_frame_and_a_popup_and_shrinks_back() {
     let mut composer = composer();
     let window = WindowId::new(1);
     let node = map(&mut composer, window, Rect::new(100, 100, 140, 140));
@@ -383,12 +383,12 @@ fn the_extent_grows_with_a_client_margin_a_shell_frame_and_a_popup_and_shrinks_b
         "the client's own margin is in the extent"
     );
 
-    // A titlebar the shell put above the window, outside the buffer's margin.
+    // A titlebar the plugin put above the window, outside the buffer's margin.
     let bar = NodeId::new(900);
     composer.with_scene(|scene| {
         let mut spec = NodeSpec::new(Rect::new(0, -50, 100, 50));
         spec.parent = Some(node);
-        scene.insert_as(Actor::Shell, bar, spec).expect("the titlebar node");
+        scene.insert_as(Actor::Plugin, bar, spec).expect("the titlebar node");
         scene.set_class(bar, Some("canvas".to_owned())).expect("class");
     });
     frame(&mut composer);
@@ -457,7 +457,7 @@ fn the_extent_is_written_once_when_it_changes_and_not_while_it_holds() {
     composer.with_scene(|scene| {
         let mut spec = NodeSpec::new(Rect::new(0, -28, 100, 28));
         spec.parent = Some(node);
-        scene.insert_as(Actor::Shell, bar, spec).expect("the titlebar node");
+        scene.insert_as(Actor::Plugin, bar, spec).expect("the titlebar node");
     });
     frame(&mut composer);
     frame(&mut composer);
@@ -489,6 +489,6 @@ fn the_window_nodes_own_placement_and_visibility_are_not_in_its_extent() {
     assert_eq!(
         extent_of(&mut composer, node),
         Some(vec![0.0, 0.0, 100.0, 100.0]),
-        "a capture is the window as it is, not as the shell now shows it"
+        "a capture is the window as it is, not as the plugin now shows it"
     );
 }

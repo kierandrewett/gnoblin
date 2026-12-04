@@ -8,7 +8,7 @@
 //!
 //! The tests in this file are the ones about the *boundary*: a socket that is stale,
 //! taken, or in a directory another account could reach; a peer with the wrong
-//! version; a peer that dies; a frame that does not decode. The happy path — a shell
+//! version; a peer that dies; a frame that does not decode. The happy path — a plugin
 //! listing, watching and calling through `gnoblinctl` — is `end_to_end.rs`.
 
 mod support;

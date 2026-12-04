@@ -1,13 +1,13 @@
 //! A native shell served in the compositor process: the body of the in-process shell thread.
 //!
-//! `gnoblin ./libshell.so` makes the compositor start a thread (`gnoblin_compositor::inproc_shell`) and run [`run`] on it.
+//! `gnoblin ./libshell.so` makes the compositor start a thread (`gnoblin_compositor::inproc_plugin`) and run [`run`] on it.
 //! That thread is the shell thread of design section 5.4: it is the only place the shell's code runs, and the compositor's
 //! own thread never waits for it. The order is the one design section 19 gives the compositor edge:
 //!
 //! 1. the thread gives the core the tree link the compositor made for it ([`host::set_tree_link_provider`]), so the shell's
 //!    first read of the tree (`tree_attach`, made by the SDK on the first call that needs the tree) opens it;
 //! 2. the module is loaded ([`host::load`], which copies it, `dlopen`s it and runs its `init`) and then activated;
-//! 3. the guardian is told the shell accepted its (empty) configuration and is ready ([`ShellReports`]);
+//! 3. the guardian is told the shell accepted its (empty) configuration and is ready ([`PluginReports`]);
 //! 4. the thread turns the dispatch loop, serving reload requests between turns, until the compositor asks it to stop, the shell
 //!    asks to exit, or the tree link ends. Its end is the shell's end and nothing more: the compositor keeps serving with its fallback window manager.
 //!
@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gnoblin_client::wire::ShellStatus;
-use gnoblin_compositor::inproc_shell::{InProcContext, InProcShellSpec, ShellControl, ShellError, ShellReports};
+use gnoblin_compositor::inproc_plugin::{InProcContext, InProcPluginSpec, PluginError, PluginReports, ShellControl};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadStatus, ReloadTrigger};
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
@@ -45,12 +45,12 @@ const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DE
 const WATCH_TURN: Duration = Duration::from_millis(200);
 
 /// The spec the compositor runs on the shell thread for `module`.
-pub(crate) fn spec(module: ShellModule) -> InProcShellSpec {
+pub(crate) fn spec(module: ShellModule) -> InProcPluginSpec {
     let name = module
         .path
         .file_stem()
         .map_or_else(|| "shell".to_owned(), |stem| stem.to_string_lossy().into_owned());
-    InProcShellSpec::new(name, move |link, context| run(&module, link, &context)).with_control(Arc::new(ReloadControl))
+    InProcPluginSpec::new(name, move |link, context| run(&module, link, &context)).with_control(Arc::new(ReloadControl))
 }
 
 /// What `shell.reload` and `shell.status` on the session's socket reach: this core's one reload controller.
@@ -113,7 +113,7 @@ impl TreeLinkProvider for OneLink {
 }
 
 /// Runs on the shell thread: load, activate, report, serve, retire.
-fn run(module: &ShellModule, link: Box<dyn TreeLink>, context: &InProcContext) -> Result<(), ShellError> {
+fn run(module: &ShellModule, link: Box<dyn TreeLink>, context: &InProcContext) -> Result<(), PluginError> {
     host::reset_session();
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
@@ -198,9 +198,9 @@ pub(crate) fn serve(
     module: &ShellModule,
     placed: &str,
     stopped: &dyn Fn() -> bool,
-    reports: Arc<dyn ShellReports>,
+    reports: Arc<dyn PluginReports>,
     relink: Option<Relink<'_>>,
-) -> Result<(), ShellError> {
+) -> Result<(), PluginError> {
     // `report_config` and `report_config_rejected` of a shell with a document of its own reach the guardian through these.
     host::set_reports(Arc::clone(&reports));
     // The settings the shell writes are committed only when it is the shell the stored configuration belongs to (`document`).
@@ -285,7 +285,7 @@ fn await_fix(
     module: &ShellModule,
     first_error: &str,
     stopped: &dyn Fn() -> bool,
-    reports: &Arc<dyn ShellReports>,
+    reports: &Arc<dyn PluginReports>,
     relink: Relink<'_>,
 ) -> Waited {
     let controller = host::reload_controller();
@@ -351,7 +351,7 @@ fn commit_settings(shell: &host::NativeShell) {
 }
 
 /// Turns the dispatch loop. `Ok` is a clean end (the compositor stopped, or the shell asked to exit with code zero).
-fn turn_until_done(shell: &mut host::NativeShell, stopped: &dyn Fn() -> bool) -> Result<(), ShellError> {
+fn turn_until_done(shell: &mut host::NativeShell, stopped: &dyn Fn() -> bool) -> Result<(), PluginError> {
     loop {
         if stopped() {
             return Ok(());

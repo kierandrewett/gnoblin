@@ -1,6 +1,6 @@
 //! The lock card: a padlock, the time of day, a masked password entry and one line that says how the last attempt went.
 //!
-//! The compositor draws this over its lock cover when no shell holds the lock screen (none attached, or one that died
+//! The compositor draws this over its lock cover when no plugin holds the lock screen (none attached, or one that died
 //! or never engaged), so a locked session can always be unlocked. It is
 //! the same kind of card as [`SecretUi`](crate::SecretUi) and shares its rules for the text:
 //!
@@ -50,7 +50,7 @@ pub enum LockNotice {
 }
 
 impl LockNotice {
-    /// The line, in the words the stock shell's lock screen uses.
+    /// The line, in the words the stock plugin's lock screen uses.
     #[must_use]
     pub fn line(self) -> String {
         match self {
@@ -234,7 +234,7 @@ impl DialogUi for LockUi {
 mod tests {
     use super::*;
     use gnoblin_portal_ui::style::{DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, Setup};
+    use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup};
 
     fn setup() -> Setup {
         Setup {
@@ -363,12 +363,12 @@ mod tests {
             }
             .clamp(),
         ] {
-            let mut shell = DialogShell::new(Setup { style, ..setup() });
+            let mut plugin = DialogPlugin::new(Setup { style, ..setup() });
             let mut ui = LockUi::new();
             ui.set_clock("09:41");
             typed(&mut ui, "swordfish");
             ui.set_notice(LockNotice::Denied);
-            let shown = shell.shown(&mut ui, Tick::new(0));
+            let shown = plugin.shown(&mut ui, Tick::new(0));
             for wanted in ["Locked", "09:41", "Wrong password."] {
                 assert!(
                     shown.texts.iter().any(|text| text == wanted),

@@ -1,4 +1,4 @@
-//! What a shell says about a client (`client_state` of the object protocol, `shell_state.rs` behind it): a write of one property leaves the
+//! What a plugin says about a client (`client_state` of the object protocol, `plugin_state.rs` behind it): a write of one property leaves the
 //! others, a value the record cannot hold is refused with the words the library has always used, and a client that is not in the tree is
 //! refused by every member that needs one.
 //!

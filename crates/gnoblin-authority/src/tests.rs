@@ -13,7 +13,7 @@ use crate::{
 const LEADER: SessionLeader = SessionLeader::new(100);
 const OTHER_LEADER: SessionLeader = SessionLeader::new(200);
 const CLIENT: ClientId = ClientId::new(1);
-const SHELL: ClientId = ClientId::new(9);
+const PLUGIN: ClientId = ClientId::new(9);
 const SURFACE: SurfaceId = SurfaceId::new(1);
 const TOKEN: TokenId = TokenId::new(0x5eed);
 const REQUESTER: RequesterId = RequesterId::new(7);
@@ -68,7 +68,7 @@ fn activation(reason: Denial) -> Effect {
 /// A session with a `portal.ui` provider and one capture prompt waiting.
 fn prompting() -> Authority {
     let mut authority = Authority::new();
-    authority.apply(NOW, Event::PortalUiClaimed { client: SHELL });
+    authority.apply(NOW, Event::PortalUiClaimed { client: PLUGIN });
     assert_eq!(
         authority.apply(
             NOW,
@@ -83,7 +83,7 @@ fn prompting() -> Authority {
             request: REQUEST,
             capability: PortalCapability::Capture,
             requester: REQUESTER,
-            provider: SHELL,
+            provider: PLUGIN,
         }]
     );
     authority
@@ -95,7 +95,7 @@ fn allow(authority: &mut Authority) {
             NOW,
             Event::ConsentAnswered {
                 request: REQUEST,
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Allow,
             }
         ),
@@ -349,7 +349,7 @@ fn a_refused_consent_stays_refused() {
             NOW,
             Event::ConsentAnswered {
                 request: REQUEST,
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Deny,
             }
         ),
@@ -515,7 +515,7 @@ fn an_unanswered_prompt_expires_closed() {
             NOW.saturating_add(LIFETIME),
             Event::ConsentAnswered {
                 request: REQUEST,
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Allow,
             }
         ),
@@ -551,7 +551,7 @@ fn a_stale_prompt_cannot_end_a_newer_grant() {
                 request: RequestId::new(2),
                 capability: PortalCapability::Capture,
                 requester: REQUESTER,
-                provider: SHELL,
+                provider: PLUGIN,
             },
         ]
     );
@@ -562,13 +562,13 @@ fn a_stale_prompt_cannot_end_a_newer_grant() {
             later,
             Event::ConsentAnswered {
                 request: REQUEST,
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Allow,
             }
         ),
         vec![Effect::Ignored {
             request: REQUEST,
-            from: SHELL,
+            from: PLUGIN,
         }]
     );
     assert_eq!(
@@ -580,7 +580,7 @@ fn a_stale_prompt_cannot_end_a_newer_grant() {
             later,
             Event::ConsentAnswered {
                 request: RequestId::new(2),
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Allow,
             }
         ),
@@ -599,7 +599,7 @@ fn a_stale_prompt_cannot_end_a_newer_grant() {
 fn releasing_portal_ui_refuses_waiting_prompts() {
     let mut authority = prompting();
     assert_eq!(
-        authority.apply(NOW, Event::PortalUiReleased { client: SHELL }),
+        authority.apply(NOW, Event::PortalUiReleased { client: PLUGIN }),
         vec![
             Effect::PortalUi { provider: None },
             Effect::Answer {
@@ -619,13 +619,13 @@ fn releasing_portal_ui_refuses_waiting_prompts() {
             NOW,
             Event::ConsentAnswered {
                 request: REQUEST,
-                from: SHELL,
+                from: PLUGIN,
                 answer: Answer::Allow,
             }
         ),
         vec![Effect::Ignored {
             request: REQUEST,
-            from: SHELL,
+            from: PLUGIN,
         }]
     );
 }

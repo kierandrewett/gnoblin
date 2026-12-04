@@ -20,7 +20,7 @@ type = "object:node"
 since = "0.2.0"
 
 # The screen under the pointer, published by the compositor (the first screen when the pointer is
-# over none). Read-only: a shell write is refused.
+# over none). Read-only: a plugin write is refused.
 [[object.property]]
 name = "screen"
 type = "object:node"
@@ -54,7 +54,7 @@ since = "0.2.0"
 readonly = true
 
 # The window management options the compositor was configured with (`window_management`). Read-only:
-# the shell reads them, the configuration sets them. Appended after `device` so existing field
+# the plugin reads them, the configuration sets them. Appended after `device` so existing field
 # numbers stay put.
 [[object.property]]
 name = "edge_tiling"
@@ -152,8 +152,8 @@ since = "0.2.0"
 readonly = true
 
 # Whether the user asked for reduced motion (`appearance.reduced-motion`). Read-only: the configuration sets
-# it. The stock shell shortens its durations to zero while it is true, and the compositor lands any timed
-# `set` at once as a safety net, so no shell can animate against the preference.
+# it. The stock plugin shortens its durations to zero while it is true, and the compositor lands any timed
+# `set` at once as a safety net, so no plugin can animate against the preference.
 [[object.property]]
 name = "reduced_motion"
 type = "bool"
@@ -165,7 +165,7 @@ readonly = true
 # `filter` and `shader`. An inset shadow is a `shadow` element with `inset`, and is the kind `inset-shadow` here
 # because a renderer may draw one and not the other. Today GLES and Vulkan list every kind, the software renderer `blur`,
 # `shadow`, `inset-shadow`, `border`, `background` and `filter`. Read-only: the renderer sets it
-# once at startup. A shell reads it to adapt before it sets a node's `effects`; an effect of a kind not listed stays in
+# once at startup. A plugin reads it to adapt before it sets a node's `effects`; an effect of a kind not listed stays in
 # the list and is named in the node's `skipped` as `<kind>: unsupported-by-renderer`.
 [[object.property]]
 name = "effect_kinds"
@@ -184,11 +184,11 @@ since = "0.2.0"
 default = true
 readonly = true
 
-# Whether the shell that holds the tree draws window decorations (its stock `Titlebar`). The shell writes it: true
+# Whether the plugin that holds the tree draws window decorations (its stock `Titlebar`). The plugin writes it: true
 # while it declares decorations, false when it stops. The compositor answers a client's `xdg-decoration` request for
-# server-side with server-side only while this is true and a shell holds the tree, so a window can never be left with
-# no title bar and nothing to move it by: with no shell, or one with decorations off, every client is told client-side.
-# The compositor clears it when the shell's connection drops, and sends the new answer to the windows it already has
+# server-side with server-side only while this is true and a plugin holds the tree, so a window can never be left with
+# no title bar and nothing to move it by: with no plugin, or one with decorations off, every client is told client-side.
+# The compositor clears it when the plugin's connection drops, and sends the new answer to the windows it already has
 # when it changes.
 [[object.property]]
 name = "decorations_available"
@@ -196,12 +196,12 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# The id of the workspace the shell shows now, one of the ids listed in `desktop_workspaces` (or, while that lists
-# none, in `workspaces`; the part before the colon of an `id:name` item). The shell writes it when it switches workspace.
+# The id of the workspace the plugin shows now, one of the ids listed in `desktop_workspaces` (or, while that lists
+# none, in `workspaces`; the part before the colon of an `id:name` item). The plugin writes it when it switches workspace.
 # The compositor serves it to a client of `ext-workspace-v1` as that workspace's `active` state: a client sees the
-# workspace named here active and no other. An empty value says the shell has not named one: the compositor then reports
+# workspace named here active and no other. An empty value says the plugin has not named one: the compositor then reports
 # a session with exactly one workspace as active in it, and a session with several as having none active, because it
-# does not know which. It is read only while a shell holds the tree, so a shell that goes away leaves nothing stale
+# does not know which. It is read only while a plugin holds the tree, so a plugin that goes away leaves nothing stale
 # behind.
 [[object.property]]
 name = "active_workspace"
@@ -211,22 +211,22 @@ default = ""
 
 # Whether the compositor plays its own animations on window nodes: the fade in when a window maps, the fade out when it is
 # closed, unmapped or hidden, and the tween of a window's placement towards the node's value. It is true by default, and
-# the shell writes it. A shell that holds the tree writes false once, at startup, to place windows at once and play only
+# the plugin writes it. A plugin that holds the tree writes false once, at startup, to place windows at once and play only
 # its own timed writes: a window then appears, moves and leaves with no compositor motion. It affects only the changes
-# that start after the write, so a tween already running finishes. It is read only while a shell holds the tree: with no
-# shell the compositor's own desktop animates as it always has, and the compositor sets it back to true when the shell
-# that wrote it lets go of the tree, so the next shell starts from the built-in behaviour. It is one switch for the whole
+# that start after the write, so a tween already running finishes. It is read only while a plugin holds the tree: with no
+# plugin the compositor's own desktop animates as it always has, and the compositor sets it back to true when the plugin
+# that wrote it lets go of the tree, so the next plugin starts from the built-in behaviour. It is one switch for the whole
 # session and not a property of each window, because the compositor starts a window's fade in as the window's node is
-# made, before the shell has had a frame to write anything on it. `reduced_motion` still turns every animation off.
+# made, before the plugin has had a frame to write anything on it. `reduced_motion` still turns every animation off.
 [[object.property]]
 name = "builtin_motion"
 type = "bool"
 since = "0.2.0"
 default = true
 
-# The scope of the input grab the shell holds on this seat (the `grab` call): empty for none, else `pointer`, `keyboard` or
-# `both`. Read-only: the compositor publishes it, and it returns to empty when the grab ends, whether the shell asked,
-# the session locked, the grab's node went, or the shell detached. A shell that wants to know whether its grab took
+# The scope of the input grab the plugin holds on this seat (the `grab` call): empty for none, else `pointer`, `keyboard` or
+# `both`. Read-only: the compositor publishes it, and it returns to empty when the grab ends, whether the plugin asked,
+# the session locked, the grab's node went, or the plugin detached. A plugin that wants to know whether its grab took
 # effect reads it: a refused `grab` leaves it as it was.
 [[object.property]]
 name = "grabbed"
@@ -235,19 +235,19 @@ since = "0.2.0"
 default = ""
 readonly = true
 
-# The named theme cursor the shell shows over the whole desktop, a cursor-spec or `cursor-shape-v1` name such as `default`,
+# The named theme cursor the plugin shows over the whole desktop, a cursor-spec or `cursor-shape-v1` name such as `default`,
 # `pointer`, `text`, `grabbing` or `move`; empty for none. The compositor draws it from the user's cursor theme at the
-# configured size, and a name the theme lacks draws the built-in arrow, so the pointer is never invisible. Only a shell
-# that holds the tree has any say: the cursor goes back to the one the client under the pointer asked for when the shell
+# configured size, and a name the theme lacks draws the built-in arrow, so the pointer is never invisible. Only a plugin
+# that holds the tree has any say: the cursor goes back to the one the client under the pointer asked for when the plugin
 # writes an empty name (with `cursor_image` empty and `cursor_hidden` false), detaches or reloads, and while the session
-# is locked, when the compositor draws no pointer at all, whatever the shell wrote.
+# is locked, when the compositor draws no pointer at all, whatever the plugin wrote.
 [[object.property]]
 name = "cursor_shape"
 type = "string"
 since = "0.2.0"
 default = ""
 
-# The image the shell draws as the cursor: a PNG, 8 bits a channel, grey, grey with alpha, RGB or RGBA, square and at
+# The image the plugin draws as the cursor: a PNG, 8 bits a channel, grey, grey with alpha, RGB or RGBA, square and at
 # most 1024 pixels an edge, at most 1 MiB. It is drawn one image pixel to one device pixel, with `cursor_hotspot_x` and
 # `cursor_hotspot_y` as the point that sits on the pointer. It wins over `cursor_shape`. An image the compositor cannot
 # decode is not drawn, the shape or the client's cursor shows instead, and the compositor logs it. Empty for none.
@@ -270,9 +270,9 @@ type = "int"
 since = "0.2.0"
 default = 0
 
-# Whether the shell hides the cursor. It wins over `cursor_image` and `cursor_shape`. Hiding applies only while the
-# session is unlocked and the shell holds the tree: a locked session draws no pointer and shows nothing of the shell's,
-# and the cursor is back when the shell detaches or reloads.
+# Whether the plugin hides the cursor. It wins over `cursor_image` and `cursor_shape`. Hiding applies only while the
+# session is unlocked and the plugin holds the tree: a locked session draws no pointer and shows nothing of the plugin's,
+# and the cursor is back when the plugin detaches or reloads.
 [[object.property]]
 name = "cursor_hidden"
 type = "bool"
@@ -294,7 +294,7 @@ name = "warp"
 since = "0.2.0"
 
 # Claim a chord for this seat: the compositor withholds the chord from clients and emits `chord`
-# to the owner. `id` is allocated by the shell, per connection, and never reused. `chord` is
+# to the owner. `id` is allocated by the plugin, per connection, and never reused. `chord` is
 # canonicalised by the compositor; an unparsable chord is `invalid-value`. `grab` keeps the
 # chord's release on the same claim. Only the owner may claim.
 # `device` is a device name from `Seat.device`, or empty for every device: the claim then takes the chord
@@ -306,7 +306,7 @@ since = "0.2.0"
 #
 # A chord that ends in a pointer button (`Button1` to `Button9`, X11's numbers: 1 left, 2 middle, 3 right, 8 back,
 # 9 forward) claims that button: with exactly the chord's modifiers held, its press is withheld from clients and the
-# shell's nodes and the owner hears the whole drag as `pointer_chord` signals (`start`, `update`, `end`) instead of
+# plugin's nodes and the owner hears the whole drag as `pointer_chord` signals (`start`, `update`, `end`) instead of
 # `chord`. `grab` has no effect on such a claim: its release always comes back as `end`. Every button but `Button8` and
 # `Button9` needs a modifier, so a claim cannot take the ordinary click. A press with another modifier set, or while
 # the session is locked, is not the claim's and reaches the client as usual.
@@ -346,7 +346,7 @@ since = "0.2.0"
 
 # Claim a touchpad gesture for this seat: the compositor withholds every gesture of `kind` (`swipe` or
 # `pinch`) with `fingers` contacts (2 to 5) from the configured bindings and emits `gesture` to the owner,
-# from its begin to its end or cancel. `id` is allocated by the shell, per connection, never reused, and
+# from its begin to its end or cancel. `id` is allocated by the plugin, per connection, never reused, and
 # shares its number space with `claim`: `unclaim` removes either. One holder per kind and finger count:
 # a second claim of the same gesture is refused, and a claim of an id already held replaces it. A gesture
 # that began while the session was locked, or before the claim, is not delivered. Only the owner may claim.
@@ -378,12 +378,12 @@ type = "string"
 since = "0.2.0"
 
 # Make the devices that report the name `device` (a name from `Seat.device`) binding-only: their keys never reach a
-# client, the seat's key state or the shell's text input, and fire only chords claimed for them or for every device.
+# client, the seat's key state or the plugin's text input, and fire only chords claimed for them or for every device.
 # A chord that matches no claim is dropped. The device's own modifiers and keysyms are what a chord matches, since
-# its keys are not the seat's. `id` is allocated by the shell, per connection, never reused, and shares its number
+# its keys are not the seat's. `id` is allocated by the plugin, per connection, never reused, and shares its number
 # space with `claim` and `claim_gesture`: `unclaim` removes it, and a claim of an id already held replaces that
 # claim. Keys the device held before the claim are released to the client they went to. The device's pointer
-# buttons, touches and gestures are not affected. Only the owner may claim. The claim goes with the shell that made
+# buttons, touches and gestures are not affected. Only the owner may claim. The claim goes with the plugin that made
 # it. The name is a single line.
 [[object.method]]
 name = "claim_device"
@@ -399,23 +399,23 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
-# Take the seat's input for the shell node `node` (a node of the shell's own, not a window): `scope` is `pointer`,
-# `keyboard` or `both`, and `id` is allocated by the shell, per connection, never reused, in the number space of `claim`:
-# `unclaim` ends a grab as it removes a claim. While the grab is held, no client, claim, binding or shell node but `node`
+# Take the seat's input for the plugin node `node` (a node of the plugin's own, not a window): `scope` is `pointer`,
+# `keyboard` or `both`, and `id` is allocated by the plugin, per connection, never reused, in the number space of `claim`:
+# `unclaim` ends a grab as it removes a claim. While the grab is held, no client, claim, binding or plugin node but `node`
 # hears the input it takes. The keyboard grab sends every key press and release to `node` as its `key` event (the
-# layout-resolved keysym; the shell repeats a key itself, the compositor sends no repeats). The pointer grab sends `node`
+# layout-resolved keysym; the plugin repeats a key itself, the compositor sends no repeats). The pointer grab sends `node`
 # every button press and release of every pointer, its motion wherever the pointer is, and the wheel, each in the node's
 # local space, as it does for a press that holds a node; the client that had the pointer is told it left, and has it
 # again when the grab ends. Touch, tablets and the touchpad's gestures are not part of the grab. The grab does not
 # take what a key or button already held when it began: its release still goes where its press went.
 #
-# One grab at a time: a grab while another is held, or one whose `node` is not a live node of the shell, is refused
-# (the call has no answer; `Seat.grabbed` stays as it was). Only the shell that holds the tree may grab, on the main seat,
+# One grab at a time: a grab while another is held, or one whose `node` is not a live node of the plugin, is refused
+# (the call has no answer; `Seat.grabbed` stays as it was). Only the plugin that holds the tree may grab, on the main seat,
 # and an observer may not. A grab is refused while the session is locked, unless the compositor's own lock covers it and
-# the shell has engaged its lock screen (`Lock.engaged`) and `node` is part of that screen; a grab that is held when
-# the session locks ends at once unless it is that one, and ends again when the shell's lock screen goes. The
+# the plugin has engaged its lock screen (`Lock.engaged`) and `node` is part of that screen; a grab that is held when
+# the session locks ends at once unless it is that one, and ends again when the plugin's lock screen goes. The
 # compositor's own dialogs (a consent or passphrase dialog, the lock card) take the keys and buttons before a grab does.
-# A grab ends when the shell asks, when `node` is destroyed, when the shell that made it detaches and when the
+# A grab ends when the plugin asks, when `node` is destroyed, when the plugin that made it detaches and when the
 # script generation that made it ends. A grab with the `id` of the grab held replaces it. On the call the text is
 # `scope` and the arguments are `id` and the node's id.
 [[object.method]]
@@ -449,14 +449,14 @@ since = "0.2.0"
 
 # Claim every pointer button of the pointers that report the name `device` (a name from `Seat.device`, never empty):
 # a press of any button on those pointers (any evdev code, so a pad of side buttons is as claimable as the left button)
-# is withheld from clients, the claims, the bindings and the shell's nodes, and the owner hears it as `pointer_button`
+# is withheld from clients, the claims, the bindings and the plugin's nodes, and the owner hears it as `pointer_button`
 # instead. The pointers' motion and wheel are not part of the claim: they move the pointer and reach whoever is under it. `id`
-# is allocated by the shell, per connection, never reused, and shares its number space with `claim`, `claim_gesture`,
+# is allocated by the plugin, per connection, never reused, and shares its number space with `claim`, `claim_gesture`,
 # `claim_device` and `grab`: `unclaim` removes it, and a claim of an id already held replaces that claim. A press that
 # came before the claim, or while the session was locked, is not the claim's, and neither is its release; a release of
 # a press the claim took is the claim's whatever happens after, and is reported as long as the claim stands and
 # withheld from the client after it goes. A grab takes a button before a claim does. Only the owner may claim. The
-# claim goes with the shell that made it. On the call the text is the device name, a single line.
+# claim goes with the plugin that made it. On the call the text is the device name, a single line.
 [[object.method]]
 name = "claim_pointer"
 since = "0.2.0"
@@ -544,15 +544,15 @@ since = "0.2.0"
 # A claimed pointer chord (`claim` with a chord that ends in a button, `<Super>Button1`) advanced: `phase` is `start`
 # when the chord's button was pressed with its modifiers held, `update` while the pointer moves with the button down,
 # `end` when the button is released, and `cancel` when the compositor ended the capture itself (the session locked).
-# `claim` is the id the shell allocated for the claim. `x` and `y` are the pointer's place in global logical
+# `claim` is the id the plugin allocated for the claim. `x` and `y` are the pointer's place in global logical
 # coordinates; `dx` and `dy` are its movement since `start`, so a `start` reports both as 0. `button` is the chord's
 # button number (1 left, 2 middle, 3 right, 8 back, 9 forward) and `modifiers` the chord's modifiers as the chord
 # spells them (`<Super>`, `<Control><Alt>`, empty for a bare `Button8`). `time` is the input event's time in
-# milliseconds (wraps at 2^32). While the capture lasts no client or shell node hears the button or the pointer's
+# milliseconds (wraps at 2^32). While the capture lasts no client or plugin node hears the button or the pointer's
 # motion: the press is withheld and the pointer's place is published through `pointer_x` and `pointer_y`. `update`
 # arrives at most once per frame and carries the latest place, so a frame that moved the pointer many times sends one.
 # `start`, `end` and `cancel` are never merged or dropped, and a capture ends with exactly one of `end` and `cancel`.
-# A capture whose claim was removed (`unclaim`, or the shell going) or whose owner detached ends silently: no signal
+# A capture whose claim was removed (`unclaim`, or the plugin going) or whose owner detached ends silently: no signal
 # is sent for it, and the button's release is withheld from clients as the press was.
 [[object.signal]]
 name = "pointer_chord"
@@ -603,7 +603,7 @@ name = "time"
 type = "int"
 since = "0.2.0"
 
-# A button of a pointer a `claim_pointer` claimed went down or up: `claim` is the id the shell allocated, `button` the
+# A button of a pointer a `claim_pointer` claimed went down or up: `claim` is the id the plugin allocated, `button` the
 # evdev button code (`0x110` is the left button) and `state` is `press` or `release`. `x` and `y` are the pointer's place in
 # global logical coordinates and `time` the input event's time in milliseconds (wraps at 2^32). Every edge is sent, none
 # merged or dropped. The release of a press the claim took is sent even when the session locked in between, and is

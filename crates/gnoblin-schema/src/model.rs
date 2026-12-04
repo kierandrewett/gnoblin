@@ -78,7 +78,7 @@ pub enum Type {
     List(Box<Type>),
     /// A member of a closed set of named values the namespace declares (`[[enum]]`). Local namespaces only.
     Enum(String),
-    /// A closure a shell passes in, declared by `[[callback]]`: named parameters and a result. Local namespaces only.
+    /// A closure a plugin passes in, declared by `[[callback]]`: named parameters and a result. Local namespaces only.
     Callback(String),
 }
 
@@ -202,7 +202,7 @@ pub enum ObjectKind {
     Handle,
     /// A value: a reference to it is the properties of that value. A record declares no methods or signals.
     Record,
-    /// Members the shell implements and the library calls.
+    /// Members the plugin implements and the library calls.
     Interface,
     /// One instance per generation, with functions.
     Service,
@@ -240,7 +240,7 @@ pub struct Extras {
     pub abi: Option<String>,
     /// The member's name in each language when it differs from the mechanical conversion.
     pub export: Export,
-    /// A method that lists the live objects of one kind, and the name of that kind (`Window`): a shell reads it as `find(kind, filter)`
+    /// A method that lists the live objects of one kind, and the name of that kind (`Window`): a plugin reads it as `find(kind, filter)`
     /// on the object that has the method. Every method of an object that carries one names a kind of its own.
     pub find: Option<String>,
 }
@@ -288,7 +288,7 @@ pub struct EnumDecl {
     pub values: Vec<String>,
 }
 
-/// A closure a shell passes in: `[[callback]]`.
+/// A closure a plugin passes in: `[[callback]]`.
 #[derive(Clone, Debug)]
 pub struct CallbackDecl {
     /// The name as declared.
@@ -383,7 +383,7 @@ pub struct ObjectType {
     /// The properties a constructor takes, in order, when the object has constructor arguments of its own; `None` means every
     /// writable property, by name.
     pub ctor: Option<Vec<String>>,
-    /// An instance stays until it is destroyed, whatever the shell releases (a widget on screen).
+    /// An instance stays until it is destroyed, whatever the plugin releases (a widget on screen).
     pub retained: bool,
     /// The class has `set(props, options)` in the script languages: each writable property `props` names, written in one transition of
     /// the root's `request_transition`. For the class that holds an augment: the class it extends has it.
@@ -605,9 +605,9 @@ pub struct Method {
     pub returns: Option<Type>,
     /// The result may be none (`returns` is an object): `Option::None` in the generated SDK.
     pub optional: bool,
-    /// For an interface: the shell must implement the method.
+    /// For an interface: the plugin must implement the method.
     pub required: bool,
-    /// For an interface: the library runs its own default when the shell does not implement the method.
+    /// For an interface: the library runs its own default when the plugin does not implement the method.
     pub native_default: bool,
     /// What only a local namespace's method carries: `inert`, `abi` and the names in each language.
     pub extras: Extras,
@@ -1034,7 +1034,7 @@ impl Catalog {
     pub fn fingerprint(&self) -> u64 {
         use std::fmt::Write as _;
         let mut text = String::new();
-        // A namespace a library serves is not the compositor's: its changes never move this hash, which the golden shells and the
+        // A namespace a library serves is not the compositor's: its changes never move this hash, which the golden plugins and the
         // wire depend on (`namespace_fingerprint` is the hash of those).
         for namespace in self
             .namespaces()
