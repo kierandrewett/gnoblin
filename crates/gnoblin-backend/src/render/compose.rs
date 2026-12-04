@@ -128,6 +128,9 @@ use tree_write::TreeSchema;
 mod canvases;
 use canvases::CanvasPicture;
 
+mod frame_hold;
+use frame_hold::FramePart;
+
 mod content;
 pub use content::BufferDamage;
 use content::ContentTrack;
@@ -660,6 +663,9 @@ pub struct Composer {
     /// The pictures of the Canvas nodes, each painted from its `content` and kept until that or the node's size
     /// changes.
     canvases: BTreeMap<NodeId, CanvasPicture>,
+    /// What each canvas that hangs from a window's node keeps of its pictures, so it is drawn at the size the window's
+    /// content has while the client lags a resize: see [`frame_hold`].
+    frame_parts: BTreeMap<NodeId, FramePart>,
     /// The scale each output composes at, which a canvas on it is painted at so its text and strokes are sharp.
     output_scales: BTreeMap<OutputId, Scale>,
     /// Paints the canvases. The tree answers `measure` from the same painter, so a measured string is drawn in the
@@ -750,6 +756,7 @@ impl Composer {
             user_shaders: true,
             shaders: shader_watch::ShaderWatch::default(),
             canvases: BTreeMap::new(),
+            frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
             painter,
         }
@@ -967,6 +974,7 @@ impl Composer {
         self.publish_extents(&dirty);
         self.take_secure_scope();
         self.render_canvases();
+        self.hold_frame_parts();
         // A change under the lock node dirties the node itself, which is how the lock cover knows to be drawn again.
         if self.lock_node.is_some_and(|lock| dirty.contains(&lock)) {
             self.lock_ui_changed = true;

@@ -5577,3 +5577,135 @@ fn a_window_state_change_is_in_the_scene_and_in_the_changes() {
         "an unchanged state publishes nothing"
     );
 }
+
+/// A window at (20, 30), 40 by 50, whose client drew 40 by 50, with a titlebar canvas above it painted `red`.
+fn window_with_titlebar(composer: &mut Composer) -> (WindowId, NodeId, NodeId) {
+    composer.set_reduced_motion(true);
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let node = composer.window_node(window).expect("the window has a node");
+    composer.with_scene(|scene| scene.set_holder_attached(true));
+    let titlebar = NodeId::new(0x9000);
+    add_canvas(
+        composer,
+        titlebar,
+        Some(node),
+        Rect::new(0, -10, 40, 10),
+        Some(fill_list(40.0, 10.0, 200)),
+    );
+    (window, node, titlebar)
+}
+
+/// The plugin resizes the window's node to `width` and paints the titlebar that wide in `red`, as one transaction.
+fn plugin_resizes(composer: &mut Composer, node: NodeId, titlebar: NodeId, width: u32, red: u8) {
+    composer.with_scene(|scene| {
+        scene
+            .set_bounds(node, Rect::new(0, 0, width, 50))
+            .expect("the window's node");
+        scene
+            .set_bounds(titlebar, Rect::new(0, -10, width, 10))
+            .expect("the titlebar");
+        scene
+            .set_value(
+                titlebar,
+                "content",
+                TreeValue::Bytes(fill_list(width as f32, 10.0, red)),
+            )
+            .expect("the titlebar's content");
+    });
+}
+
+/// The client draws its content `width` wide.
+fn client_draws(composer: &mut Composer, window: WindowId, width: u32) {
+    composer.set_window_content(
+        window,
+        Some(Content {
+            src: RectF::new(0.0, 0.0, f64::from(width), 50.0),
+            size: Size::new(width, 50),
+            transform: Transform::Normal,
+        }),
+    );
+}
+
+/// The titlebar's layer in the next frame: where it lands and the red of its picture, with the frame's damage.
+fn titlebar_layer(composer: &mut Composer, output: OutputId) -> ((Rect, u8), Vec<Rect>) {
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    let layer = frame
+        .layers()
+        .iter()
+        .find_map(|layer| match layer {
+            Layer::Surface(surface) => match &surface.source {
+                SurfaceSource::Snapshot(image) if image.size().height == 10 => {
+                    Some((surface.dst, image.pixel(Point::new(1, 1)).map_or(0, |pixel| pixel[0])))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("the titlebar is drawn");
+    (layer, frame.damage().to_vec())
+}
+
+/// The failure this prevents (the 2026-12-04 smoothness baseline, cause 4): a plugin resizes a window's node and its
+/// titlebar in one transaction, the client draws the new size a frame or more later, and in between the titlebar was
+/// drawn at the new width over content of the old one, out of step by up to 48 px in over half the frames of a resize.
+#[test]
+fn a_titlebar_keeps_the_width_of_the_content_until_the_client_draws_the_new_size() {
+    let (mut composer, output) = screen();
+    let (window, node, titlebar) = window_with_titlebar(&mut composer);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!((dst, red), (Rect::new(20, 20, 40, 10), 200), "the titlebar as painted");
+
+    // The plugin widens the window; the client has not drawn the new size yet.
+    plugin_resizes(&mut composer, node, titlebar, 60, 100);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!(
+        (dst, red),
+        (Rect::new(20, 20, 40, 10), 200),
+        "the titlebar keeps the picture and place it had at the width the content still has"
+    );
+
+    // Again, before the client caught up with the first: the titlebar still matches the content.
+    plugin_resizes(&mut composer, node, titlebar, 70, 90);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!((dst, red), (Rect::new(20, 20, 40, 10), 200), "two resizes ahead");
+
+    // The client draws the first new size: the titlebar painted at that size is drawn, and where it changed is damaged.
+    client_draws(&mut composer, window, 60);
+    let ((dst, red), damage) = titlebar_layer(&mut composer, output);
+    assert_eq!(
+        (dst, red),
+        (Rect::new(20, 20, 60, 10), 100),
+        "the titlebar of the size the client drew"
+    );
+    assert!(
+        damage
+            .iter()
+            .any(|rect| rect.intersection(Rect::new(20, 20, 60, 10)) == Some(Rect::new(20, 20, 60, 10))),
+        "the titlebar's change is damaged: {damage:?}"
+    );
+
+    // And the latest: the titlebar as written.
+    client_draws(&mut composer, window, 70);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!((dst, red), (Rect::new(20, 20, 70, 10), 90), "in step again");
+}
+
+/// A client that draws a size the window's node never had (it snaps to a grid of cells, or refuses the size) has no
+/// kept picture to match, so its titlebar is drawn as the plugin wrote it.
+#[test]
+fn a_titlebar_is_drawn_as_written_when_the_client_draws_a_size_the_node_never_had() {
+    let (mut composer, output) = screen();
+    let (window, node, titlebar) = window_with_titlebar(&mut composer);
+    titlebar_layer(&mut composer, output);
+    plugin_resizes(&mut composer, node, titlebar, 60, 100);
+    titlebar_layer(&mut composer, output);
+    client_draws(&mut composer, window, 56);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!((dst, red), (Rect::new(20, 20, 60, 10), 100));
+}

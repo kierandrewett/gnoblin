@@ -155,13 +155,26 @@ impl Composer {
     }
 
     /// Adds the layer of a Canvas node's picture, where the scene places the node now and at the opacity and
-    /// corner radius it composes to.
+    /// corner radius it composes to. A frame part of a window whose client lags a resize draws the picture it kept at
+    /// the client's size, where it sat then against the window ([`super::frame_hold`]).
     pub(super) fn push_canvas(&self, canvas: NodeId, output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {
-        let Some(image) = self.canvases.get(&canvas).and_then(|picture| picture.image.as_ref()) else {
+        let Some(picture) = self.canvases.get(&canvas) else {
             return;
         };
+        let held = self.frame_parts.get(&canvas).and_then(|part| part.held.as_ref());
+        let (image, key) = match held {
+            Some(held) => (&held.image, Arc::clone(&held.key)),
+            None => match picture.image.as_ref() {
+                Some(image) => (image, picture.track.key()),
+                None => return,
+            },
+        };
+        let placed = match held {
+            Some(held) => Some(held.placed),
+            None => self.scene.content_bounds(canvas),
+        };
         let (Some(placed), Some(transform), Some(opacity)) = (
-            self.scene.content_bounds(canvas),
+            placed,
             self.scene.transform(canvas),
             self.scene.composed_opacity(canvas),
         ) else {
@@ -223,7 +236,7 @@ impl Composer {
             effects: self.scene.effects(canvas).cloned().unwrap_or_else(Effects::new),
             model,
             secure: self.secure_scope.contains(&canvas),
-            content: self.canvases.get(&canvas).map(|picture| picture.track.key()),
+            content: Some(key),
         }));
     }
 }
