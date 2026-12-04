@@ -1,7 +1,8 @@
 //! Bundled plugin `workspace-switcher`: the session's workspaces and the keys that switch between them.
 //!
 //! - The workspaces `config.kdl` declares (`workspaces { workspace "main" { name "Main" } }`), in order, else `1` to `4`; each is
-//!   floating (`Workspace`, `FloatingLayout`).
+//!   floating (`Workspace`, `FloatingLayout`). A workspace of one of those ids that is there already (the session kept it when
+//!   the plugin was turned off, or another plugin made it) is adopted as it is: it keeps its name, layout, gaps and windows.
 //! - Super+1 to Super+9 show the workspace at that position on the output under the pointer. One that another output shows stays
 //!   there and that output takes the keyboard, as in sway. A key past the last workspace does nothing.
 //! - Super+Left and Super+Right move focus between strip columns on the display under the pointer; on another layout they do
@@ -50,7 +51,15 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     // A handle releases its object when it is dropped, so what the plugin leaves in place (a layout, a workspace) is forgotten:
     // the object then lasts as long as the generation.
     let workspaces = Workspaces::get(&objects)?;
+    let existing: Vec<String> = workspaces
+        .list()?
+        .iter()
+        .map(Workspace::id)
+        .collect::<gnoblin::Result<_>>()?;
     for (id, name) in workspace_list(g)? {
+        if existing.contains(&id) {
+            continue;
+        }
         let floating = FloatingLayout::new(&objects)?;
         let options = WorkspaceOptions {
             name: Some(name),

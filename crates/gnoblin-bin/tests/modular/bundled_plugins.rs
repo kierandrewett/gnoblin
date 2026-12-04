@@ -1,0 +1,354 @@
+//! The bundled plugins as `config.kdl` controls them, in a real session: a prefix with every bundled plugin installed beside its
+//! core, started as the guardian on a headless backend, driven with a virtual keyboard and pointer and read through the tree and
+//! `gnoblinctl plugin list`.
+//!
+//! - `window-menu false` saved to `config.kdl` takes the window menu away while the session runs (a right click on a titlebar opens
+//!   nothing, Alt+F7 does nothing), and `window-menu true` brings it back.
+//! - A plugin that cannot load is `failed` in `plugin list`, with the loader's reason, and every bundled plugin runs.
+//! - The plugins share one object model: one plugin's workspaces hold the windows another plugin moves. Turning one plugin off takes
+//!   its keys, drags and swipes with it and nothing else: the windows and the workspaces stay, and the other plugins' keys work.
+//!   Turned on again, `workspace-switcher` adopts the workspaces it made before instead of making them twice.
+//! - A layout a plugin set on a workspace goes with the plugin: the workspace stays, falls back to the default layout, and calls
+//!   none of the retired plugin's code.
+
+use std::time::Duration;
+
+use crate::support::Mapper;
+use crate::support::native_plugin::{
+    Gnoblin, Home, Launch, Pointer, Prefix, Typist, plugin_row, plugin_rows, save_over, screen_size,
+    staged_library_path, std_plugins, wait_plugin_state,
+};
+
+use super::desktop_windows::{MOVE_HINT, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
+use super::native_workspaces::Panel;
+
+/// The evdev codes of the keys and buttons the tests press.
+const KEY_ESCAPE: u32 = 1;
+const KEY_1: u32 = 2;
+const KEY_2: u32 = 3;
+const KEY_3: u32 = 4;
+const KEY_F7: u32 = 65;
+const BUTTON_LEFT: u32 = 0x110;
+const BUTTON_RIGHT: u32 = 0x111;
+
+/// A label of the window menu.
+const MENU_ITEM: &str = "Always on top";
+
+/// How long a test waits to see that something does not happen.
+const QUIET: Duration = Duration::from_millis(1500);
+
+/// Starts a session of the bundled plugins with `config` as its `config.kdl`, and waits until the last bundled plugin runs. The prefix
+/// is the session's install: keep it for the session's life, bound before the session so it is dropped after it.
+fn start(config: &str) -> (Prefix, Gnoblin) {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", config);
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    (prefix, session)
+}
+
+/// The session's `config.kdl`.
+fn config_of(session: &Gnoblin) -> std::path::PathBuf {
+    session.home().config().join("config.kdl")
+}
+
+/// Saves `text` as the session's `config.kdl` and waits until `plugin list` shows `plugin` in `state`.
+fn configure(session: &mut Gnoblin, text: &str, plugin: &str, state: &str) {
+    save_over(&config_of(session), text);
+    wait_plugin_state(session, plugin, state);
+}
+
+/// Right-clicks the titlebar of the window of `app`.
+fn right_click_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str) {
+    let mut at = None;
+    session.wait_for(&format!("{app} has a titlebar"), |session| {
+        at = titlebar_of(session, app);
+        at.is_some()
+    });
+    let (x, y) = at.expect("the titlebar");
+    pointer.move_to(x as u32, y as u32);
+    pointer.click(BUTTON_RIGHT);
+}
+
+/// Waits a moment and checks that no canvas paints `text`.
+#[track_caller]
+fn stays_hidden(session: &Gnoblin, text: &str, what: &str) {
+    std::thread::sleep(QUIET);
+    assert!(!shows(session, text), "{what}\n{}", session.log_text());
+}
+
+#[test]
+fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brings_it_back() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let _window = open(&mut session, "menu", (400, 300));
+    wait_focused(&mut session, "menu");
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+
+    // On: a right click on the titlebar opens the menu, and Alt+F7 starts moving the window with the keys.
+    right_click_titlebar(&mut session, &mut pointer, "menu");
+    session.wait_for("the window menu opens", |session| shows(session, MENU_ITEM));
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the menu", |session| !shows(session, MENU_ITEM));
+    wait_focused(&mut session, "menu");
+    keys.alt_plus(KEY_F7);
+    session.wait_for("Alt+F7 starts the move", |session| shows(session, MOVE_HINT));
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape ends the move", |session| !shows(session, MOVE_HINT));
+
+    // Off, while the session runs: the click and the key do nothing, and the window and its titlebar stay.
+    configure(&mut session, "window-menu false\n", "window-menu", "disabled");
+    right_click_titlebar(&mut session, &mut pointer, "menu");
+    stays_hidden(&session, MENU_ITEM, "no menu opens with window-menu off");
+    keys.alt_plus(KEY_F7);
+    stays_hidden(&session, MOVE_HINT, "Alt+F7 does nothing with window-menu off");
+    assert!(
+        titlebar_of(&session, "menu").is_some(),
+        "window-frames still draws the titlebar"
+    );
+    for row in plugin_rows(&session) {
+        if row["name"] != "window-menu" {
+            assert_eq!(row["state"], "running", "the other plugins run on: {row}");
+        }
+    }
+
+    // On again: both are back.
+    configure(&mut session, "window-menu true\n", "window-menu", "running");
+    wait_focused(&mut session, "menu");
+    right_click_titlebar(&mut session, &mut pointer, "menu");
+    session.wait_for("the window menu opens again", |session| shows(session, MENU_ITEM));
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the menu", |session| !shows(session, MENU_ITEM));
+    wait_focused(&mut session, "menu");
+    keys.alt_plus(KEY_F7);
+    session.wait_for("Alt+F7 starts the move again", |session| shows(session, MOVE_HINT));
+    keys.tap(KEY_ESCAPE);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_plugin_that_cannot_load_is_failed_in_plugin_list_and_every_bundled_plugin_runs() {
+    let home_files = Home::new();
+    let corrupt = home_files.write("plugins/libbroken.so", &"this is not a library\n".repeat(50));
+    let config = format!(
+        "broken {{\n    path \"{}\"\n}}\ngone {{\n    path \"/nonexistent/libgone.so\"\n}}\n",
+        corrupt.display()
+    );
+    let (_prefix, mut session) = start(&config);
+
+    let broken = wait_plugin_state(&mut session, "broken", "failed");
+    let error = broken["error"].as_str().unwrap_or_default();
+    assert!(error.contains("invalid ELF header"), "the loader's reason: {broken}");
+    assert_eq!(broken["generation"], 0, "{broken}");
+    let gone = wait_plugin_state(&mut session, "gone", "missing");
+    assert!(
+        gone["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("/nonexistent/libgone.so")),
+        "{gone}"
+    );
+    session.wait_log("the host says the others run", |line| {
+        line.contains("the plugin broken did not start, the others run: ")
+    });
+
+    for name in gnoblin_kdl::BUNDLED {
+        let row = plugin_row(&session, name).unwrap_or_else(|| panic!("{name} is listed"));
+        assert_eq!(row["state"], "running", "{row}");
+    }
+    // And they work: the workspaces are there and a window gets its titlebar.
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("workspaces 1 to 4 are listed", |_| {
+        panel.workspaces() == ["1", "2", "3", "4"]
+    });
+    let _window = open(&mut session, "framed", (400, 300));
+    session.wait_for("the window has a titlebar", |session| {
+        titlebar_of(session, "framed").is_some()
+    });
+    drop(home_files);
+}
+
+/// Drags the window of `app` by `dx` with `Super` held and the left button, from its middle.
+fn super_drag(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut Pointer, app: &str, dx: u32) {
+    let (x, y, width, height) = rect_of(session, app).expect("the window");
+    let (from_x, from_y) = ((x + width / 2.0) as u32, (y + height / 2.0) as u32);
+    pointer.move_to(from_x, from_y);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(from_x + dx * step / 10, from_y);
+    }
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+}
+
+#[test]
+fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_keys_drags_and_swipes() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("workspaces 1 to 4 are listed", |_| {
+        panel.workspaces() == ["1", "2", "3", "4"]
+    });
+    let _window = open(&mut session, "shared", (400, 300));
+    wait_focused(&mut session, "shared");
+    let window = window_of(&session, "shared").expect("the window").id;
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+
+    // workspace-switcher's workspace holds the window, and pointer-drags moves it: Super+drag carries it 120 pixels right.
+    let before = rect_of(&session, "shared").expect("the window");
+    super_drag(&mut session, &mut keys, &mut pointer, "shared", 120);
+    session.wait_for("Super+drag moves the window", |session| {
+        rect_of(session, "shared").is_some_and(|rect| (rect.0 - (before.0 + 120.0)).abs() < 1.0)
+    });
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
+    keys.super_plus(KEY_1);
+    session.wait_for("Super+1 shows workspace 1 again", |_| panel.active() == ["1"]);
+
+    // workspace-slide off: its three-finger swipe goes, and with it the one seat claim it stood on.
+    let (_, released) = session.claims_applied();
+    configure(&mut session, "workspace-slide false\n", "workspace-slide", "disabled");
+    session.wait_for("the swipe's claim is released", |session| {
+        session.claims_applied().1 == released + 1
+    });
+
+    // pointer-drags off: Super+drag moves nothing, and the window, the workspaces and the switcher's keys stay.
+    configure(
+        &mut session,
+        "workspace-slide false\npointer-drags false\n",
+        "pointer-drags",
+        "disabled",
+    );
+    let moved = rect_of(&session, "shared").expect("the window");
+    super_drag(&mut session, &mut keys, &mut pointer, "shared", 120);
+    std::thread::sleep(QUIET);
+    assert_eq!(
+        rect_of(&session, "shared"),
+        Some(moved),
+        "Super+drag moves nothing with pointer-drags off"
+    );
+    assert_eq!(window_of(&session, "shared").expect("the window stays").id, window);
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 still shows workspace 2", |_| panel.active() == ["2"]);
+    keys.super_plus(KEY_1);
+    session.wait_for("Super+1 shows workspace 1 again", |_| panel.active() == ["1"]);
+
+    // workspace-switcher off: its keys go, and the workspaces it made and the window on them stay.
+    configure(
+        &mut session,
+        "workspace-slide false\npointer-drags false\nworkspace-switcher false\n",
+        "workspace-switcher",
+        "disabled",
+    );
+    keys.super_plus(KEY_3);
+    std::thread::sleep(QUIET);
+    assert_eq!(
+        panel.active(),
+        ["1"],
+        "Super+3 does nothing with workspace-switcher off"
+    );
+    assert_eq!(panel.workspaces(), ["1", "2", "3", "4"], "the workspaces stay");
+    assert_eq!(window_of(&session, "shared").expect("the window stays").id, window);
+    for row in plugin_rows(&session) {
+        let off =
+            ["workspace-slide", "pointer-drags", "workspace-switcher"].contains(&row["name"].as_str().unwrap_or(""));
+        assert_eq!(row["state"], if off { "disabled" } else { "running" }, "{row}");
+    }
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn workspace_switcher_turned_off_and_on_again_adopts_the_workspaces_it_made_and_makes_none_twice() {
+    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("workspaces 1 to 4 are listed", |_| {
+        panel.workspaces() == ["1", "2", "3", "4"]
+    });
+    let _window = open(&mut session, "kept", (400, 300));
+    wait_focused(&mut session, "kept");
+    let window = window_of(&session, "kept").expect("the window").id;
+    let mut keys = Typist::connect(&session.wayland());
+
+    configure(
+        &mut session,
+        "workspace-switcher false\n",
+        "workspace-switcher",
+        "disabled",
+    );
+    assert_eq!(panel.workspaces(), ["1", "2", "3", "4"], "the workspaces stay");
+
+    // On again: the workspaces 1 to 4 are there already, so it adopts them and makes none twice, and its keys work again.
+    configure(
+        &mut session,
+        "workspace-switcher true\n",
+        "workspace-switcher",
+        "running",
+    );
+    let row = plugin_row(&session, "workspace-switcher").expect("the switcher's row");
+    assert_eq!(row["error"], "", "{row}");
+    assert_eq!(
+        panel.workspaces(),
+        ["1", "2", "3", "4"],
+        "the switcher adopts the workspaces and makes none twice"
+    );
+    keys.super_plus(KEY_3);
+    session.wait_for("Super+3 shows workspace 3 with the switcher on again", |_| {
+        panel.active() == ["3"]
+    });
+    keys.super_plus(KEY_1);
+    session.wait_for("Super+1 shows workspace 1 and its window", |_| panel.active() == ["1"]);
+    assert_eq!(window_of(&session, "kept").expect("the window stays").id, window);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_layout_a_plugin_set_on_a_workspace_goes_with_the_plugin_and_the_workspace_falls_back_to_the_default() {
+    // Example 6 makes the workspace `main` and lays it out in columns with a layout object of its own: the layout calls the
+    // plugin's code.
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/config.kdl",
+        &format!("columns {{\n    path \"{}\"\n}}\n", std_plugins().layout.display()),
+    );
+    let launch = Launch::guardian(&[]).with_env("LD_LIBRARY_PATH", &staged_library_path());
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    wait_plugin_state(&mut session, "columns", "running");
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    let (width, height) = screen_size(&session.ipc());
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("tiled", "Tiled");
+    session.wait_for("the plugin's columns fill the work area with the window", |session| {
+        rect_of(session, "tiled").is_some_and(|rect| {
+            (rect.0 - 20.0).abs() <= 1.0
+                && (rect.1 - 20.0).abs() <= 1.0
+                && (rect.2 - (width - 40.0)).abs() <= 1.0
+                && (rect.3 - (height - 40.0)).abs() <= 1.0
+        })
+    });
+
+    // The plugin off: its workspace stays, and the next window is placed by the default floating layout at the size it asked for.
+    // Had the workspace kept the plugin's layout, laying it out would call the retired plugin and fail.
+    configure(&mut session, "columns false\n", "columns", "disabled");
+    assert!(
+        panel.workspaces().contains(&"main".to_owned()),
+        "the plugin's workspace stays: {:?}",
+        panel.workspaces()
+    );
+    mapper.map_window_sized("floating", "Floating", 400, 300);
+    session.wait_for("the default layout places the next window at its own size", |session| {
+        rect_of(session, "floating").is_some_and(|rect| rect.2 == 400.0 && rect.3 == 300.0)
+    });
+    std::thread::sleep(QUIET);
+    let log = session.log_text();
+    assert!(
+        !log.contains("the layout's compute failed") && !log.contains("gnoblin-std: a layout's"),
+        "no layout calls the retired plugin:\n{log}"
+    );
+    assert!(session.exited().is_none(), "{log}");
+}

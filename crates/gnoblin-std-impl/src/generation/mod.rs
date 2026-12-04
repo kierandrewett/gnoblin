@@ -43,10 +43,10 @@ use gnoblin_std_abi::GnoblinStdBuiltin;
 
 use crate::displays::Hid;
 use crate::error::{Fail, Res};
-use crate::layout::LayoutObj;
+use crate::layout::{Kind as LayoutKind, LayoutObj};
 use crate::object::client::HeldClients;
 use crate::scene::registry::SceneWorld;
-use crate::state::{Id, NodeId, RegData, Std};
+use crate::state::{Id, NodeId, RegData, State, Std};
 use crate::style::objects::SelectionChain;
 use crate::ui::Ui;
 use crate::workspace::Workspace;
@@ -154,6 +154,8 @@ pub(crate) struct GenerationRecord {
     /// The object of each layout a shell was given or made, by the layout's address, with a weak reference to check that the address
     /// still names that layout.
     pub(crate) layouts: RefCell<HashMap<usize, (Weak<LayoutObj>, Obj)>>,
+    /// The foreign layouts (a table of the shell's functions) made through the table: each calls this generation's code.
+    foreign: RefCell<Vec<Weak<LayoutObj>>>,
     /// The outputs each display presented when its object was last told, to tell when they change.
     pub(crate) told: RefCell<HashMap<Hid, Vec<NodeId>>>,
     /// The core's clients and outputs the library holds.
@@ -270,6 +272,16 @@ pub(crate) fn release(ctx: GnoblinCtx, kind: Kind, key: u64) -> Option<Obj> {
     find(ctx)?.objects.remove(kind, key)
 }
 
+/// Records that `ctx` made the foreign layout `layout`: it calls the generation's code, so it leaves every workspace when the
+/// generation retires.
+pub(crate) fn made_foreign(ctx: GnoblinCtx, layout: &Rc<LayoutObj>) {
+    if let Ok(generation) = of(ctx) {
+        let mut foreign = generation.foreign.borrow_mut();
+        foreign.retain(|made| made.strong_count() > 0);
+        foreign.push(Rc::downgrade(layout));
+    }
+}
+
 /// The generation `ctx` retires: `served` when its shutdown hooks ran (it was replaced or stopped), not when it was thrown away unserved.
 fn retire(ctx: GnoblinCtx, served: bool) {
     let Some(generation) = find(ctx) else {
@@ -294,6 +306,7 @@ impl GenerationRecord {
             objects: Identities::default(),
             collection_styles: RefCell::new(HashMap::new()),
             layouts: RefCell::new(HashMap::new()),
+            foreign: RefCell::new(Vec::new()),
             told: RefCell::new(HashMap::new()),
             clients: RefCell::new(HeldClients::default()),
             builtins: RefCell::new(HashMap::new()),
@@ -387,6 +400,7 @@ impl GenerationRecord {
             // A plugin's generation over the host's model: its drag and gesture bindings and its listeners go, and the model, its
             // windows and workspaces stay.
             crate::bindings::retire_owner(&std, ctx);
+            self.retire_layouts(&std);
             let mine: Vec<Rc<RegData>> = {
                 let mut st = std.st.borrow_mut();
                 let ids: Vec<Id> = st
@@ -424,6 +438,46 @@ impl GenerationRecord {
             drop(workspaces);
             drop(graveyard);
         }
+    }
+
+    /// The layouts of a plugin's generation over the host's model: the ones that call its code (a foreign table, or an object of its
+    /// own through the object protocol) leave every workspace, which falls back to the default layout, and a replaced one waiting
+    /// in the graveyard goes now. They are dropped here, while the plugin's code is still mapped to run their `drop_user`; a
+    /// layout of the library's own (floating, built-in) runs no plugin code and stays where the plugin put it.
+    fn retire_layouts(&self, std: &Rc<Std>) {
+        let mut made: Vec<Rc<LayoutObj>> = self.foreign.borrow().iter().filter_map(Weak::upgrade).collect();
+        made.extend(
+            self.layouts
+                .borrow()
+                .values()
+                .filter_map(|(layout, _)| layout.upgrade())
+                .filter(|layout| matches!(layout.kind, LayoutKind::Object(_))),
+        );
+        if made.is_empty() {
+            return;
+        }
+        let is_made = |layout: &Rc<LayoutObj>| made.iter().any(|one| Rc::ptr_eq(one, layout));
+        let fallen: Vec<Rc<LayoutObj>> = {
+            let mut st = std.st.borrow_mut();
+            let on: Vec<Id> = st
+                .ws
+                .iter()
+                .filter(|(_, workspace)| is_made(workspace.layout()))
+                .map(|(id, _)| *id)
+                .collect();
+            for workspace in on {
+                // The workspace is in the map just read, so this cannot fail; its old layout goes to the graveyard.
+                let _ = st.set_layout(workspace, State::default_layout());
+            }
+            let (fallen, kept) = std::mem::take(&mut st.graveyard)
+                .into_iter()
+                .partition(|layout| is_made(layout));
+            st.graveyard = kept;
+            fallen
+        };
+        crate::turn::schedule(std);
+        drop(fallen);
+        drop(made);
     }
 }
 

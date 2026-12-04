@@ -275,15 +275,20 @@ unsafe fn layout_spec(spec: *const GnoblinStdLayoutSpec) -> Res<Layout> {
 }
 
 impl Layout {
-    /// Makes the layout. A foreign layout owns `user` from here on.
-    fn build(self) -> Rc<LayoutObj> {
+    /// Makes the layout for `ctx`. A foreign layout owns `user` from here on, and the generation records that it made it: the
+    /// layout calls that generation's code, so it leaves every workspace when the generation retires.
+    fn build(self, ctx: GnoblinCtx) -> Rc<LayoutObj> {
         match self {
             Layout::Floating { mode, step } => LayoutObj::floating(mode, step),
             Layout::Foreign {
                 vtable,
                 user,
                 drop_user,
-            } => LayoutObj::foreign(Foreign::new(vtable, user, drop_user)),
+            } => {
+                let layout = LayoutObj::foreign(Foreign::new(vtable, user, drop_user));
+                crate::generation::made_foreign(ctx, &layout);
+                layout
+            }
         }
     }
 }
@@ -681,7 +686,7 @@ unsafe extern "C" fn workspace_new(
             unsafe { layout_spec(spec_value.layout) }?
         };
         mutate(ctx, |st| {
-            let workspace = st.new_workspace(options, layout.build(), false);
+            let workspace = st.new_workspace(options, layout.build(ctx), false);
             // SAFETY: the caller guarantees `out` is null or writable.
             unsafe { put(out, workspace) }?;
             Ok(abi::E_OK)
@@ -800,7 +805,7 @@ unsafe extern "C" fn workspace_set_layout(
         read(ctx, |st| st.workspace(workspace).map(|_| ()))?;
         // SAFETY: the caller guarantees `spec` and its vtable are valid.
         let layout = unsafe { layout_spec(spec) }?;
-        replace_layout(ctx, workspace, layout.build())
+        replace_layout(ctx, workspace, layout.build(ctx))
     })
 }
 
