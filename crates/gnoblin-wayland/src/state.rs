@@ -279,6 +279,9 @@ pub struct State {
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
+    /// Whether this iteration's frame callbacks were answered already, when the first frame was described and before it
+    /// was drawn ([`Host::frame`]), so the frame hook does not answer them again at its end.
+    pub(crate) frame_answered: bool,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
@@ -819,6 +822,7 @@ impl State {
             surface_trees: crate::surface_tree::SurfaceTrees::default(),
             surface_overrides: crate::surface_override::SurfaceOverrides::default(),
             callbacks_due: false,
+            frame_answered: false,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
             xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs::default(),
@@ -4243,6 +4247,10 @@ impl Host for State {
         }
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
+        // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
+        // drawn: a client that redraws for one has the whole frame period to commit, where a flush after the draw left
+        // it the remainder, and its commit missed the next frame whenever the draw took longer than that.
+        self.flush();
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -4289,6 +4297,13 @@ impl Host for State {
         apply_visual_accessibility(settings, self.output_rect(output), self.pointer_position, frame);
         if changed {
             self.last_frame = Some((output, frame.damage().to_vec()));
+            // The clients are told to draw their next frame as soon as this one is decided, before it is drawn, so a
+            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown.
+            if !self.frame_answered {
+                self.frame_answered = true;
+                self.send_frame_callbacks(crate::frame::frame_time());
+                self.flush();
+            }
         }
         // The frame draws its cursor above every layer, so a pointer shown while locked
         // would sit over the cover. A locked output shows no pointer.

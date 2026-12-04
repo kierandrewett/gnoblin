@@ -94,7 +94,7 @@ impl FrameStats {
 /// rate, so anything monotonic and millisecond-scaled serves. It is measured from this
 /// process's first frame rather than read from a clock the compositor would have to
 /// carry through every seam.
-fn frame_time() -> u32 {
+pub(crate) fn frame_time() -> u32 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let start = START.get_or_init(Instant::now);
     u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX)
@@ -317,6 +317,8 @@ pub fn render(
     // Capture hears the turn before anything is drawn: a session the lock covers is
     // stopped here, so no frame of it is produced for the iteration that follows.
     state.poll_capture();
+    // The frame callbacks are answered by the first frame this iteration describes, before it is drawn.
+    state.frame_answered = false;
     // An output with no place of its own (a mirror, or one that is off) is drawn after the ones that have: a mirror
     // shows the finished picture of its source, so the source is drawn first whatever order the backend lists them.
     let outputs: Vec<OutputId> = backend
@@ -423,8 +425,11 @@ pub fn render(
         // A client that asked for a frame callback gets one answer per frame it was
         // shown, and an iteration that drew nothing showed nothing. Without this a
         // client that paces itself by the callback — a nested session always does —
-        // would draw its first frame and wait for ever.
-        state.send_frame_callbacks(frame_time());
+        // would draw its first frame and wait for ever. A drawn frame answered them
+        // when it was described, before its draw; the rest are answered here.
+        if !std::mem::take(&mut state.frame_answered) {
+            state.send_frame_callbacks(frame_time());
+        }
         // A fifo barrier is released on the same tick: the commit it holds is shown on the
         // frame that answers its frame callback, so the next commit may follow.
         state.release_fifo_barriers();

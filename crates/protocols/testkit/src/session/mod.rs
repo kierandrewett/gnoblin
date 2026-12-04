@@ -367,6 +367,15 @@ impl Session {
         Self::create_with(Box::new(backend), Protocols::default(), WmOptions::default(), tree)
     }
 
+    /// Creates a session on any backend, with a plugin's tree attached: a test that wraps the headless backend to see
+    /// what a client has been sent at a point of the frame (before the draw, after it) runs its session on the wrapper.
+    pub fn start_on_backend(
+        backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
+        tree: TreeHooks,
+    ) -> Self {
+        Self::create_with(backend, Protocols::default(), WmOptions::default(), tree)
+    }
+
     /// The session's control handle, for what a test sets before the session runs: a pixel test that reads what a
     /// surface looks like once it has landed turns the motion off, so a window that maps is not still fading in.
     pub fn control(&self) -> ControlHandle {

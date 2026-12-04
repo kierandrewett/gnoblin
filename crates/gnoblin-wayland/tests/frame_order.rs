@@ -1,0 +1,250 @@
+//! What a client has been sent by the time a frame has been drawn.
+//!
+//! A frame is decided, then drawn, and the draw is the slow part: on the software renderer it took 8 to 11 ms of a
+//! 16 ms refresh. The configure the frame's tree work queued and the frame callbacks of the frame used to leave only
+//! after the draw, so a client that redraws at once (foot answers in 1 to 2 ms) committed after the next frame had
+//! begun and drew at half the refresh rate: configure and frame-done reached it together every 32 ms. Both now leave
+//! before the draw.
+//!
+//! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
+//! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
+//! that has received it by then was sent it before the draw ended.
+
+use gnoblin_wayland_testkit::session;
+
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use gnoblin_backend::headless::{Headless, HeadlessTarget};
+use gnoblin_backend::{Backend, BackendError, BackendEvent, InputSource, Present, Target};
+use gnoblin_render::transaction::TreeValue;
+use gnoblin_render_frame::image::Image;
+use gnoblin_types::OutputId;
+use gnoblin_wayland::State;
+use gnoblin_wayland_testkit::session::frame::Answers;
+use session::plugin::Plugin;
+use session::{App, Client, Session};
+use smithay::reexports::calloop::LoopHandle;
+
+/// How long the loop is held after a drawn frame before it goes on without the client's word.
+const HOLD: Duration = Duration::from_secs(1);
+
+/// The hold and what the client said.
+#[derive(Debug, Default)]
+struct Held {
+    /// The next drawn frame holds the loop.
+    armed: bool,
+    /// The client received what it waits for.
+    signalled: bool,
+    /// Whether it had when the held frame let the loop go, once one has.
+    caught: Option<bool>,
+}
+
+/// The hold and the client's word, shared by the session's thread and the test's.
+#[derive(Default)]
+struct Gate {
+    held: Mutex<Held>,
+    changed: Condvar,
+}
+
+impl Gate {
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds the loop after the next frame that is drawn.
+    fn arm(&self) {
+        *self.lock() = Held {
+            armed: true,
+            ..Held::default()
+        };
+    }
+
+    /// The client received what it waits for.
+    fn signal(&self) {
+        self.lock().signalled = true;
+        self.changed.notify_all();
+    }
+
+    /// Whether the client had received it when the held frame let the loop go.
+    fn caught(&self) -> bool {
+        let (held, _) = self
+            .changed
+            .wait_timeout_while(self.lock(), session::TIMEOUT, |held| held.caught.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        held.caught.expect("a drawn frame held the loop")
+    }
+
+    /// Called once a frame has been drawn: holds the loop for at most [`HOLD`] for the client's word, once.
+    fn hold(&self) {
+        let held = self.lock();
+        if !held.armed {
+            return;
+        }
+        let (mut held, _) = self
+            .changed
+            .wait_timeout_while(held, HOLD, |held| !held.signalled)
+            .unwrap_or_else(PoisonError::into_inner);
+        held.armed = false;
+        held.caught = Some(held.signalled);
+        self.changed.notify_all();
+    }
+}
+
+/// The headless backend, holding the loop after a drawn frame when the gate is armed.
+struct Gated {
+    inner: Headless,
+    gate: Arc<Gate>,
+}
+
+impl Gated {
+    fn presents(&self, output: OutputId) -> u64 {
+        self.inner.target_of(output).map_or(0, HeadlessTarget::presents)
+    }
+}
+
+impl Backend<State> for Gated {
+    fn name(&self) -> &'static str {
+        "gated"
+    }
+
+    fn outputs(&self) -> &[gnoblin_backend::Output] {
+        Backend::<State>::outputs(&self.inner)
+    }
+
+    fn output(&self, id: OutputId) -> Option<&gnoblin_backend::Output> {
+        Backend::<State>::output(&self.inner, id)
+    }
+
+    fn target(&mut self, id: OutputId) -> Option<&mut dyn Target> {
+        Backend::<State>::target(&mut self.inner, id)
+    }
+
+    fn input(&mut self) -> &mut dyn InputSource {
+        Backend::<State>::input(&mut self.inner)
+    }
+
+    fn register(&mut self, loop_handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
+        Backend::<State>::register(&mut self.inner, loop_handle)
+    }
+
+    fn render(&mut self, host: &mut State, output: OutputId) -> Result<Present, BackendError> {
+        let before = self.presents(output);
+        let rendered = Backend::<State>::render(&mut self.inner, host, output);
+        if self.presents(output) > before {
+            self.gate.hold();
+        }
+        rendered
+    }
+
+    fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
+        Backend::<State>::capture(&mut self.inner, output, with_cursor)
+    }
+
+    fn footprint(&self, output: OutputId) -> gnoblin_render_frame::footprint::Footprint {
+        Backend::<State>::footprint(&self.inner, output)
+    }
+
+    fn dispatch(&mut self, host: &mut State) -> Vec<BackendEvent> {
+        Backend::<State>::dispatch(&mut self.inner, host)
+    }
+}
+
+/// Reads what the session sends until `done` holds, without a round trip: the loop may be held, and a round trip waits
+/// for it.
+#[track_caller]
+fn receive_until(client: &mut Client, what: &str, done: impl Fn(&App) -> bool) {
+    let deadline = Instant::now() + session::TIMEOUT;
+    loop {
+        client.queue.flush().expect("the requests are sent");
+        client
+            .queue
+            .dispatch_pending(&mut client.state)
+            .expect("the events are read");
+        if done(&client.state) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the client never received {what}");
+        if let Some(guard) = client.queue.prepare_read() {
+            // The socket's read timeout bounds this, so a session that sends nothing fails the deadline above.
+            let _ = guard.read();
+        }
+    }
+}
+
+/// A session on the gated backend, with motion off so a mapped window draws no frames of its own after it settles.
+fn start() -> (Session, Plugin, Arc<Gate>) {
+    let (plugin, hooks) = Plugin::new();
+    let gate = Arc::new(Gate::default());
+    let backend = Gated {
+        inner: Headless::new(),
+        gate: Arc::clone(&gate),
+    };
+    (Session::start_on_backend(Box::new(backend), hooks), plugin, gate)
+}
+
+/// Takes the tree, turns the motion off, and maps a window: the client and the window's node, settled.
+fn map(session: &session::Handle, plugin: &Plugin) -> (Client, session::Window, gnoblin_types::NodeId) {
+    plugin.attach();
+    let seat = plugin.wait_seat_node();
+    plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
+    let mut client = Client::connect(session.socket());
+    let window = client.map_window("org.example.order", "Order");
+    let node = plugin.wait_window_node();
+    client.roundtrip();
+    (client, window, node)
+}
+
+#[test]
+fn a_configure_the_plugin_asked_for_reaches_the_client_before_the_frame_has_been_drawn() {
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, _window, node) = map(session, &plugin);
+
+        // The window moves as well, so the frame that applies the write draws.
+        gate.arm();
+        plugin.write(
+            node,
+            &[
+                ("x", TreeValue::Double(40.0)),
+                ("width", TreeValue::Double(321.0)),
+                ("height", TreeValue::Double(234.0)),
+            ],
+        );
+        receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+            app.configure_log
+                .iter()
+                .any(|configure| configure.width == 321 && configure.height == 234)
+        });
+        gate.signal();
+        assert!(
+            gate.caught(),
+            "the configure reached the client before the frame that applied the write had ended"
+        );
+    });
+}
+
+#[test]
+fn a_frame_callback_reaches_the_client_before_the_frame_that_answers_it_has_been_drawn() {
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, _node) = map(session, &plugin);
+
+        gate.arm();
+        let answers: Answers = Arc::default();
+        window.surface.frame(&client.qh, Arc::clone(&answers));
+        let buffer = client.solid_buffer(200, 150, [0, 0, 255, 255]);
+        window.surface.attach(Some(&buffer), 0, 0);
+        window.surface.damage(0, 0, 200, 150);
+        window.surface.commit();
+        receive_until(&mut client, "the frame callback", |_| {
+            answers.load(Ordering::SeqCst) > 0
+        });
+        gate.signal();
+        assert!(
+            gate.caught(),
+            "the frame callback reached the client before the frame that showed its commit had ended"
+        );
+    });
+}
