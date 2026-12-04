@@ -365,7 +365,12 @@ fn example_9_a_native_plugin_links_the_installed_libraries_and_nothing_else_and_
     let inside: Vec<String> = session
         .log()
         .into_iter()
-        .filter_map(|line| line.text.split_once("linked: maps ").map(|(_, path)| path.to_owned()))
+        // The path, without the fields the log line carries after two spaces (`generation=N plugin="native_linked"`).
+        .filter_map(|line| {
+            line.text
+                .split_once("linked: maps ")
+                .map(|(_, rest)| rest.split("  ").next().unwrap_or(rest).to_owned())
+        })
         .collect();
     assert_eq!(
         inside.iter().filter(|path| core_file(path)).count(),
