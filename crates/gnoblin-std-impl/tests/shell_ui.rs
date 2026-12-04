@@ -407,6 +407,18 @@ fn the_tracker_and_the_text_it_shows() {
 #[test]
 fn the_launcher_runs_a_command_and_closes() {
     let mut rig = world("parts_launcher", 1);
+    // Closing the launcher gives the keyboard back to the node that had it when it opened (gnoblin-x5wt); nothing had it here, so
+    // the seat's focus goes to no node. The TypeScript launcher left the seat focused on its own destroyed entry node, so the
+    // keyboard went nowhere until a click: the fixture's seat (node 21) still names that dead node after each close.
+    rig.allow_shared("submitted", 21, "focus", json!({"node": "n1"}), json!({"node": 0}));
+    rig.allow_shared("escaped", 21, "focus", json!({"node": "n5"}), json!({"node": 0}));
+    rig.allow_shared(
+        "blank_runs_nothing",
+        21,
+        "focus",
+        json!({"node": "n9"}),
+        json!({"node": 0}),
+    );
     let spawned = Rc::new(RefCell::new(Vec::<String>::new()));
     let open = |rig: &Rig| -> W {
         let run = Rc::clone(&spawned);
