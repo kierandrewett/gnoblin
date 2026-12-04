@@ -1,4 +1,4 @@
-//! A plugin that holds the tree controls two things the compositor does for each window: when the window's client is
+//! The plugin host controls two things the compositor does for each window: when the window's client is
 //! told to draw its next frame (`frame_policy`), and what the plugin hears of the frame that showed it (`presented`).
 //! Every test runs a real client over a real socket, asks for frame callbacks and presentation feedback as a toolkit
 //! does, and reads what the client was answered and what the plugin was told.
@@ -140,7 +140,7 @@ fn a_held_window_is_answered_again_when_the_plugin_lets_go_of_the_tree() {
         plugin.write(seat, &[("builtin_motion", TreeValue::Bool(false))]);
         let answers: Answers = Arc::default();
         ask_and_draw(&mut client, &window, &answers);
-        assert_still_unanswered(&mut client, &answers, 0, "held while the plugin holds the tree");
+        assert_still_unanswered(&mut client, &answers, 0, "held while the plugin host holds the tree");
 
         plugin.detach();
         client.wait_until("the callback of a window nobody holds", |_| answered(&answers) == 1);

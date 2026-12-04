@@ -9,7 +9,7 @@
 //! - **Only the compositor's own lock.** The card serves a lock taken through the `lock` node (the screensaver service,
 //!   `gnoblin lock`): there the compositor owns the unlock. An `ext-session-lock-v1` client's lock belongs to that
 //!   client, which draws its own screen and checks its own password; the card is never drawn over it.
-//! - **Only when a plugin holds the lock screen's lease, and not otherwise.** A plugin that holds the tree and has
+//! - **Only when a plugin holds the lock screen's lease, and not otherwise.** The plugin host and has
 //!   `engaged` the lock draws the screen and takes the keys, and renews its lease on it with the lock node's `heartbeat`
 //!   call while the screen is alive (it paints, and no password check it sent is left unanswered). `engaged` alone is
 //!   a claim, and a plugin that engaged and then hung, or whose lock frame throws every frame, or whose check was lost,
@@ -234,7 +234,7 @@ impl State {
         self.lock_card.beat = None;
     }
 
-    /// A plugin that no longer holds the tree no longer holds the lock screen: its `engaged` is released, so the card
+    /// The plugin host that no longer holds the tree no longer holds the lock screen: its `engaged` is released, so the card
     /// is wanted at once and the next plugin starts from a lock nobody holds.
     pub(crate) fn release_dead_lock_screen(&mut self) {
         if !self.composer.holder_attached() && self.composer.lock_ui_engaged() {

@@ -2,7 +2,7 @@
 //!
 //! The menu is a card of entries that opens over the windows when a client asks for its menu (`xdg_toplevel.show_window_menu`), holds the
 //! keyboard, and answers the arrows, a letter, Return and Escape; a press anywhere else closes it. The library draws and runs all of it. This
-//! shell starts the service, gives it three entries of its own (a `menu_provider`) that log what they run, marks the windows of the app
+//! plugin starts the service, gives it three entries of its own (a `menu_provider`) that log what they run, marks the windows of the app
 //! `secret` secure (their card is secure too), and logs what the menu does: when a card opens, where the keyboard is, and when it closes.
 //! Every line it logs starts with `menus:`.
 

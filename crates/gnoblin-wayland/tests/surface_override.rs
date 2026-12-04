@@ -1,4 +1,4 @@
-//! A plugin that holds the tree places, restacks and hides the popups and subsurfaces of a window (`placement_override`,
+//! The plugin host places, restacks and hides the popups and subsurfaces of a window (`placement_override`,
 //! `stack` and `visible` on a `surface` node). Every test runs a real client over a real socket and a stand-in plugin
 //! that writes the nodes the compositor announced, and reads what the client was told (an `xdg_popup.configure`) and
 //! which of its surfaces the pointer reached.

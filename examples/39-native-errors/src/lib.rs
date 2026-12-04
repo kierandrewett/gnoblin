@@ -1,7 +1,7 @@
 //! Example 39: why a call failed, and which call it was.
 //!
-//! A call the library refuses gives a `Fail` with a `code`, the same set of words every shell sees (`already_exists`, `not_found`), and a
-//! `target`, the object and member of the call (`Client#7.close`). This shell makes each of three failures and logs what it reads:
+//! A call the library refuses gives a `Fail` with a `code`, the same set of words every plugin sees (`already_exists`, `not_found`), and a
+//! `target`, the object and member of the call (`Client#7.close`). This plugin makes each of three failures and logs what it reads:
 //!
 //! - a context whose name is taken is refused with `already_exists`, by `InputManager::add_context`;
 //! - a window that has closed is still a `Client`, and a call on it is refused with `not_found`, by `Client#<id>.close`;
@@ -47,7 +47,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         std::mem::forget(nameless);
     }
 
-    // A window the shell has been told of is always told closed. The model reads the tree a batch at a time, so a window that opens
+    // A window the plugin has been told of is always told closed. The model reads the tree a batch at a time, so a window that opens
     // and closes within a single batch is told of neither way.
     model
         .on_client_created(|g, _client, _| g.log("errors: a window appeared"))?

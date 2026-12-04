@@ -62,7 +62,7 @@ fn still(backend: Headless) -> Session {
     session
 }
 
-/// A session a plugin holds the tree of, with its motion off.
+/// A session the plugin host holds the tree of, with its motion off.
 fn plugined(backend: Headless) -> (Plugin, Session) {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_on(backend, hooks);

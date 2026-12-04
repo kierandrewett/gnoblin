@@ -219,7 +219,7 @@ impl Session {
         })
     }
 
-    /// Creates a host that a plugin holds the tree of, as `tests/session`'s stand-in does: window requests become events
+    /// Creates a host that the plugin host holds the tree of, as `tests/session`'s stand-in does: window requests become events
     /// of the plugin's, and a plugin that declares decorations is what makes the host answer a window's `xdg-decoration`
     /// server-side.
     pub fn start_with_plugin(tree: TreeHooks) -> Self {

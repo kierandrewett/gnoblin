@@ -8,7 +8,7 @@ mod support;
 use support::Mapper;
 use support::native_plugin::*;
 
-/// Types the chord once the plugin holds the tree (it has seen a window) and waits for the terminal the plugin starts on it.
+/// Types the chord once the plugin host holds the tree (it has seen a window) and waits for the terminal the plugin starts on it.
 fn the_chord_starts_a_terminal(mut session: Gnoblin) {
     session.wait_plugin_runs();
     let mut mapper = Mapper::connect(&session.wayland());

@@ -11,7 +11,7 @@ publish.workspace = true
 name = "shader_tint"
 crate-type = ["cdylib"]
 
-# The SDK (`gnoblin`), and nothing else: the shell links the installed libraries and carries no copy of either.
+# The SDK (`gnoblin`), and nothing else: the plugin links the installed libraries and carries no copy of either.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
 

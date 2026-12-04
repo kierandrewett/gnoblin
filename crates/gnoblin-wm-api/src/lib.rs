@@ -1,6 +1,6 @@
 //! The window-manager provider contract.
 //!
-//! Core holds mechanism and no policy about where windows go. What decides that, while no plugin holds the tree, is a
+//! Core holds mechanism and no policy about where windows go. What decides that, while no plugin host holds the tree, is a
 //! provider: something that implements [`WindowManager`]. The compositor keeps one provider per session and applies the
 //! [`WmEffect`]s it returns. A core with no provider uses [`NullWm`], which places windows at the origin and has no focus
 //! policy.

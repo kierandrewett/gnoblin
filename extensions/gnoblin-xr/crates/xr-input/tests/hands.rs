@@ -1,4 +1,4 @@
-//! Tests for the hands and the claim arbitration: what a shell binding's claim keeps from the pointer, and how long a
+//! Tests for the hands and the claim arbitration: what a plugin binding's claim keeps from the pointer, and how long a
 //! press waits for one.
 
 use xr_input::{Arbiter, BTN_LEFT, BTN_RIGHT, CLAIM_HOLD, Claims, Controller, Hand, HandState, Hands, PointerEvent};
@@ -13,7 +13,7 @@ const FRAME: i64 = 16_666_667;
 /// The first frame at or after the hold, counting from the frame a press began on.
 const HOLD_FRAMES: i64 = (CLAIM_HOLD + FRAME - 1) / FRAME;
 
-// The shell settles a chord in 50 ms and needs a few frames to say so: the hold covers that, and a click is still a
+// The plugin settles a chord in 50 ms and needs a few frames to say so: the hold covers that, and a click is still a
 // click. A press is forwarded no later than the hold and one frame.
 const _: () = {
     assert!(CLAIM_HOLD >= 100_000_000);
@@ -219,7 +219,7 @@ fn a_tap_inside_the_hold_is_a_press_then_a_release_when_the_hold_is_over() {
 }
 
 #[test]
-fn a_tap_the_shell_claims_inside_the_hold_is_nothing() {
+fn a_tap_the_plugin_claims_inside_the_hold_is_nothing() {
     let mut rig = Rig::new();
     let mut seen = rig.run(2, &grip(1.0), Claims::default());
     seen.extend(rig.run(3, &grip(0.0), Claims::default()));

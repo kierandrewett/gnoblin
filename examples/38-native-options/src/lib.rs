@@ -2,7 +2,7 @@
 //!
 //! A typed class has `new`, which takes the properties its catalog names, and `new_with`, which takes them and then a `<Class>Options`
 //! struct: each `Some` field sets the property of its name in the same call that makes the object, so a value the library refuses fails
-//! the call and leaves no object, and a field left `None` keeps the library's default. This shell makes:
+//! the call and leaves no object, and a field left `None` keeps the library's default. This plugin makes:
 //!
 //! - workspaces with `new`, with every option (`name`, `gaps`, `layout`) and with one of them, and reads what each holds;
 //! - output profiles with `new` and with the options `id` and `settings`, which the library sets as the object is made;
@@ -44,7 +44,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let say = |text: String| g.log(&format!("ctoropts: {text}"));
     say("running".to_owned());
 
-    // No options: the constructor of every shell so far.
+    // No options: the constructor of every plugin so far.
     let plain = Workspace::new(&objects, "plain")?;
     say(format!(
         "plain workspace: id={} name=\"{}\" gaps={}",

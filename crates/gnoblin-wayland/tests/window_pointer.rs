@@ -1,6 +1,6 @@
 //! What a client window under the pointer sends the plugin, and where a window the plugin holds is on the outputs.
 //!
-//! While a plugin holds the tree the compositor does not focus or raise a window on a press: the press is an edge on
+//! While the plugin host holds the tree the compositor does not focus or raise a window on a press: the press is an edge on
 //! the window's node and the plugin's focus and raise policy follows it. The same ray still reaches the window's own
 //! client as `wl_pointer` events. A window the plugin places is on an output as a window the compositor places is, so
 //! its client hears `wl_surface.enter` and, when the plugin hides it, `wl_surface.leave`.

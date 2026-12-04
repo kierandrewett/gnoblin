@@ -178,7 +178,7 @@ readonly = true
 # left waiting and draws nothing new, which is what a plugin wants for a window it does not show (another workspace, a
 # minimised window). `throttle` answers it at most `frame_rate` times a second. A held or throttled window keeps its last
 # picture and is drawn as before. Changing the policy back to `auto` answers the callbacks the client is waiting on at
-# the next frame. Any other text is refused `bad-value`. It takes effect only while a plugin holds the tree: with no
+# the next frame. Any other text is refused `bad-value`. It takes effect only while the plugin host holds the tree: with no
 # plugin every window is `auto`, and the compositor sets the policy of every window back to `auto` when the plugin that
 # wrote it lets go of the tree, so a window can never stay held with nobody to release it.
 [[object.property]]

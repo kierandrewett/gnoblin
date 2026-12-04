@@ -2,7 +2,7 @@
 //!
 //! A canvas is a node of the compositor's tree that paints a list of drawing operations, and the toolkit's classes (`Text`, `Entry`,
 //! `UiBox`, `Bar`, `Toast`) are served by the library: layout, text measurement, the paint list's encoding, pointer and key delivery and
-//! the keyboard focus are native, and a shell sets properties and hears signals. This shell:
+//! the keyboard focus are native, and a plugin sets properties and hears signals. This plugin:
 //!
 //! - puts a `Text` over the windows;
 //! - puts an `Entry` over the windows, gives it the keyboard, and listens for Return: the keys the compositor sends the focused canvas
@@ -32,7 +32,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     entry.set_fill("#313244")?;
     entry.mount_top()?;
     // `focus` asks for the keyboard; the compositor gives it in a later frame, and `focus_changed` says when it did. Keys typed
-    // before that go to whatever held the keyboard, so the shell says it holds the keyboard only then.
+    // before that go to whatever held the keyboard, so the plugin says it holds the keyboard only then.
     let node = entry.node()?;
     entry
         .on_focus_changed(move |g, focused| {
@@ -47,6 +47,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         Ok(())
     })?;
 
-    // The canvases are retained: they stay on screen when the shell lets go of its references.
+    // The canvases are retained: they stay on screen when the plugin lets go of its references.
     Ok(())
 }

@@ -350,7 +350,7 @@ pub(crate) fn open(ctx: GnoblinCtx) -> Res<()> {
     Ok(())
 }
 
-/// Starts the stock focus policy (`policy/focus.rs`) on the generation that opened the desktop. A plugin that holds the tree decides every
+/// Starts the stock focus policy (`policy/focus.rs`) on the generation that opened the desktop. The plugin host decides every
 /// window's focus, because the compositor's own window manager stands down for it, so a desktop the library runs has to move the keyboard:
 /// click focus, a new window taking focus and raise on click, as the seat's focus settings say. A plugin with a policy of its own calls
 /// `focus_policy.stop`. A failure is the log's business: the desktop still runs, without focus.

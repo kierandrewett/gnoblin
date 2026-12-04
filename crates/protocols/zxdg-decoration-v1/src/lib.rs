@@ -8,7 +8,7 @@
 //!
 //! Gnoblin's own decorations are the stock `Titlebar` plugin node, not a protocol a client speaks.
 //! The compositor draws no frame itself, so it promises server-side
-//! only while a plugin that holds the tree has declared that it draws one: the main seat's `decorations_available`. A
+//! only while the plugin host has declared that it draws one: the main seat's `decorations_available`. A
 //! window that asked for server-side with nobody drawing would be undecorated and unmovable, so with no plugin, or
 //! one that has not declared decorations, every client is told client-side ([`negotiated`]).
 //!

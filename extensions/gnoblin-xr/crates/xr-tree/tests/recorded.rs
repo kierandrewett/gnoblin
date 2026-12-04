@@ -1,13 +1,13 @@
 //! The planner against a recorded tree.
 //!
-//! `recorded/stock-ring.frames` is what the owner sent to an observer while the real compositor and the stock retired shell
+//! `recorded/stock-ring.frames` is what the owner sent to an observer while the real compositor and the retired stock desktop
 //! ran under Monado's simulated headset (`XR_SMOKE_RECORD=<file> scripts/xr-smoke.sh`): the room built when the `xr` seat
 //! appeared, one window mapped, a second window mapped and the focus moved to it, the second closed, and the room taken
 //! down when the extension went. Each test replays it one change batch at a time, so the planner meets the tree at every
 //! state the stream passed through, and runs it for a head that walks and turns.
 //!
 //! The extension is purely translational, and these tests hold it to that: a layer is the View node's own pose and size
-//! in metres, the head changes none of them, and where the panels stand is what the shell's ring rules (`docs/guides/xr.md`,
+//! in metres, the head changes none of them, and where the panels stand is what the plugin's ring rules (`docs/guides/xr.md`,
 //! "What you see") say, worked out here from the node sizes and not read from the poses.
 
 use xr_scene::head::camera_pose;
@@ -17,7 +17,7 @@ use xr_tree::replay::{Recording, replay};
 
 const RECORDING: &[u8] = include_bytes!("recorded/stock-ring.frames");
 
-/// The metres per unit the shell's room uses: its head camera's `metres`, which is the schema default.
+/// The metres per unit the plugin's room uses: its head camera's `metres`, which is the schema default.
 const METRES: f64 = 0.001;
 const EPS: f64 = 1e-9;
 
@@ -66,7 +66,7 @@ fn placements(plan: &Plan) -> Vec<&Placement> {
         .iter()
         .map(|layer| match layer {
             Layer::Quad(placement) => placement,
-            Layer::Projection(_) => panic!("the stock shell makes no stereo View: {layer:?}"),
+            Layer::Projection(_) => panic!("the stock desktop makes no stereo View: {layer:?}"),
         })
         .collect()
 }
@@ -115,7 +115,7 @@ fn the_stream_builds_the_room_fills_it_with_two_panels_and_takes_it_down() {
     );
     assert!(
         states.iter().all(|tree| the_plan(tree, &neutral()).skipped.is_empty()),
-        "the stock shell never makes a View the planner cannot place"
+        "the stock desktop never makes a View the planner cannot place"
     );
 }
 
@@ -191,7 +191,7 @@ fn the_head_pose_moves_no_world_layer() {
 
 #[test]
 fn a_view_under_the_head_camera_keeps_its_place_in_view_space_as_the_head_walks() {
-    // The stock shell puts nothing under the head camera, so the one case a head-locked layer exists in is one made from
+    // The stock desktop puts nothing under the head camera, so the one case a head-locked layer exists in is one made from
     // the recorded tree: a View moved under `head`.
     let tree = states()
         .into_iter()
@@ -238,10 +238,10 @@ fn a_view_under_the_head_camera_keeps_its_place_in_view_space_as_the_head_walks(
     }
 }
 
-/// The ring the shell's rules state (`docs/guides/xr.md`, "What you see"), for the Views of `tree`'s room, in the order the room
+/// The ring the plugin's rules state (`docs/guides/xr.md`, "What you see"), for the Views of `tree`'s room, in the order the room
 /// lists them, with the focus on `focused` if it names one. `None` when it cannot say.
 ///
-/// It is the shell's arithmetic written out again for the two cases the stream holds: one window, and two of which the
+/// It is the plugin's arithmetic written out again for the two cases the stream holds: one window, and two of which the
 /// second is focused. Radius 1.6 m, a focused panel 0.1 m nearer and 15 % larger, 3 degrees between neighbours, 0.75 mm
 /// a pixel. It does not read a pose.
 struct Ring {
@@ -272,7 +272,7 @@ fn ring(widths: &[f64], focused: Option<usize>) -> Ring {
     Ring { panels }
 }
 
-/// Which View the shell had focused: the one drawn nearest, if one is.
+/// Which View the plugin had focused: the one drawn nearest, if one is.
 fn focused_view(layers: &[&Placement]) -> Option<usize> {
     let radius = |placement: &Placement| placement.pose.position[0].hypot(placement.pose.position[2]);
     layers.iter().position(|placement| radius(placement) < 1.55)
@@ -489,7 +489,7 @@ fn a_head_camera_that_is_gone_leaves_the_stereo_view_a_flat_panel() {
         let Some((mut tree, view, camera)) = with_stereo_view(&tree) else {
             continue;
         };
-        // The shell took the camera down while the extension was still writing to it.
+        // The plugin took the camera down while the extension was still writing to it.
         tree.nodes.remove(&camera);
         for node in tree.nodes.values_mut() {
             node.children.retain(|child| *child != camera);

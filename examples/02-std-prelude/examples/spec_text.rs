@@ -1,7 +1,7 @@
-//! The shell of the specification's section 3.1, in the form that compiles.
+//! The plugin of the specification's section 3.1, in the form that compiles.
 //!
-//! One workspace, `main`, that every window opened after the shell started joins, and a plus-form chord that starts a terminal. Making
-//! a workspace, listening for windows and claiming a chord can each fail, so each result is unwrapped: a shell has no business carrying
+//! One workspace, `main`, that every window opened after the plugin started joins, and a plus-form chord that starts a terminal. Making
+//! a workspace, listening for windows and claiming a chord can each fail, so each result is unwrapped: a plugin has no business carrying
 //! on without them. The closure the compositor calls later cannot borrow from the entry function's frame, so the one that uses the
 //! workspace is `move`. The test that runs it against the fake compositor is `example_2_spec_text` in
 //! `crates/gnoblin-std-impl/tests/examples.rs`.
@@ -30,7 +30,7 @@ fn main(g: &Gnoblin) {
                 let _ = clients.add(&client);
             })
         })
-        .expect("the shell can listen for windows")
+        .expect("the plugin can listen for windows")
         .keep();
     g.bind("Super+Return", |g| g.spawn(["foot"]))
         .expect("the chord can be claimed");

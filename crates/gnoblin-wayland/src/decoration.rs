@@ -67,7 +67,7 @@ impl State {
     }
 
     /// Keeps the windows' answers in line with whether the plugin draws decorations. The plugin's declaration is
-    /// released when the plugin no longer holds the tree (its connection dropped, or it crashed), and a change in
+    /// released when the plugin host no longer holds the tree (its connection dropped, or it crashed), and a change in
     /// whether decorations are available is sent to every window, so a reload that turns them off or on never leaves
     /// a window that asked for server-side without a frame.
     pub(crate) fn follow_decorations_available(&mut self) {

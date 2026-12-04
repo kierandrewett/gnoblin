@@ -105,7 +105,7 @@ This section applies to user documentation: `docs/`, the documentation site and 
 
 - Include examples for Gnoblin features that help readers complete a task.
   Cover built-in session services as well as the compositor, configuration API,
-  and shell integration.
+  and plugins.
 - Keep examples runnable or label pseudocode clearly. Identify prerequisites,
   where code goes, and the action that applies or runs it.
 - Prefer small, complete examples over fragments that omit required context.

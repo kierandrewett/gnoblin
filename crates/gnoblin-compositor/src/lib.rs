@@ -232,10 +232,10 @@ pub struct SessionConfig {
     /// A tap a test hotplugs virtual outputs of a headless session with, or [`None`] for the usual session. The
     /// session fills it when it builds its backend.
     pub output_tap: Option<OutputTap>,
-    /// A plugin to run in this process, on a thread of its own, or [`None`] for the usual session, whose plugin is a
-    /// process that connects to the IPC socket. The plugin holds the tree through an in-process link
-    /// ([`inproc_plugin`]); the loop never runs its code.
-    pub plugin: Option<inproc_plugin::InProcPluginSpec>,
+    /// The plugin host to run in this process, on a thread of its own, or [`None`] for a session with no plugins. There is
+    /// one plugin host and it serves every plugin of the session; it holds the tree through an in-process link
+    /// ([`inproc_plugin`]), and the loop never runs its code.
+    pub plugin_host: Option<inproc_plugin::InProcPluginSpec>,
     /// Where providers are registered. The default is empty slots, which is the core-only session: `NullWm`, no dialog UI
     /// and the default settings. The core library keeps one for the process and registers std in it; a test registers the
     /// provider it wants to run under. Registrations made before the session serves take effect when it does.
@@ -394,8 +394,8 @@ impl Compositor {
             .map_err(|error| Error::Ipc(ipc::IpcError::Tree(error)))?
             .with_user_shaders(config.wayland.user_shaders)
             .with_shader_refusals(config.wayland.shader_refusals.clone());
-        // The in-process plugin, when the session has one, is served by the same tree host as a socket plugin.
-        let plugin_host = tree.clone();
+        // The plugin host, when the session runs one, is served by the same tree host as a connection on the socket.
+        let tree_for_host = tree.clone();
         let (observer, pending) = ipc::wake(events.clone());
 
         // The display name a client puts in `WAYLAND_DISPLAY` is the Wayland socket's file
@@ -438,7 +438,7 @@ impl Compositor {
         )?;
         // A `call` shortcut reaches the plugin host's exports; the loop queues the call and never waits for it.
         let export_calls = config
-            .plugin
+            .plugin_host
             .as_ref()
             .and_then(inproc_plugin::InProcPluginSpec::control)
             .map(|control| {
@@ -539,8 +539,8 @@ impl Compositor {
                 last_good: config.last_good.take(),
                 config_source: config.config_source.take(),
                 polkit_helper: config.polkit_helper.take(),
-                plugin: config
-                    .plugin
+                plugin_host: config
+                    .plugin_host
                     .as_ref()
                     .and_then(inproc_plugin::InProcPluginSpec::control),
                 providers: config.providers.clone(),
@@ -575,12 +575,12 @@ impl Compositor {
             backend = backend_name,
             "serving"
         );
-        // The in-process plugin starts last, when the tree it attaches to is served. Its thread is the only place it runs;
-        // the loop below never runs plugin code.
-        let plugin = match config.plugin.take() {
+        // The plugin host starts last, when the tree it attaches to is served. Its thread is the only place plugin code runs;
+        // the loop below never runs it.
+        let plugin = match config.plugin_host.take() {
             // It reports to the guardian on the descriptor the compositor reports its own readiness on.
             Some(spec) => {
-                match inproc_plugin::InProcPlugin::spawn(&plugin_host, spec.reporting_to(Arc::clone(&reporter))) {
+                match inproc_plugin::InProcPlugin::spawn(&tree_for_host, spec.reporting_to(Arc::clone(&reporter))) {
                     Ok(plugin) => Some(plugin),
                     Err(error) => {
                         eis_gate.stop();

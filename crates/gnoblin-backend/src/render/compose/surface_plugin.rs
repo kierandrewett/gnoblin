@@ -1,4 +1,4 @@
-//! What a plugin that holds the tree may do with the surfaces the compositor made nodes of: the popups and subsurfaces of
+//! What the plugin host may do with the surfaces the compositor made nodes of: the popups and subsurfaces of
 //! a window or of a layer surface, and the layer-shell surfaces themselves (`placement_override`, `stack`, `visible` and
 //! `reserve` on a `surface` node).
 //!
@@ -8,7 +8,7 @@
 //! which owns the protocol, from what [`Composer::surface_plugin`] and [`Composer::layer_override`] report. The layer
 //! surface's own node, its pixels and its place in the frame are in `layers.rs`.
 //!
-//! Everything here is read only while a plugin holds the tree, and [`Composer::release_surface_controls`] puts it all
+//! Everything here is read only while the plugin host holds the tree, and [`Composer::release_surface_controls`] puts it all
 //! back when it lets go, so the compositor takes the placement over again and the next plugin starts from the protocol's.
 
 use super::*;
@@ -243,7 +243,7 @@ impl Composer {
         union
     }
 
-    /// Sets what a plugin wrote to place or hide a surface back to its default, once the plugin no longer holds the tree:
+    /// Sets what a plugin wrote to place or hide a surface back to its default, once the plugin host no longer holds the tree:
     /// `placement_override` is false, `stack` 0, `reserve` empty, and every surface is visible. Each change is published
     /// like any other. The popups and subsurfaces are drawn from the protocol's own places again at the next sync, and the
     /// protocol engine puts the popups and layer surfaces where the protocol says.

@@ -1,5 +1,5 @@
 //! `xdg-decoration`: who draws a window's frame. The compositor tells a client that asks for server-side that the
-//! server draws only while a plugin that holds the tree has declared that it draws decorations (the main seat's
+//! server draws only while the plugin host has declared that it draws decorations (the main seat's
 //! `decorations_available`), and publishes the ask and the answer on the window's node (`decoration_wanted`,
 //! `decoration`). Every test runs a real client over a real socket and reads what the client was told and what the
 //! plugin was told.

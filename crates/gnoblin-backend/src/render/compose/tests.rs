@@ -2281,7 +2281,7 @@ fn while_the_plugin_holds_the_tree_the_composer_publishes_no_x_or_y() {
     composer.with_scene(|scene| scene.set_holder_attached(true));
     composer.follow_placement();
     composer.take_tree_changes();
-    // The window manager moves the window while the plugin holds the tree: the plugin's x and y
+    // The window manager moves the window while the plugin host holds the tree: the plugin's x and y
     // in the mirror must not be overwritten with the window manager's.
     composer.place_window(window, Rect::new(200, 120, 100, 100));
     let held = composer.take_tree_changes();
@@ -4856,7 +4856,7 @@ mod shader_watchdog {
 
 // ---- the plugin turns the compositor's own window animations off (the seat's `builtin_motion`) ------------------------
 
-/// Makes the main seat, lets a plugin hold the tree and has it write the seat's `builtin_motion`: what a plugin does to
+/// Makes the main seat, lets the plugin host hold the tree and has it write the seat's `builtin_motion`: what a plugin does to
 /// stop the compositor animating windows, or to leave it doing so (`on`).
 fn plugin_writes_builtin_motion(composer: &mut Composer, on: bool) -> NodeId {
     let seat = composer.add_main_seat("seat0").expect("a seat node");

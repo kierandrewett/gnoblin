@@ -111,7 +111,7 @@ pub fn parse(text: &str) -> Result<Golden, String> {
             "plugin" => {
                 let fields: Vec<&str> = rest.split_whitespace().collect();
                 let [kind, path, sha256, bytes] = fields[..] else {
-                    return Err(at("a shell line is `plugin <kind> <path> <sha256> <bytes>`".to_owned()));
+                    return Err(at("a plugin line is `plugin <kind> <path> <sha256> <bytes>`".to_owned()));
                 };
                 let kind = match kind {
                     "core-only" => GoldenKind::CoreOnly,

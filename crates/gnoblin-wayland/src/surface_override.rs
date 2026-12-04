@@ -1,4 +1,4 @@
-//! What a plugin that holds the tree may do with a popup, a subsurface or a layer surface: the protocol side of
+//! What the plugin host may do with a popup, a subsurface or a layer surface: the protocol side of
 //! `placement_override`, `stack` and `visible` on a `surface` node.
 //!
 //! The composer reads the plugin's writes off the nodes and draws a subsurface where the plugin put it, in the order the
@@ -20,7 +20,7 @@
 //!    see must not keep the keyboard and the pointer. Nothing else about a popup's grab changes: it is still the
 //!    client's, ended by a press elsewhere as the protocol says.
 //!
-//! A layer surface's part is in `layer_shell.rs`. Overrides apply only while a plugin holds the tree and
+//! A layer surface's part is in `layer_shell.rs`. Overrides apply only while the plugin host holds the tree and
 //! the session is unlocked ([`State::surface_overrides_apply`]); the composer gives the placement back on detach.
 //!
 //! # Failure modes
@@ -90,7 +90,7 @@ fn set_plugin_place(surface: &WlSurface, place: Option<Point<i32, Logical>>) -> 
 }
 
 impl State {
-    /// Whether the plugin's overrides count now: a plugin holds the tree and the session is unlocked. A locked session shows
+    /// Whether the plugin's overrides count now: the plugin host holds the tree and the session is unlocked. A locked session shows
     /// no window, and what the compositor decides under the lock is not the plugin's to change.
     pub(crate) fn surface_overrides_apply(&self) -> bool {
         self.composer.holder_attached() && self.lock.state() == LockState::Unlocked

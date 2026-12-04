@@ -16,7 +16,7 @@
 //!
 //! # Who may grab
 //!
-//! Only the plugin that holds the tree, on the main seat: an observer's call is refused by the tree's own rules, and a
+//! Only the plugin host, on the main seat: an observer's call is refused by the tree's own rules, and a
 //! grab on any other seat or for a node that is not the plugin's own (a window, a compositor node) is refused here.
 //! Nothing else may start one: the tree is the owner's socket (`SO_PEERCRED`), so no client of the session can.
 //!
@@ -139,7 +139,7 @@ impl State {
         let refusal = if self.composer.main_seat_node() != Some(call.node) {
             Some("not the main seat")
         } else if !self.composer.holder_attached() {
-            Some("no plugin holds the tree")
+            Some("no plugin host holds the tree")
         } else if self
             .input_tables
             .grab
@@ -219,7 +219,7 @@ impl State {
         }
     }
 
-    /// Ends the grab when it can no longer stand: the plugin no longer holds the tree, its node is gone, or the session
+    /// Ends the grab when it can no longer stand: the plugin host no longer holds the tree, its node is gone, or the session
     /// is locked in a way that takes the input. Called before input is routed and as a frame begins.
     pub(crate) fn refresh_seat_grab(&mut self) {
         let Some(grab) = self.input_tables.grab else {

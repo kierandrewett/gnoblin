@@ -1,7 +1,7 @@
-//! Interactive move and resize of a toplevel, run by the compositor when no plugin holds the tree.
+//! Interactive move and resize of a toplevel, run by the compositor when no plugin host holds the tree.
 //!
 //! `xdg_toplevel.move` and `xdg_toplevel.resize` ask the compositor to start a user gesture on the window. The
-//! serial is the one of the button or touch down that began it. While a plugin holds the tree the request is a `move` or
+//! serial is the one of the button or touch down that began it. While the plugin host holds the tree the request is a `move` or
 //! `resize` event on the window's node and the plugin runs the drag (`State::request_to_plugin`); this module is the
 //! other path: the compositor's own record moves the window.
 //!

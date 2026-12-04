@@ -5,7 +5,7 @@
 //! [`on_retire`] registers a hook whose closure owns a guard: `hook` runs when the shutdown hooks run, and `abandoned` runs from the
 //! guard's `Drop` when the closure is dropped without having run. Exactly one of the two runs, once.
 //!
-//! The shell's own hooks still do not run for an abandoned generation; only the library's state goes.
+//! The plugin's own hooks still do not run for an abandoned generation; only the library's state goes.
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -18,7 +18,7 @@ use gnoblin_core::host::{Host, Result, Subscription};
 ///
 /// # Errors
 ///
-/// The core refuses the registration (the generation retired, or this is not its shell thread).
+/// The core refuses the registration (the generation retired, or this is not its plugin host thread).
 pub(super) fn on_retire(
     g: &Host,
     hook: impl FnOnce() + 'static,

@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-objects"
-description = "Example 26: a native shell that makes a workspace, gives it layouts of the library and of its own, and moves a divider."
+description = "Example 26: a native plugin that makes a workspace, gives it layouts of the library and of its own, and moves a divider."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 name = "native_objects"
 crate-type = ["cdylib"]
 
-# The shell depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
+# The plugin depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
 # build time from the library's catalog and call the library through its object table.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }

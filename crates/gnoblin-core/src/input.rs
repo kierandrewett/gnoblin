@@ -266,7 +266,7 @@ impl Host {
     /// `|g| g.spawn("foot")` is a whole callback.
     ///
     /// ```no_run
-    /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
     /// g.bind("Super+Return", |g| g.spawn("foot"))?;
     /// # Ok(())
     /// # }

@@ -524,7 +524,7 @@ fn frame_corner(session: &session::Handle) -> (i32, i32) {
 
 #[test]
 fn a_window_menu_request_with_an_issued_serial_reaches_the_plugin_at_its_anchor_and_is_not_published_twice() {
-    // The failure mode: the menu is asked for, a plugin holds the tree, and either nobody hears it (no menu ever
+    // The failure mode: the menu is asked for, the plugin host holds the tree, and either nobody hears it (no menu ever
     // opens) or both the plugin and an extension subscribed to `menu_requested` open one, stacked.
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
@@ -547,7 +547,7 @@ fn a_window_menu_request_with_an_issued_serial_reaches_the_plugin_at_its_anchor_
         );
         assert!(
             session.windows().menu_requests().is_empty(),
-            "a plugin that holds the tree draws the menu, so no `menu_requested` goes to a second subscriber: {:?}",
+            "the plugin host draws the menu, so no `menu_requested` goes to a second subscriber: {:?}",
             session.windows().menu_requests()
         );
     });

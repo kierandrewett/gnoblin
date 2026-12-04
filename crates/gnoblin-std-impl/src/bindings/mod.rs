@@ -14,7 +14,7 @@
 //! - **A gesture.** A binding with a direction waits until the fingers have gone far enough to have one and is asked only if the
 //!   gesture went its way; `progress` counts the trigger's own way.
 //!
-//! The bindings of a shell (a callback and a `user`) and the bindings the library runs itself (`drags.rs`: move, resize, tile swap,
+//! The bindings of a plugin (a callback and a `user`) and the bindings the library runs itself (`drags.rs`: move, resize, tile swap,
 //! split resize) are the same kind of registration, so they share triggers and priorities. A callback runs from the core's dispatch,
 //! never inside a table call, and outside every borrow of the library's state.
 #![allow(unsafe_code)]
@@ -97,7 +97,7 @@ pub(crate) trait DragHandler {
     fn cancel(&mut self, _std: &Rc<Std>, _event: &DragCtx) {}
 }
 
-/// A drag binding of the shell's: its callback and the closure behind `user`, freed exactly once.
+/// A drag binding of the plugin's: its callback and the closure behind `user`, freed exactly once.
 struct ForeignDrag {
     cb: GnoblinStdDragFn,
     user: *mut c_void,
@@ -138,8 +138,8 @@ impl ForeignDrag {
                 height: area.height,
             },
         };
-        // SAFETY: `cb` and `user` are what the shell passed to `binding_drag`; the library adopted `user` and frees it only in `drop`,
-        // so it is live for the call, which runs on the shell thread. `raw` is a live local.
+        // SAFETY: `cb` and `user` are what the plugin passed to `binding_drag`; the library adopted `user` and frees it only in `drop`,
+        // so it is live for the call, which runs on the plugin host thread. `raw` is a live local.
         catch_unwind(AssertUnwindSafe(|| unsafe { (self.cb)(self.user, &raw) })).unwrap_or(abi::E_PANIC)
     }
 }
@@ -165,13 +165,13 @@ impl DragHandler for ForeignDrag {
 impl Drop for ForeignDrag {
     fn drop(&mut self) {
         if let Some(drop_user) = self.drop_user.take() {
-            // SAFETY: the shell gave `user` and `drop_user` together; this is the one call, made when the binding is gone.
+            // SAFETY: the plugin gave `user` and `drop_user` together; this is the one call, made when the binding is gone.
             let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop_user(self.user) }));
         }
     }
 }
 
-/// A gesture binding of the shell's.
+/// A gesture binding of the plugin's.
 struct ForeignGesture {
     cb: GnoblinStdGestureFn,
     user: *mut c_void,
@@ -523,8 +523,8 @@ fn gesture_raw(std: &Std, run: &GestureRun, reg: &GestureReg, phase: u32) -> Gno
 fn gesture_call(std: &Std, run: &GestureRun, reg: &GestureReg, phase: u32) -> i32 {
     let raw = gesture_raw(std, run, reg, phase);
     let handler = &reg.handler;
-    // SAFETY: `cb` and `user` are what the shell passed to `binding_gesture`; the library adopted `user` and frees it only in
-    // `drop`, so it is live for the call, which runs on the shell thread. `raw` is a live local.
+    // SAFETY: `cb` and `user` are what the plugin passed to `binding_gesture`; the library adopted `user` and frees it only in
+    // `drop`, so it is live for the call, which runs on the plugin host thread. `raw` is a live local.
     catch_unwind(AssertUnwindSafe(|| unsafe { (handler.cb)(handler.user, &raw) })).unwrap_or(abi::E_PANIC)
 }
 
@@ -734,7 +734,7 @@ pub(crate) fn remove(std: &Rc<Std>, id: Id) -> bool {
     false
 }
 
-/// The generation retired: every binding's `drop_user` runs now, while the shell's code is still mapped.
+/// The generation retired: every binding's `drop_user` runs now, while the plugin's code is still mapped.
 pub(crate) fn retire(std: &Rc<Std>) {
     let router = std::mem::take(&mut *std.router.borrow_mut());
     drop(router);

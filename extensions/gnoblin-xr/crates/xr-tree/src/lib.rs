@@ -38,8 +38,8 @@ pub mod replay;
 pub const NAMESPACE: &str = "tree";
 
 const ATTACH_VERSION: u64 = 1;
-/// The extension reads the tree beside the shell and never holds it: the owner refuses a second holder
-/// (`shell-already-attached`), and an observer may still create its seat and send pointer input.
+/// The extension reads the tree beside the plugin and never holds it: the owner refuses a second holder
+/// (`plugin-already-attached`), and an observer may still create its seat and send pointer input.
 const ATTACH_MODE: &str = "observer";
 const FIRST_REQUEST_ID: u64 = 1;
 /// The parent id the wire uses for "no parent": a root.
@@ -267,7 +267,7 @@ impl TreeClient {
     /// # Errors
     ///
     /// The socket is unreachable or the handshake fails ([`TreeError::Connect`]); the
-    /// compositor refuses the attach, such as `not-owner` or `shell-already-attached`
+    /// compositor refuses the attach, such as `not-owner` or `plugin-already-attached`
     /// ([`TreeError::Refused`]); or the snapshot does not complete in time.
     pub fn connect(path: &Path) -> Result<Self, TreeError> {
         Self::connect_with(path, None)

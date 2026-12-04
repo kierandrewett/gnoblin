@@ -200,7 +200,7 @@ fn serve(plugins: CommandLine) -> i32 {
     // which the session takes when it serves. Std itself is opened on the plugin host thread, where its one object model is
     // shared by every plugin.
     config.providers = crate::providers::slots();
-    config.plugin = Some(native_plugin::spec(plugins));
+    config.plugin_host = Some(native_plugin::spec(plugins));
     match Compositor::run(config) {
         Ok(SessionEnd::Stopped) => 0,
         // The guardian reads this code as a logout and ends the session rather than restarting it.

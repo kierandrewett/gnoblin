@@ -1,12 +1,12 @@
-//! Example 10: a shell you can rebuild while it runs.
+//! Example 10: a plugin you can rebuild while it runs.
 //!
 //! Edit this file, build it (`cargo build`), and the running compositor loads the new library without a restart and without
-//! disturbing a single client: every window stays open on the same Wayland connection and surface, and the node ids the shell
-//! sees do not change. What makes this shell reload well is
+//! disturbing a single client: every window stays open on the same Wayland connection and surface, and the node ids the plugin
+//! sees do not change. What makes this plugin reload well is
 //! five habits, each a few lines below:
 //!
 //! 1. **State goes through `keep_state`.** The count of windows placed so far lives in the kept state, under a name and a
-//!    version, and the next generation reads it back. The shell's own variables die with its generation.
+//!    version, and the next generation reads it back. The plugin's own variables die with its generation.
 //! 2. **Nodes are found by name.** The badge is made with [`Host::adopt_node`](gnoblin::host::Host::adopt_node), so the next generation gets the same node
 //!    (same id, same children, same values) instead of making a second one. The toast is made with
 //!    [`Host::adopt_ephemeral_node`](gnoblin::host::Host::adopt_ephemeral_node): it belongs to this generation and the compositor removes it at the next reload unless
@@ -14,9 +14,9 @@
 //! 3. **Registrations are made in the entry function, and only there.** Listeners, the chords and the timer are removed with the
 //!    generation that made them, so a reload never leaves two of anything running. A program started with the same arguments
 //!    by two generations is one program.
-//! 4. **Start-up work is done once.** The windows open when the shell first starts are placed by the first generation; a
+//! 4. **Start-up work is done once.** The windows open when the plugin first starts are placed by the first generation; a
 //!    generation that finds kept state leaves them alone.
-//! 5. **A thread reaches the shell through a [`Poster`](gnoblin::host::Poster), and stops when it is refused.** A poster belongs to
+//! 5. **A thread reaches the plugin through a [`Poster`](gnoblin::host::Poster), and stops when it is refused.** A poster belongs to
 //!    the generation that made it. Once that generation has been replaced the core refuses its posts with `Retired` and drops the
 //!    closure without running it, so a thread of the old build can never reach the new one by accident.
 //!
@@ -119,7 +119,7 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
         }
     })?;
 
-    // A 50 ms timer counts on the badge's `y`: one tick per period however many times the shell reloaded.
+    // A 50 ms timer counts on the badge's `y`: one tick per period however many times the plugin reloaded.
     {
         let badge = badge.node.clone();
         let ticks = Rc::new(Cell::new(0u32));
@@ -131,13 +131,13 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
         })?;
     }
 
-    // A helper the shell keeps running (a status bar, say). The next generation starts the same program with the same arguments,
+    // A helper the plugin keeps running (a status bar, say). The next generation starts the same program with the same arguments,
     // and the host adopts the one that is running instead of starting a second.
     if let Err(error) = g.spawn("hot-reload-helper") {
         g.log(&format!("cannot start the helper: {error}"));
     }
 
-    // Habit 5: a thread of this generation posts to the shell every 50 ms. When a reload replaces the generation the core refuses
+    // Habit 5: a thread of this generation posts to the plugin every 50 ms. When a reload replaces the generation the core refuses
     // the post (`Retired`), the closure of that post never runs, and the thread says so and ends.
     let generation = g.info().map_or(0, |info| info.generation);
     let poster = g.poster();

@@ -2,7 +2,7 @@
 //! translation between them.
 //!
 //! Every protocol handler in [`crate::protocols`] turns a request into a call on the window-manager provider
-//! ([`WindowManager`], which holds the record of windows and outputs) or, while a plugin holds the tree, into an event
+//! ([`WindowManager`], which holds the record of windows and outputs) or, while the plugin host holds the tree, into an event
 //! on the window's node. The decisions the provider returns come back here, where they become client configures, seat
 //! focus and output enter/leave. The provider decides nothing while a plugin is attached: the plugin does
 //! ([`State::decider`]).
@@ -983,7 +983,7 @@ impl State {
     /// `Err` with the reason when the change is refused. Close goes to the toplevel when the
     /// window has one and to the X11 policy otherwise; the three state changes are window
     /// requests, which the plugin answers while it holds the tree. Move, resize and output are
-    /// the record's while no plugin holds the tree, and refused while one does: a plugin places
+    /// the record's while no plugin host holds the tree, and refused while one does: a plugin places
     /// its own windows.
     pub(crate) fn window_control(&mut self, window: WindowId, change: WindowChange) -> Result<(), WindowChangeRefusal> {
         let Some(managed) = self.wm.window(window) else {
@@ -1478,7 +1478,7 @@ impl State {
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
-                // A plugin that holds the tree hides the windows of a desk with no output itself (its `visible`). The
+                // The plugin host hides the windows of a desk with no output itself (its `visible`). The
                 // compositor hiding them as well would drop their nodes once the fade ended, and the window would come
                 // back as one the plugin had never seen, with nothing of its workspace, its place or its snap.
                 effects.retain(|effect| !matches!(effect, WmEffect::Visible { visible: false, .. }));
@@ -1683,7 +1683,7 @@ impl State {
         }
     }
 
-    /// Applies the decisions of the no-plugin fallback. While a plugin holds the tree it decides placement,
+    /// Applies the decisions of the no-plugin fallback. While the plugin host holds the tree it decides placement,
     /// stacking and focus, so only the window's presence on the outputs is kept: the record has otherwise only been
     /// kept current.
     pub(crate) fn apply_decided(&mut self, effects: Vec<WmEffect>) {
@@ -1716,7 +1716,7 @@ impl State {
         self.apply_decided(effects);
     }
 
-    /// Applies `effects` in full when no plugin holds the tree, and only those `plugin_keeps` names while one does.
+    /// Applies `effects` in full when no plugin host holds the tree, and only those `plugin_keeps` names while one does.
     fn apply_filtered(&mut self, effects: Vec<WmEffect>, plugin_keeps: impl Fn(&WmEffect) -> bool) {
         if self.composer.holder_attached() {
             let (kept, dropped): (Vec<WmEffect>, Vec<WmEffect>) =
@@ -1724,7 +1724,7 @@ impl State {
             log::trace!(
                 area = "wm",
                 dropped = dropped.len(),
-                "a plugin holds the tree; its decisions stand"
+                "the plugin host holds the tree; its decisions stand"
             );
             self.apply(kept);
             return;
@@ -2099,7 +2099,7 @@ impl State {
     /// Any input counts as activity: it is what ends an idle period and what the idle
     /// notifications are derived from. It is recorded before the event is routed, so a
     /// key a binding consumes still counts as the user being present. A plugin's grab stands
-    /// only while the plugin holds the tree, its node is there and the lock allows it, so it is
+    /// only while the plugin host holds the tree, its node is there and the lock allows it, so it is
     /// checked before the event is routed: a locked session never sends a key or button into a
     /// grab. The lock card takes every key while it is up, ahead of the plugin and every client.
     /// While a modal is active it takes the keys and pointer buttons, and the clients see none
@@ -2748,7 +2748,7 @@ impl State {
     }
 
     /// Routes a client's window request to the plugin as an event on the window's node, and
-    /// returns true, when the plugin holds the tree and the session is not locked: the plugin is
+    /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
     /// the policy authority, so the window manager does not act on the request. Otherwise
     /// returns false and the request takes its usual path.
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
@@ -2788,7 +2788,7 @@ impl State {
     }
 
     /// Publishes a window's focus and window-manager state to its node in the tree. Focus is
-    /// read from the keyboard, so the caller only names the window. While a plugin holds the tree
+    /// read from the keyboard, so the caller only names the window. While the plugin host holds the tree
     /// the node's own `fullscreen`, `maximised` and `minimised` are published back unchanged: they are
     /// the plugin's to write.
     pub(crate) fn publish_window_state(&mut self, window: WindowId) {
@@ -2859,7 +2859,7 @@ impl State {
             log::debug!(area = "menu", ?window, "a request for a closed window was dropped");
             return false;
         }
-        // A plugin that holds the tree draws the menu: it hears the request as an event on the window's node, with the
+        // The plugin host draws the menu: it hears the request as an event on the window's node, with the
         // anchor, and no `menu_requested` signal goes out, so a second program subscribed to it does not open a
         // second menu over the plugin's.
         if let Some(node) = self.plugin_decides_for(window) {
@@ -3475,7 +3475,7 @@ impl State {
     }
 
     /// The pointer's position in the local space of the plugin node a press holds. `None` once the node has gone, and
-    /// whenever the session is locked or no plugin holds the tree: a grab is the plugin's and ends with its tree.
+    /// whenever the session is locked or no plugin host holds the tree: a grab is the plugin's and ends with its tree.
     fn grab_local(&self, node: NodeId) -> Option<PointF> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
@@ -3495,13 +3495,13 @@ impl State {
                 .is_some_and(|local| (local.x - picked.x).abs() < 0.5 && (local.y - picked.y).abs() < 0.5)
     }
 
-    /// Activates the window under the pointer, as the fallback does for a press when no plugin holds the tree.
+    /// Activates the window under the pointer, as the fallback does for a press when no plugin host holds the tree.
     fn activate_under_pointer(&mut self) {
         self.activate_at(self.pointer_position);
     }
 
     /// Focuses the window under a point, and raises it when `raise_on_click` asks. A pointer press and a touch down
-    /// are the same request. While a plugin holds the tree the press is an edge on the window's node instead
+    /// are the same request. While the plugin host holds the tree the press is an edge on the window's node instead
     /// (a touch is a left press and release there), and the plugin decides.
     pub(crate) fn activate_at(&mut self, position: SmithayPoint<f64, Logical>) {
         if self.composer.holder_attached() {
@@ -4407,7 +4407,7 @@ impl Host for State {
                 if self.route_pointer_button(device, button, pressed, time) {
                     return;
                 }
-                // A press or release over a plugin node, or over a window while a plugin holds the tree, is an
+                // A press or release over a plugin node, or over a window while the plugin host holds the tree, is an
                 // edge the plugin reads: its focus and raise policy follows the window's. Without a plugin the
                 // fallback focuses the window a press lands on.
                 //

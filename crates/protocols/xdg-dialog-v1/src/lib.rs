@@ -14,7 +14,7 @@
 //! Modality is enforced by the no-plugin fallback, which is why this global is advertised: an
 //! open modal child takes focus from its parent, and a parent's focus request is redirected
 //! to that child until the child is no longer modal. A dialog stays a transient above its
-//! parent, so it is never tiled over the window it belongs to. While a plugin holds the tree
+//! parent, so it is never tiled over the window it belongs to. While the plugin host holds the tree
 //! the stock plugin makes a dialog a child of its parent and the compositor stacks it above.
 //!
 //! # Failure modes

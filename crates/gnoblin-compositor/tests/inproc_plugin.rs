@@ -360,7 +360,7 @@ fn an_in_process_plugin_is_observed_identically_to_a_socket_plugin() {
     let in_process = {
         let reports = Recorder::default();
         let (spec, plugin) = Plugin::in_process(reports.clone());
-        let session = start_with(|config| config.plugin = Some(spec));
+        let session = start_with(|config| config.plugin_host = Some(spec));
         let observed = script(&session, plugin);
         session.stop().expect("the session stops cleanly");
         reports.wait_for("ended the plugin returned");
@@ -417,7 +417,7 @@ fn a_hung_plugin_thread_blocks_no_frame_and_the_lock_card_takes_the_locked_sessi
     let hang = Gate::default();
     let (engaged, engaged_rx) = channel();
     let spec = hanging_plugin(&hang, engaged);
-    let session = start_with(|config| config.plugin = Some(spec));
+    let session = start_with(|config| config.plugin_host = Some(spec));
     engaged_rx
         .recv_timeout(Duration::from_secs(20))
         .expect("the plugin built its lock screen and hung");
@@ -460,7 +460,7 @@ fn a_panicking_plugin_is_contained_logged_and_reported_and_the_standard_window_m
         panic!("the plugin blew up");
     })
     .with_reports(Arc::new(reports.clone()));
-    let session = start_with(|config| config.plugin = Some(spec));
+    let session = start_with(|config| config.plugin_host = Some(spec));
 
     let id = made_rx
         .recv_timeout(Duration::from_secs(20))
@@ -514,7 +514,7 @@ fn what_the_plugin_reports_reaches_the_guardian_hook_and_its_end_is_reported_onc
         Ok(())
     })
     .with_reports(Arc::new(reports.clone()));
-    let session = start_with(|config| config.plugin = Some(spec));
+    let session = start_with(|config| config.plugin_host = Some(spec));
     reports.wait_for("ready 4");
     session.stop().expect("the session stops cleanly");
     assert_eq!(
@@ -555,7 +555,7 @@ fn the_plugin_thread_is_stopped_and_joined_when_the_compositor_exits() {
         Ok(())
     })
     .with_reports(Arc::new(reports.clone()));
-    let session = start_with(|config| config.plugin = Some(spec));
+    let session = start_with(|config| config.plugin_host = Some(spec));
     let id = id_rx
         .recv_timeout(Duration::from_secs(20))
         .expect("the plugin attached");
@@ -587,7 +587,7 @@ fn a_plugin_that_will_not_stop_does_not_hold_the_compositors_exit_hostage() {
     })
     .with_reports(Arc::new(reports.clone()))
     .with_stop_grace(Duration::from_millis(300));
-    let session = start_with(|config| config.plugin = Some(spec));
+    let session = start_with(|config| config.plugin_host = Some(spec));
     let id = id_rx
         .recv_timeout(Duration::from_secs(20))
         .expect("the plugin is running");

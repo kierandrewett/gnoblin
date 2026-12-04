@@ -42,7 +42,7 @@ fn answer_val(cx: &Cx<'_>, desc: &ValueDesc, value: &Value) -> Res<Val> {
     Ok(answer)
 }
 
-/// A value a shell gave as the table's value, before the table checks it.
+/// A value a plugin gave as the table's value, before the table checks it.
 fn table_val(ctx: GnoblinCtx, name: &str, desc: &ValueDesc, value: &Val) -> Res<Value> {
     if value.is_none() {
         return Ok(Value::None);
@@ -153,7 +153,7 @@ fn register_kind<'a>(
     layout_members(class)
 }
 
-/// Makes the layout of `kind` with the options the shell gave: each checked, the rest at the table's defaults.
+/// Makes the layout of `kind` with the options the plugin gave: each checked, the rest at the table's defaults.
 fn make(cx: &mut Cx<'_>, kind: &'static LayoutKindDesc, inits: &mut Inits) -> Res<OwnedLayout> {
     let mut options = OptionSet::of(kind.name, kind.options);
     for option in kind.options {

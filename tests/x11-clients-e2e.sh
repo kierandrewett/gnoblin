@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End to end: real X11 clients under the real session, with a shell holding the window tree.
+# End to end: real X11 clients under the real session, with a plugin holding the window tree.
 #
-# What runs is the `gnoblin` binary as a session (guardian, headless backend, software renderer, Xwayland) with a shell that
-# holds the window tree: GNOBLIN_E2E_SHELL names its library (the std prelude example), and none runs the default shell.
+# What runs is the `gnoblin` binary as a session (guardian, headless backend, software renderer, Xwayland) with a plugin that
+# holds the window tree: GNOBLIN_E2E_PLUGIN names its library (the std prelude example), and none runs the bundled plugins.
 # The clients are real X11 programs: `xterm`, which maps at a placeholder 1x1 and then asks for its real size and
 # waits to be told it got it (an Xt client), `xeyes`, `xclock`, and `xmessage`, a dialog whose size hints name its size.
 # Each one must reach the size it asked for, which the script reads back from the X server (`xwininfo`) and checks against
@@ -10,8 +10,8 @@
 # Nothing is drawn by this script.
 #
 # Usage: tests/x11-clients-e2e.sh OUT_DIR
-# GNOBLIN_BIN_DIR names where `gnoblin` and `gnoblinctl` are (default: target/release, as scripts/js-shell-screenshots.sh).
-# Needs: what scripts/js-shell-screenshots.sh needs, and xterm, xeyes, xclock, xmessage, xwininfo and xprop.
+# GNOBLIN_BIN_DIR names where `gnoblin` and `gnoblinctl` are (default: target/release, as scripts/js-plugin-screenshots.sh).
+# Needs: what scripts/js-plugin-screenshots.sh needs, and xterm, xeyes, xclock, xmessage, xwininfo and xprop.
 #
 # OUT_DIR gets `result.txt` (one line per client), `<client>.xwininfo`, `<client>.xprop`, `<client>.png`, and the
 # session's log. The exit status is 0 only when every client reached its size.
@@ -30,21 +30,21 @@ for tool in xterm xeyes xclock xmessage xwininfo xprop; do
 done
 
 # The helpers of the screenshot script: the session, `ctl`, `shoot`, `stop_session`.
-# shellcheck source=../scripts/js-shell-screenshots.sh
-source "$here/../scripts/js-shell-screenshots.sh" "$out_dir"
+# shellcheck source=../scripts/js-plugin-screenshots.sh
+source "$here/../scripts/js-plugin-screenshots.sh" "$out_dir"
 
 display=""
 result="$out_dir/result.txt"
 : >"$result"
 failures=0
 
-# boot_guardian: the screenshot script's, except that GNOBLIN_E2E_SHELL, when set, names the shell library the session
+# boot_guardian: the screenshot script's, except that GNOBLIN_E2E_PLUGIN, when set, names the plugin library the session
 # runs (the std prelude example, `libstd_prelude.so`, is the one this test is meant for), and the session is ready when
-# the guardian says so: a native shell commits no configuration document to wait for.
+# the guardian says so: a native plugin commits no configuration document to wait for.
 # shellcheck disable=SC2154,SC2034 # session_home, run_dir and bin_dir are set, and session_pid is read, by the sourced script
 boot_guardian() {
     : >"$session_home/session.log"
-    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_SHELL \
+    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_PLUGIN \
         XDG_RUNTIME_DIR="$run_dir" \
         XDG_CONFIG_HOME="$session_home/config" \
         XDG_STATE_HOME="$session_home/state" \
@@ -52,7 +52,7 @@ boot_guardian() {
         XDG_CACHE_HOME="$session_home/cache" \
         DBUS_SESSION_BUS_ADDRESS="$(cat "$session_home/bus-address")" \
         GNOBLIN_IPC_SOCKET="$run_dir/ipc.sock" \
-        "$bin_dir/gnoblin" ${GNOBLIN_E2E_SHELL:+"$GNOBLIN_E2E_SHELL"} >>"$session_home/session.log" 2>&1 &
+        "$bin_dir/gnoblin" ${GNOBLIN_E2E_PLUGIN:+"$GNOBLIN_E2E_PLUGIN"} >>"$session_home/session.log" 2>&1 &
     session_pid=$!
     local waited=0
     until grep -q 'session ready' "$session_home/session.log" 2>/dev/null; do

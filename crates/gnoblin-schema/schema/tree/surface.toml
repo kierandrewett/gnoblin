@@ -39,7 +39,7 @@ default = ""
 readonly = true
 
 # Whether the plugin places this popup, subsurface or layer surface instead of the protocol. False by default, and written by
-# the plugin. Read only while a plugin holds the tree and the session is unlocked; the compositor writes it back to false
+# the plugin. Read only while the plugin host holds the tree and the session is unlocked; the compositor writes it back to false
 # when the plugin lets go, so the next plugin starts from the protocol's own placement. A write of true on a node whose
 # `role` is not `popup`, `subsurface` or `layer` is refused `not-owner`: a lock surface, the cursor and a drag icon are
 # the compositor's.

@@ -14,7 +14,7 @@ Attribution first, then a soak, then bounds only where a measurement showed grow
   `scripts/gnoblin-incident-resources.py` (`drm-memory-*`, read-only); the build instances have no DRM node, so it can
   only say "no DRM clients" there.
 - **Soak.** `crates/gnoblin-bin/tests/gpu_memory_soak.rs` runs the real compositor (renderer `software`, `gles` or
-  `vulkan`), the stock JavaScript shell and a client that opens, resizes and closes windows, takes screenshots,
+  `vulkan`), the stock JavaScript desktop and a client that opens, resizes and closes windows, takes screenshots,
   cycles supersample 1, 2 and 4 and hotplugs a second output. One JSON line per interval: resident set, threads,
   descriptors and every screen's `gpu_memory_*`.
 
@@ -37,7 +37,7 @@ The soak (`crates/gnoblin-bin/tests/gpu_memory_soak.rs`) was run for 1500 s on e
 (4 CPUs, Mesa 22.3.6 llvmpipe and lavapipe, debug build), one after the other. Each run opens, resizes and closes windows
 (six at a time, one connection per cycle that opens and closes at once), takes a screenshot every cycle, cycles
 supersample 1, 2 and 4, plugs and unplugs a second output, takes and releases the session lock every 25 cycles with the
-stock shell painting the lock screen, and keeps one `ext_image_copy_capture` session open on the first output for the
+stock desktop painting the lock screen, and keeps one `ext_image_copy_capture` session open on the first output for the
 whole run, fed a frame whenever the last one ended. The series, the exact command lines, the start and end times and the
 exit codes are in `tests/gpu-memory-soak/` (`RUNS.txt`, `*.jsonl`; `summarize.py` prints the table below).
 
@@ -65,7 +65,7 @@ How to read it:
   removed from the instance for this run. Section 4 attributes it.
 
 The soak does not show: a real GPU, `drm-memory-*` in fdinfo (the instances have no DRM node, so
-`scripts/gnoblin-incident-resources.py` finds no DRM client), the DRM scan-out buffers, or the stock shell's own heap
+`scripts/gnoblin-incident-resources.py` finds no DRM client), the DRM scan-out buffers, or the stock desktop's own heap
 (it is in the same process here, so it is part of the resident set above).
 
 ## 4. Vulkan on lavapipe: whose growth it is
@@ -112,9 +112,9 @@ the process grows by 26 MB and keeps all of it after the client leaves (the allo
 window is managed again.
 
 The screen memory numbers are published at most once a period (`gpu_memory_period`, a second) and only when a value
-differs. With the production period a quiet stock shell runs no frame and the tree's serial stands still for four
-periods (`a_stock_shell_at_the_production_memory_period_does_no_work_when_nothing_happens`); the tests that count the
-serial or the shell's frames at a time they choose run with the period at zero.
+differs. With the production period a quiet stock desktop runs no frame and the tree's serial stands still for four
+periods (the idle proof of the retired JavaScript desktop's tests, `RED.txt`); the tests that count the
+serial or the desktop's frames at a time they choose run with the period at zero.
 
 Not proven: a real GPU (llvmpipe and lavapipe report no video memory, the build instances have no DRM device, and the
 GLES leak's size on a real driver is unmeasured; gnoblin-lubw tracks the real-GPU dmabuf check), slow growth beyond 25
@@ -203,9 +203,9 @@ the descriptor limit, not by the budget), and a client that holds nothing (an id
   release, eviction, publication, configuration, the dmabuf accounting order, the DRM arithmetic) and pass as committed.
   This is red with the check off; no commit has them failing against a tree that lacks the budget, because they were written
   beside it. The switches and the per-test table are in `RED.txt`.
-- _The quiet shell._ With the default bounds and the production period, a stock shell with five windows runs no frame and
+- _The quiet desktop._ With the default bounds and the production period, a stock desktop with five windows runs no frame and
   the tree's serial does not move for four periods while the counters are on the screen node
-  (`a_stock_shell_at_the_production_memory_period_does_no_work_when_nothing_happens` asserts the budget, the clients' bytes
+  (the idle proof, `RED.txt`, asserts the budget, the clients' bytes
   and zero refusals first). With the clients' counter changing on every publication the same test fails at the frame count.
 - _The flake._ `a_mode_change_a_hotplug_and_a_mirror_keep_the_factor` failed with `UnknownNode` 1 time in 60 on the base
   commit and 5 in 30 on the tree; it was a stale node in the test, fixed there (60 of 60 since). `FLAKE.txt`.
@@ -216,7 +216,7 @@ the descriptor limit, not by the budget), and a client that holds nothing (an id
   slopes -1.94 and -0.49 MiB a minute) and the descriptors and threads stayed in the range of the runs before the budget.
   Under the default budget nothing was refused or evicted. `README.md` and `RUNS-budget.txt` there.
 - _Limits of all of this._ No GPU and no DRM node: llvmpipe, gVisor, a debug build; the DRM accounting is checked on fakes;
-  the resident set includes the stock shell, which shares the process.
+  the resident set includes the stock desktop, which shares the process.
 - _Throughput._ 300-second runs of the base commit and the tree on the same box gave 181 and 205 cycles (software) and 177
   and 142 (GLES). The sign changes and the earlier box's 25-minute series differ from these by as much, so the runs show
   the spread of the instances and not a cost of the budget; a cost smaller than that spread is not excluded.

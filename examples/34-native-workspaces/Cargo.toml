@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-workspaces"
-description = "Example 34: a native shell that makes workspaces, tiles their windows with each layout of the library and one of its own, and drags the divider with a pointer binding."
+description = "Example 34: a native plugin that makes workspaces, tiles their windows with each layout of the library and one of its own, and drags the divider with a pointer binding."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 name = "native_workspaces"
 crate-type = ["cdylib"]
 
-# The shell depends on the SDK (`gnoblin`) and nothing else. The workspaces, the layouts and the divider go through the typed
+# The plugin depends on the SDK (`gnoblin`) and nothing else. The workspaces, the layouts and the divider go through the typed
 # classes of the library's catalog (in `gnoblin::std`); the chords and the drag are bindings on the seat's input context of the core.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }

@@ -2,7 +2,7 @@
 //!
 //! `columns` makes a `LayoutHandlers` whose `compute` is given the children of a workspace and its area, and answers with where each
 //! goes: one column each, the newest on the right. The library calls it whenever the workspace changes (a window joins or leaves, two
-//! swap places, the area changes) and writes what it answers, so the shell never positions a window itself.
+//! swap places, the area changes) and writes what it answers, so the plugin never positions a window itself.
 //!
 //! - every window that opens joins the one workspace and takes a column;
 //! - a window that closes leaves its column and the rest share the room;
@@ -60,7 +60,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         inner: 10.0,
         outer: 20.0,
     })?;
-    // The workspace holds the layout from now on; the shell keeps the handle so the layout stays alive.
+    // The workspace holds the layout from now on; the plugin keeps the handle so the layout stays alive.
     let layout = columns().implement(&objects)?;
     main.set_layout(&layout)?;
     Workspaces::get(&objects)?.add(&main)?;

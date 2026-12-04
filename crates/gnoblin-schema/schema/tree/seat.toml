@@ -184,9 +184,9 @@ since = "0.2.0"
 default = true
 readonly = true
 
-# Whether the plugin that holds the tree draws window decorations (its stock `Titlebar`). The plugin writes it: true
+# Whether the plugin host draws window decorations (its stock `Titlebar`). The plugin writes it: true
 # while it declares decorations, false when it stops. The compositor answers a client's `xdg-decoration` request for
-# server-side with server-side only while this is true and a plugin holds the tree, so a window can never be left with
+# server-side with server-side only while this is true and the plugin host holds the tree, so a window can never be left with
 # no title bar and nothing to move it by: with no plugin, or one with decorations off, every client is told client-side.
 # The compositor clears it when the plugin's connection drops, and sends the new answer to the windows it already has
 # when it changes.
@@ -201,7 +201,7 @@ default = false
 # The compositor serves it to a client of `ext-workspace-v1` as that workspace's `active` state: a client sees the
 # workspace named here active and no other. An empty value says the plugin has not named one: the compositor then reports
 # a session with exactly one workspace as active in it, and a session with several as having none active, because it
-# does not know which. It is read only while a plugin holds the tree, so a plugin that goes away leaves nothing stale
+# does not know which. It is read only while the plugin host holds the tree, so a plugin that goes away leaves nothing stale
 # behind.
 [[object.property]]
 name = "active_workspace"
@@ -211,9 +211,9 @@ default = ""
 
 # Whether the compositor plays its own animations on window nodes: the fade in when a window maps, the fade out when it is
 # closed, unmapped or hidden, and the tween of a window's placement towards the node's value. It is true by default, and
-# the plugin writes it. A plugin that holds the tree writes false once, at startup, to place windows at once and play only
+# the plugin writes it. The plugin host writes false once, at startup, to place windows at once and play only
 # its own timed writes: a window then appears, moves and leaves with no compositor motion. It affects only the changes
-# that start after the write, so a tween already running finishes. It is read only while a plugin holds the tree: with no
+# that start after the write, so a tween already running finishes. It is read only while the plugin host holds the tree: with no
 # plugin the compositor's own desktop animates as it always has, and the compositor sets it back to true when the plugin
 # that wrote it lets go of the tree, so the next plugin starts from the built-in behaviour. It is one switch for the whole
 # session and not a property of each window, because the compositor starts a window's fade in as the window's node is
@@ -271,7 +271,7 @@ since = "0.2.0"
 default = 0
 
 # Whether the plugin hides the cursor. It wins over `cursor_image` and `cursor_shape`. Hiding applies only while the
-# session is unlocked and the plugin holds the tree: a locked session draws no pointer and shows nothing of the plugin's,
+# session is unlocked and the plugin host holds the tree: a locked session draws no pointer and shows nothing of the plugin's,
 # and the cursor is back when the plugin detaches or reloads.
 [[object.property]]
 name = "cursor_hidden"
@@ -410,7 +410,7 @@ since = "0.2.0"
 # take what a key or button already held when it began: its release still goes where its press went.
 #
 # One grab at a time: a grab while another is held, or one whose `node` is not a live node of the plugin, is refused
-# (the call has no answer; `Seat.grabbed` stays as it was). Only the plugin that holds the tree may grab, on the main seat,
+# (the call has no answer; `Seat.grabbed` stays as it was). Only the plugin host may grab, on the main seat,
 # and an observer may not. A grab is refused while the session is locked, unless the compositor's own lock covers it and
 # the plugin has engaged its lock screen (`Lock.engaged`) and `node` is part of that screen; a grab that is held when
 # the session locks ends at once unless it is that one, and ends again when the plugin's lock screen goes. The

@@ -2,7 +2,7 @@
 //!
 //! The runtime measures a controller in tracking space: metres, y up, a unit quaternion. A `controller` node states the
 //! pose the way a View states its own: `x`, `y` and `z` in the room's node units and `rotation` as Euler angles, in the
-//! placement frame `crate::pick` casts rays in. So a binding in the shell can move a View with the pose of the hand as it
+//! placement frame `crate::pick` casts rays in. So a binding in the plugin can move a View with the pose of the hand as it
 //! reads it, with no conversion beyond the units. Unlike the head camera's pose, which is mirrored in y to suit a
 //! camera's own conventions ([`crate::head`]), a controller's is not.
 

@@ -3,10 +3,10 @@
 //! Every function runs inside [`call`], which contains a panic (the table is `extern "C"`, which a panic must never leave), turns a
 //! failure into its code and records its text for `gnoblin_std_last_error`. A function takes the core's generation context first and
 //! finds the generation's state in `state.rs`; one that changes anything posts a turn (`turn.rs`) and returns without running a
-//! shell callback.
+//! plugin callback.
 //!
-//! A struct a caller passes in starts with `size: u32`: the library reads that many bytes and takes the rest as zero, so a shell
-//! built against an earlier layout keeps working. A shell's `user` pointer is adopted only when the call succeeds; every check that
+//! A struct a caller passes in starts with `size: u32`: the library reads that many bytes and takes the rest as zero, so a plugin
+//! built against an earlier layout keeps working. A plugin's `user` pointer is adopted only when the call succeeds; every check that
 //! can fail is made before the library takes a layout's table or a listener.
 #![allow(unsafe_code)]
 
@@ -82,7 +82,7 @@ pub(crate) fn read<R>(ctx: GnoblinCtx, f: impl FnOnce(&State) -> Res<R>) -> Res<
 }
 
 /// The generation's state for a function that needs no desktop: the model is attached when the generation has none, and the library does
-/// not become the desktop (animation, styles and the scene work beside a shell that keeps its own workspaces).
+/// not become the desktop (animation, styles and the scene work beside a plugin that keeps its own workspaces).
 pub(crate) fn quiet_of(ctx: GnoblinCtx) -> Res<Rc<Std>> {
     state::lookup_quiet(ctx)
 }
@@ -300,7 +300,7 @@ unsafe extern "C" fn open(ctx: GnoblinCtx) -> i32 {
 }
 
 /// The script engine says the entry has loaded. It never attaches the library or makes it the desktop, so it adds nothing to what the
-/// shell itself used: a generation that is a desktop begins it now, and any other is left as it is.
+/// plugin itself used: a generation that is a desktop begins it now, and any other is left as it is.
 unsafe extern "C" fn begin_desktop(ctx: GnoblinCtx) -> i32 {
     call("begin_desktop", || {
         let Some(std) = state::find(ctx) else {
@@ -562,7 +562,7 @@ unsafe extern "C" fn collection_remove(ctx: GnoblinCtx, collection: GnoblinStdCo
         mutate(ctx, |st| match source_of(st, collection)? {
             Source::WorkspaceClients(workspace) => Ok(i32::from(st.detach_client(workspace, member))),
             Source::Workspaces => {
-                // The last workspace stays: a shell with nowhere to put a window is unusable.
+                // The last workspace stays: a plugin with nowhere to put a window is unusable.
                 if st.workspaces.len() < 2 || !st.workspaces.contains(&member) {
                     return Ok(0);
                 }
@@ -790,7 +790,7 @@ unsafe extern "C" fn workspace_set_gaps(
 }
 
 /// Gives the workspace `layout`. The old layout is dropped at the next turn, outside every borrow: dropping a foreign one runs the
-/// shell's `drop_user`.
+/// plugin's `drop_user`.
 pub(crate) fn replace_layout(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, layout: Rc<LayoutObj>) -> Res<i32> {
     mutate(ctx, |st| st.set_layout(workspace, layout).map(|()| abi::E_OK))
 }

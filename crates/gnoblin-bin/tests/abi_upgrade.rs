@@ -67,7 +67,7 @@ fn golden() -> &'static Golden {
         let mut recorded = Vec::new();
         for line in lock.lines().filter(|line| line.starts_with("plugin ")) {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(fields.len(), 5, "a shell line of golden.lock: {line}");
+            assert_eq!(fields.len(), 5, "a plugin line of golden.lock: {line}");
             recorded.push((
                 fields[1].to_owned(),
                 fields[2].to_owned(),

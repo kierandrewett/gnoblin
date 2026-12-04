@@ -2,7 +2,7 @@
 //!
 //! The classes of `gnoblin.std` (an entry model, the focus policy, the records and enums they take) are not functions of the library's
 //! table: they are served through one object table, and `gnoblin::std` has them as typed Rust classes written from the library's
-//! catalog. This shell uses them the way a toolkit would:
+//! catalog. This plugin uses them the way a toolkit would:
 //!
 //! - makes an [`EntryModel`] and reads its properties (`text`, `length`, `caret`, `selection`);
 //! - calls its methods (`insert`, `select_all`), which change it at once, and listens to its `changed` signal, which the library tells

@@ -239,7 +239,7 @@ fn log_options(logging: &gnoblin_config::Logging) -> gnoblin_log::init::LogOptio
 
 /// Runs the guardian: checks the plugin files the command line adds, then runs the session's supervisor until the session ends.
 fn guardian(matches: &clap::ArgMatches) -> Result<(), Exit> {
-    let plugin = gnoblin_session::PluginPlan {
+    let plugins = gnoblin_session::PluginPlan {
         plugins: plugin_paths(matches)?,
         watch: role::flag(matches, "watch"),
     };
@@ -247,7 +247,7 @@ fn guardian(matches: &clap::ArgMatches) -> Result<(), Exit> {
         log::error!("cannot find this executable to start its children: {error}");
         Exit(1)
     })?;
-    let mut config = gnoblin_session::SupervisorConfig::from_environment(program, plugin).map_err(|error| {
+    let mut config = gnoblin_session::SupervisorConfig::from_environment(program, plugins).map_err(|error| {
         log::error!("{error}");
         Exit(1)
     })?;

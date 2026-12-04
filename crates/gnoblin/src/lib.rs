@@ -9,7 +9,7 @@
 //! use gnoblin::std::prelude::*;
 //!
 //! #[gnoblin::main]
-//! fn shell(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
+//! fn plugin(g: &gnoblin::Gnoblin) -> gnoblin::Result<()> {
 //!     g.bind("Super+q", |g| -> gnoblin::Result<()> {
 //!         if let Some(client) = g.clients()?.focused()? {
 //!             client.close()?;
@@ -90,7 +90,7 @@ pub mod std {
 /// use gnoblin::services::prelude::*;
 ///
 /// #[gnoblin::main]
-/// fn shell(g: &Gnoblin) -> gnoblin::Result<()> {
+/// fn plugin(g: &Gnoblin) -> gnoblin::Result<()> {
 ///     let power = Power::get(&g.objects()?.services()?)?;
 ///     power.on_changed(|g| g.log("the battery changed"))?.keep();
 ///     Ok(())

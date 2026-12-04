@@ -1,7 +1,7 @@
-//! The hands as the runtime reports them, and what a shell binding's claim takes from the pointer.
+//! The hands as the runtime reports them, and what a plugin binding's claim takes from the pointer.
 //!
 //! [`Hands`] is one frame of both controllers: the aim pose and every input the program publishes on a `controller`
-//! node. The pointer reads only the right hand, and only through the [`Arbiter`]: a shell binding that owns an input
+//! node. The pointer reads only the right hand, and only through the [`Arbiter`]: a plugin binding that owns an input
 //! (`controller.claimed`, [`Claims`]) keeps it from reaching the window under the ray, so a `Grip+Drag` that moves a
 //! panel is not also a right click in it. A binding claims after its chord has settled, so the arbiter holds every press
 //! for [`CLAIM_HOLD`] and forwards it only if no claim came. The arbiter has no OpenXR types, no socket and no clock of
@@ -73,7 +73,7 @@ impl Hands {
     }
 }
 
-/// The inputs a shell binding has claimed on a controller (`controller.claimed`).
+/// The inputs a plugin binding has claimed on a controller (`controller.claimed`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Claims {
     pub trigger: bool,
@@ -106,12 +106,12 @@ impl Claims {
 /// How long a press of the trigger, the grip, the secondary button or the stick is held back from the window before
 /// it is forwarded, in nanoseconds (150 ms).
 ///
-/// A shell binding claims an input only after its chord has settled (`session.chordSettleMs`, at most 60 ms) and the
-/// claim has travelled shell, compositor and program: the real stock shell on a headless compositor made a claim
-/// visible 106 to 125 ms after the press was written (`crates/gnoblin-bin/tests/js_shell.rs`, with 25 ms of polling in
-/// that). The program holds a press for longer than that, so a press the shell is going to claim is gone before the
-/// window sees it. A press that is not claimed in time is forwarded at the deadline, whether the shell is slow, dead or
-/// has no binding for it: the program never waits for the shell, and nothing but the pointer's own events is delayed.
+/// A plugin binding claims an input only after its chord has settled (`session.chordSettleMs`, at most 60 ms) and the
+/// claim has travelled plugin, compositor and program: the stock TypeScript desktop on a headless compositor made a claim
+/// visible 106 to 125 ms after the press was written (measured by its session test, with 25 ms of polling in that). The
+/// program holds a press for longer than that, so a press the plugin is going to claim is gone before the
+/// window sees it. A press that is not claimed in time is forwarded at the deadline, whether the plugin is slow, dead or
+/// has no binding for it: the program never waits for the plugin, and nothing but the pointer's own events is delayed.
 pub const CLAIM_HOLD: i64 = 150_000_000;
 
 /// What a gate gives the pointer for one frame.
@@ -230,7 +230,7 @@ impl Gate {
                 released,
             } => {
                 if claimed {
-                    // The shell took it inside the hold: the window never has it.
+                    // The plugin took it inside the hold: the window never has it.
                     self.phase = if down { Phase::Withheld } else { Phase::Idle };
                     return Gated::Zero;
                 }
@@ -270,14 +270,14 @@ impl Gate {
     }
 }
 
-/// Turns the right hand into the pointer's sample, withholding what a shell binding has claimed.
+/// Turns the right hand into the pointer's sample, withholding what a plugin binding has claimed.
 ///
 /// The select input is the trigger. The secondary input is the grip or the upper face button, whichever is pressed
 /// further; a claimed grip withholds the grip and leaves the button, a claimed `secondary` the reverse. The stick
 /// scrolls unless it is claimed.
 ///
 /// Every press waits [`CLAIM_HOLD`] before the window gets it, and a claim that arrives in that time takes it: the
-/// window never sees an input the shell claims. A press that is let go inside the hold reaches the window as a press
+/// window never sees an input the plugin claims. A press that is let go inside the hold reaches the window as a press
 /// and a release one frame apart when the hold is over, at the ray the hand had when it went down. A press that the
 /// window already has when a claim arrives (the claim was later than the hold) is let go by zeroing the input, so the
 /// pointer's own edge detection releases it.

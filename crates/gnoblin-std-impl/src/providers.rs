@@ -4,7 +4,7 @@
 //! portal request that needs a dialog (`no-ui`) and leaves the compositor settings at their defaults. What the desktop does by
 //! convention is std's, registered here as C vtables through the core's `provider_register`:
 //!
-//! - the window manager that places and focuses windows while no plugin holds the tree, `gnoblin-std-wm`'s `Fallback`;
+//! - the window manager that places and focuses windows while no plugin host holds the tree, `gnoblin-std-wm`'s `Fallback`;
 //! - the portal dialog UI, `gnoblin-std-portal`'s `PortalUi`;
 //! - the window motion: the compositor's fades and placement tween last 200 ms in a session that has std, and are instant in one that
 //!   does not (core's default), as `register_defaults` sets them;

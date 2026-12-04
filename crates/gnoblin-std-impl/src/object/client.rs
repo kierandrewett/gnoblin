@@ -1,4 +1,4 @@
-//! A client the shell passes to a class of `gnoblin.std`: a handle of the core's `Client` (`object:gnoblin.model.client`).
+//! A client the plugin passes to a class of `gnoblin.std`: a handle of the core's `Client` (`object:gnoblin.model.client`).
 //!
 //! The object protocol hands such a value to this library as it is: the wire carries no namespace, so the value says only "an object
 //! number and the class the sender thinks it is". The library does not trust it. It trusts the type the catalog declares for the
@@ -15,7 +15,7 @@
 //! |                                                 | answers a write or a call on that client                                  |
 //! | a live client                                   | none: the call proceeds on the window's node                              |
 //!
-//! A destroyed client that the shell still holds is not stale: the core keeps it as a frozen object so its last values stay readable.
+//! A destroyed client that the plugin still holds is not stale: the core keeps it as a frozen object so its last values stay readable.
 //! It is gone all the same, so a window state or a menu cannot be made for it.
 
 use std::collections::HashMap;
@@ -37,7 +37,7 @@ pub(crate) struct HeldClients {
     /// Each window's `Client`, by node, held by one reference of the library's: a value that names it carries no reference, and each
     /// receiver takes its own from the core when the value is handed out (a queued signal holds its own until it is delivered).
     clients: HashMap<u64, Obj>,
-    /// The node of each `Client` in `clients`, to read a client the shell passes back without asking the core.
+    /// The node of each `Client` in `clients`, to read a client the plugin passes back without asking the core.
     nodes: HashMap<Obj, u64>,
     /// The core's collection of every client, which a window's `Client` is looked up in once, held by one reference.
     every: Option<Obj>,
@@ -45,7 +45,7 @@ pub(crate) struct HeldClients {
     /// collections, the layout's `client_removed`) names the core's object, frozen with its last values.
     closing: Vec<u64>,
     /// Windows the library tracks and has not looked up yet, with the turns that looked for them. The turn's end looks each one up, so a
-    /// window that closes later is told of as the core's object even when no shell read it: once the window closed, the core no longer
+    /// window that closes later is told of as the core's object even when no plugin read it: once the window closed, the core no longer
     /// lists it, and a lookup then finds nothing.
     arriving: Vec<(u64, u8)>,
     /// Each output's `Output`, by node, held by one reference of the library's as `clients` holds a window's.
@@ -88,9 +88,9 @@ fn change<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut HeldClients) -> R) -> Optio
     Some(work(&mut held))
 }
 
-/// The core's `Client` of the window `node`, as the value that hands it to a shell (`VALUE_FOREIGN_OBJECT`): what every value of the library
+/// The core's `Client` of the window `node`, as the value that hands it to a plugin (`VALUE_FOREIGN_OBJECT`): what every value of the library
 /// that names a window is. The value holds no reference: a signal gives one to each listener, and an answer or the arguments of a method
-/// the shell implements must go through `Cx::hand_out` (or `Library::hand_out`) before they are handed over.
+/// the plugin implements must go through `Cx::hand_out` (or `Library::hand_out`) before they are handed over.
 ///
 /// It never reads the library's state, so it may be called while the state is borrowed.
 ///
@@ -109,7 +109,7 @@ pub(crate) fn client_value(ctx: GnoblinCtx, node: u64) -> Res<Val> {
     })
 }
 
-/// The core's `Output` of the output `node`, as the value that hands it to a shell: what [`client_value`] is for a window. The value holds
+/// The core's `Output` of the output `node`, as the value that hands it to a plugin: what [`client_value`] is for a window. The value holds
 /// no reference; an answer must go through `Cx::hand_out` before it is handed over.
 ///
 /// # Errors
@@ -152,7 +152,7 @@ fn look_up_output(ctx: GnoblinCtx, node: u64) -> Res<Obj> {
         }
     };
     // Outputs come and go while a generation runs: each lookup lets go of the outputs the core says are gone, so the library holds about the
-    // outputs there are. A shell that has one of them holds its own reference.
+    // outputs there are. A plugin that has one of them holds its own reference.
     let held: Vec<(u64, Obj)> = read(ctx, |held| {
         held.outputs.iter().map(|(node, obj)| (*node, *obj)).collect()
     })
@@ -294,7 +294,7 @@ pub(crate) fn client_node(ctx: GnoblinCtx, member: &str, value: &Val) -> Res<u64
     };
     // A `Client` this library handed out is a window it knows: the common case on a layout's path. Only whether it is alive is asked of
     // the core, which marks a window dead before it tells anyone it closed; the library hears of the close later, so its own record of
-    // the window can still say open while a shell's `closed` listener runs.
+    // the window can still say open while a plugin's `closed` listener runs.
     if let Some(node) = held_node(ctx, *obj) {
         let core = core_api(ctx)?;
         let alive = core.member(core.class("client")?, abi::MEMBER_PROPERTY, "alive")?;

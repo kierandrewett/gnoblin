@@ -34,7 +34,7 @@ the layers. Each crate's README gives its rules.
   refused with a message that names the extension.
 - **`xr-tree`** (library): the owner-socket tree client. `TreeClient::connect_recording` also writes every frame it
   receives to a file, and `replay` serves such a file back to a client one change batch at a time. The recording in
-  `crates/xr-tree/tests/recorded/` is what the owner sent while the stock shell built a room, moved the focus, closed a
+  `crates/xr-tree/tests/recorded/` is what the owner sent while the stock desktop built a room, moved the focus, closed a
   window and tore the room down; `tests/recorded.rs` replays it and checks the planner against it as the head moves.
 - **`gnoblin-xr`** `surfaces.rs`: one swapchain per planned View. It is made when the View first has a picture, remade when
   the picture's size changes, filled only when the capture's `serial` changes, and destroyed when the View leaves the plan
@@ -48,7 +48,7 @@ the layers. Each crate's README gives its rules.
   pose, pumps the captures, copies changed pictures into swapchains, and ends the frame with the composed layers. It logs
   the layer and skipped counts, the dropped or degraded Views and the failures when they change. A session that cannot
   start, fails or ends (`supervise.rs`) is followed by a new one after a wait of 250 ms that doubles to 4 s, over the same
-  owner connection; the `xr` seat the pointer made is destroyed when a session ends, so the shell takes the room down. It
+  owner connection; the `xr` seat the pointer made is destroyed when a session ends, so the plugin takes the room down. It
   exits only when the owner closes the socket (status 0) or fails it (status 1). `--help` and `--version` print and exit
   without connecting.
 

@@ -37,7 +37,7 @@ use gnoblin_plugin_host::supervisor::SystemClock;
 use gnoblin_plugin_host::watch::ConfigWatcher;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
-use crate::budget::{Restarts, Verdict};
+use crate::budget::{RestartVerdict, Restarts};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
 
@@ -65,7 +65,7 @@ pub struct CommandLine {
 /// The spec the compositor runs on the plugin host thread.
 pub(crate) fn spec(command_line: CommandLine) -> InProcPluginSpec {
     let rows = Rows::default();
-    let control = Arc::new(Control(rows.clone()));
+    let control = Arc::new(HostControl(rows.clone()));
     InProcPluginSpec::new("plugins", move |link, context| {
         run(&command_line, &rows, link, &context)
     })
@@ -84,7 +84,7 @@ impl Rows {
 }
 
 /// What `plugin.list` and `plugin.call` on the session's socket, and a `call` shortcut, reach.
-struct Control(Rows);
+struct HostControl(Rows);
 
 /// Adds `fact` as a line of a row's status.
 fn add_fact(status: &mut String, fact: &str) {
@@ -95,7 +95,7 @@ fn add_fact(status: &mut String, fact: &str) {
     status.push('\n');
 }
 
-impl PluginControl for Control {
+impl PluginControl for HostControl {
     fn list(&self) -> Vec<PluginRow> {
         let rows = self.0.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
         rows.into_iter()
@@ -244,7 +244,7 @@ impl Drop for Watching {
 
 /// Where a plugin is in its life, as `gnoblinctl plugin list` shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
+enum PluginState {
     Disabled,
     Missing,
     Running,
@@ -256,24 +256,24 @@ enum State {
     Stopped,
 }
 
-impl State {
+impl PluginState {
     fn as_str(self) -> &'static str {
         match self {
-            State::Disabled => "disabled",
-            State::Missing => "missing",
-            State::Running => "running",
-            State::Degraded => "degraded",
-            State::Failed => "failed",
-            State::Stopped => "stopped",
+            PluginState::Disabled => "disabled",
+            PluginState::Missing => "missing",
+            PluginState::Running => "running",
+            PluginState::Degraded => "degraded",
+            PluginState::Failed => "failed",
+            PluginState::Stopped => "stopped",
         }
     }
 }
 
 /// One plugin of the set and what the host has of it.
-struct Slot {
+struct PluginSlot {
     id: PluginId,
     entry: PluginEntry,
-    state: State,
+    state: PluginState,
     /// Where its file came from (`bundled`, `user`, `installed`, `path`), once it was found.
     source: Option<&'static str>,
     /// Its file, once it was found.
@@ -283,7 +283,7 @@ struct Slot {
     watching: Option<Watching>,
 }
 
-impl Slot {
+impl PluginSlot {
     fn row(&self) -> (PluginId, PluginRow) {
         (
             self.id,
@@ -326,9 +326,9 @@ impl Slot {
 }
 
 /// Every plugin of the session, in load order.
-struct Host {
+struct HostThread {
     command_line: CommandLine,
-    slots: Vec<Slot>,
+    slots: Vec<PluginSlot>,
     ids: HashMap<String, PluginId>,
     next_id: PluginId,
     environment: gnoblin_config::Environment,
@@ -336,15 +336,15 @@ struct Host {
     restarts: Restarts<SystemClock>,
 }
 
-impl Host {
-    fn new(command_line: &CommandLine) -> Host {
+impl HostThread {
+    fn new(command_line: &CommandLine) -> HostThread {
         let mut environment = gnoblin_config::Environment::from_env();
         environment.core_libdir =
             gnoblin_plugin_host::native::library_containing(run as fn(_, _, _, _) -> _ as *const ()).and_then(|core| {
                 core.parent()
                     .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.to_owned()))
             });
-        Host {
+        HostThread {
             command_line: command_line.clone(),
             slots: Vec::new(),
             ids: HashMap::new(),
@@ -399,7 +399,7 @@ impl Host {
     /// loads again now, whatever changed in its block, and its back-off starts over.
     fn apply(&mut self, set: &PluginSet) {
         self.restarts.config_reloaded();
-        let mut old: Vec<Slot> = std::mem::take(&mut self.slots);
+        let mut old: Vec<PluginSlot> = std::mem::take(&mut self.slots);
         // A plugin no longer in the set (its block was removed) stops first, last loaded first.
         old.retain_mut(|slot| {
             let kept = set.get(&slot.entry.name).is_some();
@@ -419,7 +419,7 @@ impl Host {
                     let edited = slot.entry != *entry;
                     slot.entry = entry.clone();
                     self.update(&mut slot, edited);
-                    if slot.state == State::Degraded {
+                    if slot.state == PluginState::Degraded {
                         let name = slot.entry.name.clone();
                         log::info!(
                             plugin = name.as_str(),
@@ -430,10 +430,10 @@ impl Host {
                     slot
                 }
                 None => {
-                    let mut slot = Slot {
+                    let mut slot = PluginSlot {
                         id,
                         entry: entry.clone(),
-                        state: State::Disabled,
+                        state: PluginState::Disabled,
                         source: None,
                         path: None,
                         plugin: None,
@@ -449,20 +449,20 @@ impl Host {
     }
 
     /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new).
-    fn update(&self, slot: &mut Slot, edited: bool) {
+    fn update(&self, slot: &mut PluginSlot, edited: bool) {
         let name = slot.entry.name.clone();
         if !slot.entry.enabled {
-            if slot.state != State::Disabled {
+            if slot.state != PluginState::Disabled {
                 slot.stop();
                 log::info!(plugin = name.as_str(), "the plugin {name} is disabled");
             }
-            slot.state = State::Disabled;
+            slot.state = PluginState::Disabled;
             slot.error = None;
             return;
         }
         if slot.entry.isolate || slot.entry.command.is_some() {
             slot.stop();
-            slot.state = State::Failed;
+            slot.state = PluginState::Failed;
             slot.error = Some(if slot.entry.isolate {
                 "`isolate true`: plugins in a process of their own are not available in this build".to_owned()
             } else {
@@ -479,7 +479,7 @@ impl Host {
             Ok(found) => found,
             Err(error) => {
                 slot.stop();
-                slot.state = State::Missing;
+                slot.state = PluginState::Missing;
                 slot.error = Some(error.to_string());
                 log::warn!(plugin = name.as_str(), "the plugin {name} is missing: {error}");
                 return;
@@ -540,7 +540,7 @@ impl Host {
     }
 
     fn rows(&self) -> Vec<(PluginId, PluginRow)> {
-        self.slots.iter().map(Slot::row).collect()
+        self.slots.iter().map(PluginSlot::row).collect()
     }
 
     /// Commits what each running generation wrote to its settings.
@@ -604,20 +604,20 @@ impl Host {
         let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
             return false;
         };
-        if slot.state != State::Running {
+        if slot.state != PluginState::Running {
             return false;
         }
         slot.stop();
         let name = slot.entry.name.as_str();
         if code == 0 {
-            slot.state = State::Stopped;
+            slot.state = PluginState::Stopped;
             slot.error = None;
             log::info!(
                 plugin = name,
                 "the plugin {name} asked to exit and stopped; the others run"
             );
         } else {
-            slot.state = State::Failed;
+            slot.state = PluginState::Failed;
             slot.error = Some(format!("the plugin asked to exit with code {code}"));
             log::error!(
                 plugin = name,
@@ -634,7 +634,7 @@ impl Host {
         let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
             return false;
         };
-        if slot.state != State::Running {
+        if slot.state != PluginState::Running {
             return false;
         }
         let Some(plugin) = slot.plugin.as_mut() else {
@@ -651,8 +651,8 @@ impl Host {
             why.push_str(&format!(" (last: {last})"));
         }
         match self.restarts.degraded(id) {
-            Verdict::RestartIn(wait) => {
-                slot.state = State::Degraded;
+            RestartVerdict::RestartIn(wait) => {
+                slot.state = PluginState::Degraded;
                 slot.error = Some(format!("{why}; restarting in {} s", wait.as_secs()));
                 log::warn!(
                     plugin = name,
@@ -661,8 +661,8 @@ impl Host {
                     wait.as_secs()
                 );
             }
-            Verdict::GiveUp => {
-                slot.state = State::Failed;
+            RestartVerdict::GiveUp => {
+                slot.state = PluginState::Failed;
                 slot.error = Some(format!(
                     "{why}; it was degraded three times within 30 s and was not restarted: edit its block in config.kdl, or \
                      rebuild it with `watch true`, to try again"
@@ -684,7 +684,7 @@ impl Host {
             let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
                 continue;
             };
-            if slot.state != State::Degraded {
+            if slot.state != PluginState::Degraded {
                 continue;
             }
             let name = slot.entry.name.clone();
@@ -708,7 +708,7 @@ impl Host {
 
 /// Starts the slot's plugin: `running`, or `failed` with the loader's text. The other plugins are untouched either way. A plugin
 /// that starts afresh (after a failure, a degradation or an exit) starts with no strikes against its callback budget.
-fn start(slot: &mut Slot) {
+fn start(slot: &mut PluginSlot) {
     let name = slot.entry.name.clone();
     let Some(plugin) = slot.plugin.as_mut() else {
         return;
@@ -718,7 +718,7 @@ fn start(slot: &mut Slot) {
     }
     match plugin.start() {
         Ok(generation) => {
-            slot.state = State::Running;
+            slot.state = PluginState::Running;
             slot.error = None;
             log::info!(
                 plugin = name.as_str(),
@@ -727,7 +727,7 @@ fn start(slot: &mut Slot) {
             );
         }
         Err(error) => {
-            slot.state = State::Failed;
+            slot.state = PluginState::Failed;
             slot.error = Some(error.to_string());
             log::error!(
                 plugin = name.as_str(),
@@ -778,7 +778,7 @@ fn serve(
             );
         }
     }
-    let mut plugins = Host::new(command_line);
+    let mut plugins = HostThread::new(command_line);
     plugins.apply(&plugins.read_set());
     rows.set(plugins.rows());
     plugins.commit_settings();
@@ -803,7 +803,7 @@ fn serve(
 /// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit, or that the callback budget degrades, stops
 /// alone.
 fn turn_until_done(
-    plugins: &mut Host,
+    plugins: &mut HostThread,
     rows: &Rows,
     config_changes: &ReloadController,
     stopped: &dyn Fn() -> bool,

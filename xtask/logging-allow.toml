@@ -19,7 +19,7 @@ reason = "a test-support helper: a conformance row that cannot be measured on th
 
 [[allow]]
 path = "crates/gnoblin-bin/src/main.rs"
-reason = "the launcher's usage errors (a shell path that is not a file, or given to a role that serves none) are for the person at the terminal and are written before any role has installed a log"
+reason = "the launcher's usage errors (a plugin path that is not a file, or given to a role that serves none) are for the person at the terminal and are written before any role has installed a log"
 
 [[allow]]
 path = "crates/gnoblin-core-impl/src/role.rs"
@@ -27,7 +27,7 @@ reason = "the core's usage error for a command line it does not serve is for the
 
 [[allow]]
 path = "crates/gnoblin-core-impl/src/check_role.rs"
-reason = "the dry run of a shell module answers on standard output: the verdict is the protocol `gnoblinctl check` reads, and the role installs no log of the session's"
+reason = "the dry run of a plugin answers on standard output: the verdict is the protocol `gnoblinctl check` reads, and the role installs no log of the session's"
 
 [[allow]]
 path = "crates/gnoblin-sdkgen/src/lib.rs"

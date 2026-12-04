@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Boot one distribution's cloud image under KVM, run the installed gnoblin on its DRM backend, and check real clients.
 #
-#   scripts/ci/vm/run.sh DISTRO PREFIX SHELL OUTDIR
+#   scripts/ci/vm/run.sh DISTRO PREFIX PLUGIN OUTDIR
 #
 # DISTRO   fedora-43, arch, debian-13 or opensuse-tumbleweed
 # PREFIX   an installed gnoblin tree (`cargo xtask dist install --prefix DIR`); it is copied to /opt/gnoblin in the guest
-# SHELL    the shell library gnoblin loads, copied beside it (CI uses examples' libstd_prelude.so)
+# PLUGIN    the plugin library gnoblin loads, copied beside it (CI uses examples' libstd_prelude.so)
 # OUTDIR   where the logs, captures and summary.md go
 #
 # CI_VM_MODE picks the display:
@@ -30,9 +30,9 @@
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
-distro=${1:?usage: run.sh DISTRO PREFIX SHELL OUTDIR}
+distro=${1:?usage: run.sh DISTRO PREFIX PLUGIN OUTDIR}
 prefix=$(cd "${2:?PREFIX}" && pwd)
-shell_lib=$(cd "$(dirname "${3:?SHELL}")" && pwd)/$(basename "$3")
+plugin_lib=$(cd "$(dirname "${3:?PLUGIN}")" && pwd)/$(basename "$3")
 out=$(mkdir -p "${4:?OUTDIR}" && cd "$4" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 mode=${CI_VM_MODE:-software}
@@ -216,7 +216,7 @@ guest "sudo usermod -aG $seat_group ci && sudo systemctl enable --now seatd && l
 log "copying the installed gnoblin to /opt/gnoblin"
 tar -C "$prefix" -cf - . | guest 'sudo mkdir -p /opt/gnoblin && sudo tar -C /opt/gnoblin -xf -'
 guest 'sudo mkdir -p /opt/gnoblin/share/gnoblin-ci'
-guest "sudo tee /opt/gnoblin/share/gnoblin-ci/$(basename "$shell_lib") >/dev/null" <"$shell_lib"
+guest "sudo tee /opt/gnoblin/share/gnoblin-ci/$(basename "$plugin_lib") >/dev/null" <"$plugin_lib"
 guest 'cat > ~/guest-session.sh && chmod +x ~/guest-session.sh' <"$here/guest-session.sh"
 guest 'ldd /opt/gnoblin/bin/gnoblin | grep "not found"' >"$out/ldd-missing.txt" || true
 [ ! -s "$out/ldd-missing.txt" ] || {
@@ -224,7 +224,7 @@ guest 'ldd /opt/gnoblin/bin/gnoblin | grep "not found"' >"$out/ldd-missing.txt" 
     cat "$out/ldd-missing.txt"
     exit 1
 }
-shell_path=/opt/gnoblin/share/gnoblin-ci/$(basename "$shell_lib")
+plugin_path=/opt/gnoblin/share/gnoblin-ci/$(basename "$plugin_lib")
 
 # capture NAME: the display as OUTDIR/NAME.png, in software mode, where QEMU can read the scan-out. A capture is the visual
 # evidence of a check, so one that fails is recorded as a failing check of its own; the run goes on with the next check.
@@ -237,7 +237,7 @@ capture() {
 # check_client NAME PROCESS WAIT COMMAND: one session with one client, its logs and (software mode) a capture.
 check_client() {
     local name=$1 process=$2 wait=$3 command=$4 state renderer
-    guest "./guest-session.sh $shell_path $(printf %q "$command")" >"$out/$name.session.txt" 2>&1 || true
+    guest "./guest-session.sh $plugin_path $(printf %q "$command")" >"$out/$name.session.txt" 2>&1 || true
     sleep "$wait"
     capture "$name"
     guest 'cat ~/session/gnoblin.log' >"$out/$name.gnoblin.log" 2>&1 || true
@@ -246,9 +246,9 @@ check_client() {
     renderer=$(grep -m1 -oE 'GL Renderer: "[^"]*"' "$out/$name.gnoblin.log" | cut -d'"' -f2 || true)
     if ! grep -q 'serving' <<<"$state"; then
         record "$name" fail "gnoblin stopped (see $name.gnoblin.log)"
-    elif ! grep -q 'the shell .* serves' "$out/$name.gnoblin.log"; then
-        # Without its shell the session runs the compositor's fallback window management, which is not what is tested.
-        record "$name" fail "the shell did not start (see $name.gnoblin.log)"
+    elif ! grep -q 'the plugin .* serves' "$out/$name.gnoblin.log"; then
+        # Without its plugin the session runs the compositor's fallback window management, which is not what is tested.
+        record "$name" fail "the plugin did not start (see $name.gnoblin.log)"
     elif ! grep -q 'the GLES context is ready' "$out/$name.gnoblin.log"; then
         record "$name" fail "no GLES context"
     elif grep -q 'frame was refused' "$out/$name.gnoblin.log"; then
@@ -282,7 +282,7 @@ fi
 # Input (the tablet is added after the mouse, which is what makes QEMU send a click to it): the relative mouse and then the absolute tablet are sent to wev through QMP (scripts/ci/vm/input-check.sh), and each
 # check is what wev was given.
 GUEST_CMD="ssh -i $out/run/key -p $port -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes ci@127.0.0.1" \
-    "$here/input-check.sh" "$qmp" "$shell_path" "$out" >"$out/input-check.txt" 2>&1 || true
+    "$here/input-check.sh" "$qmp" "$plugin_path" "$out" >"$out/input-check.txt" 2>&1 || true
 capture input
 while IFS='|' read -r check outcome detail; do
     record "$check" "$outcome" "$detail"
@@ -291,7 +291,7 @@ done <"$out/input-results.txt"
 
 # The Vulkan renderer on the same backend, on the card and on vkms (scripts/ci/vm/vulkan-check.sh): its results are rows of their own.
 GUEST_CMD="ssh -i $out/run/key -p $port -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes ci@127.0.0.1" \
-    CI_VM_MODE=$mode "$here/vulkan-check.sh" "$qmp" "$shell_path" "$out" >"$out/vulkan-check.txt" 2>&1 || true
+    CI_VM_MODE=$mode "$here/vulkan-check.sh" "$qmp" "$plugin_path" "$out" >"$out/vulkan-check.txt" 2>&1 || true
 while IFS='|' read -r check outcome detail; do
     record "$check" "$outcome" "$detail"
 done <"$out/vulkan-results.txt"

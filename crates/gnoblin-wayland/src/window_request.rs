@@ -1,7 +1,7 @@
 //! Window requests: what a client, a taskbar or the control surface asks of a toplevel, and how the answer reaches
 //! the client.
 //!
-//! While a plugin holds the tree and the session is not locked, the plugin is the policy authority. Every request
+//! While the plugin host holds the tree and the session is not locked, the plugin is the policy authority. Every request
 //! becomes a `request` event on the window's node ([`TreeRequest`]) and nothing else happens: the plugin decides, and
 //! answers by writing the node's `maximised`, `fullscreen`, `minimised`, `width` and `height`, or by calling its
 //! `close`. The compositor turns those writes into the window's configure ([`State::answer_window_writes`]) and runs
@@ -64,7 +64,7 @@ impl State {
         self.keyboard_focus_window() == Some(window)
     }
 
-    /// A window's state, as it stands now: the plugin's node values while a plugin holds the tree, the record's
+    /// A window's state, as it stands now: the plugin's node values while the plugin host holds the tree, the record's
     /// otherwise. `None` for a window that is gone.
     pub(crate) fn window_flags(&self, window: WindowId) -> Option<WindowState> {
         let state = self.wm.window(window)?.state;
@@ -140,7 +140,7 @@ impl State {
         self.publish();
     }
 
-    /// Moves and resizes a window for a control request. Refused while a plugin holds the tree: it places its own
+    /// Moves and resizes a window for a control request. Refused while the plugin host holds the tree: it places its own
     /// windows. Otherwise the record keeps the rectangle inside the work area, as a drag would.
     pub(crate) fn place_by_command(&mut self, window: WindowId, geometry: Rect) -> Result<(), WindowChangeRefusal> {
         if self.composer.holder_attached() {

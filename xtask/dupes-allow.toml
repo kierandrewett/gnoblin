@@ -531,70 +531,34 @@ kind = "same-name"
 reason = "the authority's grant is a private record of a consent decision and its expiry; the input grant is that decision plus the capabilities an EI client's seat is built from"
 
 [[allow]]
-left = "gnoblin-capture::Target"
-right = "gnoblin-plugin-lookup::Target"
-kind = "same-name"
-reason = "a capture target is what a screenshot is taken of; a discovery target is the file a shell runs"
-
-[[allow]]
-left = "gnoblin-compositor::Request"
-right = "gnoblin-plugin-lookup::Request"
-kind = "same-name"
-reason = "a portal request is a client's ask; a discovery request is what the command line asked for"
-
-[[allow]]
-left = "gnoblin-compositor::Selection"
-right = "gnoblin-plugin-lookup::Selection"
-kind = "same-name"
-reason = "a backend selection is the display backend that was chosen; a discovery selection is the shell that was chosen"
-
-[[allow]]
-left = "gnoblin-input-eis::Context"
-right = "gnoblin-plugin-lookup::Context"
-kind = "same-name"
-reason = "an EIS context is one client's connection state; a discovery context is the environment one lookup shares"
-
-[[allow]]
-left = "gnoblin-input-eis::Request"
-right = "gnoblin-plugin-lookup::Request"
-kind = "same-name"
-reason = "an EIS request is a message from an input client; a discovery request is what the command line asked for"
-
-[[allow]]
-left = "gnoblin-input::Target"
-right = "gnoblin-plugin-lookup::Target"
-kind = "same-name"
-reason = "an input target is where an event is delivered; a discovery target is the file a shell runs"
-
-[[allow]]
 left = "gnoblin-output::Source"
 right = "gnoblin-plugin-lookup::Source"
 kind = "same-name"
-reason = "an output source is where a layout came from; a discovery source is who asked for a shell"
-
-[[allow]]
-left = "gnoblin-parity::Place"
-right = "gnoblin-plugin-lookup::Place"
-kind = "same-name"
-reason = "a parity place is a spot in a recorded session; a discovery place is a directory shells are listed from"
-
-[[allow]]
-left = "gnoblin-render-vulkan::Candidate"
-right = "gnoblin-plugin-lookup::Candidate"
-kind = "same-name"
-reason = "a Vulkan candidate is a physical device under consideration; a discovery candidate is a shell under consideration"
+reason = "an output source is where a layout came from; a lookup source is where a plugin's file was found (bundled, user, installed or a path)"
 
 [[allow]]
 left = "gnoblin-session::Environment"
 right = "gnoblin-plugin-lookup::Environment"
 kind = "same-name"
-reason = "the session environment is what a child process is given; the discovery environment is the XDG variables a lookup reads"
+reason = "the session environment is what a child process is given; the lookup environment is the XDG variables a plugin lookup reads"
 
 [[allow]]
-left = "gnoblin-plugin-lookup::Row"
-right = "gnoblin-testkit::Row"
+left = "gnoblin-compat-qt-portal-settings::Export"
+right = "gnoblin-core::Export"
 kind = "same-name"
-reason = "a discovery row is a line of --list-shells; a testkit row is a line of a backend status table"
+reason = "the SDK's Export is a function a plugin exports for `gnoblinctl plugin call` and `call` shortcuts (`#[gnoblin::export]`); the Qt adapter's Export is a value it publishes. The SDK may name no workspace crate (sdk-isolation), so the name is shared and the meaning is not"
+
+[[allow]]
+left = "gnoblin-core::Export"
+right = "gnoblin-schema::Export"
+kind = "same-name"
+reason = "the SDK's Export is a function a plugin exports for `gnoblinctl plugin call` and `call` shortcuts; the schema model's Export is an item a catalog exports. The SDK may name no workspace crate (sdk-isolation), so the name is shared and the meaning is not"
+
+[[allow]]
+left = "gnoblin-core-impl::CommandLine"
+right = "gnoblin-session::PluginPlan"
+kind = "same-shape"
+reason = "the two ends of one command line: the guardian's PluginPlan is the `--plugin PATH` list and `--watch` it passes to the compositor child, and the plugin host's CommandLine is what the compositor role read back. The session crate may not depend on the core implementation, so each side declares its own"
 
 [[allow]]
 left = "gnoblin-compat-wayland-gtk-shell1::Call"
@@ -1114,7 +1078,7 @@ reason = "the backend's raw sample phase and the input crate's touchpad phase ar
 left = "gnoblin-tree-client::MirrorChangeKind"
 right = "gnoblin-render::TreeChange"
 kind = "same-shape"
-reason = "the shell mirror's change tag names one step of a snapshot or change batch, while the render crate's tree change names a scene edit; both are a plain tag enum with no shared behaviour"
+reason = "the plugin mirror's change tag names one step of a snapshot or change batch, while the render crate's tree change names a scene edit; both are a plain tag enum with no shared behaviour"
 
 [[allow]]
 left = "gnoblin-authority::Consent"
@@ -1222,7 +1186,7 @@ reason = "a strip of the nested session's window frame (the title bar is above, 
 left = "gnoblin-compat-core::Kind"
 right = "gnoblin-core::MemberKind"
 kind = "same-shape"
-reason = "the compat matrix's Kind names the three kinds of schema member a compat adapter supports; the SDK's MemberKind names the three kinds of catalog member a shell can look up through the ABI; the variant names coincide because both mirror the schema's property, method and signal"
+reason = "the compat matrix's Kind names the three kinds of schema member a compat adapter supports; the SDK's MemberKind names the three kinds of catalog member a plugin can look up through the ABI; the variant names coincide because both mirror the schema's property, method and signal"
 
 [[allow]]
 left = "gnoblin-std-wm::Fallback"
@@ -1249,46 +1213,40 @@ kind = "near-shape"
 reason = "CoreStats is the SDK's safe copy of the counters the ABI's `stats` call reports (it adds the panic count the guard keeps); HostStats is what the host counts. The SDK may not name the host (sdk-isolation), so the two are declared apart"
 
 [[allow]]
-left = "gnoblin-core::ModuleInfo"
-right = "gnoblin-plugin-host::GenerationInfo"
-kind = "near-shape"
-reason = "ModuleInfo is the SDK's safe copy of what `ctx_info` reports to a shell; GenerationInfo is the host's record the report is made from. The SDK may not name the host (sdk-isolation), so the two are declared apart"
-
-[[allow]]
 left = "gnoblin-core::DragPhase"
 right = "gnoblin-wayland::PointerChordPhase"
 kind = "same-shape"
-reason = "the SDK's DragPhase is what a shell is told of a pointer drag or a gesture (start, update, end, cancel), decoded from the phase text the ABI carries; the engine's PointerChordPhase is the compositor's own state of the drag. The SDK may not name the engine (sdk-isolation), so the two are declared apart"
+reason = "the SDK's DragPhase is what a plugin is told of a pointer drag or a gesture (start, update, end, cancel), decoded from the phase text the ABI carries; the engine's PointerChordPhase is the compositor's own state of the drag. The SDK may not name the engine (sdk-isolation), so the two are declared apart"
 
 [[allow]]
 left = "gnoblin-core::GrabScope"
 right = "gnoblin-input::Scope"
 kind = "same-shape"
-reason = "the SDK's GrabScope is what a shell asks an input grab to take (pointer, keyboard, both), spelled as the text the ABI carries; the router's Scope is the compositor's own record of what a grab holds. The SDK may not name the input engine (sdk-isolation), so the two are declared apart"
+reason = "the SDK's GrabScope is what a plugin asks an input grab to take (pointer, keyboard, both), spelled as the text the ABI carries; the router's Scope is the compositor's own record of what a grab holds. The SDK may not name the input engine (sdk-isolation), so the two are declared apart"
 
 [[allow]]
 left = "gnoblin-core::Rect"
 right = "gnoblin-types::RectF"
 kind = "same-shape"
-reason = "the SDK's Rect is the rectangle a shell writes to a window and reads back, in the logical pixels the tree's doubles carry; gnoblin-types is a foundation crate and the SDK may not name one (sdk-isolation: a shell compiles the SDK and never a workspace crate), so a shell author's rectangle is the SDK's own"
+reason = "the SDK's Rect is the rectangle a plugin writes to a window and reads back, in the logical pixels the tree's doubles carry; gnoblin-types is a foundation crate and the SDK may not name one (sdk-isolation: a plugin compiles the SDK and never a workspace crate), so a plugin author's rectangle is the SDK's own"
 
 [[allow]]
 left = "gnoblin-core::Value"
 right = "gnoblin-core-impl::OwnedValue"
 kind = "same-shape"
-reason = "the SDK's Value is what a shell reads and writes as a property, converted to and from the ABI's GnoblinValue on the shell's side of the boundary; the implementation's OwnedValue is the same conversion on the core's side. The SDK and the implementation share no crate by design (sdk-isolation, impl-sealed): the C struct is the contract between them"
+reason = "the SDK's Value is what a plugin reads and writes as a property, converted to and from the ABI's GnoblinValue on the plugin's side of the boundary; the implementation's OwnedValue is the same conversion on the core's side. The SDK and the implementation share no crate by design (sdk-isolation, impl-sealed): the C struct is the contract between them"
 
 [[allow]]
 left = "gnoblin-a11y::PointerButton"
 right = "gnoblin-core::PointerButton"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-authority::Answer"
 right = "gnoblin-core::Answer"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-backend-drm::Seen"
@@ -1300,7 +1258,7 @@ reason = "a name private to the core library's implementation (it is not exporte
 left = "gnoblin-backend-drm::SessionError"
 right = "gnoblin-tree-client::SessionError"
 kind = "same-name"
-reason = "the shell side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
+reason = "the plugin side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
 
 [[allow]]
 left = "gnoblin-capture::Session"
@@ -1330,13 +1288,13 @@ reason = "a name private to the core library's implementation (it is not exporte
 left = "gnoblin-compositor::SessionError"
 right = "gnoblin-tree-client::SessionError"
 kind = "same-name"
-reason = "the shell side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
+reason = "the plugin side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
 
 [[allow]]
 left = "gnoblin-compositor::TreeSession"
 right = "gnoblin-tree-client::TreeSession"
 kind = "same-name"
-reason = "the shell side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
+reason = "the plugin side of the tree protocol names its own session and event types; the other crate's type belongs to another subsystem (the compositor side of the same protocol, or an unrelated one) and means something else"
 
 [[allow]]
 left = "gnoblin-config::Fault"
@@ -1348,7 +1306,7 @@ reason = "the fake compositor of the shared test kit names its own model of a no
 left = "gnoblin-config::Value"
 right = "gnoblin-core::Value"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core-impl::Lifecycle"
@@ -1378,127 +1336,127 @@ reason = "a name private to the core library's implementation (it is not exporte
 left = "gnoblin-core::ChordEvent"
 right = "gnoblin-wayland::ChordEvent"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::ChordState"
 right = "gnoblin-wayland::ChordState"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Command"
 right = "gnoblin-wayland::Command"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Command"
 right = "xdg-desktop-portal-gnoblin::Command"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::GestureEvent"
 right = "gnoblin-input::GestureEvent"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::GestureKind"
 right = "gnoblin-input::GestureKind"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Node"
 right = "gnoblin-render::Node"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Node"
 right = "gnoblin-testkit::Node"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::NodeEvent"
 right = "gnoblin-tree-client::NodeEvent"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::NodeNotice"
 right = "gnoblin-core-impl::NodeNotice"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::PointerDrag"
 right = "gnoblin-wayland::PointerDrag"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::ProcessExit"
 right = "gnoblin-plugin-host::ProcessExit"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Rect"
 right = "gnoblin-types::Rect"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Shared"
 right = "xdg-desktop-portal-gnoblin::Shared"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Signal"
 right = "gnoblin-schema::Signal"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Signal"
 right = "gnoblin-session::Signal"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Slot"
 right = "gnoblin-render-gles::Slot"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Stream"
 right = "xdg-desktop-portal-gnoblin::Stream"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Subscription"
 right = "gnoblin-core-impl::Subscription"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Subscription"
 right = "gnoblin-model::Subscription"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-core::Value"
 right = "gnoblin-model::Value"
 kind = "same-name"
-reason = "the SDK names what a shell author handles, in the shell vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
+reason = "the SDK names what a plugin author handles, in the plugin vocabulary of the ABI; the other crate's type is internal to its own subsystem. An SDK crate may name no workspace crate (sdk-isolation), so neither can be reused for the other"
 
 [[allow]]
 left = "gnoblin-render::Node"
@@ -1520,7 +1478,7 @@ reason = "the fake compositor of the shared test kit names its own model of a no
 
 # ---- the std library, its SDK and its ABI -------------------------------------------------------------------------------------
 #
-# `gnoblin-std` names its public types after the desktop concepts a shell author uses (Client, Output, Workspace, Placement, Layout,
+# `gnoblin-std` names its public types after the desktop concepts a plugin author uses (Client, Output, Workspace, Placement, Layout,
 # Subscription), and `gnoblin-std-impl` mirrors them inside the library on the other side of the C ABI, as the core SDK and the core
 # implementation do. The other crate's type of the same name is unrelated and the two are never in scope together.
 
@@ -1540,7 +1498,7 @@ reason = "both are an error kind and its text, for the codes of their own table;
 left = "gnoblin-std::Std"
 right = "gnoblin-std-impl::Std"
 kind = "same-name"
-reason = "the SDK's Std is a shell's handle on the library; the library's Std is one generation's state behind that handle: the two sides of the C ABI"
+reason = "the SDK's Std is a plugin's handle on the library; the library's Std is one generation's state behind that handle: the two sides of the C ABI"
 
 [[allow]]
 left = "gnoblin-render::EffectExtent"
@@ -1672,19 +1630,19 @@ reason = "a style list element, and a generated file's entry in the command line
 left = "gnoblin-core::EffectKind"
 right = "gnoblin-render::Pass"
 kind = "same-shape"
-reason = "blur, shadow, border, background, filter and shader: the SDK's name for the kinds of effect a shell writes, and the renderer's passes; the SDK tier cannot depend on the renderer"
+reason = "blur, shadow, border, background, filter and shader: the SDK's name for the kinds of effect a plugin writes, and the renderer's passes; the SDK tier cannot depend on the renderer"
 
 [[allow]]
 left = "gnoblin-a11y::Effect"
 right = "gnoblin-core::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-animation::Easing"
 right = "gnoblin-std-impl::Easing"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-animation::ValueKind"
@@ -1696,85 +1654,85 @@ reason = "unrelated types that share a name: the animation crate's is the kind o
 left = "gnoblin-authority::Effect"
 right = "gnoblin-core::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-backend-drm::Applied"
 right = "gnoblin-std-impl::Applied"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-backend-drm::Transition"
 right = "gnoblin-std-impl::Transition"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-core::Effect"
 right = "gnoblin-portal-core::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-config::Store"
 right = "gnoblin-std-impl::Store"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-core::Effect"
 right = "gnoblin-lock::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-core::Effect"
 right = "gnoblin-output::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-core::Effect"
 right = "gnoblin-session::Effect"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-core::Timing"
 right = "gnoblin-render::Timing"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-input-eis::Options"
 right = "gnoblin-std-impl::Options"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-input-eis::Scope"
 right = "gnoblin-std-impl::Scope"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-input::Scope"
 right = "gnoblin-std-impl::Scope"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-render-frame::Layer"
 right = "gnoblin-std-impl::Layer"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-render::Curve"
 right = "gnoblin-std-impl::Curve"
 kind = "same-name"
-reason = "unrelated types that share a name: the std library and SDK name what a shell animates, styles and places, the other crate names its own concept"
+reason = "unrelated types that share a name: the std library and SDK name what a plugin animates, styles and places, the other crate names its own concept"
 
 [[allow]]
 left = "gnoblin-std-impl::Scalar"
@@ -2276,12 +2234,6 @@ kind = "same-name"
 reason = "a name of the object protocol (gnoblin-object) or of its catalog tools that another crate also uses for something of its own; the declarations name different things"
 
 [[allow]]
-left = "gnoblin-object::Target"
-right = "gnoblin-plugin-lookup::Target"
-kind = "same-name"
-reason = "a name of the object protocol (gnoblin-object) or of its catalog tools that another crate also uses for something of its own; the declarations name different things"
-
-[[allow]]
 left = "gnoblin-object::Timing"
 right = "gnoblin-render::Timing"
 kind = "same-name"
@@ -2345,7 +2297,7 @@ reason = "the script API's closed set of thirteen snake_case failure codes (gnob
 left = "gnoblin-core::WindowRequest"
 right = "gnoblin-wayland-types::WindowRequest"
 kind = "same-name"
-reason = "the shell SDK's event names a request by its wire string for the shell to read; the compositor's is the typed ask that becomes that event, so the name is shared and the shape is not"
+reason = "the plugin SDK's event names a request by its wire string for the plugin to read; the compositor's is the typed ask that becomes that event, so the name is shared and the shape is not"
 
 [[allow]]
 left = "gnoblin-capture::Session"
@@ -2417,7 +2369,7 @@ reason = "the real-client harness names the client side of a session (its own se
 left = "gnoblin-std-impl::CanvasEvent"
 right = "gnoblin-tree-client::EventFields"
 kind = "near-shape"
-reason = "the toolkit's event is the `tree.event` signal as the core hands it to a shell (a node, a kind, strings); the tree client's is the wire's fields of the same message for the engine's mirror, and std never names the client crate"
+reason = "the toolkit's event is the `tree.event` signal as the core hands it to a plugin (a node, a kind, strings); the tree client's is the wire's fields of the same message for the engine's mirror, and std never names the client crate"
 
 [[allow]]
 left = "gnoblin-std-impl::Point3"
@@ -2441,13 +2393,13 @@ reason = "the divider drag an example holds is not a privacy hold"
 left = "gnoblin-fixture-plugin-objects::Current"
 right = "gnoblin-fixture-plugin-policy::Current"
 kind = "same-name"
-reason = "the policy fixture shell is the objects fixture shell with the stock drags and the probe bindings added, and keeps its layout bookkeeping as it was"
+reason = "the policy fixture plugin is the objects fixture plugin with the stock drags and the probe bindings added, and keeps its layout bookkeeping as it was"
 
 [[allow]]
 left = "gnoblin-fixture-plugin-objects::ObjectsPlugin"
 right = "gnoblin-fixture-plugin-policy::ObjectsPlugin"
 kind = "same-name"
-reason = "the policy fixture shell is the objects fixture shell with the stock drags and the probe bindings added"
+reason = "the policy fixture plugin is the objects fixture plugin with the stock drags and the probe bindings added"
 
 [[allow]]
 left = "gnoblin-core::DragPhase"
@@ -2489,13 +2441,13 @@ reason = "each crate's Stats is the counters of its own subsystem (the input rou
 left = "gnoblin-core-impl::World"
 right = "gnoblin-fixture-plugin-anim::World"
 kind = "same-name"
-reason = "the compositor-side world of the object model and the state struct of a test shell's own; the fixture is a shell, it links the SDK and never the implementation, so the name is shared and the meaning is not"
+reason = "the compositor-side world of the object model and the state struct of a test plugin's own; the fixture is a plugin, it links the SDK and never the implementation, so the name is shared and the meaning is not"
 
 [[allow]]
 left = "gnoblin-core::Host"
 right = "gnoblin-service-core::Host"
 kind = "same-name"
-reason = "the core SDK's Host is the handle a shell generation holds on the compositor (the layer the language runtimes stand on); the service core's Host is the one privileged connection its agents share; the name is shared, the meaning is not"
+reason = "the core SDK's Host is the handle a plugin generation holds on the compositor (the layer the language runtimes stand on); the service core's Host is the one privileged connection its agents share; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-backend::Capabilities"
@@ -2531,13 +2483,13 @@ reason = "what the library puts back of its workspaces after a transition, and t
 left = "gnoblin-core-impl::Lifecycle"
 right = "gnoblin-plugin-host::Lifecycle"
 kind = "same-name"
-reason = "the shell host's Lifecycle owns a shell's generations and their commit order; the core's is the session's observer of those phases (a LifecycleObserver); the name is shared, the meaning is not"
+reason = "the plugin host's Lifecycle owns a plugin's generations and their commit order; the core's is the session's observer of those phases (a LifecycleObserver); the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-plugin-host::Lifecycle"
 right = "gnoblin-xwayland::Lifecycle"
 kind = "same-name"
-reason = "the shell host's Lifecycle owns a shell's generations; Xwayland's is the supervisor's state of the X server process; the name is shared, the meaning is not"
+reason = "the plugin host's Lifecycle owns a plugin's generations; Xwayland's is the supervisor's state of the X server process; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-input::Reason"
@@ -2621,7 +2573,7 @@ reason = "the services library's Event is what happened to a notification, kept 
 left = "gnoblin-client::Link"
 right = "gnoblin-services-impl::Link"
 kind = "same-name"
-reason = "the services library's Link is where the shell's calls to the notification agent go (waiting, connected, absent); the name is shared, the meaning is not"
+reason = "the services library's Link is where the plugin's calls to the notification agent go (waiting, connected, absent); the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-client::Server"
@@ -2699,7 +2651,7 @@ reason = "the notification agent's Command is what an interface hands its loop; 
 left = "gnoblin-core::Command"
 right = "gnoblin-services-impl::Command"
 kind = "same-name"
-reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+reason = "the services library's Command is a call of the plugin on the notification agent; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-input-eis::Request"
@@ -2813,7 +2765,7 @@ reason = "the notification agent's Refusal is why its store turned a call down (
 left = "gnoblin-service-notifications::Command"
 right = "gnoblin-services-impl::Command"
 kind = "same-name"
-reason = "the agent's Command is what an interface hands its loop; the services library's is a call of the shell on the agent; the name is shared, the meaning is not"
+reason = "the agent's Command is what an interface hands its loop; the services library's is a call of the plugin on the agent; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-service-notifications::Command"
@@ -2900,12 +2852,6 @@ kind = "same-name"
 reason = "the notification agent's Refusal is why its store turned a call down (not found, invalid, unsupported); the name is shared, the meaning is not"
 
 [[allow]]
-left = "gnoblin-service-notifications::Request"
-right = "gnoblin-plugin-lookup::Request"
-kind = "same-name"
-reason = "the notification agent's Request is a Notify call; the name is shared, the meaning is not"
-
-[[allow]]
 left = "gnoblin-service-notifications::Server"
 right = "gnoblin-wayland::Server"
 kind = "same-name"
@@ -2945,13 +2891,13 @@ reason = "the agent's Wake is what its loop waits for; the services library's is
 left = "gnoblin-services-impl::Command"
 right = "gnoblin-wayland::Command"
 kind = "same-name"
-reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+reason = "the services library's Command is a call of the plugin on the notification agent; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-services-impl::Command"
 right = "xdg-desktop-portal-gnoblin::Command"
 kind = "same-name"
-reason = "the services library's Command is a call of the shell on the notification agent; the name is shared, the meaning is not"
+reason = "the services library's Command is a call of the plugin on the notification agent; the name is shared, the meaning is not"
 
 [[allow]]
 left = "gnoblin-services-impl::Event"
@@ -2999,7 +2945,7 @@ reason = "the agent's Entry is a notification on the wire; the library's Notific
 left = "gnoblin-service-notifications::Notification"
 right = "gnoblin-services-impl::NotificationReading"
 kind = "near-shape"
-reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a shell reads it; the library never links the agent's crate"
+reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a plugin reads it; the library never links the agent's crate"
 
 [[allow]]
 left = "gnoblin-backend::Part"
@@ -3011,7 +2957,7 @@ reason = "a frame part is a piece of a nested window's frame; the KDL one tells 
 left = "gnoblin-compositor::ConfigWatcher"
 right = "gnoblin-plugin-host::ConfigWatcher"
 kind = "same-name"
-reason = "the compositor's watcher follows config.kdl, its includes and drop-ins; the shell host's follows the files of one shell"
+reason = "the compositor's watcher follows config.kdl, its includes and drop-ins; the plugin host's follows the files of one plugin"
 
 [[allow]]
 left = "gnoblin-compositor::Reading"

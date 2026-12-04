@@ -168,7 +168,7 @@ pub(crate) fn seat(g: &Host) -> Option<gnoblin_core::host::Node> {
 }
 
 /// The window that has the keyboard, among `clients`: the one the seat's focus names, as a plugin gives focus by writing the seat's
-/// `focus` and a compositor was seen not to keep a window's own `focused` current while a plugin holds the tree. A tree with no seat
+/// `focus` and a compositor was seen not to keep a window's own `focused` current while the plugin host holds the tree. A tree with no seat
 /// has no seat focus to read, so the window whose own `focused` is set is the answer.
 pub(crate) fn focused_window(g: &Host, clients: &[Id]) -> Option<Id> {
     match seat(g) {

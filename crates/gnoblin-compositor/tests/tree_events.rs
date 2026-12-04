@@ -26,7 +26,7 @@ fn event<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
 
 /// Re-attaches on the same connection until the snapshot holds a window titled `title`, and
 /// returns the window's node id. The composer creates the window node on the frame after the
-/// client maps the window, so the first attach may not see it yet. The plugin holds the tree
+/// client maps the window, so the first attach may not see it yet. The plugin host holds the tree
 /// afterwards, so the window's requests become events for this connection.
 fn attach_holding_window(wire: &mut Wire, title: &str) -> u64 {
     let deadline = Instant::now() + Duration::from_secs(5);

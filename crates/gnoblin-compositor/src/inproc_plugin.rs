@@ -185,16 +185,6 @@ pub struct GuardianReports {
 }
 
 impl GuardianReports {
-    /// Reports over `reporter`, and to nobody else. The isolated plugin host (`gnoblin --role plugin`) is a process that has the
-    /// guardian's report descriptor itself and uses this to speak on it as the in-process plugin does.
-    #[must_use]
-    pub fn new(reporter: Arc<Mutex<gnoblin_client::Reporter>>) -> Self {
-        Self {
-            reporter,
-            then: Arc::new(NoReports),
-        }
-    }
-
     fn write(&self, text: &str) {
         self.reporter.lock().unwrap_or_else(PoisonError::into_inner).write(text);
     }

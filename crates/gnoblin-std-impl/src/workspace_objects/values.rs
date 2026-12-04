@@ -21,7 +21,7 @@ pub(super) fn client_val(ctx: GnoblinCtx, node: NodeId) -> Res<Val> {
     crate::object::client::client_value(ctx, node)
 }
 
-/// The node of the window a client value is: the core's `Client`, as the shell passes it.
+/// The node of the window a client value is: the core's `Client`, as the plugin passes it.
 pub(super) fn client_of(ctx: GnoblinCtx, member: &str, value: &Val) -> Res<NodeId> {
     crate::object::client::client_node(ctx, member, value)
 }
@@ -126,7 +126,7 @@ pub(super) enum SignalField {
     Plain(Val),
     /// The core's `Client` of a window, looked up only when the signal has an object to be told on.
     Client(NodeId),
-    /// The object of a workspace, made when a shell has none yet.
+    /// The object of a workspace, made when a plugin has none yet.
     Workspace(Id),
 }
 

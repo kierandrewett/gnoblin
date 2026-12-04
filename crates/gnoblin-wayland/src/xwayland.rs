@@ -50,7 +50,7 @@
 //! 7. **A client's size request goes unanswered.** An Xt client such as xterm maps at a placeholder
 //!    1x1 and asks for its real size, and draws nothing until it is told it got it. The record
 //!    decides the request for a window no plugin has a node for and applies the answer even
-//!    while a plugin holds the tree; a floating window the plugin placed is granted its size at the
+//!    while the plugin host holds the tree; a floating window the plugin placed is granted its size at the
 //!    plugin's position; a request that is not granted, or whose record refusal is logged at
 //!    `warn`, is answered with the geometry the window has; one made before the window maps is
 //!    applied: `an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_plugin`,
@@ -642,7 +642,7 @@ impl State {
                 NodeChange::Closed { window } => self.window_closed(*window),
                 NodeChange::Geometry { window, geometry } => match self.wm.move_resize(*window, *geometry) {
                     // A window the plugin has no node for yet is the record's to place, so its configure is applied
-                    // even while a plugin holds the tree: an Xt client maps at 1x1 and draws nothing until it is
+                    // even while the plugin host holds the tree: an Xt client maps at 1x1 and draws nothing until it is
                     // granted its real size, so no node would ever come for the plugin to decide on.
                     Ok(moved) if self.decider(*window) == Decider::Provider => decided_here.extend(moved),
                     Ok(moved) => effects.extend(moved),
@@ -824,7 +824,7 @@ impl State {
     }
 
     /// An X11 window asked for focus, or was shown again, which is the same request. The record focuses and
-    /// raises it; while a plugin holds the tree the request is its to answer, and a window it has no node for yet
+    /// raises it; while the plugin host holds the tree the request is its to answer, and a window it has no node for yet
     /// is the plugin's to focus when it is ready.
     fn x11_activated(&mut self, window: WindowId) {
         if self.composer.holder_attached() {

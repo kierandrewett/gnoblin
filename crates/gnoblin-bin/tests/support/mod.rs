@@ -217,7 +217,7 @@ pub fn take_lock(ipc: &Path) {
 
 /// An observer that stays attached and follows the compositor's changes, so what it reports is what the compositor
 /// has published up to now and not what a snapshot taken in one of its frames happened to hold. A window's `x`
-/// and `y` that the compositor itself places (no plugin holds the tree) reach an observer only as changes.
+/// and `y` that the compositor itself places (no plugin host holds the tree) reach an observer only as changes.
 pub struct Watcher {
     windows: Arc<Mutex<BTreeMap<u64, Window>>>,
     history: Arc<Mutex<Vec<(String, f64, f64)>>>,

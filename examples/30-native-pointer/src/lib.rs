@@ -1,11 +1,11 @@
 //! Example 30: pointer drags, clicks and touchpad swipes on the input context of `libgnoblin-core`.
 //!
-//! A shell binds a trigger on the seat's input context, and the library claims it. A pointer button held with `Super` is a click or a drag:
-//! a press that is let go before the pointer has gone 4 pixels is a click, and one that goes further is a drag. This shell binds:
+//! A plugin binds a trigger on the seat's input context, and the library claims it. A pointer button held with `Super` is a click or a drag:
+//! a press that is let go before the pointer has gone 4 pixels is a click, and one that goes further is a drag. This plugin binds:
 //!
 //! - `Super+MouseLeft+Drag`: one function for the whole drag. It is called with `phase` `start` (the pointer is where the press was; answer
 //!   `false` to leave the drag to the next binding), then `update` for each move, then `end` when the button is let go, or `cancel` when
-//!   the window under the drag closes, the binding is removed, or the shell is replaced while the drag is going;
+//!   the window under the drag closes, the binding is removed, or the plugin is replaced while the drag is going;
 //! - `Super+MouseRight`: a click;
 //! - `Swipe3Left`: a three-finger swipe to the left. A function runs once, when the swipe ends having gone far enough.
 //!
@@ -14,7 +14,7 @@
 
 use gnoblin::{BindingEvent, BindingPhase, Gnoblin};
 
-/// Which generation of the shell this is. A reload test builds the example again with another number.
+/// Which generation of the plugin this is. A reload test builds the example again with another number.
 const GENERATION: u32 = 1;
 
 #[gnoblin::main]

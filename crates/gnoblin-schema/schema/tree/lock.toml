@@ -30,7 +30,7 @@ since = "0.2.0"
 
 # Take the session lock. The compositor covers every output and moves `state` to `pending`, then `locked`: the call has no
 # answer, the state is it. A caller that needs the confirmation watches `state` for `locked`; one that sees it return to
-# `not-locked` was refused. Idempotent while `pending` or `locked`. Owner connections only: the plugin holds the tree, and
+# `not-locked` was refused. Idempotent while `pending` or `locked`. Owner connections only: the plugin host holds the tree, and
 # an observer (the screensaver service and the compat adapters) may send this one call and no other.
 [[object.method]]
 name = "lock"

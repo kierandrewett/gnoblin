@@ -247,8 +247,8 @@ pub(crate) struct Services {
     pub(crate) last_good: Option<crate::DocumentHome>,
     /// The polkit helper the passphrase dialog runs, or [`None`] to look in the usual install paths.
     pub(crate) polkit_helper: Option<PathBuf>,
-    /// The plugin host the compositor runs in its own process, if it runs one.
-    pub(crate) plugin: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
+    /// The plugin host the compositor runs in its own process, if it runs one: one host, serving every plugin.
+    pub(crate) plugin_host: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
     /// The providers registered through the C ABI.
     pub(crate) providers: crate::providers::ProviderSlots,
     /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
@@ -307,7 +307,7 @@ impl IpcServer {
             last_good,
             config_source,
             polkit_helper,
-            plugin,
+            plugin_host,
             providers,
             reporter,
         } = services;
@@ -353,7 +353,7 @@ impl IpcServer {
             xwayland,
             power,
             consent: Consent::new(eis),
-            plugin,
+            plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
             answers: events.clone(),
         };
@@ -830,7 +830,7 @@ struct Dispatcher {
     /// The `config.reload` requests waiting for the runtime to answer them.
     reload: Reload,
     /// What `plugin.list` reaches: the plugin host the compositor runs in its own process, if it runs one.
-    plugin: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
+    plugin_host: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
     /// Where the plugin host's answers to `plugin.call` come back to this thread from.
     answers: Sender<IpcEvent>,
     /// The documents each commit is compared with, to name the settings it accepts without applying.
@@ -1914,7 +1914,7 @@ impl Dispatcher {
 
     /// `plugin.list`: the plugins of the host the compositor runs in its own process, as the host thread last wrote them.
     fn plugin_list(&mut self, client: ClientId, envelope: &Envelope) {
-        let Some(host) = &self.plugin else {
+        let Some(host) = &self.plugin_host else {
             self.refuse(
                 client,
                 envelope,
@@ -1949,7 +1949,7 @@ impl Dispatcher {
                 return;
             }
         };
-        let Some(host) = &self.plugin else {
+        let Some(host) = &self.plugin_host else {
             self.refuse(
                 client,
                 envelope,

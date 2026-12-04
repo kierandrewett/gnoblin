@@ -66,7 +66,7 @@ fn assert_the_scene_is_placed_and_read_back(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_24_a_std_shell_places_a_view_and_a_camera_and_the_tree_holds_them() {
+fn example_24_a_std_plugin_places_a_view_and_a_camera_and_the_tree_holds_them() {
     let mut session = start_std(&std_plugins().scene);
     assert_the_scene_is_placed_and_read_back(&mut session);
 }

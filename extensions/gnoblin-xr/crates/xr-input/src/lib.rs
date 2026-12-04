@@ -14,7 +14,7 @@
 //! | scroll stick      | axis amounts, [`SCROLL_RATE`] units a second at full deflection past [`SCROLL_DEADZONE`] |
 //!
 //! [`Hands`] is a frame of both controllers with every input the program publishes on a `controller` node, and the
-//! [`Arbiter`] turns the right hand into the [`ControllerState`] above while a shell binding's claim
+//! [`Arbiter`] turns the right hand into the [`ControllerState`] above while a plugin binding's claim
 //! (`controller.claimed`, [`Claims`]) keeps an input from reaching the window under the ray. A press waits
 //! [`CLAIM_HOLD`] for a claim before the window gets it.
 

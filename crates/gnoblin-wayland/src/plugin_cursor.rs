@@ -52,7 +52,7 @@ pub(crate) enum CursorChoice<'a> {
 }
 
 impl State {
-    /// Reads the plugin's cursor values and keeps what is drawn in line with them. A plugin that no longer holds the tree
+    /// Reads the plugin's cursor values and keeps what is drawn in line with them. The plugin host that no longer holds the tree
     /// has its values cleared. A change damages the cursor so it repaints where it stands.
     pub(crate) fn follow_plugin_cursor(&mut self) {
         if !self.composer.holder_attached() {

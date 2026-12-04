@@ -593,7 +593,7 @@ fn a_popup_of_a_bar_that_is_repositioned_stays_inside_the_bar() {
     });
 }
 
-// A plugin that holds the tree places a layer surface itself (`placement_override` on its node). The client is configured at
+// The plugin host places a layer surface itself (`placement_override` on its node). The client is configured at
 // the plugin's size as the protocol says, the work area follows the strip the plugin chose, and the compositor places the
 // surface again the moment the plugin lets go.
 

@@ -302,7 +302,7 @@ abi_consts! {
     /// `GnoblinSpawn` stream mode: keep the output, up to `output_limit` bytes, for the exit callback.
     pub const STREAM_CAPTURE: u32 = 2;
 
-    /// `provider_register` kind: the window manager that places and focuses windows while no plugin holds the tree
+    /// `provider_register` kind: the window manager that places and focuses windows while no plugin host holds the tree
     /// (`GnoblinWmVtable`). At most one is live.
     pub const PROVIDER_WM: u32 = 1;
     /// `provider_register` kind: the UI that shows portal dialogs (`GnoblinUiVtable`). At most one is live.
@@ -845,7 +845,7 @@ abi_structs! {
     }
 
     /// The window manager a provider registers with `provider_register(PROVIDER_WM)`: the decisions the compositor asks while
-    /// no plugin holds the tree. Every function runs on the compositor's thread, once per window event and never per frame,
+    /// no plugin host holds the tree. Every function runs on the compositor's thread, once per window event and never per frame,
     /// and is wrapped in `catch_unwind` by the provider, which returns `E_PANIC` after a panic. A mutating function returns
     /// `E_OK`, a `WM_REFUSED_*` refusal (nothing changed) or a negative error; an effect that does not decode or a negative
     /// result takes the provider out of the session: the core logs it once and runs `NullWm` from then on. `user` is the

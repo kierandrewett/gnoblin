@@ -139,7 +139,7 @@ type ExitHook = Box<dyn FnMut(&Host, &ProcessExit)>;
 /// A program to start: its arguments, environment and what to do with its streams.
 ///
 /// ```no_run
-/// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+/// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
 /// g.command("sh").arg("-c").arg("notify-send hi").on_exit(|g, exit| g.log(&format!("{exit:?}"))).spawn()?;
 /// # Ok(())
 /// # }
@@ -370,7 +370,7 @@ impl Host {
     /// through a plugin.
     ///
     /// ```no_run
-    /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
     /// g.bind("<Super>Return", |g| g.spawn("foot"))?;
     /// # Ok(())
     /// # }

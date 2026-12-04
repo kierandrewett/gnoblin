@@ -428,7 +428,7 @@ fn the_session_asks_for_a_server_side_frame_whatever_it_draws_when_the_host_refu
         let (plugin, hooks) = Plugin::new();
         let session = Session::start_with_plugin(hooks);
         session.run(move |host| {
-            // A plugin that holds the tree and draws no decorations: the host answers client-side.
+            // The plugin host and draws no decorations: the host answers client-side.
             plugin.attach();
             let mut nested = Nested::connect(&NestedConfig {
                 decorations: setting,
@@ -529,7 +529,7 @@ fn a_right_click_on_the_title_bar_asks_the_plugin_for_the_window_menu_where_it_w
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |host| {
-        // A plugin that holds the tree and draws no decorations: the host answers client-side, so the session draws its
+        // The plugin host and draws no decorations: the host answers client-side, so the session draws its
         // frame, and the host's requests of a window are the plugin's to answer.
         plugin.attach();
         let mut nested = Nested::connect(&framed(host)).expect("the session connects");

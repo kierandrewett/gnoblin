@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-ui"
-description = "Example 22: a native shell that draws with the toolkit of libgnoblin-std: a text and an entry on screen, the entry focused, its Return heard."
+description = "Example 22: a native plugin that draws with the toolkit of libgnoblin-std: a text and an entry on screen, the entry focused, its Return heard."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 name = "native_ui"
 crate-type = ["cdylib"]
 
-# The shell depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
+# The plugin depends on the SDK (`gnoblin`) and nothing else. The typed classes it uses (in `gnoblin::std`) are written at
 # build time from the library's catalog and call the library through its object table.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }

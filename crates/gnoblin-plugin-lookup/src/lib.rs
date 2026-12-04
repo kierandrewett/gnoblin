@@ -13,7 +13,7 @@
 //!
 //! In a directory, the plugin `window-menu` is `libwindow_menu.so` (as Cargo builds it) or `window-menu.so`: `-` and `_` are
 //! one ([`file_names`]). Two of them in one directory are an error that names both. A user or installed plugin with a bundled
-//! plugin's name replaces the bundled one, and [`Found::replaces`] says which file it replaced.
+//! plugin's name replaces the bundled one, and [`FoundPlugin::replaces`] says which file it replaced.
 //!
 //! ```no_run
 //! use gnoblin_plugin_lookup::{Environment, find};
@@ -30,4 +30,4 @@ mod environment;
 mod find;
 
 pub use environment::{CONFIG_FILE_NAME, Environment, PLUGINS_DIRECTORY};
-pub use find::{Found, LookupError, Source, file_names, find, find_in, search_dirs};
+pub use find::{FoundPlugin, LookupError, Source, file_names, find, find_in, search_dirs};

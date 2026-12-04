@@ -89,9 +89,9 @@ impl TreeHolder {
 /// How a connection attaches to the tree (`tree.attach`, `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachMode {
-    /// The plugin: it holds the tree, and only one connection at a time may.
+    /// The plugin host: it holds the tree for every plugin it runs, and only one connection at a time may.
     Holder,
-    /// A reader beside the plugin. It hears the snapshot and every change, never holds the tree, and may only make
+    /// A reader beside the plugin host. It hears the snapshot and every change, never holds the tree, and may only make
     /// and destroy its own seats and controllers, write those controllers' values, and send pointer input
     /// (the XR program is an observer).
     Observer,

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Input through the real path: QMP device events -> the guest's evdev -> libinput -> gnoblin on its DRM backend -> a Wayland client.
 #
-#   scripts/ci/vm/input-check.sh QMP_SOCKET SHELL_PATH OUTDIR
+#   scripts/ci/vm/input-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR
 #
 # QMP_SOCKET  the QEMU QMP socket of the guest, which has a virtio keyboard, mouse and tablet, the tablet added last
-# SHELL_PATH  the shell library gnoblin loads, as a path inside the guest
+# PLUGIN_PATH  the plugin library gnoblin loads, as a path inside the guest
 # OUTDIR      where the logs and the results go (input-results.txt: `check|pass|detail` per line)
 # GUEST_CMD   (environment) the words that run one shell command line in the guest, such as `ssh -p 2242 user@127.0.0.1`
 # GUEST_SESSION (environment) the guest's copy of guest-session.sh, `./guest-session.sh` by default
@@ -18,8 +18,8 @@
 # Exit status is 1 when a check failed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-qmp=${1:?usage: input-check.sh QMP_SOCKET SHELL_PATH OUTDIR}
-shell_path=${2:?SHELL_PATH}
+qmp=${1:?usage: input-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR}
+plugin_path=${2:?PLUGIN_PATH}
 out=$(mkdir -p "${3:?OUTDIR}" && cd "$3" && pwd)
 session=${GUEST_SESSION:-./guest-session.sh}
 : "${GUEST_CMD:?GUEST_CMD names how a command reaches the guest}"
@@ -36,7 +36,7 @@ check() {
 }
 # start_session LOGSPEC NAME: a session whose only client is wev, and what it and gnoblin logged under $out/NAME.*.
 start_session() {
-    guest "GNOBLIN_LOG=$1 $session $shell_path 'stdbuf -oL wev'" >"$out/$2.session.txt" 2>&1 || true
+    guest "GNOBLIN_LOG=$1 $session $plugin_path 'stdbuf -oL wev'" >"$out/$2.session.txt" 2>&1 || true
     sleep 5
 }
 collect() {
@@ -60,8 +60,8 @@ sleep 1
 "$here/qmp.py" "$qmp" type ab
 sleep 2
 collect input
-if ! grep -q 'the shell .* serves' "$out/input.gnoblin.log"; then
-    check input-shell fail "the shell did not start, so the input checks test the fallback (see input.gnoblin.log)"
+if ! grep -q 'the plugin .* serves' "$out/input.gnoblin.log"; then
+    check input-plugin fail "the plugin did not start, so the input checks test the fallback (see input.gnoblin.log)"
 fi
 if grep -q 'wl_pointer\] enter' "$out/input.wev.log" && grep -q 'wl_pointer\] button' "$out/input.wev.log"; then
     check pointer pass "wev got pointer enter and the click"

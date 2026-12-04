@@ -1,6 +1,6 @@
 //! The bridge when something goes wrong: the runtime fails or loses a swapchain, a pose is missing, and Views change
 //! under a streaming session. Every case here must end with the frames still ending, or with the run ending cleanly:
-//! swapchains destroyed, captures closed, and the `xr` seat the bridge made destroyed so the shell takes the room down.
+//! swapchains destroyed, captures closed, and the `xr` seat the bridge made destroyed so the plugin takes the room down.
 
 use std::collections::BTreeSet;
 use std::io::Write as _;

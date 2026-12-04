@@ -49,6 +49,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }
     })?;
 
-    g.log("shader tint shell is running");
+    g.log("shader tint plugin is running");
     Ok(())
 }

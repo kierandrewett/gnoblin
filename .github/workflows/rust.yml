@@ -81,7 +81,7 @@ jobs:
       - name: Run the workspace gate
         run: just workspace-ci
       # The binary links `libgnoblin-core.so.1` and the install tree has a layout (`cargo xtask dist-check`):
-      # NEEDED once, the core's SONAME and exports, the run path that finds the core with no LD_LIBRARY_PATH, a shell that
+      # NEEDED once, the core's SONAME and exports, the run path that finds the core with no LD_LIBRARY_PATH, a plugin that
       # needs the core only, the links, header and pkg-config file. The workspace gate above built the debug tree this reuses.
       - name: Check the core link and the install layout
         run: just dist-check
@@ -194,10 +194,10 @@ jobs:
         run: just core-only
 
   # The ABI contract: `abi.lock` of the core and of std against their declarations, and the
-  # golden shells of example 12 (`tests/modular/golden`) against their recorded hashes and dynamic facts. The workspace gate runs it
+  # golden plugins of example 12 (`tests/modular/golden`) against their recorded hashes and dynamic facts. The workspace gate runs it
   # too; this job is the one that names it, and it starts after a few minutes of xtask compile instead of the whole workspace.
   abi:
-    name: ABI lock and golden shells
+    name: ABI lock and golden plugins
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -215,12 +215,12 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
-      - name: Check the ABI locks and the golden shells
+      - name: Check the ABI locks and the golden plugins
         run: just abi-check
 
-  # The modular framework's sessions: the shipped binary on a headless backend with shells of every language, the 18
+  # The modular framework's sessions: the shipped binary on a headless backend with plugins of every language, the 18
   # examples of examples/README.md run for real (`just modular` lists the suites), the duplicate-core and
-  # retired-library checks, the golden shells of example 12 run unchanged on libraries of the next ABI minor and refused by a core of
+  # retired-library checks, the golden plugins of example 12 run unchanged on libraries of the next ABI minor and refused by a core of
   # another major, and the lifetime tests of the core and std crates. It stages the core and std libraries first (the binary finds them
   # through its run path).
   modular:

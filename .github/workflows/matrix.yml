@@ -193,7 +193,7 @@ jobs:
       - name: Boot the distribution and check gnoblin on DRM
         run: >-
           scripts/ci/vm/run.sh ${{ matrix.distro }}
-          "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/shell/libstd_prelude.so"
+          "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/plugin/libstd_prelude.so"
           "$RUNNER_TEMP/vm-out"
       - name: Keep the captures and logs
         if: always()
@@ -238,7 +238,7 @@ jobs:
       - name: Boot the distribution and check gnoblin on DRM with virgl
         run: >-
           scripts/ci/vm/run.sh ${{ matrix.distro }}
-          "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/shell/libstd_prelude.so"
+          "$RUNNER_TEMP/vm-dist/prefix" "$RUNNER_TEMP/vm-dist/plugin/libstd_prelude.so"
           "$RUNNER_TEMP/vm-out"
       - name: Keep the logs
         if: always()

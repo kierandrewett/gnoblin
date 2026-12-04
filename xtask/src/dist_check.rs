@@ -1415,7 +1415,7 @@ mod tests {
 
     #[test]
     fn a_core_only_plugin_passes_and_a_copy_of_the_core_is_caught() {
-        let dir = scratch("shell");
+        let dir = scratch("plugin");
         good_core(&dir);
         let good = plugin(&dir, "good.so", ENTRY, &[]);
         assert_eq!(check_core_only_plugin(&elf::read(&good).unwrap()), Vec::<String>::new());

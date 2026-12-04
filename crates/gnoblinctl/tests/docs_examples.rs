@@ -23,7 +23,7 @@ const DOCS: &[&str] = &[
 ];
 
 /// Fenced languages whose lines are shell commands.
-const PLUGIN_FENCES: &[&str] = &["sh", "bash", "console", "shell", "zsh", "fish", ""];
+const COMMAND_FENCES: &[&str] = &["sh", "bash", "console", "shell", "zsh", "fish", ""];
 
 /// The fewest examples the docs must hold. A parse that stops finding them fails loudly
 /// rather than passing vacuously.
@@ -41,21 +41,21 @@ struct Example {
 fn examples(file: &'static str, source: &str) -> Vec<Example> {
     let mut found = Vec::new();
     let mut in_fence = false;
-    let mut plugin_fence = false;
+    let mut command_fence = false;
     for (index, raw) in source.lines().enumerate() {
         let line = index + 1;
         if let Some((language, _)) = fence(raw) {
             if in_fence {
                 in_fence = false;
-                plugin_fence = false;
+                command_fence = false;
             } else {
                 in_fence = true;
-                plugin_fence = PLUGIN_FENCES.contains(&language);
+                command_fence = COMMAND_FENCES.contains(&language);
             }
             continue;
         }
         if in_fence {
-            if plugin_fence && raw.contains("gnoblinctl") {
+            if command_fence && raw.contains("gnoblinctl") {
                 let text = strip_prompt(raw);
                 found.push(Example { file, line, text });
             }

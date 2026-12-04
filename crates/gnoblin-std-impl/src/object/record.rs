@@ -1,4 +1,4 @@
-//! What the classes that work on the library's own state (`style`, `transition`) share: reading the fields of a record a shell gave,
+//! What the classes that work on the library's own state (`style`, `transition`) share: reading the fields of a record a plugin gave,
 //! building one to answer, and running work over the library's state for a change or a read.
 
 use gnoblin_core_abi::GnoblinCtx;

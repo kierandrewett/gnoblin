@@ -122,7 +122,7 @@ pub trait Host: CoreHost + Sized + 'static {
     fn foreign_toplevels(&mut self) -> &mut ForeignToplevels;
 
     /// Asks the window manager to do `request` to `window`. The compositor decides what each request means: the plugin, or
-    /// the window manager when no plugin holds the tree.
+    /// the window manager when no plugin host holds the tree.
     fn window_request(&mut self, window: WindowId, request: WindowRequest);
 
     /// The surface of `window`, if it has one.

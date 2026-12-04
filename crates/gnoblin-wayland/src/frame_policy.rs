@@ -1,7 +1,7 @@
 //! Per-window frame callback pacing: the plugin's `frame_policy` of a window.
 //!
 //! A client draws its next frame when the compositor answers the `wl_surface.frame` callback it asked for, so the
-//! callback is the client's pace. While a plugin holds the tree it may write a window node's `frame_policy`:
+//! callback is the client's pace. While the plugin host holds the tree it may write a window node's `frame_policy`:
 //!
 //! - `auto` answers after every frame that shows the window, as a session with no plugin does.
 //! - `hold` never answers. The client waits, which is how a plugin suspends a window it does not show.
@@ -19,7 +19,7 @@
 //!    interval would never be answered on a still screen. The pacer reports it ([`CallbackPacer::waiting`]) and the
 //!    pass arms a one-shot timer for the remaining time, which wakes the loop:
 //!    `a_throttled_window_is_answered_no_faster_than_its_rate`.
-//! 3. **A window stays held with no plugin.** The compositor reads the policy only while a plugin holds the tree and
+//! 3. **A window stays held with no plugin.** The compositor reads the policy only while the plugin host holds the tree and
 //!    sets it back to `auto` when the plugin lets go, so a crashed plugin cannot leave a window frozen:
 //!    `a_held_window_is_answered_again_when_the_plugin_lets_go_of_the_tree`.
 //! 4. **A closed window's record lingers.** Each pass drops the records of windows the session no longer has.

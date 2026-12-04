@@ -2,7 +2,7 @@
 //!
 //! Core holds mechanism and a minimal safe default. Three things are decided by convention and are therefore a provider's:
 //!
-//! - the **window manager** that places and focuses windows while no plugin holds the tree. With none registered the session
+//! - the **window manager** that places and focuses windows while no plugin host holds the tree. With none registered the session
 //!   runs [`NullWm`](gnoblin_wm_api::NullWm): windows at the origin, no focus policy;
 //! - the **portal dialog UI**. With none registered a request that needs a dialog is refused `no-ui`, so a consent that cannot
 //!   be shown is never granted;

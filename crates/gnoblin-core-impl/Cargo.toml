@@ -41,11 +41,11 @@ gnoblin-provider-wire = { path = "../gnoblin-provider-wire" }
 # binary or an implementation library may (`log-features`).
 gnoblin-log = { path = "../gnoblin-log", features = ["init"] }
 # The compositor, and what the compositor role of the launcher wires into it: the compat adapters, the power backend of the
-# services crate, and the plugin it runs in process. The launcher reaches all of it only through `gnoblin_main`.
+# services crate, and the plugin host it runs in process. The launcher reaches all of it only through `gnoblin_main`.
 gnoblin-compositor = { path = "../gnoblin-compositor", default-features = false }
 gnoblin-compat-host = { path = "../compat/gnoblin-compat-host", default-features = false }
-# The isolated plugin role (`--role plugin`) is a client of the compositor's socket: the version handshake, the inherited
-# descriptor the guardian hands it and the readiness reports.
+# The compositor's wire as its clients see it: the `plugin.list` rows the plugin host answers with, and the owner socket the
+# plugin host's verbs reach.
 gnoblin-client = { path = "../gnoblin-client" }
 gnoblin-proto = { path = "../gnoblin-proto" }
 # The configuration document a plugin without a runtime of its own commits (`document`): the document tree, its validation and the

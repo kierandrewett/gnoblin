@@ -1,6 +1,6 @@
 //! The animation functions of the std table: easing, transitions and their controls.
 //!
-//! A transition is staged between `transition_begin` and `transition_commit` (or `transition_abort`): the shell's closure runs in
+//! A transition is staged between `transition_begin` and `transition_commit` (or `transition_abort`): the plugin's closure runs in
 //! between (outside any borrow of the library, so it may call any table function), and its writes, and the library's own layout and
 //! style passes, are held. These functions only read their arguments: the transaction (`transaction.rs`) begins, commits, aborts and
 //! rolls back, as it does for the object protocol, so a transition of the table puts back the library's state on every path too.

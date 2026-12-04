@@ -1,6 +1,6 @@
 //! Example 33: output profiles, displays and viewports of `libgnoblin-std`.
 //!
-//! The library keeps one `single` display for every output, so the list of displays says what each monitor shows. This shell:
+//! The library keeps one `single` display for every output, so the list of displays says what each monitor shows. This plugin:
 //!
 //! - makes two workspaces and shows the second one on the display of the output, through the display's viewport;
 //! - adds an output profile for that output (a scale), and hears the compositor take it (`applied`);

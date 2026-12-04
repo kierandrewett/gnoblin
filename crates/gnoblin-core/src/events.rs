@@ -208,7 +208,7 @@ impl Host {
     ///
     /// ```no_run
     /// # use gnoblin_core::host::{Host, Rect};
-    /// # fn shell(g: &Host) -> gnoblin_core::host::Result<()> {
+    /// # fn plugin(g: &Host) -> gnoblin_core::host::Result<()> {
     /// g.on_client_created(|_, window| window.set_geometry(Rect::new(0.0, 0.0, 800.0, 600.0)))?;
     /// # Ok(())
     /// # }
@@ -279,7 +279,7 @@ impl Host {
         let window = self.class("window")?;
         let property = self.member(window, MemberKind::Property, property)?;
         self.on_change_raw(None, window, property.id, move |g, notice| {
-            if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
+            if let Some(value) = notice.value.as_ref().and_then(Value::from_plugin) {
                 f(g, &Window::new(g.clone(), notice.node), &value).settle(g, "on_window_property_changed");
             }
         })
@@ -294,7 +294,7 @@ impl Host {
         let class = node.class()?;
         let property = self.member(class, MemberKind::Property, property)?;
         self.on_change_raw(Some(node.id()), class, property.id, move |g, notice| {
-            if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
+            if let Some(value) = notice.value.as_ref().and_then(Value::from_plugin) {
                 f(g, &Node::new(g.clone(), notice.node), &value).settle(g, "on_property_changed");
             }
         })
@@ -355,7 +355,7 @@ impl Host {
         let screen = self.class(Screen::CLASS)?;
         let property = self.member(screen, MemberKind::Property, property)?;
         self.on_change_raw(None, screen, property.id, move |g, notice| {
-            if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
+            if let Some(value) = notice.value.as_ref().and_then(Value::from_plugin) {
                 f(g, &Screen::new(g.clone(), notice.node), &value).settle(g, "on_output_changed");
             }
         })
@@ -397,7 +397,7 @@ impl Host {
         let class = self.class(class)?;
         let property = self.member(class, MemberKind::Property, property)?;
         self.on_change_raw(None, class, property.id, move |g, notice| {
-            if let Some(value) = notice.value.as_ref().and_then(Value::from_shell) {
+            if let Some(value) = notice.value.as_ref().and_then(Value::from_plugin) {
                 f(g, &Node::new(g.clone(), notice.node), &value).settle(g, "on_class_property_changed");
             }
         })

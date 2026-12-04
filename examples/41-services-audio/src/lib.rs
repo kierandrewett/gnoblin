@@ -1,6 +1,6 @@
 //! Example 41: volume keys and the indicators of a bar, from the services library (`libgnoblin-services`).
 //!
-//! The shell binds `Super+Up` and `Super+Down` to the default output's volume, `Super+m` to its mute and `Super+n` to the next output
+//! The plugin binds `Super+Up` and `Super+Down` to the default output's volume, `Super+m` to its mute and `Super+n` to the next output
 //! device as the default, and logs what the audio and privacy services read when it starts and when they change. It uses the core and
 //! the services library and no std. Every line it logs starts with `audio` or `privacy`.
 

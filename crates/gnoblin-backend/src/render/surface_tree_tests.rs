@@ -1284,7 +1284,7 @@ fn a_view_of_a_window_shows_the_window_geometry_not_the_shadow() {
     }
 }
 
-// A plugin that holds the tree places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
+// The plugin host places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
 // `visible` on a `surface` node), and the composer draws and reports what it wrote.
 
 /// The plugin writes `values` on `node` as a transaction would: its place as the node's offset and as its `x` and `y`

@@ -4,7 +4,7 @@
 //! The older of the two ways a toolkit asks who draws a window's frame: GTK 3 and Qt 5 speak it where they do not
 //! speak `xdg-decoration`. It is answered by the same negotiation, not a second one. A client's request becomes
 //! what `zxdg_decoration_v1` records as the window's `decoration_wanted`, the compositor's decoration policy answers it,
-//! and the answer goes back out here as a `mode` event: server-side only while a plugin that holds the tree has
+//! and the answer goes back out here as a `mode` event: server-side only while the plugin host has
 //! declared that it draws a frame, client-side otherwise.
 //! The same switch that turns `xdg-decoration` off (`protocols.xdg-decoration`) is not this one: the protocol has
 //! its own, `protocols.kde-server-decoration`, and a session that turns it off advertises nothing.
@@ -73,7 +73,7 @@ const MODE_SERVER: u32 = 2;
 
 /// What this protocol asks of the compositor.
 pub trait Host: Sized + 'static {
-    /// Whether a plugin that holds the tree has declared that it draws a frame.
+    /// Whether the plugin host has declared that it draws a frame.
     fn decorations_available(&self) -> bool;
     /// Whether a client that wants `wanted` is told server-side now. This is the one negotiation `xdg-decoration` uses.
     fn answer_is_server(&self, wanted: DecorationWanted) -> bool;

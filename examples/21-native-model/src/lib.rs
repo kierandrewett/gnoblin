@@ -1,7 +1,7 @@
 //! Example 21: the object model of `libgnoblin-core`.
 //!
-//! The windows are not nodes this shell walks: `gnoblin.clients` is a live collection, and a window is an object with properties and
-//! signals. This shell uses it the way a window manager would:
+//! The windows are not nodes this plugin walks: `gnoblin.clients` is a live collection, and a window is an object with properties and
+//! signals. This plugin uses it the way a window manager would:
 //!
 //! - reads the windows that are there and logs how many;
 //! - makes a selection of the windows of one application (`where`) that follows its members, and logs each one that joins it;
@@ -47,7 +47,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
             g.log(&format!("model: the terminal is found by its id: {found}"));
         })?
         .keep();
-    // A selection nobody holds is freed with its listeners: this shell keeps it for as long as it runs.
+    // A selection nobody holds is freed with its listeners: this plugin keeps it for as long as it runs.
     std::mem::forget(terminals);
     clients
         .on_title_changed(|g, client, title| {

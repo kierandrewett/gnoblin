@@ -38,7 +38,7 @@ impl fmt::Display for Source {
 
 /// The file a plugin is loaded from.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
+pub struct FoundPlugin {
     /// The file.
     pub path: PathBuf,
     /// Where it was found.
@@ -182,16 +182,16 @@ pub fn search_dirs(environment: &Environment) -> Vec<(Source, PathBuf)> {
 
 /// The file the plugin `name` is loaded from: its `path` when it has one (`~/` expanded, a relative path against the
 /// environment's working directory), else the first of [`search_dirs`] that has it. The first match wins; the matches after it are
-/// in [`Found::replaces`].
+/// in [`FoundPlugin::replaces`].
 ///
 /// # Errors
 ///
 /// [`LookupError`]: the `path` names no file, no directory has the plugin, or one directory has it twice.
-pub fn find(environment: &Environment, name: &str, path: Option<&str>) -> Result<Found, LookupError> {
+pub fn find(environment: &Environment, name: &str, path: Option<&str>) -> Result<FoundPlugin, LookupError> {
     if let Some(written) = path {
         let resolved = environment.expand_home(written).map(|path| environment.absolute(&path));
         return match resolved {
-            Some(file) if file.is_file() => Ok(Found {
+            Some(file) if file.is_file() => Ok(FoundPlugin {
                 path: file,
                 source: Source::Path,
                 replaces: Vec::new(),
@@ -204,7 +204,7 @@ pub fn find(environment: &Environment, name: &str, path: Option<&str>) -> Result
         };
     }
     let dirs = search_dirs(environment);
-    let mut found: Option<Found> = None;
+    let mut found: Option<FoundPlugin> = None;
     for (source, dir) in &dirs {
         let Some(file) = find_in(dir, name)? else {
             continue;
@@ -212,7 +212,7 @@ pub fn find(environment: &Environment, name: &str, path: Option<&str>) -> Result
         match &mut found {
             Some(first) => first.replaces.push(file),
             None => {
-                found = Some(Found {
+                found = Some(FoundPlugin {
                     path: file,
                     source: *source,
                     replaces: Vec::new(),

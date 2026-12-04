@@ -164,7 +164,7 @@ impl fmt::Display for BudgetStatus {
 }
 
 /// One plugin's account: its strikes and what it has overrun.
-struct Account<C: Clock> {
+struct CallAccount<C: Clock> {
     supervisor: StrikeSupervisor<C>,
     overruns: u64,
     per_generation: HashMap<u64, u64>,
@@ -178,7 +178,7 @@ pub struct BudgetTracker<C: Clock> {
     policy: StrikePolicy,
     next_token: u64,
     running: Vec<WatchedCall>,
-    accounts: HashMap<PluginId, Account<C>>,
+    accounts: HashMap<PluginId, CallAccount<C>>,
     init_overran: HashSet<u64>,
     latched: Vec<PluginId>,
 }
@@ -208,9 +208,9 @@ impl<C: Clock + Clone> BudgetTracker<C> {
         self.limits = limits;
     }
 
-    fn account(&mut self, plugin: PluginId) -> &mut Account<C> {
+    fn account(&mut self, plugin: PluginId) -> &mut CallAccount<C> {
         let (policy, clock) = (self.policy, &self.clock);
-        self.accounts.entry(plugin).or_insert_with(|| Account {
+        self.accounts.entry(plugin).or_insert_with(|| CallAccount {
             supervisor: StrikeSupervisor::new(policy, clock.clone()),
             overruns: 0,
             per_generation: HashMap::new(),
@@ -387,7 +387,7 @@ pub const GIVE_UP_AFTER: usize = 3;
 
 /// What becomes of a plugin that was just degraded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
+pub enum RestartVerdict {
     /// It loads again after this back-off, unless a `config.kdl` reload comes first.
     RestartIn(Duration),
     /// The third degradation within 30 s: it stays `failed` until its block is edited or its watched file changes.
@@ -396,7 +396,7 @@ pub enum Verdict {
 
 /// One plugin's restarts.
 #[derive(Default)]
-struct Backoff {
+struct RestartBackoff {
     /// When it degraded, inside the give-up window, oldest first.
     degradations: VecDeque<Duration>,
     /// How many back-offs it has had since the last `config.kdl` reload: the next one is `BACKOFF_FIRST << step`.
@@ -409,7 +409,7 @@ struct Backoff {
 /// comes first; the third degradation within 30 s gives up. Pure over a [`Clock`]; the plugin host owns one.
 pub struct Restarts<C: Clock> {
     clock: C,
-    plugins: HashMap<PluginId, Backoff>,
+    plugins: HashMap<PluginId, RestartBackoff>,
 }
 
 impl<C: Clock> Restarts<C> {
@@ -422,7 +422,7 @@ impl<C: Clock> Restarts<C> {
     }
 
     /// `plugin` was degraded now: when it loads again, or that it gives up.
-    pub fn degraded(&mut self, plugin: PluginId) -> Verdict {
+    pub fn degraded(&mut self, plugin: PluginId) -> RestartVerdict {
         let now = self.clock.now();
         let backoff = self.plugins.entry(plugin).or_default();
         while backoff
@@ -435,14 +435,14 @@ impl<C: Clock> Restarts<C> {
         backoff.degradations.push_back(now);
         if backoff.degradations.len() >= GIVE_UP_AFTER {
             backoff.due = None;
-            return Verdict::GiveUp;
+            return RestartVerdict::GiveUp;
         }
         let wait = BACKOFF_FIRST
             .checked_mul(1 << backoff.step.min(8))
             .map_or(BACKOFF_MAX, |wait| wait.min(BACKOFF_MAX));
         backoff.step += 1;
         backoff.due = Some(now + wait);
-        Verdict::RestartIn(wait)
+        RestartVerdict::RestartIn(wait)
     }
 
     /// How long until `plugin`'s restart, if one is due.
@@ -689,7 +689,7 @@ mod tests {
 
     use gnoblin_plugin_host::supervisor::ManualClock;
 
-    use super::{BudgetLimits, BudgetTracker, Restarts, Verdict};
+    use super::{BudgetLimits, BudgetTracker, RestartVerdict, Restarts};
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -890,7 +890,7 @@ mod tests {
         let clock = ManualClock::default();
         clock.advance(secs(60));
         let mut restarts = Restarts::new(clock.clone());
-        assert_eq!(restarts.degraded(7), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(7), RestartVerdict::RestartIn(secs(1)));
         assert_eq!(restarts.until(7), Some(secs(1)));
         clock.advance(Duration::from_millis(999));
         assert!(restarts.due_now().is_empty(), "not before its back-off");
@@ -900,14 +900,14 @@ mod tests {
         assert_eq!(restarts.until(7), None);
 
         clock.advance(secs(5));
-        assert_eq!(restarts.degraded(7), Verdict::RestartIn(secs(2)));
+        assert_eq!(restarts.degraded(7), RestartVerdict::RestartIn(secs(2)));
         clock.advance(secs(2));
         assert_eq!(restarts.due_now(), [7]);
 
         clock.advance(secs(5));
         assert_eq!(
             restarts.degraded(7),
-            Verdict::GiveUp,
+            RestartVerdict::GiveUp,
             "the third degradation within 30 s"
         );
         assert_eq!(restarts.until(7), None);
@@ -920,7 +920,7 @@ mod tests {
         let clock = ManualClock::default();
         let mut restarts = Restarts::new(clock.clone());
         for wait in [1, 2, 4, 4] {
-            assert_eq!(restarts.degraded(3), Verdict::RestartIn(secs(wait)));
+            assert_eq!(restarts.degraded(3), RestartVerdict::RestartIn(secs(wait)));
             clock.advance(secs(wait));
             assert_eq!(restarts.due_now(), [3]);
             // Out of the give-up window before the next one.
@@ -932,19 +932,19 @@ mod tests {
     fn a_config_reload_comes_first_clears_the_back_off_and_keeps_the_give_up_count() {
         let clock = ManualClock::default();
         let mut restarts = Restarts::new(clock.clone());
-        assert_eq!(restarts.degraded(1), Verdict::RestartIn(secs(1)));
-        assert_eq!(restarts.degraded(2), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(1), RestartVerdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(2), RestartVerdict::RestartIn(secs(1)));
         // A save of config.kdl: both load now, and no restart stays due.
         restarts.config_reloaded();
         assert_eq!(restarts.until(1), None);
         clock.advance(secs(10));
         assert!(restarts.due_now().is_empty());
         // The back-off starts at one second again.
-        assert_eq!(restarts.degraded(1), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(1), RestartVerdict::RestartIn(secs(1)));
         // But the degradations still count: plugin 1 has had two in 30 s, so its third gives up.
         restarts.cancel(1);
-        assert_eq!(restarts.degraded(1), Verdict::GiveUp);
+        assert_eq!(restarts.degraded(1), RestartVerdict::GiveUp);
         // Plugin 2 has its own count.
-        assert_eq!(restarts.degraded(2), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(2), RestartVerdict::RestartIn(secs(1)));
     }
 }

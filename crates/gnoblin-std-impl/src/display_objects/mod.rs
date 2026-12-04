@@ -3,11 +3,11 @@
 //! The removed TypeScript library's displays and display manager were the reference. The model and the reconciling were ported before
 //! the object protocol existed (`displays.rs`, and the std table's `profile_*` and `display_*` functions in `display_api.rs`), so these
 //! classes and those functions see one set of profiles and displays. What this module adds is the objects: a
-//! name for each of them that a shell holds, the checks of what a shell writes (with the words the TypeScript checks used), the state of a
+//! name for each of them that a plugin holds, the checks of what a plugin writes (with the words the TypeScript checks used), the state of a
 //! viewport, and the signals the library tells the manager.
 //!
 //! A profile, a display and a viewport are names for what the library keeps. Asking again for the same one gives the same object. The
-//! library makes a display for every output no display of the shell presents, and makes its object, and its viewport's, when a shell asks.
+//! library makes a display for every output no display of the plugin presents, and makes its object, and its viewport's, when a plugin asks.
 //!
 //! The library starts the desktop when the manager is made or a display or a profile is changed (`events::open`): a display is where its
 //! output is, so the outputs, the desks and the default workspace come with the first call, as they come with `open` of the table.
@@ -33,7 +33,7 @@ use crate::object::with_lib;
 use crate::scene::CameraState;
 use crate::state::{NodeId, Notice, State, Std};
 
-// The object of each profile, display and viewport a shell was given, the manager, the root lists `displays` and `output_profiles`, and
+// The object of each profile, display and viewport a plugin was given, the manager, the root lists `displays` and `output_profiles`, and
 // the outputs each display presented when its object was last told are kept in the generation's record (`generation/`).
 
 /// Which of the root lists an object is.
@@ -66,7 +66,7 @@ pub(super) fn look<R>(ctx: GnoblinCtx, work: impl FnOnce(&State) -> StdRes<R>) -
 }
 
 /// Tells the objects of the library what a notice says happened, from the next turn: the lists changed or a display presents other
-/// outputs, the compositor answered a request, the library has a sentence for the shell's diagnostics. Every generation that shares the
+/// outputs, the compositor answered a request, the library has a sentence for the plugin's diagnostics. Every generation that shares the
 /// library's state hears it in the objects it holds. It runs outside any borrow of the state, as the delivery of the notice to the
 /// table's listeners does.
 pub(crate) fn announce(std: &Std, notice: &Notice) {

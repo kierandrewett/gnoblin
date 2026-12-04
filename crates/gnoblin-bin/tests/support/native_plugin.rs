@@ -1011,7 +1011,7 @@ impl Gnoblin {
         self.home().root().join(gnoblin_wayland::DEFAULT_PRIVILEGED_SOCKET_NAME)
     }
 
-    /// The directory the test and the fixture shell command each other through.
+    /// The directory the test and the fixture plugin command each other through.
     pub fn fixture(&self) -> &Path {
         &self.fixture
     }

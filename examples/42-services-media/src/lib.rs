@@ -1,6 +1,6 @@
 //! Example 42: media keys and a now-playing line, from the services library (`libgnoblin-services`).
 //!
-//! The shell binds `Super+p` to play or pause the active player and `Super+Right` to seek it forward 10 seconds, and logs what the media
+//! The plugin binds `Super+p` to play or pause the active player and `Super+Right` to seek it forward 10 seconds, and logs what the media
 //! service reads when it starts and what it is told after: players that come and go, the active player, and each player's track,
 //! playback and position. It uses the core and the services library and no std. Every line it logs starts with `media`.
 

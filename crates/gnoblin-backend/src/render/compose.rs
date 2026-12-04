@@ -619,7 +619,7 @@ pub struct Composer {
     plugin_focus: Option<NodeId>,
     /// The screen node of each output, created with the output and removed with it.
     screens: BTreeMap<OutputId, NodeId>,
-    /// Whether the plugin held the tree at the last placement check. While it does, the composer
+    /// Whether the plugin host held the tree at the last placement check. While it does, the composer
     /// leaves the node's x and y to the plugin.
     placing: bool,
     /// The pictures of the View nodes, each rendered from its source subtree and kept until
@@ -1245,7 +1245,7 @@ impl Composer {
     /// publish. The rectangle is the window geometry: its origin and its size, whatever the buffer the client draws
     /// around it.
     ///
-    /// While the plugin holds the tree its placement stands, so the position is not published and
+    /// While the plugin host holds the tree its placement stands, so the position is not published and
     /// the tree is treated as not knowing it: the next publish after the hold writes it.
     fn publish_geometry(&mut self, window: WindowId) {
         let holds = self.scene.holder_attached();
@@ -1470,7 +1470,7 @@ impl Composer {
     }
 
     /// The `[fullscreen, maximised, minimised]` flags the plugin holds on a window's node, or
-    /// `None` while no plugin holds the tree or the window has no node. While the plugin holds the
+    /// `None` while no plugin host holds the tree or the window has no node. While the plugin holds the
     /// tree these three are the plugin's to write, so they are read from the node and never
     /// published over it.
     #[must_use]
@@ -1567,7 +1567,7 @@ impl Composer {
         true
     }
 
-    /// The transform a window's node should reach. While the plugin holds the tree, the node's
+    /// The transform a window's node should reach. While the plugin host holds the tree, the node's
     /// x and y and its corner radius are the plugin's, so the target keeps them where they are:
     /// a style writes the radius to the node, and a retarget that put the window's own (zero) back
     /// would square the corners again at the next sync.
@@ -2266,8 +2266,8 @@ impl Composer {
         (self.main_seat_focus() == Some(node) && self.scene.input(node) == Some(true)).then_some(node)
     }
 
-    /// Whether the plugin that holds the tree has declared that it draws decorations: the main seat's
-    /// `decorations_available` is true and a plugin holds the tree. With no plugin, or one that has not declared it, a
+    /// Whether the plugin host has declared that it draws decorations: the main seat's
+    /// `decorations_available` is true and the plugin host holds the tree. With no plugin, or one that has not declared it, a
     /// client is never told the compositor draws its frame.
     #[must_use]
     pub fn decorations_available(&self) -> bool {
@@ -2285,8 +2285,8 @@ impl Composer {
         })
     }
 
-    /// The id of the workspace the plugin that holds the tree declared active, from the main seat's `active_workspace`.
-    /// `None` while no plugin holds the tree or it has written none, so a stale answer never outlives its writer.
+    /// The id of the workspace the plugin host declared active, from the main seat's `active_workspace`.
+    /// `None` while no plugin host holds the tree or it has written none, so a stale answer never outlives its writer.
     #[must_use]
     pub fn active_workspace(&self) -> Option<String> {
         if !self.scene.holder_attached() {
@@ -2315,7 +2315,7 @@ impl Composer {
         }
     }
 
-    /// Clears the main seat's `decorations_available`: the plugin that wrote it no longer holds the tree, so nothing
+    /// Clears the main seat's `decorations_available`: the plugin host that wrote it no longer holds the tree, so nothing
     /// draws decorations. Published like any other change, so the next plugin starts from a seat nobody declared on.
     pub fn release_decorations_declared(&mut self) {
         let Some(seat) = self.main_seat else {
@@ -2324,8 +2324,8 @@ impl Composer {
         self.write(seat, member::seat::DECORATIONS_AVAILABLE, TreeValue::Bool(false));
     }
 
-    /// Whether the plugin that holds the tree turned the compositor's own window animations off: the main seat's
-    /// `builtin_motion` is false and a plugin holds the tree. With no plugin the seat's value is ignored, so the
+    /// Whether the plugin host turned the compositor's own window animations off: the main seat's
+    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin the seat's value is ignored, so the
     /// compositor's own desktop animates as it always has.
     #[must_use]
     pub fn builtin_motion_off(&self) -> bool {
@@ -2381,7 +2381,7 @@ impl Composer {
     }
 
     /// How the plugin asked a window's client to be paced: its node's `frame_policy` and `frame_rate`. A window with no
-    /// node, a policy nobody wrote, or any policy while no plugin holds the tree is [`FramePolicy::Auto`]. A refused
+    /// node, a policy nobody wrote, or any policy while no plugin host holds the tree is [`FramePolicy::Auto`]. A refused
     /// value never reaches the node, so the text is one of the three the schema names.
     #[must_use]
     pub fn window_frame_policy(&self, window: WindowId) -> FramePolicy {
@@ -2422,7 +2422,7 @@ impl Composer {
         self.write(node, member::window::PRESENTED, TreeValue::Uint(millis));
     }
 
-    /// Sets what a plugin wrote to control the compositor back to its default, once the plugin no longer holds the tree:
+    /// Sets what a plugin wrote to control the compositor back to its default, once the plugin host no longer holds the tree:
     /// the seat's `builtin_motion` is true again and every window's `frame_policy` is `auto`, its `frame_rate` 30 and
     /// its `report_presented` false. A window cannot stay held with nobody to release it, and the next plugin starts
     /// from the built-in behaviour. Each change is published like any other.
@@ -3005,7 +3005,7 @@ impl Composer {
     /// Every window, bottom first: the one order the frame draws the windows in, their canvases (a frame's titlebar and
     /// edges) take their turns between, and the scene's hit test reads.
     ///
-    /// With no plugin the order is the one [`Composer::set_stacking`] keeps. While a plugin holds the tree its windows
+    /// With no plugin the order is the one [`Composer::set_stacking`] keeps. While the plugin host holds the tree its windows
     /// sit under its own nodes, so the order is the scene's: a depth-first walk, children after their parent, each
     /// sibling after the one below it. A window that has no node yet is not drawn, and counts as the topmost.
     fn paint_order(&self) -> Cow<'_, [WindowId]> {

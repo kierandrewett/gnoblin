@@ -32,7 +32,7 @@ use crate::registry::{self, HOST, Subscription};
 use crate::{budget, log};
 
 /// One plugin's claim to a name.
-struct Claim {
+struct ExportClaim {
     /// Which claim it is: the key its registration's cleanup removes.
     key: u64,
     plugin: PluginId,
@@ -43,14 +43,14 @@ struct Claim {
 
 /// The table: every claim by name, and the load order that ranks them.
 #[derive(Default)]
-struct Table {
+struct ExportTable {
     next_key: u64,
-    claims: BTreeMap<String, Vec<Claim>>,
+    claims: BTreeMap<String, Vec<ExportClaim>>,
     /// The plugins in load order.
     order: Vec<PluginId>,
 }
 
-impl Table {
+impl ExportTable {
     /// Where `plugin` stands in load order; a plugin the host did not order (the core's own contexts) comes last.
     fn rank(&self, plugin: PluginId) -> usize {
         self.order
@@ -60,12 +60,12 @@ impl Table {
     }
 
     /// The claim that holds `name`: the earliest in load order whose generation serves, then the earliest made.
-    fn holder(&self, name: &str) -> Option<&Claim> {
+    fn holder(&self, name: &str) -> Option<&ExportClaim> {
         self.first(name, |state| state == GenerationState::Active)
     }
 
     /// The earliest claim to `name` in load order (then the earliest made) whose generation's state passes `state`.
-    fn first(&self, name: &str, state: impl Fn(GenerationState) -> bool) -> Option<&Claim> {
+    fn first(&self, name: &str, state: impl Fn(GenerationState) -> bool) -> Option<&ExportClaim> {
         self.claims
             .get(name)?
             .iter()
@@ -74,14 +74,14 @@ impl Table {
     }
 
     /// The claim that will hold `name` once the generations being staged commit: what the log says holds it.
-    fn coming_holder(&self, name: &str) -> Option<&Claim> {
+    fn coming_holder(&self, name: &str) -> Option<&ExportClaim> {
         self.first(name, |state| state != GenerationState::Retired)
     }
 }
 
-static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
+static TABLE: LazyLock<Mutex<ExportTable>> = LazyLock::new(Mutex::default);
 
-fn table() -> MutexGuard<'static, Table> {
+fn table() -> MutexGuard<'static, ExportTable> {
     TABLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn register(
         .coming_holder(name)
         .filter(|claim| claim.plugin != plugin)
         .map(|claim| (claim.generation, table.rank(claim.plugin) < table.rank(plugin)));
-    table.claims.entry(name.to_owned()).or_default().push(Claim {
+    table.claims.entry(name.to_owned()).or_default().push(ExportClaim {
         key,
         plugin,
         generation: owner,
@@ -293,20 +293,20 @@ pub(crate) fn describe(plugin: PluginId) -> Option<String> {
 pub(crate) type Answer = Box<dyn FnOnce(Result<String, String>) + Send>;
 
 /// A call waiting for the plugin host thread.
-struct Queued {
+struct QueuedCall {
     name: String,
     args: Vec<String>,
     answer: Answer,
 }
 
-static QUEUE: Mutex<Vec<Queued>> = Mutex::new(Vec::new());
+static QUEUE: Mutex<Vec<QueuedCall>> = Mutex::new(Vec::new());
 
 /// Queues a call of `name` with `args` for the plugin host thread, from any thread; `answer` runs on that thread with the outcome.
 pub(crate) fn queue(name: String, args: Vec<String>, answer: Answer) {
     QUEUE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(Queued { name, args, answer });
+        .push(QueuedCall { name, args, answer });
     crate::wake::signal();
 }
 
@@ -314,7 +314,7 @@ pub(crate) fn queue(name: String, args: Vec<String>, answer: Answer) {
 pub(crate) fn serve_queued() -> bool {
     let queued = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
     let ran = !queued.is_empty();
-    for Queued { name, args, answer } in queued {
+    for QueuedCall { name, args, answer } in queued {
         answer(call(&name, &args));
     }
     ran
@@ -323,7 +323,7 @@ pub(crate) fn serve_queued() -> bool {
 /// The plugin host ends: every call still queued is answered that nothing ran.
 pub(crate) fn reset() {
     let queued = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
-    for Queued { name, answer, .. } in queued {
+    for QueuedCall { name, answer, .. } in queued {
         answer(Err(format!("the plugin host stopped before {name} ran")));
     }
 }

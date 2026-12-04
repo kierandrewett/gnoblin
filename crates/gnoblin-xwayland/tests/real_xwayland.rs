@@ -1308,7 +1308,7 @@ fn an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_plu
     });
 }
 
-/// The same request while a plugin holds the tree and the window has no node yet: the window draws nothing at 1x1, so
+/// The same request while the plugin host holds the tree and the window has no node yet: the window draws nothing at 1x1, so
 /// it has no node for the plugin to place, and nothing but the compositor can grant it the size it needs to draw.
 #[test]
 fn an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_plugin_holds_the_tree() {
@@ -1432,7 +1432,7 @@ fn a_size_asked_for_before_the_window_maps_is_granted() {
 }
 
 /// A dialog maps below the minimum size its hints name, as a toolkit that sizes its dialog after it maps does, and
-/// asks for a size that holds the minimum: it is granted it, while a plugin holds the tree.
+/// asks for a size that holds the minimum: it is granted it, while the plugin host holds the tree.
 #[test]
 fn an_x11_dialog_with_a_minimum_size_is_granted_the_size_it_asks_for() {
     let Some(path) = xwayland_with_surfaces() else {
@@ -1908,7 +1908,7 @@ fn an_x11_window_the_session_focuses_gets_the_keys_and_the_clicks_on_it() {
     });
 }
 
-/// The same while a plugin holds the tree: the window the plugin focuses gets the X focus and the keys, and the window it
+/// The same while the plugin host holds the tree: the window the plugin focuses gets the X focus and the keys, and the window it
 /// stacks on top gets the click where the two overlap.
 #[test]
 fn an_x11_window_the_plugin_focuses_and_raises_gets_the_keys_and_the_clicks_on_it() {

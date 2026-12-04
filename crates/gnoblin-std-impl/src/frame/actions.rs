@@ -1,4 +1,4 @@
-//! The window's actions: close with its fade, minimise, maximise and what the seat says a click does. The stock parts and a shell's own
+//! The window's actions: close with its fade, minimise, maximise and what the seat says a click does. The stock parts and a plugin's own
 //! canvases use the same ones.
 
 use std::rc::Rc;

@@ -1,7 +1,7 @@
 //! Example 35: the members of the `gnoblin` root object of `libgnoblin-core`.
 //!
 //! The root holds the clock and the timers, the build identity, a lookup of live objects by kind, the time an animation takes and the
-//! compositor's settings. This shell reads each of them the way a desktop would:
+//! compositor's settings. This plugin reads each of them the way a desktop would:
 //!
 //! - reads the build identity (`version`);
 //! - sets a timer with `timers.after`, cancels another, and checks that the first ran after its time on the clock (`timers.now`);
@@ -9,12 +9,12 @@
 //! - when a window appears, finds the windows of its application, and reads `motion(200)` and the compositor's `user_shaders`.
 //!
 //! Every line it logs starts with `root:`. `find` takes the
-//! kind as a type here, so a kind the core does not list is refused when the shell is built: `find::<Workspace>` needs the std package.
+//! kind as a type here, so a kind the core does not list is refused when the plugin is built: `find::<Workspace>` needs the std package.
 //! Build it with `cargo build -p gnoblin-example-native-root` and run it with `gnoblin ./target/debug/libnative_root.so`.
 
 use gnoblin::{Client, ClientQuery, Finds, Gnoblin, Output};
 
-/// What the shell logs about a window that appeared: what each member of the root answers now.
+/// What the plugin logs about a window that appeared: what each member of the root answers now.
 fn report(g: &Gnoblin, client: &Client) -> gnoblin::Res<()> {
     let windows = g.find::<Client>(None)?.len();
     let foot = g

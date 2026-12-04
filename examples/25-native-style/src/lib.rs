@@ -1,8 +1,8 @@
 //! Example 25: the styles and transitions of `libgnoblin-std`.
 //!
-//! A style is what every window, a workspace's windows, a selection or one window looks like. This shell gives every window rounded
+//! A style is what every window, a workspace's windows, a selection or one window looks like. This plugin gives every window rounded
 //! corners and two shadows, then stages a transition that also changes the opacity of every window and a node of its own, and aborts
-//! it. The library puts back the opacity it held at the start, and the shell's own `rollback` is told, before `abort` answers. Every
+//! it. The library puts back the opacity it held at the start, and the plugin's own `rollback` is told, before `abort` answers. Every
 //! line it logs starts with `style:`.
 
 use std::cell::Cell;
@@ -150,6 +150,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         style.is_set(StyleProperty::Opacity)?,
         probe.x()?
     ));
-    // The node is retained: it stays in the tree when the shell lets go of its reference.
+    // The node is retained: it stays in the tree when the plugin lets go of its reference.
     Ok(())
 }

@@ -1,9 +1,9 @@
 //! The stock window manager.
 //!
-//! [`Fallback`] is the provider a desktop runs while no plugin holds the tree: it cascades new windows, focuses on map and
+//! [`Fallback`] is the provider a desktop runs while no plugin host holds the tree: it cascades new windows, focuses on map and
 //! on click, rotates focus when the focused window goes, and fits maximised and fullscreen windows to the output. It
 //! implements `gnoblin_wm_api::WindowManager` and names nothing of the compositor, so it is std: a core with no provider
-//! runs `gnoblin_wm_api::NullWm` instead, and a plugin that holds the tree decides in place of either.
+//! runs `gnoblin_wm_api::NullWm` instead, and the plugin host decides in place of either.
 //!
 //! The compositor does not link this crate: `libgnoblin-std` registers [`Fallback`] with the core through `provider_register`
 //! (`gnoblin-std-impl`), and the wayland tests run it as a development dependency.

@@ -83,7 +83,7 @@ fn placed_apart(session: &mut Gnoblin) -> (crate::support::Window, crate::suppor
 // ---- example 2 ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn example_2_a_std_shell_places_real_windows_on_workspaces_and_starts_a_terminal_with_one_core_and_one_std_mapped() {
+fn example_2_a_std_plugin_places_real_windows_on_workspaces_and_starts_a_terminal_with_one_core_and_one_std_mapped() {
     let mut session = start_std(&std_plugins().prelude);
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("one", "One");

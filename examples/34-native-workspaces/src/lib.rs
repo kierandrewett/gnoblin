@@ -1,10 +1,10 @@
 //! Example 34: workspaces and what lays their windows out.
 //!
-//! This shell makes two workspaces, `main` and `side`, and adds both to the list. The library puts every window that opens on the workspace
+//! This plugin makes two workspaces, `main` and `side`, and adds both to the list. The library puts every window that opens on the workspace
 //! that is shown, so the windows join `main`. The chords change the layout of `main` and show a workspace:
 //!
 //! - `Super+1` to `Super+7`: the library's own layouts, master and stack, grid, monocle, dwindle, strip, arc and carousel;
-//! - `Super+8`: a layout this shell implements itself (equal columns);
+//! - `Super+8`: a layout this plugin implements itself (equal columns);
 //! - `Super+9` and `Super+0`: show `side`, show `main`;
 //! - `Super+MouseLeft+Drag`: a drag that moves the divider between two tiles. The press names a window, the workspace names the divider
 //!   that window borders at that point (`find_split`), and the pointer's travel sets its ratio (`set_split`).
@@ -23,7 +23,7 @@ use gnoblin::std::{
 };
 use gnoblin::{BindingEvent, BindingPhase, Gnoblin, InputPoint};
 
-/// Equal columns: the layout this shell implements.
+/// Equal columns: the layout this plugin implements.
 fn columns() -> LayoutHandlers {
     LayoutHandlers::new(|_, context| {
         let area = context.area.clone();

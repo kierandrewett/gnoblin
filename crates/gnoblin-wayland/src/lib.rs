@@ -23,7 +23,7 @@
 //! - Window state is the compositor's own record, kept by a window-manager provider (`gnoblin-wm-api`'s
 //!   `WindowManager`; [`Config::window_manager`] names it, `NullWm` with none). The stock provider is `gnoblin-std-wm`'s
 //!   and the composition root registers it. Every map, unmap, configure, focus change and close is a call on the
-//!   provider and comes back as an effect. While a plugin holds the tree the record is only kept current and the plugin
+//!   provider and comes back as an effect. While the plugin host holds the tree the record is only kept current and the plugin
 //!   decides. Output rectangles come from `gnoblin-output`'s layout engine, so the record and the `wl_output` globals
 //!   agree on where a monitor is.
 //! - The frame path runs every iteration: the hook in `frame.rs` asks each output for its
@@ -50,7 +50,7 @@
 //! effects passes belong to later slices, and so does the capture and selection surface
 //! the lock embargo guards. Nothing here is a stub that silently pretends to work: a
 //! popup is placed, hit by the pointer, grabbed, dismissed and drawn above its window,
-//! a decoration request is answered with server-side decorations only while a plugin that holds the tree draws them
+//! a decoration request is answered with server-side decorations only while the plugin host draws them
 //! and with client-side decorations otherwise, and a frame is presented as
 //! [`gnoblin_backend::Present::Nothing`] because a headless output scans out nothing —
 //! the pixels are still composed and readable.

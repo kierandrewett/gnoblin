@@ -3,7 +3,7 @@
 //! `use gnoblin::std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
 //! `ClientCollectionStdExt` into scope, which give the core's typed root `workspaces`, `displays`, `scene`, `gestures` and
 //! `request_transition`, its output collections `profiles`, its input contexts `active_display` and its collections of windows `style`. A
-//! shell that does not use the std prelude (example 35) has none of them, and links no std library. This shell:
+//! plugin that does not use the std prelude (example 35) has none of them, and links no std library. This plugin:
 //!
 //! - adds two workspaces to the root's workspaces, reads the scene and the gestures, and runs a transition through `request_transition`;
 //! - sets the style of every window through the root's clients, and checks that a selection made with `where_`, and a selection of it,

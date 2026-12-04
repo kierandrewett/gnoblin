@@ -1,7 +1,7 @@
-//! What the library keeps for one generation of a shell, and the one order in which it ends.
+//! What the library keeps for one generation of a plugin, and the one order in which it ends.
 //!
-//! A generation is one load of a shell: one `GnoblinCtx`. Everything the library keeps for it lives in its [`GenerationRecord`], in
-//! one thread-local map keyed by the ctx: the object model ([`Std`]), the one object of each library id a shell was given
+//! A generation is one load of a plugin: one `GnoblinCtx`. Everything the library keeps for it lives in its [`GenerationRecord`], in
+//! one thread-local map keyed by the ctx: the object model ([`Std`]), the one object of each library id a plugin was given
 //! ([`Identities`] and the typed maps beside it), the core's clients and outputs the library holds, and the parts that keep state of
 //! their own (the toolkit, the scene, XR and its seat watch, the built-in layouts).
 //!
@@ -19,7 +19,7 @@
 //!    (`RetireStep::HandOver`);
 //! 4. the parts end: the toolkit (and the decorations' declaration), the scene, XR, its seat watch, the built-in layouts
 //!    (`RetireStep::Parts`);
-//! 5. each binding's `drop_user` runs while the shell's code is mapped, the identity maps empty, and the object `Library` retires the ctx
+//! 5. each binding's `drop_user` runs while the plugin's code is mapped, the identity maps empty, and the object `Library` retires the ctx
 //!    (`RetireStep::Objects`);
 //! 6. the model lets go of the compositor and runs the `drop_user` of each listener, workspace and replaced layout
 //!    (`RetireStep::Model`);
@@ -53,8 +53,8 @@ use crate::workspace::Workspace;
 use crate::xr::XrWorld;
 
 thread_local! {
-    /// The record of each generation of this thread that touched the library and has not retired: a shell has one thread, and a test
-    /// may run several generations in turn.
+    /// The record of each generation of this thread that touched the library and has not retired: every plugin runs on the one plugin
+    /// host thread, and a test may run several generations in turn.
     static GENERATIONS: RefCell<HashMap<GnoblinCtx, Rc<GenerationRecord>>> = RefCell::new(HashMap::new());
     /// The generations that retired. Ctx values are never reused, so a retired one is refused for the life of the thread.
     static RETIRED: RefCell<HashSet<GnoblinCtx>> = RefCell::new(HashSet::new());
@@ -78,7 +78,7 @@ fn shared(ctx: GnoblinCtx) -> Option<Rc<Std>> {
     find(host_for(ctx)?)?.model()
 }
 
-/// The classes a shell is given one object of per library id: asking for the same id again gives the one object.
+/// The classes a plugin is given one object of per library id: asking for the same id again gives the one object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     /// A transition, until it settles.
@@ -112,7 +112,7 @@ pub(crate) struct Identities {
 }
 
 impl Identities {
-    /// The object of `key`, if the shell was given one.
+    /// The object of `key`, if the plugin was given one.
     pub(crate) fn get(&self, kind: Kind, key: u64) -> Option<Obj> {
         self.held.borrow().get(&(kind, key)).copied()
     }
@@ -148,13 +148,13 @@ pub(crate) struct GenerationRecord {
     retiring: Cell<bool>,
     /// The one object of each library id.
     pub(crate) objects: Identities,
-    /// The style of each core collection a shell asked for one of: the chain of selections it was made by and the style, so the same
+    /// The style of each core collection a plugin asked for one of: the chain of selections it was made by and the style, so the same
     /// collection gives the same scope.
     pub(crate) collection_styles: RefCell<HashMap<Obj, (SelectionChain, Id)>>,
-    /// The object of each layout a shell was given or made, by the layout's address, with a weak reference to check that the address
+    /// The object of each layout a plugin was given or made, by the layout's address, with a weak reference to check that the address
     /// still names that layout.
     pub(crate) layouts: RefCell<HashMap<usize, (Weak<LayoutObj>, Obj)>>,
-    /// The foreign layouts (a table of the shell's functions) made through the table: each calls this generation's code.
+    /// The foreign layouts (a table of the plugin's functions) made through the table: each calls this generation's code.
     foreign: RefCell<Vec<Weak<LayoutObj>>>,
     /// The outputs each display presented when its object was last told, to tell when they change.
     pub(crate) told: RefCell<HashMap<Hid, Vec<NodeId>>>,
@@ -207,7 +207,7 @@ fn retired_fail() -> Fail {
 ///
 /// # Errors
 ///
-/// The generation is retiring (`E_RETIRED`), or the core refuses the hook (the generation retired, or this is not its shell thread).
+/// The generation is retiring (`E_RETIRED`), or the core refuses the hook (the generation retired, or this is not its plugin host thread).
 pub(crate) fn of(ctx: GnoblinCtx) -> Res<Rc<GenerationRecord>> {
     if let Some(generation) = find(ctx) {
         if generation.retiring.get() {
@@ -421,7 +421,7 @@ impl GenerationRecord {
         let builtins = std::mem::take(&mut *self.builtins.borrow_mut());
         drop(builtins);
 
-        // 5. Each binding's `drop_user` runs while the shell's code is still mapped; then the identities, and the objects.
+        // 5. Each binding's `drop_user` runs while the plugin's code is still mapped; then the identities, and the objects.
         reached(ctx, RetireStep::Objects);
         if let Some(std) = &model {
             crate::bindings::retire(std);
@@ -451,7 +451,7 @@ impl GenerationRecord {
         crate::object::with_lib(|lib| lib.retire(ctx));
 
         // 6. The model: the generation ends its hold on the compositor (the `tween` nodes of the transitions still running go), and each
-        //    drop runs the shell's `drop_user` for a listener, a workspace or a layout while the shell's code is still mapped.
+        //    drop runs the plugin's `drop_user` for a listener, a workspace or a layout while the plugin's code is still mapped.
         reached(ctx, RetireStep::Model);
         if let Some(std) = model {
             let (regs, workspaces, graveyard) = {

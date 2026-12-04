@@ -129,7 +129,7 @@ pub struct PluginPlan {
 impl PluginPlan {
     /// One plugin, not watched.
     #[must_use]
-    pub fn in_process(path: PathBuf) -> Self {
+    pub fn one(path: PathBuf) -> Self {
         Self {
             plugins: vec![path],
             watch: false,
@@ -160,7 +160,7 @@ pub struct SupervisorConfig {
     /// Without it the plan has no `xr` child.
     pub xr_program: Option<PathBuf>,
     /// The plugins the command line adds. The compositor child is started with them; plugins have no child of their own.
-    pub plugin: PluginPlan,
+    pub plugins: PluginPlan,
     /// The children to supervise.
     pub plan: Plan,
     /// How the guardian behaves: the stop grace, the safe-mode threshold, the environment.
@@ -187,7 +187,7 @@ impl SupervisorConfig {
     ///
     /// [`SupervisorError::Plan`] when the standard plan is not a valid plan, which would mean the crate
     /// and its own defaults disagree.
-    pub fn from_environment(program: PathBuf, plugin: PluginPlan) -> Result<SupervisorConfig, SupervisorError> {
+    pub fn from_environment(program: PathBuf, plugins: PluginPlan) -> Result<SupervisorConfig, SupervisorError> {
         let prefix = install_prefix(&program, std::env::var("GNOBLIN_PREFIX").ok());
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
         let library_path = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
@@ -237,7 +237,7 @@ impl SupervisorConfig {
             program,
             portal_program,
             xr_program,
-            plugin,
+            plugins,
             plan,
             rules,
             recovery: read_recovery(&recovery_path),
@@ -632,7 +632,7 @@ impl Supervisor {
                 command.arg("--role").arg(role);
                 // The compositor's plugin host loads the plugins the command line adds.
                 if spec.kind == ChildKind::Compositor {
-                    command.args(self.config.plugin.arguments());
+                    command.args(self.config.plugins.arguments());
                 }
                 command
             }
@@ -1244,7 +1244,7 @@ mod xr_tests {
             program: PathBuf::from("/nonexistent/gnoblin"),
             portal_program: None,
             xr_program: Some(program),
-            plugin: PluginPlan::in_process(PathBuf::from("/nonexistent/plugin.so")),
+            plugins: PluginPlan::one(PathBuf::from("/nonexistent/plugin.so")),
             plan,
             rules: Rules::standard(&inherited),
             recovery: Recovery::default(),
@@ -1295,12 +1295,12 @@ mod xr_tests {
                 .map(|argument| argument.to_string_lossy().into_owned())
                 .collect()
         };
-        supervisor.config.plugin = PluginPlan::in_process(PathBuf::from("/plugins/libplugin.so"));
+        supervisor.config.plugins = PluginPlan::one(PathBuf::from("/plugins/libplugin.so"));
         assert_eq!(
             arguments(&supervisor, ChildKind::Compositor),
             ["--role", "compositor", "--plugin", "/plugins/libplugin.so"]
         );
-        supervisor.config.plugin = PluginPlan {
+        supervisor.config.plugins = PluginPlan {
             plugins: vec![PathBuf::from("/plugins/liba.so"), PathBuf::from("/plugins/libb.so")],
             watch: true,
         };
@@ -1317,7 +1317,7 @@ mod xr_tests {
             ],
             "the flag comes before the plugins, in their order"
         );
-        supervisor.config.plugin = PluginPlan::default();
+        supervisor.config.plugins = PluginPlan::default();
         assert_eq!(arguments(&supervisor, ChildKind::Compositor), ["--role", "compositor"]);
     }
 

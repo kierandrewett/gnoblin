@@ -3301,7 +3301,7 @@ fn set_texts(node: u64, key: &str, value: &[&str]) -> op::Properties {
     }
 }
 
-/// The plugin holds the tree and an observer, the XR program, has made a right hand. Returns both wires, the hand's id
+/// The plugin host holds the tree and an observer, the XR program, has made a right hand. Returns both wires, the hand's id
 /// and the batch the plugin heard the hand arrive in.
 fn hand_session(session: &Session) -> (Wire, Wire, u64, ChangesPayload) {
     let mut plugin = Wire::connect(session.socket());

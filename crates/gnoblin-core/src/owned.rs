@@ -71,7 +71,7 @@ impl Value {
     }
 
     /// Copies a borrowed value out of a callback.
-    pub fn from_shell(value: &PluginValue<'_>) -> Option<Value> {
+    pub fn from_plugin(value: &PluginValue<'_>) -> Option<Value> {
         Some(match value {
             PluginValue::Bool(value) => Value::Bool(*value),
             PluginValue::Int(value) => Value::Int(*value),
@@ -82,7 +82,7 @@ impl Value {
             PluginValue::List(items) => Value::List(
                 items
                     .iter()
-                    .filter_map(|item| Value::from_shell(item)?.as_f64())
+                    .filter_map(|item| Value::from_plugin(item)?.as_f64())
                     .collect(),
             ),
             PluginValue::Texts(items) => Value::Texts(items.iter().map(|item| (*item).to_owned()).collect()),
@@ -98,7 +98,7 @@ impl Value {
     /// `raw` must be a value the core filled in, whose pointers are valid for the call.
     pub(crate) unsafe fn from_raw(raw: &GnoblinValue) -> Option<Value> {
         // SAFETY: the caller guarantees the pointers match the kind, which is what `PluginValue::from_raw` needs.
-        Value::from_shell(&unsafe { PluginValue::from_raw(raw) })
+        Value::from_plugin(&unsafe { PluginValue::from_raw(raw) })
     }
 
     /// Calls `f` with the value as the ABI struct, borrowing from `self` for the call.

@@ -431,9 +431,8 @@ fn verb_commands() -> Vec<Command> {
             .subcommand(
                 Command::new("reload")
                     .about(
-                        "Read config.kdl and its includes again when the session has one (an error that leaves no document \
-                         keeps the running configuration; a section that does not validate keeps its last value), else ask \
-                         the runtime to reload the shell and its document.",
+                        "Read config.kdl and its includes again (an error that leaves no document keeps the running \
+                         configuration; a section that does not validate keeps its last value).",
                     ),
             )
             .subcommand(

@@ -88,7 +88,7 @@ impl Composer {
         })
     }
 
-    /// Clears the lock node's `engaged`: the plugin that set it no longer holds the tree, so nothing is holding the lock
+    /// Clears the lock node's `engaged`: the plugin host that set it no longer holds the tree, so nothing is holding the lock
     /// screen. Published like any other change, so the next plugin reads a lock nobody holds.
     pub fn release_lock_engaged(&mut self) {
         let Some(lock) = self.lock_node else {
@@ -98,7 +98,7 @@ impl Composer {
     }
 
     /// Draws the lock screen the plugin made over a lock cover: the canvases under the `lock` node, in paint order,
-    /// while the plugin holds the tree and has engaged the lock. They are drawn into a frame whose background is the
+    /// while the plugin host holds the tree and has engaged the lock. They are drawn into a frame whose background is the
     /// cover, so a plugin that draws nothing leaves the bare cover, and nothing but those canvases ever shows: no window
     /// and no canvas outside the lock node's subtree. Returns whether anything was drawn.
     pub fn compose_lock_ui(&self, output: OutputId, frame: &mut OutputFrame) -> bool {

@@ -51,7 +51,7 @@ impl XdgShellHandler for State {
     /// The request is honoured only with a serial the session handed to this client on
     /// an input event, which is the protocol's rule against a client opening menus on its
     /// own. A serial the session never issued, or one that has aged out, is ignored with
-    /// a debug log, and nothing is shown, whether a plugin holds the tree or not: a menu takes
+    /// a debug log, and nothing is shown, whether the plugin host holds the tree or not: a menu takes
     /// the keyboard, so an unchecked request would let a client steal it. The point is
     /// surface-local, so it is shifted by the window's own origin, less where its geometry starts
     /// in the surface, to give the output position the menu is anchored at. A plugin that holds the
