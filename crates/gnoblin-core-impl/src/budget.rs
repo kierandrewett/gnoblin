@@ -1,32 +1,37 @@
-//! The callback budget.
+//! The callback budget, kept per plugin.
 //!
 //! Native code cannot be interrupted. A callback that runs for longer than [`CALLBACK_BUDGET`] (2 s) is therefore *observed*: a
-//! watchdog thread sees it run past the budget, logs it once with the registration and the generation, and counts a **strike**
-//! against the generation while the callback is still running, so a callback that never returns is counted all the same. The
-//! policy is the script runtimes' (`gnoblin_plugin_host::supervisor`): three strikes within 30 s latch `Degraded`.
+//! watchdog thread sees it run past the budget, logs it once with the plugin, the registration and the generation, and counts a
+//! **strike** against that plugin while the callback is still running, so a callback that never returns is counted all the same.
+//! Each plugin has a count of its own: one plugin's slow callbacks never count against another. The policy is
+//! `gnoblin_plugin_host::supervisor`'s: three strikes within 30 s latch the plugin **degraded**.
 //!
 //! What a strike changes:
 //!
-//! - It is visible: the log line, the counters of `host::budget_status()` and the summary of `gnoblinctl plugin status`.
-//! - **`Degraded` stops the plugin from restaging itself.** While it is latched a reload the *plugin* asked for
-//!   (`request_reload`) is refused and the running generation, the last good one, keeps running; a deliberate reload (`gnoblinctl
-//!   plugin reload`, or a rebuilt library the watcher saw) is a retry with possibly fixed code and clears the strikes. The latch
-//!   lapses by itself after the policy's cool-down (five minutes).
+//! - It is visible: the log line, the counters of `host::budget_status(plugin)` and the plugin's row in `gnoblinctl plugin list`.
+//! - **A degraded plugin is retired and restarts by itself.** The plugin host takes each plugin that latched between dispatches
+//!   ([`take_degraded`]) and retires its generation, so its chords, layouts and frames go to the next plugin and its kept state
+//!   stays. [`Restarts`] says when it loads again: after 1 s, then 2 s, then 4 s, or at the next `config.kdl` reload or save,
+//!   whichever comes first (that restart clears the back-off). A third degradation within 30 s gives up: the plugin is `failed`
+//!   until its block in `config.kdl` is edited or its watched file changes. A plugin that starts again starts with no strikes
+//!   ([`restarted`]). The other plugins run on throughout.
 //! - **A generation whose `init` overran [`INIT_BUDGET`] (5 s, the boot wait) does not take over a reload.** Its `init` returned,
-//!   but the plugin thread was held that long with the old generation waiting, so the reload is abandoned (what it registered and
+//!   but the host thread was held that long with the old generation waiting, so the reload is abandoned (what it registered and
 //!   wrote is dropped) and the last good generation keeps serving. The first generation has no predecessor, so it only strikes.
 //!
-//! Nothing here stops the callback: a hung callback keeps the plugin thread, and only the plugin's own events with it. The
-//! compositor never runs plugin code (section 5.4), and the lock lease is what protects a locked session (`native_plugin_failures.rs`).
+//! Nothing here stops the callback: a hung callback keeps the plugin host thread, and the events of every plugin it serves with it.
+//! The compositor never runs plugin code (section 5.4), and the lock lease is what protects a locked session
+//! (`native_plugin_failures.rs`).
 //!
-//! The bookkeeping is [`BudgetTracker`], pure over a [`Clock`], so the strike counting is tested with a clock the test moves; the
-//! watchdog thread only asks it to sweep.
+//! The bookkeeping is [`BudgetTracker`] and [`Restarts`], pure over a [`Clock`], so the strike counting and the back-off are tested
+//! with a clock the test moves; the watchdog thread only asks the tracker to sweep.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Once, PoisonError};
 use std::time::Duration;
 
+use gnoblin_plugin_host::generation::PluginId;
 use gnoblin_plugin_host::supervisor::{
     Clock, FaultAction, GenerationFault, Health, StrikePolicy, StrikeSupervisor, SystemClock,
 };
@@ -61,6 +66,7 @@ impl Default for BudgetLimits {
 /// One callback or `init` that is running now.
 struct WatchedCall {
     token: u64,
+    plugin: PluginId,
     generation: u64,
     what: Arc<str>,
     since: Duration,
@@ -72,6 +78,8 @@ struct WatchedCall {
 /// A callback or `init` that ran past its limit, as the sweep saw it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BudgetOverrun {
+    /// The plugin it ran for.
+    pub plugin: PluginId,
     /// The generation it ran in.
     pub generation: u64,
     /// What ran: `on_signal window.request`, `timer_add`, `init`.
@@ -80,11 +88,11 @@ pub struct BudgetOverrun {
     pub limit: Duration,
     /// Whether it was the generation's `init`.
     pub init: bool,
-    /// The strikes inside the window, this one included.
+    /// The plugin's strikes inside the window, this one included.
     pub strikes: usize,
-    /// Whether this strike latched `Degraded`.
+    /// Whether this strike latched the plugin degraded.
     pub latched: bool,
-    /// Whether the generation was already degraded, and so this one was not counted.
+    /// Whether the plugin was already degraded, and so this one was not counted.
     pub uncounted: bool,
 }
 
@@ -103,6 +111,8 @@ impl fmt::Display for BudgetOverrun {
 pub struct WatchEnded {
     /// How long it ran in all.
     pub ran: Duration,
+    /// The plugin it ran for.
+    pub plugin: PluginId,
     /// The generation it ran in.
     pub generation: u64,
     /// What it was.
@@ -111,22 +121,22 @@ pub struct WatchEnded {
     pub struck: bool,
 }
 
-/// What `gnoblinctl plugin status` shows about the budget.
+/// What `gnoblinctl plugin list` shows about one plugin's budget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BudgetStatus {
     /// The limits in force.
     pub limits: BudgetLimits,
-    /// Whether the plugin is degraded now: three strikes inside the window, and the cool-down has not passed.
+    /// Whether the plugin is degraded now: three strikes inside the window, and it has not started again since.
     pub degraded: bool,
-    /// The strikes inside the window now.
+    /// The plugin's strikes inside the window now.
     pub strikes: usize,
-    /// Overruns seen since the plugin instance started, counted or not.
+    /// The plugin's overruns since the plugin host started, counted or not.
     pub overruns: u64,
-    /// The strikes of each generation that has had one, in generation order.
+    /// The strikes of each of the plugin's generations that has had one, in generation order.
     pub by_generation: Vec<(u64, u64)>,
-    /// The last overrun, in words.
+    /// The plugin's last overrun, in words.
     pub last: Option<String>,
-    /// The callback running now that has run past its limit: what it is and for how long.
+    /// The plugin's callback running now that has run past its limit: what it is and for how long.
     pub stuck: Option<(String, Duration)>,
 }
 
@@ -140,8 +150,7 @@ impl fmt::Display for BudgetStatus {
         if self.degraded {
             write!(
                 f,
-                "; DEGRADED: the plugin's own reload requests are refused and the last good generation keeps running \
-                 (`gnoblinctl plugin reload` retries)"
+                "; DEGRADED: its generation is retired and it restarts after a back-off or at the next config.kdl save"
             )?;
         }
         if let Some((what, ran)) = &self.stuck {
@@ -154,17 +163,24 @@ impl fmt::Display for BudgetStatus {
     }
 }
 
-/// The bookkeeping: what is running, the strike policy and what has been counted.
-pub struct BudgetTracker<C: Clock> {
-    clock: C,
-    limits: BudgetLimits,
-    next_token: u64,
-    running: Vec<WatchedCall>,
+/// One plugin's account: its strikes and what it has overrun.
+struct Account<C: Clock> {
     supervisor: StrikeSupervisor<C>,
     overruns: u64,
     per_generation: HashMap<u64, u64>,
-    init_overran: HashSet<u64>,
     last: Option<String>,
+}
+
+/// The bookkeeping: what is running, each plugin's strikes, and the plugins that latched degraded and the host has not taken yet.
+pub struct BudgetTracker<C: Clock> {
+    clock: C,
+    limits: BudgetLimits,
+    policy: StrikePolicy,
+    next_token: u64,
+    running: Vec<WatchedCall>,
+    accounts: HashMap<PluginId, Account<C>>,
+    init_overran: HashSet<u64>,
+    latched: Vec<PluginId>,
 }
 
 impl<C: Clock + Clone> BudgetTracker<C> {
@@ -176,15 +192,14 @@ impl<C: Clock + Clone> BudgetTracker<C> {
     /// [`BudgetTracker::new`] with a strike policy of its own.
     pub fn with_policy(clock: C, limits: BudgetLimits, policy: StrikePolicy) -> Self {
         Self {
-            supervisor: StrikeSupervisor::new(policy, clock.clone()),
             clock,
             limits,
+            policy,
             next_token: 1,
             running: Vec::new(),
-            overruns: 0,
-            per_generation: HashMap::new(),
+            accounts: HashMap::new(),
             init_overran: HashSet::new(),
-            last: None,
+            latched: Vec::new(),
         }
     }
 
@@ -193,12 +208,23 @@ impl<C: Clock + Clone> BudgetTracker<C> {
         self.limits = limits;
     }
 
-    /// Starts watching a callback (or, when `init`, a generation's `init`); the token ends the watch.
-    pub fn enter(&mut self, generation: u64, what: impl Into<Arc<str>>, init: bool) -> u64 {
+    fn account(&mut self, plugin: PluginId) -> &mut Account<C> {
+        let (policy, clock) = (self.policy, &self.clock);
+        self.accounts.entry(plugin).or_insert_with(|| Account {
+            supervisor: StrikeSupervisor::new(policy, clock.clone()),
+            overruns: 0,
+            per_generation: HashMap::new(),
+            last: None,
+        })
+    }
+
+    /// Starts watching a callback of `plugin` (or, when `init`, a generation's `init`); the token ends the watch.
+    pub fn enter(&mut self, plugin: PluginId, generation: u64, what: impl Into<Arc<str>>, init: bool) -> u64 {
         let token = self.next_token;
         self.next_token += 1;
         self.running.push(WatchedCall {
             token,
+            plugin,
             generation,
             what: what.into(),
             since: self.clock.now(),
@@ -215,13 +241,15 @@ impl<C: Clock + Clone> BudgetTracker<C> {
         let running = self.running.swap_remove(position);
         Some(WatchEnded {
             ran: self.clock.now().saturating_sub(running.since),
+            plugin: running.plugin,
             generation: running.generation,
             what: running.what,
             struck: running.struck,
         })
     }
 
-    /// Counts a strike for every watched callback that has run past its limit and has not struck yet, and says what struck.
+    /// Counts a strike against its plugin for every watched callback that has run past its limit and has not struck yet, and
+    /// says what struck.
     pub fn sweep(&mut self) -> Vec<BudgetOverrun> {
         let now = self.clock.now();
         let mut struck = Vec::new();
@@ -229,6 +257,7 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             if !running.struck && now.saturating_sub(running.since) >= running.limit {
                 running.struck = true;
                 struck.push((
+                    running.plugin,
                     running.generation,
                     running.what.to_string(),
                     running.limit,
@@ -238,27 +267,32 @@ impl<C: Clock + Clone> BudgetTracker<C> {
         }
         struck
             .into_iter()
-            .map(|(generation, what, limit, init)| {
-                self.overruns += 1;
-                let degraded_before = matches!(self.supervisor.health(), Health::Degraded { .. });
-                let action = self.supervisor.record_fault(GenerationFault::Budget);
-                let degraded_now = matches!(self.supervisor.health(), Health::Degraded { .. });
-                if !degraded_before {
-                    *self.per_generation.entry(generation).or_default() += 1;
-                }
+            .map(|(plugin, generation, what, limit, init)| {
                 if init {
                     self.init_overran.insert(generation);
                 }
+                let account = self.account(plugin);
+                account.overruns += 1;
+                let degraded_before = matches!(account.supervisor.health(), Health::Degraded { .. });
+                let action = account.supervisor.record_fault(GenerationFault::Budget);
+                let degraded_now = matches!(account.supervisor.health(), Health::Degraded { .. });
+                if !degraded_before {
+                    *account.per_generation.entry(generation).or_default() += 1;
+                }
                 let overrun = BudgetOverrun {
+                    plugin,
                     generation,
                     what,
                     limit,
                     init,
-                    strikes: self.supervisor.strikes(),
+                    strikes: account.supervisor.strikes(),
                     latched: degraded_now && !degraded_before && action == FaultAction::GiveUp,
                     uncounted: degraded_before,
                 };
-                self.last = Some(overrun.to_string());
+                account.last = Some(overrun.to_string());
+                if overrun.latched {
+                    self.latched.push(plugin);
+                }
                 overrun
             })
             .collect()
@@ -274,54 +308,179 @@ impl<C: Clock + Clone> BudgetTracker<C> {
             .min()
     }
 
-    /// Whether the plugin is degraded.
-    pub fn degraded(&self) -> bool {
-        matches!(self.supervisor.health(), Health::Degraded { .. })
+    /// Whether `plugin` is degraded: it latched and has not started again since.
+    pub fn degraded(&self, plugin: PluginId) -> bool {
+        self.accounts
+            .get(&plugin)
+            .is_some_and(|account| matches!(account.supervisor.health(), Health::Degraded { .. }))
     }
 
-    /// A deliberate reload: the strikes and the degraded state are cleared.
-    pub fn user_reload(&mut self) {
-        self.supervisor.user_reload();
+    /// The plugins that latched degraded since the last call, each once, in the order they latched.
+    pub fn take_degraded(&mut self) -> Vec<PluginId> {
+        std::mem::take(&mut self.latched)
+    }
+
+    /// `plugin` starts again (after its back-off, a `config.kdl` save, an edit or a rebuild): its new generation has no strikes.
+    pub fn restarted(&mut self, plugin: PluginId) {
+        if let Some(account) = self.accounts.get_mut(&plugin) {
+            account.supervisor.user_reload();
+        }
+        self.latched.retain(|latched| *latched != plugin);
     }
 
     /// Why `generation` may not take over a reload, `None` when it may: its `init` ran past the init limit.
     pub fn vet(&self, generation: u64) -> Option<String> {
         self.init_overran.contains(&generation).then(|| {
             format!(
-                "had an init that held the plugin thread past the {:?} init budget, so it does not replace the generation that was serving",
+                "had an init that held the plugin host thread past the {:?} init budget, so it does not replace the generation that was serving",
                 self.limits.init
             )
         })
     }
 
-    /// Forgets everything: for a new plugin instance.
+    /// Forgets everything: for a new plugin host.
     pub fn reset(&mut self) {
         self.running.clear();
-        self.supervisor.user_reload();
-        self.overruns = 0;
-        self.per_generation.clear();
+        self.accounts.clear();
         self.init_overran.clear();
-        self.last = None;
+        self.latched.clear();
     }
 
-    /// What the status shows.
-    pub fn status(&self) -> BudgetStatus {
+    /// What `plugin`'s status shows.
+    pub fn status(&self, plugin: PluginId) -> BudgetStatus {
         let now = self.clock.now();
-        let mut by_generation: Vec<(u64, u64)> = self.per_generation.iter().map(|(g, n)| (*g, *n)).collect();
+        let account = self.accounts.get(&plugin);
+        let mut by_generation: Vec<(u64, u64)> = account
+            .map(|account| account.per_generation.iter().map(|(g, n)| (*g, *n)).collect())
+            .unwrap_or_default();
         by_generation.sort_unstable();
         BudgetStatus {
             limits: self.limits,
-            degraded: self.degraded(),
-            strikes: self.supervisor.strikes(),
-            overruns: self.overruns,
+            degraded: self.degraded(plugin),
+            strikes: account.map_or(0, |account| account.supervisor.strikes()),
+            overruns: account.map_or(0, |account| account.overruns),
             by_generation,
-            last: self.last.clone(),
+            last: account.and_then(|account| account.last.clone()),
             stuck: self
                 .running
                 .iter()
-                .filter(|running| running.struck)
+                .filter(|running| running.struck && running.plugin == plugin)
                 .map(|running| (running.what.to_string(), now.saturating_sub(running.since)))
                 .max_by_key(|(_, ran)| *ran),
+        }
+    }
+}
+
+// ---- when a degraded plugin starts again -------------------------------------------------------------------------------
+
+/// The back-off after the first degradation; each later one doubles it, up to [`BACKOFF_MAX`].
+pub const BACKOFF_FIRST: Duration = Duration::from_secs(1);
+
+/// The longest back-off.
+pub const BACKOFF_MAX: Duration = Duration::from_secs(4);
+
+/// The span in which the third degradation of a plugin gives up.
+pub const GIVE_UP_WINDOW: Duration = Duration::from_secs(30);
+
+/// The degradations inside [`GIVE_UP_WINDOW`] that give up.
+pub const GIVE_UP_AFTER: usize = 3;
+
+/// What becomes of a plugin that was just degraded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// It loads again after this back-off, unless a `config.kdl` reload comes first.
+    RestartIn(Duration),
+    /// The third degradation within 30 s: it stays `failed` until its block is edited or its watched file changes.
+    GiveUp,
+}
+
+/// One plugin's restarts.
+#[derive(Default)]
+struct Backoff {
+    /// When it degraded, inside the give-up window, oldest first.
+    degradations: VecDeque<Duration>,
+    /// How many back-offs it has had since the last `config.kdl` reload: the next one is `BACKOFF_FIRST << step`.
+    step: u32,
+    /// When its restart is due, on the clock.
+    due: Option<Duration>,
+}
+
+/// When each degraded plugin loads again: a back-off of 1 s, then 2 s, then 4 s, or the next `config.kdl` reload, whichever
+/// comes first; the third degradation within 30 s gives up. Pure over a [`Clock`]; the plugin host owns one.
+pub struct Restarts<C: Clock> {
+    clock: C,
+    plugins: HashMap<PluginId, Backoff>,
+}
+
+impl<C: Clock> Restarts<C> {
+    /// No plugin degraded.
+    pub fn new(clock: C) -> Self {
+        Self {
+            clock,
+            plugins: HashMap::new(),
+        }
+    }
+
+    /// `plugin` was degraded now: when it loads again, or that it gives up.
+    pub fn degraded(&mut self, plugin: PluginId) -> Verdict {
+        let now = self.clock.now();
+        let backoff = self.plugins.entry(plugin).or_default();
+        while backoff
+            .degradations
+            .front()
+            .is_some_and(|at| now.saturating_sub(*at) >= GIVE_UP_WINDOW)
+        {
+            backoff.degradations.pop_front();
+        }
+        backoff.degradations.push_back(now);
+        if backoff.degradations.len() >= GIVE_UP_AFTER {
+            backoff.due = None;
+            return Verdict::GiveUp;
+        }
+        let wait = BACKOFF_FIRST
+            .checked_mul(1 << backoff.step.min(8))
+            .map_or(BACKOFF_MAX, |wait| wait.min(BACKOFF_MAX));
+        backoff.step += 1;
+        backoff.due = Some(now + wait);
+        Verdict::RestartIn(wait)
+    }
+
+    /// How long until `plugin`'s restart, if one is due.
+    pub fn until(&self, plugin: PluginId) -> Option<Duration> {
+        let due = self.plugins.get(&plugin)?.due?;
+        Some(due.saturating_sub(self.clock.now()))
+    }
+
+    /// The plugins whose back-off has passed, in plugin order; each is taken once.
+    pub fn due_now(&mut self) -> Vec<PluginId> {
+        let now = self.clock.now();
+        let mut due: Vec<PluginId> = self
+            .plugins
+            .iter_mut()
+            .filter_map(|(plugin, backoff)| {
+                backoff.due.is_some_and(|due| due <= now).then(|| {
+                    backoff.due = None;
+                    *plugin
+                })
+            })
+            .collect();
+        due.sort_unstable();
+        due
+    }
+
+    /// `plugin` loaded again some other way (an edit of its block, a rebuild it watched) or was switched off: no restart is due.
+    pub fn cancel(&mut self, plugin: PluginId) {
+        if let Some(backoff) = self.plugins.get_mut(&plugin) {
+            backoff.due = None;
+        }
+    }
+
+    /// `config.kdl` was reloaded or saved: every degraded plugin loads again now, so no restart stays due, and the back-off starts
+    /// from [`BACKOFF_FIRST`] again. The degradations stay counted for the give-up rule.
+    pub fn config_reloaded(&mut self) {
+        for backoff in self.plugins.values_mut() {
+            backoff.due = None;
+            backoff.step = 0;
         }
     }
 }
@@ -386,26 +545,41 @@ fn watchdog() {
     }
 }
 
-/// The log lines of one strike. Logged once per callback: the sweep marks it.
+/// The name a log line gives the plugin of `generation`: its name in `config.kdl`, or its number when the generation has none.
+fn plugin_name(generation: u64, plugin: PluginId) -> String {
+    crate::registry::HOST
+        .info(generation)
+        .map(|info| info.plugin_name.clone())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("#{plugin}"))
+}
+
+/// The log lines of one strike. Logged once per callback: the sweep marks it. The line's `plugin` field names the plugin, so
+/// `gnoblinctl log --plugin NAME` finds it.
 fn report(overrun: &BudgetOverrun) {
     let what = if overrun.init { "init" } else { "callback" };
+    let name = plugin_name(overrun.generation, overrun.plugin);
     if overrun.uncounted {
         log::error!(
+            plugin = name.as_str(),
             generation = overrun.generation,
-            "the {what} {overrun}: the plugin is degraded already, so this is not counted again"
+            "the plugin {name}: the {what} {overrun}; the plugin is degraded already, so this is not counted again"
         );
     } else if overrun.latched {
         log::error!(
+            plugin = name.as_str(),
             generation = overrun.generation,
-            "the {what} {overrun}: strike {} within 30 s, so the plugin is DEGRADED: its own reload requests are refused and the \
-             last good generation keeps running until `gnoblinctl plugin reload` or the cool-down",
+            "the plugin {name}: the {what} {overrun}; strike {} within 30 s, so the plugin is DEGRADED: its generation \
+             retires once the callback returns, and it restarts after a back-off or at the next config.kdl save; the other \
+             plugins run on",
             overrun.strikes
         );
     } else {
         log::error!(
+            plugin = name.as_str(),
             generation = overrun.generation,
-            "the {what} {overrun}: strike {} within 30 s (three latch the plugin degraded); a native callback cannot be \
-             interrupted, so the plugin thread stays held until it returns",
+            "the plugin {name}: the {what} {overrun}; strike {} within 30 s (three degrade the plugin); a native callback \
+             cannot be interrupted, so the plugin host thread stays held until it returns",
             overrun.strikes
         );
     }
@@ -420,9 +594,11 @@ impl Drop for BudgetWatch {
         let Some(token) = self.0.take() else { return };
         let finished = tracker().leave(token);
         if let Some(finished) = finished.filter(|finished| finished.struck) {
+            let name = plugin_name(finished.generation, finished.plugin);
             log::warn!(
+                plugin = name.as_str(),
                 generation = finished.generation,
-                "{} of generation {} returned after {:.1?}",
+                "the plugin {name}: {} of generation {} returned after {:.1?}",
                 finished.what,
                 finished.generation,
                 finished.ran
@@ -433,10 +609,12 @@ impl Drop for BudgetWatch {
 
 fn enter(generation: u64, what: &Arc<str>, init: bool) -> BudgetWatch {
     ensure_watchdog();
+    // Read before the tracker's lock: the generation table has a lock of its own.
+    let plugin = crate::registry::plugin_of(generation).unwrap_or(0);
     let (token, first) = {
         let mut tracker = tracker();
         let first = tracker.next_deadline().is_none();
-        (tracker.enter(generation, Arc::clone(what), init), first)
+        (tracker.enter(plugin, generation, Arc::clone(what), init), first)
     };
     if first {
         shared().wake.notify_one();
@@ -468,19 +646,24 @@ pub(crate) fn init_ended(generation: u64) {
     drop(guard);
 }
 
-/// The budget status of this process's plugin.
-pub fn status() -> BudgetStatus {
-    tracker().status()
+/// The budget status of `plugin`.
+pub fn status(plugin: PluginId) -> BudgetStatus {
+    tracker().status(plugin)
 }
 
-/// Whether the plugin is degraded.
-pub fn degraded() -> bool {
-    tracker().degraded()
+/// Whether `plugin` is degraded.
+pub fn degraded(plugin: PluginId) -> bool {
+    tracker().degraded(plugin)
 }
 
-/// A deliberate reload is about to run: the strikes and the degraded state are cleared.
-pub fn user_reload() {
-    tracker().user_reload();
+/// The plugins that latched degraded since the last call: the plugin host retires each of them.
+pub fn take_degraded() -> Vec<PluginId> {
+    tracker().take_degraded()
+}
+
+/// `plugin` starts again: its new generation has no strikes.
+pub fn restarted(plugin: PluginId) {
+    tracker().restarted(plugin);
 }
 
 /// Why `generation` may not take over a reload, `None` when it may.
@@ -495,7 +678,7 @@ pub fn set_limits(limits: BudgetLimits) {
     shared().wake.notify_one();
 }
 
-/// Forgets every strike and watch: a new plugin instance starts clean.
+/// Forgets every strike and watch: a new plugin host starts clean.
 pub fn reset() {
     tracker().reset();
 }
@@ -506,7 +689,7 @@ mod tests {
 
     use gnoblin_plugin_host::supervisor::ManualClock;
 
-    use super::{BudgetLimits, BudgetTracker};
+    use super::{BudgetLimits, BudgetTracker, Restarts, Verdict};
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -519,26 +702,41 @@ mod tests {
         (BudgetTracker::new(clock.clone(), BudgetLimits::default()), clock)
     }
 
+    /// One callback of `plugin` in `generation` that runs `ran` and returns.
+    fn overrun(
+        tracker: &mut BudgetTracker<ManualClock>,
+        clock: &ManualClock,
+        plugin: u64,
+        generation: u64,
+        ran: Duration,
+    ) {
+        let token = tracker.enter(plugin, generation, "timer_add", false);
+        clock.advance(ran);
+        tracker.sweep();
+        tracker.leave(token);
+    }
+
     #[test]
     fn a_callback_inside_its_budget_is_not_a_strike() {
         let (mut tracker, clock) = tracker();
-        let token = tracker.enter(1, "timer_add", false);
+        let token = tracker.enter(1, 1, "timer_add", false);
         clock.advance(Duration::from_millis(1999));
         assert!(tracker.sweep().is_empty());
         let finished = tracker.leave(token).expect("it was running");
         assert!(!finished.struck);
         assert_eq!(finished.ran, Duration::from_millis(1999));
-        assert_eq!(tracker.status().overruns, 0);
+        assert_eq!(tracker.status(1).overruns, 0);
     }
 
     #[test]
     fn a_callback_past_the_budget_strikes_once_while_it_is_still_running() {
         let (mut tracker, clock) = tracker();
-        let token = tracker.enter(7, "on_signal window.request", false);
+        let token = tracker.enter(3, 7, "on_signal window.request", false);
         assert_eq!(tracker.next_deadline(), Some(secs(2)));
         clock.advance(secs(2));
         let overruns = tracker.sweep();
         assert_eq!(overruns.len(), 1, "{overruns:?}");
+        assert_eq!(overruns[0].plugin, 3);
         assert_eq!(overruns[0].generation, 7);
         assert_eq!(overruns[0].what, "on_signal window.request");
         assert_eq!(overruns[0].strikes, 1);
@@ -551,20 +749,22 @@ mod tests {
             None,
             "a callback that struck is not waited for again"
         );
-        let status = tracker.status();
+        let status = tracker.status(3);
         assert_eq!(status.strikes, 1);
         assert_eq!(status.stuck.as_ref().map(|stuck| stuck.1), Some(secs(22)));
+        assert!(tracker.status(4).stuck.is_none(), "another plugin is not stuck");
         let finished = tracker.leave(token).expect("running");
         assert!(finished.struck);
+        assert_eq!(finished.plugin, 3);
         assert_eq!(finished.ran, secs(22));
-        assert!(tracker.status().stuck.is_none());
+        assert!(tracker.status(3).stuck.is_none());
     }
 
     #[test]
-    fn three_strikes_in_thirty_seconds_latch_degraded_and_a_deliberate_reload_clears_it() {
+    fn three_strikes_in_thirty_seconds_degrade_the_plugin_once_and_a_restart_clears_its_strikes() {
         let (mut tracker, clock) = tracker();
         for strike in 1..=3 {
-            let token = tracker.enter(4, "timer_add", false);
+            let token = tracker.enter(2, 4, "timer_add", false);
             clock.advance(secs(3));
             let overruns = tracker.sweep();
             assert_eq!(overruns.len(), 1);
@@ -573,58 +773,80 @@ mod tests {
             tracker.leave(token);
             clock.advance(secs(1));
         }
-        assert!(tracker.degraded());
-        assert_eq!(tracker.status().by_generation, [(4, 3)]);
-        // A fourth overrun while degraded is seen but not counted.
-        let token = tracker.enter(4, "timer_add", false);
+        assert!(tracker.degraded(2));
+        assert_eq!(tracker.status(2).by_generation, [(4, 3)]);
+        // The host takes the plugin once.
+        assert_eq!(tracker.take_degraded(), [2]);
+        assert!(tracker.take_degraded().is_empty());
+        // A fourth overrun while degraded (a callback that was already running) is seen but not counted, and latches nothing.
+        let token = tracker.enter(2, 4, "timer_add", false);
         clock.advance(secs(3));
         let overruns = tracker.sweep();
         assert!(overruns[0].uncounted && !overruns[0].latched, "{overruns:?}");
         tracker.leave(token);
-        assert_eq!(tracker.status().by_generation, [(4, 3)]);
-        assert_eq!(tracker.status().overruns, 4);
+        assert!(tracker.take_degraded().is_empty());
+        assert_eq!(tracker.status(2).by_generation, [(4, 3)]);
+        assert_eq!(tracker.status(2).overruns, 4);
 
-        tracker.user_reload();
-        assert!(!tracker.degraded());
-        assert_eq!(tracker.status().strikes, 0);
+        tracker.restarted(2);
+        assert!(!tracker.degraded(2));
+        assert_eq!(tracker.status(2).strikes, 0);
+        assert_eq!(tracker.status(2).overruns, 4, "what it overran stays in its account");
+    }
+
+    #[test]
+    fn strikes_are_counted_per_plugin_so_one_plugins_overruns_never_degrade_another() {
+        let (mut tracker, clock) = tracker();
+        // Two plugins, two strikes each, interleaved inside one 30 s window: four overruns, and neither plugin has three.
+        for _ in 0..2 {
+            overrun(&mut tracker, &clock, 1, 10, secs(3));
+            overrun(&mut tracker, &clock, 2, 20, secs(3));
+        }
+        assert!(!tracker.degraded(1) && !tracker.degraded(2));
+        assert!(tracker.take_degraded().is_empty());
+        assert_eq!((tracker.status(1).strikes, tracker.status(2).strikes), (2, 2));
+        // A third for plugin 2 degrades plugin 2 alone.
+        overrun(&mut tracker, &clock, 2, 20, secs(3));
+        assert!(tracker.degraded(2));
+        assert!(!tracker.degraded(1));
+        assert_eq!(tracker.take_degraded(), [2]);
+        assert_eq!(tracker.status(1).strikes, 2);
+        assert!(!tracker.status(1).to_string().contains("DEGRADED"));
+        assert!(
+            tracker
+                .status(2)
+                .last
+                .as_deref()
+                .is_some_and(|last| last.contains("generation 20"))
+        );
+        assert!(
+            tracker
+                .status(1)
+                .last
+                .as_deref()
+                .is_some_and(|last| last.contains("generation 10"))
+        );
     }
 
     #[test]
     fn strikes_older_than_the_window_do_not_latch() {
         let (mut tracker, clock) = tracker();
         for _ in 0..2 {
-            let token = tracker.enter(1, "timer_add", false);
-            clock.advance(secs(3));
-            tracker.sweep();
-            tracker.leave(token);
+            overrun(&mut tracker, &clock, 1, 1, secs(3));
         }
         clock.advance(secs(30));
-        let token = tracker.enter(1, "timer_add", false);
+        let token = tracker.enter(1, 1, "timer_add", false);
         clock.advance(secs(3));
         let overruns = tracker.sweep();
         tracker.leave(token);
         assert_eq!(overruns[0].strikes, 1, "the first two aged out");
-        assert!(!tracker.degraded());
-    }
-
-    #[test]
-    fn the_latch_lapses_after_the_cool_down() {
-        let (mut tracker, clock) = tracker();
-        for _ in 0..3 {
-            let token = tracker.enter(1, "timer_add", false);
-            clock.advance(secs(3));
-            tracker.sweep();
-            tracker.leave(token);
-        }
-        assert!(tracker.degraded());
-        clock.advance(secs(301));
-        assert!(!tracker.degraded());
+        assert!(!tracker.degraded(1));
     }
 
     #[test]
     fn an_init_has_its_own_limit_and_a_generation_whose_init_overran_may_not_take_over() {
         let (mut tracker, clock) = tracker();
-        let token = tracker.enter(9, "init", true);
+        let token = tracker.enter(1, 9, "init", true);
         clock.advance(secs(4));
         assert!(tracker.sweep().is_empty(), "an init may use five seconds");
         clock.advance(secs(1));
@@ -638,15 +860,15 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_forgets_the_instance() {
+    fn a_reset_forgets_every_plugin() {
         let (mut tracker, clock) = tracker();
-        let token = tracker.enter(1, "init", true);
+        let token = tracker.enter(1, 1, "init", true);
         clock.advance(secs(6));
         tracker.sweep();
         tracker.leave(token);
         tracker.reset();
         assert_eq!(tracker.vet(1), None);
-        let status = tracker.status();
+        let status = tracker.status(1);
         assert_eq!((status.overruns, status.strikes, status.last), (0, 0, None));
     }
 
@@ -654,14 +876,75 @@ mod tests {
     fn the_status_says_what_a_person_needs() {
         let (mut tracker, clock) = tracker();
         for _ in 0..3 {
-            let token = tracker.enter(2, "timer_add", false);
-            clock.advance(secs(3));
-            tracker.sweep();
-            tracker.leave(token);
+            overrun(&mut tracker, &clock, 5, 2, secs(3));
         }
-        let text = tracker.status().to_string();
+        let text = tracker.status(5).to_string();
         assert!(text.contains("3 strike(s)"), "{text}");
         assert!(text.contains("DEGRADED"), "{text}");
+        assert!(text.contains("restarts after a back-off"), "{text}");
         assert!(text.contains("timer_add of generation 2"), "{text}");
+    }
+
+    #[test]
+    fn a_degraded_plugin_restarts_after_one_then_two_seconds_and_the_third_degradation_in_thirty_seconds_gives_up() {
+        let clock = ManualClock::default();
+        clock.advance(secs(60));
+        let mut restarts = Restarts::new(clock.clone());
+        assert_eq!(restarts.degraded(7), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.until(7), Some(secs(1)));
+        clock.advance(Duration::from_millis(999));
+        assert!(restarts.due_now().is_empty(), "not before its back-off");
+        clock.advance(Duration::from_millis(1));
+        assert_eq!(restarts.due_now(), [7]);
+        assert!(restarts.due_now().is_empty(), "taken once");
+        assert_eq!(restarts.until(7), None);
+
+        clock.advance(secs(5));
+        assert_eq!(restarts.degraded(7), Verdict::RestartIn(secs(2)));
+        clock.advance(secs(2));
+        assert_eq!(restarts.due_now(), [7]);
+
+        clock.advance(secs(5));
+        assert_eq!(
+            restarts.degraded(7),
+            Verdict::GiveUp,
+            "the third degradation within 30 s"
+        );
+        assert_eq!(restarts.until(7), None);
+        clock.advance(secs(10));
+        assert!(restarts.due_now().is_empty());
+    }
+
+    #[test]
+    fn the_back_off_doubles_up_to_four_seconds_while_degradations_are_spread_out() {
+        let clock = ManualClock::default();
+        let mut restarts = Restarts::new(clock.clone());
+        for wait in [1, 2, 4, 4] {
+            assert_eq!(restarts.degraded(3), Verdict::RestartIn(secs(wait)));
+            clock.advance(secs(wait));
+            assert_eq!(restarts.due_now(), [3]);
+            // Out of the give-up window before the next one.
+            clock.advance(secs(31));
+        }
+    }
+
+    #[test]
+    fn a_config_reload_comes_first_clears_the_back_off_and_keeps_the_give_up_count() {
+        let clock = ManualClock::default();
+        let mut restarts = Restarts::new(clock.clone());
+        assert_eq!(restarts.degraded(1), Verdict::RestartIn(secs(1)));
+        assert_eq!(restarts.degraded(2), Verdict::RestartIn(secs(1)));
+        // A save of config.kdl: both load now, and no restart stays due.
+        restarts.config_reloaded();
+        assert_eq!(restarts.until(1), None);
+        clock.advance(secs(10));
+        assert!(restarts.due_now().is_empty());
+        // The back-off starts at one second again.
+        assert_eq!(restarts.degraded(1), Verdict::RestartIn(secs(1)));
+        // But the degradations still count: plugin 1 has had two in 30 s, so its third gives up.
+        restarts.cancel(1);
+        assert_eq!(restarts.degraded(1), Verdict::GiveUp);
+        // Plugin 2 has its own count.
+        assert_eq!(restarts.degraded(2), Verdict::RestartIn(secs(1)));
     }
 }

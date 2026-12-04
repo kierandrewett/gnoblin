@@ -104,10 +104,10 @@ pub fn reset_session() {
     crate::document::reset();
 }
 
-/// What the callback budget has seen: the limits, the strikes, whether the plugin is degraded, and what ran past its limit last.
-/// The summary of `gnoblinctl plugin status` carries the same text. See [`crate::budget`].
-pub fn budget_status() -> crate::budget::BudgetStatus {
-    crate::budget::status()
+/// What the callback budget has seen of `plugin`: the limits, its strikes, whether it is degraded, and what of it ran past its limit
+/// last. Its row in `gnoblinctl plugin list` carries the same text. See [`crate::budget`].
+pub fn budget_status(plugin: PluginId) -> crate::budget::BudgetStatus {
+    crate::budget::status(plugin)
 }
 
 /// Replaces the callback budget's limits (the design's are 2 s for a callback and 5 s for an `init`): for the tests and the scenario

@@ -294,10 +294,19 @@ fn callbacks_past_the_two_second_budget_strike_and_three_in_thirty_seconds_degra
         line.contains("strike 3 within 30 s") && line.contains("DEGRADED")
     });
 
-    // The plugin still serves (its timer runs) in the generation it started with, and the compositor runs on.
-    assert_eq!(
-        wait_plugin_state(&mut session, "fixture_plugin_fault", "running")["generation"],
-        before
+    // Degraded, the plugin's generation retires once the third slow callback returns, and after a back-off of 1 s the plugin loads
+    // again by itself, in a new generation with no strikes. The compositor runs on.
+    session.wait_log("the host retires the degraded plugin", |line| {
+        line.contains("the plugin fixture_plugin_fault is degraded and its generation retired")
+            && line.contains("restarts in 1 s")
+    });
+    session.wait_log("the restart is logged", |line| {
+        line.contains("the plugin fixture_plugin_fault loads again: its back-off has passed")
+    });
+    let again = wait_plugin_state(&mut session, "fixture_plugin_fault", "running");
+    assert!(
+        again["generation"].as_u64() > before.as_u64(),
+        "a new generation: {before} then {again}"
     );
     assert!(
         session.exited().is_none(),

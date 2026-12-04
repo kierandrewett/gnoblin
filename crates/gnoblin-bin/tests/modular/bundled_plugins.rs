@@ -10,12 +10,14 @@
 //!   Turned on again, `workspace-switcher` adopts the workspaces it made before instead of making them twice.
 //! - A layout a plugin set on a workspace goes with the plugin: the workspace stays, falls back to the default layout, and calls
 //!   none of the retired plugin's code.
+//! - A plugin whose callbacks run past the budget three times in 30 s is `degraded`: its generation retires and it loads again by
+//!   itself after a back-off of 1 s, or as soon as `config.kdl` is saved; the bundled plugins run on throughout.
 
 use std::time::Duration;
 
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    Gnoblin, Home, Launch, Pointer, Prefix, Typist, plugin_row, plugin_rows, save_over, screen_size,
+    Gnoblin, Home, Launch, Pointer, Prefix, Typist, plugin_row, plugin_rows, plugins, save_over, screen_size,
     staged_library_path, std_plugins, wait_plugin_state,
 };
 
@@ -351,4 +353,84 @@ fn a_layout_a_plugin_set_on_a_workspace_goes_with_the_plugin_and_the_workspace_f
         "no layout calls the retired plugin:\n{log}"
     );
     assert!(session.exited().is_none(), "{log}");
+}
+
+/// Every bundled plugin runs.
+#[track_caller]
+fn bundled_run(session: &Gnoblin) {
+    for name in gnoblin_kdl::BUNDLED {
+        let row = plugin_row(session, name).unwrap_or_else(|| panic!("{name} is listed"));
+        assert_eq!(row["state"], "running", "{row}");
+    }
+}
+
+/// Has the fault fixture of `session` run three callbacks of 2.4 s, one after the other: three strikes against its 2 s budget.
+fn three_slow_callbacks(session: &mut Gnoblin, round: &str) {
+    let first = session.log().len();
+    for strike in 1..=3 {
+        session.command("slow", "2400");
+        let wanted = format!("strike {strike} within 30 s");
+        session.wait_for(&format!("{round}: strike {strike} is logged"), |session| {
+            session.log()[first..].iter().any(|line| {
+                line.text.contains("the plugin fault: the callback timer_add") && line.text.contains(&wanted)
+            })
+        });
+    }
+}
+
+#[test]
+fn a_plugin_whose_callbacks_overrun_is_degraded_and_restarts_by_itself_or_at_a_save_while_the_others_run_on() {
+    let config = format!(
+        "// every bundled plugin is on\nfault {{\n    path \"{}\"\n}}\n",
+        plugins().fault.display()
+    );
+    let (_prefix, mut session) = start(&config);
+    let before = wait_plugin_state(&mut session, "fault", "running")["generation"]
+        .as_u64()
+        .expect("a generation");
+    bundled_run(&session);
+
+    // Three strikes in 30 s: the plugin is degraded, its generation retired, and plugin list says when it comes back.
+    three_slow_callbacks(&mut session, "first round");
+    let degraded = wait_plugin_state(&mut session, "fault", "degraded");
+    assert_eq!(degraded["generation"], 0, "its generation retired: {degraded}");
+    let error = degraded["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("ran past the 2s budget three times within 30 s") && error.contains("restarting in 1 s"),
+        "{degraded}"
+    );
+    bundled_run(&session);
+
+    // After its back-off it loads again by itself, in a new generation with no strikes.
+    let again = wait_plugin_state(&mut session, "fault", "running");
+    let second = again["generation"].as_u64().expect("a generation");
+    assert!(second > before, "a new generation: {before} then {again}");
+    session.wait_log("the restart says why", |line| {
+        line.contains("the plugin fault loads again: its back-off has passed")
+    });
+    assert!(
+        !again["status"].as_str().unwrap_or_default().contains("DEGRADED"),
+        "{again}"
+    );
+    bundled_run(&session);
+
+    // Degraded again within 30 s: the back-off is 2 s now, and a save of config.kdl before it ends loads the plugin at once.
+    three_slow_callbacks(&mut session, "second round");
+    let degraded = wait_plugin_state(&mut session, "fault", "degraded");
+    assert!(
+        degraded["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("restarting in 2 s")),
+        "{degraded}"
+    );
+    save_over(&config_of(&session), &format!("{config}// saved\n"));
+    session.wait_log("the save loads it before its back-off ends", |line| {
+        line.contains("the plugin fault loads again before its back-off ends: config.kdl was saved")
+    });
+    let third = wait_plugin_state(&mut session, "fault", "running")["generation"]
+        .as_u64()
+        .expect("a generation");
+    assert!(third > second, "a new generation: {second} then {third}");
+    bundled_run(&session);
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }

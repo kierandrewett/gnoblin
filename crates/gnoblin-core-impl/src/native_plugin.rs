@@ -12,11 +12,13 @@
 //!    time, each into a generation chain of its own;
 //! 4. the guardian is told the host is ready;
 //! 5. the thread turns the one dispatch loop that serves every plugin. Between turns it serves each plugin's reload requests (its own,
-//!    and its `watch true` watcher's), and applies an edit of `config.kdl` live: a plugin switched off retires, one switched on loads, a
-//!    changed `path` reloads, a failed plugin whose block changed loads again.
+//!    and its `watch true` watcher's), retires each plugin the callback budget degraded and starts it again after its back-off
+//!    ([`crate::budget`]), and applies an edit of `config.kdl` live: a plugin switched off retires, one switched on loads, a changed
+//!    `path` reloads, a failed plugin whose block changed loads again, and a degraded plugin loads again whatever changed.
 //!
-//! A plugin that fails to load is `failed` with its error, and the others run. Every transition is one log line whose target names
-//! the plugin, and `gnoblinctl plugin list` reads the same rows ([`PluginControl`]).
+//! A plugin that fails to load, or that the budget degraded, is `failed` or `degraded` with its error, and the others run. Every
+//! transition is one log line whose `plugin` field names the plugin, and `gnoblinctl plugin list` reads the same rows
+//! ([`PluginControl`]), with each plugin's callback budget as it is when the list is read.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,9 +31,11 @@ use gnoblin_client::wire::PluginRow;
 use gnoblin_compositor::inproc_shell::{InProcContext, InProcShellSpec, PluginControl, ShellError, ShellReports};
 use gnoblin_kdl::{PluginEntry, PluginSet};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
+use gnoblin_plugin_host::supervisor::SystemClock;
 use gnoblin_plugin_host::watch::ConfigWatcher;
 use gnoblin_tree_client::tree_mirror::{LinkError, TreeLink};
 
+use crate::budget::{Restarts, Verdict};
 use crate::host::{self, AttachMode, PluginId, PluginRef, TreeLinkProvider};
 use crate::{guard, log};
 
@@ -66,12 +70,13 @@ pub(crate) fn spec(command_line: CommandLine) -> InProcShellSpec {
     .with_control(control)
 }
 
-/// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change.
+/// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
+/// its plugin's number so a read adds the callback budget as it is then.
 #[derive(Clone, Default)]
-struct Rows(Arc<Mutex<Vec<PluginRow>>>);
+struct Rows(Arc<Mutex<Vec<(PluginId, PluginRow)>>>);
 
 impl Rows {
-    fn set(&self, rows: Vec<PluginRow>) {
+    fn set(&self, rows: Vec<(PluginId, PluginRow)>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = rows;
     }
 }
@@ -81,7 +86,20 @@ struct Control(Rows);
 
 impl PluginControl for Control {
     fn list(&self) -> Vec<PluginRow> {
-        self.0.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        let rows = self.0.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        rows.into_iter()
+            .map(|(id, mut row)| {
+                let budget = crate::budget::status(id);
+                if budget.overruns > 0 {
+                    if !row.status.is_empty() && !row.status.ends_with('\n') {
+                        row.status.push('\n');
+                    }
+                    row.status.push_str(&budget.to_string());
+                    row.status.push('\n');
+                }
+                row
+            })
+            .collect()
     }
 }
 
@@ -216,6 +234,9 @@ enum State {
     Disabled,
     Missing,
     Running,
+    /// The callback budget struck it out: its generation retired, and it loads again after its back-off or at the next save of
+    /// `config.kdl`, whichever comes first.
+    Degraded,
     Failed,
     /// It asked to exit with code 0. It loads again when its block changes.
     Stopped,
@@ -227,6 +248,7 @@ impl State {
             State::Disabled => "disabled",
             State::Missing => "missing",
             State::Running => "running",
+            State::Degraded => "degraded",
             State::Failed => "failed",
             State::Stopped => "stopped",
         }
@@ -248,28 +270,31 @@ struct Slot {
 }
 
 impl Slot {
-    fn row(&self) -> PluginRow {
-        PluginRow {
-            name: self.entry.name.clone(),
-            state: self.state.as_str().to_owned(),
-            source: self.source.unwrap_or("").to_owned(),
-            path: self
-                .path
-                .as_ref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_default(),
-            generation: self
-                .plugin
-                .as_ref()
-                .and_then(|plugin| plugin.current())
-                .map_or(0, |module| module.generation()),
-            error: self.error.clone().unwrap_or_default(),
-            status: self
-                .plugin
-                .as_ref()
-                .map(|plugin| plugin.controller().status().to_string())
-                .unwrap_or_default(),
-        }
+    fn row(&self) -> (PluginId, PluginRow) {
+        (
+            self.id,
+            PluginRow {
+                name: self.entry.name.clone(),
+                state: self.state.as_str().to_owned(),
+                source: self.source.unwrap_or("").to_owned(),
+                path: self
+                    .path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
+                generation: self
+                    .plugin
+                    .as_ref()
+                    .and_then(|plugin| plugin.current())
+                    .map_or(0, |module| module.generation()),
+                error: self.error.clone().unwrap_or_default(),
+                status: self
+                    .plugin
+                    .as_ref()
+                    .map(|plugin| plugin.controller().status().to_string())
+                    .unwrap_or_default(),
+            },
+        )
     }
 
     /// Retires the running generation, if there is one, and stops watching.
@@ -293,6 +318,8 @@ struct Host {
     ids: HashMap<String, PluginId>,
     next_id: PluginId,
     environment: gnoblin_config::Environment,
+    /// When each degraded plugin loads again.
+    restarts: Restarts<SystemClock>,
 }
 
 impl Host {
@@ -309,6 +336,7 @@ impl Host {
             ids: HashMap::new(),
             next_id: 1,
             environment,
+            restarts: Restarts::new(SystemClock),
         }
     }
 
@@ -353,8 +381,10 @@ impl Host {
         id
     }
 
-    /// Makes the running plugins what `set` says, in its order.
+    /// Makes the running plugins what `set` says, in its order. Every reload or save of `config.kdl` comes here, so a degraded plugin
+    /// loads again now, whatever changed in its block, and its back-off starts over.
     fn apply(&mut self, set: &PluginSet) {
+        self.restarts.config_reloaded();
         let mut old: Vec<Slot> = std::mem::take(&mut self.slots);
         // A plugin no longer in the set (its block was removed) stops first, last loaded first.
         old.retain_mut(|slot| {
@@ -374,6 +404,14 @@ impl Host {
                     let edited = slot.entry != *entry;
                     slot.entry = entry.clone();
                     self.update(&mut slot, edited);
+                    if slot.state == State::Degraded {
+                        let name = slot.entry.name.clone();
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} loads again before its back-off ends: config.kdl was saved"
+                        );
+                        start(&mut slot);
+                    }
                     slot
                 }
                 None => {
@@ -487,7 +525,7 @@ impl Host {
         }
     }
 
-    fn rows(&self) -> Vec<PluginRow> {
+    fn rows(&self) -> Vec<(PluginId, PluginRow)> {
         self.slots.iter().map(Slot::row).collect()
     }
 
@@ -509,8 +547,14 @@ impl Host {
             };
             let name = slot.entry.name.clone();
             if plugin.current().is_none() {
-                // A failed plugin loads again when its watched file changes.
-                if plugin.controller().take_request().is_some() {
+                // A failed or degraded plugin loads again when its watched file changes. A request its retired generation made
+                // before it retired is dropped: a degraded plugin waits for its back-off.
+                if plugin
+                    .controller()
+                    .take_request()
+                    .is_some_and(|trigger| !matches!(trigger, ReloadTrigger::Plugin))
+                {
+                    self.restarts.cancel(slot.id);
                     start(slot);
                     changed = true;
                 }
@@ -569,6 +613,77 @@ impl Host {
         true
     }
 
+    /// The callback budget degraded the plugin `id`: its generation retires (its registrations go, its kept state stays) and it
+    /// loads again after its back-off, or it gives up and is `failed`. Nothing of the other plugins changes. True when it was
+    /// running.
+    fn degrade(&mut self, id: PluginId) -> bool {
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
+            return false;
+        };
+        if slot.state != State::Running {
+            return false;
+        }
+        let Some(plugin) = slot.plugin.as_mut() else {
+            return false;
+        };
+        let removed = plugin.stop();
+        let name = slot.entry.name.as_str();
+        let budget = crate::budget::status(id);
+        let mut why = format!(
+            "its callbacks ran past the {:?} budget three times within 30 s",
+            budget.limits.callback
+        );
+        if let Some(last) = &budget.last {
+            why.push_str(&format!(" (last: {last})"));
+        }
+        match self.restarts.degraded(id) {
+            Verdict::RestartIn(wait) => {
+                slot.state = State::Degraded;
+                slot.error = Some(format!("{why}; restarting in {} s", wait.as_secs()));
+                log::warn!(
+                    plugin = name,
+                    "the plugin {name} is degraded and its generation retired ({removed} registrations removed): {why}; it \
+                     restarts in {} s, or at the next config.kdl save; the others run",
+                    wait.as_secs()
+                );
+            }
+            Verdict::GiveUp => {
+                slot.state = State::Failed;
+                slot.error = Some(format!(
+                    "{why}; it was degraded three times within 30 s and was not restarted: edit its block in config.kdl, or \
+                     rebuild it with `watch true`, to try again"
+                ));
+                log::error!(
+                    plugin = name,
+                    "the plugin {name} was degraded three times within 30 s and is not restarted ({removed} registrations \
+                     removed): {why}; edit its block in config.kdl, or rebuild it with `watch true`, to try again; the others run"
+                );
+            }
+        }
+        true
+    }
+
+    /// Starts each degraded plugin whose back-off has passed. True when one did.
+    fn restart_due(&mut self) -> bool {
+        let mut changed = false;
+        for id in self.restarts.due_now() {
+            let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
+                continue;
+            };
+            if slot.state != State::Degraded {
+                continue;
+            }
+            let name = slot.entry.name.clone();
+            log::info!(
+                plugin = name.as_str(),
+                "the plugin {name} loads again: its back-off has passed"
+            );
+            start(slot);
+            changed = true;
+        }
+        changed
+    }
+
     /// Stops every plugin, the last loaded first.
     fn stop(&mut self) {
         for slot in self.slots.iter_mut().rev() {
@@ -577,12 +692,16 @@ impl Host {
     }
 }
 
-/// Starts the slot's plugin: `running`, or `failed` with the loader's text. The other plugins are untouched either way.
+/// Starts the slot's plugin: `running`, or `failed` with the loader's text. The other plugins are untouched either way. A plugin
+/// that starts afresh (after a failure, a degradation or an exit) starts with no strikes against its callback budget.
 fn start(slot: &mut Slot) {
     let name = slot.entry.name.clone();
     let Some(plugin) = slot.plugin.as_mut() else {
         return;
     };
+    if plugin.current().is_none() {
+        crate::budget::restarted(slot.id);
+    }
     match plugin.start() {
         Ok(generation) => {
             slot.state = State::Running;
@@ -667,7 +786,8 @@ fn serve(
     outcome
 }
 
-/// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit stops alone.
+/// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit, or that the callback budget degrades, stops
+/// alone.
 fn turn_until_done(
     plugins: &mut Host,
     rows: &Rows,
@@ -684,6 +804,10 @@ fn turn_until_done(
         for (plugin, code) in host::take_exit_requests() {
             changed |= plugins.exited(plugin, code);
         }
+        for plugin in crate::budget::take_degraded() {
+            changed |= plugins.degrade(plugin);
+        }
+        changed |= plugins.restart_due();
         changed |= plugins.serve_requests();
         if config_changes.take_request().is_some() {
             log::info!("config.kdl changed: applying its plugin set");
