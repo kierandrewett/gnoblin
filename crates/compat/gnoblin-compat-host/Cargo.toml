@@ -33,6 +33,8 @@ gnoblin-compat-x11-xsettings = { path = "../gnoblin-compat-x11-xsettings" }
 # environment the settings are exported into.
 gnoblin-compositor = { path = "../../gnoblin-compositor", default-features = false }
 gnoblin-session = { path = "../../gnoblin-session" }
+# The guardian names the configuration it locates (`gnoblin --config FILE` or `config.kdl`) when it exports the settings.
+gnoblin-config = { path = "../../gnoblin-config" }
 # The services role's linked-agent contract and the GeoClue agent the role always links.
 gnoblin-services-role = { path = "../../gnoblin-services-role" }
 gnoblin-log = { path = "../../gnoblin-log" }

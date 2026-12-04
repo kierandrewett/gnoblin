@@ -7,9 +7,9 @@
 //!    tree opens it;
 //! 2. std is opened on a context of the host's own that never retires ([`crate::std_host::install`]): its one object model (windows,
 //!    outputs, workspaces) is shared by every plugin and outlives each of them;
-//! 3. the plugin set is read from `config.kdl` (bundled plugins first, then the blocks in the order they were written, then the plugins
-//!    named with `--plugin`), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and the plugins load one at a
-//!    time, each into a generation chain of its own;
+//! 3. the plugin set is read from the session's configuration (`gnoblin --config FILE`, else `config.kdl`: bundled plugins first,
+//!    then the blocks in the order they were written), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and
+//!    the plugins load one at a time, each into a generation chain of its own;
 //! 4. the guardian is told the host is ready;
 //! 5. the thread turns the one dispatch loop that serves every plugin. Between turns it serves each plugin's reload requests (its own,
 //!    and its `watch true` watcher's), retires each plugin the callback budget degraded and starts it again after its back-off
@@ -53,23 +53,11 @@ const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DE
 /// How long a watcher thread waits for a change before it looks at whether it should end.
 const WATCH_TURN: Duration = Duration::from_millis(200);
 
-/// The plugins named on the command line (`gnoblin --plugin PATH`), loaded after the set `config.kdl` makes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommandLine {
-    /// Each plugin file, in the order given.
-    pub plugins: Vec<PathBuf>,
-    /// Reload each of them when its file changes (`--watch`).
-    pub watch: bool,
-}
-
 /// The spec the compositor runs on the plugin host thread.
-pub(crate) fn spec(command_line: CommandLine) -> InProcPluginSpec {
+pub(crate) fn spec() -> InProcPluginSpec {
     let rows = Rows::default();
     let control = Arc::new(HostControl(rows.clone()));
-    InProcPluginSpec::new("plugins", move |link, context| {
-        run(&command_line, &rows, link, &context)
-    })
-    .with_control(control)
+    InProcPluginSpec::new("plugins", move |link, context| run(&rows, link, &context)).with_control(control)
 }
 
 /// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
@@ -327,7 +315,6 @@ impl PluginSlot {
 
 /// Every plugin of the session, in load order.
 struct HostThread {
-    command_line: CommandLine,
     slots: Vec<PluginSlot>,
     ids: HashMap<String, PluginId>,
     next_id: PluginId,
@@ -337,15 +324,14 @@ struct HostThread {
 }
 
 impl HostThread {
-    fn new(command_line: &CommandLine) -> HostThread {
+    fn new() -> HostThread {
         let mut environment = gnoblin_config::Environment::from_env();
-        environment.core_libdir =
-            gnoblin_plugin_host::native::library_containing(run as fn(_, _, _, _) -> _ as *const ()).and_then(|core| {
+        environment.core_libdir = gnoblin_plugin_host::native::library_containing(run as fn(_, _, _) -> _ as *const ())
+            .and_then(|core| {
                 core.parent()
                     .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.to_owned()))
             });
         HostThread {
-            command_line: command_line.clone(),
             slots: Vec::new(),
             ids: HashMap::new(),
             next_id: 1,
@@ -354,9 +340,9 @@ impl HostThread {
         }
     }
 
-    /// The plugin set: `config.kdl`'s (the bundled plugins alone when there is none), then the command line's.
+    /// The plugin set of the session's configuration (the bundled plugins alone when there is none).
     fn read_set(&self) -> PluginSet {
-        let mut set = match gnoblin_config::locate(&self.environment) {
+        match gnoblin_config::locate(&self.environment) {
             Ok(located) if located.exists() => {
                 let options = gnoblin_kdl::Options {
                     home: self.environment.home.clone(),
@@ -365,24 +351,7 @@ impl HostThread {
                 gnoblin_config::kdl::read(located.path(), &options).plugin_set()
             }
             _ => PluginSet::new(&[], gnoblin_kdl::BUNDLED),
-        };
-        for path in &self.command_line.plugins {
-            let name = path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
-                .unwrap_or_default();
-            set.push(PluginEntry {
-                name,
-                enabled: true,
-                bundled: false,
-                configured: false,
-                path: Some(path.display().to_string()),
-                command: None,
-                isolate: false,
-                watch: self.command_line.watch,
-            });
         }
-        set
     }
 
     fn id_of(&mut self, name: &str) -> PluginId {
@@ -738,35 +707,20 @@ fn start(slot: &mut PluginSlot) {
 }
 
 /// Runs on the plugin host thread: open std, load the set, report, serve, stop.
-fn run(
-    command_line: &CommandLine,
-    rows: &Rows,
-    link: Box<dyn TreeLink>,
-    context: &InProcContext,
-) -> Result<(), PluginError> {
+fn run(rows: &Rows, link: Box<dyn TreeLink>, context: &InProcContext) -> Result<(), PluginError> {
     host::reset_session();
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_slot_link_provider(Arc::new(crate::slots::OwnerSlots::from_environment()));
-    let outcome = serve(
-        command_line,
-        rows,
-        &|| context.stop.requested(),
-        Arc::clone(&context.reports),
-    );
+    let outcome = serve(rows, &|| context.stop.requested(), Arc::clone(&context.reports));
     // The tree is detached by the compositor when this thread returns; what belongs to the plugins goes with it.
     host::reset_session();
     outcome
 }
 
 /// The host thread's whole life.
-fn serve(
-    command_line: &CommandLine,
-    rows: &Rows,
-    stopped: &dyn Fn() -> bool,
-    reports: Arc<dyn PluginReports>,
-) -> Result<(), PluginError> {
+fn serve(rows: &Rows, stopped: &dyn Fn() -> bool, reports: Arc<dyn PluginReports>) -> Result<(), PluginError> {
     host::set_reports(Arc::clone(&reports));
     match crate::std_host::install() {
         crate::std_host::StdHostOutcome::Installed(path) => {
@@ -778,7 +732,7 @@ fn serve(
             );
         }
     }
-    let mut plugins = HostThread::new(command_line);
+    let mut plugins = HostThread::new();
     plugins.apply(&plugins.read_set());
     rows.set(plugins.rows());
     plugins.commit_settings();
@@ -789,7 +743,7 @@ fn serve(
             reports.ready(NO_DOCUMENT);
         }
     }
-    // `config.kdl` is the only control: a save is applied live.
+    // The session's configuration (`config.kdl`, or the file `gnoblin --config` named) is the only control: a save is applied live.
     let config_changes = ReloadController::new();
     let _config_watch = gnoblin_config::locate(&plugins.environment)
         .ok()

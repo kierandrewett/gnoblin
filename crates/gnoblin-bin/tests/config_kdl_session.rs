@@ -1,7 +1,7 @@
 //! A real `gnoblin` session whose configuration is a `config.kdl` split over included files.
 //!
-//! The session is the shipped binary on a headless backend, started the way a login starts it, with a plugin added on the command
-//! line (`--plugin PATH`). The configuration is `config.kdl`, which only includes a drop-in directory.
+//! The session is the shipped binary on a headless backend, started the way a login starts it. The configuration is `config.kdl`,
+//! which includes a drop-in directory (and, in the first test, names a plugin with a block).
 //! What is proved: a setting written in an included file is in the document the session accepted; an edit saved over that file
 //! (a temporary file renamed over it, as editors save) is applied while the session runs; a new file in the drop-in directory is
 //! applied; and a file that no longer parses leaves the running configuration in force and says where the error is.
@@ -98,8 +98,7 @@ fn a_session_started_from_a_split_config_kdl_applies_included_files_and_live_edi
 fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_takes_its_settings_back() {
     // No `config.kdl` when the session starts: the directory is watched anyway.
     let home = Home::new();
-    let plugin = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_plugin(&plugin));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
     session.wait_serving();
     assert!(accepted(&session)["document"]["cursor"].is_null());
 

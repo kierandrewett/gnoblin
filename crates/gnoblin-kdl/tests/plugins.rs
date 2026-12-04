@@ -437,26 +437,3 @@ fn the_load_keys_are_carried_into_the_set_and_unset_flags_are_false() {
         (None, Some("uv run b.py"), true, false)
     );
 }
-
-#[test]
-fn a_plugin_pushed_from_the_command_line_loads_last_and_replaces_its_name() {
-    let (sections, _) = sections_of("dev false\n", &[]);
-    let mut set = PluginSet::new(&sections, &["workspaces", "dev"]);
-    set.push(gnoblin_kdl::PluginEntry {
-        name: "dev".to_owned(),
-        enabled: true,
-        bundled: false,
-        configured: false,
-        path: Some("/dev.so".to_owned()),
-        command: None,
-        isolate: false,
-        watch: true,
-    });
-    assert_eq!(
-        set.plugins()
-            .iter()
-            .map(|plugin| (plugin.name.as_str(), plugin.enabled))
-            .collect::<Vec<_>>(),
-        vec![("workspaces", true), ("dev", true)]
-    );
-}

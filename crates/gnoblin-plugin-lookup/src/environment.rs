@@ -20,6 +20,11 @@ pub const CONFIG_FILE_NAME: &str = "config.kdl";
 /// The directory of plugins under a `gnoblin` config, data or library directory.
 pub const PLUGINS_DIRECTORY: &str = "plugins";
 
+/// The variable that names the configuration file of a session started with `gnoblin --config FILE`. The guardian sets it, to
+/// FILE made absolute, in the environment every child of the session inherits, and removes an inherited one when it was started
+/// without `--config`; it is how the file reaches the compositor, its plugin host and the services. A relative value is ignored.
+pub const CONFIG_VARIABLE: &str = "GNOBLIN_CONFIG";
+
 /// What the XDG specification says `XDG_DATA_DIRS` is when it is unset or empty.
 const DEFAULT_DATA_DIRS: &str = "/usr/local/share:/usr/share";
 
@@ -39,6 +44,9 @@ pub struct Environment {
     /// The directory the core library is mapped from (`<libdir>`): the bundled plugins are in its `gnoblin/plugins`. Only the code
     /// that knows where the core is can say, so [`Environment::from_env`] leaves it unset.
     pub core_libdir: Option<PathBuf>,
+    /// The session's configuration file when it was started with `gnoblin --config FILE` ([`CONFIG_VARIABLE`]), absolute. It takes
+    /// the place of `config.kdl` in [`config_dir`](Self::config_dir); the plugin directories stay where they are.
+    pub config: Option<PathBuf>,
 }
 
 impl Environment {
@@ -52,6 +60,9 @@ impl Environment {
             xdg_data_dirs: variable("XDG_DATA_DIRS"),
             working_dir: std::env::current_dir().ok(),
             core_libdir: None,
+            config: variable(CONFIG_VARIABLE)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute()),
         }
     }
 
@@ -60,9 +71,12 @@ impl Environment {
         base(&self.xdg_config_home, &self.home, ".config").map(|dir| dir.join(DIRECTORY_NAME))
     }
 
-    /// `config.kdl` in [`config_dir`](Self::config_dir), whether or not it exists.
+    /// The configuration file: [`config`](Self::config) when the session names one, else `config.kdl` in
+    /// [`config_dir`](Self::config_dir), whether or not it exists.
     pub fn config_file(&self) -> Option<PathBuf> {
-        self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME))
+        self.config
+            .clone()
+            .or_else(|| self.config_dir().map(|dir| dir.join(CONFIG_FILE_NAME)))
     }
 
     /// The user's own plugins: `$XDG_CONFIG_HOME/gnoblin/plugins`.
@@ -169,6 +183,29 @@ mod tests {
             ..environment()
         };
         assert_eq!(absolute.user_dir(), Some(PathBuf::from("/cfg/gnoblin/plugins")));
+    }
+
+    #[test]
+    fn a_session_config_file_takes_the_place_of_config_kdl_and_leaves_the_plugin_directories() {
+        assert_eq!(
+            environment().config_file(),
+            Some(PathBuf::from("/home/k/.config/gnoblin/config.kdl"))
+        );
+        let named = Environment {
+            config: Some(PathBuf::from("/dev/project/dev.kdl")),
+            ..environment()
+        };
+        assert_eq!(named.config_file(), Some(PathBuf::from("/dev/project/dev.kdl")));
+        assert_eq!(named.user_dir(), Some(PathBuf::from("/home/k/.config/gnoblin/plugins")));
+        let without_home = Environment {
+            config: Some(PathBuf::from("/dev/project/dev.kdl")),
+            ..Environment::default()
+        };
+        assert_eq!(
+            without_home.config_file(),
+            Some(PathBuf::from("/dev/project/dev.kdl")),
+            "a named file needs no config directory"
+        );
     }
 
     #[test]

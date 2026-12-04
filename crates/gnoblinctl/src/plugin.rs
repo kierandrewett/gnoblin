@@ -1,17 +1,87 @@
-//! `gnoblinctl plugin list` and `gnoblinctl plugin call`: the session's plugins, and the functions they export.
+//! `gnoblinctl plugin list`, `plugin call` and `plugin check`: the session's plugins, the functions they export, and the dry run
+//! of a plugin file.
 //!
 //! `config.kdl` is the only control: a plugin is switched on or off, or pointed at another file, by editing its block, and the
 //! session applies the edit live. `list` reads what the plugin host last wrote (`plugin.list`): each plugin in load order with
 //! its state, where its file came from, its running generation and its last error, then, indented, the host's account of its
 //! generation chain (reloads committed and failed, retired libraries kept mapped, the last reload and the last failed build)
-//! and the names it exports. `call` runs one of those exports (`plugin.call`) and prints what it answered.
+//! and the names it exports. `call` runs one of those exports (`plugin.call`) and prints what it answered. `check` needs no
+//! session: it runs the launcher's check role (`gnoblin --role check --check-plugin PATH`), which loads the file over an empty
+//! desktop and answers `ok` or the loader's error.
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use gnoblin_client::wire::PluginRow;
 use gnoblin_client::{Client, Transport};
 
 use crate::commands::Failure;
+
+/// The variable that names the `gnoblin` launcher `plugin check` runs, for a build tree whose launcher is not installed.
+const LAUNCHER_VARIABLE: &str = "GNOBLIN_LAUNCHER";
+
+/// The launcher `plugin check` runs: `$GNOBLIN_LAUNCHER` when it is set, else the `gnoblin` beside this program (an install puts
+/// both in one `bin`), else `gnoblin` on `PATH`.
+fn launcher() -> PathBuf {
+    if let Some(named) = std::env::var_os(LAUNCHER_VARIABLE).filter(|value| !value.is_empty()) {
+        return PathBuf::from(named);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|program| program.parent().map(|dir| dir.join("gnoblin")))
+        .filter(|beside| beside.is_file())
+        .unwrap_or_else(|| PathBuf::from("gnoblin"))
+}
+
+/// `plugin check PATH [--json]`: `ok` (or `{"plugin": PATH, "result": "ok"}`) and exit 0 when the plugin starts; the loader's
+/// error, as a refusal with exit 1, when it does not.
+pub(crate) fn check(path: &Path, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
+    let plugin = std::path::absolute(path).map_err(|error| Failure::Refusal {
+        code: "io".to_owned(),
+        message: format!("cannot resolve {}: {error}", path.display()),
+    })?;
+    let launcher = launcher();
+    let output = Command::new(&launcher)
+        .args(["--role", "check", "--check-plugin"])
+        .arg(&plugin)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| Failure::Refusal {
+            code: "no-launcher".to_owned(),
+            message: format!(
+                "cannot run the launcher `{}` ({error}); set {LAUNCHER_VARIABLE} to the `gnoblin` to check with",
+                launcher.display()
+            ),
+        })?;
+    // The check role's answer: a first line `ok`, or `error` and then the loader's words.
+    let answer = String::from_utf8_lossy(&output.stdout);
+    if output.status.success() && answer.lines().next() == Some("ok") {
+        let result = if json {
+            writeln!(out, "{}", serde_json::json!({"plugin": plugin, "result": "ok"}))
+        } else {
+            writeln!(out, "ok")
+        };
+        result.map_err(Failure::Io)?;
+        return Ok(0);
+    }
+    let mut words: Vec<String> = answer
+        .lines()
+        .skip_while(|line| *line == "error")
+        .map(str::to_owned)
+        .collect();
+    let said = String::from_utf8_lossy(&output.stderr);
+    if !said.trim().is_empty() {
+        words.push(said.trim().to_owned());
+    }
+    if words.is_empty() {
+        words.push(format!("the check exited with {}", output.status));
+    }
+    Err(Failure::Refusal {
+        code: "check-failed".to_owned(),
+        message: format!("{}: {}", plugin.display(), words.join("\n")),
+    })
+}
 
 /// `plugin list [--json]`.
 pub(crate) fn list<T: Transport>(client: &mut Client<T>, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {

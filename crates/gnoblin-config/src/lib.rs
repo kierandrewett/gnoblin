@@ -41,8 +41,8 @@
 //!    holding a non-finite number, is refused at the root.
 //! 10. **The stored document is readable by another user.** `0700` directory,
 //!     `0600` file, owned by this user, or the load refuses.
-//! 11. **The config path depends on who asked.** One [`locate`] answers with one file name, `config.kdl` in the config
-//!     directory, whichever plugins run.
+//! 11. **The config path depends on who asked.** One [`locate`] answers with one file: the session's own (`gnoblin --config
+//!     FILE`, as [`CONFIG_VARIABLE`]) or `config.kdl` in the config directory, whichever plugins run.
 //! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
 //!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
@@ -124,7 +124,7 @@ pub use keyring::{
 /// The last-good store, its on-disk format version and its load result.
 pub use last_good::{FORMAT, Resolution, Status, Store, StoreError, StoredDocument};
 /// Config path lookup: the located path and the environment the lookup reads.
-pub use locate::{ConfigPath, Environment, LocateError, locate};
+pub use locate::{CONFIG_VARIABLE, ConfigPath, Environment, LocateError, locate};
 /// Reads the `logging` section from the environment before the subscriber exists.
 pub use logging::{logging_from_environment, logging_in};
 /// Merges layered documents into one, last layer wins.

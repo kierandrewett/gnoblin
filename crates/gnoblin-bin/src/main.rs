@@ -11,7 +11,7 @@
 //! | none (the guardian)   | supervises the session: starts, restarts and stops every child                           |
 //! | `--role compositor`   | runs the compositor in the foreground, with its plugin host thread                       |
 //! | `--role services`     | runs the D-Bus agents: polkit, the keyring and slots                                    |
-//! | `--role check`        | the dry run of one plugin module (`--plugin PATH`)                                       |
+//! | `--role check`        | the dry run of one plugin module (`--check-plugin PATH`, from `gnoblinctl plugin check`) |
 //!
 //! The compositor and check roles are not in this executable. They are `libgnoblin-core.so.1`'s `gnoblin_main`: the
 //! launcher links the library through a stub, forwards
@@ -19,10 +19,12 @@
 //!
 //! # Which plugins
 //!
-//! The compositor's plugin host reads them from `config.kdl` (every bundled plugin unless its block switches it off, then every
-//! plugin with a block) and applies an edit of the file live. `gnoblin --plugin PATH` adds a module file after them: the guardian
-//! makes each path absolute, refuses one that is not there with exit 1 before anything starts, and passes them to the compositor
-//! (`--role compositor --plugin PATH`).
+//! The compositor's plugin host reads them from the session's configuration (every bundled plugin unless its block switches it
+//! off, then every plugin with a block) and applies an edit of the file live. The configuration is
+//! `$XDG_CONFIG_HOME/gnoblin/config.kdl`, or the file `gnoblin --config FILE` names: the guardian makes it absolute against the
+//! working directory, reads its own settings from it, and sets [`gnoblin_config::CONFIG_VARIABLE`] to it in the environment every
+//! child inherits, so the compositor, its plugin host, the services and the session's IPC all read and watch that one file. A
+//! file that is not there is a configuration not written yet, as a missing `config.kdl` is.
 //!
 //! The guardian is the default because that is the process a session manager starts: it is
 //! the one that lives for the login, and every other role is a child of it.
@@ -47,8 +49,8 @@
 //! 3. **`--version` prints a partial version.** It prints the full triple the IPC
 //!    serves and the build it came from:
 //!    `tests/roles.rs::the_version_is_the_full_gnoblin_version`.
-//! 4. **A session starts with a plugin file that is not there.** The guardian refuses a `--plugin PATH` that names no file before it
-//!    starts anything: `tests/startup.rs`.
+//! 4. **A session's `--config` file does not reach every process.** The session runs the plugins the file names, applies its
+//!    edits live, resolves its includes beside it and reports it to `gnoblinctl`: `tests/config_file.rs`.
 //! 5. **A role name is accepted and silently ignored.** An unknown role is a command
 //!    line error (exit 2) naming the roles this build has:
 //!    `tests/roles.rs::an_unknown_role_is_a_command_line_error`.
@@ -107,34 +109,66 @@ fn run_reporting(
     };
     let role = role::from_matches(&matches).map_err(|_| Exit(2))?;
     check_flags(&matches, role)?;
+    let config = config_environment(&matches, role)?;
     // The compositor and the plugin install no log here: they are the core library's, the log is one copy per library, and
     // the records of those roles are the library's to write.
-    let _log = log_role(&role).map(install_log);
-    dispatch(role, &matches)
+    let _log = log_role(&role).map(|process| install_log(process, &config));
+    dispatch(role, &matches, &config)
 }
 
-/// The plugin flags refused for the roles that load no plugin, and the check role's one plugin.
+/// The flags that belong to one role refused for the others: `--config` is the guardian's, which hands the file to its
+/// children, and `--check-plugin` is the check role's, which needs it.
 fn check_flags(matches: &clap::ArgMatches, role: role::Role) -> Result<(), Exit> {
-    let plugins = role::plugins_from_matches(matches);
-    if !role.loads_plugins() && (!plugins.is_empty() || role::flag(matches, "watch")) {
+    if role != role::Role::Guardian && role::config_from_matches(matches).is_some() {
         eprintln!(
-            "gnoblin: `--plugin` and `--watch` do not apply to `--role {}`",
+            "gnoblin: `--config` is the session's: the guardian (`gnoblin --config FILE`) hands the file to `--role {}`",
             role.name()
         );
         return Err(Exit(2));
     }
-    if role == role::Role::Check && plugins.len() != 1 {
-        eprintln!("gnoblin: `--role check` loads one plugin module: give it as `--plugin PATH`");
+    let check_plugin = role::check_plugin_from_matches(matches).is_some();
+    if role == role::Role::Check && !check_plugin {
+        eprintln!("gnoblin: `--role check` loads one plugin module: `gnoblinctl plugin check PATH` names it");
+        return Err(Exit(2));
+    }
+    if role != role::Role::Check && check_plugin {
+        eprintln!(
+            "gnoblin: `--check-plugin` is the check role's, not `--role {}`'s",
+            role.name()
+        );
         return Err(Exit(2));
     }
     Ok(())
 }
 
-/// Installs the log of this process for `process` from the `logging` section and the environment.
-fn install_log(process: gnoblin_log::ProcessRole) -> gnoblin_log::init::LogGuard {
+/// The environment this process locates its configuration in. The guardian's names the file `--config` gives, made absolute
+/// against the working directory, or none: `config.kdl` then, whatever an outer session left in the environment. Every other
+/// role's is the process's, where a child of the session finds the file its guardian was given
+/// ([`gnoblin_config::CONFIG_VARIABLE`]).
+fn config_environment(matches: &clap::ArgMatches, role: role::Role) -> Result<gnoblin_config::Environment, Exit> {
+    let mut environment = gnoblin_config::Environment::from_env();
+    if role != role::Role::Guardian {
+        return Ok(environment);
+    }
+    environment.config = role::config_from_matches(matches)
+        .map(|path| {
+            std::path::absolute(&path).map_err(|error| {
+                eprintln!(
+                    "gnoblin: cannot resolve the configuration file `{}`: {error}",
+                    path.display()
+                );
+                Exit(1)
+            })
+        })
+        .transpose()?;
+    Ok(environment)
+}
+
+/// Installs the log of this process for `process` from the `logging` section of the configuration `config` locates.
+fn install_log(process: gnoblin_log::ProcessRole, config: &gnoblin_config::Environment) -> gnoblin_log::init::LogGuard {
     // The configuration is read before the log exists, so a problem with it is reported once
     // the log is installed. The defaults apply meanwhile.
-    let (logging, problem) = match gnoblin_config::logging_from_environment() {
+    let (logging, problem) = match gnoblin_config::logging_in(gnoblin_config::Store::from_env().as_ref(), config) {
         Ok(logging) => (logging, None),
         Err(problem) => (gnoblin_config::Logging::default(), Some(problem)),
     };
@@ -146,36 +180,30 @@ fn install_log(process: gnoblin_log::ProcessRole) -> gnoblin_log::init::LogGuard
     guard
 }
 
-/// The plugin modules the command line adds, each made absolute and checked to be there.
-fn plugin_paths(matches: &clap::ArgMatches) -> Result<Vec<std::path::PathBuf>, Exit> {
-    role::plugins_from_matches(matches)
-        .into_iter()
-        .map(|path| {
-            let absolute = std::path::absolute(&path).map_err(|error| {
-                eprintln!(
-                    "gnoblin: cannot resolve the plugin module `{}`: {error}",
-                    path.display()
-                );
-                Exit(1)
-            })?;
-            if !absolute.is_file() {
-                eprintln!("gnoblin: cannot find the plugin module `{}`", path.display());
-                return Err(Exit(1));
-            }
-            Ok(absolute)
-        })
-        .collect()
+/// The plugin module `--check-plugin` names, made absolute and checked to be there.
+fn check_plugin_path(matches: &clap::ArgMatches) -> Result<std::path::PathBuf, Exit> {
+    let path = role::check_plugin_from_matches(matches).ok_or(Exit(2))?;
+    let absolute = std::path::absolute(&path).map_err(|error| {
+        eprintln!(
+            "gnoblin: cannot resolve the plugin module `{}`: {error}",
+            path.display()
+        );
+        Exit(1)
+    })?;
+    if !absolute.is_file() {
+        eprintln!("gnoblin: cannot find the plugin module `{}`", path.display());
+        return Err(Exit(1));
+    }
+    Ok(absolute)
 }
 
-/// The command line the core's `gnoblin_main` serves for `role`: the program, the role, `--watch` and each `--plugin PATH`.
+/// The command line the core's `gnoblin_main` serves for `role`: the program and the role, and for the check role
+/// `--check-plugin PATH`.
 fn core_arguments(role: role::Role, matches: &clap::ArgMatches) -> Result<Vec<std::ffi::OsString>, Exit> {
     let mut arguments: Vec<std::ffi::OsString> = vec!["gnoblin".into(), "--role".into(), role.name().into()];
-    if role::flag(matches, "watch") {
-        arguments.push("--watch".into());
-    }
-    for path in plugin_paths(matches)? {
-        arguments.push("--plugin".into());
-        arguments.push(path.into_os_string());
+    if role == role::Role::Check {
+        arguments.push("--check-plugin".into());
+        arguments.push(check_plugin_path(matches)?.into_os_string());
     }
     Ok(arguments)
 }
@@ -189,10 +217,10 @@ fn core_exit(code: i32) -> Result<(), Exit> {
 }
 
 /// Runs one role.
-fn dispatch(role: role::Role, matches: &clap::ArgMatches) -> Result<(), Exit> {
+fn dispatch(role: role::Role, matches: &clap::ArgMatches, config: &gnoblin_config::Environment) -> Result<(), Exit> {
     match role {
         role::Role::Compositor | role::Role::Check => core_exit(core_link::main(&core_arguments(role, matches)?)),
-        role::Role::Guardian => guardian(matches),
+        role::Role::Guardian => guardian(config),
         role::Role::Services => services(),
     }
 }
@@ -237,22 +265,26 @@ fn log_options(logging: &gnoblin_config::Logging) -> gnoblin_log::init::LogOptio
     options
 }
 
-/// Runs the guardian: checks the plugin files the command line adds, then runs the session's supervisor until the session ends.
-fn guardian(matches: &clap::ArgMatches) -> Result<(), Exit> {
-    let plugins = gnoblin_session::PluginPlan {
-        plugins: plugin_paths(matches)?,
-        watch: role::flag(matches, "watch"),
-    };
+/// Runs the guardian: hands the session's configuration file to every child, then runs the session's supervisor until the
+/// session ends.
+fn guardian(config_environment: &gnoblin_config::Environment) -> Result<(), Exit> {
     let program = std::env::current_exe().map_err(|error| {
         log::error!("cannot find this executable to start its children: {error}");
         Exit(1)
     })?;
-    let mut config = gnoblin_session::SupervisorConfig::from_environment(program, plugins).map_err(|error| {
+    let mut config = gnoblin_session::SupervisorConfig::from_environment(program).map_err(|error| {
         log::error!("{error}");
         Exit(1)
     })?;
+    // The file `--config` names is the session's: every child inherits it. Without one, a file an outer session named is not
+    // this session's.
+    let session = &mut config.rules.environment.session;
+    match &config_environment.config {
+        Some(file) => session.set(gnoblin_config::CONFIG_VARIABLE, file.display().to_string()),
+        None => session.unset(gnoblin_config::CONFIG_VARIABLE),
+    };
     // The settings targets are exported into the session every child inherits.
-    gnoblin_compat_host::session::export_guardian_environment(&mut config.rules.environment.session);
+    gnoblin_compat_host::session::export_guardian_environment(session, config_environment);
     match gnoblin_session::run_guardian(config) {
         Ok(0) => Ok(()),
         Ok(status) => Err(Exit(status)),

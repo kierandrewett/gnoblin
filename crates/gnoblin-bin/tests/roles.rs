@@ -62,10 +62,11 @@ fn the_help_documents_only_the_flags_this_build_has() {
     let output = gnoblin(&["--help"]);
     assert_eq!(code(&output), 0, "help is not an error");
     let help = stdout(&output);
-    assert!(help.contains("--role <ROLE>"), "{help}");
+    assert!(help.contains("--config <FILE>"), "{help}");
 
     // Every long flag the help shows is one this build documents. A flag that appeared
-    // here without a role reading it would be a promise the binary does not keep.
+    // here without a role reading it would be a promise the binary does not keep. `--role` and
+    // `--check-plugin` are the session's own, for its children, and are not shown.
     let mut flags: Vec<&str> = help
         .split(|character: char| character.is_whitespace() || character == ',')
         .filter(|token| token.starts_with("--"))
@@ -73,14 +74,10 @@ fn the_help_documents_only_the_flags_this_build_has() {
         .collect();
     flags.sort_unstable();
     flags.dedup();
-    assert_eq!(
-        flags,
-        ["--help", "--plugin", "--role", "--version", "--watch"],
-        "{help}"
-    );
-    // The help says where the plugins come from: the bundled set config.kdl can switch off, the blocks, then each --plugin.
+    assert_eq!(flags, ["--config", "--help", "--version"], "{help}");
+    // The help says where the plugins come from: config.kdl (or the --config file), the bundled set it can switch off, the
+    // blocks, and `gnoblinctl plugin list` for what runs.
     for text in [
-        "PATH",
         "bundled plugin",
         "config.kdl",
         "`window-menu false`",
@@ -93,6 +90,10 @@ fn the_help_documents_only_the_flags_this_build_has() {
         "shell",
         "built-in desktop",
         "GNOBLIN_PLUGIN",
+        "--plugin",
+        "--watch",
+        "--role",
+        "--check-plugin",
         "--isolate",
         "--list-plugins",
     ] {
@@ -104,10 +105,15 @@ fn the_help_documents_only_the_flags_this_build_has() {
 fn a_positional_path_and_the_removed_flags_are_usage_errors() {
     for arguments in [
         &["./x.so"][..],
-        &["--plugin", "./x.so", "./y.so"][..],
+        &["--plugin", "./x.so"][..],
+        &["--plugin", "./x.so", "--watch"][..],
+        &["--watch"][..],
+        &["--role", "compositor", "--plugin", "./x.so"][..],
+        &["--role", "check", "--plugin", "./x.so"][..],
+        &["--config"][..],
+        &["--config", "a.kdl", "b.kdl"][..],
         &["--isolate"][..],
         &["--list-plugins"][..],
-        &["--watch"][..],
         &["--role", "shell"][..],
         &["--role", "plugin"][..],
     ] {
@@ -122,12 +128,13 @@ fn a_positional_path_and_the_removed_flags_are_usage_errors() {
 }
 
 #[test]
-fn the_plugin_flags_are_refused_by_the_roles_that_load_no_plugin() {
+fn the_session_flags_are_refused_by_the_roles_they_do_not_belong_to() {
     for arguments in [
-        &["--role", "services", "--plugin", "./x.so"][..],
-        &["--role", "services", "--watch", "--plugin", "./x.so"][..],
+        &["--role", "services", "--config", "dev.kdl"][..],
+        &["--role", "compositor", "--config", "dev.kdl"][..],
         &["--role", "check"][..],
-        &["--role", "check", "--plugin", "./a.so", "--plugin", "./b.so"][..],
+        &["--role", "services", "--check-plugin", "./x.so"][..],
+        &["--check-plugin", "./x.so"][..],
     ] {
         let output = gnoblin(arguments);
         assert_eq!(code(&output), 2, "{arguments:?}: {}", stderr(&output));
@@ -140,14 +147,31 @@ fn the_plugin_flags_are_refused_by_the_roles_that_load_no_plugin() {
 }
 
 #[test]
-fn a_plugin_path_that_is_not_a_file_is_refused_before_the_compositor_starts() {
-    let output = gnoblin(&["--role", "compositor", "--plugin", "/nonexistent/libplugin.so"]);
+fn a_check_plugin_that_is_not_a_file_is_refused_before_the_check_runs() {
+    let output = gnoblin(&["--role", "check", "--check-plugin", "/nonexistent/libplugin.so"]);
     assert_eq!(code(&output), 1, "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("cannot find the plugin module"),
+        stderr(&output).contains("cannot find the plugin module `/nonexistent/libplugin.so`"),
         "{}",
         stderr(&output)
     );
+}
+
+#[test]
+fn a_config_file_is_accepted_and_one_that_is_not_there_is_no_usage_error() {
+    // A file not written yet is a session with no configuration yet, as a missing config.kdl is: the start goes on until it
+    // needs the runtime directory, which this one has not got.
+    let directory = private_directory();
+    let output = Command::new(BIN)
+        .args(["--config", "not-written-yet.kdl"])
+        .current_dir(directory.path())
+        .env("XDG_RUNTIME_DIR", "")
+        .env("GNOBLIN_IPC_SOCKET", "")
+        .env("XDG_STATE_HOME", directory.path())
+        .output()
+        .expect("the binary runs");
+    assert_eq!(code(&output), 1, "{}", stderr(&output));
+    assert!(stderr(&output).contains("GNOBLIN_IPC_SOCKET"), "{}", stderr(&output));
 }
 
 #[test]

@@ -161,6 +161,15 @@ name = "backend"
 type = "string"
 since = "0.2.0"
 
+# The configuration file the session reads and watches: the file `gnoblin --config FILE` named, made absolute, else
+# `$XDG_CONFIG_HOME/gnoblin/config.kdl`, whether or not it exists yet. Empty when the session has no configuration
+# path at all (neither `XDG_CONFIG_HOME` nor `HOME`). `gnoblinctl config validate` checks this file when it names none.
+# It never changes while the session runs.
+[[object.property]]
+name = "config_file"
+type = "string"
+since = "0.2.0"
+
 # The session's lock state changed. `state` is the new state's name and `revision` is the
 # value `lock_revision` now holds, so a reader that missed one still sees the revision gap.
 [[object.signal]]

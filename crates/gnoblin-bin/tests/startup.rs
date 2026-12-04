@@ -7,10 +7,11 @@
 //! | what is proved |
 //! | -------------- |
 //! | a block with no `path` runs the plugin of its name from the user's plugin directory, and `plugin list` says where it came from |
+//! | a plugin linked into the user's plugin directory runs only while `config.kdl` turns it on (`name true`), live both ways |
+//! | `libmy_plugin.so` is the plugin `my-plugin`: `lib`, the extension and `_` for `-` are the file's, not the name's |
 //! | an installed plugin (`$XDG_DATA_DIRS`) is found by its name; a user's plugin of the same name replaces it, and the log says so |
 //! | a block whose plugin is installed nowhere is `missing`, with the places looked in, and the other plugins run |
-//! | `--plugin PATH` loads after the plugins of `config.kdl`, with the name of its file |
-//! | a `config.kdl` that cannot be read does not stop a plugin named on the command line |
+//! | the plugins of `config.kdl`'s blocks load in the order the blocks are written |
 //! | a prefix's bundled plugins all run from beside its core, and `name false` keeps one from starting |
 
 mod support;
@@ -158,22 +159,26 @@ fn a_block_whose_plugin_is_installed_nowhere_is_missing_and_the_other_plugins_ru
 }
 
 #[test]
-fn a_plugin_named_on_the_command_line_loads_after_the_plugins_of_config_kdl() {
+fn the_plugins_of_the_blocks_load_in_the_order_the_blocks_are_written() {
     let home = Home::new();
     let tiler = home.copy(&plugins().tiler, "elsewhere/libtiler.so");
+    let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
     home.write(
         "config/gnoblin/config.kdl",
-        &format!("tiler {{\n    path \"{}\"\n}}\n", tiler.display()),
+        &format!(
+            "{}{}",
+            plugin_block("tiler", &tiler, false),
+            plugin_block("minimal", &minimal, false)
+        ),
     );
-    let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_plugin(&minimal));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
     started(&mut session, "minimal");
     let log = session.log_text();
     let tiler_at = log
         .find("the plugin tiler runs from ")
         .unwrap_or_else(|| panic!("the tiler runs:\n{log}"));
     let minimal_at = log.find("the plugin minimal runs from ").expect("minimal runs");
-    assert!(tiler_at < minimal_at, "config.kdl's plugins load first:\n{log}");
+    assert!(tiler_at < minimal_at, "the first block's plugin loads first:\n{log}");
 
     let rows: Vec<(String, String)> = plugin_rows(&session)
         .iter()
@@ -194,13 +199,58 @@ fn a_plugin_named_on_the_command_line_loads_after_the_plugins_of_config_kdl() {
     );
 }
 
+/// Links `plugin` into the home's user plugin directory as `file`, as a developer links a build there, and returns the link.
+fn link_into_the_plugin_folder(home: &Home, plugin: &std::path::Path, file: &str) -> std::path::PathBuf {
+    std::fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
+    let link = home.user_plugins().join(file);
+    std::os::unix::fs::symlink(plugin, &link).expect("the link into the plugin folder");
+    link
+}
+
 #[test]
-fn a_config_kdl_that_cannot_be_read_does_not_stop_a_plugin_named_on_the_command_line() {
+fn a_plugin_in_the_users_folder_runs_only_while_config_kdl_turns_it_on() {
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", "overview {\n");
-    let plugin = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_plugin(&plugin));
-    started(&mut session, "minimal");
+    let link = link_into_the_plugin_folder(&home, &plugins().minimal, "libcascade.so");
+    let config = home.write("config/gnoblin/config.kdl", "// nothing is turned on yet\n");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    session.wait_serving();
+    session.wait_log("the guardian heard the host ready", |line| {
+        line.contains("[guardian] configuration revision 0 accepted")
+    });
+    // In the folder with no line in config.kdl: not loaded, not even listed.
+    assert_eq!(plugin_row(&session, "cascade"), None);
+    assert!(
+        !session.log_text().contains("the plugin cascade runs from "),
+        "{}",
+        session.log_text()
+    );
+
+    // `cascade true` saved while the session runs loads it, from the folder, through the link.
+    std::fs::write(&config, "cascade true\n").expect("turn it on");
+    let row = wait_plugin_state(&mut session, "cascade", "running");
+    assert_eq!(row["source"], "user", "{row}");
+    assert_eq!(row["path"], link.display().to_string(), "{row}");
+    let _mapper = minimal_places_a_window(&mut session);
+
+    // `cascade false` retires it.
+    std::fs::write(&config, "cascade false\n").expect("turn it off");
+    wait_plugin_state(&mut session, "cascade", "disabled");
+    session.wait_log("the plugin says it is disabled", |line| {
+        line.contains("the plugin cascade is disabled")
+    });
+}
+
+#[test]
+fn a_lib_file_with_underscores_is_the_plugin_of_its_name_with_dashes() {
+    let home = Home::new();
+    let link = link_into_the_plugin_folder(&home, &plugins().minimal, "libmy_plugin.so");
+    home.write("config/gnoblin/config.kdl", "my-plugin true\n");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    let line = started(&mut session, "my-plugin");
+    assert!(line.contains(&link.display().to_string()), "{line}");
+    let row = wait_plugin_state(&mut session, "my-plugin", "running");
+    assert_eq!(row["source"], "user", "{row}");
+    assert_eq!(row["path"], link.display().to_string(), "{row}");
     minimal_places_a_window(&mut session);
 }
 

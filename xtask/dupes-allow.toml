@@ -555,12 +555,6 @@ kind = "same-name"
 reason = "the SDK's Export is a function a plugin exports for `gnoblinctl plugin call` and `call` shortcuts; the schema model's Export is an item a catalog exports. The SDK may name no workspace crate (sdk-isolation), so the name is shared and the meaning is not"
 
 [[allow]]
-left = "gnoblin-core-impl::CommandLine"
-right = "gnoblin-session::PluginPlan"
-kind = "same-shape"
-reason = "the two ends of one command line: the guardian's PluginPlan is the `--plugin PATH` list and `--watch` it passes to the compositor child, and the plugin host's CommandLine is what the compositor role read back. The session crate may not depend on the core implementation, so each side declares its own"
-
-[[allow]]
 left = "gnoblin-compat-wayland-gtk-shell1::Call"
 right = "gnoblin-compat-wayland-mutter-x11-interop::Call"
 kind = "same-name"

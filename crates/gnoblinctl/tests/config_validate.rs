@@ -15,6 +15,8 @@ fn validate(config: &Path, args: &[&str]) -> Output {
         .env("HOME", config)
         .env("XDG_RUNTIME_DIR", config)
         .env_remove("GNOBLIN_IPC_SOCKET")
+        // No session file either: the one an outer session hands its programs is not this test's.
+        .env_remove("GNOBLIN_CONFIG")
         .output()
         .expect("gnoblinctl runs")
 }

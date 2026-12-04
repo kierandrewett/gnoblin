@@ -1131,6 +1131,7 @@ dependencies = [
  "gnoblin-compat-wayland-mutter-x11-interop",
  "gnoblin-compat-x11-xsettings",
  "gnoblin-compositor",
+ "gnoblin-config",
  "gnoblin-log",
  "gnoblin-services-role",
  "gnoblin-session",

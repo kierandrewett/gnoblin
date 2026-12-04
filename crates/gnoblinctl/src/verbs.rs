@@ -7,8 +7,9 @@
 //! the runtime surface plan keeps this set to what is built; a verb is added only
 //! with the member that answers it.
 //!
-//! `config validate` is the one verb that never opens a connection: it checks a `config.kdl` on disk, read with its includes and
-//! checked by the configuration layer, as the session reads it. It needs no session.
+//! `config validate` checks a configuration file on disk, read with its includes and checked by the configuration layer, as the
+//! session reads it. The session is asked only which file it reads (its `config_file`), when no file is named and one answers.
+//! `plugin check` opens no connection at all: it runs the launcher's dry run of one plugin file.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,18 +37,20 @@ pub(crate) enum Verb {
     ConfigGet,
     /// Read the configuration again: `config.kdl` and its includes when the session has one, else the plugin's document.
     ConfigReload,
-    /// Check a configuration file on disk, without connecting: the user's `config.kdl` when no path is named.
+    /// Check a configuration file on disk: the session's own when no path is named.
     ConfigValidate { path: Option<PathBuf> },
     /// Every plugin of the session, read-only.
     PluginList,
     /// Call the function a plugin exports as `name` with `arguments`, and print its answer.
     PluginCall { name: String, arguments: Vec<String> },
+    /// The dry run of one plugin file, without a session.
+    PluginCheck { path: PathBuf },
 }
 
 /// Run a verb that needs the compositor.
 ///
-/// `ConfigValidate` is also accepted here so the match is total, and it runs the
-/// same local check as [`validate`]; the binary routes it past the connection.
+/// `ConfigValidate` and `PluginCheck` are also accepted here so the match is total; the binary routes both past the
+/// connection (`ConfigValidate` asks the connection only for the session's file).
 pub(crate) fn execute<T: Transport>(
     client: &mut Client<T>,
     verb: &Verb,
@@ -62,9 +65,10 @@ pub(crate) fn execute<T: Transport>(
         Verb::Version => version(client, json, out),
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
-        Verb::ConfigValidate { path } => validate(path.as_deref(), json, out),
+        Verb::ConfigValidate { path } => validate(path.as_deref(), session_config_file(client), json, out),
         Verb::PluginList => crate::plugin::list(client, json, out),
         Verb::PluginCall { name, arguments } => crate::plugin::call(client, name, arguments, json, out),
+        Verb::PluginCheck { path } => crate::plugin::check(path, json, out),
     };
     match outcome {
         Ok(code) => code,
@@ -293,23 +297,36 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
 /// Settings a plugin does not own and `output` sections the compositor refuses are reported as warnings; they do not fail it.
 /// A valid file is followed by its plugin set: every plugin in load order, whether it is on and the load keys of its section.
 ///
-/// With no `FILE` the user's `config.kdl` in the config directory is checked. That one may be absent: the session then
-/// starts from the built-in configuration, which is valid. A file named on the command line must be there.
-pub(crate) fn validate(path: Option<&Path>, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
-    validate_in(path, gnoblin_config::Environment::from_env().config_dir(), json, out)
-}
-
-/// [`validate`] with the config directory given, so a test does not read the environment of the test runner.
-fn validate_in(
+/// With no `FILE` the session's configuration file is checked: `session_file`, the file the running session reports it reads
+/// (`gnoblin --config FILE`, else its `config.kdl`), or `config.kdl` in the config directory when no session answered. That one
+/// may be absent: the session then starts from the built-in configuration, which is valid. A file named on the command line
+/// must be there.
+pub(crate) fn validate(
     path: Option<&Path>,
-    config_dir: Option<PathBuf>,
+    session_file: Option<PathBuf>,
     json: bool,
     out: &mut dyn Write,
 ) -> Result<u8, Failure> {
+    let default = session_file.or_else(|| gnoblin_config::Environment::from_env().config_file());
+    validate_in(path, default, json, out)
+}
+
+/// The configuration file the session at the other end of `client` reads: its `session` object's `config_file`. `None` when it
+/// cannot say: no answer, no such property, or a session with no configuration path.
+pub(crate) fn session_config_file<T: Transport>(client: &mut Client<T>) -> Option<PathBuf> {
+    let snapshot = client.subscribe(Filter::All).ok()?;
+    match find(&snapshot, "session")?.property("config_file") {
+        Some(Value::Text(path)) if !path.is_empty() => Some(PathBuf::from(path)),
+        _ => None,
+    }
+}
+
+/// [`validate`] with the default file given, so a test does not read the environment of the test runner.
+fn validate_in(path: Option<&Path>, default: Option<PathBuf>, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
     let (path, note) = match path {
         Some(path) => (path.to_path_buf(), None),
         None => {
-            let Some(dir) = config_dir else {
+            let Some(path) = default else {
                 return Err(Failure::Refusal {
                     code: "no-config-dir".to_owned(),
                     message:
@@ -318,7 +335,6 @@ fn validate_in(
                             .to_owned(),
                 });
             };
-            let path = dir.join(gnoblin_config::kdl::FILE_NAME);
             // Only a file that is not there is absent; one that cannot be looked at is read, and the reading says why not.
             let absent =
                 std::fs::symlink_metadata(&path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
@@ -487,7 +503,7 @@ mod tests {
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("write the test document");
         let mut out = Vec::new();
-        let result = validate(Some(&path), false, &mut out);
+        let result = validate(Some(&path), None, false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         (result, String::from_utf8(out).expect("UTF-8 output"))
     }
@@ -548,7 +564,7 @@ mod tests {
         std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug true\n}\n").expect("a valid include");
         std::fs::write(dir.join("conf.d/20-bad.kdl"), "\nmonitors {\n    global-scale 9\n}\n").expect("a bad include");
         let mut out = Vec::new();
-        let result = validate(Some(&dir.join("config.kdl")), false, &mut out);
+        let result = validate(Some(&dir.join("config.kdl")), None, false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
@@ -585,7 +601,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-default", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
         assert_eq!(result.expect("an absent config.kdl is valid"), 0);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(text.starts_with("valid\nnote: there is no "), "{text}");
@@ -593,14 +609,14 @@ mod tests {
 
         std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 7\n}\n").expect("a bad config");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
         assert!(message.contains("config.kdl:2:"), "{message}");
 
         std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 2\n}\n").expect("a good config");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.clone()), true, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), true, &mut out);
         assert_eq!(result.expect("a valid config.kdl"), 0);
         let json: Json = serde_json::from_slice(&out).expect("JSON output");
         assert_eq!(json["valid"], json!(true));
@@ -624,7 +640,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         std::os::unix::fs::symlink(dir.join("nowhere.kdl"), dir.join("config.kdl")).expect("a dangling link");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(!text.contains("there is no"), "the link is the file: {text}");
         assert!(result.is_err(), "the file cannot be read, which is an error: {text}");
@@ -639,7 +655,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::write(&dir, "not a directory").expect("a file where the directory should be");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.clone()), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(!text.contains("there is no"), "not reported absent: {text}");
         let (code, message) = refusal_message(result);
@@ -654,7 +670,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-absent.kdl", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut out = Vec::new();
-        let Err(Failure::Refusal { code, message }) = validate(Some(&path), false, &mut out) else {
+        let Err(Failure::Refusal { code, message }) = validate(Some(&path), None, false, &mut out) else {
             panic!("a missing file is refused");
         };
         assert_eq!(code, "io");

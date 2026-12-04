@@ -1,6 +1,6 @@
-//! `gnoblin --plugin ./libplugin.so`: a native plugin run by the compositor, in its process.
+//! A native plugin run by the compositor, in its process: a block of `config.kdl` (`name { path "./libplugin.so" }`).
 //!
-//! The session is the shipped binary on a headless backend, started with `--plugin PATH`. The compositor role is
+//! The session is the shipped binary on a headless backend, with the plugin's block in its `config.kdl`. The compositor role is
 //! `libgnoblin-core.so.1`'s (`gnoblin_main`), which loads the module on the in-process plugin thread. Windows are mapped by a real
 //! `wayland-client` connection, keys are typed through `zwp_virtual_keyboard_v1`, and what each test asserts is what the
 //! compositor's tree holds (read through observer connections) and what the process maps and logs, so it is what a user of
@@ -134,14 +134,14 @@ fn example_eight_tiles_real_windows_and_tiles_again_as_they_come_and_go() {
 }
 
 #[test]
-fn the_guardian_given_a_path_starts_no_plugin_child_and_hears_the_plugin_accepted_and_ready() {
+fn the_guardian_given_a_plugin_block_starts_no_plugin_child_and_hears_the_plugin_accepted_and_ready() {
     let mut session = Gnoblin::start(Start::Guardian, &plugins().minimal, &[], &[]);
     session.wait_log("the session is ready", |line| line.contains("[guardian] session ready"));
     session.wait_log("the plugin accepted its (empty) configuration", |line| {
         line.contains("[guardian] configuration revision 0 accepted")
     });
     let log = session.log_text();
-    // The compositor is started with the plugin and loads it; the services role starts as it always did; there is no plugin
+    // The compositor loads the plugin of the block; the services role starts as it always did; there is no plugin
     // child, which would find the tree held and a plugin that is not its own.
     assert!(log.contains("started compositor ("), "{log}");
     assert!(log.contains("started services ("), "{log}");
@@ -160,33 +160,34 @@ fn the_guardian_given_a_path_starts_no_plugin_child_and_hears_the_plugin_accepte
 }
 
 #[test]
-fn a_plugin_file_that_is_not_there_ends_the_start_with_the_reason_before_anything_starts() {
+fn a_plugin_named_on_the_command_line_is_a_usage_error_before_anything_starts() {
+    // Plugins come from config.kdl alone: a path on the command line is refused by the parser, and nothing starts.
     let home = Home::new();
     let output = home
         .command(std::path::Path::new(BIN))
-        .args(["--plugin", "/nonexistent/libplugin.so"])
+        .arg("--plugin")
+        .arg(&plugins().minimal)
         .output()
         .expect("the binary runs");
     let message = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{message}");
-    assert_eq!(
-        message.trim_end(),
-        "gnoblin: cannot find the plugin module `/nonexistent/libplugin.so`"
+    assert_eq!(output.status.code(), Some(2), "{message}");
+    assert!(
+        message.starts_with("error: unexpected argument '--plugin'"),
+        "{message}"
     );
     assert!(!home.root().join("ipc.sock").exists(), "no compositor was started");
 }
 
 #[test]
-fn a_plugin_file_belongs_to_the_guardian_and_the_compositor_only() {
+fn the_configuration_file_belongs_to_the_guardian_alone() {
     let output = std::process::Command::new(BIN)
-        .args(["--role", "services", "--plugin"])
-        .arg(&plugins().minimal)
+        .args(["--role", "services", "--config", "dev.kdl"])
         .output()
         .expect("the binary runs");
     let message = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{message}");
     assert_eq!(
         message.trim_end(),
-        "gnoblin: `--plugin` and `--watch` do not apply to `--role services`"
+        "gnoblin: `--config` is the session's: the guardian (`gnoblin --config FILE`) hands the file to `--role services`"
     );
 }

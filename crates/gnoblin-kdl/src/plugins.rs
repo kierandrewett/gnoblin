@@ -201,13 +201,6 @@ impl PluginSet {
     pub fn get(&self, name: &str) -> Option<&PluginEntry> {
         self.plugins.iter().find(|plugin| plugin.name == name)
     }
-
-    /// Adds `entry` at the end of the load order, replacing a plugin of the same name (which leaves its place): what a plugin
-    /// named on the command line (`gnoblin --plugin PATH`) is.
-    pub fn push(&mut self, entry: PluginEntry) {
-        self.plugins.retain(|plugin| plugin.name != entry.name);
-        self.plugins.push(entry);
-    }
 }
 
 /// Whether `name` can be a plugin's: letters, digits, `-` and `_`.

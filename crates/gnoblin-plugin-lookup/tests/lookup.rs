@@ -36,6 +36,7 @@ impl Home {
             xdg_data_dirs: Some(self.path("share").into_os_string()),
             working_dir: Some(self.path("work")),
             core_libdir: Some(self.path("lib")),
+            config: None,
         }
     }
 }
