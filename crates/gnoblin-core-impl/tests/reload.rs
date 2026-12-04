@@ -252,7 +252,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
             "mark:one",
             "dump",
             "stats",
-            // The first reload, by a request to the controller as `gnoblinctl plugin reload` makes it.
+            // The first reload, by a request to the controller as a change of the plugin's block in `config.kdl` makes it.
             &format!("copy:{v2}"),
             "mark:reload-one",
             "reload",
@@ -428,7 +428,9 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     let status_waiting: Vec<&str> = run.lines(Some("reload-three"), "status a reload is waiting");
     assert_eq!(
         status_waiting,
-        ["status a reload is waiting (it was requested)"],
+        // `config.kdl` is the only control of a plugin's reload (the user's `gnoblinctl plugin reload` is gone), so the driver's
+        // request is `ReloadTrigger::Config` and the status names it.
+        ["status a reload is waiting (config.kdl changed)"],
         "the request reached the controller before the thread served it"
     );
 
@@ -813,8 +815,9 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
         [refused(
             &module,
             3,
+            // The limit counts the retired libraries of every plugin of the session, so the advice is about any plugin.
             "2 retired plugin libraries are still mapped (the limit is 2). Retired native code is never unloaded, so restart \
-             gnoblin to reload the plugin again"
+             gnoblin to reload a plugin again"
         )],
         "{}",
         run.dump()

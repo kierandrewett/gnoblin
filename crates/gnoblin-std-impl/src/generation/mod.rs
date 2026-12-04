@@ -260,6 +260,24 @@ pub(crate) fn held(ctx: GnoblinCtx, kind: Kind, key: u64) -> Option<Obj> {
     find(ctx)?.objects.get(kind, key)
 }
 
+/// The live generations of the thread whose object model is `std` (their own, or the plugin host's they share), in ctx order: each
+/// holds its own objects for the library's one state, so a signal of that state is told in each of them.
+pub(crate) fn sharing(std: &Std) -> Vec<Rc<GenerationRecord>> {
+    let all: Vec<Rc<GenerationRecord>> = GENERATIONS.with(|all| all.borrow().values().cloned().collect());
+    let mut found: Vec<Rc<GenerationRecord>> = all
+        .into_iter()
+        .filter(|generation| !generation.retiring.get())
+        .filter(|generation| {
+            generation
+                .model()
+                .or_else(|| shared(generation.ctx))
+                .is_some_and(|model| std::ptr::eq(&*model, std))
+        })
+        .collect();
+    found.sort_by_key(|generation| generation.ctx);
+    found
+}
+
 /// Records that `obj` is the object of `key` for `ctx`. A generation that is retiring keeps nothing.
 pub(crate) fn hold(ctx: GnoblinCtx, kind: Kind, key: u64, obj: Obj) {
     if let Ok(generation) = of(ctx) {
@@ -284,6 +302,12 @@ pub(crate) fn made_foreign(ctx: GnoblinCtx, layout: &Rc<LayoutObj>) {
 
 /// The generation `ctx` retires: `served` when its shutdown hooks ran (it was replaced or stopped), not when it was thrown away unserved.
 fn retire(ctx: GnoblinCtx, served: bool) {
+    // The host's context retires only when its session ends: no later generation of the thread shares it.
+    HOST.with(|host| {
+        if host.get() == Some(ctx) {
+            host.set(None);
+        }
+    });
     let Some(generation) = find(ctx) else {
         return;
     };
@@ -315,6 +339,11 @@ impl GenerationRecord {
             xr: RefCell::new(None),
             xr_seats: RefCell::new(None),
         }
+    }
+
+    /// The generation's ctx.
+    pub(crate) fn ctx(&self) -> GnoblinCtx {
+        self.ctx
     }
 
     /// The object model, if the generation opened it.

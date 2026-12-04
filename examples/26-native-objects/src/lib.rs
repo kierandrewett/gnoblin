@@ -1,8 +1,8 @@
 //! Example 26: workspaces and layouts of `libgnoblin-std`.
 //!
-//! This shell makes a workspace with the library's master and stack layout, and adds it to the list. When the third window joins, the
-//! workspace gets a layout the shell implements itself (equal columns); when the fourth joins it goes back to the library's layout and
-//! the shell moves the divider between the master and the stack as a drag would: it asks the workspace for the divider (`find_split`)
+//! This plugin makes a workspace with the library's master and stack layout, and adds it to the list. When the third window joins, the
+//! workspace gets a layout the plugin implements itself (equal columns); when the fourth joins it goes back to the library's layout and
+//! the plugin moves the divider between the master and the stack as a drag would: it asks the workspace for the divider (`find_split`)
 //! and sets its ratio (`set_split`). Every line it logs starts with `objects:`.
 
 use std::cell::{Cell, RefCell};
@@ -13,7 +13,7 @@ use gnoblin::std::{
     Desks, Gaps, Layout, LayoutHandlers, LayoutPlacement, LayoutRect, MasterStackLayout, Workspace, Workspaces,
 };
 
-/// Equal columns: the layout the shell implements.
+/// Equal columns: the layout the plugin implements.
 fn columns() -> LayoutHandlers {
     LayoutHandlers::new(|_, context| {
         let area = context.area.clone();
@@ -76,7 +76,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                         let done = workspace.set_layout(&layout).is_ok();
                         *held.borrow_mut() = Some(layout);
                         g.log(&format!(
-                            "objects: a layout of the shell's own tiles {count} windows: {done}"
+                            "objects: a layout of the plugin's own tiles {count} windows: {done}"
                         ));
                     }
                     Err(error) => g.log(&format!("objects: cannot implement the layout: {error}")),

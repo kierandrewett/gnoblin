@@ -27,7 +27,7 @@ use gnoblin_object::Res;
 use gnoblin_object::server::{Builder, Cx};
 
 use crate::error::Res as StdRes;
-use crate::generation::{Kind, held};
+use crate::generation::Kind;
 use crate::object::with_lib;
 use crate::state::{Id, Notice, State, Std};
 
@@ -54,39 +54,43 @@ pub(super) fn look<R>(ctx: GnoblinCtx, work: impl FnOnce(&State) -> StdRes<R>) -
 }
 
 /// Tells the objects of the library what a notice says happened, from the next turn: a client joined or left a collection or a workspace,
-/// a workspace joined or left the list, a workspace was shown on an output or stopped being shown. It runs outside any borrow of the state,
-/// as the delivery of the notice to the table's listeners does.
+/// a workspace joined or left the list, a workspace was shown on an output or stopped being shown. Every generation that shares the
+/// library's state and holds an object for it hears it, with its own handle of each client. It runs outside any borrow of the state, as
+/// the delivery of the notice to the table's listeners does.
 pub(crate) fn announce(std: &Std, notice: &Notice) {
-    let (ctx, told) = {
-        let st = std.st.borrow();
-        (st.ctx, values::told_by(&st, notice))
-    };
-    for (home, signal, fields) in told {
-        let obj = match home {
-            values::SignalHome::Workspace(id) => held(ctx, Kind::Workspace, id),
-            values::SignalHome::Collection(id) => held(ctx, Kind::Collection, id),
-            values::SignalHome::List => held(ctx, Kind::WorkspaceList, 0),
-        };
-        let Some(obj) = obj else { continue };
-        let _ = with_lib(|lib| {
-            lib.with_cx(ctx, obj, |cx| {
-                let fields: Res<Vec<_>> = fields
-                    .into_iter()
-                    .map(|field| match field {
-                        values::SignalField::Plain(value) => Ok(value),
-                        values::SignalField::Client(node) => values::client_val(ctx, node),
-                        values::SignalField::Workspace(id) => Ok(workspaces::plain_workspace(cx, id)),
-                    })
-                    .collect();
-                match fields {
-                    Ok(fields) => cx.emit(signal, fields),
-                    Err(fail) => cx.log(
-                        gnoblin_core_abi::LOG_WARN,
-                        &format!("the signal `{signal}` was not told: {fail}"),
-                    ),
-                }
-            })
-        });
+    let told = values::told_by(&std.st.borrow(), notice);
+    if told.is_empty() {
+        return;
+    }
+    for generation in crate::generation::sharing(std) {
+        let ctx = generation.ctx();
+        for (home, signal, fields) in &told {
+            let obj = match home {
+                values::SignalHome::Workspace(id) => generation.objects.get(Kind::Workspace, *id),
+                values::SignalHome::Collection(id) => generation.objects.get(Kind::Collection, *id),
+                values::SignalHome::List => generation.objects.get(Kind::WorkspaceList, 0),
+            };
+            let Some(obj) = obj else { continue };
+            let _ = with_lib(|lib| {
+                lib.with_cx(ctx, obj, |cx| {
+                    let fields: Res<Vec<_>> = fields
+                        .iter()
+                        .map(|field| match field {
+                            values::SignalField::Plain(value) => Ok(value.clone()),
+                            values::SignalField::Client(node) => values::client_val(ctx, *node),
+                            values::SignalField::Workspace(id) => Ok(workspaces::plain_workspace(cx, *id)),
+                        })
+                        .collect();
+                    match fields {
+                        Ok(fields) => cx.emit(signal, fields),
+                        Err(fail) => cx.log(
+                            gnoblin_core_abi::LOG_WARN,
+                            &format!("the signal `{signal}` was not told: {fail}"),
+                        ),
+                    }
+                })
+            });
+        }
     }
 }
 

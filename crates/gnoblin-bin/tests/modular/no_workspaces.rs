@@ -2,7 +2,8 @@
 //!
 //! The tiler writes the rectangle of each raw window of the tree and nothing else. What these tests assert is the claim of the spec: the
 //! tree of such a session holds no node of any class the compositor's own session does not (no workspace, camera, canvas, view, tween
-//! or effect: a plugin makes those, and this one makes none), no std library is mapped, and the windows still tile as they come and go.
+//! or effect: a plugin makes those, and this one makes none), std is mapped once (the plugin host's, which every plugin shares) and the
+//! plugin adds no copy, and the windows still tile as they come and go.
 
 use std::collections::BTreeSet;
 
@@ -59,13 +60,20 @@ fn tiles_raw_windows_and_makes_no_node(session: &mut Gnoblin, screen: (f64, f64)
         extra.is_empty(),
         "the plugin made nodes of classes the compositor does not ({extra:?}); the tree holds {held:?} and the compositor alone {baseline:?}"
     );
+    // The plugin host opens std on its own context for every plugin (one shared model), so one std mapping is there whatever the
+    // plugin uses: the host's, beside the core. The plugin adds no copy of its own.
+    let files = session.mapped_files();
+    let core_dir = files
+        .iter()
+        .find(|path| path.contains("gnoblin-core") || path.contains("gnoblin_core"))
+        .and_then(|path| path.rsplit_once('/').map(|(dir, _)| dir));
+    let stds: Vec<&String> = files
+        .iter()
+        .filter(|path| path.contains("gnoblin-std") || path.contains("gnoblin_std"))
+        .collect();
     assert!(
-        session
-            .mapped_files()
-            .iter()
-            .all(|path| !path.contains("gnoblin-std") && !path.contains("gnoblin_std")),
-        "no std library is mapped: {:#?}",
-        session.mapped_files()
+        stds.len() == 1 && stds[0].rsplit_once('/').map(|(dir, _)| dir) == core_dir,
+        "one mapping of std, the host's, beside the core: found {stds:?} in {files:#?}"
     );
 
     mapper.close_window(0);

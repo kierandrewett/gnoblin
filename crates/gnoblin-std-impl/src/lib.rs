@@ -83,7 +83,7 @@ mod workspace;
 mod workspace_objects;
 mod xr;
 
-pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_last_error};
+pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error};
 
 /// What a test of the toolkit may change (the measurer of text). Not part of the library's interface: it is built for this crate's own
 /// tests, which enable the feature through a development dependency on the crate itself.
