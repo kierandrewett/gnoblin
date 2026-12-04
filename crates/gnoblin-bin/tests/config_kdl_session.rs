@@ -1,35 +1,15 @@
 //! A real `gnoblin` session whose configuration is a `config.kdl` split over included files.
 //!
-//! The session is the shipped binary on a headless backend, started the way a login starts it (no path on the command line:
-//! discovery finds the plugin in the config directory). The configuration is `config.kdl`, which only includes a drop-in directory.
+//! The session is the shipped binary on a headless backend, started the way a login starts it, with a plugin added on the command
+//! line (`--plugin PATH`). The configuration is `config.kdl`, which only includes a drop-in directory.
 //! What is proved: a setting written in an included file is in the document the session accepted; an edit saved over that file
 //! (a temporary file renamed over it, as editors save) is applied while the session runs; a new file in the drop-in directory is
 //! applied; and a file that no longer parses leaves the running configuration in force and says where the error is.
 
-use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
-
-use gnoblinctl::SocketConnection;
 
 mod support;
 use support::native_plugin::*;
-
-/// `gnoblinctl ARGS` against the session, through the real entry point: the exit code, standard output and standard error.
-fn ctl(session: &Gnoblin, args: &[&str]) -> (u8, String, String) {
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = gnoblinctl::run(
-        args.iter().map(OsString::from),
-        SocketConnection::at(session.ipc()),
-        &mut out,
-        &mut err,
-    );
-    (
-        code,
-        String::from_utf8_lossy(&out).into_owned(),
-        String::from_utf8_lossy(&err).into_owned(),
-    )
-}
 
 /// The document the session accepted last, as JSON.
 fn accepted(session: &Gnoblin) -> serde_json::Value {
@@ -55,23 +35,16 @@ fn wait_for_document(session: &Gnoblin, what: &str, check: impl Fn(&serde_json::
     }
 }
 
-/// Saves `text` over `live` the way an editor does: a temporary file in the same directory, renamed over the target.
-fn save_over(live: &Path, text: &str) {
-    let part = live.with_extension("kdl.part");
-    fs::write(&part, text).expect("the replacement is written");
-    fs::rename(&part, live).expect("the replacement takes the name");
-}
-
 #[test]
 fn a_session_started_from_a_split_config_kdl_applies_included_files_and_live_edits_of_them() {
     let home = Home::new();
-    home.copy(&plugins().minimal, "config/gnoblin/plugin.so");
+    let plugin = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
     home.write(
         "config/gnoblin/config.kdl",
         "// the settings are split over the files in conf.d\ninclude \"conf.d/*.kdl\"\n",
     );
     let cursor = home.write("config/gnoblin/conf.d/10-cursor.kdl", "cursor {\n    size 32\n}\n");
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_plugin(&plugin));
     session.wait_serving();
 
     // A setting from an included file is in the accepted document.
@@ -125,8 +98,8 @@ fn a_session_started_from_a_split_config_kdl_applies_included_files_and_live_edi
 fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_takes_its_settings_back() {
     // No `config.kdl` when the session starts: the directory is watched anyway.
     let home = Home::new();
-    home.copy(&plugins().minimal, "config/gnoblin/plugin.so");
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
+    let plugin = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_plugin(&plugin));
     session.wait_serving();
     assert!(accepted(&session)["document"]["cursor"].is_null());
 

@@ -125,11 +125,10 @@ impl Session {
             // ambient one is another session's (or, on a build machine, there is none at all).
             .env("DBUS_SESSION_BUS_ADDRESS", bus.address())
             .env("XDG_STATE_HOME", directory.path().join("state"))
-            // Discovery reads the config and data directories, so the session must not use the machine's own.
+            // Plugin lookup reads the config and data directories, so the session must not use the machine's own.
             .env("XDG_CONFIG_HOME", directory.path().join("config"))
             .env("XDG_DATA_HOME", directory.path().join("data"))
             .env("HOME", directory.path().join("home"))
-            .env_remove("GNOBLIN_PLUGIN")
             // A terminal opened from a Gnoblin session inherits that session's descriptor variable. The guardian
             // under test is no child of it, and `environment` takes this variable to mean "a child's own environment".
             .env_remove("GNOBLIN_READY_FD")
@@ -652,6 +651,7 @@ fn the_guardian_refuses_to_start_without_a_runtime_directory() {
     // A guardian with nowhere to put a socket is a session manager's configuration error, and
     // it says so instead of starting children that cannot connect.
     let output = Command::new(BIN)
+        .arg("--plugin")
         .arg(plugin)
         .env("XDG_RUNTIME_DIR", "")
         .env("GNOBLIN_IPC_SOCKET", "")

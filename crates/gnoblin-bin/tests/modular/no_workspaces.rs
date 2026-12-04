@@ -17,10 +17,7 @@ fn classes(session: &Gnoblin) -> BTreeSet<String> {
 /// The classes of a session whose plugin holds nothing and places nothing, with one window open: what the compositor itself makes.
 fn compositor_classes() -> BTreeSet<String> {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().idle, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("baseline", "Baseline");
     wait_for_window(&mut session, "the window is in the tree", "baseline", |_| true);
@@ -81,10 +78,7 @@ fn tiles_raw_windows_and_makes_no_node(session: &mut Gnoblin, screen: (f64, f64)
 #[test]
 fn example_8_the_rust_tiler_tiles_raw_windows_and_the_tree_holds_no_node_of_its_own() {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().tiler, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     let screen = crate::support::native_plugin::screen_size(&session.ipc());
     tiles_raw_windows_and_makes_no_node(&mut session, screen);
 }

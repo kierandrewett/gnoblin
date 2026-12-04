@@ -72,13 +72,10 @@ pub fn copy_example(name: &str) -> tempfile::TempDir {
     dir
 }
 
-/// Waits until the compositor serves and the core's loader has the plugin running (the line it logs when a plugin serves in its process).
+/// Waits until the compositor serves and the plugin host has the plugin running (the line it logs when a plugin starts).
 #[track_caller]
 pub fn serving(session: &mut Gnoblin) {
-    session.wait_serving();
-    session.wait_log("the plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
 }
 
 /// Whether two numbers of a layout are the same to half a pixel.

@@ -1,4 +1,4 @@
-//! The window management of the built-in desktop, driven the way a person drives it: real windows, a virtual pointer and keyboard, and
+//! The window management of the bundled plugins, driven the way a person drives it: real windows, a virtual pointer and keyboard, and
 //! what the compositor's tree then holds (where each window is, which is on top, which has the keyboard). The tree is read rather than
 //! a picture of the output: a capture of the headless output is not reliable after a partial redraw (gnoblin-kwcs).
 
@@ -24,9 +24,9 @@ const KEY_DOWN: u32 = 108;
 const BUTTON_LEFT: u32 = 0x110;
 
 /// The size of the headless output.
-const SCREEN: (u32, u32) = (1024, 768);
+pub(super) const SCREEN: (u32, u32) = (1024, 768);
 
-/// Starts the session with the built-in desktop and waits until it serves. The prefix is the session's install: keep it for the session's
+/// Starts the session with the bundled plugins and waits until it serves. The prefix is the session's install: keep it for the session's
 /// life, bound before the session so it is dropped after it.
 fn start() -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
@@ -40,12 +40,12 @@ fn start() -> (Prefix, Gnoblin) {
 }
 
 /// The window of `app` as the compositor holds it.
-fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
+pub(super) fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
     scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
 }
 
 /// Maps one window of `app` from a client of its own that asks for the desktop's titlebar, and waits until the tree holds it placed.
-fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
+pub(super) fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
     let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
     client.map_window_sized(app, app, size.0, size.1);
     session.wait_for(&format!("{app} is in the tree"), |session| {
@@ -55,7 +55,7 @@ fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
 }
 
 /// Waits until the window of `app` has the keyboard.
-fn wait_focused(session: &mut Gnoblin, app: &str) {
+pub(super) fn wait_focused(session: &mut Gnoblin, app: &str) {
     session.wait_for(&format!("{app} has the keyboard"), |session| {
         flag_of(&session.ipc(), app, "focused")
     });
@@ -396,7 +396,7 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
 }
 
 /// The rectangle of the window of `app`: x, y, width, height.
-fn rect_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f64)> {
+pub(super) fn rect_of(session: &Gnoblin, app: &str) -> Option<(f64, f64, f64, f64)> {
     window_of(session, app).map(|window| (window.x, window.y, window.width, window.height))
 }
 
@@ -474,14 +474,14 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
 }
 
 /// Whether a canvas of the plugin paints `text`.
-fn shows(session: &Gnoblin, text: &str) -> bool {
+pub(super) fn shows(session: &Gnoblin, text: &str) -> bool {
     snapshot(&session.ipc())
         .iter()
         .any(|node| node.class == "canvas" && paint_of(node).contains(text))
 }
 
 /// What the keyboard mode shows while it moves, and while it resizes.
-const MOVE_HINT: &str = "Move: arrow keys";
+pub(super) const MOVE_HINT: &str = "Move: arrow keys";
 const RESIZE_HINT: &str = "Resize: arrow keys";
 
 /// Presses `key`, waits until the window of `app` changes, and checks that it has `expected`.
@@ -555,7 +555,7 @@ fn alt_f7_and_alt_f8_move_and_resize_a_window_with_the_keys_return_keeps_it_and_
 
 /// Where to take the titlebar of the window of `app`: its title area, left of the buttons, at the height of the maximise (or restore)
 /// button's middle.
-fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
+pub(super) fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
     let window = window_of(session, app)?;
     let (_, rect) = button_of(session, app, "window-maximize-symbolic")
         .or_else(|| button_of(session, app, "window-restore-symbolic"))?;

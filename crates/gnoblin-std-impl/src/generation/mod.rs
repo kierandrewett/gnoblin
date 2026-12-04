@@ -384,7 +384,9 @@ impl GenerationRecord {
         if let Some(std) = &model {
             crate::bindings::retire(std);
         } else if let Some(std) = shared(ctx) {
-            // A plugin's generation over the host's model: its listeners go, and the model, its windows and workspaces stay.
+            // A plugin's generation over the host's model: its drag and gesture bindings and its listeners go, and the model, its
+            // windows and workspaces stay.
+            crate::bindings::retire_owner(&std, ctx);
             let mine: Vec<Rc<RegData>> = {
                 let mut st = std.st.borrow_mut();
                 let ids: Vec<Id> = st

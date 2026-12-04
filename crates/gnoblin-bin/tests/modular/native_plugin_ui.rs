@@ -201,9 +201,6 @@ fn example_31_a_std_plugin_raises_the_alert_opens_the_launcher_flips_the_overvie
         .with_plugin(&std_plugins().plugin_ui)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(home(), launch);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     the_plugin_ui_works(&mut session);
 }

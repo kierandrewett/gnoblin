@@ -624,13 +624,13 @@ impl Drop for Bus {
     }
 }
 
-/// The private directory a session runs in, and the places discovery looks in, all under it so a test never reads the
+/// The private directory a session runs in, and the places plugin lookup looks in, all under it so a test never reads the
 /// developer's own.
 ///
 /// ```text
-/// <root>/config   $XDG_CONFIG_HOME   (the `gnoblin` directory is `config/gnoblin`)
+/// <root>/config   $XDG_CONFIG_HOME   (the `gnoblin` directory is `config/gnoblin`; the user's plugins `config/gnoblin/plugins`)
 /// <root>/data     $XDG_DATA_HOME     (installed plugins: `data/gnoblin/plugins`)
-/// <root>/share    $XDG_DATA_DIRS     (system plugins: `share/gnoblin/plugins`)
+/// <root>/share    $XDG_DATA_DIRS     (installed plugins too: `share/gnoblin/plugins`)
 /// <root>/home     $HOME
 /// <root>/fixture  $GNOBLIN_FIXTURE_DIR
 /// <root>/bin      a stand-in terminal, first on the PATH
@@ -662,12 +662,17 @@ impl Home {
         self.root().join("config/gnoblin")
     }
 
-    /// `$XDG_DATA_HOME/gnoblin/plugins`.
+    /// `$XDG_CONFIG_HOME/gnoblin/plugins`: the user's own plugins, searched first.
     pub fn user_plugins(&self) -> PathBuf {
+        self.root().join("config/gnoblin/plugins")
+    }
+
+    /// `$XDG_DATA_HOME/gnoblin/plugins`: installed plugins, searched after the user's.
+    pub fn installed_plugins(&self) -> PathBuf {
         self.root().join("data/gnoblin/plugins")
     }
 
-    /// The one `$XDG_DATA_DIRS` entry's `gnoblin/plugins`.
+    /// The one `$XDG_DATA_DIRS` entry's `gnoblin/plugins`: installed plugins, searched after `$XDG_DATA_HOME`'s.
     pub fn system_plugins(&self) -> PathBuf {
         self.root().join("share/gnoblin/plugins")
     }
@@ -705,8 +710,8 @@ impl Home {
         ]
     }
 
-    /// A `gnoblin` command for this home, ready to run to completion for its exit code and text (`--list-plugins`, a refused
-    /// start). Not a session: nothing waits for it to serve.
+    /// A `gnoblin` command for this home, ready to run to completion for its exit code and text (a refused start). Not a
+    /// session: nothing waits for it to serve.
     pub fn command(&self, binary: &Path) -> Command {
         let mut command = Command::new(binary);
         for (key, value) in self.environment() {
@@ -718,7 +723,6 @@ impl Home {
             .env("GNOBLIN_LOG_FORMAT", "plain")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("LD_LIBRARY_PATH")
-            .env_remove("GNOBLIN_PLUGIN")
             .stdin(Stdio::null());
         command
     }
@@ -734,9 +738,8 @@ impl Default for Home {
 /// and services libraries linked in `<prefix>/lib`, and the bundled plugin directory `lib/gnoblin/plugins`, empty until
 /// [`Prefix::install_bundled`].
 ///
-/// The plugin host loads the bundled plugins from beside the core it runs with, so a session of the build tree's `gnoblin` (where
-/// `cargo xtask stage` links them) would run all of them. A test runs a prefix instead: [`Gnoblin::launch`] makes a bare one in the
-/// session's home unless the test names a binary, so a fixture plugin runs alone, and a test of the bundled plugins installs them.
+/// The plugin host loads the bundled plugins only from the installed layout beside the core it runs with. The build tree's `gnoblin`
+/// has none there, so [`Gnoblin::launch`] runs it as it is, and a test of the bundled plugins installs them in a prefix.
 pub struct Prefix {
     directory: tempfile::TempDir,
 }
@@ -750,7 +753,7 @@ fn lay_out(root: &Path) -> PathBuf {
         fs::copy(BIN, root.join("bin/gnoblin")).expect("a copy of the binary");
     }
     // The libraries are found beside the core, as an install has them: the session needs no `LD_LIBRARY_PATH`, which would find
-    // the build tree's core (and the bundled plugins beside it) before the prefix's.
+    // the build tree's core (with no bundled plugin beside it) before the prefix's.
     // A home that runs a second session keeps the layout of the first.
     for library in [
         "libgnoblin-core.so.1",
@@ -928,11 +931,7 @@ impl Gnoblin {
             home.root().join("bin").display(),
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned())
         );
-        // A bare prefix in the home unless the test names a binary: the build tree's `gnoblin` would run the bundled plugins too.
-        let binary = launch
-            .binary
-            .clone()
-            .unwrap_or_else(|| lay_out(&home.root().join("prefix")));
+        let binary = launch.binary.clone().unwrap_or_else(|| PathBuf::from(BIN));
         let mut command = home.command(&binary);
         command.args(&launch.args);
         let bus = launch.guardian.then(Bus::start);
@@ -943,11 +942,6 @@ impl Gnoblin {
                 .env("GNOBLIN_TEST_FAST", "1");
         }
         for (key, value) in &launch.env {
-            // The bare prefix has the libraries beside its core; a library path would load the build tree's core, whose
-            // directory holds the staged bundled plugins.
-            if launch.binary.is_none() && key == "LD_LIBRARY_PATH" {
-                continue;
-            }
             command.env(key, value);
         }
         let mut child = command.spawn_copy().expect("gnoblin starts");
@@ -1125,6 +1119,16 @@ impl Gnoblin {
         self.wait_for("the compositor serves Wayland", |_| wayland.exists());
     }
 
+    /// Waits until the compositor serves and the plugin host has a plugin running: the line `the plugin NAME runs from PATH
+    /// (generation N)` it logs when a plugin starts. Returns that line.
+    #[track_caller]
+    pub fn wait_plugin_runs(&mut self) -> Line {
+        self.wait_serving();
+        self.wait_log("a plugin runs", |line| {
+            line.contains("the plugin ") && line.contains(" runs from ")
+        })
+    }
+
     /// What the fixture plugin wrote to `name`, trimmed, if it has.
     pub fn noted(&self, name: &str) -> Option<String> {
         fs::read_to_string(self.fixture.join(name))
@@ -1200,6 +1204,80 @@ impl Drop for Gnoblin {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+// ---- gnoblinctl ----------------------------------------------------------------------------------------------------------
+
+/// `gnoblinctl ARGS` against the session, through the real entry point: the exit code, standard output and standard error.
+pub fn ctl(session: &Gnoblin, args: &[&str]) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = gnoblinctl::run(
+        args.iter().map(std::ffi::OsString::from),
+        gnoblinctl::SocketConnection::at(session.ipc()),
+        &mut out,
+        &mut err,
+    );
+    (
+        code,
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    )
+}
+
+/// `gnoblinctl plugin list --json`: one object per plugin, in load order.
+#[track_caller]
+pub fn plugin_rows(session: &Gnoblin) -> Vec<serde_json::Value> {
+    let (code, out, err) = ctl(session, &["plugin", "list", "--json"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    match serde_json::from_str(&out).expect("`plugin list --json` prints JSON") {
+        serde_json::Value::Array(rows) => rows,
+        other => panic!("`plugin list --json` prints an array: {other}"),
+    }
+}
+
+/// The row of the plugin `name` in `plugin list --json`, if the session has it.
+pub fn plugin_row(session: &Gnoblin, name: &str) -> Option<serde_json::Value> {
+    plugin_rows(session).into_iter().find(|row| row["name"] == name)
+}
+
+/// The generation a start line of the plugin host (`the plugin NAME runs from PATH (generation N)`) names. Generation numbers are
+/// the process's, and the std host's own context takes one first, so a test reads a plugin's first generation and never assumes 1.
+#[track_caller]
+pub fn generation_of(line: &str) -> u32 {
+    let at = line.find("(generation ").expect("the start line names its generation") + "(generation ".len();
+    let digits: String = line[at..].chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().expect("a generation number")
+}
+
+/// Waits (up to [`PATIENCE`]) until `plugin list` shows the plugin `name` in `state`, and returns its row.
+#[track_caller]
+pub fn wait_plugin_state(session: &mut Gnoblin, name: &str, state: &str) -> serde_json::Value {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(row) = plugin_row(session, name).filter(|row| row["state"] == state) {
+            return row;
+        }
+        if let Some(status) = session.exited() {
+            panic!(
+                "gnoblin ended ({status}) before {name} was {state}\n{}",
+                session.log_text()
+            );
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{name} never became {state}: plugin list shows {:#?}\n{}",
+            plugin_rows(session),
+            session.log_text()
+        );
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Saves `text` over `live` the way an editor does: a temporary file in the same directory, renamed over the target.
+pub fn save_over(live: &Path, text: &str) {
+    let part = live.with_extension("kdl.part");
+    fs::write(&part, text).expect("the replacement is written");
+    fs::rename(&part, live).expect("the replacement takes the name");
 }
 
 // ---- reading the scene ---------------------------------------------------------------------------------------------------

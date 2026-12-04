@@ -145,6 +145,8 @@ enum State {
     Missing,
     Running,
     Failed,
+    /// It asked to exit with code 0. It loads again when its block changes.
+    Stopped,
 }
 
 impl State {
@@ -154,6 +156,7 @@ impl State {
             State::Missing => "missing",
             State::Running => "running",
             State::Failed => "failed",
+            State::Stopped => "stopped",
         }
     }
 }
@@ -399,8 +402,16 @@ impl Host {
                 std::slice::from_ref(&found.path),
                 controller,
             );
-        } else if !slot.entry.watch {
-            slot.watching = None;
+        } else if !slot.entry.watch
+            && let Some(watching) = slot.watching.take()
+        {
+            // Dropping it ends the watcher thread; the line says the watch is over, so a rebuild from here on reloads nothing.
+            drop(watching);
+            log::info!(
+                plugin = name.as_str(),
+                "no longer watching {} for a rebuild",
+                found.path.display()
+            );
         }
     }
 
@@ -455,6 +466,35 @@ impl Host {
             }
         }
         changed
+    }
+
+    /// The plugin `id` asked to exit with `code`: it stops, `stopped` for 0 and `failed` with the code otherwise, and the others run
+    /// on. True when it was running.
+    fn exited(&mut self, id: PluginId, code: i32) -> bool {
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) else {
+            return false;
+        };
+        if slot.state != State::Running {
+            return false;
+        }
+        slot.stop();
+        let name = slot.entry.name.as_str();
+        if code == 0 {
+            slot.state = State::Stopped;
+            slot.error = None;
+            log::info!(
+                plugin = name,
+                "the plugin {name} asked to exit and stopped; the others run"
+            );
+        } else {
+            slot.state = State::Failed;
+            slot.error = Some(format!("the plugin asked to exit with code {code}"));
+            log::error!(
+                plugin = name,
+                "the plugin {name} asked to exit with code {code} and stopped; the others run"
+            );
+        }
+        true
     }
 
     /// Stops every plugin, the last loaded first.
@@ -553,7 +593,7 @@ fn serve(
     outcome
 }
 
-/// Turns the dispatch loop. `Ok` is a clean end (the compositor stopped, or a plugin asked to exit with code zero).
+/// Turns the dispatch loop until the compositor stops it. A plugin that asks to exit stops alone.
 fn turn_until_done(
     plugins: &mut Host,
     rows: &Rows,
@@ -566,14 +606,11 @@ fn turn_until_done(
         }
         let turn = crate::registry::dispatch_any(TURN_MS);
         plugins.commit_settings();
-        if let Some(code) = host::take_exit_request() {
-            return if code == 0 {
-                Ok(())
-            } else {
-                Err(format!("a plugin asked to exit with code {code}").into())
-            };
+        let mut changed = false;
+        for (plugin, code) in host::take_exit_requests() {
+            changed |= plugins.exited(plugin, code);
         }
-        let mut changed = plugins.serve_requests();
+        changed |= plugins.serve_requests();
         if config_changes.take_request().is_some() {
             log::info!("config.kdl changed: applying its plugin set");
             let set = plugins.read_set();

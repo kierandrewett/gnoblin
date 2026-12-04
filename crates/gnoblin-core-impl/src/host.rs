@@ -225,7 +225,8 @@ pub fn queued_events() -> usize {
     registry::queued_events()
 }
 
-static EXIT_REQUEST: Mutex<Option<i32>> = Mutex::new(None);
+/// The plugins that asked to exit, each with its code, in the order they asked: the host stops each of them and no other.
+static EXIT_REQUESTS: Mutex<Vec<(PluginId, i32)>> = Mutex::new(Vec::new());
 
 /// The reload controller of plugin 0: the plugin of a host that runs one (the test driver, `--role check`) and of the contexts the core
 /// makes for itself. Clones share it. See [`ReloadController`].
@@ -265,9 +266,9 @@ pub fn set_plugin_order(order: &[PluginId]) {
     registry::HOST.set_order(order);
 }
 
-/// The exit code a plugin asked for, once.
-pub fn take_exit_request() -> Option<i32> {
-    EXIT_REQUEST.lock().unwrap_or_else(PoisonError::into_inner).take()
+/// The plugins that asked to exit since the last call, each with the code it asked for, in the order they asked.
+pub fn take_exit_requests() -> Vec<(PluginId, i32)> {
+    std::mem::take(&mut *EXIT_REQUESTS.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// `request_reload`.
@@ -280,12 +281,16 @@ pub(crate) fn request_reload(ctx: GnoblinCtx) -> i32 {
     gnoblin_core_abi::E_OK
 }
 
-/// `request_exit`.
+/// `request_exit`: the plugin of `ctx` asks to stop. The host stops that plugin only, between dispatches.
 pub(crate) fn request_exit(ctx: GnoblinCtx, code: i32) -> i32 {
     if let Err(rc) = check_live(ctx, "request_exit") {
         return rc;
     }
-    *EXIT_REQUEST.lock().unwrap_or_else(PoisonError::into_inner) = Some(code);
+    let plugin = registry::generation_of(ctx).and_then(registry::plugin_of).unwrap_or(0);
+    EXIT_REQUESTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((plugin, code));
     gnoblin_core_abi::E_OK
 }
 

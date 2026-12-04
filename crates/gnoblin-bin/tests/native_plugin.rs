@@ -1,6 +1,6 @@
-//! `gnoblin ./libplugin.so`: a native plugin run by the compositor, in its process.
+//! `gnoblin --plugin ./libplugin.so`: a native plugin run by the compositor, in its process.
 //!
-//! The session is the shipped binary on a headless backend, started with the path of a plugin module. The compositor role is
+//! The session is the shipped binary on a headless backend, started with `--plugin PATH`. The compositor role is
 //! `libgnoblin-core.so.1`'s (`gnoblin_main`), which loads the module on the in-process plugin thread. Windows are mapped by a real
 //! `wayland-client` connection, keys are typed through `zwp_virtual_keyboard_v1`, and what each test asserts is what the
 //! compositor's tree holds (read through observer connections) and what the process maps and logs, so it is what a user of
@@ -24,23 +24,25 @@ fn is_core(path: &str) -> bool {
 #[test]
 fn a_native_plugin_runs_in_the_compositor_process_with_one_core_mapping_and_places_real_windows() {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().minimal, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
 
     // One core, and the plugin as one more mapping: the plugin links the very core the compositor runs in, so the process holds
-    // exactly one copy of it. No std library is mapped (the plugin is core-only), and the launcher maps no second compositor.
+    // exactly one copy of it. The std library is mapped once, the plugin host's own (it opens std on a context of its own that
+    // every plugin shares, so the session manages windows with no plugin that links std), from beside the core; the core-only
+    // plugin adds no second copy, and the launcher maps no second compositor.
     let files = session.mapped_files();
     let cores: Vec<&String> = files.iter().filter(|path| is_core(path)).collect();
     assert_eq!(cores.len(), 1, "one mapping of the core, found {cores:?} in {files:#?}");
     let plugins: Vec<&String> = files.iter().filter(|path| path.contains("/gen-")).collect();
     assert_eq!(plugins.len(), 1, "one mapping of the plugin, found {plugins:?}");
+    let stds: Vec<&String> = files
+        .iter()
+        .filter(|path| path.contains("gnoblin-std") || path.contains("gnoblin_std"))
+        .collect();
+    let core_dir = cores[0].rsplit_once('/').map(|(dir, _)| dir);
     assert!(
-        !files
-            .iter()
-            .any(|path| path.contains("gnoblin-std") || path.contains("gnoblin_std")),
-        "a core-only plugin maps no std library: {files:#?}"
+        stds.len() == 1 && stds[0].rsplit_once('/').map(|(dir, _)| dir) == core_dir,
+        "one mapping of std, the host's, beside the core: found {stds:?} in {files:#?}"
     );
 
     // The windows are placed by the plugin, in the cascade of example 1: it is the plugin that decides here, not the compositor's
@@ -72,10 +74,7 @@ fn a_native_plugin_runs_in_the_compositor_process_with_one_core_mapping_and_plac
 #[test]
 fn a_chord_the_plugin_claimed_reaches_it_through_the_in_process_link() {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().minimal, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("anchor", "Anchor");
     wait_for_window(
@@ -97,10 +96,7 @@ fn a_chord_the_plugin_claimed_reaches_it_through_the_in_process_link() {
 #[test]
 fn example_eight_tiles_real_windows_and_tiles_again_as_they_come_and_go() {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().tiler, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     let (width, height) = screen_size(&session.ipc());
     let gap = 10.0;
     let inner_width = width - 2.0 * gap;
@@ -153,7 +149,7 @@ fn the_guardian_given_a_path_starts_no_plugin_child_and_hears_the_plugin_accepte
         !log.contains("started plugin ("),
         "an in-process plugin has no plugin child:\n{log}"
     );
-    assert!(log.contains("serves in process"), "{log}");
+    assert!(log.contains("the plugin minimal_core_plugin runs from "), "{log}");
 
     // The plugin is the one that holds the tree: a window is placed by it.
     let mut mapper = Mapper::connect(&session.wayland());
@@ -164,44 +160,33 @@ fn the_guardian_given_a_path_starts_no_plugin_child_and_hears_the_plugin_accepte
 }
 
 #[test]
-fn a_path_that_is_not_a_file_ends_the_start_with_the_reason() {
-    let missing = std::path::Path::new("/nonexistent/libplugin.so");
+fn a_plugin_file_that_is_not_there_ends_the_start_with_the_reason_before_anything_starts() {
     let home = Home::new();
     let output = home
         .command(std::path::Path::new(BIN))
-        .arg(missing)
+        .args(["--plugin", "/nonexistent/libplugin.so"])
         .output()
         .expect("the binary runs");
-    assert_eq!(
-        output.status.code(),
-        Some(1),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let message = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        message.contains("/nonexistent/libplugin.so: no such file (from the command line)"),
-        "{message}"
+    assert_eq!(output.status.code(), Some(1), "{message}");
+    assert_eq!(
+        message.trim_end(),
+        "gnoblin: cannot find the plugin module `/nonexistent/libplugin.so`"
     );
+    assert!(!home.root().join("ipc.sock").exists(), "no compositor was started");
 }
 
 #[test]
-fn a_plugin_path_belongs_to_the_guardian_and_the_compositor_only() {
-    let plugin = &plugins().minimal;
+fn a_plugin_file_belongs_to_the_guardian_and_the_compositor_only() {
     let output = std::process::Command::new(BIN)
-        .args(["--role", "services"])
-        .arg(plugin)
+        .args(["--role", "services", "--plugin"])
+        .arg(&plugins().minimal)
         .output()
         .expect("the binary runs");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{message}");
     assert_eq!(
-        output.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("a plugin path does not apply to `--role services`"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        message.trim_end(),
+        "gnoblin: `--plugin` and `--watch` do not apply to `--role services`"
     );
 }

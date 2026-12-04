@@ -10,10 +10,7 @@ use support::native_plugin::*;
 
 /// Types the chord once the plugin holds the tree (it has seen a window) and waits for the terminal the plugin starts on it.
 fn the_chord_starts_a_terminal(mut session: Gnoblin) {
-    session.wait_serving();
-    session.wait_log("the plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("anchor", "Anchor");
     wait_for_window(&mut session, "the plugin has seen a window", "anchor", |_| true);

@@ -10,9 +10,10 @@
 //! 2. **A panic in a callback is contained.** The plugin's next callback runs, and the next window is placed by it.
 //! 3. **A call from a retired generation does nothing.** A thread the plugin started calls the core after the plugin asked to
 //!    exit and was retired; the core answers `Retired` and the session goes on.
-//! 4. **A plugin that ends does not end the session.** Its tree is detached and the compositor's own window management takes the
-//!    windows; the guardian is told, as a warning, and does not end the session or restart the compositor.
-//! 5. **A plugin that cannot load is the same.** The `init` that fails is logged with its reason and the session runs without it.
+//! 4. **A plugin that ends does not end the session.** It asks to exit with an error code: the host stops it alone, `plugin list`
+//!    shows it `failed` with the code, the compositor's own window management takes the windows, and the session goes on.
+//! 5. **A plugin that cannot load is the same.** The `init` that fails is logged with its reason, `plugin list` shows it `failed`,
+//!    and the session runs without it.
 
 use std::time::{Duration, Instant};
 
@@ -37,10 +38,7 @@ fn placed_by_the_plugin(window: &support::Window, n: u32) -> bool {
 
 fn started(start: Start, prepared: &[(&str, &str)]) -> Gnoblin {
     let mut session = Gnoblin::start(start, &plugins().fault, &[], prepared);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     session.wait_noted("started");
     session
 }
@@ -90,7 +88,8 @@ fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_
     // The lease lapses two seconds after the last beat (the plugin beat at most 400 ms before it hung) and the card follows a second
     // after the lapse: between the two seconds, and the bound with the slack a loaded machine needs.
     let card = session.wait_log("the built-in card takes the lock", |line| {
-        line.contains("no plugin holds the lock screen: the built-in lock card is up")
+        // The compositor's wording of who holds it is the `words` lane's; the card coming up is what is pinned.
+        line.contains("holds the lock screen: the built-in lock card is up")
     });
     let took = card.at.duration_since(since);
     assert!(
@@ -113,11 +112,6 @@ fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_
             && line.contains("ran past its")
             && line.contains("strike 1 within 30 s")
     });
-    let (_, status) = plugin_status(&session);
-    assert!(
-        status.contains("1 strike(s)") && status.contains("has not returned"),
-        "{status}"
-    );
     assert!(
         session.exited().is_none(),
         "the compositor runs on:\n{}",
@@ -182,6 +176,8 @@ fn a_call_from_a_generation_that_retired_is_refused_and_the_session_goes_on() {
         "the late call was answered with `{late}`, not Retired"
     );
     session.wait_log("the generation was retired", |line| line.contains("retired generation"));
+    let row = wait_plugin_state(&mut session, "fixture_plugin_fault", "stopped");
+    assert_eq!(row["error"], "", "a clean exit is no error: {row}");
 
     // The core did not take the call, and the compositor serves: the plugin is gone from the tree, so the compositor's own window
     // management places the next window, and it is not where the plugin would have put it.
@@ -212,18 +208,14 @@ fn a_plugin_that_ends_does_not_end_the_session_and_the_guardian_is_told() {
         placed_by_the_plugin(window, 0)
     });
 
-    // The plugin fails: it asks to exit with a code that is an error. The thread ends, the tree is detached and the guardian is told.
+    // The plugin fails: it asks to exit with a code that is an error. The host stops it, and only it.
     session.command("exit", "3");
-    session.wait_log("the compositor logs the plugin's end", |line| {
-        line.contains(
-            "the in-process plugin ended with an error, so the tree is detached and the session continues without it",
-        )
+    session.wait_log("the host logs the plugin's end", |line| {
+        line.contains("the plugin fixture_plugin_fault asked to exit with code 3 and stopped; the others run")
     });
-    session.wait_log("the guardian is told the plugin failed", |line| {
-        line.contains(
-            "[guardian] configuration revision 0 rejected: the plugin failed: the plugin asked to exit with code 3",
-        )
-    });
+    let row = wait_plugin_state(&mut session, "fixture_plugin_fault", "failed");
+    assert_eq!(row["error"], "the plugin asked to exit with code 3", "{row}");
+    assert_eq!(row["generation"], 0, "{row}");
 
     // The session is still up: the compositor was not restarted and nothing ended the session, and it places the next window.
     mapper.map_window("after", "After");
@@ -248,12 +240,21 @@ fn a_plugin_that_ends_does_not_end_the_session_and_the_guardian_is_told() {
 fn a_plugin_that_cannot_load_is_logged_with_its_reason_and_the_session_runs_without_it() {
     let mut session = Gnoblin::start(Start::Guardian, &plugins().fault, &[], &[("fail-init", "")]);
     session.wait_log("the session is ready", |line| line.contains("[guardian] session ready"));
-    session.wait_log("the plugin's init failure is logged with its reason", |line| {
-        line.contains("init failed") && line.contains("the fixture was told to fail its init")
+    let failed = session.wait_log("the plugin's init failure is logged with its reason", |line| {
+        line.contains("the plugin fixture_plugin_fault did not start, the others run: ")
     });
-    session.wait_log("the guardian is told", |line| {
-        line.contains("[guardian] configuration revision 0 rejected: the plugin failed to start:")
-    });
+    assert!(
+        failed.text.contains("the fixture was told to fail its init"),
+        "{}",
+        failed.text
+    );
+    let row = wait_plugin_state(&mut session, "fixture_plugin_fault", "failed");
+    assert!(
+        row["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("the fixture was told to fail its init")),
+        "{row}"
+    );
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("window", "Window");
     wait_for_window(&mut session, "the compositor places the window", "window", |window| {
@@ -262,28 +263,12 @@ fn a_plugin_that_cannot_load_is_logged_with_its_reason_and_the_session_runs_with
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// `gnoblinctl plugin status` against the session's socket: its code and what it printed.
-fn plugin_status(session: &Gnoblin) -> (u8, String) {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = gnoblinctl::run(
-        ["shell", "status"].into_iter().map(std::ffi::OsString::from),
-        gnoblinctl::SocketConnection::at(session.ipc()),
-        &mut out,
-        &mut err,
-    );
-    (
-        code,
-        format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err)),
-    )
-}
-
 #[test]
 fn callbacks_past_the_two_second_budget_strike_and_three_in_thirty_seconds_degrade_the_plugin() {
     let mut session = started(Start::Compositor, &[]);
-    let (_, before) = plugin_status(&session);
-    assert!(before.contains("0 strike(s)"), "{before}");
-
+    // The generation that runs before the strikes: generation numbers are the process's (the std host's own context is 1), so
+    // the plugin's first generation is read and not assumed.
+    let before = wait_plugin_state(&mut session, "fixture_plugin_fault", "running")["generation"].clone();
     // A callback that returns after 2.4 s: logged once, a strike while it still runs, and the plugin goes on afterwards.
     session.command("slow", "2400");
     let first = session.wait_log("the first strike is logged", |line| {
@@ -293,9 +278,11 @@ fn callbacks_past_the_two_second_budget_strike_and_three_in_thirty_seconds_degra
     session.wait_log("the late callback is noted when it returns", |line| {
         line.contains("returned after")
     });
-    let (_, one) = plugin_status(&session);
-    assert!(one.contains("1 strike(s)"), "{one}");
-    assert!(!one.contains("DEGRADED"), "{one}");
+    assert!(
+        !session.log_text().contains("DEGRADED"),
+        "one strike does not degrade:\n{}",
+        session.log_text()
+    );
 
     session.command("slow", "2400");
     session.wait_log("the second strike", |line| line.contains("strike 2 within 30 s"));
@@ -307,12 +294,11 @@ fn callbacks_past_the_two_second_budget_strike_and_three_in_thirty_seconds_degra
         line.contains("strike 3 within 30 s") && line.contains("DEGRADED")
     });
 
-    // The status the operator reads says so, and the plugin still serves (its timer runs).
-    let (code, degraded) = plugin_status(&session);
-    assert_eq!(code, 0, "{degraded}");
-    assert!(degraded.contains("3 strike(s)"), "{degraded}");
-    assert!(degraded.contains("DEGRADED"), "{degraded}");
-    assert!(degraded.contains("timer_add of generation"), "{degraded}");
+    // The plugin still serves (its timer runs) in the generation it started with, and the compositor runs on.
+    assert_eq!(
+        wait_plugin_state(&mut session, "fixture_plugin_fault", "running")["generation"],
+        before
+    );
     assert!(
         session.exited().is_none(),
         "the compositor runs on:\n{}",

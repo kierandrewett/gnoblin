@@ -108,10 +108,7 @@ fn is_std(path: &str) -> bool {
 #[test]
 fn example_17_a_core_only_plugin_with_no_std_loaded_runs_nullwm() {
     let mut session = Gnoblin::start(Start::Compositor, &plugins().idle, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
 
     let (first, second) = two_windows(&mut session);
     assert_eq!(first, (0, 0), "NullWm places a window at the origin");

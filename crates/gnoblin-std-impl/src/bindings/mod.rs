@@ -190,6 +190,8 @@ impl Drop for ForeignGesture {
 /// One registered drag binding.
 struct DragReg {
     id: Id,
+    /// The generation that registered it: on a model several plugins share, it goes when that generation retires.
+    owner: GnoblinCtx,
     /// The pointer chord, as the claim names it.
     key: String,
     priority: f64,
@@ -201,6 +203,8 @@ struct DragReg {
 /// One registered gesture binding.
 struct GestureReg {
     id: Id,
+    /// The generation that registered it, as for [`DragReg::owner`].
+    owner: GnoblinCtx,
     trigger: GestureTrigger,
     priority: f64,
     order: u64,
@@ -736,6 +740,31 @@ pub(crate) fn retire(std: &Rc<Std>) {
     drop(router);
 }
 
+/// The generation `owner` retired from a model other plugins still use: its bindings go as [`remove`] ends each one (the drag or
+/// gesture it runs is cancelled, a claim no other binding shares is released, its `drop_user` runs), and every other plugin's stay.
+pub(crate) fn retire_owner(std: &Rc<Std>, owner: GnoblinCtx) {
+    let ids: Vec<Id> = {
+        let router = std.router.borrow();
+        router
+            .drags
+            .iter()
+            .filter(|reg| reg.owner == owner)
+            .map(|reg| reg.id)
+            .chain(
+                router
+                    .gestures
+                    .iter()
+                    .filter(|reg| reg.owner == owner)
+                    .map(|reg| reg.id),
+            )
+            .collect()
+    };
+    for id in ids {
+        remove(std, id);
+    }
+    std.drain();
+}
+
 // ---- registering bindings ---------------------------------------------------------------------------------------------------
 
 fn check_number(value: f64, what: &str) -> Res<f64> {
@@ -746,10 +775,13 @@ fn check_number(value: f64, what: &str) -> Res<f64> {
     }
 }
 
-/// Registers a drag binding of `key` and returns its id. `make` builds the handler, which owns what the caller gave: it runs only
-/// once nothing can fail any more.
+/// Registers a drag binding of `key` for the generation `owner` and returns its id. `make` builds the handler, which owns what the
+/// caller gave: it runs only once nothing can fail any more. Two bindings of one trigger and one priority are refused within one
+/// generation; across generations (two plugins, or a reload's new generation beside the one it replaces) the one registered first is
+/// asked first.
 fn add_drag(
     std: &Rc<Std>,
+    owner: GnoblinCtx,
     key: &str,
     priority: f64,
     threshold: f64,
@@ -760,7 +792,7 @@ fn add_drag(
         .borrow()
         .drags
         .iter()
-        .any(|reg| reg.key == key && reg.priority == priority)
+        .any(|reg| reg.owner == owner && reg.key == key && reg.priority == priority)
     {
         return Err(Fail::busy(format!(
             "a binding of {key} at priority {priority} exists: give one a different priority or trigger"
@@ -787,6 +819,7 @@ fn add_drag(
     let order = router.order;
     router.drags.push(Rc::new(DragReg {
         id,
+        owner,
         key: key.to_owned(),
         priority,
         order,
@@ -818,7 +851,7 @@ pub(crate) unsafe extern "C" fn binding_drag(
         } else {
             check_number(spec.threshold, "threshold")?
         };
-        add_drag(&std, &trigger, priority, threshold, || {
+        add_drag(&std, ctx, &trigger, priority, threshold, || {
             Box::new(ForeignDrag { cb, user, drop_user })
         })
     })
@@ -844,7 +877,7 @@ pub(crate) unsafe extern "C" fn binding_gesture(
             .borrow()
             .gestures
             .iter()
-            .any(|reg| reg.trigger == trigger && reg.priority == priority)
+            .any(|reg| reg.owner == ctx && reg.trigger == trigger && reg.priority == priority)
         {
             return Err(Fail::busy(format!(
                 "a binding of {} at priority {priority} exists: give one a different priority or trigger",
@@ -870,6 +903,7 @@ pub(crate) unsafe extern "C" fn binding_gesture(
         let order = router.order;
         router.gestures.push(Rc::new(GestureReg {
             id,
+            owner: ctx,
             trigger,
             priority,
             order,
@@ -901,7 +935,7 @@ pub(crate) unsafe extern "C" fn binding_builtin(
         let priority = options.num("priority");
         let rule = DragRule::of(kind, &options)
             .ok_or_else(|| Fail::type_error(format!("unknown built-in binding kind {kind}")))?;
-        add_drag(&std, &trigger, priority, DRAG_THRESHOLD, || {
+        add_drag(&std, ctx, &trigger, priority, DRAG_THRESHOLD, || {
             Box::new(RuleDrag::new(rule))
         })
     })

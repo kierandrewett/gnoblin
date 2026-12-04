@@ -31,10 +31,7 @@ pub(crate) fn start_std(plugin: &Path) -> Gnoblin {
         .with_plugin(plugin)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(Home::new(), launch);
-    session.wait_serving();
-    session.wait_log("the native plugin serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     session
 }
 
