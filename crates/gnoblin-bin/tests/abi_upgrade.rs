@@ -308,7 +308,7 @@ impl Install {
     /// under `/usr` has the libraries on the loader's own path), so a private prefix is put on `LD_LIBRARY_PATH` for them.
     fn start(&self, plugin: &Path) -> Gnoblin {
         let launch = Launch::compositor(&[])
-            .with_arg(plugin)
+            .with_plugin(plugin)
             .with_binary(self.binary())
             .with_env("LD_LIBRARY_PATH", &self.lib().display().to_string());
         Gnoblin::launch(Home::new(), launch)

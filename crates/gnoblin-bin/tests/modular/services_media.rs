@@ -427,7 +427,7 @@ fn example_42_a_rust_plugin_reads_players_drives_the_active_one_and_hears_them_l
     let bus = Bus::start();
     let (first, second) = fakes(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_plugins().media.clone())
+        .with_plugin(services_plugins().media.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

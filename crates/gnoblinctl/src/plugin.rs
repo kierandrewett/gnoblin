@@ -2,7 +2,8 @@
 //!
 //! `config.kdl` is the only control: a plugin is switched on or off, or pointed at another file, by editing its block, and the
 //! session applies the edit live. This command reads what the plugin host last wrote (`plugin.list`): each plugin in load order with
-//! its state, where its file came from, its running generation and its last error.
+//! its state, where its file came from, its running generation and its last error, then, indented, the host's account of its
+//! generation chain (reloads committed and failed, retired libraries kept mapped, the last reload and the last failed build).
 
 use std::io::Write;
 
@@ -22,6 +23,9 @@ pub(crate) fn list<T: Transport>(client: &mut Client<T>, json: bool, out: &mut d
     let width = rows.iter().map(|row| row.name.len()).max().unwrap_or(0);
     for row in &rows {
         writeln!(out, "{}", line(row, width)).map_err(Failure::Io)?;
+        for fact in row.status.lines() {
+            writeln!(out, "    {fact}").map_err(Failure::Io)?;
+        }
     }
     Ok(0)
 }
@@ -52,6 +56,7 @@ fn row_json(row: &PluginRow) -> serde_json::Value {
         "path": row.path,
         "generation": row.generation,
         "error": row.error,
+        "status": row.status,
     })
 }
 
@@ -67,7 +72,7 @@ mod tests {
             source: "bundled".to_owned(),
             path: "/usr/lib64/gnoblin/plugins/libwindow_menu.so".to_owned(),
             generation: 2,
-            error: String::new(),
+            ..PluginRow::default()
         };
         assert_eq!(
             line(&running, 11),

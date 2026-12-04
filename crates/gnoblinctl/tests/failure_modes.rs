@@ -686,7 +686,7 @@ fn the_command_tree_matches_the_schema() {
                 && name != "ipc"
                 && name != "completions"
                 && name != "log"
-                && name != "shell"
+                && name != "plugin"
                 && name != "help"
         })
         .collect();

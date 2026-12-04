@@ -1,0 +1,19 @@
+[package]
+name = "gnoblin-plugin-window-frames"
+description = "Bundled plugin `window-frames`: a titlebar and edge and corner resize handles on every window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libwindow_frames.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "window_frames"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[lints]
+workspace = true

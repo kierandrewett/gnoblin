@@ -34,16 +34,19 @@ fn hidden(session: &Gnoblin, app: &str) -> bool {
 #[test]
 fn with_no_plugin_named_the_session_runs_the_built_in_desktop() {
     let prefix = Prefix::new();
-    let desktop = prefix.install_desktop();
+    let bundled = prefix.install_bundled();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
-    let chosen = session.wait_log("the guardian runs the built-in desktop", |line| {
-        line.contains("so the built-in desktop runs")
-    });
-    assert!(chosen.text.contains(&desktop.display().to_string()), "{}", chosen.text);
     session.wait_serving();
-    session.wait_log("the desktop serves in process", |line| {
-        line.contains("serves in process")
+    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last.
+    let last = session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
     });
+    assert!(
+        last.text
+            .contains(&bundled.last().expect("a bundled plugin").display().to_string()),
+        "{}",
+        last.text
+    );
 
     // The four workspaces are listed, and the first of them is the one shown.
     let mut panel = Panel::connect(&session.wayland_privileged());
@@ -108,7 +111,7 @@ fn autostart_config(markers: &[(&str, &std::path::Path)]) -> String {
 #[test]
 fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     let fixture = home.root().join("fixture");
     let (first, second) = (fixture.join("welcome"), fixture.join("later"));
@@ -132,7 +135,7 @@ fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
 #[test]
 fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_session() {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     home.write(
         "config/gnoblin/config.kdl",
@@ -217,7 +220,7 @@ const DECLARED: &str = r#"workspaces {
 fn the_desktop_has_the_workspaces_the_configuration_declares() {
     // E2E E3: the config's Main/Web/Code were shown nowhere; the desktop always made `1` to `4`.
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     home.write("config/gnoblin/config.kdl", DECLARED);
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
@@ -244,7 +247,7 @@ const DISPLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// none) and how long after the guardian accepted the configuration the entry started.
 fn autostart_display(path: impl FnOnce(&std::path::Path) -> String) -> (Gnoblin, String, std::time::Duration) {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     let marker = home.root().join("display");
     let part = home.root().join("display.part");
@@ -383,7 +386,7 @@ fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
     const NAME: &str = "org.freedesktop.Notifications";
     let bus = gnoblin_service_testkit::Bus::start();
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let launch = Launch::guardian(&[])
         .with_binary(prefix.binary())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());

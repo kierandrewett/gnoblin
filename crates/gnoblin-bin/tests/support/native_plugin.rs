@@ -116,8 +116,6 @@ pub struct Plugins {
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
     pub pointer: PathBuf,
-    /// The built-in default desktop (`crates/gnoblin-desktop`): what the guardian runs when no tier has a plugin.
-    pub desktop: PathBuf,
 }
 
 /// Builds the plugins into a target directory of their own, so this does not wait for the lock of the one the test run holds.
@@ -168,8 +166,6 @@ fn build_plugins() -> Result<Plugins, String> {
             "gnoblin-fixture-plugin-settings",
             "-p",
             "gnoblin-example-native-errors",
-            "-p",
-            "gnoblin-desktop",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -195,7 +191,6 @@ fn build_plugins() -> Result<Plugins, String> {
         root: debug.join("libnative_root.so"),
         settings: debug.join("libplugin_settings.so"),
         errors: debug.join("libnative_errors.so"),
-        desktop: debug.join("libgnoblin_desktop.so"),
     })
 }
 
@@ -735,14 +730,40 @@ impl Default for Home {
     }
 }
 
-/// An installed layout of the launcher in a private prefix: `<prefix>/bin/gnoblin` (a copy of the one under test), the core
-/// library linked in `<prefix>/lib`, and the places a module can be installed: `lib/gnoblin/plugins` (where a launcher's `module`
-/// is relative to) and `lib/gnoblin/libgnoblin-desktop.so` (the built-in desktop).
+/// An installed layout of the launcher in a private prefix: `<prefix>/bin/gnoblin` (a copy of the one under test), the core, std
+/// and services libraries linked in `<prefix>/lib`, and the bundled plugin directory `lib/gnoblin/plugins`, empty until
+/// [`Prefix::install_bundled`].
 ///
-/// The launcher finds the built-in desktop beside the core it is installed with, so a test that needs to see it, or to prove
-/// there is none, runs this copy instead of the binary in `target/`.
+/// The plugin host loads the bundled plugins from beside the core it runs with, so a session of the build tree's `gnoblin` (where
+/// `cargo xtask stage` links them) would run all of them. A test runs a prefix instead: [`Gnoblin::launch`] makes a bare one in the
+/// session's home unless the test names a binary, so a fixture plugin runs alone, and a test of the bundled plugins installs them.
 pub struct Prefix {
     directory: tempfile::TempDir,
+}
+
+/// Lays out a prefix at `root` (see [`Prefix`]) and returns its launcher.
+fn lay_out(root: &Path) -> PathBuf {
+    fs::create_dir_all(root.join("bin")).expect("bin");
+    fs::create_dir_all(root.join("lib/gnoblin/plugins")).expect("lib/gnoblin/plugins");
+    let built = Path::new(BIN).parent().expect("the binary's directory");
+    if !root.join("bin/gnoblin").exists() {
+        fs::copy(BIN, root.join("bin/gnoblin")).expect("a copy of the binary");
+    }
+    // The libraries are found beside the core, as an install has them: the session needs no `LD_LIBRARY_PATH`, which would find
+    // the build tree's core (and the bundled plugins beside it) before the prefix's.
+    // A home that runs a second session keeps the layout of the first.
+    for library in [
+        "libgnoblin-core.so.1",
+        "libgnoblin-std.so.1",
+        "libgnoblin-services.so.1",
+    ] {
+        let link = root.join("lib").join(library);
+        if fs::symlink_metadata(&link).is_err() {
+            std::os::unix::fs::symlink(built.join(library), &link)
+                .expect("the library, linked: `cargo xtask stage` puts it beside the binary");
+        }
+    }
+    root.join("bin/gnoblin")
 }
 
 impl Prefix {
@@ -751,16 +772,7 @@ impl Prefix {
             .prefix("gnoblin-prefix-")
             .tempdir_in(fs::canonicalize(std::env::temp_dir()).expect("the temporary directory resolves"))
             .expect("a temporary directory");
-        let root = directory.path();
-        fs::create_dir_all(root.join("bin")).expect("bin");
-        fs::create_dir_all(root.join("lib")).expect("lib");
-        let built = Path::new(BIN).parent().expect("the binary's directory");
-        fs::copy(BIN, root.join("bin/gnoblin")).expect("a copy of the binary");
-        std::os::unix::fs::symlink(
-            built.join("libgnoblin-core.so.1"),
-            root.join("lib/libgnoblin-core.so.1"),
-        )
-        .expect("the core, linked: `cargo xtask stage` puts it beside the binary");
+        lay_out(directory.path());
         Self { directory }
     }
 
@@ -773,25 +785,27 @@ impl Prefix {
         self.root().join("bin/gnoblin")
     }
 
-    /// `<prefix>/lib/gnoblin/plugins`: where a launcher file's `module` key is relative to.
+    /// `<prefix>/lib/gnoblin/plugins`: the bundled plugins of this prefix's core.
     pub fn module_dir(&self) -> PathBuf {
         self.root().join("lib/gnoblin/plugins")
     }
 
-    /// Installs the built-in desktop where the launcher looks for it, `<prefix>/lib/gnoblin/libgnoblin-desktop.so`, with the std and
-    /// services libraries it links beside the core, as an install has them: the session needs no `LD_LIBRARY_PATH`, which would find
-    /// the build tree's core (and the desktop beside it) before the prefix's.
-    pub fn install_desktop(&self) -> PathBuf {
+    /// Installs every bundled plugin (`gnoblin_kdl::BUNDLED`) in [`Prefix::module_dir`] under the name Cargo gives it, as
+    /// `cargo xtask dist` does, from beside the binary where `cargo xtask stage` built them. Returns their paths, in bundled order.
+    pub fn install_bundled(&self) -> Vec<PathBuf> {
         let built = Path::new(BIN).parent().expect("the binary's directory");
-        for library in ["libgnoblin-std.so.1", "libgnoblin-services.so.1"] {
-            std::os::unix::fs::symlink(built.join(library), self.root().join("lib").join(library))
-                .expect("the library, linked: `cargo xtask stage` puts it beside the binary");
-        }
-        self.install(
-            &plugins().desktop,
-            &self.root().join("lib/gnoblin"),
-            "libgnoblin-desktop.so",
-        )
+        gnoblin_kdl::BUNDLED
+            .iter()
+            .map(|name| {
+                let file = format!("lib{}.so", name.replace('-', "_"));
+                assert!(
+                    built.join(&file).is_file(),
+                    "{} is missing: `cargo xtask stage` builds the bundled plugins",
+                    built.join(&file).display()
+                );
+                self.install(&built.join(&file), &self.module_dir(), &file)
+            })
+            .collect()
     }
 
     /// Installs `from` under `directory` as `name`.
@@ -854,6 +868,14 @@ impl Launch {
         self
     }
 
+    /// Adds `--plugin PATH`.
+    #[must_use]
+    pub fn with_plugin(mut self, plugin: impl Into<std::ffi::OsString>) -> Self {
+        self.args.push("--plugin".into());
+        self.args.push(plugin.into());
+        self
+    }
+
     #[must_use]
     pub fn with_env(mut self, key: &str, value: &str) -> Self {
         self.env.push((key.to_owned(), value.to_owned()));
@@ -878,6 +900,7 @@ impl Gnoblin {
             Start::Compositor => Launch::compositor(&[]),
             Start::Guardian => Launch::guardian(&[]),
         };
+        launch.args.push("--plugin".into());
         launch.args.push(plugin.into());
         launch.env = extra
             .iter()
@@ -905,7 +928,11 @@ impl Gnoblin {
             home.root().join("bin").display(),
             std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned())
         );
-        let binary = launch.binary.clone().unwrap_or_else(|| PathBuf::from(BIN));
+        // A bare prefix in the home unless the test names a binary: the build tree's `gnoblin` would run the bundled plugins too.
+        let binary = launch
+            .binary
+            .clone()
+            .unwrap_or_else(|| lay_out(&home.root().join("prefix")));
         let mut command = home.command(&binary);
         command.args(&launch.args);
         let bus = launch.guardian.then(Bus::start);
@@ -916,6 +943,11 @@ impl Gnoblin {
                 .env("GNOBLIN_TEST_FAST", "1");
         }
         for (key, value) in &launch.env {
+            // The bare prefix has the libraries beside its core; a library path would load the build tree's core, whose
+            // directory holds the staged bundled plugins.
+            if launch.binary.is_none() && key == "LD_LIBRARY_PATH" {
+                continue;
+            }
             command.env(key, value);
         }
         let mut child = command.spawn_copy().expect("gnoblin starts");

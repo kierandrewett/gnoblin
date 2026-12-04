@@ -108,7 +108,7 @@ pub fn parse(text: &str) -> Result<Golden, String> {
                 }
                 toolchain = true;
             }
-            "shell" => {
+            "plugin" => {
                 let fields: Vec<&str> = rest.split_whitespace().collect();
                 let [kind, path, sha256, bytes] = fields[..] else {
                     return Err(at("a shell line is `plugin <kind> <path> <sha256> <bytes>`".to_owned()));
@@ -143,7 +143,7 @@ pub fn parse(text: &str) -> Result<Golden, String> {
         return Err(missing("toolchain"));
     }
     if plugins.is_empty() {
-        return Err(missing("shell"));
+        return Err(missing("plugin"));
     }
     Ok(Golden {
         core_abi: core_abi.ok_or_else(|| missing("core-abi"))?,

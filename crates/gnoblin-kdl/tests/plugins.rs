@@ -262,9 +262,33 @@ fn a_plugin_that_is_not_bundled_is_on_when_its_section_exists() {
 }
 
 #[test]
-fn no_plugin_is_bundled_yet() {
-    assert!(gnoblin_kdl::BUNDLED.is_empty(), "phase 4 fills the list");
+fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
+    assert!(!gnoblin_kdl::BUNDLED.is_empty());
+    for name in gnoblin_kdl::BUNDLED {
+        assert!(is_enabled(name, None, gnoblin_kdl::BUNDLED), "{name}");
+        assert!(
+            !is_enabled(name, Some(&section(name, Some(false))), gnoblin_kdl::BUNDLED),
+            "{name}"
+        );
+    }
+    // Another plugin is on only with a section.
     assert!(!is_enabled("dwindle", None, gnoblin_kdl::BUNDLED));
+    let (sections, errs) = sections_of("window-menu false\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    let set = PluginSet::new(&sections, gnoblin_kdl::BUNDLED);
+    let names: Vec<&str> = set.plugins().iter().map(|entry| entry.name.as_str()).collect();
+    let mut expected: Vec<&str> = gnoblin_kdl::BUNDLED
+        .iter()
+        .copied()
+        .filter(|name| *name != "window-menu")
+        .collect();
+    expected.push("window-menu");
+    assert_eq!(
+        names, expected,
+        "the bundled plugins without a section, then the sections in order"
+    );
+    assert!(!set.get("window-menu").expect("window-menu").enabled);
+    assert!(set.get("launcher").expect("launcher").enabled);
 }
 
 #[test]

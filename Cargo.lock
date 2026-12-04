@@ -991,6 +991,7 @@ dependencies = [
  "gnoblin-config",
  "gnoblin-core-abi",
  "gnoblin-core-impl",
+ "gnoblin-kdl",
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
@@ -1314,13 +1315,6 @@ dependencies = [
  "serde_json",
  "xcursor",
  "zip",
-]
-
-[[package]]
-name = "gnoblin-desktop"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
 ]
 
 [[package]]
@@ -1788,6 +1782,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-alerts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1804,10 +1805,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-launcher"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-lookup"
 version = "0.2.0-alpha.0"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "gnoblin-plugin-media-keys"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-notification-toasts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-pointer-drags"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-frames"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-menu"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-state"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-workspace-slide"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-workspace-switcher"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
 ]
 
 [[package]]
@@ -5359,6 +5423,7 @@ name = "xtask"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
+ "gnoblin-kdl",
  "gnoblin-plugin-host",
  "gnoblin-schema",
  "gnoblin-sdkgen",

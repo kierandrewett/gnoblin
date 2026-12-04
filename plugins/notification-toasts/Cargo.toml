@@ -1,0 +1,20 @@
+[package]
+name = "gnoblin-plugin-notification-toasts"
+description = "Bundled plugin `notification-toasts`: serves org.freedesktop.Notifications and shows each notification in a toast."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libnotification_toasts.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "notification_toasts"
+crate-type = ["cdylib"]
+
+# The notification daemon is a service of `gnoblin::services`; the toast is std's.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", features = ["services"] }
+
+[lints]
+workspace = true

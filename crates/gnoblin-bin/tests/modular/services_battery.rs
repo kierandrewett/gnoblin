@@ -116,7 +116,7 @@ fn example_40_a_rust_plugin_reads_the_battery_is_told_a_change_and_hears_upower_
     let bus = Bus::start();
     let upower = fake_upower(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_plugins().battery.clone())
+        .with_plugin(services_plugins().battery.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SYSTEM_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

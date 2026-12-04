@@ -367,7 +367,9 @@ fn validate_in(
         if let Some(note) = &note {
             text.push_str(&format!("note: {note}\n"));
         }
-        for plugin in plugins.plugins() {
+        // The text names the plugins the file has a block or leaf for; a bundled plugin the file does not mention is on, and
+        // `--json` lists every plugin of the set.
+        for plugin in plugins.plugins().iter().filter(|plugin| plugin.configured) {
             text.push_str(&plugin_line(plugin));
             text.push('\n');
         }

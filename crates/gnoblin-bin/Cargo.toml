@@ -83,6 +83,8 @@ gnoblin-tree-client.workspace = true
 # `tests/js_runtime_role.rs` runs the JavaScript runtime role over a configuration directory of its own, which is a
 # `SearchPaths`.
 gnoblin-config = { path = "../gnoblin-config" }
+# The test support installs the bundled plugins (`gnoblin_kdl::BUNDLED`) into a prefix the way `cargo xtask dist` does.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
 gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
 # `tests/js_plugin.rs` decodes the paint lists the compositor holds and draws one, to read a pixel the plugin's script
 # painted.

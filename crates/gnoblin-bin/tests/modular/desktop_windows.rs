@@ -30,11 +30,11 @@ const SCREEN: (u32, u32) = (1024, 768);
 /// life, bound before the session so it is dropped after it.
 fn start() -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    session.wait_log("the desktop serves in process", |line| {
-        line.contains("serves in process")
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
     });
     (prefix, session)
 }

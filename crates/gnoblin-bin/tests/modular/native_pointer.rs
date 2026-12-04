@@ -162,8 +162,7 @@ fn example_30_a_rust_plugin_follows_a_drag_and_a_reload_cancels_the_drag_in_flig
     assert!(plugins().pointer.exists(), "the example builds with the other plugins");
     let home = Home::new();
     let live = home.copy(&built.v1, "live/libnative_pointer.so");
-    let mut launch = Launch::compositor(&["--watch"]);
-    launch.args.push(live.clone().into_os_string());
+    let launch = Launch::compositor(&["--watch"]).with_plugin(live.clone().into_os_string());
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     assert_the_drag_is_cancelled_by_a_reload(&mut session, || swap_in(&built.v2, &live));

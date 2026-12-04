@@ -50,7 +50,7 @@ pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf)
 /// A session that runs the native plugin at `plugin`, in `home`.
 pub(crate) fn start_native(home: Home, plugin: &Path) -> Gnoblin {
     let launch = Launch::compositor(&[])
-        .with_arg(plugin)
+        .with_plugin(plugin)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();

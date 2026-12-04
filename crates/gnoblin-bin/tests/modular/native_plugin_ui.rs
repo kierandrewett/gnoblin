@@ -198,7 +198,7 @@ fn the_plugin_ui_works(session: &mut Gnoblin) {
 #[test]
 fn example_31_a_std_plugin_raises_the_alert_opens_the_launcher_flips_the_overview_and_locks_with_its_own_screen() {
     let launch = Launch::compositor(&[])
-        .with_arg(&std_plugins().plugin_ui)
+        .with_plugin(&std_plugins().plugin_ui)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(home(), launch);
     session.wait_serving();

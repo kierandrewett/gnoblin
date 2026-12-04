@@ -57,7 +57,7 @@ impl Install {
     /// (`~/.config/gnoblin/plugin.so`). Nothing names the prefix to the loader.
     fn start(&self, plugin: &Path) -> Gnoblin {
         let launch = Launch::compositor(&[])
-            .with_arg(plugin)
+            .with_plugin(plugin)
             .with_binary(self.directory.path().join("bin/gnoblin"));
         Gnoblin::launch(Home::new(), launch)
     }

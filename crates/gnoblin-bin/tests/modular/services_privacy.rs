@@ -87,7 +87,7 @@ fn example_41_a_rust_plugin_shows_the_microphone_and_hears_the_agent_leave() {
     let bus = Bus::start();
     let agent = fake_agent(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_plugins().audio.clone())
+        .with_plugin(services_plugins().audio.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

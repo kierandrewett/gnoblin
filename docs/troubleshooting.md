@@ -65,39 +65,38 @@ gnoblinctl log --level WARN --since 10m
 journalctl -b --no-pager | rg -i 'gnoblin'
 ```
 
-## The shell module failed to start or to reload
+## A plugin failed to start or to reload
 
-A shell module that fails to load when the session starts is a failed start. The session runs without it, on the
-compositor's own window management, until the module is fixed. Nothing needs the session restarted.
+A plugin that fails to load is `failed`, and the other plugins keep running. Nothing needs the session restarted.
 
 The loader's text names the cause: the library and the reason, or a different ABI version.
 
-- The guardian logs `the shell failed to start:` and the text, and `gnoblinctl shell status` prints `state: failed` with the
-  same text (`"state": "failed"` and `"error"` with `--json`).
-- A module loads when it is rebuilt with `gnoblin --watch` running, or on request with `gnoblinctl shell reload`, which exits
-  1 with the new text while it still fails.
-- A module started with `--isolate` exits with the failure, and the guardian restarts it under its back-off.
+- The log has `the plugin NAME did not start, the others run:` and the text, and `gnoblinctl plugin list` shows the plugin
+  as `failed` with the same text (`"state": "failed"` and `"error"` with `--json`).
+- A failed plugin loads again when its block in `config.kdl` is edited and saved, or, with `watch true`, when its file is
+  rebuilt.
 
 A reload that fails changes nothing: the running generation, its windows, keys and timers carry on, the error is logged once,
-and the next change tries again. Anything the failed module did outside Gnoblin, such as starting a program or writing a
+and the next change tries again. Anything the failed plugin did outside Gnoblin, such as starting a program or writing a
 file, is not undone.
 
-A callback has no time budget: one that never returns holds the shell thread, which costs the module its own events and
-nothing else. Keep callbacks short.
+A callback that runs past its budget is logged with its plugin; one that never returns holds the plugin host thread. Keep
+callbacks short.
 
 Specific causes:
 
-- **A module that uses std or services fails and names a library.** An install without `libgnoblin-std` or
-  `libgnoblin-services` runs the modules that use neither. Install the library the message names.
-- **A reload is refused with `32 retired shell libraries are still mapped (the limit is 32)`.** Native code that may
-  still run is never unloaded, so each reload keeps one library mapped. After 32 the module that serves keeps serving
-  (`gnoblinctl shell status` shows `32 of 32 retired shell libraries retained`). Restart `gnoblin` to reload again.
+- **A plugin that uses std or services fails and names a library.** An install without `libgnoblin-std` or
+  `libgnoblin-services` runs the plugins that use neither. Install the library the message names.
+- **A reload is refused because 32 retired libraries are still mapped.** Native code that may still run is never unloaded,
+  so each reload keeps one library mapped. After 32 the generation that serves keeps serving (`gnoblinctl plugin list`
+  shows the count under the plugin). Restart `gnoblin` to reload again.
 - **The compositor does not reload.** Its core library, ABI version and backends change when `gnoblin` restarts.
-- **A module fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with
+- **A plugin fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with
   `panic = "abort"` is refused.
-- **Two modules in one place.** Two shell modules in one tier stop the start with a list of both. `gnoblin --list-shells`
-  shows what Gnoblin sees.
-- **`gnoblinctl shell reload` says an isolated shell cannot reload.** Run `gnoblin --watch` instead.
+- **Two files for one plugin in one place.** `libwindow_menu.so` and `window-menu.so` in one directory are the same
+  plugin, and the plugin fails with a message that names both.
+- **A block with `isolate true` or `command` is `failed`.** Plugins in a process of their own are not available in this
+  build.
 
 ## A call failed with a Fail
 
@@ -133,7 +132,7 @@ gnoblinctl: cannot-connect: cannot connect to /nonexistent/ipc.sock: No such fil
    `windowControlError` and the active socket path.
 3. Exit 4 means the compositor and the client speak different IPC versions. Upgrade the older one.
 
-`gnoblinctl config validate` and `gnoblinctl shell list` need no session. See [`gnoblinctl`](/gnoblinctl) for the exit codes.
+`gnoblinctl config validate` needs no session. See [`gnoblinctl`](/gnoblinctl) for the exit codes.
 Window IDs from `gnoblinctl window list --json` expire when the window closes; list again for a fresh one.
 
 ## A network needs a browser sign-in

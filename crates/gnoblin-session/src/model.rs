@@ -12,12 +12,12 @@ use crate::{
 
 const COMPOSITOR: ChildId = ChildId::new(1);
 const SERVICES: ChildId = ChildId::new(2);
-const RUNTIME: ChildId = ChildId::new(3);
+const PORTAL: ChildId = ChildId::new(3);
 const FRONT: ChildId = ChildId::new(4);
 const XR: ChildId = ChildId::new(5);
 const FIRST_APP: ChildId = ChildId::new(6);
 const SECOND_APP: ChildId = ChildId::new(7);
-const CHILDREN: [ChildId; 7] = [COMPOSITOR, SERVICES, RUNTIME, FRONT, XR, FIRST_APP, SECOND_APP];
+const CHILDREN: [ChildId; 7] = [COMPOSITOR, SERVICES, PORTAL, FRONT, XR, FIRST_APP, SECOND_APP];
 
 /// A 64-bit linear congruential generator: small, hand-written and identical on
 /// every platform, so a failing seed replays exactly.
@@ -44,7 +44,7 @@ impl Rng {
 fn plan() -> Plan {
     Plan::standard(
         true,
-        false,
+        true,
         true,
         ["first.desktop".to_owned(), "second.desktop".to_owned()],
     )
@@ -192,7 +192,7 @@ impl Harness {
     /// restarts and stops instead of spending its steps failing to start.
     fn bring_up(&mut self, guardian: &mut Guardian, seed: u64, now: &mut u64) {
         self.apply(guardian, Event::new(Tick::new(*now), EventKind::Start), seed, 0);
-        for child in [COMPOSITOR, SERVICES, RUNTIME, FRONT] {
+        for child in [COMPOSITOR, SERVICES, PORTAL, FRONT] {
             *now += 10;
             let generation = guardian.status(child).expect("planned child").generation;
             self.apply(
@@ -420,7 +420,7 @@ fn invariants_hold_over_random_sequences() {
             );
         }
         // A child never spins: the budget bounds every restartable one.
-        for child in [SERVICES, RUNTIME, XR] {
+        for child in [SERVICES, PORTAL, XR] {
             assert!(
                 harness.observed.spawns[slot(child)] <= 1 + crate::Backoff::guardian().max_restarts,
                 "seed {seed}: {child:?} was spawned {} times",
@@ -461,7 +461,7 @@ fn invariants_hold_over_random_sequences() {
         "no sequence lost its compositor, so the orphan-stopping path was never taken"
     );
     assert!(logouts > 0, "no sequence logged out cleanly");
-    let restartable_spawns: u32 = totals.spawns[slot(SERVICES)] + totals.spawns[slot(RUNTIME)];
+    let restartable_spawns: u32 = totals.spawns[slot(SERVICES)] + totals.spawns[slot(PORTAL)];
     assert!(
         restartable_spawns > u32::try_from(sequences).expect("fits"),
         "the restart path was never taken: {restartable_spawns} spawns of the restartable children"

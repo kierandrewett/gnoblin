@@ -219,16 +219,12 @@ fn a_valid_file_prints_its_plugin_set_in_load_order() {
     let run = validate(root.path(), &[]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
     let stdout = text(&run.stdout);
-    let bundled: Vec<String> = gnoblin_kdl::BUNDLED
-        .iter()
-        .map(|name| format!("plugin {name}: on, bundled"))
-        .collect();
-    let mut expected: Vec<&str> = bundled.iter().map(String::as_str).collect();
-    expected.extend([
+    // The text names the plugins the file mentions; the bundled plugins it does not mention are on and listed by `--json`.
+    let expected = [
         "plugin my-tiler: on, path /opt/t.so, watch",
         "plugin night-tint: off",
         "plugin clock: on, command uv run clock.py, isolate",
-    ]);
+    ];
     assert_eq!(plugin_lines(&stdout), expected, "{stdout}");
 
     let run = validate(root.path(), &["--json"]);

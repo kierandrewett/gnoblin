@@ -19,7 +19,7 @@ use super::shader_filter::home_with_document;
 
 /// A session of the plugin of the example in `home`.
 fn session(home: Home) -> Gnoblin {
-    let launch = Launch::compositor(&[]).with_arg(&plugins().root);
+    let launch = Launch::compositor(&[]).with_plugin(&plugins().root);
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     session

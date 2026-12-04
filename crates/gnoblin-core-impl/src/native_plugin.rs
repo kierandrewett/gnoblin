@@ -189,6 +189,11 @@ impl Slot {
                 .and_then(|plugin| plugin.current())
                 .map_or(0, |module| module.generation()),
             error: self.error.clone().unwrap_or_default(),
+            status: self
+                .plugin
+                .as_ref()
+                .map(|plugin| plugin.controller().status().to_string())
+                .unwrap_or_default(),
         }
     }
 

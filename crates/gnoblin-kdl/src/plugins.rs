@@ -48,8 +48,21 @@ use crate::ast::{Node, Scalar};
 use crate::diagnostic::Diagnostic;
 use crate::source::Span;
 
-/// The plugins that ship with Gnoblin and are on without a section. Empty until the stock plugins are bundled.
-pub const BUNDLED: &[&str] = &[];
+/// The plugins that ship with Gnoblin and are on without a section, in their load order. Each is a crate under `plugins/` in the
+/// source tree, installed in `<libdir>/gnoblin/plugins/` (`cargo xtask dist`, `cargo xtask stage`); `name false` turns one off.
+/// A name here must not be a core section of `config.kdl` (`workspaces` and `notifications` are).
+pub const BUNDLED: &[&str] = &[
+    "workspace-switcher",
+    "window-frames",
+    "window-menu",
+    "window-state",
+    "alerts",
+    "pointer-drags",
+    "workspace-slide",
+    "launcher",
+    "notification-toasts",
+    "media-keys",
+];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin.
 pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate", "watch"];

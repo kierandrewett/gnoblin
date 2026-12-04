@@ -1632,46 +1632,38 @@ mod startup {
     }
 
     #[test]
-    fn a_config_kdl_never_accepted_is_read_as_the_plugins_kept_document_the_session_starts_from() {
+    fn a_config_kdl_that_cannot_be_read_starts_from_the_document_kept_for_it_and_from_no_other() {
         let root = tempfile::tempdir().expect("a directory");
         let store = Store::new(&root.path().join("state"));
-        let plugin = root.path().join("config/gnoblin/plugin.so");
-        fs::create_dir_all(plugin.parent().expect("a parent")).expect("the directory");
-        fs::write(&plugin, "").expect("the plugin");
-        let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
-        store.save(&plugin, &kept).expect("kept for the plugin");
-        // The session now reads a `config.kdl`, which cannot be read at all and was never accepted: the compositor starts from
-        // what is kept for the plugin, and so does every process that reads the document before the compositor accepts one.
         let file = root.path().join("config/gnoblin/config.kdl");
+        fs::create_dir_all(file.parent().expect("a parent")).expect("the directory");
+        // A document kept for another source (a file that is not config.kdl) is no document of this session's.
+        let other = root.path().join("config/gnoblin/other.kdl");
+        let foreign = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
+        store.save(&other, &foreign).expect("kept for another source");
+        // `config.kdl` cannot be read at all and was never accepted: with nothing kept for it there is no document, and no error.
         fs::write(&file, "cursor {\n").expect("the file");
         let environment = environment(root.path());
-        assert_eq!(startup_document(Some(&store), &environment), Ok(Some(kept)));
-        assert_eq!(
-            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
-            Ok(Some(false))
-        );
-        assert!(matches!(
-            gnoblin_config::notifications::notification_server_in(Some(&store), &environment),
-            Ok(Some(_))
-        ));
-        assert!(logging_in(Some(&store), &environment).is_ok());
-
-        // A document kept for the file itself stands for it, as the compositor's does.
-        let own = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":true}}"#).expect("a document");
-        store.save(&file, &own).expect("kept for the file");
-        assert_eq!(
-            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
-            Ok(Some(true))
-        );
-
-        // With the file gone the session is the plugin's again, and a document kept for the file is no document for the plugin,
-        // and no error.
-        fs::remove_file(&file).expect("the file removed");
         assert_eq!(startup_document(Some(&store), &environment), Ok(None));
         assert_eq!(
             gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
             Ok(None)
         );
+        assert!(logging_in(Some(&store), &environment).is_ok());
+
+        // A document kept for the file itself stands for it, as the compositor's does, for every process that reads the document
+        // before the compositor accepts one.
+        let own = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":true}}"#).expect("a document");
+        store.save(&file, &own).expect("kept for the file");
+        assert_eq!(startup_document(Some(&store), &environment), Ok(Some(own)));
+        assert_eq!(
+            gnoblin_config::keyring::keyring_enabled_in(Some(&store), &environment),
+            Ok(Some(true))
+        );
+        assert!(matches!(
+            gnoblin_config::notifications::notification_server_in(Some(&store), &environment),
+            Ok(Some(_))
+        ));
         assert!(logging_in(Some(&store), &environment).is_ok());
     }
 }

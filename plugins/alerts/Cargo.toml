@@ -1,0 +1,19 @@
+[package]
+name = "gnoblin-plugin-alerts"
+description = "Bundled plugin `alerts`: the not-responding alert, with Wait and Force quit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libalerts.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "alerts"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[lints]
+workspace = true

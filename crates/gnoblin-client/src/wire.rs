@@ -462,6 +462,10 @@ pub struct PluginRow {
     pub generation: u64,
     /// Why it failed or is missing, or why its last reload did not take over; empty when nothing went wrong.
     pub error: String,
+    /// The plugin host's account of its generation chain, one fact per line: the running generation, the reloads committed and
+    /// failed, the retired libraries kept mapped, a waiting reload, the last reload's outcome and the last failed build. Empty
+    /// when the plugin was never loaded.
+    pub status: String,
 }
 
 /// Encode the answer to `plugin.list`.
@@ -475,6 +479,7 @@ pub fn plugin_list_payload(rows: &[PluginRow]) -> Vec<u8> {
         writer.text(&row.path);
         writer.u64(row.generation);
         writer.text(&row.error);
+        writer.text(&row.status);
     }
     writer.finish()
 }
@@ -492,6 +497,7 @@ pub fn read_plugin_list(payload: &[u8]) -> Result<Vec<PluginRow>, WireError> {
             path: reader.text()?,
             generation: reader.u64()?,
             error: reader.text()?,
+            status: reader.text()?,
         });
     }
     reader.done()?;
@@ -2119,6 +2125,7 @@ mod tests {
                 path: "/usr/lib64/gnoblin/plugins/libwindow_frames.so".to_owned(),
                 generation: 3,
                 error: String::new(),
+                status: "generation 3 is running\n2 reload(s) committed, 0 failed\n".to_owned(),
             },
             PluginRow {
                 name: "broken".to_owned(),
@@ -2127,6 +2134,7 @@ mod tests {
                 path: "/x/libbroken.so".to_owned(),
                 generation: 0,
                 error: "/x/libbroken.so: not a gnoblin plugin".to_owned(),
+                status: String::new(),
             },
         ];
         assert_eq!(

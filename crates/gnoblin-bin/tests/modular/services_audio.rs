@@ -269,7 +269,7 @@ fn example_41_a_rust_plugin_writes_volume_mute_and_default_to_pipewire() {
     let Some(pipewire) = PipeWire::start() else { return };
     let bus = Bus::start();
     let mut launch = Launch::compositor(&[])
-        .with_arg(services_plugins().audio.clone())
+        .with_plugin(services_plugins().audio.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     for (key, value) in environment(&pipewire, &bus) {
         launch = launch.with_env(key, value);

@@ -350,13 +350,15 @@ pub fn check_layout(root: &Path, libdir: &str) -> Vec<String> {
             problems.push(format!("{dir}/ is missing"));
         }
     }
-    // The built-in desktop links std, so an install that carries std carries it, and gnoblin runs it when no tier has a plugin.
-    if root.join(libdir).join(STD_SONAME).exists()
-        && !root.join(format!("{libdir}/gnoblin/libgnoblin-desktop.so")).is_file()
-    {
-        problems.push(format!(
-            "{libdir}/gnoblin/libgnoblin-desktop.so is missing: the built-in desktop is what gnoblin runs when no tier has a plugin"
-        ));
+    // The bundled plugins link std, so an install that carries std carries them, and the plugin host loads them from here.
+    if root.join(libdir).join(STD_SONAME).exists() {
+        for (name, _, file) in crate::dist::bundled_plugins() {
+            if !root.join(format!("{libdir}/gnoblin/plugins/{file}")).is_file() {
+                problems.push(format!(
+                    "{libdir}/gnoblin/plugins/{file} is missing: the bundled plugin `{name}` is on unless config.kdl turns it off"
+                ));
+            }
+        }
     }
     problems
 }
@@ -444,7 +446,8 @@ pub fn check_plugin_loads(launcher: &Path, plugin: &Path) -> Vec<String> {
 /// What a started plugin is expected to link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PluginKind {
-    /// A plugin that needs the core only: the process must map no std library.
+    /// A plugin that needs the core only. The plugin host opens std for every session where it is installed, so a std library may
+    /// be mapped, from beside the core.
     CoreOnly,
     /// A plugin that links `libgnoblin-std.so.1`: the process must map one, from beside the core it runs.
     Std,
@@ -494,8 +497,8 @@ fn mapped_libraries(maps: &str, kind: &str) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-/// What a started session's process maps, against what its plugin is: one core, and std only for a std plugin, from the
-/// directory the core is in.
+/// What a started session's process maps, against what its plugin is: one core, std for a std plugin, and any std that is mapped
+/// from the directory the core is in.
 fn check_mapped_libraries(maps: &str, kind: PluginKind) -> Vec<String> {
     let mut problems = Vec::new();
     let cores = mapped_libraries(maps, "core");
@@ -506,28 +509,24 @@ fn check_mapped_libraries(maps: &str, kind: PluginKind) -> Vec<String> {
             cores.len()
         ));
     }
-    match kind {
-        PluginKind::CoreOnly if !stds.is_empty() => problems.push(format!(
-            "a plugin that needs the core only runs in a process that maps std: {stds:?}"
+    match (stds.iter().next(), cores.iter().next()) {
+        (None, _) if kind == PluginKind::Std => {
+            problems.push("a std plugin runs in a process that maps no std library".to_owned());
+        }
+        (Some(std), Some(core)) if std.parent() != core.parent() => problems.push(format!(
+            "the std library mapped ({}) is not the one beside the core ({})",
+            std.display(),
+            core.display()
         )),
-        PluginKind::CoreOnly => {}
-        PluginKind::Std => match (stds.iter().next(), cores.iter().next()) {
-            (None, _) => problems.push("a std plugin runs in a process that maps no std library".to_owned()),
-            (Some(std), Some(core)) if std.parent() != core.parent() => problems.push(format!(
-                "the std library mapped ({}) is not the one beside the core ({})",
-                std.display(),
-                core.display()
-            )),
-            _ => {}
-        },
+        _ => {}
     }
     problems
 }
 
-/// Starts the installed launcher as a session would (`gnoblin --role compositor PLUGIN`, headless, in a scratch home), with the
-/// loader's own environment and `GNOBLIN_STD_DIR` cleared, waits until it says the plugin serves, and reads what the process maps
+/// Starts the installed launcher as a session would (`gnoblin --role compositor --plugin PLUGIN`, headless, in a scratch home), with
+/// the loader's own environment and `GNOBLIN_STD_DIR` cleared, waits until it says the plugin runs, and reads what the process maps
 /// (`/proc/<pid>/maps`). A plugin is only loaded, never started, by [`check_plugin_loads`]; this is the session itself. It proves
-/// the plugin runs from wherever the tree was installed, and that std is opened for a std plugin and for no other.
+/// the plugin runs from wherever the tree was installed, and that a std plugin finds the std library beside the core.
 pub fn check_plugin_starts(launcher: &Path, plugin: &Path, kind: PluginKind) -> Vec<String> {
     let directory = match start_directory() {
         Ok(directory) => directory,
@@ -544,9 +543,19 @@ fn start_and_inspect(launcher: &Path, plugin: &Path, kind: PluginKind, directory
         Ok(log) => log,
         Err(error) => return vec![format!("{}: {error}", log_path.display())],
     };
-    let command = format!("`{} --role compositor {}`", launcher.display(), plugin.display());
+    let command = format!(
+        "`{} --role compositor --plugin {}`",
+        launcher.display(),
+        plugin.display()
+    );
+    // The plugin host names a plugin given by path after its file, without `lib`.
+    let name = plugin
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
+        .unwrap_or_default();
+    let runs = format!("the plugin {name} runs from ");
     let mut child = match Command::new(launcher)
-        .args(["--role", "compositor"])
+        .args(["--role", "compositor", "--plugin"])
         .arg(plugin)
         .env_remove("LD_LIBRARY_PATH")
         .env_remove("LD_PRELOAD")
@@ -584,10 +593,7 @@ fn start_and_inspect(launcher: &Path, plugin: &Path, kind: PluginKind, directory
                 log_tail(&text)
             ));
         }
-        if text
-            .lines()
-            .any(|line| line.contains("the plugin ") && line.contains(" serves "))
-        {
+        if text.lines().any(|line| line.contains(&runs)) {
             break Ok(fs::read_to_string(format!("/proc/{}/maps", child.id())).unwrap_or_default());
         }
         if Instant::now() > deadline {
@@ -1034,19 +1040,18 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
         outcome.report(&format!("SONAME links in {}", libdir.display()), &problems);
     }
 
-    // The built-in desktop where the guardian of the tree looks for it: `<libdir>/gnoblin/` of an install, beside the core in a
-    // build tree.
-    let desktop_path = libdir
+    // The bundled plugins of a build tree, beside the core where Cargo wrote them (an install's are under `<libdir>/gnoblin/plugins`,
+    // checked with every installed plugin below). The session of a `--run` check loads them as it loads any bundled plugin.
+    let bundled_paths: Vec<PathBuf> = staged_dir
         .as_ref()
-        .filter(|_| core_path.is_some())
-        .map(|libdir| libdir.join("gnoblin/libgnoblin-desktop.so"))
-        .filter(|path| path.exists())
-        .or_else(|| {
-            staged_dir
-                .as_ref()
-                .map(|dir| dir.join(crate::dist::DESKTOP_BUILT_NAME))
+        .filter(|_| root.is_none())
+        .map(|dir| {
+            crate::dist::bundled_plugins()
+                .map(|(_, _, file)| dir.join(file))
                 .filter(|path| path.exists())
-        });
+                .collect()
+        })
+        .unwrap_or_default();
     let launcher_path = options
         .launcher
         .clone()
@@ -1089,7 +1094,6 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
                 .iter()
                 .map(|plugin| (plugin, PluginKind::CoreOnly))
                 .chain(options.std_plugins.iter().map(|plugin| (plugin, PluginKind::Std)))
-                .chain(desktop_path.iter().map(|desktop| (desktop, PluginKind::Std)))
             {
                 outcome.report(
                     &format!("{} loads {}", path.display(), plugin.display()),
@@ -1199,14 +1203,16 @@ fn run_checks(options: &CheckOptions) -> Result<usize, String> {
             }
         }
     }
-    // The built-in desktop is a std plugin like any other: it links the core and std and carries a copy of neither.
-    if let Some(path) = &desktop_path
-        && let Some(desktop) = read_elf(path, &mut outcome, &mut files)
-    {
-        outcome.report(
-            &format!("built-in desktop {}", path.display()),
-            &check_std_plugin(&desktop),
-        );
+    // A bundled plugin is a plugin like any other: it links the core (and std, when it uses it) and carries a copy of neither.
+    for path in &bundled_paths {
+        if let Some(plugin) = read_elf(path, &mut outcome, &mut files) {
+            let problems = if plugin.needed.iter().any(|needed| is_std(needed)) {
+                check_std_plugin(&plugin)
+            } else {
+                check_core_only_plugin(&plugin)
+            };
+            outcome.report(&format!("bundled plugin {}", path.display()), &problems);
+        }
     }
 
     if let (Some(root), true) = (&root, core_path.is_some()) {
@@ -1807,7 +1813,7 @@ mod tests {
     #[test]
     fn the_layout_of_section_11_is_listed_when_missing() {
         let empty = scratch("layout-empty");
-        // A tree with std and nothing else: the built-in desktop goes with std.
+        // A tree with std and nothing else: the bundled plugins go with std.
         fs::create_dir_all(empty.join("lib64")).unwrap();
         fs::write(empty.join("lib64").join(STD_SONAME), b"x").unwrap();
         let problems = check_layout(&empty, "lib64");
@@ -1816,7 +1822,7 @@ mod tests {
             "include/gnoblin/core.h is missing",
             "lib64/gnoblin/plugins/ is missing",
             "share/gnoblin/plugins/ is missing",
-            "lib64/gnoblin/libgnoblin-desktop.so is missing",
+            "lib64/gnoblin/plugins/libwindow_menu.so is missing",
         ] {
             assert!(
                 problems.iter().any(|problem| problem.starts_with(expected)),

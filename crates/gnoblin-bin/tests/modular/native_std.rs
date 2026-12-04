@@ -28,7 +28,7 @@ use crate::support::{Mapper, scene};
 /// loader's path.
 pub(crate) fn start_std(plugin: &Path) -> Gnoblin {
     let launch = Launch::compositor(&[])
-        .with_arg(plugin)
+        .with_plugin(plugin)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
@@ -337,7 +337,7 @@ fn example_9_a_native_plugin_links_the_installed_libraries_and_nothing_else_and_
 
     // At run time: the prefix's binary, with the prefix on the library path.
     let launch = Launch::compositor(&[])
-        .with_arg(plugin)
+        .with_plugin(plugin)
         .with_binary(prefix.directory.path().join("bin/gnoblin"))
         .with_env("LD_LIBRARY_PATH", &lib.display().to_string());
     let mut session = Gnoblin::launch(Home::new(), launch);

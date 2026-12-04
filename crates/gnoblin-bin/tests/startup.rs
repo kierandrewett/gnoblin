@@ -301,57 +301,6 @@ fn example_15_the_list_is_in_tier_order_and_marks_the_one_that_would_run() {
 // ---- example 16 ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn example_16_with_no_plugin_anywhere_gnoblin_runs_the_built_in_desktop_beside_the_core() {
-    let prefix = Prefix::new();
-    let desktop = prefix.install_desktop();
-    let home = Home::new();
-    let listing = home
-        .command(&prefix.binary())
-        .arg("--list-plugins")
-        .output_copy()
-        .expect("the binary runs");
-    assert_eq!(listing.status.code(), Some(0), "{}", stderr(&listing));
-    assert_eq!(
-        stdout(&listing),
-        "NAME  TIER  DEFAULT  LOCATION\nNo plugin found in any tier: gnoblin runs its built-in desktop.\n"
-    );
-    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
-    let chosen = started(&mut session);
-    assert!(
-        chosen.contains(&format!(
-            "no plugin found in any tier, so the built-in desktop runs: {}",
-            desktop.display()
-        )),
-        "{chosen}"
-    );
-    assert!(session.exited().is_none(), "{}", session.log_text());
-}
-
-#[test]
-fn example_16_with_no_plugin_and_no_built_in_desktop_gnoblin_says_where_it_looked_and_starts_no_compositor() {
-    let prefix = Prefix::new();
-    let home = Home::new();
-    let output = home.command(&prefix.binary()).output_copy().expect("the binary runs");
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "", "the failure is on standard error");
-    let lib = prefix.root().join("lib");
-    let expected = format!(
-        "gnoblin: no plugin found, and the built-in desktop is not installed (looked for {} and {}); reinstall gnoblin, or run a \
-         plugin: gnoblin ./myplugin.so",
-        lib.join("gnoblin/libgnoblin-desktop.so").display(),
-        lib.join("libgnoblin_desktop.so").display(),
-    );
-    assert_eq!(stderr(&output).trim_end(), expected);
-    // Nothing was started: no socket, no Wayland display, no children.
-    for name in ["ipc.sock", gnoblin_wayland::DEFAULT_SOCKET_NAME] {
-        assert!(
-            !home.root().join(name).exists(),
-            "`{name}` exists, so a compositor started"
-        );
-    }
-}
-
-#[test]
 fn a_bare_word_that_is_not_a_file_asks_whether_a_name_was_meant() {
     let prefix = Prefix::new();
     let home = Home::new();

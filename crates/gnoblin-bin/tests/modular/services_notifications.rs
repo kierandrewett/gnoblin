@@ -175,7 +175,7 @@ impl Client {
 /// A session of example 43 on `bus`: the guardian, with its services role.
 fn start(bus: &Bus) -> Gnoblin {
     let launch = Launch::guardian(&[])
-        .with_arg(services_plugins().notifications.clone())
+        .with_plugin(services_plugins().notifications.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     Gnoblin::launch(Home::new(), launch)

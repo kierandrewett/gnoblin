@@ -96,7 +96,7 @@ fn the_failures_say_why(session: &mut Gnoblin) {
 
 #[test]
 fn example_39_a_core_plugin_reads_the_code_and_target_of_a_failed_call() {
-    let launch = Launch::compositor(&[]).with_arg(&plugins().errors);
+    let launch = Launch::compositor(&[]).with_plugin(&plugins().errors);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
     the_failures_say_why(&mut session);
