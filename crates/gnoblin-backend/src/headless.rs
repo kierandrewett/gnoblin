@@ -1162,6 +1162,33 @@ impl<S: Host + 'static> Backend<S> for Headless {
             HeadlessTarget::max_virtual_edge,
         )
     }
+
+    fn add_virtual_output(&mut self, mode: DisplayMode, scale: Scale) -> Result<(OutputId, String), BackendError> {
+        if mode.width == 0 || mode.height == 0 {
+            return Err(BackendError::DegenerateMode {
+                width: mode.width,
+                height: mode.height,
+            });
+        }
+        // `HEADLESS-<n>` after the default `HEADLESS-1`, numbered from the identity the output gets, skipping a name a
+        // caller already gave another output.
+        let mut number = self.next_output.saturating_add(1);
+        let connector = loop {
+            let name = format!("HEADLESS-{number}");
+            if !self.outputs.iter().any(|output| output.connector == name) {
+                break name;
+            }
+            number = number.saturating_add(1);
+        };
+        let id = OutputId::new(self.next_output);
+        self.try_push_output(&connector, mode, scale, None)
+            .map_err(BackendError::Render)?;
+        Ok((id, connector))
+    }
+
+    fn remove_virtual_output(&mut self, output: OutputId) -> Result<(), BackendError> {
+        self.remove_output(output)
+    }
 }
 
 #[cfg(test)]
@@ -1252,6 +1279,49 @@ mod tests {
             }
         );
         assert_eq!(backend.logical_size(output), Some(Size::new(740, 580)));
+    }
+
+    #[test]
+    fn a_virtual_output_is_added_with_a_free_connector_and_removed_on_the_next_dispatch() {
+        fn driver(backend: &mut Headless) -> &mut dyn Backend<Recorder> {
+            backend
+        }
+        let mut backend = Headless::new();
+        let mut host = Recorder::default();
+        let _ = backend.dispatch(&mut host);
+        let mode = DisplayMode::new(800, 600, 60_000);
+        let (added, connector) = driver(&mut backend)
+            .add_virtual_output(mode, Scale::integral(2))
+            .expect("a virtual output");
+        assert_eq!(connector, "HEADLESS-2", "named after the default HEADLESS-1");
+        assert_ne!(added, backend.outputs[0].id, "a new identity");
+        let events = backend.dispatch(&mut host);
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                BackendEvent::OutputConnected(output) if output.id == added && output.connector == connector
+                    && output.mode == mode && output.scale == Scale::integral(2)
+            )),
+            "reported like a hotplug: {events:#?}"
+        );
+        assert_eq!(backend.logical_size(added), Some(Size::new(400, 300)));
+
+        let refused = driver(&mut backend)
+            .add_virtual_output(DisplayMode::new(0, 600, 60_000), Scale::integral(1))
+            .expect_err("a mode with no pixels");
+        assert_eq!(refused, BackendError::DegenerateMode { width: 0, height: 600 });
+
+        driver(&mut backend).remove_virtual_output(added).expect("removed");
+        let events = backend.dispatch(&mut host);
+        assert!(
+            events.contains(&BackendEvent::OutputDisconnected(added)),
+            "reported like an unplug: {events:#?}"
+        );
+        assert_eq!(
+            driver(&mut backend).remove_virtual_output(added),
+            Err(BackendError::UnknownOutput(added)),
+            "an output that is gone is unknown"
+        );
     }
 
     #[test]

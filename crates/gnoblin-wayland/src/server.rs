@@ -733,6 +733,13 @@ impl Server {
                                 // drives is held; the answer is sent from that run.
                                 state.queue_output_apply(output, text, reply);
                             }
+                            Command::VirtualOutputAdd { mode, scale, reply } => {
+                                // Run with the output applies, where the backend is held.
+                                state.queue_virtual_output_add(mode, scale, reply);
+                            }
+                            Command::VirtualOutputRemove { output, reply } => {
+                                state.queue_virtual_output_remove(output, reply);
+                            }
                             Command::IdleHold {
                                 client,
                                 holder,
@@ -971,6 +978,8 @@ impl Server {
                 // A plugin's `screen.apply` is run here, where the backend it drives is held. A change it makes is
                 // settled at once rather than waiting for the backend's own report on the next turn.
                 state.run_output_applies(backend.as_mut());
+                // A virtual output the IPC added or removed: the backend reports it on its next dispatch, as a hotplug.
+                state.run_virtual_outputs(backend.as_mut());
                 sync_output_manager(state, backend.as_mut(), outputs_changed);
                 state.apply_output_controls(&mut crate::output_control::BackendControl(backend.as_mut()));
                 // The shared-memory buffers admitted this turn on the strength of caches that may be given back are
@@ -1143,6 +1152,31 @@ impl ControlHandle {
             text: text.to_owned(),
             reply,
         });
+        answer.recv_timeout(OUTPUT_APPLY_TIMEOUT).ok()
+    }
+
+    /// Connects a new virtual output at `mode` and `scale`, as the IPC's `output.add` does. `Some(Ok((output,
+    /// connector)))` names it (it is connected and laid out on the loop's next turn), `Some(Err(error))` is the backend's
+    /// refusal ([`gnoblin_backend::BackendError::NoVirtualOutputs`] on a backend of displays or host windows), and
+    /// [`None`] means the loop did not answer within [`OUTPUT_APPLY_TIMEOUT`].
+    #[must_use]
+    pub fn add_virtual_output(
+        &self,
+        mode: gnoblin_output::DisplayMode,
+        scale: gnoblin_types::Scale,
+    ) -> Option<Result<(OutputId, String), gnoblin_backend::BackendError>> {
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        self.control.push(Command::VirtualOutputAdd { mode, scale, reply });
+        answer.recv_timeout(OUTPUT_APPLY_TIMEOUT).ok()
+    }
+
+    /// Disconnects the virtual output `output`, as the IPC's `output.remove` does. `Some(Ok(()))` when the backend let it
+    /// go (it is gone from the layout on the loop's next turn), `Some(Err(error))` the backend's refusal, and [`None`]
+    /// when the loop did not answer within [`OUTPUT_APPLY_TIMEOUT`].
+    #[must_use]
+    pub fn remove_virtual_output(&self, output: OutputId) -> Option<Result<(), gnoblin_backend::BackendError>> {
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        self.control.push(Command::VirtualOutputRemove { output, reply });
         answer.recv_timeout(OUTPUT_APPLY_TIMEOUT).ok()
     }
 
@@ -1639,6 +1673,17 @@ enum Command {
         output: OutputId,
         text: String,
         reply: std::sync::mpsc::SyncSender<Result<(), String>>,
+    },
+    /// A virtual output to connect, from the IPC; see `ControlHandle::add_virtual_output`.
+    VirtualOutputAdd {
+        mode: gnoblin_output::DisplayMode,
+        scale: gnoblin_types::Scale,
+        reply: std::sync::mpsc::SyncSender<Result<(OutputId, String), gnoblin_backend::BackendError>>,
+    },
+    /// A virtual output to disconnect, from the IPC; see `ControlHandle::remove_virtual_output`.
+    VirtualOutputRemove {
+        output: OutputId,
+        reply: std::sync::mpsc::SyncSender<Result<(), gnoblin_backend::BackendError>>,
     },
     /// Adds or removes one idle holder of one connection; see `ControlHandle::idle_hold`.
     IdleHold {
