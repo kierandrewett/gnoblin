@@ -232,3 +232,79 @@ fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_h
     assert!(!flag_of(&session.ipc(), "mover", "focused"));
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// The left pointer button.
+const BUTTON_LEFT: u32 = 0x110;
+
+/// Drags the window of `app` from its middle to `to` with `Super` held and the left button, in ten steps.
+fn super_drag(session: &Gnoblin, keys: &mut Typist, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
+    let window = window_of(session, app).expect("the window");
+    let (x, y) = (
+        (window.x + window.width / 2.0) as u32,
+        (window.y + window.height / 2.0) as u32,
+    );
+    pointer.move_to(x, y);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10_i64 {
+        let along = |a: u32, b: u32| (i64::from(a) + (i64::from(b) - i64::from(a)) * step / 10) as u32;
+        pointer.move_to(along(x, to.0), along(y, to.1));
+    }
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+}
+
+#[test]
+fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_tile() {
+    // gnoblin-lxk5: a titlebar drag or a Super+drag from NESTED-1 to NESTED-2 tiled the window to NESTED-1's right half. The drag kept the
+    // window inside the output it started on, and the edge NESTED-1 shares with NESTED-2 tiled as a screen edge.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _traveller = open_on(session, &mut pointer, 0, "traveller");
+    let floating = window_of(session, "traveller").expect("the window");
+
+    // By its titlebar, to the middle of NESTED-2: the window is there, at its own size.
+    super::desktop_windows::drag_titlebar(session, &mut pointer, "traveller", (OUTPUT.0 + 400, 300));
+    session.wait_for("the window is on NESTED-2 at its floating size", |session| {
+        window_of(session, "traveller").is_some_and(|window| {
+            window.x >= f64::from(OUTPUT.0)
+                && window.x + window.width <= f64::from(LAYOUT.0)
+                && (window.width, window.height) == (floating.width, floating.height)
+        })
+    });
+    // It joined the workspace NESTED-2 shows: NESTED-1 showing another workspace leaves it shown.
+    pointer.move_to(OUTPUT.0 / 2, OUTPUT.1 / 2);
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_3);
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    wait_active(session, &mut panel, "Super+3 shows code on NESTED-1", "code");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(shown(session, "traveller"), "the window went with web, on NESTED-2");
+    keys.super_plus(KEY_1);
+    wait_active(session, &mut panel, "Super+1 shows main again", "main");
+
+    // With Super, back across the shared edge to the middle of NESTED-1.
+    super_drag(session, &mut keys, &mut pointer, "traveller", (OUTPUT.0 / 2, 300));
+    session.wait_for("the window is back on NESTED-1 at its floating size", |session| {
+        window_of(session, "traveller").is_some_and(|window| {
+            window.x + window.width <= f64::from(OUTPUT.0)
+                && (window.width, window.height) == (floating.width, floating.height)
+        })
+    });
+
+    // A drop on the right edge of NESTED-2, an outer edge of the layout, tiles the window to NESTED-2's right half.
+    super::desktop_windows::drag_titlebar(session, &mut pointer, "traveller", (LAYOUT.0 - 1, 300));
+    session.wait_for(
+        "a drop on the outer right edge tiles to NESTED-2's right half",
+        |session| {
+            window_of(session, "traveller").is_some_and(|window| {
+                window.x >= f64::from(OUTPUT.0 + OUTPUT.0 / 2) - 8.0
+                    && window.x + window.width <= f64::from(LAYOUT.0) + 0.5
+                    && window.width > floating.width
+                    && window.height >= f64::from(OUTPUT.1) * 0.8
+            })
+        },
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

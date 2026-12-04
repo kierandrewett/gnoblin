@@ -600,7 +600,7 @@ pub(super) fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
 }
 
 /// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
-fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
+pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
     let mut from = None;
     session.wait_for(&format!("{app} has a titlebar"), |session| {
         from = titlebar_of(session, app);

@@ -177,6 +177,39 @@ impl State {
         })
     }
 
+    /// The output with a desk whose rectangle holds (`x`, `y`), if any.
+    pub(crate) fn desk_output_at(&self, x: f64, y: f64) -> Option<NodeId> {
+        self.desk_outputs().into_iter().find(|output| {
+            output_rect(&self.g, *output)
+                .is_some_and(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+        })
+    }
+
+    /// Whether the edge of `output` that the snap `zone` names (`STD_SNAP_LEFT`, `RIGHT` or `TOP`) is an outer edge of the layout: no
+    /// other output with a desk touches it along that edge. A dragged window crosses an edge two outputs share; it tiles only at an
+    /// outer one.
+    pub(crate) fn outer_edge(&self, output: NodeId, zone: u32) -> bool {
+        let Some(own) = output_rect(&self.g, output) else {
+            return true;
+        };
+        let touches = |a: f64, b: f64| (a - b).abs() < 0.5;
+        !self
+            .desk_outputs()
+            .into_iter()
+            .filter(|other| *other != output)
+            .filter_map(|other| output_rect(&self.g, other))
+            .any(|other| {
+                let beside = other.y < own.y + own.height && own.y < other.y + other.height;
+                let above_below = other.x < own.x + own.width && own.x < other.x + other.width;
+                match zone {
+                    abi::STD_SNAP_LEFT => beside && touches(other.x + other.width, own.x),
+                    abi::STD_SNAP_RIGHT => beside && touches(other.x, own.x + own.width),
+                    abi::STD_SNAP_TOP => above_below && touches(other.y + other.height, own.y),
+                    _ => false,
+                }
+            })
+    }
+
     /// The desk a new window, a key and a plain `show` act on: the one under the pointer, else the primary one.
     pub(crate) fn current_desk(&self) -> Option<u64> {
         let under = self.pointer_screen().and_then(|output| self.desk_of_output(output));

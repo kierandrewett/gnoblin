@@ -835,7 +835,7 @@ impl State {
     }
 
     /// The workspace the output shows (the one its span shows, for a spanned output).
-    fn shown_on(&self, output: NodeId) -> Option<Id> {
+    pub(crate) fn shown_on(&self, output: NodeId) -> Option<Id> {
         let desk = self.desk_of_output(output).and_then(|id| self.desk(id))?;
         let effective = desk.spanned_by.unwrap_or(desk.id);
         self.desk(effective).and_then(|desk| desk.shown)
