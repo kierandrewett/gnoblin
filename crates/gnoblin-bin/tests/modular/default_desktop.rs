@@ -130,6 +130,54 @@ fn the_autostart_entries_of_config_kdl_start_under_the_bundled_plugins() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// `config.kdl` with one autostart entry that adds a line to `runs` each time it runs, and `extra`.
+fn counting_config(runs: &std::path::Path, extra: &str) -> String {
+    format!(
+        "autostart {{\n    welcome {{\n        command \"sh\" \"-c\" \"echo run >> {}\"\n    }}\n}}\n{extra}",
+        runs.display()
+    )
+}
+
+#[test]
+fn an_autostart_entry_runs_once_per_session_and_a_save_does_not_start_it_again() {
+    // gnoblin-39vp: after the autostart terminal was closed, saving config.kdl (an appearance change) started it again.
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let runs = home.root().join("fixture").join("runs");
+    home.write("config/gnoblin/config.kdl", &counting_config(&runs, ""));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    // `sh` appends its line and ends at once.
+    session.wait_for("the autostart entry ran", |_| {
+        std::fs::read_to_string(&runs).is_ok_and(|text| text.lines().count() == 1)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let accepted = |session: &Gnoblin| {
+        session
+            .log()
+            .iter()
+            .filter(|line| line.text.contains("[guardian] configuration revision") && line.text.contains(" accepted"))
+            .count()
+    };
+    let before = accepted(&session);
+    session.home().write(
+        "config/gnoblin/config.kdl",
+        &counting_config(&runs, "appearance {\n    accent \"red\"\n}\n"),
+    );
+    session.wait_for("the guardian accepts the saved configuration", |session| {
+        accepted(session) > before
+    });
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(
+        std::fs::read_to_string(&runs).expect("the runs").lines().count(),
+        1,
+        "the save started the entry again:\n{}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// An autostart program is an ordinary application of the session: it gets the session's display, not the display of whatever
 /// started the session, and only its standard streams: no report pipe, no privileged connection and no variable that names one.
 #[test]

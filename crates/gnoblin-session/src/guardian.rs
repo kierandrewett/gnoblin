@@ -78,6 +78,8 @@ struct Child {
     stop: Option<StopPending>,
     /// When a held autostart application that waits for DISPLAY starts without one.
     display_deadline: Option<Tick>,
+    /// An autostart application a configuration dropped: a later configuration that lists it again starts it again.
+    retired: bool,
 }
 
 impl Child {
@@ -94,6 +96,7 @@ impl Child {
             last_exit: None,
             stop: None,
             display_deadline: None,
+            retired: false,
         }
     }
 
@@ -105,6 +108,12 @@ impl Child {
                 self.state,
                 ChildState::Pending | ChildState::Ready | ChildState::Running | ChildState::Backoff
             )
+    }
+
+    /// Whether this is the autostart application of `entry`: the same name and command. Running or ended, it is the one run of that
+    /// entry the session makes until a configuration drops the entry.
+    fn runs_entry(&self, entry: &AutostartEntry) -> bool {
+        self.spec.kind == ChildKind::Autostart && self.spec.name == entry.name && self.spec.command == entry.command
     }
 }
 
@@ -1321,10 +1330,11 @@ impl Guardian {
 
     /// Bring the autostart children in line with the configuration just accepted.
     ///
-    /// A live record the configuration still lists keeps running untouched. A listed entry with no
-    /// record gets a new child. A live record the configuration dropped is retired: an unspawned one
-    /// is simply forgotten, and a running one is asked to exit, so it can save its state, with the
-    /// same grace period a session stop gives.
+    /// An entry runs once per session: a record the configuration still lists keeps running untouched, and one that has ended (the
+    /// user closed the application) is not started again by a later save. A listed entry with no record gets a new child. A live
+    /// record the configuration dropped is retired: an unspawned one is simply forgotten, and a running one is asked to exit, so it
+    /// can save its state, with the same grace period a session stop gives. A dropped record, live or ended, no longer counts as the
+    /// entry's run, so a configuration that lists the entry again starts it again.
     fn reconcile_autostart(&mut self, entries: &[AutostartEntry], now: Tick, effects: &mut Vec<Effect>) {
         // A session that is stopping or has ended starts nothing new.
         if matches!(self.session, SessionState::Stopping | SessionState::Ended) {
@@ -1332,16 +1342,20 @@ impl Guardian {
         }
         let mut claimed = vec![false; entries.len()];
         for index in 0..self.children.len() {
-            if !self.children[index].live_autostart() {
+            let child = &self.children[index];
+            if child.spec.kind != ChildKind::Autostart || child.retired {
                 continue;
             }
-            let spec = &self.children[index].spec;
-            let entry = entries.iter().enumerate().position(|(entry, wanted)| {
-                !claimed[entry] && wanted.name == spec.name && wanted.command == spec.command
-            });
+            let entry = entries
+                .iter()
+                .enumerate()
+                .position(|(entry, wanted)| !claimed[entry] && child.runs_entry(wanted));
             match entry {
+                // Running or ended, the entry has had its one run of the session: a saved configuration does not start it again.
                 Some(entry) => claimed[entry] = true,
-                None => self.retire_autostart(index, now, effects),
+                None if self.children[index].live_autostart() => self.retire_autostart(index, now, effects),
+                // Ended and dropped: a configuration that lists it again starts it again.
+                None => self.children[index].retired = true,
             }
         }
         for (entry, wanted) in entries.iter().enumerate() {
@@ -1379,6 +1393,7 @@ impl Guardian {
     fn retire_autostart(&mut self, index: usize, now: Tick, effects: &mut Vec<Effect>) {
         let grace = self.rules.stop_grace;
         let child = &mut self.children[index];
+        child.retired = true;
         if matches!(child.state, ChildState::Pending | ChildState::Backoff) {
             // Never spawned, or waiting for a restart: there is no process to stop.
             child.state = ChildState::Stopped;
