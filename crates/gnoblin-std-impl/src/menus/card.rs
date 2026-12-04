@@ -499,6 +499,10 @@ pub(crate) fn on_pointer(ui: &Rc<Ui>, cid: Cid, kind: u32, raw: &CanvasEvent) ->
             {
                 let _ = with_nav(ui, menu, |nav| nav.select(cid));
                 end_orphaned_submenu(ui, menu);
+                // A row that opens a submenu opens it when the pointer comes onto it, as a press does.
+                if item_entry(ui, cid).is_some_and(|entry| entry.opens()) {
+                    open_submenu(ui, menu, cid);
+                }
             }
             false
         }

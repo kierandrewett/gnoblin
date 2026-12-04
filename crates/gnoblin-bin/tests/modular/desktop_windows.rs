@@ -8,6 +8,10 @@ use gnoblin_proto::tree::snapshot_node::Properties;
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
+const KEY_1: u32 = 2;
+const KEY_2: u32 = 3;
+const KEY_3: u32 = 4;
+const KEY_5: u32 = 6;
 const KEY_Q: u32 = 16;
 const KEY_ENTER: u32 = 28;
 const KEY_H: u32 = 35;
@@ -22,6 +26,8 @@ const KEY_DOWN: u32 = 108;
 
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
+/// The right pointer button.
+const BUTTON_RIGHT: u32 = 0x111;
 
 /// The size of the headless output.
 pub(super) const SCREEN: (u32, u32) = (1024, 768);
@@ -189,8 +195,25 @@ fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
     false
 }
 
-/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output: each node's
-/// place is relative to its parent, so the places up to the root add up.
+/// Where the node `node` is on the output: each node's place is relative to its parent, so the places up to the root add up.
+fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, f64) {
+    let (mut x, mut y) = (number(node, "x"), number(node, "y"));
+    let mut at = node.parent;
+    for _ in 0..nodes.len() {
+        let Some(held) = nodes.iter().find(|held| held.id == at) else {
+            break;
+        };
+        x += number(held, "x");
+        y += number(held, "y");
+        if held.parent == at {
+            break;
+        }
+        at = held.parent;
+    }
+    (x, y)
+}
+
+/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output.
 fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
     let window = window_of(session, app)?.id;
     let nodes = snapshot(&session.ipc());
@@ -202,19 +225,7 @@ fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f
                 && is_under(&nodes, node, window)
         })?
         .clone();
-    let (mut x, mut y) = (number(&canvas, "x"), number(&canvas, "y"));
-    let mut at = canvas.parent;
-    for _ in 0..nodes.len() {
-        let Some(node) = nodes.iter().find(|held| held.id == at) else {
-            break;
-        };
-        x += number(node, "x");
-        y += number(node, "y");
-        if node.parent == at {
-            break;
-        }
-        at = node.parent;
-    }
+    let (x, y) = place_on_output(&nodes, &canvas);
     let rect = (x, y, number(&canvas, "width"), number(&canvas, "height"));
     Some((canvas, rect))
 }
@@ -638,5 +649,196 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
                     .is_some_and(|window| window.width == floating.width && window.height == floating.height)
         },
     );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A rectangle: x, y, width, height.
+type Rect4 = (f64, f64, f64, f64);
+
+/// The rectangle on the output of the canvas that paints the text `label` and nothing else: an entry of an open menu.
+fn label_of(session: &Gnoblin, label: &str) -> Option<Rect4> {
+    let nodes = snapshot(&session.ipc());
+    let quoted = format!("{label:?}");
+    let canvas = nodes
+        .iter()
+        .find(|node| node.class == "canvas" && paint_of(node).contains(&quoted))?;
+    let (x, y) = place_on_output(&nodes, canvas);
+    Some((x, y, number(canvas, "width"), number(canvas, "height")))
+}
+
+/// Whether the window menu is open: its Always on top entry is drawn.
+fn menu_open(session: &Gnoblin) -> bool {
+    label_of(session, "Always on top").is_some()
+}
+
+/// Right-clicks the titlebar of the window of `app` and waits for its menu.
+fn open_menu(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, why: &str) {
+    let mut at = None;
+    session.wait_for(&format!("{app} has a titlebar"), |session| {
+        at = titlebar_of(session, app);
+        at.is_some()
+    });
+    let (x, y) = at.expect("the titlebar");
+    pointer.move_to(x as u32, y as u32);
+    pointer.click(BUTTON_RIGHT);
+    session.wait_for(why, menu_open);
+}
+
+/// Clicks the entry `label` of the open menu, and waits until the menu has closed.
+fn choose(session: &mut Gnoblin, pointer: &mut Pointer, label: &str) {
+    let mut rect = None;
+    session.wait_for(&format!("the menu shows {label}"), |session| {
+        rect = label_of(session, label);
+        rect.is_some()
+    });
+    let (x, y) = middle(rect.expect("the entry"));
+    pointer.move_to(x, y);
+    pointer.click(BUTTON_LEFT);
+    session.wait_for(&format!("{label} closes the menu"), |session| !menu_open(session));
+}
+
+/// Shows the workspace at `key`'s position with Super, and waits until the window of `app` is hidden, or (`back_at`) shown where it was
+/// and the slide that brings it there is over. The tree holds a sliding window at rest from the start, while the compositor still
+/// carries it across the output: a press during the slide lands where the window is passing. The slide is not in the tree, so its
+/// length (250 ms) is waited out, with room to spare.
+fn switch(session: &mut Gnoblin, keys: &mut Typist, key: u32, app: &str, back_at: Option<Rect4>) {
+    keys.super_plus(key);
+    match back_at {
+        Some(rest) => {
+            session.wait_for(
+                &format!("{app} is back at {rest:?} after Super+{}", key - 1),
+                |session| shown(session, app) && rect_of(session, app) == Some(rest),
+            );
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+        None => session.wait_for(&format!("{app} is hidden after Super+{}", key - 1), |session| {
+            !shown(session, app)
+        }),
+    }
+}
+
+#[test]
+fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves_and_resizes_with_the_keys() {
+    // The e2e run's row C7: after Always on top on and off, the menu's Minimise and Super+2/3/5/1, no window's menu opened. Row C8: a
+    // maximised window's menu said Maximise and did nothing, the workspace list opened only with the Right key, Move and Resize were
+    // always disabled.
+    let (_prefix, mut session) = start();
+    let _other = open(&mut session, "other", (300, 200));
+    let _window = open(&mut session, "menu", (400, 300));
+    wait_focused(&mut session, "menu");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "menu",
+        "a right click on the titlebar opens the menu",
+    );
+    choose(&mut session, &mut pointer, "Always on top");
+    open_menu(&mut session, &mut pointer, "menu", "the menu opens after Always on top");
+    choose(&mut session, &mut pointer, "Always on top");
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "menu",
+        "the menu opens after Always on top is off again",
+    );
+    choose(&mut session, &mut pointer, "Minimise");
+    session.wait_for("Minimise hides the window", |session| {
+        flag_of(&session.ipc(), "menu", "minimised") && !shown(session, "menu")
+    });
+    let other = rect_of(&session, "other").expect("the other window");
+    switch(&mut session, &mut keys, KEY_2, "other", None);
+    keys.super_plus(KEY_3);
+    keys.super_plus(KEY_5);
+    switch(&mut session, &mut keys, KEY_1, "other", Some(other));
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "other",
+        "another window's menu opens after the switches",
+    );
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the menu", |session| !menu_open(session));
+    keys.super_shift_plus(KEY_H);
+    session.wait_for("Super+Shift+H brings the window back", |session| {
+        !flag_of(&session.ipc(), "menu", "minimised") && shown(session, "menu")
+    });
+    wait_focused(&mut session, "menu");
+    let floating = rect_of(&session, "menu").expect("the window");
+
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "menu",
+        "the menu of the window it minimised opens",
+    );
+    choose(&mut session, &mut pointer, "Maximise");
+    session.wait_for("Maximise fills the work area", |session| {
+        flag_of(&session.ipc(), "menu", "maximised") && fills(session, "menu")
+    });
+    // A maximised window's menu has Restore, which gives the window its rectangle back.
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "menu",
+        "the menu opens on the maximised window",
+    );
+    choose(&mut session, &mut pointer, "Restore");
+    session.wait_for("Restore gives the window its rectangle back", |session| {
+        !flag_of(&session.ipc(), "menu", "maximised") && rect_of(session, "menu") == Some(floating)
+    });
+
+    // The pointer on Move to workspace opens its list without a press; Escape closes the list, then the menu.
+    open_menu(&mut session, &mut pointer, "menu", "the menu opens a third time");
+    let mut submenu = None;
+    session.wait_for("the menu shows Move to workspace", |session| {
+        submenu = label_of(session, "Move to workspace");
+        submenu.is_some()
+    });
+    let (x, y) = middle(submenu.expect("the entry"));
+    pointer.move_to(x, y);
+    session.wait_for(
+        "the pointer on Move to workspace opens the list of workspaces",
+        |session| label_of(session, "Workspace 4").is_some(),
+    );
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the list", |session| {
+        menu_open(session) && label_of(session, "Workspace 4").is_none()
+    });
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("a second Escape closes the menu", |session| !menu_open(session));
+
+    // Move and Resize start the keyboard modes: Return keeps the change, Escape puts it back.
+    let (x, y, width, height) = floating;
+    open_menu(&mut session, &mut pointer, "menu", "the menu opens for Move");
+    choose(&mut session, &mut pointer, "Move");
+    session.wait_for("Move starts the keyboard move", |session| shows(session, MOVE_HINT));
+    step_to(&mut session, &mut keys, KEY_RIGHT, "menu", (x + 16.0, y, width, height));
+    keys.tap(KEY_ENTER);
+    session.wait_for("Return ends the move", |session| !shows(session, MOVE_HINT));
+    assert_eq!(
+        rect_of(&session, "menu"),
+        Some((x + 16.0, y, width, height)),
+        "Return keeps the place"
+    );
+
+    open_menu(&mut session, &mut pointer, "menu", "the menu opens for Resize");
+    choose(&mut session, &mut pointer, "Resize");
+    session.wait_for("Resize starts the keyboard resize", |session| {
+        shows(session, RESIZE_HINT)
+    });
+    step_to(
+        &mut session,
+        &mut keys,
+        KEY_DOWN,
+        "menu",
+        (x + 16.0, y, width, height + 16.0),
+    );
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape ends the resize and puts the size back", |session| {
+        !shows(session, RESIZE_HINT) && rect_of(session, "menu") == Some((x + 16.0, y, width, height))
+    });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

@@ -46,8 +46,8 @@ An entry that does not apply is dim and the keyboard skips it.
   starts with it.
 - Return or Space runs the selected entry. Right opens a submenu, and Left closes it. Escape closes the submenu, or the menu
   when none is open.
-- The pointer selects the entry it is over, and a left click runs it. A press anywhere else closes the menu and is not passed
-  on.
+- The pointer selects the entry it is over, and a left click runs it. An entry with a submenu opens it as soon as the pointer
+  is over it. A press anywhere else closes the menu and is not passed on.
 
 Only one menu is open at a time, and asking for another closes the first. The menu also closes when its window closes, when the
 session locks and when the not-responding alert opens. None opens while the session is locked.
