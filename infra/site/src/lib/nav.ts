@@ -34,6 +34,8 @@ export const NAV: NavSection[] = [
         label: "Start",
         items: [
             { label: "Start Gnoblin", slug: "starting-gnoblin" },
+            { label: "Plugins", slug: "plugins" },
+            { label: "Write a plugin", slug: "write-a-plugin" },
             { label: "Troubleshooting", slug: "troubleshooting" },
         ],
     },

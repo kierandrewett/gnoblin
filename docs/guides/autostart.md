@@ -26,19 +26,18 @@ autostart {
 }
 ```
 
-Log in, and the enabled entries start with the session. This works under the
-[built-in desktop](/starting-gnoblin#the-built-in-desktop) and under any shell module.
+Log in, and the enabled entries start with the session, whichever plugins run.
 
 ## Settings
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the entry across edits and in the
 log.
 
-| Setting   | Accepted values                                                   | Default    |
-| --------- | ----------------------------------------------------------------- | ---------- |
-| `command` | The program, then each argument as a separate string (required)   | none       |
-| `enable`  | `true` starts the entry, `false` keeps it in the file unstarted   | `true`     |
-| `when`    | `on_login`, the only time an entry starts                         | `on_login` |
+| Setting   | Accepted values                                                 | Default    |
+| --------- | --------------------------------------------------------------- | ---------- |
+| `command` | The program, then each argument as a separate string (required) | none       |
+| `enable`  | `true` starts the entry, `false` keeps it in the file unstarted | `true`     |
+| `when`    | `on_login`, the only time an entry starts                       | `on_login` |
 
 ## Edit the list while the session runs
 

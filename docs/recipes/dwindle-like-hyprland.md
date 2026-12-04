@@ -4,7 +4,7 @@
 window, and a split goes side by side or top to bottom by the shape of its cell. This page lists its options under their
 Hyprland names, the actions you bind to keys, and where Gnoblin differs.
 
-The setup is the `src/lib.rs` of a [shell module](/starting-gnoblin#run-your-own-shell-module). Its names are the Hyprland
+The setup is the `src/lib.rs` of a [plugin](/write-a-plugin). Its names are the Hyprland
 option names where Hyprland has one: `force_split`, `preserve_split` and so on.
 
 ## The setup
@@ -84,8 +84,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-These keys are a suggestion. A trigger that is already bound at the same priority is refused, so pick keys your module does
-not use elsewhere.
+These keys are a suggestion. A trigger that is already bound at the same priority is refused, so pick keys that no other
+plugin binds; [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists the bundled plugins' keys.
 
 An action runs on the layout you call it on, and acts on the window that has focus on the workspace that holds the layout.
 
@@ -97,21 +97,21 @@ Every option is also a property of the layout, so setting it later takes effect 
 The constructor takes the same names as an options struct, `DwindleLayoutOptions`, whose fields are `Option`s, so a field you
 leave `None` keeps the library default.
 
-| Option                         | Hyprland                       | Default      | Meaning                                                                                                                                 |
-| ------------------------------ | ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `split`                        | none                           | `aspect`     | `DwindleSplit::Aspect` follows the cell's shape. `Horizontal` and `Vertical` fix the direction of splits.                               |
-| `ratio`                        | `default_split_ratio`          | 0.5          | The first child's share of a split, 0.1 to 0.9. See [Ratios](#ratios).                                                                  |
-| `gap`                          | none                           | workspace    | Overrides the workspace's inner gap.                                                                                                    |
+| Option                         | Hyprland                       | Default      | Meaning                                                                                                                                  |
+| ------------------------------ | ------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `split`                        | none                           | `aspect`     | `DwindleSplit::Aspect` follows the cell's shape. `Horizontal` and `Vertical` fix the direction of splits.                                |
+| `ratio`                        | `default_split_ratio`          | 0.5          | The first child's share of a split, 0.1 to 0.9. See [Ratios](#ratios).                                                                   |
+| `gap`                          | none                           | workspace    | Overrides the workspace's inner gap.                                                                                                     |
 | `force_split`                  | `force_split`                  | `by_pointer` | `DwindleForceSplit::ByPointer`: the new window goes on the pointer's side of the cell. `First`: left or above. `Second`: right or below. |
-| `preserve_split`               | `preserve_split`               | false        | A split keeps the direction it was made with instead of following its cell's shape.                                                     |
-| `smart_split`                  | `smart_split`                  | false        | The pointer's triangle in the cell chooses the direction and side. Implies `preserve_split`.                                            |
-| `smart_resizing`               | `smart_resizing`               | true         | A resize drag moves the divider nearest the press; false moves both dividers of the tile.                                               |
-| `permanent_direction_override` | `permanent_direction_override` | false        | `preselect` stays for every new window until cleared or changed.                                                                        |
-| `split_width_multiplier`       | `split_width_multiplier`       | 1            | Scales the cell's height in the side-by-side test, 0.1 to 3.0.                                                                          |
-| `use_active_for_splits`        | `use_active_for_splits`        | true         | A new window splits the focused window. False: the window under the pointer.                                                            |
-| `split_bias`                   | `split_bias`                   | `first`      | `DwindleSplitBias::First`: the first (top or left) window gets `ratio`. `Opened`: the window the new one was opened on.                 |
-| `pointer`                      | the cursor                     | `none`       | `DwindlePointer::None`, `Seat` (the seat's pointer) or `Fixed` (the point `pointer_x` and `pointer_y` name).                            |
-| `pointer_x`, `pointer_y`       | the cursor                     | none         | The point `DwindlePointer::Fixed` reads.                                                                                                |
+| `preserve_split`               | `preserve_split`               | false        | A split keeps the direction it was made with instead of following its cell's shape.                                                      |
+| `smart_split`                  | `smart_split`                  | false        | The pointer's triangle in the cell chooses the direction and side. Implies `preserve_split`.                                             |
+| `smart_resizing`               | `smart_resizing`               | true         | A resize drag moves the divider nearest the press; false moves both dividers of the tile.                                                |
+| `permanent_direction_override` | `permanent_direction_override` | false        | `preselect` stays for every new window until cleared or changed.                                                                         |
+| `split_width_multiplier`       | `split_width_multiplier`       | 1            | Scales the cell's height in the side-by-side test, 0.1 to 3.0.                                                                           |
+| `use_active_for_splits`        | `use_active_for_splits`        | true         | A new window splits the focused window. False: the window under the pointer.                                                             |
+| `split_bias`                   | `split_bias`                   | `first`      | `DwindleSplitBias::First`: the first (top or left) window gets `ratio`. `Opened`: the window the new one was opened on.                  |
+| `pointer`                      | the cursor                     | `none`       | `DwindlePointer::None`, `Seat` (the seat's pointer) or `Fixed` (the point `pointer_x` and `pointer_y` name).                             |
+| `pointer_x`, `pointer_y`       | the cursor                     | none         | The point `DwindlePointer::Fixed` reads.                                                                                                 |
 
 With `DwindlePointer::None`, `DwindleForceSplit::ByPointer` puts the new window second (right or below), `smart_split` does
 nothing, and `use_active_for_splits: Some(false)` splits the first window opened. Hyprland's `precise_mouse_move` and

@@ -13,10 +13,10 @@ You have three ways to change what happens, and the built-in dialog stays as the
 left without a way to ask you:
 
 - `config.kdl` changes how the built-in dialogs look.
-- A [shell module](/starting-gnoblin#run-your-own-shell-module) can look at each request and refuse it.
+- A [plugin](/write-a-plugin) can look at each request and refuse it.
 - A program of your own can replace the consent and passphrase dialogs.
 
-The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a shell module may only
+The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a plugin may only
 watch and refuse requests. See [Authentication](/reference/core/authentication).
 
 ## Change how the dialogs look
@@ -40,14 +40,14 @@ dialogs {
 }
 ```
 
-| Setting         | Accepted values                                                  | Used as                      |
-| --------------- | ---------------------------------------------------------------- | ---------------------------- |
-| `radius`        | `0` to `1000` points                                             | `0` to `24`                  |
-| `accent`        | A named accent, `#rgb` or `#rrggbb`                              | as given, or lighter or darker |
-| `font.family`   | A family name of up to 64 characters                             | `monospace`, or proportional |
-| `font.size`     | `1` to `1000` points                                             | `12` to `32`                 |
-| `button-layout` | `start`, `end`, `stretch`, `stacked`                             | as given                     |
-| `scale`         | `0.1` to `100`                                                   | `1` to `3`                   |
+| Setting         | Accepted values                      | Used as                        |
+| --------------- | ------------------------------------ | ------------------------------ |
+| `radius`        | `0` to `1000` points                 | `0` to `24`                    |
+| `accent`        | A named accent, `#rgb` or `#rrggbb`  | as given, or lighter or darker |
+| `font.family`   | A family name of up to 64 characters | `monospace`, or proportional   |
+| `font.size`     | `1` to `1000` points                 | `12` to `32`                   |
+| `button-layout` | `start`, `end`, `stretch`, `stacked` | as given                       |
+| `scale`         | `0.1` to `100`                       | `1` to `3`                     |
 
 A setting you leave out keeps the stock look. A dialog stays safe whatever the file asks for, so the **Used as** column is
 the range it draws: a value outside it is moved to the nearest end.
@@ -62,9 +62,9 @@ the range it draws: a value outside it is moved to the nearest end.
   taking half the row, and `stacked` one above the other. Deny is first in every layout, holds the initial focus, and is
   never smaller than Allow.
 
-## Refuse a request from a shell module
+## Refuse a request from a plugin
 
-A shell module can look at each request before its dialog opens and refuse it. This is policy only: a module cannot allow a
+A plugin can look at each request before its dialog opens and refuse it. This is policy only: a plugin cannot allow a
 request, answer for you, or see a passphrase.
 
 ```rust
@@ -76,7 +76,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     let dialogs = g.dialogs()?;
     let listener = DialogListenerHandlers {
         on_consent_request: Some(Box::new(|_, request| {
-            if request.subject()? == "Screenshot" && request.app_id()? != "org.gnome.Shell" {
+            if request.subject()? == "Screenshot" && request.app_id()? != "org.flameshot.Flameshot" {
                 request.decline_with("screenshots are off")?;
             }
             Ok(())
@@ -89,7 +89,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-The compositor shows each consent and passphrase request to the shell module for 250 ms before the dialog opens.
+The compositor shows each consent and passphrase request to the plugin for 250 ms before the dialog opens.
 `decline_with(reason)` refuses it: the requester is told it was cancelled and no dialog opens.
 
 A listener that does nothing, or fails, leaves the request to the built-in dialog. A listener that fails is logged once,
@@ -103,7 +103,7 @@ A request has:
   be trusted as identity.
 - `deadline`: when the compositor takes the request back, in milliseconds on its own clock.
 
-Nothing a shell module does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
+Nothing a plugin does can turn a dialog into a disguise. Deny is first in every layout and holds the initial focus, and
 nothing hides or shortens the 500 ms delay before Allow works, the name of the app that asks, or the lock icon on the
 passphrase prompt. See [Dialogs](/reference/core/dialogs) and [DialogRequest](/reference/core/dialog-request).
 
@@ -135,7 +135,7 @@ use gnoblin_types::Version;
 
 let path = socket_path(|name| std::env::var(name).ok())?;
 let mut client = Client::connect(UnixTransport::connect(&path)?, Version::new(0, 2, 0))?;
-client.claim_slot("portal.ui", Provider::Shell)?;
+client.claim_slot("portal.ui", Provider::Plugin)?;
 loop {
     if let Event::RequestOffered { request, title, message, subject, .. } = client.next_event()? {
         client.claim(request)?;

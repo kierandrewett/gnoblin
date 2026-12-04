@@ -12,7 +12,7 @@ passwords there. The keyring is on by default.
 
 The store is `$XDG_DATA_HOME/gnoblin/keyring.db`, or under `$HOME/.local/share/gnoblin/` when `XDG_DATA_HOME` is unset. It
 stays locked until your login password reaches it. When the login session has no password, the keyring asks for one through
-a passphrase request. A shell module may refuse that request (see [Dialogs](/guides/dialogs)); with no program answering it,
+a passphrase request. A plugin may refuse that request (see [Dialogs](/guides/dialogs)); with no program answering it,
 the compositor draws its own passphrase dialog.
 
 While the store is locked, an app that saves a new password makes the keyring ask for the password first, and the save
@@ -25,9 +25,9 @@ not take it and logs why, so the two can run side by side and the one that lost 
 
 ### Turn the keyring off
 
-| Setting   | Accepted values  | Default |
-| --------- | ---------------- | ------- |
-| `enabled` | `true`, `false`  | `true`  |
+| Setting   | Accepted values | Default |
+| --------- | --------------- | ------- |
+| `enabled` | `true`, `false` | `true`  |
 
 With `false`, Gnoblin serves neither `org.freedesktop.secrets` nor the Secret portal, so another keyring, or none, can take
 them. The services read the setting when they start, so a change applies at the next login:
@@ -145,7 +145,7 @@ the file when it starts, so restart it for the change to take effect:
 systemctl --user restart xdg-desktop-portal
 ```
 
-To refuse a consent request from a shell module, see [Dialogs](/guides/dialogs). With the keyring on, the Secret portal is routed to
+To refuse a consent request from a plugin, see [Dialogs](/guides/dialogs). With the keyring on, the Secret portal is routed to
 `gnoblin`. If you turn the keyring off, add this line under `[preferred]` in your own `portals.conf` to give the Secret portal
 a provider again:
 
@@ -175,12 +175,12 @@ changes; see [How applications hear it](/guides/appearance#how-applications-hear
 ## Notifications
 
 Gnoblin's notification daemon stores notifications, expires them and routes the user's choices back to the application. It
-draws nothing: a shell module draws them, and the built-in desktop shows none. Under the built-in desktop, run a daemon
-that draws, such as Mako.
+draws nothing itself: a plugin draws them, such as the bundled `notification-toasts`, which shows each one as a toast. To
+use a daemon such as Mako instead, turn that plugin off with `notification-toasts false`.
 
 Gnoblin never takes the name from another daemon. The `server` setting of the `notifications` section says when it claims
-the name; [Notifications](/services/notifications#choose-who-owns-the-name) has the values. The private interface a shell
-module reaches the daemon through refuses callers in a sandbox.
+the name; [Notifications](/services/notifications#choose-who-owns-the-name) has the values. The private interface a plugin
+reaches the daemon through refuses callers in a sandbox.
 
 ## Location
 
@@ -201,10 +201,10 @@ The `location` section sets the policy for the session. A setting left out, or s
 `org.gnome.system.location` value. The agent reads the section when the services start, so a change applies at the next
 login.
 
-| Setting        | Accepted values                                                    | Default      |
-| -------------- | ------------------------------------------------------------------ | ------------ |
-| `enabled`      | `true`, `false`, `"inherit"`                                       | the system's |
-| `max-accuracy` | `country`, `city`, `neighborhood`, `street`, `exact`, `"inherit"`  | the system's |
+| Setting        | Accepted values                                                   | Default      |
+| -------------- | ----------------------------------------------------------------- | ------------ |
+| `enabled`      | `true`, `false`, `"inherit"`                                      | the system's |
+| `max-accuracy` | `country`, `city`, `neighborhood`, `street`, `exact`, `"inherit"` | the system's |
 
 `enabled false` refuses every location request. `max-accuracy` is the finest precision an approved request gets, from a
 country down to an exact position.

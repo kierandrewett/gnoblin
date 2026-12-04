@@ -33,7 +33,7 @@ is not reported degraded. Logs are under the `xr` name.
 
 ## What you see
 
-The built-in desktop, and any shell module that uses the std library, builds a room when the headset's pointer appears, and
+Any plugin that uses the std library, the bundled plugins included, builds a room when the headset's pointer appears, and
 removes it when the session ends. The windows are never moved, so they are still on their workspaces afterwards.
 
 - Every window gets a panel when it maps and loses it when the window is destroyed. Windows from every workspace are in the
@@ -60,7 +60,7 @@ and the runtime picks the one that matches your controller.
 | Scroll    | The thumbstick (Touch, Touch Plus, Index) or the trackpad (Vive)             | Vertical and horizontal axes |
 
 - A trigger or grip presses at 75% pull and releases at 25%.
-- A press reaches the window 150 ms after it began, unless a shell binding claims it first.
+- A press reaches the window 150 ms after it began, unless a plugin's binding claims it first.
 - A thumbstick inside a 15% deadzone does nothing. Past it, the scroll speed grows with the deflection. Push up to scroll up.
 - A press goes to the window under the ray and holds the pointer on it, as a mouse button does. A drag keeps following the ray
   on that window's plane until you release the last button. A press over nothing goes nowhere.
@@ -78,7 +78,7 @@ The stock room also moves a panel with the grip:
 
 ## Choose which windows appear
 
-A [shell module](/starting-gnoblin#run-your-own-shell-module) chooses which windows go into the room with an `accept`
+A [plugin](/write-a-plugin) chooses which windows go into the room with an `accept`
 closure. It runs every frame, so a window comes in when it starts to say yes. This keeps KeePassXC out of the headset:
 
 ```rust

@@ -46,10 +46,10 @@ import {
 
 /** What a package is, in a sentence. */
 const BLURB: Record<Pkg, string> = {
-    core: "The compositor's own objects: windows, outputs, input, the session and processes. A shell is complete on the core alone.",
+    core: "The compositor's own objects: windows, outputs, input, the session and processes. A plugin can use the core alone.",
     std: "The desktop above the core: workspaces, layouts, window policy and style, the scene and the widgets.",
     services:
-        "What a shell reads from the rest of the system, such as the battery. The services library needs the core alone.",
+        "What a plugin reads from the rest of the system, such as the battery. The services library needs the core alone.",
 };
 
 const packageName = (pkg: Pkg) => reference().namespaces[pkg].package.rust.crate;
@@ -570,10 +570,10 @@ function returnedBy(c: RawClass): MemberLink[] {
 }
 
 const CREATED_BY = {
-    constructor: "A shell makes one with its constructor.",
-    service: "A service: the library provides it, and a shell never creates one.",
-    shell: "A shell implements it, and the library calls it.",
-    value: "A value: a shell builds one where a call takes it.",
+    constructor: "A plugin makes one with its constructor.",
+    service: "A service: the library provides it, and a plugin never creates one.",
+    plugin: "A plugin implements it, and the library calls it.",
+    value: "A value: a plugin builds one where a call takes it.",
 } as const;
 
 /** The members that raise a code, as many as a cell holds, and how many more there are. */

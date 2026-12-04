@@ -1,7 +1,7 @@
 # Contributing to Gnoblin
 
 Gnoblin is a Wayland compositor and session layer written in Rust. It owns window management, input, login integration
-and hardware services, then exposes a small interface for an external shell such as Bingux. Shell widgets belong in the
+and hardware services, then exposes a small interface for plugins and desktops such as Bingux. Desktop widgets belong in the
 Bingux repository.
 
 ## Development
@@ -73,18 +73,18 @@ hosted runner.
 
 ## The core library in the build tree
 
-`gnoblin` links `libgnoblin-core.so.1` (`NEEDED`, once) through a generated stub, so `cargo build -p gnoblin-bin` succeeds on its own and does not build the library: Cargo cannot make a binary wait for a `cdylib`. The library is not optional at run time: the compositor role is `gnoblin_main`, one of its five exports, so the whole compositor (Smithay, the renderers, the compat adapters, the shell host) is compiled into `libgnoblin_core_impl.so` and not into `gnoblin`, and a launcher without the library cannot run a session. The build order is therefore the library first, the launcher next, shells last: `cargo xtask stage`, then `cargo build -p gnoblin-bin`, then `cargo build -p <shell>` (a shell links the same stub and needs no library to build). The tests of a native shell (`crates/gnoblin-bin/tests/native_shell*.rs`) build the examples and the fault fixture themselves into a target directory of their own (`target/tmp/native-shells`), which needs only the SDK, and run the staged binary; they fail with the loader's message when the library was not staged. `crates/gnoblin-bin/build.rs` gives the binary a run path of `$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib64`, so the loader looks for the library beside the binary in `target/<profile>/`, where Cargo writes it as `libgnoblin_core_impl.so`. Something has to name it `libgnoblin-core.so.1` there:
+`gnoblin` links `libgnoblin-core.so.1` (`NEEDED`, once) through a generated stub, so `cargo build -p gnoblin-bin` succeeds on its own and does not build the library: Cargo cannot make a binary wait for a `cdylib`. The library is not optional at run time: the compositor role is `gnoblin_main`, one of its five exports, so the whole compositor (Smithay, the renderers, the compat adapters, the plugin host) is compiled into `libgnoblin_core_impl.so` and not into `gnoblin`, and a launcher without the library cannot run a session. The build order is therefore the library first, the launcher next, plugins last: `cargo xtask stage`, then `cargo build -p gnoblin-bin`, then `cargo build -p <plugin>` (a plugin links the same stub and needs no library to build). The tests of a native plugin (`crates/gnoblin-bin/tests/native_plugin*.rs`) build the examples and the fault fixture themselves into a target directory of their own (`target/tmp/native-plugins`), which needs only the SDK, and run the staged binary; they fail with the loader's message when the library was not staged. `crates/gnoblin-bin/build.rs` gives the binary a run path of `$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib64`, so the loader looks for the library beside the binary in `target/<profile>/`, where Cargo writes it as `libgnoblin_core_impl.so`. Something has to name it `libgnoblin-core.so.1` there:
 
 - `cargo build --workspace` and any build that writes the `gnoblin-core-impl` library do it themselves: its `build.rs` links `target/<profile>/libgnoblin-core.so.1` to the library Cargo writes. `cargo test` alone builds that crate in test mode and does not write the library, so in a fresh tree the link points at nothing and the tests that load the core stop with `libgnoblin-core.so.1: cannot open shared object file`; `just test` stages first.
 - `cargo xtask stage` (`just stage`; `--release` for the release tree) builds `gnoblin-core-impl`, refuses a library `dist-check` would refuse (a missing export, the test driver left in) and makes the SONAME link and the linker link `libgnoblin-core.so`. Run it before `cargo build -p gnoblin-bin` and `cargo test -p gnoblin-bin`, whose integration tests run `target/debug/gnoblin`. Without it the binary stops with the loader's own message, `libgnoblin-core.so.1: cannot open shared object file`. `cargo build -p gnoblin-bin` does not warn about this while it builds: a workspace build reaches the launcher's build script before the core's has named the library, so a warning there would appear on builds that never run the binary.
-- The stock session also needs `libgnoblin-std.so.1`, beside the core: the compositor role with no shell opens it and std registers the window manager, the portal dialogs and the visual settings. `cargo xtask stage` stages it with the core. A tree without it still runs: the session says so once and runs core-only, with `NullWm` placing windows at the origin and portal requests refused `no-ui`. `GNOBLIN_STD_DIR` names another directory to look in first.
-- `libgnoblin-services.so.1` is staged the same way and sits beside std, on the core alone. No role opens it: a native shell that links it (`NEEDED`) has the shell host open it beside the core before the shell loads, and a script opens it on its first import of `gnoblin/services/<module>` or `gnoblin.services.<module>`. A tree without it runs every shell that reads no service. `GNOBLIN_SERVICES_DIR` names another directory to look in first.
+- The stock session also needs `libgnoblin-std.so.1`, beside the core: the compositor role opens it and std registers the window manager, the portal dialogs and the visual settings. `cargo xtask stage` stages it with the core. A tree without it still runs: the session says so once and runs core-only, with `NullWm` placing windows at the origin and portal requests refused `no-ui`. `GNOBLIN_STD_DIR` names another directory to look in first.
+- `libgnoblin-services.so.1` is staged the same way and sits beside std, on the core alone. No role opens it: a native plugin that links it (`NEEDED`) has the plugin host open it beside the core before the plugin loads. A tree without it runs every plugin that reads no service. `GNOBLIN_SERVICES_DIR` names another directory to look in first.
 
 ```sh
 cargo xtask stage && cargo build -p gnoblin-bin && target/debug/gnoblin --version
 ```
 
-`GNOBLIN_CORE_LIB_DIR=target/debug` links the real library (its linker name is staged too) instead of the stub. `GNOBLIN_RPATH` replaces the run path when `gnoblin` is built, and an empty value leaves none: a distribution package installs under `/usr`, which the loader searches. `just dist-check` builds the workspace, stages, installs into three temporary trees and runs `cargo xtask dist-check` on the build tree and on each (SONAME and exports of the core, `NEEDED` once, no `gnoblin_*` in a shell, every gnoblin library resolving inside the tree, links, header, `.pc`, manifest, the glibc floor, and `gnoblin --version` run with `LD_LIBRARY_PATH` unset); CI runs it. `xtask/src/dist.rs` has the install layout.
+`GNOBLIN_CORE_LIB_DIR=target/debug` links the real library (its linker name is staged too) instead of the stub. `GNOBLIN_RPATH` replaces the run path when `gnoblin` is built, and an empty value leaves none: a distribution package installs under `/usr`, which the loader searches. `just dist-check` builds the workspace, stages, installs into three temporary trees and runs `cargo xtask dist-check` on the build tree and on each (SONAME and exports of the core, `NEEDED` once, no `gnoblin_*` in a plugin, every gnoblin library resolving inside the tree, links, header, `.pc`, manifest, the glibc floor, and `gnoblin --version` run with `LD_LIBRARY_PATH` unset); CI runs it. `xtask/src/dist.rs` has the install layout.
 
 ## Build features of the core library
 
@@ -106,18 +106,18 @@ just test        # cargo xtask stage, then cargo test --workspace --all-targets
 
 Run it on Agent37 through `lanes/a37-gate.sh run ID TREE test --workspace --no-fail-fast --locked`, with the output
 sent to a log file. Measured on a 4-CPU instance (2026-11-14): a warm run takes 6 minutes (336 s and
-352 s; 426 s after a rebuild, 709 s on a fresh instance's first run); `cargo test -p gnoblin-bin --test js_shell` takes
-47 s alone and 85 to 300 s with busy loops of twice `nproc` running beside it. One call of the helper ends at about
-15 minutes whatever `--timeout` it is given (the exec endpoint's own limit), so a loop of `js_shell` runs is split into
+352 s; 426 s after a rebuild, 709 s on a fresh instance's first run); a real-compositor test binary such as
+`cargo test -p gnoblin-bin --test native_plugin` takes longer with busy loops of twice `nproc` running beside it. One call of the helper ends at about
+15 minutes whatever `--timeout` it is given (the exec endpoint's own limit), so a loop of test runs is split into
 calls of ten plain runs or five loaded ones. `--no-fail-fast` makes one failure list every other failure instead of
 hiding them.
 
-Shell tests wait on observed state with a deadline that names what it waited for and the last state it saw, never on
-sleeps or on the time a fade or a transition takes. Two things a wait must not read are the script's word for what the
-compositor holds (a View's `input_mode` that the script wrote is not the one the pointer is routed by until the
+Plugin tests wait on observed state with a deadline that names what it waited for and the last state it saw, never on
+sleeps or on the time a fade or a transition takes. Two things a wait must not read are a plugin's word for what the
+compositor holds (a View's `input_mode` that a plugin wrote is not the one the pointer is routed by until the
 compositor has it) and a rectangle taken before the window has a size. A claim that something does not happen is made
 after an event that the compositor sends later than the thing it denies (a marker View the pointer moves onto), not
-after a pause. Also run `cargo test -p gnoblin-bin --test js_shell` ten times plain and five times with busy loops of twice
+after a pause. Also run `cargo test -p gnoblin-bin --test native_plugin` ten times plain and five times with busy loops of twice
 `nproc` beside it; the real-compositor tests share the machine with fifty-four siblings, and most of their races only
 show then.
 
@@ -126,8 +126,8 @@ A failing test is never labelled "unrelated" or "a load flake" without a baselin
 fails once is not flaky until the failure is understood: run it alone thirty times plain and thirty times loaded, find
 whether the product, the test's wait or the machine's speed is at fault, and fix that, with a regression test when the
 product was. A longer deadline or a retry is not a fix. A flake the suite shows only in a full parallel run is
-reproduced by running several copies of the test binary at once (`js_shell` under eight workers and eight busy loops
-showed the shell reading a stale `decoration` about once in sixty runs).
+reproduced by running several copies of the test binary at once (a plugin test binary under eight workers and eight busy loops
+once showed a plugin reading a stale `decoration` about once in sixty runs).
 
 ## CI
 
@@ -145,7 +145,7 @@ Each workflow is a thin layer over a recipe or a script you can run yourself, so
 `scripts/ci/distro-test.sh IMAGE [RECIPE ...]` runs the recipes (`test` and `modular` by default) in a container of
 IMAGE with docker or podman, as an ordinary user with your uid, and keeps the build in `target/distro/`.
 
-`scripts/ci/vm/run.sh DISTRO PREFIX SHELL OUTDIR` boots `fedora-43`, `arch`, `debian-13` or `opensuse-tumbleweed`
+`scripts/ci/vm/run.sh DISTRO PREFIX PLUGIN OUTDIR` boots `fedora-43`, `arch`, `debian-13` or `opensuse-tumbleweed`
 under KVM, installs the clients, copies the tree `just vm-dist` installed to `/opt/gnoblin` and checks a session per
 client (foot, GTK 4, GTK 3, Firefox, xeyes and xterm through Xwayland) and the input `wev` receives from the virtio mouse
 (relative) and the virtio tablet (absolute), sent as device events through QMP by `scripts/ci/vm/input-check.sh`; the same
@@ -194,7 +194,7 @@ windows at the origin (`crates/gnoblin-wayland/tests/null_wm.rs`) and refuses po
 When you add code or a test:
 
 - Desktop policy goes in a std crate, never in core. That means a placement rule, a default look, a mapping from a
-  configuration section to a setting, or anything a tiling shell would replace. Core offers the mechanism (a setting key,
+  configuration section to a setting, or anything a tiling plugin would replace. Core offers the mechanism (a setting key,
   a vtable) and std decides what it is set to.
 - No crate outside the std tier names a std crate as a normal or build dependency: `cargo xtask deps` fails the edge
   (`std-below-core`). A test whose subject is the stock desktop may name one as a development dependency.

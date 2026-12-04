@@ -2,7 +2,7 @@
 
 The `Audio` service controls sound through [PipeWire](https://pipewire.org/), the sound server most Linux desktops
 already run, and through its session manager, WirePlumber, which picks the defaults. A
-[shell module](/starting-gnoblin#run-your-own-shell-module) lists the sound devices and the applications' streams, changes a
+[plugin](/write-a-plugin) lists the sound devices and the applications' streams, changes a
 volume, mutes a device and picks the default output.
 
 Setup, the `available` and `reason` states and reloads are the same for every service; see the
@@ -12,7 +12,7 @@ Setup, the `available` and `reason` states and reloads are the same for every se
 ## Bind the volume keys
 
 `Audio::get` gives the service. `default_output` is the device sound plays to, and writing its volume or mute changes it at
-once. This module binds `Super+Up` and `Super+Down` to the volume, and `Super+m` to the mute:
+once. This plugin binds `Super+Up` and `Super+Down` to the volume, and `Super+m` to the mute:
 
 ```rust
 use gnoblin::services::audio::Audio;
@@ -76,14 +76,14 @@ The service holds two lists:
 - `streams`: every application's playback and capture stream. Each has an `app_name` and a `target`, the device it
   plays to or records from.
 
-A module that shows the state listens to the events that carry the changes:
+A plugin that shows the state listens to the events that carry the changes:
 
 - `on_device_added`, `on_device_removed`, `on_stream_added` and `on_stream_removed` tell when the graph changes.
 - `on_default_changed` tells when another device becomes the default output or input.
 - Each property has its own event, such as `on_muted_changed` on a device, so a mute indicator watches every device and
   redraws from the default output.
 
-The same device is the same object for as long as the module runs. A device or stream that goes tells its own
+The same device is the same object for as long as the plugin runs. A device or stream that goes tells its own
 `removed` and keeps reading its last values.
 
 ## Switch the default device

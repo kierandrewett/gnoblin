@@ -5,7 +5,7 @@ Gnoblin reads its settings from one file, `config.kdl`, in the config directory:
 include other files.
 
 The file is optional. Without it the session starts from the built-in configuration and runs the
-[built-in desktop](/starting-gnoblin#the-built-in-desktop). Each top-level section, such as `input`, `output` or
+[bundled plugins](/plugins#bundled-plugins). Each top-level section, such as `input`, `output` or
 `shortcuts`, configures one part of the session; [The sections](#the-sections) lists them with the page that covers each.
 
 ## Write config.kdl
@@ -124,7 +124,7 @@ that order, one after the other, so a line after an `include` beats what the inc
 - A merged node stays where it first appeared, and a message about it names the file and line that wrote it last.
 
 There is no way to delete an earlier node. A thing is turned off with its own setting, which a later file can set, as in
-`overview false` for a plugin.
+`launcher false` for a plugin.
 
 ```kdl
 // ~/.config/gnoblin/conf.d/90-laptop.kdl
@@ -134,7 +134,7 @@ output "DP-1" {
 }
 
 // A later file turns a plugin off.
-overview false
+launcher false
 ```
 
 A node that has a block takes no properties: `output "DP-1" scale=2 { }` is an error that says `properties are not allowed on a
@@ -158,53 +158,30 @@ key. Name these keys as follows:
 ## Plugin sections
 
 A top-level node that is not one of the compositor's own sections (`input`, `output`, `window-management` and so on) is a
-plugin section. Gnoblin reads it, checks it and keeps it whole in the document, so a mistake in one is reported with its file,
-line and column.
-
-Gnoblin does not load plugins from these sections: a plugin section changes nothing about the running desktop. The keys below
-are checked, but `path`, `command`, `isolate` and `watch` start and reload nothing.
+plugin section: it turns a plugin on or off and says where its file is. The session applies a change when you save the
+file. [Plugins](/plugins) covers the keys, the bundled plugins and the load order.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// `overview false` is the short form of `overview { enabled false }`. Only a plugin section has it: write a compositor
+// `launcher false` is the short form of `launcher { enabled false }`. Only a plugin section has it: write a compositor
 // section as a block, such as `keyring { enabled false }`.
-overview false
+launcher false
 
-// A section with settings. The plugin will read its own keys; the five below are Gnoblin's.
-dwindle {
-    ratio 0.6
-}
-
-// A plugin that is not bundled is on when its section exists.
-firefox-rules {
-    watch true          // reload it when its file changes
-}
-
-// A plugin Gnoblin has to be told where to find, or how to start.
+// A plugin of your own, loaded from its file and reloaded when the file changes.
 my-tiler {
     path "~/dev/my-tiler/target/debug/libmy_tiler.so"
-    isolate true        // run it in a child process
-}
-clock-sync {
-    command "uv run clock_sync.py"
+    watch true
 }
 ```
 
-| Key       | Value   | Meaning for the plugin host                          |
-| --------- | ------- | ---------------------------------------------------- |
-| `enabled` | boolean | `false` turns the plugin off, `true` turns it on     |
-| `path`    | string  | The file to load instead of searching for the plugin |
-| `command` | string  | The program of a plugin that runs as one             |
-| `isolate` | boolean | Run the plugin in a child process                    |
-| `watch`   | boolean | Reload the plugin when its file changes              |
-
-Gnoblin checks these keys: a mistake in one is an error that leaves no document (see [Reload config.kdl](#reload-config-kdl)).
-Every other key in a plugin section belongs to the plugin and is kept as written. No plugin is bundled, so a section with
-no settings of its own is only kept.
+Gnoblin checks the keys `enabled`, `path`, `command`, `isolate` and `watch`: a mistake in one is an error that leaves no
+document (see [Reload config.kdl](#reload-config-kdl)). Every other key in a plugin section belongs to the plugin and is
+kept as written.
 
 A name within two typing mistakes of one of the compositor's sections, such as `cursr`, is a warning that says what you
-probably meant. Any other name is accepted without a word, because it may be a plugin the file's reader has never heard of.
+probably meant. Any other name is taken as a plugin's. A plugin that is not bundled and has no file is `missing` in
+`gnoblinctl plugin list`, and the error lists where Gnoblin looked.
 
 ## Reload config.kdl
 
@@ -237,23 +214,23 @@ A reload applies the new document like this:
   that has such a setting to apply says so in a note.
 - Some errors leave no document at all. The running configuration stays as it was, and `gnoblinctl config reload` prints
   the error with its file, line and column and exits 1. These are:
-  - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
-    nested too deep, a malformed `include` line or one inside a section
-  - shape:
-    - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
-    - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
-      key
-    - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
-      with a block
-    - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
-      `args` or `key` used beside what they stand for
-  - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
-    `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
-    word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
-    or a key written both as a property and as a child
-  - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
-    shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
-    not `true` or `false`, or a `path` or `command` that is not a non-empty string
+    - reading: a syntax error, an include that cannot be read, a missing non-optional include, an include cycle, includes
+      nested too deep, a malformed `include` line or one inside a section
+    - shape:
+        - a property or a second argument on a node that has a block, or a property on a list or table such as `output`
+        - an entry key that is not a string or a whole number, a table entry with a name and a key, or a table entry with no
+          key
+        - an entry of a list or table written twice in one stretch of a file, or a list setting written more than once or
+          with a block
+        - a key and an `id` (or other key field) that both name one entry, a family written with a key and without one, or
+          `args` or `key` used beside what they stand for
+    - a value that cannot be read into the document: anything but `true` or `false` where a boolean belongs (a quoted
+      `"true"`, a number such as `1`, a word such as `"yes"`; a setting whose reference lists `"inherit"` also takes that
+      word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
+      or a key written both as a property and as a child
+    - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
+      shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
+      not `true` or `false`, or a `path` or `command` that is not a non-empty string
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
@@ -261,12 +238,11 @@ A reload applies the new document like this:
 - If `config.kdl` cannot be read at login, the session starts from the last document it accepted from the file, else from the
   built-in configuration. The desktop services start from the same document. The files are watched all the same, so
   repairing the file applies it.
-- `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`, and does nothing to a shell
-  module; see [Check and reload](#check-and-reload).
+- `gnoblinctl config reload` reads these files again whenever the session has a `config.kdl`; see
+  [Check and reload](#check-and-reload).
 
 Gnoblin reads no system directory such as `/etc/gnoblin/conf.d` by itself: a package's suggested settings are a file you
-include, such as `include "/etc/gnoblin/conf.d/*.kdl"` in `config.kdl`. `config.kdl` does not choose a shell module; see
-[Start Gnoblin](/starting-gnoblin#where-the-shell-module-comes-from).
+include, such as `include "/etc/gnoblin/conf.d/*.kdl"` in `config.kdl`.
 
 ## Check and reload
 
@@ -291,7 +267,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
 | `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
-| `workspaces`          | The workspaces of the built-in desktop               | Next login | [Workspaces](/guides/workspaces)                             |
+| `workspaces`          | The workspaces `workspace-switcher` makes            | Next login | [Workspaces](/guides/workspaces)                             |
 | `window-management`   | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
 | `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |

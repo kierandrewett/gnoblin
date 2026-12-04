@@ -43,7 +43,7 @@ Terraform uploads the build to the `gnoblin-website` Worker. See `infra/README.m
 
 ## Check the Rust examples
 
-Every fenced `rust` block in `docs/` and in `infra/site/reference-src/` is a shell module example: the `src/lib.rs` of a shell
+Every fenced `rust` block in `docs/` and in `infra/site/reference-src/` is a plugin example: the `src/lib.rs` of a plugin
 module with its `use` lines and `#[gnoblin::main]` function. A block may sit anywhere on the page, also indented inside a list
 item. Settings examples are `kdl` blocks of `config.kdl`; check those with `gnoblinctl config validate`.
 
@@ -54,7 +54,7 @@ and it takes page names to check only those: `cargo xtask docs-examples guides/s
 Rust examples may use `serde_json`. The check's crate depends on it, so a Rust example can parse the JSON of a protocol the way a
 project would.
 
-The check does not start a shell, so it does not prove that an example does what the page says. Check that by running it
+The check does not start a session, so it does not prove that an example does what the page says. Check that by running it
 in a [nested session](source-development.md).
 
 A failure names the page and the line in it:
@@ -72,7 +72,7 @@ To keep an example on the page and out of the check, add a reason to its fence:
 ````
 
 The build prints each skipped example with its reason. Do not skip an example because it fails. Skip one that is not a
-shell module, such as a program on the `gnoblin-client` crate, and say so in the reason.
+plugin, such as a program on the `gnoblin-client` crate, and say so in the reason.
 
 ## API reference
 

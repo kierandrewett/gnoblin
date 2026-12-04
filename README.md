@@ -8,36 +8,35 @@ A standalone Wayland compositor and session runtime, written in Rust.
 
 </div>
 
-Gnoblin provides window management and Wayland interfaces for an external
-desktop shell such as [Bingux](https://github.com/kierandrewett/bingux), or a
-setup built from Waybar and other layer-shell clients.
+Gnoblin provides window management and Wayland interfaces for a desktop built from plugins, such as
+[Bingux](https://github.com/kierandrewett/bingux), or a setup built from Waybar and other layer-shell clients.
 
-Gnoblin is built on [Smithay](https://github.com/Smithay/smithay). It does not ship a desktop shell UI.
+Gnoblin is built on [Smithay](https://github.com/Smithay/smithay). Everything the desktop shows is a plugin, and many
+plugins run at once.
 
 ## Run Gnoblin
 
-Gnoblin starts a compositor and a desktop. With nothing else named, it runs its built-in desktop, which you set up in
-`~/.config/gnoblin/config.kdl`. A shell module, a Rust library built with the `gnoblin` crate, replaces the built-in
-desktop whole:
+Gnoblin starts a compositor and runs plugins. A plugin is a Rust library built with the `gnoblin` crate. The bundled
+plugins make up the default desktop (workspaces, window frames, the window menu, window state, alerts, pointer drags,
+workspace slide, the launcher, notification toasts and media keys), and each is on unless you turn it off with `NAME false`
+in `~/.config/gnoblin/config.kdl`. You add your own plugin with a block in the same file:
 
 ```sh
-gnoblin                                # the built-in desktop, or the shell module Gnoblin finds
-gnoblin ./target/debug/libmyshell.so   # this shell module; add --watch to reload it when it is rebuilt
-gnoblin --shell tiler                  # the installed shell module called tiler
+gnoblin                                  # the plugins config.kdl enables
+gnoblin --plugin ./target/debug/libmyplugin.so   # this plugin as well, for one session; add --watch to reload it when it is rebuilt
+gnoblinctl plugin list                   # every plugin, its state and its exports
 ```
 
-`gnoblin --list-shells` prints every shell module Gnoblin can see and marks the one that would run.
-
-- [Start Gnoblin](docs/starting-gnoblin.md) describes the built-in desktop, says how Gnoblin chooses a shell module, and
-  shows how to write one.
-- The [examples](examples/README.md) are small shell modules.
+- [Plugins](docs/plugins.md) describes the bundled plugins and says how Gnoblin finds a plugin;
+  [Write a plugin](docs/write-a-plugin.md) shows how to write one.
+- The [examples](examples/README.md) are small plugins.
 
 ## Features
 
 - **Bring your own chrome.** Use [Bingux](https://github.com/kierandrewett/bingux),
   [Waybar](https://github.com/Alexays/Waybar) or another layer-shell client
-  for the bar, dock, launcher and notifications. Gnoblin does not impose a
-  replacement desktop shell.
+  for the bar, dock, launcher and notifications, or turn off the bundled plugins you do not want. Gnoblin does not impose a
+  desktop.
 - **Layer-shell first.** `zwlr_layer_shell_v1` supports panels,
   docks, wallpapers, launchers and overlays, including layer popups and
   exclusive zones. See [Build a small desktop](docs/recipes/small-desktop.md).
@@ -51,24 +50,25 @@ gnoblin --shell tiler                  # the installed shell module called tiler
   window rules.
 - **Live configuration.** Edit one file, [config.kdl](docs/guides/configuration-files.md), for workspaces, shortcuts,
   autostart, input, appearance and monitors. Saving the file applies it.
-- **Window control and scripting.** [`gnoblinctl`](docs/gnoblinctl.md) exposes windows, workspaces,
-  monitors and input sources. Listeners in your shell and the user-private compositor
+- **Window control and plugins.** [`gnoblinctl`](docs/gnoblinctl.md) exposes windows, workspaces,
+  monitors and input sources, lists the plugins and calls their exports. Listeners in your plugins and the user-private compositor
   bridge expose supported runtime state and actions.
-- **External desktop controls.** A separate shell or desktop clients provide
+- **External desktop controls.** Plugins or desktop clients provide
   bars, docks, launchers, notifications and other visible controls.
 - **Input methods.** Gnoblin includes an IBus input method, so GTK4 and Qt apps on
   Wayland get composed text from engines such as Russian transliteration or
   Japanese. It needs a running `ibus-daemon` and an installed engine.
 - **Keyring and polkit prompts.** Gnoblin acts as the polkit agent and draws its
   own password dialogs for polkit and the keyring's unlock prompt. For polkit it
-  checks the password with polkit's own helper, and no script can answer. A shell
+  checks the password with polkit's own helper, and no script can answer. A plugin
   may draw the keyring prompt instead. See
   [replace built-in dialogs](docs/guides/dialogs.md).
 - **Portal routing.** Gnoblin routes portal interfaces to the backend you choose.
   It does not manage app permissions; the selected backend decides them. The
   Gnoblin backend shows its normal consent dialogs.
-- **Shell modules in Rust.** Replace the built-in desktop with a Rust library that drives the compositor's objects. See
-  [Run your own shell module](docs/starting-gnoblin.md#run-your-own-shell-module).
+- **Plugins in Rust.** Add a Rust library that drives the compositor's objects, beside the bundled plugins or in place of
+  them. Plugins reload on their own, and one plugin's failure never stops the others. See
+  [Plugins](docs/plugins.md#add-a-plugin) and [Write a plugin](docs/write-a-plugin.md).
 
 ## Supported protocols
 
@@ -105,6 +105,6 @@ The [source instructions](docs/install-source.md) cover prerequisites, a nested 
 `GNOBLIN_BACKEND=nested gnoblin` runs a session inside your current desktop without logging out; see
 [Start Gnoblin](docs/starting-gnoblin.md).
 
-[Configuration](docs/guides/configuration-files.md) · [Window effects](docs/guides/window-effects.md) · [Run your own shell module](docs/starting-gnoblin.md#run-your-own-shell-module) · [All docs](docs/index.md)
+[Configuration](docs/guides/configuration-files.md) · [Window effects](docs/guides/window-effects.md) · [Write a plugin](docs/write-a-plugin.md) · [All docs](docs/index.md)
 
 Gnoblin is GPL-2.0-or-later.

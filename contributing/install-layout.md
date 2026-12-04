@@ -1,6 +1,6 @@
 # Install layout
 
-This page lists the files a Gnoblin install puts on disk, so you can package it, find a library a shell needs, or check
+This page lists the files a Gnoblin install puts on disk, so you can package it, find a library a plugin needs, or check
 that an install is whole. Paths are relative to the install prefix, `/usr` for a distribution package.
 
 `<libdir>` is the library directory: `lib` by default, `lib64` on some distributions, or a multiarch directory such as
@@ -29,8 +29,8 @@ manifest lists and still holds what the install wrote.
 A prefix that is not on the loader's search path needs no `LD_LIBRARY_PATH`: `gnoblin` looks for its libraries in the
 `lib` and `lib64` directories under its own prefix.
 
-A native shell that uses the std or services library needs nothing either. Before `gnoblin` loads such a shell it opens each
-library the shell records from beside the core, so the shell runs under any prefix. `GNOBLIN_STD_DIR` and
+A native plugin that uses the std or services library needs nothing either. Before `gnoblin` loads such a plugin it opens each
+library the plugin records from beside the core, so the plugin runs under any prefix. `GNOBLIN_STD_DIR` and
 `GNOBLIN_SERVICES_DIR` name a directory to look in first. The [compile and link flags](#headers-and-pkg-config) come from
 `pkg-config`.
 
@@ -43,44 +43,31 @@ library links against, and that no library is missing.
 
 | Path                                 | What it is                                     |
 | ------------------------------------ | ---------------------------------------------- |
-| `bin/gnoblin`                        | The session entry point. Starts the shell.     |
+| `bin/gnoblin`                        | The session entry point. Starts the session.   |
 | `bin/gnoblinctl`                     | The command-line client for a running session. |
 | `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                            |
 
 ## Libraries
 
 Each Gnoblin library has a SONAME with its ABI major version: `libgnoblin-core.so.1`, `libgnoblin-std.so.1` and
-`libgnoblin-services.so.1`. A shell records that SONAME, so any installed library with the same major version satisfies it.
+`libgnoblin-services.so.1`. A plugin records that SONAME, so any installed library with the same major version satisfies it.
 
-| Path                                                | What it is                                                              |
-| --------------------------------------------------- | ----------------------------------------------------------------------- |
-| `<libdir>/libgnoblin-core.so.1.<minor>.<patch>`     | The compositor: windows, input, outputs, the tree and the shell loader. |
-| `<libdir>/libgnoblin-core.so.1`                     | A link to the file above. This is the SONAME a shell asks for.          |
-| `<libdir>/libgnoblin-core.so`                       | A link for the linker, used when you build a shell.                     |
-| `<libdir>/libgnoblin-std.so.1.<minor>.<patch>`      | The optional desktop library: workspaces, layouts, window policy.       |
-| `<libdir>/libgnoblin-std.so.1`, `.so`               | The same two links for the std library.                                 |
-| `<libdir>/libgnoblin-services.so.1.<minor>.<patch>` | The optional services library: the battery. It needs only the core.     |
-| `<libdir>/libgnoblin-services.so.1`, `.so`          | The same two links for the services library.                            |
+| Path                                                | What it is                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------ |
+| `<libdir>/libgnoblin-core.so.1.<minor>.<patch>`     | The compositor: windows, input, outputs, the tree and the plugin loader. |
+| `<libdir>/libgnoblin-core.so.1`                     | A link to the file above. This is the SONAME a plugin asks for.          |
+| `<libdir>/libgnoblin-core.so`                       | A link for the linker, used when you build a plugin.                     |
+| `<libdir>/libgnoblin-std.so.1.<minor>.<patch>`      | The optional desktop library: workspaces, layouts, window policy.        |
+| `<libdir>/libgnoblin-std.so.1`, `.so`               | The same two links for the std library.                                  |
+| `<libdir>/libgnoblin-services.so.1.<minor>.<patch>` | The optional services library: the battery. It needs only the core.      |
+| `<libdir>/libgnoblin-services.so.1`, `.so`          | The same two links for the services library.                             |
 
-The core is required. The std and services libraries are optional: an install without one runs the shells that do not use
-it, and a shell that needs it fails to load with a message that names `libgnoblin-std` or `libgnoblin-services`.
-
-## Language runtimes
-
-A runtime is a library the shell loader opens when you run a script. It never opens one it does not need, so a session that
-runs a Rust shell does not load Python.
-
-| Path                                            | Runs                                   | Needs                              |
-| ----------------------------------------------- | -------------------------------------- | ---------------------------------- |
-| `<libdir>/gnoblin/libgnoblin-runtime-js.so`     | `.js`, `.mjs`, `.ts` and `.mts` shells | Nothing beyond the core            |
-| `<libdir>/gnoblin/libgnoblin-runtime-python.so` | `.py` shells                           | The system Python's shared library |
-
-Without a runtime, a script shell is refused with the library's name and the directories searched.
-`GNOBLIN_RUNTIME_DIR` names a directory to search first.
+The core is required. The std and services libraries are optional: an install without one runs the plugins that do not use
+it, and a plugin that needs it fails to load with a message that names `libgnoblin-std` or `libgnoblin-services`.
 
 ## Headers and pkg-config
 
-Development files let you build a shell against the installed libraries from C or any language that links C libraries.
+Development files let you build a plugin against the installed libraries from C or any language that links C libraries.
 
 | Path                                     | What it is                                                      |
 | ---------------------------------------- | --------------------------------------------------------------- |
@@ -100,15 +87,17 @@ pkg-config --libs gnoblin-services
 On a prefix that is not on the default path, set `PKG_CONFIG_PATH=<prefix>/<libdir>/pkgconfig`. The `Version:` field of
 each file is the library's ABI version, and `pkg-config --atleast-version=1.0 gnoblin-core` checks it.
 
-## Shells and their data
+## Plugins
 
-| Path                                   | What it is                                                                                                                                                                                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `share/gnoblin/shells/`                | Launcher files (`name.toml`) that name an installed shell. Empty on a fresh install.                                                                                                                             |
-| `<libdir>/gnoblin/shells/`             | The native shell libraries that launcher files name with `module`.                                                                                                                                               |
+| Path                        | What it is                                                                  |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `<libdir>/gnoblin/plugins/` | The bundled plugins, and any plugin a package installs for every user.      |
+| `share/gnoblin/plugins/`    | Plugins a package installs beside the data files. Empty on a fresh install. |
 
-A shell package installs its library into `<libdir>/gnoblin/shells/` and a launcher file into `share/gnoblin/shells/`.
-The [Start page](../docs/starting-gnoblin.md) describes the launcher file and how Gnoblin finds it.
+The plugin host finds a plugin by name in `~/.config/gnoblin/plugins`, then each XDG data directory's `gnoblin/plugins`, then
+`<libdir>/gnoblin/plugins`, unless the plugin's block in `config.kdl` gives a `path`. A package installs a plugin's library
+into one of these directories; a plugin there with a bundled plugin's name replaces the bundled one. The
+[Plugins page](../docs/plugins.md#add-a-plugin) describes how Gnoblin finds plugins.
 
 ## Session files
 

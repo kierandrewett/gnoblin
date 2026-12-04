@@ -3,7 +3,7 @@
 The `window-management` section of [config.kdl](/guides/configuration-files) sets how windows take the keyboard focus, when
 they come to the front, what a click on a titlebar does and how a drag behaves. Saving the file applies it at once.
 
-This example writes every setting with its default, except for the three lines marked as changes:
+This example writes every setting with its default, except for the two lines marked as changes:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -24,7 +24,7 @@ window-management {
     action-right-click-titlebar "menu"
 
     // Dragging
-    edge-tiling true                    // changed: drop on a screen edge to tile
+    edge-tiling true
     constrain-drag-to-work-area true
 
     // Unresponsive windows
@@ -34,11 +34,11 @@ window-management {
 
 ## Focus
 
-| Setting                        | Accepted values                    | Default   |
-| ------------------------------ | ---------------------------------- | --------- |
-| `focus-mode`                   | `click`, `hover`, `hover-strict`   | `click`   |
-| `focus-new-windows`            | `allow`, `prevent`                 | `prevent` |
-| `focus-change-on-pointer-rest` | `true`, `false`                    | `false`   |
+| Setting                        | Accepted values                  | Default   |
+| ------------------------------ | -------------------------------- | --------- |
+| `focus-mode`                   | `click`, `hover`, `hover-strict` | `click`   |
+| `focus-new-windows`            | `allow`, `prevent`               | `prevent` |
+| `focus-change-on-pointer-rest` | `true`, `false`                  | `false`   |
 
 `focus-mode` says when the pointer moves the keyboard focus:
 
@@ -56,11 +56,11 @@ window for a fifth of a second, so a pointer passing over windows does not chang
 
 ## Raising
 
-| Setting            | Accepted values                  | Default |
-| ------------------ | -------------------------------- | ------- |
-| `raise-on-click`   | `true`, `false`                  | `true`  |
-| `auto-raise`       | `true`, `false`                  | `false` |
-| `auto-raise-delay` | `0` to `10000` milliseconds      | `500`   |
+| Setting            | Accepted values             | Default |
+| ------------------ | --------------------------- | ------- |
+| `raise-on-click`   | `true`, `false`             | `true`  |
+| `auto-raise`       | `true`, `false`             | `false` |
+| `auto-raise-delay` | `0` to `10000` milliseconds | `500`   |
 
 - `raise-on-click` brings a window to the front when you click it. With `false`, a click focuses the window and leaves the
   stacking alone.
@@ -84,29 +84,75 @@ Each takes one of these:
 - `menu`: open the [window menu](/guides/window-menu).
 - `none`: do nothing.
 
-These apply to the titlebars Gnoblin draws, such as those of the built-in desktop. A window that draws its own titlebar
+These apply to the titlebars Gnoblin draws, such as those of the `window-frames` plugin. A window that draws its own titlebar
 decides for itself.
 
 ## Dragging
 
-| Setting                       | Accepted values   | Default |
-| ----------------------------- | ----------------- | ------- |
-| `edge-tiling`                 | `true`, `false`   | `false` |
-| `constrain-drag-to-work-area` | `true`, `false`   | `true`  |
+| Setting                       | Accepted values | Default |
+| ----------------------------- | --------------- | ------- |
+| `edge-tiling`                 | `true`, `false` | `true`  |
+| `constrain-drag-to-work-area` | `true`, `false` | `true`  |
 
-- `edge-tiling true` tiles a window you drop on a screen edge: the left or right half of the work area, or all of it at the
-  top. [Shortcuts](/guides/shortcuts#move-resize-and-snap-windows) has the details.
+- `edge-tiling` snaps a window you drop on a screen edge; see [Snap to a screen edge](#snap-to-a-screen-edge). With
+  `false`, a dropped window stays where you let it go.
 - `constrain-drag-to-work-area` keeps a dragged window inside the work area, the part of the monitor that bars and panels do
   not reserve. With `false` a window can be dragged under a bar or partly off the screen.
 
+## Move and resize windows
+
+The [bundled plugins](/plugins#bundled-plugins) give every window these controls:
+
+| Input                       | What it does                                                 | Plugin          |
+| --------------------------- | ------------------------------------------------------------ | --------------- |
+| A left drag on a titlebar   | Moves the window                                             | `window-frames` |
+| A drag on an edge or corner | Resizes the window from there                                | `window-frames` |
+| `Super` and a left drag     | Moves the window under the pointer                           | `pointer-drags` |
+| `Super` and a right drag    | Resizes the window under the pointer from the nearest corner | `pointer-drags` |
+| `Alt+F7`                    | Moves the focused window with the arrow keys                 | `window-menu`   |
+| `Alt+F8`                    | Resizes the focused window with the arrow keys               | `window-menu`   |
+| `Super+Shift+H`             | Brings back the last-opened minimised window, focused        | `window-state`  |
+
+A maximised or snapped window that you drag away gets back the size it had before.
+
+### Move and resize with the keyboard
+
+`Alt+F7` and `Alt+F8`, and the window menu's Move and Resize, put the focused window in a keyboard mode:
+
+- The arrow keys move the window by 16 pixels, or grow and shrink it for `Alt+F8`.
+- Return keeps the new place or size, and Escape puts the window back.
+- A window that is maximised, fullscreen or tiled is left alone.
+
+[Window menu](/guides/window-menu#move-and-resize) has the details.
+
+### Minimised windows
+
+A minimised window is hidden completely. With no taskbar, `Super+Shift+H` is the way back: each press brings back, and focuses, the
+last-opened window that is still minimised.
+
+### Snap to a screen edge
+
+With `edge-tiling true`, the default, a window you drag by its titlebar or with `Super` snaps when the pointer is within
+4 pixels of an edge of the work area at release:
+
+| Drop on        | Result                         |
+| -------------- | ------------------------------ |
+| The left edge  | The left half of the work area |
+| The right edge | The right half                 |
+| The top edge   | The whole work area            |
+
+Left and right win over top at a corner. Drag a snapped window away to get its size back. The work area leaves room for
+panels that reserve space, minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+
 ## Unresponsive windows
 
-| Setting               | Accepted values                     | Default |
-| --------------------- | ----------------------------------- | ------- |
-| `check-alive-timeout` | `0` to `4294967295` milliseconds    | `5000`  |
+| Setting               | Accepted values                  | Default |
+| --------------------- | -------------------------------- | ------- |
+| `check-alive-timeout` | `0` to `4294967295` milliseconds | `5000`  |
 
 Gnoblin pings a window's app, and an app that does not answer within `check-alive-timeout` milliseconds is not responding.
-The built-in desktop then shows the alert with Wait and Force quit; see [Window menu](/guides/window-menu).
+The `alerts` plugin then shows the alert with Wait and Force quit; see
+[Window menu](/guides/window-menu#the-not-responding-alert).
 
 ## Settings with no effect
 

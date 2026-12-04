@@ -1,7 +1,7 @@
 # Welcome to Gnoblin
 
-Gnoblin is a Wayland window manager for Linux. It starts with a desktop of its own: titlebars, workspaces, keys and a
-launcher. You set it up in one file, `config.kdl`. Start with Install, then Start.
+Gnoblin is a Wayland window manager for Linux. Its desktop is made of plugins, many at once: titlebars, workspaces, keys and
+a launcher come bundled, and you add your own. You set it up in one file, `config.kdl`. Start with Install, then Start.
 
 ## Install
 
@@ -11,7 +11,8 @@ launcher. You set it up in one file, `config.kdl`. Start with Install, then Star
 
 ## Start
 
-[Start Gnoblin](/starting-gnoblin) and fix problems with [Troubleshooting](/troubleshooting).
+[Start Gnoblin](/starting-gnoblin), turn [plugins](/plugins) on and off, [write a plugin](/write-a-plugin), and fix problems
+with [Troubleshooting](/troubleshooting).
 
 ## Guides
 

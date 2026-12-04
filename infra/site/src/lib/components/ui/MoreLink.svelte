@@ -1,5 +1,5 @@
 <script lang="ts">
-    // A text link with a chevron: "Choose a shell ›".
+    // A text link with a chevron: "Add a plugin ›".
     import type { Snippet } from "svelte";
     import Icon from "./Icon.svelte";
 

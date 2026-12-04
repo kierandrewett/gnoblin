@@ -55,8 +55,7 @@ See [Reload config.kdl](/guides/configuration-files#reload-config-kdl).
 
 ## No bar or wallpaper
 
-The [built-in desktop](/starting-gnoblin#the-built-in-desktop) has a launcher on `Super+space` but no bar, dock or
-wallpaper. Start the programs you want for those, such as Waybar and `swaybg`, with [Autostart](/guides/autostart).
+The [bundled plugins](/plugins#bundled-plugins) have a launcher on `Super+space` but no bar, dock or wallpaper. Start the programs you want for those, such as Waybar and `swaybg`, with [Autostart](/guides/autostart).
 
 If a program does not start, run its command in a terminal, then read the session's records:
 
@@ -80,8 +79,8 @@ A reload that fails changes nothing: the running generation, its windows, keys a
 and the next change tries again. Anything the failed plugin did outside Gnoblin, such as starting a program or writing a
 file, is not undone.
 
-A callback that runs past its budget is logged with its plugin; one that never returns holds the plugin host thread. Keep
-callbacks short.
+A plugin whose callbacks keep running past the 2 second budget is `degraded`, stopped and started again by itself; see
+[Slow plugins](/plugins#slow-plugins). A callback that never returns holds the plugin host thread. Keep callbacks short.
 
 Specific causes:
 
@@ -93,10 +92,12 @@ Specific causes:
 - **The compositor does not reload.** Its core library, ABI version and backends change when `gnoblin` restarts.
 - **A plugin fails to load with a panic message.** Build with the default `panic = "unwind"`; a build with
   `panic = "abort"` is refused.
+- **A plugin is `missing`.** No file was found for its block. The error lists the directories Gnoblin searched; give the
+  block a `path`, or turn the plugin off with `NAME false`.
 - **Two files for one plugin in one place.** `libwindow_menu.so` and `window-menu.so` in one directory are the same
-  plugin, and the plugin fails with a message that names both.
-- **A block with `isolate true` or `command` is `failed`.** Plugins in a process of their own are not available in this
-  build.
+  plugin, and the error names both. Remove one.
+- **A block with `isolate true` or `command` is `failed`.** Gnoblin runs every plugin in the compositor's process; remove
+  the key.
 
 ## A call failed with a Fail
 
@@ -107,14 +108,15 @@ A call the library refuses fails with a `gnoblin::Fail`, which carries two thing
 - The target names the object and member, such as `Client#7.close`.
 
 `?` into `gnoblin::Result` keeps both. Match on the code when the reason matters. A callback that panics does not stop the
-module: the panic is logged and the next event is delivered. The [Reference](/reference) lists the codes.
+plugin: the panic is logged and the next event is delivered. The [Reference](/reference) lists the codes.
 
-## My shell module prints nothing
+## My plugin prints nothing
 
 Read the log in one of these ways:
 
 - `gnoblinctl log --follow` (see [Logging](/guides/logging)).
-- Run `gnoblin ./libmyshell.so` in a terminal: `println!` shows there.
+- `gnoblinctl log --plugin NAME` shows only the records about that plugin, its own lines included.
+- Run `gnoblin --plugin ./target/debug/libmyplugin.so` in a terminal: `println!` shows there.
 
 `g.log(&str)` writes a line to the log, and `GNOBLIN_LOG=debug` shows each generation's life.
 
@@ -154,11 +156,14 @@ setting it accepted but cannot apply now. Then check:
 - Did an `include` name a file that is not there?
 - Did a section fail to validate? A running session keeps that section's last accepted value, and the note names the line.
 
-## The built-in keys disappeared
+## The bundled keys disappeared
 
-A shell module replaces the built-in desktop entirely, so the keys, workspaces and titlebars it made are gone unless the
-module makes them. `gnoblin --list-shells` shows which module runs. To get the built-in desktop back, remove the module from
-the place Gnoblin found it, such as `~/.config/gnoblin/shell.so`.
+Each key belongs to a [bundled plugin](/plugins#bundled-plugins). Run `gnoblinctl plugin list`:
+
+- A plugin that is `disabled` was turned off by a `NAME false` line or an `enabled false` in `config.kdl`. Remove it and save.
+- A plugin that is `failed`, `missing` or `degraded` shows the reason at the end of its row.
+- A file of your own with a bundled plugin's name, such as `~/.config/gnoblin/plugins/launcher.so`, replaces the bundled
+  plugin. Its row shows the `user` or `installed` source; remove or rename the file.
 
 ## A shortcut fails
 
@@ -230,8 +235,8 @@ gnoblinctl log --limit 40
 Some X11 toolkits, `xterm` among them, map a window at a placeholder size, then ask for the size they want and wait to be
 told they got it. The compositor answers every such request:
 
-- A floating window is granted the size it asks for, and the shell keeps the position it gave the window.
-- A maximised, fullscreen or tiled window keeps the size the shell wrote, and the app is told that size.
+- A floating window is granted the size it asks for, and keeps the position the plugins gave it.
+- A maximised, fullscreen or tiled window keeps the size the plugins wrote, and the app is told that size.
 
 If an app still stays tiny, the window manager refused its request and logged the reason. Find the line with the window
 id:
@@ -270,8 +275,8 @@ running:
 systemctl --user status pipewire xdg-desktop-portal-gnoblin
 ```
 
-A log that mentions `org.gnome.Shell.Screenshot` means another portal backend is
-still running. Log out and back in to start the Gnoblin backend.
+A log that names a screenshot interface other than Gnoblin's means another portal backend is still running. Log out and
+back in to start the Gnoblin backend.
 
 For a separate screenshot tool, run it on the privileged socket. Plain `grim` on the ordinary socket fails with no screencopy
 global, on purpose:

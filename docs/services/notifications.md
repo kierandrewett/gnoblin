@@ -1,15 +1,17 @@
 # Notifications
 
-Gnoblin can be the notification daemon of your session, with a [shell module](/starting-gnoblin#run-your-own-shell-module)
-drawing what it receives. When the module asks, the `Notifications` service claims `org.freedesktop.Notifications`, the bus
-name applications send their notifications to.
+Gnoblin can be the notification daemon of your session, with a [plugin](/write-a-plugin) drawing what it receives. When
+the plugin asks, the `Notifications` service claims `org.freedesktop.Notifications`, the bus name applications send their
+notifications to.
 
-The service lists the open notifications and tells the module when one arrives, is sent again or closes. It also carries
+The service lists the open notifications and tells the plugin when one arrives, is sent again or closes. It also carries
 what the user does back to the application: choosing an action, dismissing a notification or typing a reply.
 
-Gnoblin draws nothing itself. It stores notifications, expires them and routes them. The daemon lives in the services
-role, not in the module, so a reload of the module never gives the name back and loses no notification. The built-in
-desktop draws no notifications: under it, run a daemon that draws, such as Mako or dunst, and leave `server` at `auto`.
+The service stores notifications, expires them and routes them, and a plugin draws them. The daemon lives in the services
+role, not in the plugin, so a reload of the plugin never gives the name back and loses no notification.
+
+The bundled `notification-toasts` plugin serves the name and shows each notification as a toast. To use a daemon such as
+Mako or dunst instead, write `notification-toasts false` in `config.kdl` and leave `server` at `auto`.
 
 Setup, the `available` and `reason` states and reloads are the same for every service; see the
 [services library](/services/overview).
@@ -26,20 +28,20 @@ notifications {
 }
 ```
 
-| `server` | When Gnoblin claims `org.freedesktop.Notifications`                                                    |
-| -------- | ------------------------------------------------------------------------------------------------------ |
-| `auto`   | The default. When a shell module calls `serve`, and not before, so Mako or dunst keep it until then.   |
-| `on`     | When the services role starts. Notifications that arrive before a module serves are kept for it.       |
-| `off`    | Never. A module's `serve` fails with `denied`, and another daemon keeps the name.                      |
+| `server` | When Gnoblin claims `org.freedesktop.Notifications`                                              |
+| -------- | ------------------------------------------------------------------------------------------------ |
+| `auto`   | The default. When a plugin calls `serve`, and not before, so Mako or dunst keep it until then.   |
+| `on`     | When the services role starts. Notifications that arrive before a plugin serves are kept for it. |
+| `off`    | Never. A plugin's `serve` fails with `denied`, and another daemon keeps the name.                |
 
 ## Claim the bus and handle notifications
 
-`Notifications::get` gives the service. With `server "auto"`, nothing owns the name until the module calls `serve`, so
-Mako or dunst keep it while no module serves. `serve_with` takes the options that say what the module can draw, and an
+`Notifications::get` gives the service. With `server "auto"`, nothing owns the name until the plugin calls `serve`, so
+Mako or dunst keep it while no plugin serves. `serve_with` takes the options that say what the plugin can draw, and an
 option you leave out is off.
 
-This module serves notifications with actions, logs each one as it arrives, and binds `Super+Return` to choose the first
-action of the last one to arrive. A real module draws a toast where this one logs:
+This plugin serves notifications with actions, logs each one as it arrives, and binds `Super+Return` to choose the first
+action of the last one to arrive. A real plugin draws a toast where this one logs:
 
 ```rust
 use gnoblin::services::notifications::{Notifications, ServerOptions};
@@ -100,7 +102,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Calling `serve` again, for example from a module that reloaded, only changes the capabilities. `stop` closes every open
+Calling `serve` again, for example from a plugin that reloaded, only changes the capabilities. `stop` closes every open
 notification and gives the name back.
 
 ## When `serve` fails
@@ -131,11 +133,11 @@ An application can send a notification again under its id. The object changes in
 ## Lifecycle and limits
 
 - A notification that asks for the server's default timeout stays 5 seconds, unless it is `critical`, which stays until
-  it closes. The services role closes it as `expired` when the time is over, with or without a module attached.
-- A reload of the module keeps the name, and the new generation reads `open` at once, including notifications that
-  arrived while no module was attached.
-- A notification that expired while no module was attached has already been told to the application that sent it.
-- `invoke` sends no activation token, because a module cannot mint one the compositor accepts. An application that needs
+  it closes. The services role closes it as `expired` when the time is over, with or without a plugin attached.
+- A reload of the plugin keeps the name, and the new generation reads `open` at once, including notifications that
+  arrived while no plugin was attached.
+- A notification that expired while no plugin was attached has already been told to the application that sent it.
+- `invoke` sends no activation token, because a plugin cannot mint one the compositor accepts. An application that needs
   one raises its window without it.
 
 Every property, event and type is in the [Notifications reference](/reference/services/notifications).

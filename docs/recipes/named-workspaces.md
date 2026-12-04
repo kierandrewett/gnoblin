@@ -1,8 +1,21 @@
 # Named workspaces
 
 Give workspaces stable IDs, send new editor windows to one, and bind keys that show a workspace or move the focused window to
-one. This is the `src/lib.rs` of a [shell module](/starting-gnoblin#run-your-own-shell-module). Replace the example app ID
-with the value `gnoblinctl window list --json` prints:
+one. This is the `src/lib.rs` of a [plugin](/write-a-plugin). Replace the example app ID
+with the value `gnoblinctl window list --json` prints.
+
+The plugin makes the workspaces and binds `Super+1` to `Super+4` itself, so turn the bundled `workspace-switcher` off
+beside its block in `config.kdl`:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+workspace-switcher false
+named-workspaces {
+    path "~/dev/named-workspaces/target/debug/libnamed_workspaces.so"
+}
+```
+
+The `src/lib.rs`:
 
 ```rust
 use std::rc::Rc;
@@ -75,11 +88,11 @@ did not declare.
 | `name`             | A string; defaults to the id      | Label shown for the workspace.                                                       |
 | `layout`           | A layout object                   | How the windows of the workspace are arranged. See [Workspaces](/guides/workspaces). |
 
-Adding a workspace whose id is already in the list is refused, so keep the ids unique. The module replaces the built-in
-desktop and its workspaces, so declare at least one. `Super+1` to `Super+4` show the four workspaces, and `Super+Shift+w`
+Adding a workspace whose id is already in the list is refused, so keep the ids unique. With `workspace-switcher` off, this plugin's workspaces
+are the only ones, so declare at least one. `Super+1` to `Super+4` show the four workspaces, and `Super+Shift+w`
 moves the focused window to `write` without showing it.
 
-The built-in desktop has named workspaces too, without a module: see the `workspaces` section in
+The `workspace-switcher` plugin has named workspaces too, with no code: see the `workspaces` section in
 [Workspaces](/guides/workspaces#declare-the-workspaces).
 
 `client.move_to_workspace(&write)` moves the window and answers whether it moved. It does not move a fullscreen client or a

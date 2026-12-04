@@ -45,7 +45,7 @@ writes:
     - `default = <value>` on an `optional` parameter: what a call that leaves it out stands for. A property's `default` is the existing one.
     - `raises = ["invalid_argument"]` on a method or a writable property: the error codes of `infra/site/reference-src/error-codes.md` (`not_found`,
       `denied`, ...) it can fail with.
-    - `example.rust` on a class, property, method or signal: a short shell module that uses it. `cargo xtask docs-examples` checks it
+    - `example.rust` on a class, property, method or signal: a short plugin that uses it. `cargo xtask docs-examples` checks it
       as it checks the Rust examples of a page.
 
     The rustdoc of a member says them (`# Arguments`, `# Errors`, `# Examples`).
@@ -56,12 +56,12 @@ writes:
 
 ## Where the files go
 
-| Call site                                                     | When        | Writes                                                                           |
-| ------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------- |
-| `build.rs` of `gnoblin-core`                                  | every build | `OUT_DIR/rust-core/generated.rs` and the core's typed API (`rust`, `object-api`) |
-| `build.rs` of `gnoblin-std`, `gnoblin-services`               | every build | the typed API of that namespace (`object-api`)                                   |
-| `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` | every build | the static catalog of that namespace (`objects`)                              |
-| `cargo xtask gen-sdks [--out DIR]`                            | by hand     | a copy of everything, with the Rust passed through the pinned `rustfmt`          |
+| Call site                                                        | When        | Writes                                                                           |
+| ---------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------- |
+| `build.rs` of `gnoblin-core`                                     | every build | `OUT_DIR/rust-core/generated.rs` and the core's typed API (`rust`, `object-api`) |
+| `build.rs` of `gnoblin-std`, `gnoblin-services`                  | every build | the typed API of that namespace (`object-api`)                                   |
+| `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` | every build | the static catalog of that namespace (`objects`)                                 |
+| `cargo xtask gen-sdks [--out DIR]`                               | by hand     | a copy of everything, with the Rust passed through the pinned `rustfmt`          |
 
 A `build.rs` runs again when the schema directory, an ABI crate or the generator changes (`cargo:rerun-if-changed` and the
 build-dependency edge), and only then.
@@ -88,12 +88,12 @@ and every generated file names it in its banner.
 
 ## The targets
 
-| Target       | Writes                                                                                                                                                  | Consumed by                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Target       | Writes                                                                                                                                                 | Consumed by                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
 | `rust`       | `rust-core/generated.rs`: schema name constants and the catalog hash, a typed wrapper per node class, `ErrorKind` with its code and symbol conversions | `build.rs` of `gnoblin-core`                                     |
-| `objects`    | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace and its `CATALOG_HASH`                                           | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` |
-| `object-api` | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace, over the protocol's client                                            | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`  |
-| `reference`  | `reference/reference.json`: the classes, members, descriptions and declarations of every namespace                                                      | `yarn build` in `infra/site`                                     |
+| `objects`    | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace and its `CATALOG_HASH`                                          | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` |
+| `object-api` | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace, over the protocol's client                                           | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`  |
+| `reference`  | `reference/reference.json`: the classes, members, descriptions and declarations of every namespace                                                     | `yarn build` in `infra/site`                                     |
 
 Written by hand: composites (`Window::geometry`), closures and trampolines, events and macros in `gnoblin-core`. A generated file
 starts with a banner that names the generator, the target and the catalogue hash.
@@ -105,7 +105,7 @@ library serves their classes through the object protocol (`GnoblinObjectApi`, [t
 are schema files beside the ABI crates, the three ABI crates' `schema/` directories (`MODEL_DIRS`), one file per module, each with
 `local = true`.
 
-The services library's modules are services a shell takes one at a time, so each file of its catalog is a module
+The services library's modules are services a plugin takes one at a time, so each file of its catalog is a module
 `pub mod <module>` of `rust-objects/services_api.rs`, reached as `gnoblin::services::<module>` (`objects::has_module_paths`).
 
 A local file may use keys a compositor file may not:
@@ -174,7 +174,7 @@ The rules:
 - The Rust API has an extension trait for each target, the core's typed class and the suffix `StdExt` (`GnoblinStdExt`,
   `ClientStdExt`, `OutputStdExt`, `InputContextStdExt`, `ClientCollectionStdExt`, `OutputCollectionStdExt`), implemented for the
   core's typed class; `gnoblin::std::prelude` brings them in. Each member reads through the service of the generation that is running,
-  so a member never binds to a library of another generation. A shell that does not import the trait cannot call the member.
+  so a member never binds to a library of another generation. A plugin that does not import the trait cannot call the member.
 
 A catalog may also take a schema file that is not on disk (`Catalog::load_dirs_with`). The std catalog does, for the built-in layouts:
 
@@ -184,11 +184,11 @@ A catalog may also take a schema file that is not on disk (`Catalog::load_dirs_w
   `kiosk_layout` (`KioskLayout`) is the monocle and `carousel3d_layout` (`Carousel3dLayout`) the carousel.
 - Its surface lock is `crates/gnoblin-std-abi/schema/lock/layouts.lock`.
 - Each class extends the interface `layout`: it has the interface's methods and its own options and actions, and a call that takes a `layout`
-  takes it, or an object a shell implemented.
+  takes it, or an object a plugin implemented.
 
 ### The typed Rust API
 
-The typed Rust API (the roots of `gnoblin`, `gnoblin::std` and `gnoblin::services`; a shell gets the handle from `g.objects()?`,
+The typed Rust API (the roots of `gnoblin`, `gnoblin::std` and `gnoblin::services`; a plugin gets the handle from `g.objects()?`,
 `g.objects()?.std()?` and `g.objects()?.services()?`) is one Rust type for each catalog type:
 
 - an **enum** is a Rust enum whose discriminants are the ids the protocol numbers its values with (`ALL`, `as_str`);
@@ -206,16 +206,16 @@ The typed Rust API (the roots of `gnoblin`, `gnoblin::std` and `gnoblin::service
   `Option` of one, and `implement` makes the object the library calls them through.
     - A field has the method's name in the catalog. The `export` name a method has in Rust is for the handle, where `set_split` would
       be the setter of a `split` property.
-    - A struct with no method the shell must implement has `Default`, so `Handlers { hook: Some(..), ..Default::default() }` names one hook.
+    - A struct with no method the plugin must implement has `Default`, so `Handlers { hook: Some(..), ..Default::default() }` names one hook.
     - A struct with such a method has `new`, which takes those and starts the rest at `None`;
 - a **callback** type is a Rust closure wherever a property, a constructor or a method takes one.
 
-The ids of a class are looked up by name the first time a call needs them. A shell built against an older catalog runs against a newer
+The ids of a class are looked up by name the first time a call needs them. A plugin built against an older catalog runs against a newer
 library and fails only on a name the library lacks.
 
 A member whose type names a class of another namespace is refused at build time with a message that says so: a typed reference across
 two libraries needs both libraries' `Objects`, which no catalog needs yet. A parameter may name a handle of the core's catalog, such as
-`object:gnoblin.model.client` in `gnoblin.std`, which the Rust API takes as `&gnoblin::Client`. A shell that makes classes of both
+`object:gnoblin.model.client` in `gnoblin.std`, which the Rust API takes as `&gnoblin::Client`. A plugin that makes classes of both
 libraries reaches the std `Objects` from the core's: `g.objects()?.std()?`, which `gnoblin::std::prelude` brings in. The services
 `Objects` is `g.objects()?.services()?`, which `gnoblin::services::prelude` brings in.
 
@@ -226,7 +226,7 @@ library convert into `Fail`, so `?` works on any of their calls inside a handler
 
 ### Check which class an object is
 
-A property typed as a base class or an interface (`workspace.layout`) holds the class the library made, which may extend that type. A shell
+A property typed as a base class or an interface (`workspace.layout`) holds the class the library made, which may extend that type. A plugin
 that wants a member only the concrete class has asks for the class first: `StripLayout::downcast(&objects, &layout)?` is `Some(strip)`
 for a strip and `None` for the rest. The check is true for the class and for every class that extends it:
 
@@ -250,7 +250,7 @@ The constructor of `workspace` (`ctor = ["id"]`, options `name`, `gaps`, `layout
 A field that is left `None` is not sent, so the property keeps the library's default.
 
 The sent options go in the same create call as the positional ones. The object server hands the constructor what it takes and sets the
-rest through the setters before it answers. A value that is refused ends the object and fails the call, so a shell never holds a
+rest through the setters before it answers. A value that is refused ends the object and fails the call, so a plugin never holds a
 half-made object.
 
 The name of the options type is the class's name and `Options`. Where a catalog already has a type of that name (the record
@@ -346,7 +346,7 @@ No file is committed, so there is no committed file to be stale. What `cargo xta
     the catalogue, so a lock that holds proves it keeps every released member.
 
 3. **The C ABI is the one on record.** The same command runs what `cargo xtask abi-check` runs: `abi.lock` of both libraries, and the
-   golden shells of example 12.
+   golden plugins of example 12.
 
 The unit tests of the crate (`cargo test -p gnoblin-sdkgen`) cover the same ground from inside: two renders are equal, every file
 carries the banner and the hash, no two targets write one path, and a surface lock round-trips. They also render the `probe` catalog

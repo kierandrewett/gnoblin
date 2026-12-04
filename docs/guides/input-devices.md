@@ -257,12 +257,12 @@ touchpad-gestures {
 - Two gestures with the same kind, finger count and path, or the same pinch direction, are an error that names both.
 - Gestures run only while the session is unlocked.
 
-The built-in desktop slides between workspaces with a three-finger swipe, so give your own gestures four fingers, or a
-pinch.
+The bundled `workspace-slide` plugin slides between workspaces with a three-finger swipe, so give your own gestures four
+fingers, or a pinch.
 
-## Devices in a shell module
+## Devices in a plugin
 
-A [shell module](/starting-gnoblin#run-your-own-shell-module) can set the same kinds of settings in code. The compositor
+A [plugin](/write-a-plugin) can set the same kinds of settings in code. The compositor
 keeps one value for each kind of device, so a handle made with `new_with` sets every device of its kind, and a device you
 plug in later reads the same value:
 
@@ -313,7 +313,7 @@ A value outside its range is refused, and the error names the device and the pro
 
 ### Gestures with actions
 
-A module can bind a swipe or a pinch to a named action or a closure. The action runs once when the fingers lift, for the
+A plugin can bind a swipe or a pinch to a named action or a closure. The action runs once when the fingers lift, for the
 direction the gesture went, and a cancelled gesture runs nothing:
 
 ```rust

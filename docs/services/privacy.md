@@ -10,7 +10,7 @@ Setup, the `available` and `reason` states and reloads are the same for every se
 ## Show when something records
 
 Read `microphone_in_use` and `camera_in_use`, and listen to `changed`. This
-[shell module](/starting-gnoblin#run-your-own-shell-module) logs both each time either one flips:
+[plugin](/write-a-plugin) logs both each time either one flips:
 
 ```rust
 use gnoblin::services::privacy::Privacy;

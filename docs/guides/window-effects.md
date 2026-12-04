@@ -1,10 +1,10 @@
 # Window effects
 
 A window's opacity, corners, shadows, borders, blur and shaders come from its style. A
-[shell module](/starting-gnoblin#run-your-own-shell-module) sets the style on every window, on a workspace, on the windows a
+[plugin](/write-a-plugin) sets the style on every window, on a workspace, on the windows a
 query selects, or on one window. A property you do not set is inherited from the scope below.
 
-The built-in desktop draws windows with the stock style, and `config.kdl` has no style settings.
+The bundled plugins draw windows with the stock style, and `config.kdl` has no style settings.
 
 ## Set an effect
 
@@ -116,7 +116,7 @@ window hides it.
 
 GLES and Vulkan draw every effect. The software renderer draws every effect but your own shader, which needs a GPU, and a
 window with a shader is drawn without it. A property that no renderer draws is still stored and reported in the window's
-`computed_style`, so a module that sets it keeps working when the renderer learns to draw it.
+`computed_style`, so a plugin that sets it keeps working when the renderer learns to draw it.
 
 - A shadow follows the window's frame, the titlebar included. An inset shadow follows the window's own shape.
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
@@ -247,7 +247,7 @@ compositor {
 }
 ```
 
-A shell module writes the same setting:
+A plugin writes the same setting:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -262,7 +262,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
 ## Blur behind a panel or popup
 
-A shell module or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
+A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
 capability. This is separate from the style. Blur follows the surface's alpha, so transparent margins and shadows stay
 sharp.
 

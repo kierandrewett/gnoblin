@@ -1,28 +1,28 @@
 # ABI compatibility
 
-A shell built against Gnoblin ABI 1.0 keeps running when the core, std and services libraries are upgraded to a later 1.x, with no recompile. This page
+A plugin built against Gnoblin ABI 1.0 keeps running when the core, std and services libraries are upgraded to a later 1.x, with no recompile. This page
 is the policy: what the version numbers mean, which changes keep that promise, what an upgrade is, and how the project checks the
 promise on every change.
 
 ## The version numbers
 
 `libgnoblin-core`, `libgnoblin-std` and `libgnoblin-services` are versioned apart, each as `<major>.<minor>.<patch>`. The file on disk carries all three; the
-name a shell records carries the major only:
+name a plugin records carries the major only:
 
 ```text
 lib/libgnoblin-core.so.1.2.0     the file (major 1, minor 2, patch 0)
-lib/libgnoblin-core.so.1         the SONAME link: what a shell lists as NEEDED
+lib/libgnoblin-core.so.1         the SONAME link: what a plugin lists as NEEDED
 lib/libgnoblin-core.so           the linker name, for a developer's build
 ```
 
-| Number | Changes when                                                | A shell built earlier                                            |
+| Number | Changes when                                                | A plugin built earlier                                           |
 | ------ | ----------------------------------------------------------- | ---------------------------------------------------------------- |
 | major  | an existing call is reordered, retyped, removed or re-meant | is refused at load, with both versions named; it needs a rebuild |
 | minor  | a function, constant, export or catalog member is added     | runs unchanged; it cannot call what it was not built with        |
 | patch  | nothing in the interface changes                            | runs unchanged                                                   |
 
-A shell built against a later minor than the core it finds still loads. The wrapper for a function the older core lacks returns
-`Unsupported`, so a shell chooses to degrade and does not fail at start. Example 12 tests this both ways.
+A plugin built against a later minor than the core it finds still loads. The wrapper for a function the older core lacks returns
+`Unsupported`, so a plugin chooses to degrade and does not fail at start. Example 12 tests this both ways.
 
 ## Which changes are compatible
 
@@ -34,12 +34,12 @@ The rules, as a developer reads them:
 | a new class, property, method or signal         | yes                 | the catalog grows and its hash changes; an old SDK ignores what it does not know                                         |
 | a field appended to a struct passed as an array | yes                 | the stride of the array is the `size` of its first record; the core reads the fields a record reaches, the rest are zero |
 | a new error code, `kind` value or flag bit      | yes                 | a caller treats an unknown code as an error and an unknown kind as unsupported                                           |
-| a new exported symbol                           | rarely              | appended to `exports.txt` and `abi.lock`; a shell that names it fails to load on an older core, so prefer a table field  |
+| a new exported symbol                           | rarely              | appended to `exports.txt` and `abi.lock`; a plugin that names it fails to load on an older core, so prefer a table field |
 | reorder, resize, retype or remove a field       | no                  | a removed function keeps its slot as a stub that returns `E_UNSUPPORTED` until the next major                            |
 | change what an existing call means              | no                  |                                                                                                                          |
 
 A change that is not allowed in a minor is a new major: a new SONAME (`libgnoblin-core.so.2`) that installs beside the old one, so
-shells built for each keep loading the library they were built for.
+plugins built for each keep loading the library they were built for.
 
 ### The error code field
 
@@ -76,7 +76,7 @@ before it never reads it. A script runtime picks `TypeError`, `RangeError` or `G
 bytes. It adds one reference to an object, which the caller gives back with `release`, and fails with `E_STALE` when the object is gone.
 
 A value of kind `VALUE_FOREIGN_OBJECT` (17) is an object that another library serves, such as a `gnoblin.model` client that std hands to a
-shell. `bits` is the handle in that library and `ptr`/`len` is that library's namespace as UTF-8 text.
+plugin. `bits` is the handle in that library and `ptr`/`len` is that library's namespace as UTF-8 text.
 
 - The receiver reads the object through the table of that namespace, and asks it for the class with `class_of`.
 - The reference the value carries belongs to that namespace, so the receiver releases it there.
@@ -98,7 +98,7 @@ failure reads `the callback failed`.
 ### The write stage field
 
 `GnoblinApi` has a function `set_write_stage(ctx, stage, peek, user)`, appended after `object_api` within ABI 1.0. The table grew from 472 to
-480 bytes. It installs, or clears, one hook on the shell thread that holds the writes an object's setter makes:
+480 bytes. It installs, or clears, one hook on the plugin thread that holds the writes an object's setter makes:
 
 - The core offers the plain write of a window property (`client.opacity = 0.5`, `x`, `rotation`) to `stage(user, node, key, value)` before
   it sends it. When the hook returns nonzero the core sends nothing, and the hook's owner sends the write itself through the node API
@@ -116,7 +116,7 @@ The old-table rule is the rule for every appended field:
 - A std library on a core built before the field loads and works. A `requestTransition` callback on that core stages the writes the
   library itself makes (layout rectangles, styles, `Transition.set`) and the writes of a window's properties through the object stay plain:
   immediate, untimed and not rolled back, as they were before the field.
-- A shell built before the field never calls it, so the golden shells run as they did.
+- A plugin built before the field never calls it, so the golden plugins run as they did.
 
 ## The object protocol
 
@@ -135,9 +135,9 @@ a property, a method or a signal changes the catalog and never `abi.lock`:
 | a function of a class                            | unchanged     | the same                                                                               |
 | a new kind of value, a new function of the table | one new entry | the ABI crate, in the way of the table above, and a minor                              |
 
-The rules a shell and a library keep, which the table's documentation states in full:
+The rules a plugin and a library keep, which the table's documentation states in full:
 
-- Every function runs on the shell thread. Inputs are borrowed for the call and the library copies what it keeps. A value the library
+- Every function runs on the plugin thread. Inputs are borrowed for the call and the library copies what it keeps. A value the library
   writes is lent until the next call into the table on that thread, and is never `VALUE_OWNED`.
 - A handle (`GnoblinObj`) is a slot and a generation, so the handle of an object that is gone is `E_STALE` and never names a new object.
   A handle the library hands out, as a result, a signal's field or a callback's argument, is one reference the receiver `release`s. An
@@ -147,7 +147,7 @@ The rules a shell and a library keep, which the table's documentation states in 
 - The library never runs a closure or an implemented method inside `create`, `update`, `set`, `call` or `destroy`. A change is told from the
   next turn of the dispatch, and the changes of one turn to a property are told once. A `listen` is for a signal or a property.
 - A closure (`VALUE_CLOSURE`) or an implemented interface (`implement`) is adopted only when the call that carried it returns `E_OK`; after
-  any other result the shell still owns its `user`. When the library lets go, `drop_user` runs once, while the generation's code is mapped.
+  any other result the plugin still owns its `user`. When the library lets go, `drop_user` runs once, while the generation's code is mapped.
 - A class may extend a class another library serves (a std class whose base is a `gnoblin.model` class). The derived class's catalog lists
   the base's members first, with the ids they have there, and the derived library makes a base object in the other library when it makes
   its own, forwards those members to it (`get`, `set`, `call`, `listen`) and releases it with its own. A handle that a forwarded member
@@ -163,7 +163,7 @@ The rules a shell and a library keep, which the table's documentation states in 
 `gnoblin-object` is the one implementation of both ends. Two checks hold it to the ABI:
 
 - `cargo xtask gen-sdks --check` proves the catalogs of the three libraries and their locks.
-- The golden shells prove the tables did not move what they were built against. B1 appended `object_api` to `GnoblinApi` and
+- The golden plugins prove the tables did not move what they were built against. B1 appended `object_api` to `GnoblinApi` and
   `GnoblinStdApi`. `set_write_stage`, `node_effects_serial`, `take_notices`, `next_timer`, `operation_begin` and `operation_finish` were
   appended to `GnoblinApi` later, and `begin_desktop` to `GnoblinStdApi`. Later changes appended fields to `GnoblinObjectApi` (`track` in
   B1.1, then `last_error_code` and `retain`), and no function was moved.
@@ -173,8 +173,8 @@ The rules a shell and a library keep, which the table's documentation states in 
 `GnoblinApi` has a function `node_effects_serial(ctx, node, out)`, appended after `set_write_stage` within ABI 1.0. The table grew from 480 to
 488 bytes. The effects of a node are not carried out by `node_get`, so a library cannot ask whether the list on a node is still the one it wrote:
 
-- Every write of a node's `effects` through the node API (`write_set`, `write_set_timed`) takes the next serial of the shell, and `out` is the
-  serial of the last write, zero when the shell made none.
+- Every write of a node's `effects` through the node API (`write_set`, `write_set_timed`) takes the next serial of the plugin, and `out` is the
+  serial of the last write, zero when the plugin made none.
 - A library that wrote a list reads the serial after its write and compares it later: the same serial means nothing has written the list since.
 - A write a failed reload's stage made is not counted: its serial goes back with the stage, and a serial is never taken twice.
 - A client asks `table_has` before it calls the function. A core built before it cannot say, and a library treats the list as still its own.
@@ -182,96 +182,94 @@ The rules a shell and a library keep, which the table's documentation states in 
 ### The notices function
 
 `GnoblinApi` has a function `take_notices(ctx, out)` and the log level `LOG_NOTICE`, appended after `node_effects_serial` within ABI 1.0.
-The table grew from 488 to 496 bytes. A line a library logs at `LOG_NOTICE` is a warning the shell's author must read: a callback of the shell
+The table grew from 488 to 496 bytes. A line a library logs at `LOG_NOTICE` is a warning the plugin's author must read: a callback of the plugin
 threw, a style was not applied, the compositor refused a transaction.
 
 - The core says a notice once per site of the generation. The site of a sentence that carries a stack is its first frame, so a listener
   that fails on every event is one site whatever it threw. A sentence with no stack is a site of its own text.
 - `take_notices(ctx, out)` writes the sentences since the last call to `out` as UTF-8 text joined by a zero byte, empty when there are
-  none. The shell frees the buffer with `buf_free`.
-- A shell that calls it says the sentences itself, in its own diagnostics, so the core leaves them out of its log. A shell that never
-  calls it finds the first line of each site in the core's log as a warning, which is what a Python or Rust shell gets.
-- A callback that failed because the shell stopped it for its budget fails with `E_TIMEOUT`, and the library logs it as a plain warning:
-  the shell reports a stopped call itself, with its strike.
+  none. The plugin frees the buffer with `buf_free`.
+- A plugin that calls it says the sentences itself, in its own diagnostics, so the core leaves them out of its log. A plugin that never
+  calls it finds the first line of each site in the core's log as a warning, which is what a Rust plugin gets.
+- A callback that failed because the plugin stopped it for its budget fails with `E_TIMEOUT`, and the library logs it as a plain warning:
+  the plugin reports a stopped call itself, with its strike.
 - A client asks `table_has` before it calls the function. A core built before it logs every notice.
 
 ### The next timer function
 
 `GnoblinApi` has a function `next_timer(ctx, out)`, appended after `take_notices` within ABI 1.0. The table grew from 496 to 504 bytes.
 
-A shell that has a loop of its own sleeps on `wake_fd`, which the core arms for its next timer. A shell that decides for itself whether
+A plugin that has a loop of its own sleeps on `wake_fd`, which the core arms for its next timer. A plugin that decides for itself whether
 a frame is due has no descriptor to read, and asks here. The JavaScript runtime's gate is one: it skips a turn with nothing to do.
 
 - `out` receives the time until the next timer of an active generation falls due, in microseconds: zero when one is due now, and
   `u64::MAX` when none waits. The timers are the ones scripts and libraries made, on the clock the core was given.
 - A context that is not live fails with `E_STALE` or `E_RETIRED`.
-- A client asks `table_has` before it calls the function. A core built before it cannot say, and the shell relies on `wake_fd`.
+- A client asks `table_has` before it calls the function. A core built before it cannot say, and the plugin relies on `wake_fd`.
 
 ### The guest operation functions
 
 `GnoblinApi` has two functions, `operation_begin(ctx, out)` and `operation_finish(ctx, op, code, words)`, appended after `next_timer` within
 ABI 1.0. The table grew from 504 to 520 bytes.
 
-A library that is the core's guest in the shell's process (libgnoblin-services) hands a shell an `operation` of `gnoblin.model` from a
+A library that is the core's guest in the plugin's process (libgnoblin-services) hands a plugin an `operation` of `gnoblin.model` from a
 method of its own, such as `audio.set_default`. Only the core makes and settles those objects, so the guest asks it to. The Rust surface is
-`gnoblin_core::private::{operation_begin, operation_finish}`; no shell SDK and no catalog names the functions.
+`gnoblin_core::private::{operation_begin, operation_finish}`; no plugin SDK and no catalog names the functions.
 
 - `operation_begin` writes a pending operation's handle to `out`, with one reference the caller owns. The caller hands that reference to
-  the shell as an object of `gnoblin.model` or releases it. The core holds the operation until it settles.
+  the plugin as an object of `gnoblin.model` or releases it. The core holds the operation until it settles.
 - `operation_finish` settles it once. An empty `code` means it succeeded with no value. Any other code means it failed with that code and
-  `words`. A second settle is refused with `E_REFUSED` and changes nothing. That covers an operation the shell cancelled first, and one that
+  `words`. A second settle is refused with `E_REFUSED` and changes nothing. That covers an operation the plugin cancelled first, and one that
   ended with its generation. An object `operation_begin` did not make is refused with `E_TYPE`, and one that is gone with `E_STALE`.
 - When the generation ends, every operation a guest began and did not settle fails with `cancelled`. It fails in the generation's shutdown,
-  while the shell's code is still mapped, and its `catch` functions run then. A shell that waits for one is never left waiting.
-- Both run on the shell thread. A context that is not live fails with `E_STALE` or `E_RETIRED`.
+  while the plugin's code is still mapped, and its `catch` functions run then. A plugin that waits for one is never left waiting.
+- Both run on the plugin thread. A context that is not live fails with `E_STALE` or `E_RETIRED`.
 - A client asks `table_has` before it calls them. On a core built before them, `gnoblin_core::private` answers `Unsupported`.
 
 ### The begin-desktop function
 
 `GnoblinStdApi` has a function `begin_desktop(ctx)`, appended after `object_api` within ABI 1.0. The table grew from 1008 to 1016 bytes.
 
-A script engine calls it once the shell's entry has loaded. A shell whose library is its desktop and that declared no workspace then has
-its floating `desktop`, and the windows that wait have a workspace, before anything else runs. A Python or Rust shell does not call it:
-the library's first turn does the same.
+No plugin host calls it today. The library begins its desktop itself on its first turn: a plugin that declared no workspace then has
+its floating `desktop`, and the windows that wait have a workspace.
 
 - It never attaches the library or makes it the desktop. It answers `E_OK` with no effect for a generation that never opened the library
   or is not a desktop, and when the desktop has begun already.
-- `gnoblin-std-dyn` lists it as `standalone`, so a script's call does not attach the library first.
-- A caller treats it as optional. On a library built before it, the table is 1008 bytes and `gnoblin-std-dyn` answers `E_UNSUPPORTED`.
-  A library built before it stopped attaching answers `E_STALE` for a generation that never opened it. The JavaScript engine ignores both
+- A caller treats it as optional. On a library built before it, the table is 1008 bytes.
+  A library built before it stopped attaching answers `E_STALE` for a generation that never opened it. A caller ignores both
   codes and leaves the beginning to the first turn.
 
-## What a shell sees
+## What a plugin sees
 
 Each library answers `gnoblin_abi_version` (`gnoblin_std_abi_version` for std, `gnoblin_services_abi_version` for services) with its major, minor and patch. The SDK asks for the
-table with `gnoblin_get_api(major, minor_built, &table)` (`gnoblin_std_get_api` and `gnoblin_services_get_api` for the others), and the loader compares the major the shell was built for with the installed library's:
+table with `gnoblin_get_api(major, minor_built, &table)` (`gnoblin_std_get_api` and `gnoblin_services_get_api` for the others), and the loader compares the major the plugin was built for with the installed library's:
 
-- the major is the one the shell was built for: the table comes back, and its `size` says how many functions it holds;
-- the major differs: the load fails with `incompatible ABI: this shell was built for gnoblin ABI 1.0; the installed core is 2.0`,
-  for std `incompatible ABI: this shell was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0`, and for
-  services `incompatible ABI: this shell was built for gnoblin services ABI 1.0; the installed libgnoblin-services is 2.0`.
-  The compositor logs the text and goes on without the shell, as it does for any shell that cannot load.
+- the major is the one the plugin was built for: the table comes back, and its `size` says how many functions it holds;
+- the major differs: the load fails with `incompatible ABI: this plugin was built for gnoblin ABI 1.0; the installed core is 2.0`,
+  for std `incompatible ABI: this plugin was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0`, and for
+  services `incompatible ABI: this plugin was built for gnoblin services ABI 1.0; the installed libgnoblin-services is 2.0`.
+  The compositor logs the text and goes on without the plugin, as it does for any plugin that cannot load.
 
 In Rust, `gnoblin::installed_abi()`, `gnoblin::std::installed_abi()` and `gnoblin::services::installed_abi()` return the numbers
-of the libraries the shell found, and `gnoblin::ABI_MINOR` is the minor it was built against.
+of the libraries the plugin found, and `gnoblin::ABI_MINOR` is the minor it was built against.
 
 ## Upgrading the libraries
 
-Replace the library files, keep the SONAME links, and restart the session. A shell binary is not touched:
+Replace the library files, keep the SONAME links, and restart the session. A plugin binary is not touched:
 
 1. Install the new `libgnoblin-core.so.1.<minor>.<patch>` and move the `libgnoblin-core.so.1` link to it. Do the same for
    `libgnoblin-std` and `libgnoblin-services` if they are installed. They upgrade independently: std and services are clients of the core's ABI and run on any core of that major.
-2. Leave `bin/gnoblin` and the installed shells as they are. A package manager does this by replacing the library package.
+2. Leave `bin/gnoblin` and the installed plugins as they are. A package manager does this by replacing the library package.
 3. Start the session again. A running compositor keeps the library it started with mapped (all three libraries are linked `-z nodelete`,
-   because a retired shell generation may still hold pointers into them), and a shell reload replaces the shell, not the libraries.
+   because a retired plugin generation may still hold pointers into them), and a plugin reload replaces the plugin, not the libraries.
 
 ## How the promise is checked
 
-| Check                                                      | Runs                              | What it catches                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `cargo xtask abi-check` (`just abi-check`)                 | every CI run, `just workspace-ci` | an entry of `abi.lock` that changed or went away; a stale lock after an addition; a golden shell that is not the recorded file |
-| `crates/gnoblin-bin/tests/abi_upgrade.rs` (`just modular`) | every CI run, the `modular` job   | example 12 below, and the dependency validation                                                                                |
-| `cargo xtask dist-check` (`just dist-check`)               | every CI run                      | the libraries' SONAME, exports and run paths                                                                                   |
+| Check                                                      | Runs                              | What it catches                                                                                                                 |
+| ---------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo xtask abi-check` (`just abi-check`)                 | every CI run, `just workspace-ci` | an entry of `abi.lock` that changed or went away; a stale lock after an addition; a golden plugin that is not the recorded file |
+| `crates/gnoblin-bin/tests/abi_upgrade.rs` (`just modular`) | every CI run, the `modular` job   | example 12 below, and the dependency validation                                                                                 |
+| `cargo xtask dist-check` (`just dist-check`)               | every CI run                      | the libraries' SONAME, exports and run paths                                                                                    |
 
 `abi.lock` is one file per library (`crates/gnoblin-*-abi/abi.lock`). It records every export, constant, callback type, struct layout and
 field offset, with the ABI version that introduced it.
@@ -280,28 +278,28 @@ field offset, with the ABI version that introduced it.
 - An addition is recorded with `cargo xtask abi-check --update`, in the same commit.
 - Until the first release the lock says `released none`: the ABI may still change, and the lock only says what it is.
 
-### Example 12: the golden shells
+### Example 12: the golden plugins
 
-`tests/modular/golden/bin/` holds three shells built against ABI 1.0 and stored as binaries:
+`tests/modular/golden/bin/` holds three plugins built against ABI 1.0 and stored as binaries:
 
-- `libgolden_core_shell.so`: core only.
-- `libgolden_std_shell.so`: core and std.
-- `libgolden_effects_shell.so`: core only. It writes four effects in one array, and was built before `GnoblinEffect`
+- `libgolden_core_plugin.so`: core only.
+- `libgolden_std_plugin.so`: core and std.
+- `libgolden_effects_plugin.so`: core only. It writes four effects in one array, and was built before `GnoblinEffect`
   gained its shader fields, so its records are 152 bytes where the core's struct is 184.
 
 Each logs the ABI it was built for and the one it finds installed, and places windows or writes its effects. The test
 never rebuilds them. It starts the shipped `gnoblin` from a private prefix whose libraries are:
 
-- the libraries of this tree (the baseline), and the shells report `installed core ABI 1.0.0`;
+- the libraries of this tree (the baseline), and the plugins report `installed core ABI 1.0.0`;
 - libraries built with the test knob `next-minor`: ABI 1.1, patch 1, one function appended to each table. The same binaries load, run,
-  place windows and report `installed core ABI 1.1.1`; `/proc/PID/maps` shows one core mapping, and one std mapping with the std shell, all
+  place windows and report `installed core ABI 1.1.1`; `/proc/PID/maps` shows one core mapping, and one std mapping with the std plugin, all
   in the prefix;
-- a core built with `next-major`: it answers major 2 under the file name `.so.1`. The loader refuses both shells with the text above, the
-  compositor keeps serving clients and exits normally on a signal; a std library built the same way refuses the std shell alone;
-- in the other direction, a shell built for 1.1 on the 1.0 core: it loads, and the function the core lacks reports `None`.
+- a core built with `next-major`: it answers major 2 under the file name `.so.1`. The loader refuses both plugins with the text above, the
+  compositor keeps serving clients and exits normally on a signal; a std library built the same way refuses the std plugin alone;
+- in the other direction, a plugin built for 1.1 on the 1.0 core: it loads, and the function the core lacks reports `None`.
 
-The dependency validation runs on the golden shells and on freshly built ones: `readelf -d` names the core (and std for the std shell)
-and no other library of ours, a shell carries no run path, `nm -D --defined-only` lists `gnoshell_entry_v1` alone, `ldd` resolves the libraries
+The dependency validation runs on the golden plugins and on freshly built ones: `readelf -d` names the core (and std for the std plugin)
+and no other library of ours, a plugin carries no run path, `nm -D --defined-only` lists `gnoplugin_entry_v1` alone, `ldd` resolves the libraries
 into the prefix, and the process maps no copy of the core or std from anywhere else.
 
 `cargo xtask abi-check` checks the goldens too: each file against the sha256 and size in `tests/modular/golden/golden.lock`, the
@@ -326,29 +324,29 @@ The services table holds `object_api` alone, so a new service is a class in the 
 
 ### Growing a struct that is passed as an array
 
-A struct that starts with `size: u32` may gain fields at its end, and a shell built earlier keeps passing the shorter struct. When the struct is
+A struct that starts with `size: u32` may gain fields at its end, and a plugin built earlier keeps passing the shorter struct. When the struct is
 passed one at a time that is enough. When it is passed as an array (`GnoblinEffect` in a `VALUE_EFFECTS` value), the core must not index the array
 with its own `sizeof`:
 
 1. Read the stride from the `size` of the first record, require every record to carry that `size`, and require at least the size the struct had in
    its first release.
-2. Copy each record into a zeroed struct of the core's size, up to the shorter of the two, so a field the shell's record ends before is zero. Zero must
+2. Copy each record into a zeroed struct of the core's size, up to the shorter of the two, so a field the plugin's record ends before is zero. Zero must
    be the empty value of every appended field.
-3. Add a golden shell that passes the array, built against the SDK from before the field (`tests/modular/golden/regenerate.sh` explains how the effects
-   shell is built), so the check is a binary that was never rebuilt.
+3. Add a golden plugin that passes the array, built against the SDK from before the field (`tests/modular/golden/regenerate.sh` explains how the effects
+   plugin is built), so the check is a binary that was never rebuilt.
 
 ### The test knobs
 
 The core and std ABI crates carry two features that exist only for the upgrade tests, `next-minor` and `next-major`. The libraries and the core SDK
-forward them. They never go on in a build that ships, and `cargo xtask abi-check` refuses a build that has them on. The services ABI crate has neither, and no golden shell is built against it.
+forward them. They never go on in a build that ships, and `cargo xtask abi-check` refuses a build that has them on. The services ABI crate has neither, and no golden plugin is built against it.
 
 - `next-minor` makes the version 1.1 at patch 1 and appends `uptime_ms` to each table.
 - `next-major` makes the major 2 and leaves the SONAME alone, so the same prefix layout carries a library of another major.
 
-### Replacing the golden shells
+### Replacing the golden plugins
 
 Only an owner does this, and rarely: when the golden set must start over (the first ABI commit) or when the toolchain makes the stored
-files unusable. A failing upgrade test means the new library broke an old shell; the answer is to fix the library or make it a new major, never
+files unusable. A failing upgrade test means the new library broke an old plugin; the answer is to fix the library or make it a new major, never
 to rebuild the golden.
 
 ```sh

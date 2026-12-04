@@ -1,7 +1,7 @@
 # Shortcuts
 
-The `shortcuts` section of [config.kdl](/guides/configuration-files) binds a key chord to a command. Each entry has a name
-of your choosing, the chord and the command:
+The `shortcuts` section of [config.kdl](/guides/configuration-files) binds a key chord to a command, or to a function a
+plugin exports. Each entry has a name of your choosing, the chord, and the command or the call:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -16,7 +16,7 @@ shortcuts {
         binding "Super+d"
         command "fuzzel"
     }
-    // The brightness keys, which the built-in desktop leaves free.
+    // The brightness keys, which no bundled plugin binds.
     brighter {
         binding "XF86MonBrightnessUp"
         command "brightnessctl" "set" "5%+"
@@ -48,12 +48,38 @@ Replace `foot`, `fuzzel` and the other programs with ones you have installed. Sa
 
 The name of an entry is 1 to 64 letters, digits, underscores or dashes. It identifies the shortcut in the log.
 
-| Setting   | Accepted values                                                                | Default |
-| --------- | ------------------------------------------------------------------------------ | ------- |
-| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)               | none    |
-| `command` | The program, then each argument as a separate string (required)                | none    |
-| `trigger` | `press` runs the command when the chord goes down, `release` when it is let go | `press` |
-| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound            | `true`  |
+| Setting   | Accepted values                                                                                 | Default |
+| --------- | ----------------------------------------------------------------------------------------------- | ------- |
+| `binding` | One key chord, as under [Chord syntax](#chord-syntax) (required)                                | none    |
+| `command` | The program, then each argument as a separate string                                            | none    |
+| `call`    | An export's name, then each argument; see [Call a plugin's function](#call-a-plugin-s-function) | none    |
+| `trigger` | `press` runs the command when the chord goes down, `release` when it is let go                  | `press` |
+| `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound                             | `true`  |
+
+An entry has exactly one of `command` and `call`. `gnoblinctl config validate` names an entry with neither, or with both.
+
+## Call a plugin's function
+
+A plugin can export functions by name, such as `osd::show`. A shortcut with `call` runs one when you press its chord:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    volume-osd {
+        binding "Super+v"
+        call "osd::show" "Volume 40%"
+    }
+}
+```
+
+`call` takes the export's name, then its arguments. Each argument is read as a bare value is: `true` and `false` are
+booleans, a number is an integer or a decimal, and anything else is text.
+
+- `gnoblinctl plugin list` shows each plugin's exports on its `exports:` line.
+- When two plugins export the same name, the one earlier in [load order](/plugins#load-order) runs it.
+- A name no plugin exports does nothing, and the log says so.
+
+[Plugins](/plugins#call-a-plugin-s-functions) shows how to try a call from a terminal first.
 
 ## Chord syntax
 
@@ -79,30 +105,31 @@ A chord is modifiers and one key, joined by `+`:
 The [XKB keysym list](https://xkbcommon.org/doc/current/keysyms.html) has every key name. To find the name of a key you
 press, run `wev` or `xev` and read the `sym` it prints.
 
-## The built-in desktop's keys
+## Keys the bundled plugins bind
 
-The [built-in desktop](/starting-gnoblin#the-built-in-desktop) binds these. A shortcut cannot use one of its chords: see
-[When a shortcut is refused](#when-a-shortcut-is-refused).
+The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot use one of their chords: see
+[When a shortcut is refused](#when-a-shortcut-is-refused). Turning a plugin off frees its keys.
 
-| Chord                                                           | What it does                                                          |
-| --------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer |
-| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              |
-| `Super+space`                                                   | Opens the launcher                                                    |
-| `Super+Shift+H`                                                 | Brings back the window minimised last, focused                        |
-| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window    |
-| `Super` and a left drag                                         | Moves the window under the pointer                                    |
-| `Super` and a right drag                                        | Resizes it from the nearest corner                                    |
-| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        |
-| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     |
-| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             |
+| Chord                                                           | What it does                                                          | Plugin               |
+| --------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------- |
+| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer | `workspace-switcher` |
+| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              | `workspace-switcher` |
+| `Super+space`                                                   | Opens the launcher                                                    | `launcher`           |
+| `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused                 | `window-state`       |
+| `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys               | `window-menu`        |
+| `Super` and a left drag                                         | Moves the window under the pointer                                    | `pointer-drags`      |
+| `Super` and a right drag                                        | Resizes it from the nearest corner                                    | `pointer-drags`      |
+| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        | `media-keys`         |
+| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     | `media-keys`         |
+| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             | `media-keys`         |
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
 
 ### The window-menu key
 
-`Alt+space` belongs to a shortcut named `window-menu`. An entry of that name in `config.kdl` takes its place:
+`Alt+space` opens the [window menu](/guides/window-menu) of the focused window. It belongs to a shortcut named
+`window-menu`, and an entry of that name in `config.kdl` takes its place:
 
 ```kdl
 shortcuts {
@@ -121,7 +148,7 @@ shortcut, and the window menu then opens only from a titlebar or an app.
 ## When a shortcut is refused
 
 A chord is bound once. The section is applied as one set: when one entry has a chord that does not parse, or a chord that
-another entry or the running desktop already binds, the whole section is refused. The shortcuts that worked before stay
+another entry or a plugin already binds, the whole section is refused. The shortcuts that worked before stay
 bound, and the log names the entry and the reason:
 
 ```sh
@@ -146,9 +173,9 @@ shortcuts {
 
 This appends the time to `~/shortcut.log` when you press Super+Shift+T.
 
-## Bind a key in a shell module
+## Bind a key in a plugin
 
-A [shell module](/starting-gnoblin#run-your-own-shell-module) binds keys in code, which can do more than start a program.
+A [plugin](/write-a-plugin) binds keys in code, which can do more than start a program.
 `g.bind(trigger, closure)` runs the closure when the key goes down:
 
 ```rust
@@ -171,7 +198,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 `focused()` on the clients collection is the window with the keyboard focus, if any. `spawn` takes the program and each
 argument as a separate string, so a space inside a string stays in that argument.
 
-A module's triggers also name pointer buttons and touchpad gestures:
+A plugin's triggers also name pointer buttons and touchpad gestures:
 
 | Trigger                  | Input                                      |
 | ------------------------ | ------------------------------------------ |
@@ -214,8 +241,8 @@ A minimised window is hidden and the keyboard goes to the topmost window left.
 
 ### Move, resize and snap windows
 
-The built-in desktop moves a window with Super and the left button, and resizes it with Super and the right button. A module
-installs the same bindings, and a `trigger` picks other buttons or modifiers:
+The `pointer-drags` plugin moves a window with Super and the left button, and resizes it with Super and the right button. A
+plugin of your own installs the same bindings, and a `trigger` picks other buttons or modifiers:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -245,17 +272,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-With `edge-tiling true` in the [window-management section](/guides/window-management#dragging), dropping a dragged window on
-a screen edge tiles it. This applies to the built-in desktop too. Release within 4 pixels of an edge:
-
-| Drop on        | Result                         |
-| -------------- | ------------------------------ |
-| The left edge  | The left half of the work area |
-| The right edge | The right half                 |
-| The top edge   | The whole work area            |
-
-Left and right win over top at a corner. Drag a snapped window away to restore its size. The work area leaves room for
-panels that reserve space, minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
+A window dropped at a screen edge snaps to it while `edge-tiling` is on, which is the default; see
+[Snap to a screen edge](/guides/window-management#snap-to-a-screen-edge).
 
 `MoveBinding` takes two options:
 

@@ -1,8 +1,10 @@
 # Window menu
 
-The built-in desktop draws two small dialogs that belong to a window: the window menu, and the alert for a window that has
-stopped answering. Both come from the std library, so a [shell module](/starting-gnoblin#run-your-own-shell-module) can
-change what they offer or draw its own, and can leave either out.
+Two small dialogs belong to a window: the window menu, and the alert for a window that has stopped answering. The bundled
+`window-menu` plugin draws the menu, and the `alerts` plugin draws the alert. Both come from the std library, so a
+[plugin of your own](/write-a-plugin) can change what they offer or draw its own.
+
+To turn either off, write `window-menu false` or `alerts false` in `config.kdl`; see [Plugins](/plugins#turn-a-plugin-off).
 
 ## Open the menu
 
@@ -15,11 +17,11 @@ The menu opens when:
 - You press `Alt+space`, the [window-menu key](/guides/shortcuts#the-window-menu-key).
 - A program calls `window.request_menu`.
 
-The compositor sends each of these to the desktop as a `menu` request on the window, with the anchor in global logical coordinates.
-While a shell holds the tree, no `menu_requested` signal goes out, so a second program does not open a second menu over the
-shell's.
+When plugins manage the window, the compositor sends each of these to them as a `menu` request on the window, with the
+anchor in global logical coordinates. No `menu_requested` signal goes out then, so a second program does not open a second
+menu over the plugin's.
 
-A program that is not a shell hears the request as the `gnoblin.window.menu_requested` signal. It carries:
+Otherwise, a program hears the request as the `gnoblin.window.menu_requested` signal. It carries:
 
 - The anchor rectangle: `x`, `y`, `width` and `height`.
 - The `source`: `client`, `keyboard` or `extension`.
@@ -55,16 +57,15 @@ it back on close.
 
 ### Move and Resize
 
-Move and Resize use the keyboard:
+Move and Resize use the keyboard, as do `Alt+F7` (move) and `Alt+F8` (resize) on the focused window:
 
 - The arrow keys move the window by 16 pixels, or grow and shrink it for Resize, never below 120 by 80.
 - Return, Enter or Space keeps the new place, and Escape puts the window back.
 - The window stays inside the work area. The mode ends when the window closes or the session locks.
 - It does not start for a window that is fullscreen, maximised, tiled or not showing. A snapped window is unsnapped first.
 
-The built-in desktop does not start the keyboard modes, so its menu shows Move and Resize dim. A shell module starts the
-library's modes with `Repositioning`, or gives the service closures of its own through its `move_with_keys` and
-`resize_with_keys` members:
+The `window-menu` plugin starts the keyboard modes with the menu. A plugin of your own starts the library's modes with
+`Repositioning`, or gives the service closures of its own through its `move_with_keys` and `resize_with_keys` members:
 
 ```rust
 use gnoblin::std::Repositioning;
@@ -79,17 +80,17 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 ## Change what the menu offers
 
-A shell module gives the menu a menu provider. Its `items` method takes a window's id, as text, and returns the list of
+A plugin gives the menu a menu provider. Its `items` method takes a window's id, as text, and returns the list of
 entries to show. Each entry is a `MenuEntry`: a label and any of these:
 
-| Field            | Meaning                                                                       |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `run`            | A function that receives the window's id. It runs after the menu has closed.  |
-| `enabled`        | `false` shows the entry dim, and the keyboard skips it.                       |
-| `checked`        | `true` shows a tick.                                                          |
-| `submenu`        | A list of entries. Use it instead of `run`.                                   |
+| Field             | Meaning                                                                      |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `run`             | A function that receives the window's id. It runs after the menu has closed. |
+| `enabled`         | `false` shows the entry dim, and the keyboard skips it.                      |
+| `checked`         | `true` shows a tick.                                                         |
+| `submenu`         | A list of entries. Use it instead of `run`.                                  |
 | `submenu_entries` | A closure that takes the window's id and returns the entries of the submenu. |
-| `separator`      | `true` draws a rule between groups. An entry with `separator` has no label.   |
+| `separator`       | `true` draws a rule between groups. An entry with `separator` has no label.  |
 
 ```rust
 use gnoblin::{ClientQuery, Gnoblin};
@@ -208,7 +209,7 @@ yourself. Answering it stops the stock menu. Use the window's own id for other o
 while the menu was open.
 
 `current` on `WindowMenus` is the open card, and `on_current_changed` tells you when one opens. The source tree has working
-modules in `examples/29-native-menus` and `examples/32-native-policy`.
+plugins in `examples/29-native-menus` and `examples/32-native-policy`.
 
 The reference has every member: [WindowMenus](/reference/std/window-menus), [MenuProvider](/reference/std/types/menus#menu_provider),
 [MenuEntry](/reference/std/menu-entry) and [RequestListener](/reference/std/types/policy#request_listener).
@@ -217,7 +218,7 @@ The reference has every member: [WindowMenus](/reference/std/window-menus), [Men
 
 The compositor pings each client that has a window. A client that leaves a ping unanswered for longer than
 `check-alive-timeout` of the [window-management section](/guides/window-management#unresponsive-windows) (5000 ms by
-default; 0 turns the pings off) has its windows marked `unresponsive`. The built-in desktop looks at the windows once a
+default; 0 turns the pings off) has its windows marked `unresponsive`. The `alerts` plugin looks at the windows once a
 second and opens an alert for each one that has stopped answering:
 
 - **Wait** closes the alert. It does not come back for that window until the window has answered a ping and then stopped
@@ -228,6 +229,6 @@ second and opens an alert for each one that has stopped answering:
 The alert takes the keyboard and gives it back when it closes. It is `secure` when the window is, closes by itself when the window
 answers again or goes, and does not open while the session is locked.
 
-A shell module turns the alert off by leaving out `NotRespondingAlerts::start()`. To draw your own alert, leave it out and
-read the window's `unresponsive` property yourself. The client's `kill()` method is the call behind Force quit. See
+To draw your own alert, turn the `alerts` plugin off with `alerts false`, and read the window's `unresponsive` property in
+a plugin of your own. The client's `kill()` method is the call behind Force quit. See
 [NotRespondingAlerts](/reference/std/not-responding-alerts).

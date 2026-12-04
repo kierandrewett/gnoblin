@@ -39,7 +39,7 @@ GNOBLIN_BACKEND=nested target/release/gnoblin
 ```
 
 A Gnoblin window opens on your desktop. Close it to end the session. See [Start Gnoblin](/starting-gnoblin#in-a-window) for the nested
-backend and its settings, and for which shell runs.
+backend and its settings, and [Plugins](/plugins) for what runs in it.
 
 ## 3. Install and add a login session {#login-session}
 
@@ -52,7 +52,7 @@ just dist /usr/local
 `just dist PREFIX` builds the workspace and the XR extension in release mode, then runs
 `cargo xtask dist install --prefix PREFIX`. It installs:
 
-- The `gnoblin` and `gnoblinctl` programs, the core and std libraries, and the shell runtimes
+- The `gnoblin` and `gnoblinctl` programs, the core, std and services libraries, and the bundled plugins
 - The portal backend, the PAM module and the lock screen's PAM service
 - The **Gnoblin** login entry, `share/wayland-sessions/gnoblin.desktop`, and the systemd user target
 
@@ -89,7 +89,7 @@ cargo xtask dist uninstall --prefix /usr/local
 ```
 
 It removes exactly the files `share/gnoblin/install-manifest` lists and that still hold what the install wrote, keeps and
-reports a file you changed, and removes a directory only when it is empty. Your shell and your configuration stay.
+reports a file you changed, and removes a directory only when it is empty. Your configuration stays.
 
 See [source development](https://github.com/kierandrewett/gnoblin/blob/main/contributing/source-development.md) to work on the code.
 

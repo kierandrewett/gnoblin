@@ -1,12 +1,12 @@
 # Animations
 
 Gnoblin animates workspace switches and window changes on its own. `config.kdl` can turn every animation off, and a
-[shell module](/starting-gnoblin#run-your-own-shell-module) can animate a window itself.
+[plugin](/write-a-plugin) can animate a window itself.
 
 ## What animates
 
-The std library sets the desktop's look, so the built-in desktop has these animations, and a shell module with no std
-library (a core-only module) has none of them and animates its own windows.
+The std library sets the desktop's look, so the bundled plugins have these animations. A plugin of your own that uses no
+std library (a core-only plugin) animates its own windows.
 
 - **Workspace switch.** The windows of the workspace being left slide off one side and the new workspace's windows slide in
   from the same side, by one output width over 200 ms with an ease-out cubic curve. The side follows the workspace order.
@@ -34,9 +34,9 @@ appearance {
 [Appearance](/guides/appearance#light-and-dark) has the rest of the section. `config.kdl` also accepts an `animations`
 section and checks that it is well formed, but nothing reads it, so it changes no animation.
 
-To stop only the compositor's own fades and placement tweens, for a shell module that animates windows itself, turn off
+To stop only the compositor's own fades and placement tweens, for a plugin that animates windows itself, turn off
 `builtin_motion`. It takes effect for changes that start after the write, and the compositor turns it on again when the
-module lets go of the tree:
+plugin lets go of the tree:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -125,12 +125,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 ### Options
 
-| Option     | Accepts                                                | Default    | Effect                                                             |
-| ---------- | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------ |
-| `duration` | Milliseconds, 0 or more                                | 250        | The length of the animation. 0 commits at once.                    |
-| `easing`   | `Linear`, `Ease`, `EaseIn`, `EaseOut`, `EaseInOut`     | `EaseOut`  | The CSS timing function of that name.                              |
-| `delay`    | Milliseconds, 0 or more                                | 0          | How long the start state is held first. None under reduced motion. |
-| `autoplay` | `true` or `false`                                      | `true`     | `false` holds the animation at the start until `play()`.           |
+| Option     | Accepts                                            | Default   | Effect                                                             |
+| ---------- | -------------------------------------------------- | --------- | ------------------------------------------------------------------ |
+| `duration` | Milliseconds, 0 or more                            | 250       | The length of the animation. 0 commits at once.                    |
+| `easing`   | `Linear`, `Ease`, `EaseIn`, `EaseOut`, `EaseInOut` | `EaseOut` | The CSS timing function of that name.                              |
+| `delay`    | Milliseconds, 0 or more                            | 0         | How long the start state is held first. None under reduced motion. |
+| `autoplay` | `true` or `false`                                  | `true`    | `false` holds the animation at the start until `play()`.           |
 
 Pass every duration through `g.motion(duration)`. It returns 0 while reduced motion is on, so the change lands at once and
 the `finished` handler still runs.

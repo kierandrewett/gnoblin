@@ -1,10 +1,11 @@
 # Recipes
 
 Short examples for common desktop setups. Two of them go in [config.kdl](/guides/configuration-files) and set up the
-[built-in desktop](/starting-gnoblin#the-built-in-desktop). The others are
-[shell modules](/starting-gnoblin#run-your-own-shell-module) written in Rust: the `src/lib.rs` of a library that replaces the
-built-in desktop. A module reloads when its library is rebuilt under `gnoblin --watch`, or when you run
-`gnoblinctl shell reload`.
+[bundled plugins](/plugins#bundled-plugins). The others are [plugins](/write-a-plugin) written in Rust: the `src/lib.rs` of a
+library that runs beside the bundled plugins. Give it a block in `config.kdl` with its `path` and `watch true`, and it
+reloads each time you rebuild it.
+
+A recipe that does the job of a bundled plugin says which one to turn off.
 
 In `config.kdl`:
 
@@ -13,7 +14,7 @@ In `config.kdl`:
 - [Build a small desktop](/recipes/small-desktop): start a bar, notifications and a wallpaper with the session, and bind a
   launcher and a terminal.
 
-As shell modules:
+As plugins:
 
 - [Named workspaces](/recipes/named-workspaces): declare stable workspace IDs, route editor windows, and bind keys that show a
   workspace or move a window.

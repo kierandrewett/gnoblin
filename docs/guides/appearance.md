@@ -22,12 +22,12 @@ appearance {
 }
 ```
 
-| Setting          | Accepted values                                            | Default                          |
-| ---------------- | ---------------------------------------------------------- | -------------------------------- |
-| `color-scheme`   | `default`, `prefer-dark`, `prefer-light`                   | `default`                        |
-| `accent`         | A named accent, `#rgb` or `#rrggbb`                        | none: applications keep their own |
-| `reduced-motion` | `true`, `false`                                            | `false`                          |
-| `high-contrast`  | `true`, `false`                                            | `false`                          |
+| Setting          | Accepted values                          | Default                           |
+| ---------------- | ---------------------------------------- | --------------------------------- |
+| `color-scheme`   | `default`, `prefer-dark`, `prefer-light` | `default`                         |
+| `accent`         | A named accent, `#rgb` or `#rrggbb`      | none: applications keep their own |
+| `reduced-motion` | `true`, `false`                          | `false`                           |
+| `high-contrast`  | `true`, `false`                          | `false`                           |
 
 The colour schemes:
 
@@ -64,9 +64,9 @@ Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not ch
 
 GTK 3 apps commonly follow the GTK theme setting instead, such as Adwaita or Adwaita-dark.
 
-### Set the preference from a shell module
+### Set the preference from a plugin
 
-A [shell module](/starting-gnoblin#run-your-own-shell-module) can write the same preference:
+A [plugin](/write-a-plugin) can write the same preference:
 
 ```rust
 use gnoblin::{ColorScheme, Gnoblin};
@@ -83,12 +83,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 Each property has a getter and a `set_` method, and reads the value applications are told. A colour that is exactly a named
 accent reads back as its name.
 
-- The write applies at once, and lasts while the module holds it. A reload runs the module again, and a setting it stops
+- The write applies at once, and lasts while the plugin holds it. A reload runs the plugin again, and a setting it stops
   writing goes back to the configuration's.
-- A `config.kdl` that has an `appearance` section wins: the session applies that section whole and ignores the module's
-  writes. Take the section out of `config.kdl` to let the module's writes through.
+- A `config.kdl` that has an `appearance` section wins: the session applies that section whole and ignores the plugin's
+  writes. Take the section out of `config.kdl` to let the plugin's writes through.
 
-A module hears a change of the colour scheme with `on_color_scheme_changed`:
+A plugin hears a change of the colour scheme with `on_color_scheme_changed`:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -151,10 +151,10 @@ cursor {
 }
 ```
 
-| Setting     | Accepted values                                               | Default                                  |
-| ----------- | ------------------------------------------------------------- | ---------------------------------------- |
-| `theme`     | The name of an installed cursor theme                         | `default`, the system cursor theme       |
-| `size`      | `1` to `256` logical pixels                                   | `24`                                     |
+| Setting     | Accepted values                                                               | Default                                |
+| ----------- | ----------------------------------------------------------------------------- | -------------------------------------- |
+| `theme`     | The name of an installed cursor theme                                         | `default`, the system cursor theme     |
+| `size`      | `1` to `256` logical pixels                                                   | `24`                                   |
 | `providers` | A list of `kde-gnome-svg`, `hyprcursor` and `xcursor`, in the order to search | `kde-gnome-svg` `hyprcursor` `xcursor` |
 
 The kinds of theme `providers` names:
@@ -190,11 +190,11 @@ accessibility {
 }
 ```
 
-| Setting          | Accepted values                                                              | Default |
-| ---------------- | ---------------------------------------------------------------------------- | ------- |
-| `magnifier`      | `true`, `false`                                                              | `false` |
-| `magnifier-zoom` | A number from `1` (no zoom) to `32`                                          | `2`     |
-| `colour-filter`  | `none`, `invert`, `greyscale`, `protanopia`, `deuteranopia`, `tritanopia`    | `none`  |
+| Setting          | Accepted values                                                           | Default |
+| ---------------- | ------------------------------------------------------------------------- | ------- |
+| `magnifier`      | `true`, `false`                                                           | `false` |
+| `magnifier-zoom` | A number from `1` (no zoom) to `32`                                       | `2`     |
+| `colour-filter`  | `none`, `invert`, `greyscale`, `protanopia`, `deuteranopia`, `tritanopia` | `none`  |
 
 - `magnifier` shows a magnified view of each monitor, centred on the pointer while it is on that monitor, at
   `magnifier-zoom` times.
