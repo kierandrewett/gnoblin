@@ -52,6 +52,8 @@ pub(crate) struct Filter {
     pub(crate) role: Option<String>,
     /// The event target, matched exactly.
     pub(crate) target: Option<String>,
+    /// The plugin a record is about: its `plugin` field, matched exactly.
+    pub(crate) plugin: Option<String>,
     /// Keeps records at or after this time.
     pub(crate) since_ms: Option<i64>,
     /// Keeps records before this time.
@@ -66,8 +68,65 @@ impl Filter {
             .is_none_or(|min| severity(&record.level) <= severity(min))
             && self.role.as_deref().is_none_or(|role| record.role == role)
             && self.target.as_deref().is_none_or(|target| record.target == target)
+            && self
+                .plugin
+                .as_deref()
+                .is_none_or(|plugin| field(&record.fields, "plugin").as_deref() == Some(plugin))
             && self.since_ms.is_none_or(|since| record.time_ms >= since)
             && self.until_ms.is_none_or(|until| record.time_ms < until)
+    }
+}
+
+/// The value of the field `name` in a record's `fields` (`name=value` pairs separated by spaces, each value as `Debug` renders
+/// it), unquoted: `plugin="window-menu"` gives `window-menu`. A quoted value may hold spaces and escaped quotes; a word with no
+/// `=` belongs to the value before it (a `Debug` rendering with spaces) and is skipped.
+fn field(fields: &str, name: &str) -> Option<String> {
+    let mut rest = fields;
+    loop {
+        rest = rest.trim_start_matches(' ');
+        if rest.is_empty() {
+            return None;
+        }
+        let word_end = rest.find([' ', '=']).unwrap_or(rest.len());
+        if !rest[word_end..].starts_with('=') {
+            rest = &rest[word_end..];
+            continue;
+        }
+        let key = &rest[..word_end];
+        rest = &rest[word_end + 1..];
+        let value = if let Some(quoted) = rest.strip_prefix('"') {
+            let mut value = String::new();
+            let mut chars = quoted.char_indices();
+            let mut end = quoted.len();
+            while let Some((at, ch)) = chars.next() {
+                match ch {
+                    '\\' => {
+                        if let Some((_, escaped)) = chars.next() {
+                            value.push(match escaped {
+                                'n' => '\n',
+                                't' => '\t',
+                                other => other,
+                            });
+                        }
+                    }
+                    '"' => {
+                        end = at + 1;
+                        break;
+                    }
+                    other => value.push(other),
+                }
+            }
+            rest = &quoted[end..];
+            value
+        } else {
+            let end = rest.find(' ').unwrap_or(rest.len());
+            let value = rest[..end].to_owned();
+            rest = &rest[end..];
+            value
+        };
+        if key == name {
+            return Some(value);
+        }
     }
 }
 
@@ -225,5 +284,44 @@ mod tests {
         let offset = read_lines(&mut file, 0, &Filter::default(), &mut out).expect("read");
         assert_eq!(offset as usize, whole.len() + 1);
         assert_eq!(out.len(), 1);
+    }
+
+    fn with_fields(fields: &str) -> Record {
+        Record {
+            fields: fields.to_owned(),
+            ..Record::parse(&line(1, "INFO", "t", "m")).expect("a record")
+        }
+    }
+
+    #[test]
+    fn a_field_is_read_quoted_or_bare_past_values_with_spaces() {
+        assert_eq!(
+            field("plugin=\"window-menu\"", "plugin").as_deref(),
+            Some("window-menu")
+        );
+        assert_eq!(field("generation=7 plugin=fault", "plugin").as_deref(), Some("fault"));
+        assert_eq!(
+            field("reason=\"a \\\"quoted\\\" plugin=x\" plugin=\"two words\"", "plugin").as_deref(),
+            Some("two words"),
+            "a key inside a quoted value is not a key"
+        );
+        assert_eq!(
+            field("rect=Rect { x: 1, y: 2 } plugin=\"launcher\"", "plugin").as_deref(),
+            Some("launcher")
+        );
+        assert_eq!(field("generation=7", "plugin"), None);
+        assert_eq!(field("", "plugin"), None);
+    }
+
+    #[test]
+    fn the_plugin_filter_keeps_the_records_whose_plugin_field_matches_exactly() {
+        let filter = Filter {
+            plugin: Some("fault".to_owned()),
+            ..Filter::default()
+        };
+        assert!(filter.keeps(&with_fields("generation=12 plugin=\"fault\"")));
+        assert!(!filter.keeps(&with_fields("plugin=\"fault-two\"")));
+        assert!(!filter.keeps(&with_fields("generation=12")), "a record with no plugin");
+        assert!(Filter::default().keeps(&with_fields("generation=12")));
     }
 }

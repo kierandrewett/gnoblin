@@ -401,6 +401,26 @@ pub(crate) fn stats(ctx: GnoblinCtx) -> Result<GnoblinStats, i32> {
     })
 }
 
+/// The name of the plugin of `generation`, as `config.kdl` names it; `None` for a context of the core's own (the std host's, a bare
+/// core's).
+fn plugin_of_generation(generation: u64) -> Option<String> {
+    HOST.info(generation)
+        .map(|info| info.plugin_name.clone())
+        .filter(|name| !name.is_empty())
+}
+
+/// Logs a line of the generation `$generation` at `$level`, with the plugin's name as the `plugin` field when the generation is a
+/// plugin's, so `gnoblinctl log --plugin NAME` finds what the plugin said.
+macro_rules! plugin_line {
+    ($level:ident, $generation:expr, $($text:tt)+) => {{
+        let generation: u64 = $generation;
+        match plugin_of_generation(generation) {
+            Some(plugin) => log::$level!(generation = generation, plugin = plugin.as_str(), $($text)+),
+            None => log::$level!(generation = generation, $($text)+),
+        }
+    }};
+}
+
 /// `report_panic`: logs a panic a plugin caught, tagged with its generation. A report from a retired generation is still
 /// logged (marked as such): a panic is diagnostic output, not an action on the compositor.
 pub(crate) fn report_panic(ctx: GnoblinCtx, message: &str) -> i32 {
@@ -412,29 +432,26 @@ pub(crate) fn report_panic(ctx: GnoblinCtx, message: &str) -> i32 {
         return abi::E_STALE;
     };
     if HOST.state_of(index) == Some(GenerationState::Retired) {
-        log::error!(
-            generation = index,
-            "PANIC in retired plugin generation {index}: {message}"
-        );
+        plugin_line!(error, index, "PANIC in retired plugin generation {index}: {message}");
     } else {
-        log::error!(generation = index, "PANIC in plugin generation {index}: {message}");
+        plugin_line!(error, index, "PANIC in plugin generation {index}: {message}");
     }
     abi::E_OK
 }
 
-/// `log`: one line from a plugin, tagged with its generation.
+/// `log`: one line from a plugin, tagged with its generation and its plugin.
 pub(crate) fn log_line(ctx: GnoblinCtx, level: u32, message: &str) -> i32 {
     let index = match check_ctx(ctx, "log", false) {
         Ok(index) => index,
         Err(code) => return code,
     };
     match level {
-        abi::LOG_ERROR => log::error!(generation = index, "{message}"),
-        abi::LOG_WARN => log::warn!(generation = index, "{message}"),
+        abi::LOG_ERROR => plugin_line!(error, index, "{message}"),
+        abi::LOG_WARN => plugin_line!(warn, index, "{message}"),
         abi::LOG_NOTICE => notice(index, message),
-        abi::LOG_DEBUG => log::debug!(generation = index, "{message}"),
-        abi::LOG_TRACE => log::trace!(generation = index, "{message}"),
-        _ => log::info!(generation = index, "{message}"),
+        abi::LOG_DEBUG => plugin_line!(debug, index, "{message}"),
+        abi::LOG_TRACE => plugin_line!(trace, index, "{message}"),
+        _ => plugin_line!(info, index, "{message}"),
     }
     abi::E_OK
 }
@@ -443,9 +460,9 @@ pub(crate) fn log_line(ctx: GnoblinCtx, level: u32, message: &str) -> i32 {
 /// logged as a warning only while no plugin takes notices.
 pub(crate) fn notice(generation: u64, message: &str) {
     if crate::notices::say(generation, message) {
-        log::warn!(generation = generation, "{message}");
+        plugin_line!(warn, generation, "{message}");
     } else {
-        log::debug!(generation = generation, "{message}");
+        plugin_line!(debug, generation, "{message}");
     }
 }
 

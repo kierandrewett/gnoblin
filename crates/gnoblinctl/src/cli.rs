@@ -343,6 +343,12 @@ fn log_command() -> Command {
                 .value_name("TARGET")
                 .help("Only records whose event target matches exactly."),
         )
+        .arg(
+            Arg::new("plugin")
+                .long("plugin")
+                .value_name("NAME")
+                .help("Only records about this plugin, as config.kdl names it (`plugin list` shows the names)."),
+        )
         .arg(Arg::new("since").long("since").value_name("TIME").help(
             "Only records at or after this time: RFC 3339 (2026-11-06T09:00:00Z), or an age such as 10m, 2h or 1d.",
         ))
@@ -568,6 +574,7 @@ fn log_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usage>
             .map(|level| level.to_ascii_uppercase()),
         role: matches.get_one::<String>("role").cloned(),
         target: matches.get_one::<String>("target").cloned(),
+        plugin: matches.get_one::<String>("plugin").cloned(),
         ..Filter::default()
     };
     let limit = *matches

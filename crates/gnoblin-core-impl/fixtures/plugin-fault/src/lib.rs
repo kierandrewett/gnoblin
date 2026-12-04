@@ -11,8 +11,9 @@
 //! - A thread the plugin started waits for the generation to retire and then calls the core, writing what came back to `late-call`.
 //! - `fail-init` in the directory makes the entry fail the load.
 //! - It exports `fault::echo`, which answers `generation N: ARGS` (each argument with the kind it arrived as, `int:5`, `text:hi`)
-//!   and writes the same line to `echo`, so a test can tell which plugin's generation ran it and that a `call` shortcut reached
-//!   it. An argument `fail` makes it fail with the words `told to fail`.
+//!   and writes the same line to `echo` and to the log (`fault::echo answers ...`), so a test can tell which plugin's generation
+//!   ran it, that a `call` shortcut reached it, and that the plugin's own log lines carry its name. An argument `fail` makes it
+//!   fail with the words `told to fail`.
 //!
 //! Every file the plugin writes holds a line of text, written whole.
 
@@ -62,6 +63,7 @@ fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
     if let Some(dir) = std::env::var_os("GNOBLIN_FIXTURE_DIR") {
         note(Path::new(&dir), "echo", &answer);
     }
+    g.log(&format!("fault::echo answers {answer}"));
     Ok(Val::Text(answer))
 }
 

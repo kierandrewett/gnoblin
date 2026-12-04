@@ -509,6 +509,30 @@ fn gnoblinctl_plugin_call_reaches_an_export_and_prints_its_answer_and_a_call_sho
     session.wait_for("the shortcut runs the export", |session| {
         session.noted("echo").as_deref() == Some(wanted.as_str())
     });
+
+    // `gnoblinctl log --plugin fault` keeps the session's records about the plugin fault and no other plugin's.
+    let dir = session.home().root().join("state/gnoblin/log");
+    let dir = dir.display().to_string();
+    let mut shown = String::new();
+    session.wait_for("the log file has the plugin's lines", |session| {
+        let (code, out, err) = ctl(
+            session,
+            &["log", "--dir", &dir, "--plugin", "fault", "--limit", "10000"],
+        );
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        shown = out;
+        shown.contains("the plugin fault exports fault::echo")
+            && shown.contains("the plugin fault runs from ")
+            && shown.contains("fault::echo answers generation")
+    });
+    assert!(
+        !shown.contains("the plugin media-keys runs from "),
+        "another plugin's line passed the filter: {shown}"
+    );
+    assert!(
+        shown.lines().all(|line| line.contains("plugin=\"fault\"")),
+        "every line shown is about the plugin fault: {shown}"
+    );
     bundled_run(&session);
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
