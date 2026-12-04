@@ -2408,12 +2408,6 @@ kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
 
 [[allow]]
-left = "gnoblin-wayland-testkit::Shell"
-right = "gnoblinctl::Shell"
-kind = "same-name"
-reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
-
-[[allow]]
 left = "gnoblin-wayland-testkit::Window"
 right = "gnoblin-wm-api::Window"
 kind = "same-name"
@@ -2444,14 +2438,14 @@ kind = "same-name"
 reason = "the divider drag an example holds is not a privacy hold"
 
 [[allow]]
-left = "gnoblin-fixture-shell-objects::Current"
-right = "gnoblin-fixture-shell-policy::Current"
+left = "gnoblin-fixture-plugin-objects::Current"
+right = "gnoblin-fixture-plugin-policy::Current"
 kind = "same-name"
 reason = "the policy fixture shell is the objects fixture shell with the stock drags and the probe bindings added, and keeps its layout bookkeeping as it was"
 
 [[allow]]
-left = "gnoblin-fixture-shell-objects::ObjectsShell"
-right = "gnoblin-fixture-shell-policy::ObjectsShell"
+left = "gnoblin-fixture-plugin-objects::ObjectsPlugin"
+right = "gnoblin-fixture-plugin-policy::ObjectsPlugin"
 kind = "same-name"
 reason = "the policy fixture shell is the objects fixture shell with the stock drags and the probe bindings added"
 
@@ -2493,7 +2487,7 @@ reason = "each crate's Stats is the counters of its own subsystem (the input rou
 
 [[allow]]
 left = "gnoblin-core-impl::World"
-right = "gnoblin-fixture-shell-anim::World"
+right = "gnoblin-fixture-plugin-anim::World"
 kind = "same-name"
 reason = "the compositor-side world of the object model and the state struct of a test shell's own; the fixture is a shell, it links the SDK and never the implementation, so the name is shared and the meaning is not"
 

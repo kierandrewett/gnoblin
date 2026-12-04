@@ -1557,7 +1557,7 @@ impl Composer {
         }
         self.placing = holds;
         if !holds {
-            self.release_shell_controls();
+            self.release_plugin_controls();
             self.release_surface_controls();
         }
         let order = self.order.clone();
@@ -2426,7 +2426,7 @@ impl Composer {
     /// the seat's `builtin_motion` is true again and every window's `frame_policy` is `auto`, its `frame_rate` 30 and
     /// its `report_presented` false. A window cannot stay held with nobody to release it, and the next plugin starts
     /// from the built-in behaviour. Each change is published like any other.
-    fn release_shell_controls(&mut self) {
+    fn release_plugin_controls(&mut self) {
         let mut writes: Vec<(NodeId, &'static str, TreeValue)> = Vec::new();
         if let Some(seat) = self.main_seat
             && self.scene.value(seat, member::seat::BUILTIN_MOTION) == Some(&TreeValue::Bool(false))

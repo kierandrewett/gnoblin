@@ -90,7 +90,7 @@ fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_
     // The lease lapses two seconds after the last beat (the shell beat at most 400 ms before it hung) and the card follows a second
     // after the lapse: between the two seconds, and the bound with the slack a loaded machine needs.
     let card = session.wait_log("the built-in card takes the lock", |line| {
-        line.contains("no shell holds the lock screen: the built-in lock card is up")
+        line.contains("no plugin holds the lock screen: the built-in lock card is up")
     });
     let took = card.at.duration_since(since);
     assert!(
@@ -216,7 +216,7 @@ fn a_shell_that_ends_does_not_end_the_session_and_the_guardian_is_told() {
     session.command("exit", "3");
     session.wait_log("the compositor logs the shell's end", |line| {
         line.contains(
-            "the in-process shell ended with an error, so the tree is detached and the session continues without it",
+            "the in-process plugin ended with an error, so the tree is detached and the session continues without it",
         )
     });
     session.wait_log("the guardian is told the shell failed", |line| {

@@ -294,7 +294,7 @@ mod tests {
                 ErrorKind::Refused,
                 "tree_attach: refused: this core has no link to a compositor",
             ),
-            (ErrorKind::Busy, "tree_attach: shell-already-attached"),
+            (ErrorKind::Busy, "tree_attach: plugin-already-attached"),
             (ErrorKind::Timeout, "tree_attach: no attach answer"),
             (ErrorKind::Failed, ""),
         ] {

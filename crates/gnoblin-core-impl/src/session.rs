@@ -1008,7 +1008,7 @@ impl LifecycleObserver for Lifecycle {
 
 /// The ABI code and text for a failed link: a compositor that already has a holder is `E_BUSY`, a refusal `E_REFUSED`.
 fn link_failure(what: &str, text: &str) -> (i32, String) {
-    let code = if text.contains("shell-already-attached") {
+    let code = if text.contains("plugin-already-attached") {
         abi::E_BUSY
     } else if text.contains("refused") {
         abi::E_REFUSED

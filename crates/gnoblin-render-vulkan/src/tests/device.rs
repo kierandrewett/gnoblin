@@ -861,7 +861,7 @@ fn a_corrupt_pipeline_cache_is_ignored_and_replaced() {
 }
 
 #[test]
-fn ten_shell_reloads_leave_the_footprint_and_allocations_where_they_started() {
+fn ten_plugin_reloads_leave_the_footprint_and_allocations_where_they_started() {
     let Some(mut vulkan) = renderer(SIZE) else { return };
     let windows = ten_windows(1);
     // A reload takes the plugin's nodes away and puts them back: its solid layers, its overlay and its cursor come and go

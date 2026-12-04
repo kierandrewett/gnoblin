@@ -1060,7 +1060,7 @@ impl Gnoblin {
     /// pressed on the shell's line can be pressed before the compositor holds the claim, or while it still holds the old one.
     pub fn claims_applied(&self) -> (usize, usize) {
         let counts = |text: &str| -> Option<(usize, usize)> {
-            let (_, counts) = text.split_once("the shell's seat claims were applied: ")?;
+            let (_, counts) = text.split_once("the plugin's seat claims were applied: ")?;
             let mut words = counts.split_whitespace();
             let made = words.next()?.parse().ok()?;
             let released = words.nth(1)?.parse().ok()?;
