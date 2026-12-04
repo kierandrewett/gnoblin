@@ -11,7 +11,7 @@
 //! # One predicate: the owner connection
 //!
 //! A connection is either the *owner* or it is not. The owner is every connection the
-//! guardian handed over (the services, the portal and input relays: all of them
+//! guardian handed over (the plugin, the services, the portal and input relays: all of them
 //! are same-user helpers the guardian started), and every connection that reaches the
 //! ordinary socket from the session owner's uid, read from the kernel (`SO_PEERCRED`). A
 //! handover naming a role this build does not know is dropped with a warning rather than
@@ -35,9 +35,8 @@ use crate::log;
 /// The roles a guardian may hand over, in the order the server starts them.
 ///
 /// A handover naming a role outside this list is dropped. Every role here is an owner
-/// connection; the list only says which names the guardian may use. Plugins have no role: they run on the plugin host
-/// thread in the compositor's process, which reaches the tree through an in-process link.
-pub const ROLES: [&str; 3] = ["input", "portal", "services"];
+/// connection; the list only says which names the guardian may use.
+pub const ROLES: [&str; 4] = ["input", "portal", "services", "plugin"];
 
 /// One privileged role this process serves.
 #[derive(Debug, Clone)]
@@ -166,10 +165,10 @@ mod tests {
 
     #[test]
     fn the_roles_the_guardian_may_hand_over_are_the_declared_ones() {
-        for role in ["services", "portal", "input"] {
+        for role in ["plugin", "services", "portal", "input"] {
             assert!(ROLES.contains(&role), "`{role}` is a handover role");
         }
-        for role in ["compositor", "invented", "guardian", "runtime2", "plugin", ""] {
+        for role in ["compositor", "invented", "guardian", "runtime2", ""] {
             assert!(!ROLES.contains(&role), "`{role}` is not a handover role");
         }
         assert!(
@@ -188,7 +187,7 @@ mod tests {
         )
         .expect("a control socket");
         let (stream, _peer) = std::os::unix::net::UnixStream::pair().expect("a stream");
-        for role in ["invented", privilege::VIEW_ROLE, "portal"] {
+        for role in ["invented", privilege::VIEW_ROLE, "plugin"] {
             privilege::send_handover(&guardian, role, &stream).expect("a handover");
         }
         drop(guardian);
@@ -198,7 +197,7 @@ mod tests {
         });
         assert_eq!(
             adopted,
-            ["view", "portal"],
+            ["view", "plugin"],
             "the unknown role never reaches the adopter"
         );
     }
