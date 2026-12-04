@@ -62,7 +62,7 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-example-std-prelude",
             "-p",
-            "gnoblin-example-minimal-core-shell",
+            "gnoblin-example-minimal-core-plugin",
             "-p",
             "gnoblin-example-rust-layout",
             "-p",
@@ -91,8 +91,8 @@ fn build_stage() -> Result<Stage, String> {
         shells.push((
             copy_to(&debug.join("libstd_prelude.so"), &dir.join("shells/libstd_prelude.so")),
             copy_to(
-                &debug.join("libminimal_core_shell.so"),
-                &dir.join("shells/libminimal_core_shell.so"),
+                &debug.join("libminimal_core_plugin.so"),
+                &dir.join("shells/libminimal_core_plugin.so"),
             ),
         ));
     }

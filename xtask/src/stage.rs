@@ -8,14 +8,15 @@
 //! ```text
 //! target/<profile>/libgnoblin-core.so.1 -> libgnoblin_core_impl.so   (the SONAME; the binary's $ORIGIN run path finds it)
 //! target/<profile>/libgnoblin-core.so   -> libgnoblin-core.so.1      (the linker name, for GNOBLIN_CORE_LIB_DIR=target/<profile>)
-//! target/<profile>/gnoblin/plugins/libwindow_menu.so -> ../../libwindow_menu.so   (each bundled plugin, where the host finds it)
+//! target/<profile>/libwindow_menu.so                                  (each bundled plugin, as Cargo wrote it; nothing loads it from here)
 //! ```
 //!
 //! The links are relative, so a rebuilt library is picked up without staging again, and the tree can be moved. A workspace
 //! build makes the SONAME link too (`gnoblin-core-impl/build.rs`); this command is the way to stage for `cargo build -p
 //! gnoblin`, which does not build the library, and it is the check that what is staged is a shippable core. The bundled plugins
-//! (`gnoblin_kdl::BUNDLED`) are built with it and linked into `gnoblin/plugins/` beside the core, the directory the plugin host
-//! loads bundled plugins from, so a staged session runs them as an installed one does.
+//! (`gnoblin_kdl::BUNDLED`) are built with it and checked to be there, and nothing else: the plugin host loads bundled plugins only
+//! from an installed layout (`<libdir>/gnoblin/plugins`, which `cargo xtask dist` writes), and a build tree is not one (Cargo writes
+//! the binary `gnoblin` where that directory would be). A test that runs them installs them in a prefix of its own.
 //!
 //! ```text
 //! cargo xtask stage [--release | --profile NAME] [--no-build]
@@ -105,7 +106,7 @@ fn build(options: &StageOptions) -> Result<(), String> {
             Err(format!("`cargo build {}` failed ({status})", named.join(" ")))
         }
     };
-    // The bundled plugins are built beside the core, where `stage_bundled` links them into the plugin host's bundled directory.
+    // The bundled plugins are built beside the core, where `cargo xtask dist` and the tests' prefixes take them from.
     let mut packages: Vec<String> = ["gnoblin-core-impl", "gnoblin-std-impl", "gnoblin-services-impl"]
         .iter()
         .map(|package| (*package).to_owned())
@@ -114,26 +115,21 @@ fn build(options: &StageOptions) -> Result<(), String> {
     run(&packages)
 }
 
-/// Links each bundled plugin Cargo wrote in `dir` into `dir/gnoblin/plugins/`, the bundled directory of the core in `dir`. A plugin
-/// that was not built is an error when `built` (the build just ran), and skipped otherwise. Returns how many were linked.
-fn stage_bundled(dir: &Path, built: bool) -> Result<usize, String> {
-    let plugins = dir.join("gnoblin/plugins");
-    std::fs::create_dir_all(&plugins).map_err(|error| format!("{}: {error}", plugins.display()))?;
-    let mut linked = 0;
+/// Checks that each bundled plugin Cargo wrote is in `dir`. A plugin that was not built is an error when `built` (the build just
+/// ran), and skipped otherwise. Returns how many are there.
+fn check_bundled(dir: &Path, built: bool) -> Result<usize, String> {
+    let mut found = 0;
     for (name, package, file) in crate::dist::bundled_plugins() {
-        if !dir.join(&file).is_file() {
-            if built {
-                return Err(format!(
-                    "{} was not built: the bundled plugin `{name}` is the package `{package}`",
-                    dir.join(&file).display()
-                ));
-            }
-            continue;
+        if dir.join(&file).is_file() {
+            found += 1;
+        } else if built {
+            return Err(format!(
+                "{} was not built: the bundled plugin `{name}` is the package `{package}`",
+                dir.join(&file).display()
+            ));
         }
-        crate::dist::write_link(&plugins.join(&file), &format!("../../{file}")).map_err(|error| error.to_string())?;
-        linked += 1;
     }
-    Ok(linked)
+    Ok(found)
 }
 
 /// Checks the library Cargo wrote in `dir` and links it under the SONAME and the linker name. Returns the SONAME link.
@@ -225,10 +221,10 @@ pub fn run(args: &[String]) -> ExitCode {
                 services.display()
             );
         }
-        let bundled = stage_bundled(&dir, options.build)?;
+        let bundled = check_bundled(&dir, options.build)?;
         println!(
-            "[stage] {bundled} bundled plugin(s) linked into {}",
-            dir.join("gnoblin/plugins").display()
+            "[stage] {bundled} bundled plugin(s) built in {} (installed by `cargo xtask dist`, not loaded from here)",
+            dir.display()
         );
         if options.build && std.is_none() {
             return Err(format!("{} was not built", dir.join(STD_BUILT_NAME).display()));

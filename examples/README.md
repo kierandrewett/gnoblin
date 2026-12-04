@@ -7,8 +7,8 @@ it.
 Build a shell module with Cargo and run the library:
 
 ```sh
-cargo build -p gnoblin-example-minimal-core-shell
-gnoblin ./target/debug/libminimal_core_shell.so
+cargo build -p gnoblin-example-minimal-core-plugin
+gnoblin --plugin ./target/debug/libminimal_core_plugin.so
 ```
 
 A shell module whose Layers column below says "Core, std" links `libgnoblin-std.so.1`, and one that says "Core, services" links
@@ -17,7 +17,7 @@ shell; an installed Gnoblin has the libraries where the loader looks.
 
 | #   | Directory                                                           | Layers         | Run                                                                                                                                                                                                                                              |
 | --- | ------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | [`01-minimal-core-shell`](01-minimal-core-shell/src/lib.rs)         | Core           | `gnoblin ./target/debug/libminimal_core_shell.so`                                                                                                                                                                                                |
+| 1   | [`01-minimal-core-plugin`](01-minimal-core-plugin/src/lib.rs)       | Core           | `gnoblin --plugin ./target/debug/libminimal_core_plugin.so`                                                                                                                                                                                      |
 | 2   | [`02-std-prelude`](02-std-prelude/src/lib.rs)                       | Core, std      | `gnoblin ./target/debug/libstd_prelude.so`                                                                                                                                                                                                       |
 | 6   | [`06-rust-layout`](06-rust-layout/src/lib.rs)                       | Core, std      | `gnoblin ./target/debug/librust_layout.so`                                                                                                                                                                                                       |
 | 8   | [`08-no-workspaces`](08-no-workspaces/src/lib.rs)                   | Core           | `gnoblin ./target/debug/libno_workspaces.so`                                                                                                                                                                                                     |
@@ -35,7 +35,7 @@ shell; an installed Gnoblin has the libraries where the loader looks.
 | 28  | [`28-native-input`](28-native-input/src/lib.rs)                     | Core           | `gnoblin ./target/debug/libnative_input.so`, then `Super+a` runs the two bindings of one chord and `Super+b` is handed to the next generation of the shell on a reload                                                                           |
 | 29  | [`29-native-menus`](29-native-menus/src/lib.rs)                     | Core, std      | `gnoblin ./target/debug/libnative_menus.so`, ask a window for its menu (a right click on its title) and read the `menus:` lines it logs                                                                                                          |
 | 30  | [`30-native-pointer`](30-native-pointer/src/lib.rs)                 | Core           | `gnoblin ./target/debug/libnative_pointer.so`, then drag with `Super` and the left button, click with the right button, and read the `pointer:` lines it logs                                                                                    |
-| 31  | [`31-native-shell-ui`](31-native-shell-ui/src/lib.rs)               | Core, std      | `gnoblin ./target/debug/libnative_shell_ui.so`, then `<Super>space` opens the launcher, `<Super>o` flips the overview, and a window that stops answering gets the alert                                                                          |
+| 31  | [`31-native-plugin-ui`](31-native-plugin-ui/src/lib.rs)             | Core, std      | `gnoblin --plugin ./target/debug/libnative_plugin_ui.so`, then `<Super>space` opens the launcher, `<Super>o` flips the overview, and a window that stops answering gets the alert                                                                |
 | 32  | [`32-native-policy`](32-native-policy/src/lib.rs)                   | Core, std      | `gnoblin ./target/debug/libnative_policy.so`, then ask a window to go fullscreen (the shell refuses it) or to maximise (the stock answer fills the work area)                                                                                    |
 | 33  | [`33-native-displays`](33-native-displays/src/lib.rs)               | Core, std      | `gnoblin ./target/debug/libnative_displays.so`, and read the `displays:` lines it logs: the displays listed, a profile applied, a display added and removed                                                                                      |
 | 34  | [`34-native-workspaces`](34-native-workspaces/src/lib.rs)           | Core, std      | `gnoblin ./target/debug/libnative_workspaces.so`, map a few windows, then `Super+1` to `Super+8` pick a layout, `Super+9` and `Super+0` show the other workspace                                                                                  |

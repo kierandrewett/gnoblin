@@ -1,18 +1,19 @@
-//! Example 1: a minimal shell on `gnoblin-core` alone.
+//! Example 1: a minimal plugin on `gnoblin-core` alone.
 //!
 //! What it does, in thirty lines:
 //!
 //! - every window gets a place the moment it opens (a cascade of 800 by 600 rectangles), including the ones that were open before
-//!   the shell started;
-//! - a window that opens takes the keyboard: the core moves the keyboard only when a shell asks, so with no line like this one no window ever
+//!   the plugin started;
+//! - a window that opens takes the keyboard: the core moves the keyboard only when a plugin asks, so with no line like this one no window ever
 //!   has it and `<Super>q` has nothing to close (click focus and raise on click are policy, which is `gnoblin-std`'s: see example 2);
 //! - `<Super>Return` starts a terminal (`foot`);
 //! - `<Super>q` closes the window that has the keyboard.
 //!
 //! What it is not: it draws nothing, owns no workspaces and links nothing but the core library (`readelf -d` shows
-//! `libgnoblin-core.so.1` as the only library of ours, and `nm -D` shows one defined symbol, `gnoshell_entry_v1`).
+//! `libgnoblin-core.so.1` as the only library of ours, and `nm -D` shows one defined symbol, `gnoplugin_entry_v1`).
 //!
-//! Build it with `cargo build -p gnoblin-example-minimal-core-shell` and run it with `gnoblin ./target/debug/libminimal_core_shell.so`.
+//! Build it with `cargo build -p gnoblin-example-minimal-core-plugin` and run it with
+//! `gnoblin --plugin ./target/debug/libminimal_core_plugin.so`.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -69,6 +70,6 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         Ok::<(), gnoblin::Fail>(())
     })?;
 
-    g.log("minimal core shell is running");
+    g.log("minimal core plugin is running");
     Ok(())
 }

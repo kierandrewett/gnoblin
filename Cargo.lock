@@ -1325,7 +1325,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-example-minimal-core-shell"
+name = "gnoblin-example-minimal-core-plugin"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1409,6 +1409,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-example-native-plugin-ui"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-native-pointer"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1438,13 +1445,6 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-native-services"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-example-native-shell-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
