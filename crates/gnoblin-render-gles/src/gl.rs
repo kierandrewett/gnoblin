@@ -20,7 +20,7 @@
 //! object it made. Deleting them individually would need a current context at drop
 //! time, which is exactly the state this module cannot promise on a failure path.
 //!
-//! The programs of the user shader cache are the exception, because the cache evicts and a shell that writes a new
+//! The programs of the user shader cache are the exception, because the cache evicts and a plugin that writes a new
 //! source every frame must not grow the driver's memory: [`GlContext::delete_program`] frees one, and does nothing
 //! when the context is not current, which is what a lost context has done to its names already.
 #![allow(unsafe_code)]

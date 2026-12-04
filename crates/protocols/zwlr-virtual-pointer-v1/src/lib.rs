@@ -6,7 +6,7 @@
 //! treats a mouse's. Smithay serves the protocol objects and turns every request into an input event; this
 //! module is the compositor's side of that: it turns the events into the events the seat routes
 //! (`gnoblin_backend::InputEvent`), so a virtual pointer's motion goes through [`Host::input`] and meets the
-//! lock card, a modal, a shell's pointer chords and grabs, the confinement a client holds and the focus rules
+//! lock card, a modal, a plugin's pointer chords and grabs, the confinement a client holds and the focus rules
 //! exactly as a real device's does.
 //!
 //! ## What each request becomes

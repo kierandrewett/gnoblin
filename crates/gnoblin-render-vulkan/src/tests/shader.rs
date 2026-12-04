@@ -1,4 +1,4 @@
-//! Tests of the shell's own shader pass on the Vulkan renderer.
+//! Tests of the plugin's own shader pass on the Vulkan renderer.
 //!
 //! The cases are the GLES renderer's: a pass recolours its layer, reads its params and time, keeps the layer's tint and
 //! opacity, chains in order, reads the backdrop with the origin at the top-left, and reads a secure layer as black. They
@@ -13,7 +13,7 @@ use gnoblin_render_frame::shader::user;
 
 use super::*;
 
-/// A shell's source with `body` as the body of `effect`.
+/// A plugin's source with `body` as the body of `effect`.
 fn source(body: &str) -> String {
     format!("fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{\n{body}\n}}\n")
 }

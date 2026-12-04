@@ -114,9 +114,9 @@ pub enum ProcessRole {
     Compositor,
     /// The guardian, which spawns the other roles and keeps the session alive.
     Guardian,
-    /// The isolated shell (`--role shell`), which runs the shell and its configuration in a process of its own. A shell
+    /// The isolated plugin (`--role plugin`), which runs the plugin and its configuration in a process of its own. A plugin
     /// served in the compositor's process logs as the compositor.
-    Shell,
+    Plugin,
     /// The services, which host the D-Bus service crates.
     Services,
     /// The xdg-desktop-portal backend.
@@ -129,7 +129,7 @@ impl ProcessRole {
         match self {
             Self::Compositor => "compositor",
             Self::Guardian => "guardian",
-            Self::Shell => "shell",
+            Self::Plugin => "plugin",
             Self::Services => "services",
             Self::Portal => "portal",
         }
@@ -288,7 +288,7 @@ mod tests {
         let names = [
             ProcessRole::Compositor,
             ProcessRole::Guardian,
-            ProcessRole::Shell,
+            ProcessRole::Plugin,
             ProcessRole::Services,
             ProcessRole::Portal,
         ]
@@ -299,8 +299,8 @@ mod tests {
     }
 
     #[test]
-    fn the_isolated_shell_logs_under_the_name_of_its_role() {
-        assert_eq!(ProcessRole::Shell.name(), "shell");
+    fn the_isolated_plugin_logs_under_the_name_of_its_role() {
+        assert_eq!(ProcessRole::Plugin.name(), "plugin");
     }
 
     #[test]

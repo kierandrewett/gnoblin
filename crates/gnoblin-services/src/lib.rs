@@ -1,14 +1,14 @@
-//! The services half of the Rust SDK for Gnoblin shells: the optional library of desktop services.
+//! The services half of the Rust SDK for Gnoblin plugins: the optional library of desktop services.
 //!
 //! `gnoblin-core` is the compositor's machinery and `gnoblin-std` the desktop built on it; `gnoblin-services` is what a bar reads from
 //! the rest of the system: the battery as [`Power`](power::Power), sound devices and their volumes as [`Audio`](audio::Audio), and
 //! the microphone and camera indicator as [`Privacy`](privacy::Privacy). Its classes are the ones the TypeScript and Python SDKs have,
-//! generated from the same catalog. A shell does not name this crate: it depends on `gnoblin` with the feature `services`, which
+//! generated from the same catalog. A plugin does not name this crate: it depends on `gnoblin` with the feature `services`, which
 //! re-exports it as `gnoblin::services`, one module per service (`gnoblin::services::power`). The library depends on the core only, so a
-//! shell that uses the core alone can read the battery without loading std.
+//! plugin that uses the core alone can read the battery without loading std.
 //!
 //! This crate holds `extern` declarations of the installed `libgnoblin-services` and the typed classes of its catalog, and never a copy
-//! of the library: the link is to the library the user has installed, and the process maps the chain shell ->
+//! of the library: the link is to the library the user has installed, and the process maps the chain plugin ->
 //! `libgnoblin-services.so.1` -> `libgnoblin-core.so.1`, once each. `gnoblin-services-abi` is the contract.
 //!
 //! ```text
@@ -25,7 +25,7 @@
 //!
 //! ## Threads, panics and reloads
 //!
-//! As for the core SDK: everything happens on the shell thread, a panic in a callback is caught where the callback meets the library,
+//! As for the core SDK: everything happens on the plugin thread, a panic in a callback is caught where the callback meets the library,
 //! and a handle that outlives its generation fails with `Retired`. The library never calls a callback inside a call you made: a change
 //! is told from the next turn of the dispatch. The library's clients of system services do not belong to a generation: a reload keeps
 //! them, and the new generation reads what they already know.
@@ -44,7 +44,7 @@ pub const ABI_MAJOR: u32 = gnoblin_services_abi::ABI_MAJOR;
 pub const ABI_MINOR: u32 = gnoblin_services_abi::ABI_MINOR;
 
 /// The ABI version of the installed services library, as `(major, minor, patch)`. Needs the library to be loaded, which it is inside a
-/// shell that uses services.
+/// plugin that uses services.
 pub fn installed_abi() -> (u32, u32, u32) {
     objects::installed_abi()
 }

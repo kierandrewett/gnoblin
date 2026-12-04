@@ -47,7 +47,7 @@ impl Host for State {
 
     fn window_activated(&mut self, window: WindowId, from_launcher: bool) {
         if from_launcher {
-            // The window answers a token the session's own launcher minted for the program it started; the shell reads
+            // The window answers a token the session's own launcher minted for the program it started; the plugin reads
             // it as `from_launcher`.
             self.composer.set_window_from_launcher(window);
         }

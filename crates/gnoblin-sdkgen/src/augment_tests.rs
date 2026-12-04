@@ -2,7 +2,7 @@
 //!
 //! The std library adds `workspaces`, `displays`, `scene`, `gestures` and `request_transition` to the core's `gnoblin` object, `profiles`
 //! to its output collections, and, as `receiver = true` augments that act on the object they are used on, `active_display` to its input
-//! contexts and `style` to its client collections. The core catalog never reads the std files, so a core-only shell has none of them: the
+//! contexts and `style` to its client collections. The core catalog never reads the std files, so a core-only plugin has none of them: the
 //! failure modes are that the core's files render the same bytes with and without std, that the members are installed by the std API and by
 //! nothing of the core's, that a missing target is refused with its name, and that a name the core's class already has is refused with
 //! both names.

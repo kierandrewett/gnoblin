@@ -1,7 +1,7 @@
 //! The blur of a layer, planned: the images a layer's glass, group and picture are drawn through.
 //!
 //! A frame has no pass that reads the target it is drawing, so a blur does not read it: it draws what the blur reads
-//! into an image of its own, from the layers below, which is what a shell's `backdrop(uv)` does too. Everything here
+//! into an image of its own, from the layers below, which is what a plugin's `backdrop(uv)` does too. Everything here
 //! is pure: it turns the frame into jobs (a plan drawn into an image), and the recorder draws them before the frame
 //! does. A partial redraw therefore blurs the same pixels a full one does, whatever the target held before.
 //!

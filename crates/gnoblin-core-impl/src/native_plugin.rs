@@ -1,6 +1,6 @@
 //! The plugin host: the thread that runs every native plugin of the session, in the compositor's process.
 //!
-//! The compositor starts one thread (`gnoblin_compositor::inproc_shell`) and runs [`run`] on it. That thread is the only place plugin
+//! The compositor starts one thread (`gnoblin_compositor::inproc_plugin`) and runs [`run`] on it. That thread is the only place plugin
 //! code runs, and the compositor's own thread never waits for it. In order:
 //!
 //! 1. the thread gives the core the tree link the compositor made for it ([`host::set_tree_link_provider`]), so the first read of the
@@ -28,8 +28,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gnoblin_client::wire::PluginRow;
-use gnoblin_compositor::inproc_shell::{
-    ExportAnswer, InProcContext, InProcShellSpec, PluginControl, ShellError, ShellReports,
+use gnoblin_compositor::inproc_plugin::{
+    ExportAnswer, InProcContext, InProcPluginSpec, PluginControl, PluginError, PluginReports,
 };
 use gnoblin_kdl::{PluginEntry, PluginSet};
 use gnoblin_plugin_host::reload::{ModuleWatch, ReloadController, ReloadTrigger};
@@ -63,10 +63,10 @@ pub struct CommandLine {
 }
 
 /// The spec the compositor runs on the plugin host thread.
-pub(crate) fn spec(command_line: CommandLine) -> InProcShellSpec {
+pub(crate) fn spec(command_line: CommandLine) -> InProcPluginSpec {
     let rows = Rows::default();
     let control = Arc::new(Control(rows.clone()));
-    InProcShellSpec::new("plugins", move |link, context| {
+    InProcPluginSpec::new("plugins", move |link, context| {
         run(&command_line, &rows, link, &context)
     })
     .with_control(control)
@@ -743,7 +743,7 @@ fn run(
     rows: &Rows,
     link: Box<dyn TreeLink>,
     context: &InProcContext,
-) -> Result<(), ShellError> {
+) -> Result<(), PluginError> {
     host::reset_session();
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(link)))));
     host::set_verb_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
@@ -765,8 +765,8 @@ fn serve(
     command_line: &CommandLine,
     rows: &Rows,
     stopped: &dyn Fn() -> bool,
-    reports: Arc<dyn ShellReports>,
-) -> Result<(), ShellError> {
+    reports: Arc<dyn PluginReports>,
+) -> Result<(), PluginError> {
     host::set_reports(Arc::clone(&reports));
     match crate::std_host::install() {
         crate::std_host::StdHostOutcome::Installed(path) => {
@@ -807,7 +807,7 @@ fn turn_until_done(
     rows: &Rows,
     config_changes: &ReloadController,
     stopped: &dyn Fn() -> bool,
-) -> Result<(), ShellError> {
+) -> Result<(), PluginError> {
     loop {
         if stopped() {
             return Ok(());

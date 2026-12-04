@@ -1,6 +1,6 @@
 //! A renderer's request for another frame.
 //!
-//! A renderer that finishes work after `draw` returned (the Vulkan renderer builds a shell's shader pipeline on a worker
+//! A renderer that finishes work after `draw` returned (the Vulkan renderer builds a plugin's shader pipeline on a worker
 //! thread) cannot show the result until the output is drawn again, and the compositor only draws what changed. The renderer
 //! says so on a [`RedrawSignal`]: the worker calls [`RedrawSignal::request`], and the backend asks the target
 //! ([`take`](RedrawSignal::take) through `Target::take_redraw`) before it renders an output, and damages the output when it

@@ -1,14 +1,14 @@
 //! `ext_workspace_manager_v1`: the workspace list a panel reads, from a real client.
 //!
 //! The scenarios are the failure modes listed at the top of `crates/protocols/ext-workspace-v1/src/lib.rs`. The compositor keeps
-//! no workspaces: the list is the seat's declared workspaces and the one the shell wrote to `active_workspace`, so
-//! the tests that need a shell use the stand-in of `tests/session/shell.rs` to write it, and the ones that declare
+//! no workspaces: the list is the seat's declared workspaces and the one the plugin wrote to `active_workspace`, so
+//! the tests that need a plugin use the stand-in of `tests/session/plugin.rs` to write it, and the ones that declare
 //! workspaces start the session with a configuration that does. Who may bind the manager is `tests/access.rs`: the
 //! manager is in its `PRIVILEGED` list.
 
 use gnoblin_wayland_testkit::session;
 
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session};
 use wayland_client::Proxy;
 use wayland_protocols::ext::workspace::v1::client::{
@@ -72,9 +72,9 @@ fn a_client_is_told_the_session_workspaces_when_it_binds() {
 
 #[test]
 fn declared_workspaces_are_listed_with_their_names() {
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     Session::start_declaring(&["code:Code", "web:Web", "plain"], hooks).run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
         assert_eq!(
@@ -91,14 +91,14 @@ fn declared_workspaces_are_listed_with_their_names() {
 }
 
 #[test]
-fn the_shells_active_workspace_is_the_active_one() {
-    let (shell, hooks) = Shell::new();
+fn the_plugins_active_workspace_is_the_active_one() {
+    let (plugin, hooks) = Plugin::new();
     Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
 
-        shell.declare_active_workspace("web");
+        plugin.declare_active_workspace("web");
         client.wait_until("web to be active", |app| {
             app.workspace_view
                 .present()
@@ -115,7 +115,7 @@ fn the_shells_active_workspace_is_the_active_one() {
 
         // The change is one batch: the client heard a `done` for it.
         let dones = client.state.workspace_view.dones;
-        shell.declare_active_workspace("code");
+        plugin.declare_active_workspace("code");
         client.wait_until("code to be active", |app| {
             app.workspace_view
                 .present()
@@ -138,9 +138,9 @@ fn the_shells_active_workspace_is_the_active_one() {
 }
 
 #[test]
-fn no_shell_and_several_workspaces_means_none_active() {
+fn no_plugin_and_several_workspaces_means_none_active() {
     // Declared workspaces and nobody to say which one is shown: the compositor does not know, so it says none.
-    let (_shell, hooks) = Shell::new();
+    let (_plugin, hooks) = Plugin::new();
     Session::start_declaring(&["a:A", "b:B"], hooks).run(|session| {
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
@@ -154,10 +154,10 @@ fn no_shell_and_several_workspaces_means_none_active() {
 
 #[test]
 fn a_late_client_is_told_the_same_state() {
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
-        shell.attach();
-        shell.declare_active_workspace("web");
+        plugin.attach();
+        plugin.declare_active_workspace("web");
         let mut early = Client::connect(session.privileged_socket());
         let _early = bind(&mut early);
         early.wait_until("web to be active", |app| {
@@ -175,10 +175,10 @@ fn a_late_client_is_told_the_same_state() {
 
 #[test]
 fn requests_without_capabilities_are_ignored() {
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
-        shell.attach();
-        shell.declare_active_workspace("code");
+        plugin.attach();
+        plugin.declare_active_workspace("code");
         let mut client = Client::connect(session.privileged_socket());
         let manager = bind(&mut client);
         client.wait_until("code to be active", |app| {
@@ -216,9 +216,9 @@ fn requests_without_capabilities_are_ignored() {
 
 #[test]
 fn a_stopped_manager_is_finished_and_forgotten() {
-    let (shell, hooks) = Shell::new();
+    let (plugin, hooks) = Plugin::new();
     Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let manager = bind(&mut client);
         manager.stop();
@@ -226,7 +226,7 @@ fn a_stopped_manager_is_finished_and_forgotten() {
 
         // Nothing is sent to it after that: a change on the seat leaves the connection as it is.
         let dones = client.state.workspace_view.dones;
-        shell.declare_active_workspace("web");
+        plugin.declare_active_workspace("web");
         let mut other = Client::connect(session.privileged_socket());
         let _other = bind(&mut other);
         other.wait_until("web to be active", |app| {

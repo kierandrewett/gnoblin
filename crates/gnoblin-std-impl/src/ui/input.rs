@@ -111,7 +111,7 @@ impl Ui {
         }
     }
 
-    /// A request made of a window goes to the shell's hooks, not to a canvas: a window's menu is not a canvas event.
+    /// A request made of a window goes to the plugin's hooks, not to a canvas: a window's menu is not a canvas event.
     fn request(self: &Rc<Self>, raw: &CanvasEvent) {
         let record = Val::Record {
             class: 0,
@@ -133,7 +133,7 @@ impl Ui {
                 self.warn(&format!("onUiRequest threw: {fail}"));
             }
         }
-        // The stock answers come after the shell's own hooks; a menu request that a listener of the policy handled does not open the menu.
+        // The stock answers come after the plugin's own hooks; a menu request that a listener of the policy handled does not open the menu.
         if !crate::policy::on_request(self, raw.node, &raw.request, raw.x, raw.y) {
             menus::on_request(self, raw.node, &raw.request, raw.x, raw.y);
         }
@@ -176,11 +176,11 @@ impl Ui {
             }) else {
                 break;
             };
-            // What a frame part does with the pointer by itself (a drag area drags, a button acts) comes first: a shell's hooks hear what
+            // What a frame part does with the pointer by itself (a drag area drags, a button acts) comes first: a plugin's hooks hear what
             // the part left.
             let mut stopped = crate::frame::pointer(self, cid, kind, x, y, raw.button)
                 || menus::on_pointer(self, cid, kind, raw)
-                || crate::shell::pointer(self, cid, kind, raw.button);
+                || crate::plugin::pointer(self, cid, kind, raw.button);
             let record = self.pointer_record(kind, x, y, raw, target_obj);
             if !stopped && let Some(done) = self.hook_call(cid, |ids| ids.on_pointer, std::slice::from_ref(&record)) {
                 match done {
@@ -245,11 +245,11 @@ impl Ui {
             }) else {
                 break;
             };
-            // What the canvas does with a key by itself comes first: an entry types it. A shell's hooks hear it after, and what the
+            // What the canvas does with a key by itself comes first: an entry types it. A plugin's hooks hear it after, and what the
             // entry used it stops.
             let mut stopped = entry::on_key(self, cid, raw)
                 || menus::on_key(self, cid, raw)
-                || crate::shell::key(self, cid, raw)
+                || crate::plugin::key(self, cid, raw)
                 || crate::lock::key(self, cid, raw)
                 || crate::policy::on_key(self, cid, raw);
             let record = self.key_record(raw, target_obj);
@@ -316,7 +316,7 @@ impl Ui {
                 self.announce(obj, |cx| {
                     cx.changed("alive");
                     cx.emit("gone", Vec::new());
-                    // Nothing keeps the canvas on screen any more: its object ends like any other, when the shell lets go of it.
+                    // Nothing keeps the canvas on screen any more: its object ends like any other, when the plugin lets go of it.
                     cx.unpin(obj);
                 });
             }

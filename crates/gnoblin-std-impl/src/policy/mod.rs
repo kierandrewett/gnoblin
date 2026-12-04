@@ -1,10 +1,10 @@
 //! The window policy of the native std: what the desktop does with focus, with the requests a window makes, with a window the keyboard moves,
 //! with the edges a dragged window snaps to, and with the touchpad gestures and pointer drags that act on windows and workspaces.
 //!
-//! Each piece that watches the desktop is a service with a `start`, and does nothing before it, so a shell that has a policy of its own never
-//! starts this one and two policies never answer one request. The one exception is `focus`: a shell that takes the tree decides every window's
+//! Each piece that watches the desktop is a service with a `start`, and does nothing before it, so a plugin that has a policy of its own never
+//! starts this one and two policies never answer one request. The one exception is `focus`: a plugin that takes the tree decides every window's
 //! focus (the compositor's own window manager stands down), so the library starts the stock focus policy itself when it becomes the
-//! generation's desktop (`events::open`), and a shell that wants another calls `focus_policy.stop`:
+//! generation's desktop (`events::open`), and a plugin that wants another calls `focus_policy.stop`:
 //!
 //! - `focus`: `focus_policy`, the focus modes, raise on click and auto raise, and the timers they need;
 //! - `requests`: `window_state`, the router of the requests a window makes (the first listener that handles one answers it, the stock policy
@@ -77,13 +77,13 @@ pub(crate) fn register(builder: &mut Builder) {
 }
 
 /// Starts the stock focus policy for the toolkit `ui`, once. The library calls it when it becomes a generation's desktop (`events::open`),
-/// so a shell that lets the library place its windows also has windows that take the keyboard; `focus_policy.stop` ends it for a shell
+/// so a plugin that lets the library place its windows also has windows that take the keyboard; `focus_policy.stop` ends it for a plugin
 /// that has a focus policy of its own.
 pub(crate) fn start_focus(ui: &Rc<Ui>) -> gnoblin_object::Res<()> {
     focus::start(ui)
 }
 
-/// Stops the stock focus policy for the toolkit `ui`. Only `ui::testing` calls it (the oracle records without stock focus); a shell
+/// Stops the stock focus policy for the toolkit `ui`. Only `ui::testing` calls it (the oracle records without stock focus); a plugin
 /// stops the policy through `focus_policy.stop`.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn stop_focus(ui: &Rc<Ui>) {

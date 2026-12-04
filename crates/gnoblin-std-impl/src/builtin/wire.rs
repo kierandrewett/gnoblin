@@ -147,7 +147,7 @@ fn decode_option(
     Ok((desc, value))
 }
 
-/// The options of a kind from the records a shell passed: the defaults, with those given set.
+/// The options of a kind from the records a plugin passed: the defaults, with those given set.
 ///
 /// # Safety
 ///
@@ -161,7 +161,7 @@ pub(crate) unsafe fn read_options(
     unsafe { read_set(kind.name, kind.options, raw, len) }
 }
 
-/// The options `descs` of `owner` from the records a shell passed: the defaults, with those given set.
+/// The options `descs` of `owner` from the records a plugin passed: the defaults, with those given set.
 ///
 /// # Safety
 ///

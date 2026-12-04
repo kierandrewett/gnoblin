@@ -22,7 +22,7 @@ mod catalog {
 use catalog::{CATALOG, CATALOG_HASH};
 
 thread_local! {
-    /// The library's objects: one per thread, and a shell has one thread.
+    /// The library's objects: one per thread, and a plugin has one thread.
     static LIB: Library = build();
 }
 
@@ -55,7 +55,7 @@ fn build() -> Library {
     crate::workspace_objects::register(&mut builder);
     crate::display_objects::register(&mut builder);
     crate::frame::register(&mut builder);
-    crate::shell::register(&mut builder);
+    crate::plugin::register(&mut builder);
     crate::lock::register(&mut builder);
     crate::xr::register(&mut builder);
     crate::augment::register(&mut builder);
@@ -71,7 +71,7 @@ const HOOKS: Hooks = Hooks {
 };
 
 /// The object protocol of the core, for a class of `gnoblin.std` whose base class is one of `gnoblin.model`: the library is a guest of
-/// the core and reaches it through the table the shell's generation holds.
+/// the core and reaches it through the table the plugin's generation holds.
 fn foreign(ctx: GnoblinCtx, namespace: &str) -> Res<gnoblin_object::client::Api> {
     let g = gnoblin_core::private::gnoblin_for(ctx).map_err(core_fail)?;
     let table = gnoblin_core::private::api_of(&g);
@@ -130,8 +130,8 @@ fn log(ctx: GnoblinCtx, level: u32, message: &str) {
     }
 }
 
-/// The level to say a failed callback of the shell at, from the ABI code it failed with: a notice for the shell's diagnostics, unless
-/// the shell stopped the call for its budget (`E_TIMEOUT`), which it reports itself.
+/// The level to say a failed callback of the plugin at, from the ABI code it failed with: a notice for the plugin's diagnostics, unless
+/// the plugin stopped the call for its budget (`E_TIMEOUT`), which it reports itself.
 pub(crate) fn failure_level(code: i32) -> LogLevel {
     if code == abi::E_TIMEOUT {
         LogLevel::Warn
@@ -142,9 +142,9 @@ pub(crate) fn failure_level(code: i32) -> LogLevel {
 
 /// `object_api(ctx, namespace, out)`: the table of `gnoblin.std`.
 ///
-/// Opening the protocol is when a shell loads the library, so the library watches the generation's seats for the XR program's then
+/// Opening the protocol is when a plugin loads the library, so the library watches the generation's seats for the XR program's then
 /// (`xr::watch`), as the TypeScript library did when the package was loaded: the stock room is built when the program's seat appears,
-/// with no line of the shell's. Until it appears the watch is three subscriptions. A generation that cannot attach to the tree (a
+/// with no line of the plugin's. Until it appears the watch is three subscriptions. A generation that cannot attach to the tree (a
 /// configuration check) has no XR, and its table is served all the same.
 pub(crate) unsafe extern "C" fn object_api(
     ctx: GnoblinCtx,

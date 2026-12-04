@@ -1,6 +1,6 @@
 //! [`hand_over`]: how a session changes its window-manager provider while windows are open.
 //!
-//! A provider is registered after the session started (std loads when a shell asks for it), and it ends when the generation
+//! A provider is registered after the session started (std loads when a plugin asks for it), and it ends when the generation
 //! that registered it retires. Either way the compositor holds windows and outputs the new provider has never heard of, whose
 //! clients already hold a rectangle and a state. The hand-over replays the old record into the new provider so it holds the
 //! same windows, and returns only the effects that would otherwise leave a client out of step: a window the new provider

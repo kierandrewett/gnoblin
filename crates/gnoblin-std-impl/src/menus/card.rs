@@ -286,7 +286,7 @@ pub(crate) fn nav_of(ui: &Ui, menu: Cid) -> Option<Nav> {
     part(ui, menu).map(|held| held.nav)
 }
 
-/// Writes a menu's selection back, and says what moved on the navigator object a shell may be listening to.
+/// Writes a menu's selection back, and says what moved on the navigator object a plugin may be listening to.
 pub(crate) fn set_nav(ui: &Ui, menu: Cid, nav: Nav) {
     let before = part(ui, menu).map(|held| (held.nav_obj, held.nav.depth(), held.nav.index()));
     let now = (nav.depth(), nav.index());
@@ -476,7 +476,7 @@ fn end_orphaned_submenu(ui: &Rc<Ui>, menu: Cid) {
 
 // ---- what the toolkit asks of a card ---------------------------------------------------------------------------------------------------
 
-/// The pointer on a canvas of a card, before a handler of the shell hears it: whether the card used the event up.
+/// The pointer on a canvas of a card, before a handler of the plugin hears it: whether the card used the event up.
 pub(crate) fn on_pointer(ui: &Rc<Ui>, cid: Cid, kind: u32, raw: &CanvasEvent) -> bool {
     let Some(widget_kind) = ui.read(cid, |widget| widget.kind) else {
         return false;

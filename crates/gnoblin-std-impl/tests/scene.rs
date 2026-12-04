@@ -1,8 +1,8 @@
 #![allow(unsafe_code)]
 //! The scene of `libgnoblin-std`, held to what the scene, cameras, math and property bindings of the removed TypeScript library did.
 //!
-//! Each test replays a recorded `scene_*` scenario of the TypeScript library as a shell written over the object protocol, in the same
-//! order, and `rig.rs` holds the native run against the fixture at every step: the log, and every node the shell made, whole. The math
+//! Each test replays a recorded `scene_*` scenario of the TypeScript library as a plugin written over the object protocol, in the same
+//! order, and `rig.rs` holds the native run against the fixture at every step: the log, and every node the plugin made, whole. The math
 //! tables are rounded to ten decimals and compared within a tolerance, as the fixtures' README says.
 //!
 //! Where the scenario asked something no typed catalog can carry, the replay says so where it records the fixture's answer (the
@@ -470,7 +470,7 @@ fn math() {
     rig.finish();
 }
 
-// ---- what a shell holds ---------------------------------------------------------------------------------------------------------
+// ---- what a plugin holds ---------------------------------------------------------------------------------------------------------
 
 /// The places of the enums of `scene.toml`, counted from one.
 const FORWARD: u32 = 1;
@@ -747,7 +747,7 @@ fn nodes_and_writes() {
 
 /// Runs `work` as one transition through the native `Transition` class: `begin` holds the writes of `work`, and `commit` sends them
 /// as timed writes joined to one `tween` node. The easing is `ease-out`. A `work` that fails is aborted: nothing it staged is sent
-/// and the shell's `rollback` runs, once, before the failure is answered (a callback that does not fail leaves it unrun).
+/// and the plugin's `rollback` runs, once, before the failure is answered (a callback that does not fail leaves it unrun).
 fn try_transition(rig: &Rig, duration_ms: f64, work: impl FnOnce() -> Result<(), Fail>) -> Result<(), Fail> {
     let class = rig.api.class("transition").expect("the class");
     let call = |name: &str, args: &[Val]| {
@@ -811,7 +811,7 @@ fn scene_root_and_views() {
         .expect("a list")
         .iter()
         .any(|child| child.object().is_ok_and(|obj| obj == room.obj));
-    // The tree's root is the compositor's: a shell cannot end the object that holds it, and the root stays in the tree to be held again.
+    // The tree's root is the compositor's: a plugin cannot end the object that holds it, and the root stays in the tree to be held again.
     let root_node = root.node();
     let destroy_root = fail_of(root.try_destroy());
     assert!(comp_has(&rig, root_node), "the root stays in the tree");
@@ -1118,7 +1118,7 @@ fn cmember(rig: &Rig, obj: Obj, kind: u32, name: &str) -> u32 {
         .unwrap_or_else(|fail| panic!("no member {name}: {fail}"))
 }
 
-/// A property of an object of the model, as a closure of a shell reads it.
+/// A property of an object of the model, as a closure of a plugin reads it.
 fn read_member(api: Api, obj: Obj, name: &str) -> Result<Val, Fail> {
     let class = api.class_of(obj)?;
     api.get(obj, api.member(class, MEMBER_PROPERTY, name)?)
@@ -1155,7 +1155,7 @@ fn bindings_of(rig: &Rig, client: Obj) -> Obj {
     cget(rig, client, "properties").object().expect("the bindings")
 }
 
-/// A closure the shell gives for a number, which counts its runs.
+/// A closure the plugin gives for a number, which counts its runs.
 fn counting(runs: &Rc<Cell<u32>>, mut work: impl FnMut() -> Result<f64, Fail> + 'static) -> Val {
     let runs = Rc::clone(runs);
     callback(move |_| {
@@ -1628,7 +1628,7 @@ fn a_clients_placement_from_a_transform() {
     };
     // The TypeScript engine rolled back its own copy of the window's state when the callback threw, and wrote that copy to the tree:
     // the copy had not heard of the writes of the earlier steps, so `z`, `rotation` and `scale` went back to what a window starts
-    // with. The native engine has no copy to restore (the shell's own state is put back by the `rollback` of the transition, which
+    // with. The native engine has no copy to restore (the plugin's own state is put back by the `rollback` of the transition, which
     // `try_transition` gives and asserts ran), so
     // the window keeps what the earlier steps wrote.
     rig.allow_shared("refused_transform", 3, "z", json!(0.0), json!(-5.0));

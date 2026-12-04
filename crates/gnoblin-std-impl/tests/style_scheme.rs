@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 //! A style that selects on the session's colour scheme (`style_query.scheme`): it applies while the appearance prefers it, comes off when
-//! the preference changes, and costs a shell that never names `scheme` nothing.
+//! the preference changes, and costs a plugin that never names `scheme` nothing.
 //!
 //! The compositor's `settings` object is a fake owner connection the test publishes to, as the core's own tests do; the windows are the
 //! fake compositor's, so what a style wrote is read back from the window's node.
@@ -20,7 +20,7 @@ use gnoblin_object::{Fail, Val};
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 use rig::{Rig, W, d, t};
 
-/// The properties of the compositor's `settings` object, and how often a shell opened a connection to read them.
+/// The properties of the compositor's `settings` object, and how often a plugin opened a connection to read them.
 #[derive(Clone, Default)]
 struct Settings {
     published: Arc<Mutex<BTreeMap<String, Value>>>,
@@ -119,8 +119,8 @@ fn prefer(settings: &Settings, rig: &mut Rig, scheme: u64) {
     rig.settle();
 }
 
-/// The style a shell wrote by the scheme applies while the session prefers it, and comes off when the preference changes: with `default`
-/// and `prefer-light` both `light`, and with no code of the shell's running at the change.
+/// The style a plugin wrote by the scheme applies while the session prefers it, and comes off when the preference changes: with `default`
+/// and `prefer-light` both `light`, and with no code of the plugin's running at the change.
 #[test]
 fn a_style_selected_by_scheme_applies_while_the_session_prefers_it_and_stops_when_it_does_not() {
     let (mut rig, settings) = world();

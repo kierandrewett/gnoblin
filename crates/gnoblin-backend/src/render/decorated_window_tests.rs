@@ -460,7 +460,7 @@ fn a_canvas_that_is_part_of_the_frame_widens_it_and_is_rounded_to_it() {
     let (mut composer, output, window, _) = decorated();
     composer.set_window_corner_radius(window, 12.0);
     let node = composer.window_node(window).expect("the window's node");
-    // The same 20 pixel strip, now an edge of the frame: a left edge of the shell's frame.
+    // The same 20 pixel strip, now an edge of the frame: a left edge of the plugin's frame.
     add_layer(
         &mut composer,
         node,

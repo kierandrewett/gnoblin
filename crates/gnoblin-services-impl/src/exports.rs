@@ -63,7 +63,7 @@ pub unsafe extern "C" fn gnoblin_services_get_api(
             return Err(Fail::new(
                 abi::E_ABI,
                 format!(
-                    "incompatible ABI: this shell was built for gnoblin services ABI {want_major}.{built_minor}; the installed libgnoblin-services is {ABI_MAJOR}.{ABI_MINOR}"
+                    "incompatible ABI: this plugin was built for gnoblin services ABI {want_major}.{built_minor}; the installed libgnoblin-services is {ABI_MAJOR}.{ABI_MINOR}"
                 ),
             ));
         }

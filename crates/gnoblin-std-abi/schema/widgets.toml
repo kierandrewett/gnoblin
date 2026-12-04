@@ -201,7 +201,7 @@ name = "time_source"
 since = "0.2.0"
 returns = "double"
 
-# A question a bar asks of the shell: a boolean answer.
+# A question a bar asks of the plugin: a boolean answer.
 [[callback]]
 name = "bar_question"
 since = "0.2.0"
@@ -452,7 +452,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Makes every bar give way (hidden, taking no room) while `covered` answers true for the output the bar sits on. The shell passes "a
+# Makes every bar give way (hidden, taking no room) while `covered` answers true for the output the bar sits on. The plugin passes "a
 # fullscreen window is showing on the workspace that output shows". A bar's own `hide_when` still applies.
 [[object.method]]
 name = "give_way_to"

@@ -9,7 +9,7 @@ use gnoblin_wayland_testkit::session;
 use std::thread;
 use std::time::Duration;
 
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session};
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1;
 use wayland_protocols::xdg::shell::client::xdg_toplevel;
@@ -250,21 +250,21 @@ fn a_denied_activation_reports_the_decision_without_changing_focus() {
 }
 
 #[test]
-fn a_denied_activation_is_never_a_request_to_the_shell() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_denied_activation_is_never_a_request_to_the_plugin() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         // A privileged connection earns a token without a click, so the test needs no pointer.
         let mut app = Client::connect(session.privileged_socket());
         let activation = activation(&mut app);
         let window = app.map_window("org.gnoblin.Asker", "Asker");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let token = request_token(&mut app, &activation, None).expect("a privileged client earns a token");
 
         activation.activate(token.clone(), &window.surface);
         app.roundtrip();
-        shell.wait_request(node, "activate", 1);
+        plugin.wait_request(node, "activate", 1);
 
         activation.activate(token, &window.surface);
         app.roundtrip();
@@ -274,13 +274,13 @@ fn a_denied_activation_is_never_a_request_to_the_shell() {
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            shell
+            plugin
                 .requests(node)
                 .iter()
                 .filter(|request| **request == "activate")
                 .count(),
             1,
-            "only the allowed activation reached the shell; the refusal stayed in the compositor"
+            "only the allowed activation reached the plugin; the refusal stayed in the compositor"
         );
     });
 }

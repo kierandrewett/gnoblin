@@ -115,7 +115,7 @@ thread_local! {
 /// Lends `value` to the caller through `out`, valid until the next time this thread lends one: the rule of every answer of the
 /// protocol. The previous answer's memory is freed now.
 pub fn lend(value: Val, out: &mut GnoblinValue) {
-    // The answer this one replaces is dropped after the slot is free again: dropping it may run a shell's `drop_user`.
+    // The answer this one replaces is dropped after the slot is free again: dropping it may run a plugin's `drop_user`.
     let previous = LENT.with(|slot| slot.borrow_mut().replace((value, Arena::new())));
     LENT.with(|slot| {
         if let Some((value, arena)) = slot.borrow().as_ref() {
@@ -368,7 +368,7 @@ impl RawClosure {
         }
     }
 
-    /// A listener the shell registered: the library owns `user` from the start and frees it when the closure is dropped.
+    /// A listener the plugin registered: the library owns `user` from the start and frees it when the closure is dropped.
     pub(crate) fn owned(invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> RawClosure {
         RawClosure {
             invoke,

@@ -4,7 +4,7 @@
 //! The older of the two ways a toolkit asks who draws a window's frame: GTK 3 and Qt 5 speak it where they do not
 //! speak `xdg-decoration`. It is answered by the same negotiation, not a second one. A client's request becomes
 //! what `zxdg_decoration_v1` records as the window's `decoration_wanted`, the compositor's decoration policy answers it,
-//! and the answer goes back out here as a `mode` event: server-side only while a shell that holds the tree has
+//! and the answer goes back out here as a `mode` event: server-side only while a plugin that holds the tree has
 //! declared that it draws a frame, client-side otherwise.
 //! The same switch that turns `xdg-decoration` off (`protocols.xdg-decoration`) is not this one: the protocol has
 //! its own, `protocols.kde-server-decoration`, and a session that turns it off advertises nothing.
@@ -14,8 +14,8 @@
 //! `none` (undecorated, a popup), `client` and `server`. A window nobody draws a frame for is `client` to the
 //! protocol: the compositor has no undecorated state to promise, so a request for `none` is answered `client`.
 //!
-//! - A manager announces the session's default mode when it is bound: `server` while a shell declares that it draws
-//!   decorations and `client` otherwise. The announcement is sent again when the shell starts or stops drawing one.
+//! - A manager announces the session's default mode when it is bound: `server` while a plugin declares that it draws
+//!   decorations and `client` otherwise. The announcement is sent again when the plugin starts or stops drawing one.
 //! - A decoration object starts in that default mode and is told it directly after it is created. A client that
 //!   never asks for another mode therefore wants what the server prefers, which is the protocol's own text.
 //! - A request is answered with a `mode` event even when the mode is the one the object already had: the protocol
@@ -29,11 +29,11 @@
 //! Each is a test in `tests/kde_server_decoration.rs`:
 //!
 //! 1. **The manager is advertised when the configuration turned it off**: `a_disabled_protocol_is_not_advertised`.
-//! 2. **A window is frameless under a shell that draws none**: a client that asks for `server` with no shell is told
-//!    `client`: `a_client_is_told_client_side_while_no_shell_draws_decorations`.
-//! 3. **A client is told server-side without a frame**: with a shell that declares decorations the same client is told
-//!    `server`, and told `client` again when the shell stops: `a_shell_that_draws_decorations_makes_it_server_side`.
-//! 4. **A request is lost**: a request is acknowledged, and a request for `client` is honoured under a shell that
+//! 2. **A window is frameless under a plugin that draws none**: a client that asks for `server` with no plugin is told
+//!    `client`: `a_client_is_told_client_side_while_no_plugin_draws_decorations`.
+//! 3. **A client is told server-side without a frame**: with a plugin that declares decorations the same client is told
+//!    `server`, and told `client` again when the plugin stops: `a_plugin_that_draws_decorations_makes_it_server_side`.
+//! 4. **A request is lost**: a request is acknowledged, and a request for `client` is honoured under a plugin that
 //!    draws decorations: `a_request_for_client_side_is_honoured_and_acknowledged`.
 //! 5. **A request made before the toplevel exists is lost**: `a_request_made_before_the_toplevel_is_applied_to_it`.
 
@@ -73,7 +73,7 @@ const MODE_SERVER: u32 = 2;
 
 /// What this protocol asks of the compositor.
 pub trait Host: Sized + 'static {
-    /// Whether a shell that holds the tree has declared that it draws a frame.
+    /// Whether a plugin that holds the tree has declared that it draws a frame.
     fn decorations_available(&self) -> bool;
     /// Whether a client that wants `wanted` is told server-side now. This is the one negotiation `xdg-decoration` uses.
     fn answer_is_server(&self, wanted: DecorationWanted) -> bool;
@@ -179,7 +179,7 @@ pub fn toplevel_created<H: Host>(host: &mut H, surface: &WlSurface) {
     host.ask_decoration(surface, wanted_of(requested));
 }
 
-/// The shell started or stopped drawing decorations: the managers hear the new default.
+/// The plugin started or stopped drawing decorations: the managers hear the new default.
 pub fn default_changed<H: Host>(host: &mut H, available: bool) {
     let managers = &mut host.kde_decorations().managers;
     managers.retain(Resource::is_alive);

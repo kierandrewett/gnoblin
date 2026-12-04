@@ -80,6 +80,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         Ok(())
     })?;
 
-    g.log("rust layout shell is running");
+    g.log("rust layout plugin is running");
     Ok(())
 }

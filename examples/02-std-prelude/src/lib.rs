@@ -56,6 +56,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?;
     }
 
-    g.log("std prelude shell is running");
+    g.log("std prelude plugin is running");
     Ok(())
 }

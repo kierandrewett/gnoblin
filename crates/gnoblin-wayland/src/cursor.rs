@@ -1,4 +1,4 @@
-//! The pointer the session draws: the client's named shape or the shell's choice, from the cursor theme.
+//! The pointer the session draws: the client's named shape or the plugin's choice, from the cursor theme.
 //!
 //! `wp_cursor_shape_v1` and `wl_pointer.set_cursor` both end in [`SeatHandler::cursor_image`], so the
 //! renderer has one value to read. The protocol is `gnoblin-wayland-wp-cursor-shape-v1`; what is here is
@@ -6,8 +6,8 @@
 //! at the pointer, and tells the composer where the cursor stands so its old and new places are damaged.
 
 use crate::State;
+use crate::plugin_cursor::CursorChoice;
 use crate::server::CursorSettings;
-use crate::shell_cursor::CursorChoice;
 
 use crate::log;
 
@@ -74,7 +74,7 @@ impl State {
 pub(crate) const CURSOR_CACHE_BYTES: usize = 8 * 1024 * 1024;
 
 impl State {
-    /// The cursor to draw on `output` this frame: the shell's choice while one stands (see `shell_cursor`), else the
+    /// The cursor to draw on `output` this frame: the plugin's choice while one stands (see `plugin_cursor`), else the
     /// client's. A named shape is drawn when the pointer is on that output; a client's own surface cursor is not drawn
     /// here.
     pub(crate) fn pointer_cursor(
@@ -89,7 +89,7 @@ impl State {
             },
             choice => choice,
         };
-        // The pointer's own place, not the seat's last delivered one: a pointer a shell's grab or drag holds does not
+        // The pointer's own place, not the seat's last delivered one: a pointer a plugin's grab or drag holds does not
         // move the seat's.
         let pointer = self.pointer_position;
         let rect = self.output_rect(output)?;

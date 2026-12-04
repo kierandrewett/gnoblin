@@ -1,4 +1,4 @@
-//! The compositor's own record of windows and outputs, and the minimal window policy it applies when no shell
+//! The compositor's own record of windows and outputs, and the minimal window policy it applies when no plugin
 //! holds the tree.
 //!
 //! The record is plain data: for each window its kind, parent, output, rectangle and the three state flags; for each
@@ -13,8 +13,8 @@
 //!   output that is gone.
 //!
 //! A decision never touches a Smithay type. It returns [`WmEffect`]s the caller applies, and reads the paint order and
-//! the focus through [`Standing`], so the one record of both stays the scene's and the keyboard's. While a shell holds
-//! the tree the caller keeps this record current and applies none of the effects: the shell decides.
+//! the focus through [`Standing`], so the one record of both stays the scene's and the keyboard's. While a plugin holds
+//! the tree the caller keeps this record current and applies none of the effects: the plugin decides.
 //!
 //! `Fallback` is the stock [`WindowManager`] provider. The records and the vocabulary it speaks in live in
 //! `gnoblin-wm-api`, which is what the session drives it through.
@@ -765,9 +765,9 @@ mod tests {
         })
     }
 
-    // Failure mode F1: with no shell a new window cascades from (32, 32) so it never opens hidden at the origin.
+    // Failure mode F1: with no plugin a new window cascades from (32, 32) so it never opens hidden at the origin.
     #[test]
-    fn a_new_window_without_a_shell_cascades_from_32_32() {
+    fn a_new_window_without_a_plugin_cascades_from_32_32() {
         let mut desk = Desk::new();
         let effects = desk.open(1);
         assert_eq!(desk.geometry(1), Some(Rect::new(32, 32, 600, 400)));
@@ -776,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn three_windows_without_a_shell_get_distinct_cascading_positions() {
+    fn three_windows_without_a_plugin_get_distinct_cascading_positions() {
         let mut desk = Desk::new();
         for raw in 1..=3 {
             desk.open(raw);

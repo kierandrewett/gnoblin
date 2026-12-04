@@ -1,12 +1,12 @@
 //! The rig the toolkit's replay tests share: the real core and the real `libgnoblin-std` in this process, over the fake compositor, with a
-//! shell's side written as Rust over the object protocol (`Api`), and the recorder that turns what happened into the shape of an
+//! plugin's side written as Rust over the object protocol (`Api`), and the recorder that turns what happened into the shape of an
 //! oracle fixture.
 //!
-//! A recorded `ui_*` scenario is a TypeScript shell that the removed TypeScript toolkit ran; the replays here do what
+//! A recorded `ui_*` scenario is a TypeScript plugin that the removed TypeScript toolkit ran; the replays here do what
 //! it did through the native classes and compare what they find with the fixture's:
 //!
 //! - each step's `log` (what the scenario recorded with `rec`) and the lines the toolkit reported (`diagnostics`);
-//! - the shell's nodes, whole, after every step: the fixture's writes are folded into the state they leave (a node's class, its parent,
+//! - the plugin's nodes, whole, after every step: the fixture's writes are folded into the state they leave (a node's class, its parent,
 //!   its children in order, its properties), and the native run must leave the same;
 //! - the snapshots `trees` and `paints`, with the paint lists' bytes.
 //!
@@ -39,7 +39,7 @@ pub const LEFT: u64 = 272;
 pub const RIGHT: u64 = 273;
 pub const MIDDLE: u64 = 274;
 
-/// What the core opens when the shell attaches: a clone of the fake compositor.
+/// What the core opens when the plugin attaches: a clone of the fake compositor.
 struct Provider(FakeCompositor);
 
 impl TreeLinkProvider for Provider {
@@ -129,7 +129,7 @@ impl Measurer for Fixed {
 
 // ---- objects --------------------------------------------------------------------------------------------------------------------
 
-/// An object of the toolkit, by what a shell holds: the protocol, its class and its handle.
+/// An object of the toolkit, by what a plugin holds: the protocol, its class and its handle.
 #[derive(Clone, Copy)]
 pub struct W {
     pub api: Api,
@@ -294,7 +294,7 @@ impl W {
         self.kids()[index]
     }
 
-    /// Ends the object and what it holds, as a shell's `destroy` does.
+    /// Ends the object and what it holds, as a plugin's `destroy` does.
     pub fn destroy(&self) {
         self.try_destroy().expect("the object ends");
     }
@@ -308,7 +308,7 @@ impl W {
 /// A node of a snapshot of a subtree: its id, class, parent and properties.
 type Snapshot = (u64, String, u64, Vec<(String, MirrorValue)>);
 
-/// A node of the shell's, as the compositor holds it: its id, the name the recorder gave it, class, parent, children and properties.
+/// A node of the plugin's, as the compositor holds it: its id, the name the recorder gave it, class, parent, children and properties.
 type Held = (u64, String, String, u64, Vec<u64>, Vec<(String, MirrorValue)>);
 
 // ---- the rig --------------------------------------------------------------------------------------------------------------------
@@ -333,7 +333,7 @@ struct SharedAllowance {
     native: Value,
 }
 
-/// The shell's side and the recorder.
+/// The plugin's side and the recorder.
 pub struct Rig {
     pub api: Api,
     /// The object protocol of `gnoblin.model`, the core's: the windows and what binds to them.
@@ -341,7 +341,7 @@ pub struct Rig {
     /// The table of the library, for what the TypeScript library reached through it and the object protocol does not serve yet (a
     /// transition, the desktop's workspaces).
     pub std: &'static GnoblinStdApi,
-    /// Lines a shell's own runtime would report (a closure that threw): the replay's closures push them, as the TypeScript runtime
+    /// Lines a plugin's own runtime would report (a closure that threw): the replay's closures push them, as the TypeScript runtime
     /// reported its own.
     pub reports: Rc<RefCell<Vec<String>>>,
     pub ctx: GnoblinCtx,
@@ -361,14 +361,14 @@ pub struct Rig {
     tolerance: f64,
     /// Values of the compositor's own nodes that the fixture holds because of the TypeScript engine's own copy of a window's state.
     shared_allowances: Vec<SharedAllowance>,
-    /// The labels of the log entries the next step does not compare, for what only a dynamically typed shell can say.
+    /// The labels of the log entries the next step does not compare, for what only a dynamically typed plugin can say.
     skipped: Vec<&'static str>,
     /// Nodes the replay made to probe what the fixture's script held in its own objects: they are not compared.
     probes: Vec<u64>,
     forgotten: Vec<(&'static str, Vec<&'static str>)>,
-    /// The `effects` list the shell last wrote to each node, as it wrote it. The compositor keeps passes, not the entries: it echoes
+    /// The `effects` list the plugin last wrote to each node, as it wrote it. The compositor keeps passes, not the entries: it echoes
     /// a list back with every field the kind does not use zeroed and the blur's kernel dropped, while the fixture holds what the
-    /// TypeScript library wrote, so the shell's nodes are compared by what each side wrote.
+    /// TypeScript library wrote, so the plugin's nodes are compared by what each side wrote.
     written_effects: BTreeMap<u64, MirrorValue>,
     _lock: MutexGuard<'static, ()>,
 }
@@ -423,7 +423,7 @@ impl Rig {
         Rig::open("scratch", width, height, true, count, Shape::Sized, |_| {})
     }
 
-    /// A generation with no fixture behind it over a compositor that `setup` fills before the shell attaches: the nodes it adds are
+    /// A generation with no fixture behind it over a compositor that `setup` fills before the plugin attaches: the nodes it adds are
     /// in the boot snapshot.
     pub fn scratch_boot(setup: impl FnOnce(&FakeCompositor)) -> Rig {
         Rig::open("scratch", 0.0, 0.0, true, 0, Shape::Empty, setup)
@@ -544,8 +544,8 @@ impl Rig {
         }
     }
 
-    /// The core's `Client` of the window `node`, as the value a shell passes to a member of the std library that takes a window. The
-    /// handle carries a reference the rig never releases, so the client stays held for as long as the generation lives, as a shell's
+    /// The core's `Client` of the window `node`, as the value a plugin passes to a member of the std library that takes a window. The
+    /// handle carries a reference the rig never releases, so the client stays held for as long as the generation lives, as a plugin's
     /// variable would hold it.
     pub fn client(&self, node: u64) -> Val {
         client_of(self.core, node)
@@ -573,7 +573,7 @@ impl Rig {
         std::mem::take(&mut self.diagnostics)
     }
 
-    /// Moves the shell's clock on and settles.
+    /// Moves the plugin's clock on and settles.
     pub fn advance(&mut self, ms: u64) {
         self.clock.advance(Duration::from_millis(ms));
         self.settle();
@@ -612,7 +612,7 @@ impl Rig {
         }
     }
 
-    /// An object of the interface `class` that the shell implements: the members it defines, by name, run `run` with their name. The
+    /// An object of the interface `class` that the plugin implements: the members it defines, by name, run `run` with their name. The
     /// library calls them from its turn.
     pub fn implement(
         &self,
@@ -640,10 +640,10 @@ impl Rig {
                     .iter()
                     .find(|(id, _)| *id == member)
                     .map(|(_, name)| name.clone())
-                    .expect("a member the shell defined");
+                    .expect("a member the plugin defined");
                 run(&name, args)
             })
-            .expect("the shell implements the interface");
+            .expect("the plugin implements the interface");
         Val::Object { class: class_id, obj }
     }
 
@@ -674,7 +674,7 @@ impl Rig {
         });
     }
 
-    /// The compositor changes a property of a node of its own, as a scenario's action does: what the shell's writes left of it is no
+    /// The compositor changes a property of a node of its own, as a scenario's action does: what the plugin's writes left of it is no
     /// longer what the compositor holds, and the fixture's state takes the new value.
     pub fn external(&mut self, id: u64, key: &str, value: MirrorValue) {
         let held = self.writes.value(&value);
@@ -682,7 +682,7 @@ impl Rig {
         self.fold.shared.insert(format!("{id}.{key}"), held);
     }
 
-    /// The compositor destroys a node of its own: the shell's writes to it are gone with it.
+    /// The compositor destroys a node of its own: the plugin's writes to it are gone with it.
     pub fn external_destroy(&mut self, id: u64) {
         self.comp.destroy(id);
         let prefix = format!("{id}.");
@@ -694,7 +694,7 @@ impl Rig {
         self.tolerance = tolerance;
     }
 
-    /// The next step does not compare the log entries with these labels: only a dynamically typed shell can fill them, and the
+    /// The next step does not compare the log entries with these labels: only a dynamically typed plugin can fill them, and the
     /// test says why where it skips them.
     pub fn skip(&mut self, labels: &[&'static str]) {
         self.skipped.extend_from_slice(labels);
@@ -764,7 +764,7 @@ impl Rig {
     // ---- the recorder ------------------------------------------------------------------------------------------------------
 
     /// Says that at step `step` the fixture holds `fixture` for `key` of the node `node` (the compositor's `nK` for the K-th canvas the
-    /// shell made) because of how the TypeScript toolkit measured text, and that the native toolkit holds `native`. Nothing else may
+    /// plugin made) because of how the TypeScript toolkit measured text, and that the native toolkit holds `native`. Nothing else may
     /// differ: the fixture's value must be exactly what is named, the native value is what the run must leave, and from this step on
     /// the fixture's state is taken to hold the native value until a write of the fixture's own sets it again.
     ///
@@ -782,7 +782,7 @@ impl Rig {
         });
     }
 
-    /// Ends a step: what the shell logged and reported since the last one, and the shell's nodes as they stand, held against the
+    /// Ends a step: what the plugin logged and reported since the last one, and the plugin's nodes as they stand, held against the
     /// fixture's: the log, what the toolkit reported, and the state the fixture's writes leave.
     pub fn step(&mut self, label: &str) {
         let index = self.steps.len();
@@ -861,7 +861,7 @@ impl Rig {
         };
         assert!(
             same,
-            "step `{label}` of `{}`: the shell's nodes differ:\n{}",
+            "step `{label}` of `{}`: the plugin's nodes differ:\n{}",
             self.name,
             differences(&actual, &wanted)
         );
@@ -969,7 +969,7 @@ impl Rig {
         self.attach("paints", item);
     }
 
-    /// The shell's nodes, whole, as the compositor holds them now: class, parent, children and properties by the names the recorder
+    /// The plugin's nodes, whole, as the compositor holds them now: class, parent, children and properties by the names the recorder
     /// gave them. `shared` names the properties of the compositor's own nodes that the fixture's writes touched.
     fn state(&mut self, shared: &[(String, String)]) -> BTreeMap<String, Value> {
         let probes = self.probes.clone();
@@ -1024,7 +1024,7 @@ impl Rig {
         out
     }
 
-    /// At step `step` the fixture still holds the shell's canvases `names`, which the compositor took with the window it destroyed: the
+    /// At step `step` the fixture still holds the plugin's canvases `names`, which the compositor took with the window it destroyed: the
     /// TypeScript oracle's record of writes has no way to say so, and the native run does not hold them.
     pub fn forget(&mut self, step: &'static str, names: &[&'static str]) {
         self.forgotten.push((step, names.to_vec()));
@@ -1085,7 +1085,7 @@ impl Drop for Rig {
 
 /// What a node's property is compared as. The compositor keeps an `effects` list as render passes and echoes it back with every
 /// field its kind does not use zeroed and the blur's kernel dropped, while the fixture holds the entries the TypeScript library
-/// wrote, field for field: so a list the shell wrote is compared as it wrote it, and the compositor's echo only shows the node
+/// wrote, field for field: so a list the plugin wrote is compared as it wrote it, and the compositor's echo only shows the node
 /// took one. Any other property is the compositor's own.
 fn as_written<'a>(
     written: &'a BTreeMap<u64, MirrorValue>,
@@ -1101,7 +1101,7 @@ fn as_written<'a>(
             );
             assert_eq!(
                 echoed_kinds, sent_kinds,
-                "the compositor holds other effects on node {node} than the shell wrote"
+                "the compositor holds other effects on node {node} than the plugin wrote"
             );
             list
         }
@@ -1169,7 +1169,7 @@ fn render_bytes(bytes: &[u8]) -> Value {
 }
 
 /// What the toolkit reported and what the TypeScript toolkit reported are the same lines in two languages: they agree in how many
-/// there were and in what went wrong, the part after the last `: `. A shell's closure that fails is the one exception: the library
+/// there were and in what went wrong, the part after the last `: `. A plugin's closure that fails is the one exception: the library
 /// learns only that it did (`the callback failed`), and the language's own words are the runtime's to log.
 fn compare_diagnostics(actual: &Value, expected: &Value, label: &str, name: &str) {
     // The fixture's lines have a node number's digits taken out (`#rgb` reads `#Nrgb`): so do these.
@@ -1205,7 +1205,7 @@ fn compare_diagnostics(actual: &Value, expected: &Value, label: &str, name: &str
 
 // ---- folding writes into a state --------------------------------------------------------------------------------------------
 
-/// The state a run of writes leaves: the nodes a shell made (class, parent, children, properties), and the properties of the
+/// The state a run of writes leaves: the nodes a plugin made (class, parent, children, properties), and the properties of the
 /// compositor's own nodes that it set.
 #[derive(Default)]
 struct Fold {

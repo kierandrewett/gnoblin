@@ -4,12 +4,12 @@
 //! The entries a window's menu has depend on the window: whether it is maximised, fullscreen, tiled or snapped, which workspaces there
 //! are and which it is on. They read the library's own state (`State`: the client records and the workspaces) and the window's node, and
 //! what an entry does is done here too. The two things that belong to the window policy and are not the library's yet (the keyboard move
-//! and resize modes) are callbacks the shell gives the service, and an entry whose callback is missing is shown disabled.
+//! and resize modes) are callbacks the plugin gives the service, and an entry whose callback is missing is shown disabled.
 
 use std::rc::Rc;
 
 use gnoblin_core_abi as abi;
-use gnoblin_object::server::{Cx, ShellImpl};
+use gnoblin_object::server::{Cx, PluginImpl};
 use gnoblin_object::{Closure, Obj, Res, Val};
 
 use super::card;
@@ -19,11 +19,11 @@ use crate::object::record::{edit, look};
 use crate::object::with_lib;
 use crate::ui::{Cid, Ui};
 
-/// What a shell implemented of `menu_provider`.
+/// What a plugin implemented of `menu_provider`.
 #[derive(Clone)]
 pub(crate) struct MenuProviderRef {
     pub(crate) obj: Obj,
-    pub(crate) shell: Rc<ShellImpl>,
+    pub(crate) plugin: Rc<PluginImpl>,
 }
 
 /// The window menu of one generation.
@@ -41,7 +41,7 @@ pub(crate) struct State {
     pub(crate) resize_with_keys: Option<Closure>,
 }
 
-/// The ids of `menu_provider`'s methods, by the shell's implementation of them: asked once.
+/// The ids of `menu_provider`'s methods, by the plugin's implementation of them: asked once.
 fn provider_member(name: &str) -> Option<u32> {
     with_lib(|lib| {
         let class = lib.class_id("menu_provider")?;
@@ -51,10 +51,10 @@ fn provider_member(name: &str) -> Option<u32> {
 }
 
 impl MenuProviderRef {
-    /// Calls `name` when the shell defined it: `None` when it did not and the library's own runs.
+    /// Calls `name` when the plugin defined it: `None` when it did not and the library's own runs.
     fn call(&self, name: &str, args: &[Val]) -> Option<Res<Val>> {
         let member = provider_member(name)?;
-        self.shell.has(member).then(|| self.shell.call(member, args))
+        self.plugin.has(member).then(|| self.plugin.call(member, args))
     }
 }
 
@@ -205,7 +205,7 @@ pub(crate) fn act(ui: &Rc<Ui>, client: u64, action: &MenuAction) {
                         ui.warn(&format!("the keyboard move or resize threw: {fail}"));
                     }
                 }
-                // No function of the shell's: the policy's own keyboard modes, when they were started.
+                // No function of the plugin's: the policy's own keyboard modes, when they were started.
                 None => crate::policy::begin_reposition(ui, client, *action == MenuAction::ResizeWithKeys),
             }
         }
@@ -333,7 +333,7 @@ pub(crate) fn close(ui: &Rc<Ui>) -> bool {
         return false;
     };
     let held = card::part(ui, menu);
-    // `closed` is told from the library's next turn, and the kill below ends the card's object at once when no shell holds a handle to it (a
+    // `closed` is told from the library's next turn, and the kill below ends the card's object at once when no plugin holds a handle to it (a
     // script's is gone when its handler returns, while the listener it added stays), which takes the listener with it. The library holds
     // the card until the turn that tells `closed` has run.
     let told = ui.read(menu, |widget| widget.obj).filter(|obj| {
@@ -358,7 +358,7 @@ pub(crate) fn close(ui: &Rc<Ui>) -> bool {
     true
 }
 
-/// Tells a shell that listens to the service that a menu opened. The menu says itself when it closes (`closed`), so a shell has the
+/// Tells a plugin that listens to the service that a menu opened. The menu says itself when it closes (`closed`), so a plugin has the
 /// menu in hand when it hears of the end.
 fn announce_current(ui: &Ui) {
     let owner = ui.menus.borrow().owner;

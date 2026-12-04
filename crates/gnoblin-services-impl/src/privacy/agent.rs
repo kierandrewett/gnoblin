@@ -1,7 +1,7 @@
 //! The client of the session's privacy agent, `org.gnoblin.Privacy` on the session bus.
 //!
-//! It runs on a thread of the library's own, started once for the process, and never on a shell's thread. It follows whether the agent's
-//! name has an owner, so an agent that starts after the shell (the services role starting late, or restarting) is read from the moment it
+//! It runs on a thread of the library's own, started once for the process, and never on a plugin's thread. It follows whether the agent's
+//! name has an owner, so an agent that starts after the plugin (the services role starting late, or restarting) is read from the moment it
 //! appears. While the agent is there, the client subscribes to `ActivityChanged` and then asks `GetActivity`, so no change between the
 //! two is missed, and folds each triple the signal carries.
 

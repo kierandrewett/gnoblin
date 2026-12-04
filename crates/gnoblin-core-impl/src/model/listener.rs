@@ -9,12 +9,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gnoblin_core_abi as abi;
-use gnoblin_object::server::{Cx, ShellImpl};
+use gnoblin_object::server::{Cx, PluginImpl};
 use gnoblin_object::{Callable, Fail, MemberId, Obj, Res, Val};
 
 /// The method of a plugin's listener that one signal calls.
 struct Forward {
-    plugin: Rc<ShellImpl>,
+    plugin: Rc<PluginImpl>,
     method: MemberId,
     /// Whether the listener is still added: a call queued before it was removed is not made.
     live: Rc<Cell<bool>>,
@@ -72,7 +72,7 @@ pub(super) fn add(cx: &Cx<'_>, target: Obj, regs: &mut Registered, listener: &Va
     if regs.iter().any(|held| held.listener == listener) {
         return Ok(None);
     }
-    let plugin = cx.shell(listener)?;
+    let plugin = cx.plugin(listener)?;
     let interface = cx.class_of(listener)?;
     let class = cx.class_of(target)?;
     let def = cx

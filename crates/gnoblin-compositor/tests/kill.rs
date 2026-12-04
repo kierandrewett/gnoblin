@@ -112,7 +112,7 @@ fn kill_refuses_a_pid_reused_since_the_client_connected_and_spares_the_process()
     other.wait().expect("the other process can be waited for");
 }
 
-/// The shell's `Window:kill` is a call on the window's node, so it needs the tree, which only the session owner's
+/// The plugin's `Window:kill` is a call on the window's node, so it needs the tree, which only the session owner's
 /// connection may hold. A connection that is not the owner's is refused before the call is looked at, whichever node
 /// it names, and the process behind the window lives. The node's id is not known to a connection that cannot read the
 /// tree, so the call is made on every id a small session allocates.

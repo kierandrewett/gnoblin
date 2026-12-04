@@ -1,10 +1,10 @@
-//! The host of the `tree` namespace: the wire side of the tree. Requests from the shell are
+//! The host of the `tree` namespace: the wire side of the tree. Requests from the plugin are
 //! queued on the frame that owns the scene; the frame answers them, and its published batches
 //! come back to the dispatcher as events.
 //!
 //! The dispatcher never touches the scene. It reads the session's holder under its lock, and
 //! the frame reads and writes the same session between frames. A transaction pipelined straight
-//! after `attach`, before the attach reply, is refused `not-privileged`: the shell waits for
+//! after `attach`, before the attach reply, is refused `not-privileged`: the plugin waits for
 //! the attach reply before it transacts.
 
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ use gnoblin_proto::tree::tree::{
     AnswerPayload, AttachedPayload, ChangesPayload, EventPayload, ReplyPayload, SnapshotPayload, TrackEndedPayload,
     TransactArgs,
 };
-use gnoblin_render::transaction::{ClassInfo, Code, ShellTrackEnd, TreeChange, TreeOp, TreeRefusal, TreeTransaction};
+use gnoblin_render::transaction::{ClassInfo, Code, PluginTrackEnd, TreeChange, TreeOp, TreeRefusal, TreeTransaction};
 use gnoblin_render::tree_classes::TreeClasses;
 use gnoblin_render::tree_wire::{WireRefusal, changes_payload, set_record, transaction_from_wire, wire_index};
 use gnoblin_types::{ClientId, NodeId};
@@ -46,7 +46,7 @@ pub const NAMESPACE: &str = "tree";
 pub const VERSION: u64 = 1;
 
 /// The members the tree answers on: `attach` and `transact` are requests, `answer` is the
-/// shell's reply to an `authenticate` change, and `snapshot`, `changes`, `event` and `chord`
+/// plugin's reply to an `authenticate` change, and `snapshot`, `changes`, `event` and `chord`
 /// are the events that follow them.
 pub mod member {
     pub const ATTACH: &str = "attach";
@@ -63,8 +63,8 @@ pub mod member {
 }
 
 /// What the frame tells one connection of the tree, whichever transport carries it. A socket connection hears it as the
-/// frames of the `tree` namespace, which the dispatcher writes; an in-process shell hears it through its mailbox
-/// (`inproc_shell`). It is the one thing the two differ in: the attach, the detach and the transaction are this file's,
+/// frames of the `tree` namespace, which the dispatcher writes; an in-process plugin hears it through its mailbox
+/// (`inproc_plugin`). It is the one thing the two differ in: the attach, the detach and the transaction are this file's,
 /// for both.
 #[derive(Debug)]
 pub(crate) enum TreeDelivery {
@@ -101,7 +101,7 @@ struct TreeRoute {
     local: Mutex<BTreeMap<ClientId, Arc<dyn LocalSink>>>,
 }
 
-/// The shell's tree as the dispatcher sees it. Clones share one queue, one session and one
+/// The plugin's tree as the dispatcher sees it. Clones share one queue, one session and one
 /// serial.
 #[derive(Clone)]
 pub struct TreeHostHandle {
@@ -207,7 +207,7 @@ impl TreeHostHandle {
     }
 
     /// The hooks the Wayland session's frame runs the tree with. The frame publishes each batch
-    /// it applies; a batch goes to the shell's connection when one holds the tree.
+    /// it applies; a batch goes to the plugin's connection when one holds the tree.
     #[must_use]
     pub fn hooks(&self) -> TreeHooks {
         let host = self.clone();
@@ -224,7 +224,7 @@ impl TreeHostHandle {
                     (session.holder(), session.observers())
                 };
                 // An observer hears the changes in serial order and nothing else: the answers, events and
-                // chords of a batch are the shell's.
+                // chords of a batch are the plugin's.
                 if !batch.changes.is_empty() {
                     for observer in observers {
                         host.deliver(
@@ -245,7 +245,7 @@ impl TreeHostHandle {
     }
 
     /// Queues the attach of `client`. The frame decides it at the current serial and delivers the outcome and, on
-    /// success, the snapshot to send. A holder takes the tree; an observer only reads it and never moves where the shell
+    /// success, the snapshot to send. A holder takes the tree; an observer only reads it and never moves where the plugin
     /// places windows.
     pub fn attach(&self, client: ClientId, request_id: u64, is_owner: bool, mode: AttachMode) {
         let host = self.clone();
@@ -284,7 +284,7 @@ impl TreeHostHandle {
         };
         if released {
             let kept = Arc::clone(&shared);
-            self.queue.reap_shell_nodes(move || {
+            self.queue.reap_plugin_nodes(move || {
                 let session = lock(&kept);
                 session
                     .observers()
@@ -450,10 +450,10 @@ pub fn answer_payload(answer: &TreeAnswer) -> AnswerPayload {
     }
 }
 
-/// The end of one timed `set` of the shell, as the `track_ended` event: `completed` when it reached its target and
+/// The end of one timed `set` of the plugin, as the `track_ended` event: `completed` when it reached its target and
 /// `cancelled` for every other end.
 #[must_use]
-pub fn track_ended_payload(end: &ShellTrackEnd) -> TrackEndedPayload {
+pub fn track_ended_payload(end: &PluginTrackEnd) -> TrackEndedPayload {
     TrackEndedPayload {
         node: end.node.get(),
         property: end.key.clone(),
@@ -646,7 +646,7 @@ pub fn snapshot_payloads(snapshot: &TreeSnapshot) -> Vec<SnapshotPayload> {
 }
 
 /// One message of the `tree` namespace that a delivery becomes. The socket writes each as a frame
-/// ([`TreeMessage::into_envelope`]); an in-process shell reads each as a `TreeIncoming` (`inproc_shell`). The messages a
+/// ([`TreeMessage::into_envelope`]); an in-process plugin reads each as a `TreeIncoming` (`inproc_plugin`). The messages a
 /// delivery is, and the order they come in, are decided here once, for both.
 #[derive(Debug)]
 pub(crate) enum TreeMessage {
@@ -717,7 +717,7 @@ impl TreeMessage {
 impl TreeDelivery {
     /// What the connection is told, in the order it is told: a batch is its changes in the order they were applied, then
     /// each answer the frame settled, then each timed `set` that ended, then each event the frame delivered, one message
-    /// apiece; an attach is its answer and then the whole snapshot, so the shell has a whole tree before any change.
+    /// apiece; an attach is its answer and then the whole snapshot, so the plugin has a whole tree before any change.
     pub(crate) fn into_messages(self) -> Vec<TreeMessage> {
         match self {
             Self::Changed(batch) => {
@@ -780,7 +780,7 @@ mod tests {
     use prost::Message;
     use std::time::Instant;
 
-    /// A secret a shell would send as a call's text argument.
+    /// A secret a plugin would send as a call's text argument.
     const PASSWORD: &str = "correct-horse-battery-staple";
     const ROOT: NodeId = NodeId::new(1);
     const SEAT: NodeId = NodeId::new(0x200);

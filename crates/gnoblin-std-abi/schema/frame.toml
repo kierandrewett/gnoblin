@@ -2,11 +2,11 @@
 # window a frame.
 #
 # A frame is the surface round one window's content. The library makes one for each window while the decorations run (`decorations`), and
-# calls the shell's `frame` callback with the window and its frame to fill it: a shell reads the outlets it wants (`frame.top`, `frame.overlay`)
+# calls the plugin's `frame` callback with the window and its frame to fill it: a plugin reads the outlets it wants (`frame.top`, `frame.overlay`)
 # and adds canvases to them, or leaves the stock titlebar (`titlebar.fill`). The frame places its outlets from the window's size and its
 # inset, and tells the window's layout how much room it takes.
 #
-# A shell passes a window to a member of `decorations` as the core's `Client`. The window a frame or a closure tells the shell of is named by
+# A plugin passes a window to a member of `decorations` as the core's `Client`. The window a frame or a closure tells the plugin of is named by
 # its node number as text (`window_frame.client`), and the closures of this module are given a `frame_client`: what the window was when the
 # closure was called.
 namespace = "gnoblin.std"
@@ -16,13 +16,13 @@ title = "Window frames"
 
 # ---- enums ---------------------------------------------------------------------------------------------------------------------------
 
-# Who draws what a frame holds: `server` for a window the shell frames (it has edges and an inset), `layers` for a window that draws its own
+# Who draws what a frame holds: `server` for a window the plugin frames (it has edges and an inset), `layers` for a window that draws its own
 # frame or has none, which can still have an underlay and an overlay but no edge and no inset.
 [[enum]]
 name = "frame_kind"
 since = "0.2.0"
 values = [
-    # The shell frames the window: the frame has edges and an inset.
+    # The plugin frames the window: the frame has edges and an inset.
     "server",
     # The window draws its own frame or has none: only an underlay and an overlay.
     "layers",
@@ -165,7 +165,7 @@ type = "object:frame_client"
 name = "frame_refresh"
 since = "0.2.0"
 
-# A shell operation a click on a frame asks for: the window menu, or putting the window under the others, or minimising it.
+# A plugin operation a click on a frame asks for: the window menu, or putting the window under the others, or minimising it.
 [[callback]]
 name = "frame_action"
 since = "0.2.0"
@@ -175,7 +175,7 @@ since = "0.2.0"
 name = "client"
 type = "object:frame_client"
 
-# Maximises the window (`on` true) or restores it, as the shell does it.
+# Maximises the window (`on` true) or restores it, as the plugin does it.
 [[callback]]
 name = "frame_maximise"
 since = "0.2.0"
@@ -516,7 +516,7 @@ type = "string"
 since = "0.2.0"
 readonly = true
 
-# Whether the window has shell-drawn edges and an inset (`server`) or draws its own frame (`layers`).
+# Whether the window has plugin-drawn edges and an inset (`server`) or draws its own frame (`layers`).
 [[object.property]]
 name = "kind"
 type = "enum:frame_kind"
@@ -709,7 +709,7 @@ type = "object:frame_inset"
 # 
 # An outlet is hidden, and takes no room, while the window is fullscreen, while `hidden` is true and while `hide_when` answers true for the
 # window. It follows the window once a frame: put anything that reads the window into the canvases you add (their `refresh`) or into `on_refresh`,
-# and it is up to date without the shell running again.
+# and it is up to date without the plugin running again.
 [[object]]
 name = "outlet"
 since = "0.2.0"
@@ -901,7 +901,7 @@ name = "clear_size"
 since = "0.2.0"
 
 # The `underlay` behind a window's content and the `overlay` in front of it. A layer covers the whole frame and `bleed` pixels more on every
-# side, takes no room and takes no pointer: a canvas added to it has its `input` set to `false`, and a shell that wants one to take the pointer (a
+# side, takes no room and takes no pointer: a canvas added to it has its `input` set to `false`, and a plugin that wants one to take the pointer (a
 # badge to click) sets it back to `true` after `add`. The origin of its coordinates is its own corner, `bleed` pixels outside the frame's corner.
 # The frame's shape does not grow to meet it: rounded corners, borders and shadows follow the frame itself.
 [[object]]
@@ -1144,7 +1144,7 @@ since = "0.2.0"
 readonly = true
 
 # One of the window's three buttons as an icon: minimise, maximise or close. A left press does what the button says through the window's actions:
-# close fades the window out and closes it, maximise toggles it as the shell does, minimise hides it. The press does not reach the canvas under the
+# close fades the window out and closes it, maximise toggles it as the plugin does, minimise hides it. The press does not reach the canvas under the
 # button, so a button in a drag area is not a drag.
 [[object]]
 name = "window_button"
@@ -1471,7 +1471,7 @@ readonly = true
 
 # Gives every window a frame and fills it. A window the compositor told to be server-decorated gets a `server` frame with edges and an inset; any
 # other window gets a `layers` frame, which has the underlay and the overlay and no inset: a client that draws its own title bar (a GTK or Qt window,
-# foot) never gets a second bar over it. The compositor tells a client that asks for server-side that the server draws only while this shell has
+# foot) never gets a second bar over it. The compositor tells a client that asks for server-side that the server draws only while this plugin has
 # declared decorations, which `start` does.
 # 
 # A rule is tried in the order it was added: the first that matches a window decides how it is filled, or that it has no frame. Without a rule, or
@@ -1566,13 +1566,13 @@ name = "lower"
 type = "callback:frame_action"
 since = "0.2.0"
 
-# Maximises or restores the window as the shell does it, which leaves room for the frame. Left out the flag is written.
+# Maximises or restores the window as the plugin does it, which leaves room for the frame. Left out the flag is written.
 [[object.property]]
 name = "maximise"
 type = "callback:frame_maximise"
 since = "0.2.0"
 
-# Minimises the window as the shell does it: the keyboard focus goes to another window. Left out the flag is written.
+# Minimises the window as the plugin does it: the keyboard focus goes to another window. Left out the flag is written.
 [[object.property]]
 name = "minimise"
 type = "callback:frame_action"
@@ -1590,13 +1590,13 @@ name = "release"
 type = "callback:frame_press"
 since = "0.2.0"
 
-# Gives every window a frame, once, and declares to the compositor that this shell draws decorations. Calling it again changes nothing. It makes
+# Gives every window a frame, once, and declares to the compositor that this plugin draws decorations. Calling it again changes nothing. It makes
 # a frame for every window that exists and for each one that comes.
 [[object.method]]
 name = "start"
 since = "0.2.0"
 
-# Takes every frame away and declares that this shell no longer draws decorations.
+# Takes every frame away and declares that this plugin no longer draws decorations.
 [[object.method]]
 name = "stop"
 since = "0.2.0"
@@ -1707,7 +1707,7 @@ name = "client"
 type = "object:gnoblin.model.client"
 
 # Takes the frame of `client` away and makes it again, calling the fill again. A rule that reads the title or a fill that reads another property of
-# the window is decided when the frame is made, so a shell that wants it decided again calls this.
+# the window is decided when the frame is made, so a plugin that wants it decided again calls this.
 [[object.method]]
 name = "reframe"
 since = "0.2.0"

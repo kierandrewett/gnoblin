@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use gnoblin_compositor::inproc_shell::ShellReports;
+use gnoblin_compositor::inproc_plugin::PluginReports;
 use gnoblin_log::ProcessRole;
 use gnoblin_log::init::{Console, LogOptions, LogSettings, init};
 use gnoblin_tree_client::tree_mirror::{
@@ -82,7 +82,7 @@ impl TreeLink for InertTree {
 /// What the plugin reports to nobody.
 struct Nobody;
 
-impl ShellReports for Nobody {}
+impl PluginReports for Nobody {}
 
 /// Loads the module over the inert tree, prints the verdict and returns the exit code.
 pub(crate) fn serve(module: &PluginModule) -> i32 {

@@ -9,8 +9,8 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinDropFn, GnoblinInvokeFn};
 use super::Library;
 use super::cx::Cx;
 use super::object::{CtxState, Entry, Listener, Pending, State};
+use super::plugin::PluginImpl;
 use super::registry::{Inits, NativeBorrow};
-use super::shell::ShellImpl;
 use crate::catalog::{ClassDef, MemberDef};
 use crate::client::Api;
 use crate::error::{ErrorCode, Fail, Res};
@@ -18,7 +18,7 @@ use crate::value::{Callable, ClassId, MemberId, Obj, Timing, Val};
 use crate::wire::RawClosure;
 
 /// The most rounds of work one turn runs before it leaves the rest for the next: a listener that keeps asking for more must not hold
-/// the shell thread for ever.
+/// the plugin thread for ever.
 const MAX_ROUNDS: usize = 64;
 
 /// What a call is about.
@@ -64,12 +64,12 @@ impl Library {
     /// Runs `work` on the native state of an object of `class`, which `state` holds, for the length of one call about the object.
     ///
     /// A class with a state is borrowed for the whole call, as the member needs: a getter and a member registered `_ref` (`exclusive`
-    /// false) take a shared borrow, and these nest, so a closure of the shell that such a member runs may read the object's properties
+    /// false) take a shared borrow, and these nest, so a closure of the plugin that such a member runs may read the object's properties
     /// and call its other `_ref` members. A member that changes its state takes the unique borrow, and a second call about the same
     /// object while it runs, or a call to it while any borrow is held, is refused with `E_BUSY`: it would be a `&mut` that aliases
     /// another reference to a state the first may have half changed. A class registered with `()` for state has none to protect
     /// (`ClassImpl::stateless`), so the call takes no borrow and gets a `()` of its own. What runs inside the call may then call the
-    /// same object again, which is how the std library's `request_transition` runs the shell's callback and lets it read
+    /// same object again, which is how the std library's `request_transition` runs the plugin's callback and lets it read
     /// `gnoblin.workspaces`, another member of the object the call is about.
     fn with_native<R>(
         &self,
@@ -143,7 +143,7 @@ impl Library {
             abi::CLASS_HANDLE | abi::CLASS_SERVICE => {}
             abi::CLASS_INTERFACE => {
                 return Err(Fail::type_error(format!(
-                    "`{}` is an interface: a shell implements it with `implement`",
+                    "`{}` is an interface: a plugin implements it with `implement`",
                     def.name
                 )));
             }
@@ -182,7 +182,7 @@ impl Library {
         let obj = st.objects.borrow_mut().insert(Entry {
             class,
             state: Rc::new(RefCell::new(Box::new(()))),
-            shell: None,
+            plugin: None,
             refs: 0,
             parent: None,
             children: Vec::new(),
@@ -252,7 +252,7 @@ impl Library {
     }
 
     /// Takes the references one receiver is given with `values`, as a listener is given its own: for arguments the library passes to a
-    /// method the shell implements, from outside a call of the protocol (`Cx::hand_out_args` inside one).
+    /// method the plugin implements, from outside a call of the protocol (`Cx::hand_out_args` inside one).
     ///
     /// # Errors
     ///
@@ -282,7 +282,7 @@ impl Library {
         }
     }
 
-    /// The value that hands `obj` to the shell, with the reference it must release.
+    /// The value that hands `obj` to the plugin, with the reference it must release.
     pub(crate) fn handout(&self, st: &CtxState, obj: Obj) -> Res<Val> {
         let mut objects = st.objects.borrow_mut();
         let entry = objects.get_mut(obj).ok_or_else(|| Fail::stale("the object is gone"))?;
@@ -373,7 +373,7 @@ impl Library {
     }
 
     /// Removes `obj` and its descendants. What they held is dropped after every borrow is released, because dropping a closure runs
-    /// a shell's `drop_user`.
+    /// a plugin's `drop_user`.
     pub(crate) fn drop_object(&self, st: &Rc<CtxState>, obj: Obj) {
         let mut doomed = Vec::new();
         let mut stack = vec![obj];
@@ -615,7 +615,7 @@ impl Library {
         Ok(answer)
     }
 
-    // ---- listeners and the shell's implementations -------------------------------------------------------------------------
+    // ---- listeners and the plugin's implementations -------------------------------------------------------------------------
 
     /// Registers a listener of a signal or a property of `obj`. The library adopts `user` when this returns a registration.
     pub fn listen(
@@ -644,7 +644,7 @@ impl Library {
         if member as usize <= def.foreign_members
             && let Some((home, _)) = def.foreign_base()
         {
-            // A member of the base class: the base object's library hears it, and what it tells goes to the shell's closure.
+            // A member of the base class: the base object's library hears it, and what it tells goes to the plugin's closure.
             let (api, base) = self.forward(&st, ctx, obj)?;
             let closure = Rc::new(RawClosure::pending(invoke, user, drop_user));
             let run = Rc::clone(&closure);
@@ -747,7 +747,7 @@ impl Library {
         Ok(())
     }
 
-    /// Makes an object of the interface class `class` that runs in the shell.
+    /// Makes an object of the interface class `class` that runs in the plugin.
     pub fn implement(
         &self,
         ctx: GnoblinCtx,
@@ -761,7 +761,7 @@ impl Library {
         let def = self.class_def(class)?;
         if def.kind != abi::CLASS_INTERFACE {
             return Err(Fail::type_error(format!(
-                "`{}` is not an interface a shell can implement",
+                "`{}` is not an interface a plugin can implement",
                 def.name
             )));
         }
@@ -779,17 +779,17 @@ impl Library {
             .collect();
         if !missing.is_empty() {
             return Err(Fail::type_error(format!(
-                "`{}` needs the shell to implement {}",
+                "`{}` needs the plugin to implement {}",
                 def.name,
                 missing.join(", ")
             )));
         }
         // Nothing can fail from here: the object takes `user`.
-        let shell = Rc::new(ShellImpl::adopt(invoke, user, drop_user, implemented));
+        let plugin = Rc::new(PluginImpl::adopt(invoke, user, drop_user, implemented));
         let obj = st.objects.borrow_mut().insert(Entry {
             class,
             state: Rc::new(RefCell::new(Box::new(()))),
-            shell: Some(shell),
+            plugin: Some(plugin),
             refs: 1,
             parent: None,
             children: Vec::new(),
@@ -847,7 +847,7 @@ impl Library {
     }
 
     /// Runs what is queued: the signals and property changes go to their listeners, the tasks run. It is called from the turn the
-    /// library posted, on the shell thread, outside any call, so a listener may call anything.
+    /// library posted, on the plugin thread, outside any call, so a listener may call anything.
     pub fn flush(&self, ctx: GnoblinCtx) {
         let Ok(st) = self.state(ctx, false) else { return };
         for _ in 0..MAX_ROUNDS {

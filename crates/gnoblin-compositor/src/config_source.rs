@@ -16,9 +16,9 @@
 //!
 //! # Layering
 //!
-//! A shell can commit a document of its own (`config.commit`). The document the session applies is the shell's with every
+//! A plugin can commit a document of its own (`config.commit`). The document the session applies is the plugin's with every
 //! top-level section of `config.kdl` laid over it: a section is the unit a merge replaces, so a section `config.kdl` names
-//! is `config.kdl`'s whole, and a section it leaves out is the shell's. [`layer`] is that rule.
+//! is `config.kdl`'s whole, and a section it leaves out is the plugin's. [`layer`] is that rule.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -47,9 +47,9 @@ pub struct ConfigSource {
     /// What the last read said a change to could change the document.
     watch: WatchSet,
     /// Where the last accepted document is kept when there is no `config.kdl`.
-    shell_home: Option<DocumentHome>,
+    plugin_home: Option<DocumentHome>,
     /// The last-good store of the session, when it has one: a `config.kdl` that appears in a session that kept nothing for a
-    /// shell is filed in it.
+    /// plugin is filed in it.
     store: Option<Store>,
     /// Called between the steps of [`ConfigSource::read_steady`], so a test can change the file at a known moment of a read.
     #[cfg(test)]
@@ -77,7 +77,7 @@ impl ConfigSource {
             options,
             accepted: None,
             watch: WatchSet::default(),
-            shell_home: None,
+            plugin_home: None,
             store: None,
             #[cfg(test)]
             pause: None,
@@ -100,9 +100,9 @@ impl ConfigSource {
         std::fs::symlink_metadata(&self.path).is_ok()
     }
 
-    /// Where the last accepted document is kept when there is no `config.kdl`: what the shell that runs is filed under.
-    pub(crate) fn shell_home(&self) -> Option<&DocumentHome> {
-        self.shell_home.as_ref()
+    /// Where the last accepted document is kept when there is no `config.kdl`: what the plugin that runs is filed under.
+    pub(crate) fn plugin_home(&self) -> Option<&DocumentHome> {
+        self.plugin_home.as_ref()
     }
 
     /// Forgets the accepted document: the file is gone.
@@ -112,8 +112,8 @@ impl ConfigSource {
 
     /// Says where the last accepted document is kept when there is no `config.kdl`, so that deleting the file puts it back.
     #[must_use]
-    pub fn with_shell_home(mut self, home: Option<DocumentHome>) -> Self {
-        self.shell_home = home;
+    pub fn with_plugin_home(mut self, home: Option<DocumentHome>) -> Self {
+        self.plugin_home = home;
         self
     }
 
@@ -291,13 +291,13 @@ fn dropped_sections(lowered: &Value, salvaged: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The document a session applies: `shell`'s sections, with each section of `file` laid over them whole.
+/// The document a session applies: `plugin`'s sections, with each section of `file` laid over them whole.
 ///
 /// # Errors
 ///
 /// The report of validation, when the layered document is refused.
-pub(crate) fn layer(shell: Option<&Value>, file: Option<&Value>) -> Result<Config, Report> {
-    let mut sections: BTreeMap<String, Value> = shell.and_then(Value::as_table).cloned().unwrap_or_default();
+pub(crate) fn layer(plugin: Option<&Value>, file: Option<&Value>) -> Result<Config, Report> {
+    let mut sections: BTreeMap<String, Value> = plugin.and_then(Value::as_table).cloned().unwrap_or_default();
     if let Some(file) = file.and_then(Value::as_table) {
         for (name, value) in file {
             sections.insert(name.clone(), value.clone());
@@ -315,21 +315,21 @@ mod tests {
     }
 
     #[test]
-    fn a_section_of_the_file_replaces_the_shells_whole_and_the_rest_is_the_shells() {
-        let shell = config(r#"{"cursor":{"theme":"Adwaita","size":32},"keyring":{"enabled":false}}"#);
+    fn a_section_of_the_file_replaces_the_plugins_whole_and_the_rest_is_the_plugins() {
+        let plugin = config(r#"{"cursor":{"theme":"Adwaita","size":32},"keyring":{"enabled":false}}"#);
         let file = config(r#"{"cursor":{"size":48}}"#);
-        let layered = layer(Some(shell.document()), Some(file.document())).expect("valid");
+        let layered = layer(Some(plugin.document()), Some(file.document())).expect("valid");
         let cursor = layered.cursor.expect("the cursor section");
         assert_eq!(cursor.size, Some(48));
         assert_eq!(
             cursor.theme, None,
             "the section is the file's whole, not a merge of keys"
         );
-        assert_eq!(layered.keyring.expect("the shell's section").enabled, Some(false));
+        assert_eq!(layered.keyring.expect("the plugin's section").enabled, Some(false));
     }
 
     #[test]
-    fn with_no_shell_the_file_is_the_document_and_with_no_file_the_shell_is() {
+    fn with_no_plugin_the_file_is_the_document_and_with_no_file_the_plugin_is() {
         let file = config(r#"{"cursor":{"size":48}}"#);
         assert_eq!(
             layer(None, Some(file.document())).expect("valid").document(),
@@ -417,7 +417,7 @@ mod tests {
         let source = ConfigSource::new(path, Options::default());
         assert!(
             source.exists(),
-            "the loader says what is wrong with it; falling through to a shell would hide it"
+            "the loader says what is wrong with it; falling through to a plugin would hide it"
         );
     }
 

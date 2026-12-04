@@ -3,13 +3,13 @@
 //! An *output profile* is a persistent selector for one monitor (by connector, make, model or serial) and the settings it gets when it
 //! is connected, and again when it returns. A *display* is one viewport presented on one output (`single`), copied to several
 //! (`mirror`) or stretched over their union (`span`); its selectors are profiles or outputs. The library gives every output that no
-//! display of the shell presents a `single` display of its own, so the list of displays always says what each monitor shows.
+//! display of the plugin presents a `single` display of its own, so the list of displays always says what each monitor shows.
 //!
 //! Reconciling (`reflow`) is what `display_manager/manager.ts` was: apply the profiles, settle who presents which output, and enact
 //! each display. The output requests it sends go to the compositor's `screen` node as one `apply` call each, the way a script's own
 //! `Output.apply` does, and the answers come back through the core: a refusal is named by the profile (`outputs.profiles.DP-1.scale:
-//! ...`), an answer reaches the shell as an event, and an output that has a request in flight is not asked again until it is answered.
-//! Everything the shell hears (the lists changed, an answer arrived, a sentence for its diagnostics) is an event of the root
+//! ...`), an answer reaches the plugin as an event, and an output that has a request in flight is not asked again until it is answered.
+//! Everything the plugin hears (the lists changed, an answer arrived, a sentence for its diagnostics) is an event of the root
 //! collection of outputs.
 
 use std::collections::{HashMap, HashSet};
@@ -113,7 +113,7 @@ pub(crate) struct DisplayRec {
     pub(crate) wanted: Option<Id>,
     /// The workspace last assigned or last seen shown.
     pub(crate) content: Option<Id>,
-    /// The viewport the display shows, once the shell has one for it.
+    /// The viewport the display shows, once the plugin has one for it.
     pub(crate) viewport: Option<Vid>,
     /// The mirrors this display made: output and what it mirrors.
     mirrored: Vec<(NodeId, NodeId)>,
@@ -128,7 +128,7 @@ pub(crate) struct Displays {
     pub(crate) profile_list: Vec<Hid>,
     pub(crate) displays: HashMap<Hid, DisplayRec>,
     pub(crate) display_list: Vec<Hid>,
-    /// The viewports the shell made, by the library's own id.
+    /// The viewports the plugin made, by the library's own id.
     pub(crate) viewports: HashMap<Vid, ViewportRec>,
     /// How many displays were named `display-N` for want of an id.
     pub(crate) numbered: u64,
@@ -215,7 +215,7 @@ fn placed(side: NeighbourSide, align: u32, target: (f64, f64, f64, f64), size: (
     }
 }
 
-/// The compositor answered a request the library sent for `output`: the request is no longer in flight, the shell hears the answer, and
+/// The compositor answered a request the library sent for `output`: the request is no longer in flight, the plugin hears the answer, and
 /// a refusal is a sentence for its diagnostics under the name of what asked.
 fn answered(ctx: gnoblin_core_abi::GnoblinCtx, output: NodeId, path: &str, refusal: Option<String>) {
     let Some(std) = state::find(ctx) else {
@@ -245,14 +245,14 @@ fn answered(ctx: gnoblin_core_abi::GnoblinCtx, output: NodeId, path: &str, refus
 }
 
 impl State {
-    // ---- the shell's side of it ----------------------------------------------------------------------------------------
+    // ---- the plugin's side of it ----------------------------------------------------------------------------------------
 
     fn announce_displays(&mut self) {
         let root = self.roots[1];
         self.notices.push(Notice::new(abi::STD_EVENT_DISPLAYS, 0, vec![root]));
     }
 
-    /// A sentence for the shell's diagnostics, once.
+    /// A sentence for the plugin's diagnostics, once.
     pub(crate) fn note(&mut self, text: String) {
         if !self.disp.said.insert(text.clone()) {
             return;
@@ -980,7 +980,7 @@ impl State {
         }
     }
 
-    /// The lists and what each display presents, to tell whether a reflow changed anything the shell reads.
+    /// The lists and what each display presents, to tell whether a reflow changed anything the plugin reads.
     fn display_signature(&self) -> Vec<(Hid, Vec<NodeId>)> {
         self.disp
             .display_list

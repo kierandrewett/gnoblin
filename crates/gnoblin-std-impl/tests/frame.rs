@@ -1,15 +1,15 @@
 #![allow(unsafe_code)]
 //! The window frame of `libgnoblin-std`, held to what the frame and titlebar of the removed TypeScript library did.
 //!
-//! Each test replays a recorded `frame_*` scenario of the TypeScript library as a shell written over the object protocol: the same
+//! Each test replays a recorded `frame_*` scenario of the TypeScript library as a plugin written over the object protocol: the same
 //! decorations started with the same fill, the same windows opened by the fake compositor in the same order, the same pointer events and
 //! the same steps. What the fixture recorded of the TypeScript run is what the native run must find at every step (`rig.rs` says what is
-//! compared): the log, the nodes the shell made whole, the snapshots of the trees and the bytes of every paint list.
+//! compared): the log, the nodes the plugin made whole, the snapshots of the trees and the bytes of every paint list.
 //!
 //! The windows' policy is the policy lane's (NpStdPolicy), not the frame's. The replay does what the TypeScript library's policy did at
-//! the moments the scenarios needed it, as a shell that keeps its own policy would write it: the seat's focus goes to a window that opens
+//! the moments the scenarios needed it, as a plugin that keeps its own policy would write it: the seat's focus goes to a window that opens
 //! or that a button went down on, `maximize` and `unmaximize` fill the work area less the frame and put the window back, and `minimize`
-//! passes the focus on. They are the shell's closures (`Shell::hooks`), the `press`, `maximise`, `minimise`, `lower` and `menu` hooks of
+//! passes the focus on. They are the plugin's closures (`Plugin::hooks`), the `press`, `maximise`, `minimise`, `lower` and `menu` hooks of
 //! the decorations.
 //!
 //! **Allowances of the replay**, each with its reason where it is made:
@@ -39,7 +39,7 @@ use rig::{LEFT, MIDDLE, RIGHT, Rig, W, b, callback, client_of, d, en, js, t};
 
 type Comp = gnoblin_testkit::compositor::FakeCompositor;
 
-// ---- the shell's side -----------------------------------------------------------------------------------------------------------
+// ---- the plugin's side -----------------------------------------------------------------------------------------------------------
 
 fn desktop(name: &'static str) -> Rig {
     Rig::new(name, 1000.0, 800.0)
@@ -57,7 +57,7 @@ fn wrap(api: Api, value: &Val) -> W {
     }
 }
 
-/// Makes an object of `class` with `inits`, as a shell's `new Class({..})`.
+/// Makes an object of `class` with `inits`, as a plugin's `new Class({..})`.
 fn make(api: Api, class: &str, inits: &[(&str, Val)]) -> W {
     let class_id = api.class(class).expect("the class");
     let mut ids = Vec::new();
@@ -92,7 +92,7 @@ fn function(api: Api, class: &str, name: &str, args: &[Val]) -> Val {
         .unwrap_or_else(|fail| panic!("{name}: {fail}"))
 }
 
-/// A property read that may fail, as a shell's `try { frame.top } catch`.
+/// A property read that may fail, as a plugin's `try { frame.top } catch`.
 fn try_get(w: &W, name: &str) -> Result<Val, Fail> {
     let member = w.api.member(w.class, MEMBER_PROPERTY, name)?;
     w.api.get(w.obj, member)
@@ -178,23 +178,23 @@ impl Policy {
     }
 }
 
-/// What the decorations run: the shell's decorations object, the policy of the windows and the clock.
-struct Shell {
+/// What the decorations run: the plugin's decorations object, the policy of the windows and the clock.
+struct Plugin {
     deco: W,
     clock: Rc<Cell<f64>>,
     core: Api,
 }
 
-impl Shell {
+impl Plugin {
     /// `startDecorations(options)` of the TypeScript library: the hooks of the policy and `setup`, then `start`.
-    fn start(rig: &mut Rig, setup: impl FnOnce(&W)) -> Shell {
+    fn start(rig: &mut Rig, setup: impl FnOnce(&W)) -> Plugin {
         let deco = make(rig.api, "decorations", &[]);
         let clock = Rc::new(Cell::new(0.0));
-        Shell::hooks(rig, &deco, &clock);
+        Plugin::hooks(rig, &deco, &clock);
         setup(&deco);
         deco.call("start", &[]);
         rig.settle();
-        Shell {
+        Plugin {
             deco,
             clock,
             core: rig.core,
@@ -260,7 +260,7 @@ impl Shell {
         rig.function("ui", "on_request", &[answer]);
     }
 
-    /// The clock the actions are timed by moves on with the shell's.
+    /// The clock the actions are timed by moves on with the plugin's.
     fn advance(&self, rig: &mut Rig, ms: u64) {
         self.clock.set(self.clock.get() + ms as f64);
         rig.advance(ms);
@@ -391,7 +391,7 @@ fn server_only(frame: &W) -> bool {
 fn zones() {
     let mut rig = desktop("frame_zones");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -424,7 +424,7 @@ fn zones() {
 fn stock_parts() {
     let mut rig = desktop("frame_parts");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -474,7 +474,7 @@ fn stock_parts() {
 #[test]
 fn stock_titlebar() {
     let mut rig = desktop("frame_titlebar");
-    let shell = Shell::start(&mut rig, |_| {});
+    let plugin = Plugin::start(&mut rig, |_| {});
     rig.step("boot");
     open(&mut rig, 3, "terminal", "foot");
     rig.answer_measures();
@@ -540,18 +540,18 @@ fn stock_titlebar() {
     pointer(&mut rig, close, "press", 4.0, 4.0, LEFT);
     log_states(&rig, &[3]);
     rig.step("close_pressed");
-    shell.advance(&mut rig, 100);
+    plugin.advance(&mut rig, 100);
     log_states(&rig, &[3]);
     rig.step("fading");
-    shell.advance(&mut rig, 100);
+    plugin.advance(&mut rig, 100);
     log_states(&rig, &[3]);
     rig.step("fade_ended");
-    shell.advance(&mut rig, 1500);
+    plugin.advance(&mut rig, 1500);
     log_states(&rig, &[3]);
     rig.step("restored_after_staying");
     pointer(&mut rig, close, "press", 4.0, 4.0, LEFT);
     pointer(&mut rig, close, "press", 4.0, 4.0, LEFT);
-    shell.advance(&mut rig, 200);
+    plugin.advance(&mut rig, 200);
     rig.step("close_twice");
     rig.external_destroy(3);
     rig.settle();
@@ -563,7 +563,7 @@ fn stock_titlebar() {
 #[test]
 fn titlebar_clicks_and_drag() {
     let mut rig = desktop("frame_titlebar_clicks");
-    let shell = Shell::start(&mut rig, |_| {});
+    let plugin = Plugin::start(&mut rig, |_| {});
     rig.step("boot");
     // A press on the bar itself: the stock titlebar is a drag area, and a press on its title reaches it too.
     open(&mut rig, 3, "terminal", "foot");
@@ -577,13 +577,13 @@ fn titlebar_clicks_and_drag() {
     rig.step("dragged");
     pointer(&mut rig, drag, "release", 50.0, 25.0, LEFT);
     rig.step("released");
-    shell.advance(&mut rig, 1000);
+    plugin.advance(&mut rig, 1000);
     pointer(&mut rig, drag, "press", 20.0, 10.0, LEFT);
-    shell.advance(&mut rig, 200);
+    plugin.advance(&mut rig, 200);
     pointer(&mut rig, drag, "press", 20.0, 10.0, LEFT);
     log_states_plain(&rig);
     rig.step("double_click_toggles_maximise");
-    shell.advance(&mut rig, 1000);
+    plugin.advance(&mut rig, 1000);
     pointer(&mut rig, drag, "press", 20.0, 10.0, MIDDLE);
     rig.step("middle_click_lowers");
     // Allowance 1: the next step of the fixture opens the window menu, which is the menus lane's.
@@ -615,7 +615,7 @@ fn layers_of_a_client_drawn_window() {
     let mut rig = desktop("frame_layers");
     let api = rig.api;
     let log = Rc::clone(&rig.log);
-    let shell = Shell::start(&mut rig, |deco| {
+    let plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -658,7 +658,7 @@ fn layers_of_a_client_drawn_window() {
     });
     rig.step("boot");
     open_decorated(&mut rig, 3, "term", "foot", "client");
-    shell.log_inset_record(&rig);
+    plugin.log_inset_record(&rig);
     rig.step("opened");
     rig.tree("frame", 3);
     rig.paint("layers", 3);
@@ -669,7 +669,7 @@ fn layers_of_a_client_drawn_window() {
 fn a_ring_in_the_overlay() {
     let mut rig = desktop("frame_ring");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -729,8 +729,8 @@ fn four_sides(deco: &W, api: Api) {
 }
 
 /// The log entries `inset` and `bounds` of the four-sides scenario.
-fn log_inset_and_bounds(rig: &Rig, shell: &Shell) {
-    shell.log_inset(rig);
+fn log_inset_and_bounds(rig: &Rig, plugin: &Plugin) {
+    plugin.log_inset(rig);
     log_bounds(rig);
 }
 
@@ -738,41 +738,41 @@ fn log_inset_and_bounds(rig: &Rig, shell: &Shell) {
 fn four_edges() {
     let mut rig = desktop("frame_four_edges");
     let api = rig.api;
-    let shell = Shell::start(&mut rig, |deco| four_sides(deco, api));
+    let plugin = Plugin::start(&mut rig, |deco| four_sides(deco, api));
     rig.step("boot");
     open(&mut rig, 3, "term", "foot");
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("opened");
     rig.tree("frame", 3);
     set(&mut rig, 3, "fullscreen", MirrorValue::Bool(true));
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("fullscreen");
     rig.tree("frame", 3);
     set(&mut rig, 3, "fullscreen", MirrorValue::Bool(false));
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("windowed");
     request(&mut rig, 3, "maximize");
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("maximised");
     rig.tree("frame", 3);
     request(&mut rig, 3, "unmaximize");
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("unmaximised");
     move_to(&mut rig, 3, [300.0, 200.0, 400.0, 300.0]);
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("moved");
     set(&mut rig, 3, "decoration", MirrorValue::Text("client".to_owned()));
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("client_drawn");
     rig.tree("frame", 3);
     set(&mut rig, 3, "decoration", MirrorValue::Text("server".to_owned()));
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("server_drawn");
     rig.tree("frame", 3);
     move_to(&mut rig, 3, [600.0, 500.0, 400.0, 300.0]);
     set(&mut rig, 3, "decoration", MirrorValue::Text("client".to_owned()));
     set(&mut rig, 3, "decoration", MirrorValue::Text("server".to_owned()));
-    log_inset_and_bounds(&rig, &shell);
+    log_inset_and_bounds(&rig, &plugin);
     rig.step("kept_inside_the_area");
     rig.external_destroy(3);
     rig.settle();
@@ -781,7 +781,7 @@ fn four_edges() {
     rig.finish();
 }
 
-/// `c.bounds = rect; c.floatingBounds = { ...rect }`: the shell places the window and says where it floats.
+/// `c.bounds = rect; c.floatingBounds = { ...rect }`: the plugin places the window and says where it floats.
 fn move_to(rig: &mut Rig, node: u64, [x, y, width, height]: [f64; 4]) {
     for (key, value) in [("x", x), ("y", y), ("width", width), ("height", height)] {
         rig.external(node, key, MirrorValue::Double(value));
@@ -824,7 +824,7 @@ fn edge_size_changes() {
     let top = Rc::new(RefCell::new(None::<W>));
     let held = Rc::clone(&top);
     master_stack_workspace(api);
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -855,7 +855,7 @@ fn edge_size_changes() {
 fn snapped_frames() {
     let mut rig = desktop("frame_tiled_and_snapped");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| four_sides(deco, api));
+    let _plugin = Plugin::start(&mut rig, |deco| four_sides(deco, api));
     rig.step("boot");
     open_decorated(&mut rig, 3, "term", "foot", "client");
     let state = wrap(api, &function(api, "client_state", "of", &[rig.client(3)]));
@@ -879,7 +879,7 @@ fn tiled_frames() {
     let mut rig = desktop("frame_tiled");
     let api = rig.api;
     master_stack_workspace(api);
-    let _shell = Shell::start(&mut rig, |deco| four_sides(deco, api));
+    let _plugin = Plugin::start(&mut rig, |deco| four_sides(deco, api));
     rig.step("boot");
     open_decorated(&mut rig, 3, "term", "foot", "client");
     log_all_bounds(&rig, &[3]);
@@ -898,7 +898,7 @@ fn tiled_frames() {
 fn drag_areas_and_resize_handles() {
     let mut rig = desktop("frame_handles");
     let api = rig.api;
-    let shell = Shell::start(&mut rig, |deco| {
+    let plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -927,7 +927,7 @@ fn drag_areas_and_resize_handles() {
             }),
         );
     });
-    let _ = shell;
+    let _ = plugin;
     rig.step("boot");
     open(&mut rig, 3, "term", "foot");
     log_bounds(&rig);
@@ -961,7 +961,7 @@ fn drag_areas_and_resize_handles() {
 #[test]
 fn resize_handles_round_the_frame() {
     let mut rig = desktop("frame_resize_handles");
-    let _shell = Shell::start(&mut rig, |deco| deco.set("resize_handles", d(6.0)));
+    let _plugin = Plugin::start(&mut rig, |deco| deco.set("resize_handles", d(6.0)));
     rig.step("boot");
     open(&mut rig, 3, "term", "foot");
     log_bounds(&rig);
@@ -982,7 +982,7 @@ fn resize_handles_round_the_frame() {
 fn who_gets_a_frame() {
     let mut rig = desktop("frame_rules");
     let api = rig.api;
-    let shell = Shell::start(&mut rig, |deco| {
+    let plugin = Plugin::start(&mut rig, |deco| {
         deco.call("rule", &[t("mpv"), Val::None, Val::None, Val::None]);
         deco.call(
             "rule",
@@ -1006,7 +1006,7 @@ fn who_gets_a_frame() {
     open(&mut rig, 4, "files", "org.example.Files");
     open(&mut rig, 5, "scratch", "foot");
     open(&mut rig, 6, "plain", "foot");
-    let tops: Vec<Value> = (3..=6).map(|id| js(inset_of(&shell.inset(id))[0])).collect();
+    let tops: Vec<Value> = (3..=6).map(|id| js(inset_of(&plugin.inset(id))[0])).collect();
     rig.rec("tops", Value::Array(tops));
     rig.step("opened");
     for id in [3, 4, 5, 6] {
@@ -1019,7 +1019,7 @@ fn who_gets_a_frame() {
 fn a_fill_that_throws() {
     let mut rig = desktop("frame_fill_throws");
     let api = rig.api;
-    let shell = Shell::start(&mut rig, |deco| {
+    let plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1033,7 +1033,7 @@ fn a_fill_that_throws() {
     });
     rig.step("boot");
     open(&mut rig, 3, "term", "foot");
-    shell.log_inset_record(&rig);
+    plugin.log_inset_record(&rig);
     rig.step("opened");
     rig.tree("window", 3);
     rig.finish();
@@ -1045,7 +1045,7 @@ fn a_fill_runs_again_when_the_kind_changes() {
     let api = rig.api;
     let fills = Rc::new(RefCell::new(Vec::<String>::new()));
     let held = Rc::clone(&fills);
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1083,7 +1083,7 @@ fn a_canvas_that_follows_the_focus() {
     let mut rig = desktop("frame_bound_node");
     let api = rig.api;
     let comp = rig.comp.clone();
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1128,7 +1128,7 @@ fn a_canvas_that_follows_the_focus() {
 fn recipe_buttons_on_the_left() {
     let mut rig = desktop("frame_recipe_buttons_left");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1173,7 +1173,7 @@ fn recipe_buttons_on_the_left() {
 fn recipe_glow_and_ring() {
     let mut rig = desktop("frame_recipe_glow");
     let api = rig.api;
-    let _shell = Shell::start(&mut rig, |deco| {
+    let _plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1222,7 +1222,7 @@ fn recipe_status_strip() {
     let mut rig = desktop("frame_recipe_status_strip");
     let api = rig.api;
     let comp = rig.comp.clone();
-    let shell = Shell::start(&mut rig, |deco| {
+    let plugin = Plugin::start(&mut rig, |deco| {
         deco.set(
             "frame",
             callback(move |args| {
@@ -1273,7 +1273,7 @@ fn recipe_status_strip() {
     rig.step("boot");
     open(&mut rig, 3, "term", "foot");
     rig.answer_measures();
-    shell.log_inset(&rig);
+    plugin.log_inset(&rig);
     rig.step("opened");
     rig.tree("frame", 3);
     rig.paint("strip", 3);
@@ -1284,7 +1284,7 @@ fn recipe_status_strip() {
     rig.step("handle_dragged");
     rig.paint("strip_after_resize", 3);
     request(&mut rig, 3, "maximize");
-    shell.log_inset(&rig);
+    plugin.log_inset(&rig);
     rig.step("maximised");
     rig.finish();
 }
@@ -1294,32 +1294,32 @@ fn recipe_status_strip() {
 #[test]
 fn seat_actions() {
     let mut rig = Rig::scratch(1000.0, 800.0);
-    let shell = Shell::start(&mut rig, |_| {});
+    let plugin = Plugin::start(&mut rig, |_| {});
     open(&mut rig, 3, "terminal", "foot");
     let drag = under(&rig, 3, &[0, 0]);
-    let click = |rig: &mut Rig, shell: &Shell, button: u64| {
-        shell.advance(rig, 1000);
+    let click = |rig: &mut Rig, plugin: &Plugin, button: u64| {
+        plugin.advance(rig, 1000);
         pointer(rig, drag, "press", 20.0, 10.0, button);
     };
-    let double = |rig: &mut Rig, shell: &Shell| {
-        shell.advance(rig, 1000);
+    let double = |rig: &mut Rig, plugin: &Plugin| {
+        plugin.advance(rig, 1000);
         pointer(rig, drag, "press", 20.0, 10.0, LEFT);
-        shell.advance(rig, 100);
+        plugin.advance(rig, 100);
         pointer(rig, drag, "press", 20.0, 10.0, LEFT);
     };
     // The stock actions: a double click maximises, a right click opens the menu (the hook does nothing here), a middle click lowers.
-    double(&mut rig, &shell);
+    double(&mut rig, &plugin);
     assert_eq!(rig.comp.flag(3, "maximised"), Some(true));
-    click(&mut rig, &shell, MIDDLE);
-    click(&mut rig, &shell, RIGHT);
+    click(&mut rig, &plugin, MIDDLE);
+    click(&mut rig, &plugin, RIGHT);
     rig.external(21, "double_click", MirrorValue::Text("minimize".to_owned()));
     rig.external(21, "middle_click", MirrorValue::Text("none".to_owned()));
     rig.external(21, "right_click", MirrorValue::Text("toggle-maximize".to_owned()));
     rig.settle();
-    double(&mut rig, &shell);
+    double(&mut rig, &plugin);
     assert_eq!(rig.comp.flag(3, "minimised"), Some(true), "double click minimises");
-    click(&mut rig, &shell, MIDDLE);
-    click(&mut rig, &shell, RIGHT);
+    click(&mut rig, &plugin, MIDDLE);
+    click(&mut rig, &plugin, RIGHT);
     assert_eq!(
         rig.comp.flag(3, "maximised"),
         Some(false),
@@ -1328,7 +1328,7 @@ fn seat_actions() {
     rig.external(21, "double_click", MirrorValue::Text("bogus".to_owned()));
     rig.settle();
     let _ = rig.reported();
-    double(&mut rig, &shell);
+    double(&mut rig, &plugin);
     let lines = rig.reported();
     assert!(
         lines

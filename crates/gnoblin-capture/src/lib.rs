@@ -173,7 +173,7 @@
 //! ## Secure content
 //!
 //! 30. **A secure window's pixels reach a capture.** Output, window, GPU and software, a subsurface that hangs past it, a
-//!     View over it, a View of it and a PNG of it: `a_window_the_shell_marks_secure_is_masked_in_its_capture`,
+//!     View over it, a View of it and a PNG of it: `a_window_the_plugin_marks_secure_is_masked_in_its_capture`,
 //!     `a_secure_window_masks_a_subsurface_hanging_past_it_in_a_capture_of_the_output`,
 //!     `a_secure_window_is_masked_in_a_gpu_capture`, `a_view_of_a_secure_window_is_masked_in_a_capture_of_the_output`
 //!     (`tests/capture.rs`, `tests/dmabuf_capture.rs`), `a_png_of_a_view_holds_none_of_a_secure_windows_pixels`,
@@ -186,7 +186,7 @@
 //!     arrives after it, and a clear shows the window again only through a new frame:
 //!     `a_cast_of_a_view_ends_when_a_window_in_it_is_marked_secure`,
 //!     `a_mark_ends_the_cast_and_nothing_with_the_window_arrives_after_the_acknowledgement` (`tests/view_capture_e2e.rs`) and
-//!     `a_shell_that_clears_the_secure_mark_unmasks_the_window` (`tests/capture.rs`).
+//!     `a_plugin_that_clears_the_secure_mark_unmasks_the_window` (`tests/capture.rs`).
 //! 33. **The `omit` treatment is wrong.** It draws nothing for the node and shows the underlay, by design:
 //!     `a_capture_omits_a_secure_layer_when_the_session_says_so` (`gnoblin-backend`) and
 //!     `a_secure_window_is_omitted_from_a_gpu_capture_when_the_treatment_says_so` (`tests/dmabuf_capture.rs`).

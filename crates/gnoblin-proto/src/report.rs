@@ -97,7 +97,7 @@ pub enum Line {
         revision: u64,
         /// The entry's name, the key of its table in the configuration.
         name: String,
-        /// The program and its arguments, run directly without a shell.
+        /// The program and its arguments, run directly without a plugin.
         command: Vec<String>,
     },
     /// The compositor's X11 state for configuration `revision`: `pending` while it runs an X

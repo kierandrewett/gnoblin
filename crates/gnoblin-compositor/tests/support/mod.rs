@@ -20,7 +20,7 @@
 pub mod ei;
 pub mod lock;
 pub mod pipewire;
-pub mod shell;
+pub mod plugin;
 pub mod tree;
 
 use std::io::Write as _;
@@ -1108,7 +1108,7 @@ pub fn listed_titles(session: &Session) -> Vec<String> {
 }
 
 /// A client that asks the session to lock through `ext_session_lock_manager_v1`, as a lock screen does.
-/// It only requests the lock; the session's answer is what the test observes in the shell.
+/// It only requests the lock; the session's answer is what the test observes in the plugin.
 pub struct Locker {
     _connection: WaylandConnection,
     queue: EventQueue<LockerApp>,

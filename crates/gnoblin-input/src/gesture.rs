@@ -32,7 +32,7 @@
 //! movement decides and the answer does not depend on the order two equal movements
 //! happened to arrive in. [`GestureKind::Swipe`] wins a tie. A swipe whose starting
 //! centroid was inside the band of [`GestureConfig::edge`] is reported with that
-//! [`Edge`], which is what lets a shell treat an edge swipe as its own gesture.
+//! [`Edge`], which is what lets a plugin treat an edge swipe as its own gesture.
 //!
 //! # Travel and thresholds
 //!
@@ -200,7 +200,7 @@ impl GesturePath {
 #[derive(Clone, Debug, PartialEq)]
 pub enum GestureEvent {
     /// A gesture was recognised. From here until the end or cancel it owns the
-    /// movement, so a shell can animate without another handler also consuming it.
+    /// movement, so a plugin can animate without another handler also consuming it.
     Begin {
         /// When it began, on the caller's clock.
         tick: Tick,
@@ -549,7 +549,7 @@ impl Recogniser {
     /// Retire a stream or a gather that stopped advancing.
     ///
     /// The caller runs this once per tick. A stream that stopped advancing is cancelled
-    /// so a shell animation ends; a gather whose contacts went quiet is dropped so the
+    /// so a plugin animation ends; a gather whose contacts went quiet is dropped so the
     /// next contact starts cleanly.
     pub fn expire(&mut self, tick: Tick) -> Option<GestureEvent> {
         if let Some(stream) = self.stream() {

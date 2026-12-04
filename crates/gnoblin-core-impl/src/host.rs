@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use std::path::Path;
 
-use gnoblin_compositor::inproc_shell::ShellReports;
+use gnoblin_compositor::inproc_plugin::PluginReports;
 use gnoblin_core_abi::{GnoblinApi, GnoblinCtx};
 pub use gnoblin_plugin_host::generation::{PluginId, PluginRef};
 use gnoblin_plugin_host::native::NativeLoader;
@@ -300,7 +300,7 @@ pub(crate) fn request_exit(ctx: GnoblinCtx, code: i32) -> i32 {
 /// Gives the plugin thread where its reports to the guardian go: `report_config` and `report_config_rejected` of the table, and the
 /// host's own `ready`. Call it on the plugin thread, as [`set_tree_link_provider`]. A plugin run with no guardian to tell reports
 /// nothing.
-pub fn set_reports(reports: std::sync::Arc<dyn ShellReports>) {
+pub fn set_reports(reports: std::sync::Arc<dyn PluginReports>) {
     crate::session::with(|session| session.set_reports(reports));
 }
 

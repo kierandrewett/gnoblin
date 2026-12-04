@@ -1,7 +1,7 @@
 //! Workspaces and the membership of clients in them.
 //!
 //! A workspace is a place windows are laid out in. The compositor does not know it: the library makes it, keeps its clients as a
-//! collection the shell may change, and calls its layout when it changes. Removing a workspace, or a window from one, never closes
+//! collection the plugin may change, and calls its layout when it changes. Removing a workspace, or a window from one, never closes
 //! the window. This is `host/workspace.ts`, `workspaces.ts` and `membership.ts` of the TypeScript library.
 //!
 //! [`Workspace`] keeps its fields to itself. What a caller may do is an operation that keeps the workspace's rules:
@@ -81,7 +81,7 @@ impl Workspace {
         }
     }
 
-    /// The id the shell gave the workspace.
+    /// The id the plugin gave the workspace.
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
@@ -217,7 +217,7 @@ impl State {
     }
 
     /// Gives the workspace `layout`. The layout it had goes to the graveyard, dropped at the next turn outside every borrow (dropping a
-    /// foreign one runs the shell's `drop_user`), and the workspace is laid out again by the new one.
+    /// foreign one runs the plugin's `drop_user`), and the workspace is laid out again by the new one.
     pub(crate) fn set_layout(&mut self, workspace: Id, layout: Rc<LayoutObj>) -> Res<()> {
         let old = self.workspace_mut(workspace)?.replace_layout(layout);
         self.graveyard.push(old);
@@ -413,7 +413,7 @@ impl State {
         }
     }
 
-    /// A shell that declared no workspace gets one floating `desktop`, so there is always somewhere for a window to go.
+    /// A plugin that declared no workspace gets one floating `desktop`, so there is always somewhere for a window to go.
     pub(crate) fn ensure_default_workspace(&mut self) -> Res<()> {
         if !self.workspaces.is_empty() {
             return Ok(());
@@ -423,8 +423,8 @@ impl State {
         self.add_workspace(workspace)
     }
 
-    /// The desktop begins: a shell that declared no workspace gets its floating `desktop`, the windows that wait for a workspace join
-    /// one, and what a reload handed over (`carry`) is given back. It happens once, when the engine of a script shell says its entry has
+    /// The desktop begins: a plugin that declared no workspace gets its floating `desktop`, the windows that wait for a workspace join
+    /// one, and what a reload handed over (`carry`) is given back. It happens once, when the engine of a script plugin says its entry has
     /// loaded (the table's `begin_desktop`) or at the first turn, whichever comes first; a library that is not a desktop does nothing.
     /// A failure to make the default workspace is returned after the windows were given what workspaces there are.
     pub(crate) fn begin_desktop(&mut self) -> Res<()> {
@@ -505,7 +505,7 @@ impl State {
         }
     }
 
-    /// Takes the workspace out of the list unless it is the last one: a shell with nowhere to put a window is unusable. Whether it was
+    /// Takes the workspace out of the list unless it is the last one: a plugin with nowhere to put a window is unusable. Whether it was
     /// taken: a workspace that is not in the list is not.
     pub(crate) fn remove_workspace_checked(&mut self, workspace: Id) -> Res<bool> {
         let attached = self.workspace(workspace)?.attached;
@@ -516,7 +516,7 @@ impl State {
         Ok(true)
     }
 
-    /// Takes every workspace out of the list, closing no window. The last one goes too, which a shell that clears the list is about to
+    /// Takes every workspace out of the list, closing no window. The last one goes too, which a plugin that clears the list is about to
     /// fill again.
     pub(crate) fn clear_workspaces(&mut self) {
         for workspace in self.workspaces.clone() {

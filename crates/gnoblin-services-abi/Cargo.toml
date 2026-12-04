@@ -6,11 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 
 [features]
-# The link-stub helper a `build.rs` calls (`build_support`). The services SDK turns it on for its build dependency only, so no shell
+# The link-stub helper a `build.rs` calls (`build_support`). The services SDK turns it on for its build dependency only, so no plugin
 # carries the code.
 build-support = ["gnoblin-core-abi/build-support"]
 

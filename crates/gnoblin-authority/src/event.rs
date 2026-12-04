@@ -10,7 +10,7 @@ pub enum Event {
     /// A launcher started a process and the compositor minted its token.
     ///
     /// The launcher is the trusted party: it is the compositor's own action, a
-    /// shell's request or a session restart. This is the only place a token
+    /// plugin's request or a session restart. This is the only place a token
     /// enters the machine.
     Launch {
         /// What the launcher started, and the label the process will claim.

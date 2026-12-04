@@ -29,7 +29,7 @@ fn canvases(cx: &Cx<'_>, list: &Val) -> Res<Vec<Cid>> {
         .collect()
 }
 
-/// The object of a canvas, handed to the shell, or none when it is gone.
+/// The object of a canvas, handed to the plugin, or none when it is gone.
 fn handout(ui: &Ui, cx: &Cx<'_>, cid: Cid) -> Res<Val> {
     match ui.read(cid, |widget| widget.obj) {
         Some(obj) => cx.handout(obj),
@@ -47,7 +47,7 @@ fn handouts(ui: &Ui, cx: &Cx<'_>, cids: &[Cid]) -> Res<Val> {
 // ---- the navigator ------------------------------------------------------------------------------------------------------------------
 
 enum Source {
-    /// The rows a shell gave.
+    /// The rows a plugin gave.
     Own(RefCell<Nav>),
     /// The selection of the menu layer with this canvas.
     Menu(Cid),
@@ -333,9 +333,9 @@ fn service(builder: &mut Builder) {
                 None
             } else {
                 let obj = value.object()?;
-                let shell = cx.shell(obj)?;
+                let plugin = cx.plugin(obj)?;
                 cx.hold(obj)?;
-                Some(MenuProviderRef { obj, shell })
+                Some(MenuProviderRef { obj, plugin })
             };
             let before = std::mem::replace(&mut ui.menus.borrow_mut().provider, next);
             if let Some(old) = before {

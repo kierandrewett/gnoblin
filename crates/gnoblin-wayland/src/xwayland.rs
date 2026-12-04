@@ -36,11 +36,11 @@
 //!    started has no process at all.
 //! 5. **A client's own state request is ignored.** `_NET_WM_STATE` maximise and fullscreen,
 //!    `WM_CHANGE_STATE` iconify and a window that maps already holding that state become
-//!    [`WindowAsk`]s, which reach the same [`WindowRequest`] an `xdg_toplevel`'s do: the shell
+//!    [`WindowAsk`]s, which reach the same [`WindowRequest`] an `xdg_toplevel`'s do: the plugin
 //!    decides while it holds the tree, the record otherwise, and the answer is written back as
 //!    the window's `_NET_WM_STATE` and a configure
-//!    (`an_x11_clients_own_state_requests_are_answered_by_the_shell` and
-//!    `without_a_shell_an_x11_clients_own_state_requests_are_applied_by_the_fallback`). The three
+//!    (`an_x11_clients_own_state_requests_are_answered_by_the_plugin` and
+//!    `without_a_plugin_an_x11_clients_own_state_requests_are_applied_by_the_fallback`). The three
 //!    messages Smithay's window manager does not decode (`_NET_CLOSE_WINDOW`,
 //!    `_NET_MOVERESIZE_WINDOW`, `_NET_REQUEST_FRAME_EXTENTS`) are read from a second connection
 //!    ([`crate::x11_root`]): `an_x11_client_can_move_and_resize_itself_and_ask_for_its_frame`.
@@ -49,14 +49,14 @@
 //!    configuration does not allow grabs.
 //! 7. **A client's size request goes unanswered.** An Xt client such as xterm maps at a placeholder
 //!    1x1 and asks for its real size, and draws nothing until it is told it got it. The record
-//!    decides the request for a window no shell has a node for and applies the answer even
-//!    while a shell holds the tree; a floating window the shell placed is granted its size at the
-//!    shell's position; a request that is not granted, or whose record refusal is logged at
+//!    decides the request for a window no plugin has a node for and applies the answer even
+//!    while a plugin holds the tree; a floating window the plugin placed is granted its size at the
+//!    plugin's position; a request that is not granted, or whose record refusal is logged at
 //!    `warn`, is answered with the geometry the window has; one made before the window maps is
-//!    applied: `an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_shell`,
-//!    `an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_shell_holds_the_tree`,
-//!    `a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_shell_holds_the_tree`,
-//!    `a_request_the_shell_does_not_grant_is_answered_with_the_geometry_the_window_has` and
+//!    applied: `an_xt_client_that_asks_for_its_size_after_mapping_is_granted_it_without_a_plugin`,
+//!    `an_xt_client_that_has_not_drawn_yet_is_granted_its_size_while_a_plugin_holds_the_tree`,
+//!    `a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_plugin_holds_the_tree`,
+//!    `a_request_the_plugin_does_not_grant_is_answered_with_the_geometry_the_window_has` and
 //!    `a_size_asked_for_before_the_window_maps_is_granted`.
 //!
 //! # What this slice does not do
@@ -628,7 +628,7 @@ impl State {
         // The record hears the changes that place and remove windows first, as it does for a toplevel: the
         // scene learns a window with the geometry the record gave it.
         let mut effects = Vec::new();
-        // What the record decided for a window no shell decides: applied whole, because nothing else will place it.
+        // What the record decided for a window no plugin decides: applied whole, because nothing else will place it.
         let mut decided_here = Vec::new();
         for change in &outcome.changes {
             match change {
@@ -641,9 +641,9 @@ impl State {
                 }
                 NodeChange::Closed { window } => self.window_closed(*window),
                 NodeChange::Geometry { window, geometry } => match self.wm.move_resize(*window, *geometry) {
-                    // A window the shell has no node for yet is the record's to place, so its configure is applied
-                    // even while a shell holds the tree: an Xt client maps at 1x1 and draws nothing until it is
-                    // granted its real size, so no node would ever come for the shell to decide on.
+                    // A window the plugin has no node for yet is the record's to place, so its configure is applied
+                    // even while a plugin holds the tree: an Xt client maps at 1x1 and draws nothing until it is
+                    // granted its real size, so no node would ever come for the plugin to decide on.
                     Ok(moved) if self.decider(*window) == Decider::Provider => decided_here.extend(moved),
                     Ok(moved) => effects.extend(moved),
                     Err(refusal) => log::warn!(
@@ -736,8 +736,8 @@ impl State {
     ///
     /// Who grants what:
     /// - A window nothing manages yet (it has not mapped) is its client's own: the request is applied.
-    /// - A window the shell decides is granted the size it asks for while it floats, at the position the shell gave it
-    ///   (see [`crate::window_request::x11_grant`]); the shell's own writes decide a maximised, fullscreen or tiled one.
+    /// - A window the plugin decides is granted the size it asks for while it floats, at the position the plugin gave it
+    ///   (see [`crate::window_request::x11_grant`]); the plugin's own writes decide a maximised, fullscreen or tiled one.
     /// - Any other window was decided by the record in `x11_event`, which applied what it granted.
     ///
     /// Whatever was not granted is answered by the synthetic `ConfigureNotify` Smithay sends after this handler with the
@@ -747,10 +747,10 @@ impl State {
         let managed = self.x11.as_ref().and_then(|running| running.window_for_x11(x11));
         let grant = match managed {
             None => Some(asked),
-            Some(window) if self.decider(window) == Decider::Shell => crate::window_request::x11_grant(
+            Some(window) if self.decider(window) == Decider::Plugin => crate::window_request::x11_grant(
                 self.composer.window_frame(window),
-                self.composer.shell_window_flags(window),
-                self.composer.shell_window_tiled(window),
+                self.composer.plugin_window_flags(window),
+                self.composer.plugin_window_tiled(window),
                 asked,
                 size_asked,
             ),
@@ -824,8 +824,8 @@ impl State {
     }
 
     /// An X11 window asked for focus, or was shown again, which is the same request. The record focuses and
-    /// raises it; while a shell holds the tree the request is its to answer, and a window it has no node for yet
-    /// is the shell's to focus when it is ready.
+    /// raises it; while a plugin holds the tree the request is its to answer, and a window it has no node for yet
+    /// is the plugin's to focus when it is ready.
     fn x11_activated(&mut self, window: WindowId) {
         if self.composer.holder_attached() {
             if let Some(node) = self.composer.window_node(window) {
@@ -910,7 +910,7 @@ impl State {
     /// An X11 window's surface committed: its content, text and state reach its node.
     ///
     /// The commit is where an X11 window's node first has pixels, so it is also where the
-    /// shell hears the window is ready, exactly as for a toplevel's first buffer, and where a
+    /// plugin hears the window is ready, exactly as for a toplevel's first buffer, and where a
     /// window focused before its surface was named is given the keyboard.
     pub(crate) fn x11_committed(&mut self, window: WindowId, surface: &WlSurface) {
         self.set_x11_text(window, None, None);

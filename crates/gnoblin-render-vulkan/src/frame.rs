@@ -6,7 +6,7 @@
 //! first runs, and the slot a frame needs is waited for only when its previous frame has not finished, which in a steady
 //! session it has. What a frame in flight reads is kept alive until the timeline passes its value (`sync.rs`).
 //!
-//! The exception is a frame that draws a shell's shader: its cost is what the watchdog needs to see, so that frame is waited
+//! The exception is a frame that draws a plugin's shader: its cost is what the watchdog needs to see, so that frame is waited
 //! for and timed. A capture waits for its own submission, and so for every frame before it.
 //!
 //! # A frame, in order
@@ -1309,7 +1309,7 @@ impl Vulkan {
         let started = Instant::now();
         let value = self.ring.slot_mut(self.active).submit()?;
         if !keys.is_empty() {
-            // A shell's shader is timed, which needs the frame finished: the watchdog is what stops one that is too slow.
+            // A plugin's shader is timed, which needs the frame finished: the watchdog is what stops one that is too slow.
             context.wait(value)?;
             self.report_timings(frame, &stamps, &keys, started.elapsed());
         }
@@ -1478,7 +1478,7 @@ impl Vulkan {
     /// Records one render pass into `target`: the clears, then the draws.
     ///
     /// A target with a depth-stencil image runs [`DepthExtras::render_pass`], which clears depth to one and stencil to zero, and its
-    /// draws use the pipeline of their pass kind and class; a draw of a shell's shader has none there and is skipped. A draw
+    /// draws use the pipeline of their pass kind and class; a draw of a plugin's shader has none there and is skipped. A draw
     /// that names a viewport (a View's eye) sets it, and a draw with a stencil class sets its reference.
     fn pass(
         &self,
@@ -1579,7 +1579,7 @@ impl Vulkan {
                             Some((_, pipeline)) => *pipeline,
                             None => continue,
                         },
-                        // A shell's shader has no pipeline in a pass with a depth buffer.
+                        // A plugin's shader has no pipeline in a pass with a depth buffer.
                         (PassKind::User(_), Some(_)) => continue,
                     };
                     if pipeline == vk::Pipeline::null() {

@@ -26,7 +26,7 @@ mod generated_api {
 pub use generated_api::*;
 
 thread_local! {
-    /// The handle made last on this thread, with the generation it is for: a shell opens the classes once.
+    /// The handle made last on this thread, with the generation it is for: a plugin opens the classes once.
     static OPENED: RefCell<Option<(GnoblinCtx, Objects)>> = const { RefCell::new(None) };
 }
 

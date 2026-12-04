@@ -18,7 +18,7 @@ use gnoblin_proto::{Envelope, Kind};
 use support::{Client, Session, Wire};
 
 const NAMESPACE: &str = "tree";
-const SHELL_PARENT: u64 = 2000;
+const PLUGIN_PARENT: u64 = 2000;
 
 fn attach(wire: &mut Wire, request_id: u64) {
     attach_as(wire, request_id, "");
@@ -203,7 +203,7 @@ fn the_holder_parents_a_window_and_a_fresh_observer_sees_it_under_its_node() {
         10,
         attached.serial,
         attached.serial + 1,
-        create_node(SHELL_PARENT, attached.root),
+        create_node(PLUGIN_PARENT, attached.root),
     );
     assert!(reply.applied, "A2: P applies: {reply:?}");
     let parent_serial = reply.serial;
@@ -214,7 +214,7 @@ fn the_holder_parents_a_window_and_a_fresh_observer_sees_it_under_its_node() {
         11,
         parent_serial,
         parent_serial + 1,
-        vec![insert(window_id, SHELL_PARENT)],
+        vec![insert(window_id, PLUGIN_PARENT)],
     );
     assert!(reply.applied, "A3: insert W into P applies: {reply:?}");
     changes.extend(drain_changes(&mut holder));
@@ -222,7 +222,7 @@ fn the_holder_parents_a_window_and_a_fresh_observer_sees_it_under_its_node() {
     // Recorded, not asserted: whether the author gets its own reparent back.
     let echoed = changes
         .iter()
-        .any(|change| change.kind == "parented" && change.node == window_id && change.parent == SHELL_PARENT);
+        .any(|change| change.kind == "parented" && change.node == window_id && change.parent == PLUGIN_PARENT);
     eprintln!("OBSERVER echo_to_author={echoed} batches_after_reply={changes:?}");
 
     // A4: a fresh observer's snapshot shows the window under P, and P under the root. The holder stays attached:
@@ -233,12 +233,12 @@ fn the_holder_parents_a_window_and_a_fresh_observer_sees_it_under_its_node() {
         .find(|node| node.id == window_id)
         .expect("W in the snapshot");
     assert_eq!(
-        window_after.parent, SHELL_PARENT,
+        window_after.parent, PLUGIN_PARENT,
         "A4: W is under P in a fresh snapshot"
     );
     let parent_after = nodes
         .iter()
-        .find(|node| node.id == SHELL_PARENT)
+        .find(|node| node.id == PLUGIN_PARENT)
         .expect("P in the snapshot");
     assert_eq!(parent_after.parent, attached.root, "A4: P is under the root");
     session.stop().expect("the session stops cleanly");

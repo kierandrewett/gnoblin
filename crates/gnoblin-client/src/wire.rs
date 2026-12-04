@@ -33,7 +33,7 @@
 //! | `slot.release`                | client    | slot                                              |
 //! | `config.commit`               | privileged| document bytes                                    |
 //! | `config.current`              | privileged| nothing; the last accepted revision and document  |
-//! | `shell.reload`, `shell.status`| privileged| nothing; the in-process shell's status             |
+//! | `plugin.reload`, `plugin.status`| privileged| nothing; the in-process plugin's status             |
 //!
 //! Every observation payload starts with its revision, so the client can enforce
 //! the same ordering rule the graph does and never has to infer it.
@@ -218,7 +218,7 @@ pub const PORTAL_OPTION_WINDOW: &str = "window";
 /// What the user approved a screen cast of, as `cast.grant` names it.
 ///
 /// An output is named by its number, or by [`OUTPUT_FIRST`] for the first one the compositor has. A View is named
-/// by its node id, which the shell or an extension that made the View knows and a sandboxed app does not: the
+/// by its node id, which the plugin or an extension that made the View knows and a sandboxed app does not: the
 /// portal can only name a View the caller named itself. A window is named by its compositor identity (the `id` of
 /// its `window` object), and the user was asked about that one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1861,10 +1861,10 @@ mod tests {
 
     #[test]
     fn a_slot_claim_and_a_release_round_trip() {
-        let frame = slot_claim(1, "auth.polkit", Provider::Shell);
+        let frame = slot_claim(1, "auth.polkit", Provider::Plugin);
         assert_eq!(
             read_slot_claim(frame.payload().expect("payload")),
-            Ok(("auth.polkit".to_owned(), Provider::Shell))
+            Ok(("auth.polkit".to_owned(), Provider::Plugin))
         );
         let frame = slot_claim(2, "prompt.secret", Provider::Services);
         assert_eq!(

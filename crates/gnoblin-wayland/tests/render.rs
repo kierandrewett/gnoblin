@@ -374,7 +374,7 @@ impl Client {
         self.roundtrip();
     }
 
-    /// Destroys a toplevel the way a well-behaved client does: the role, then the shell surface, then the surface.
+    /// Destroys a toplevel the way a well-behaved client does: the role, then the plugin surface, then the surface.
     fn destroy(&mut self, window: Window) {
         window.toplevel.destroy();
         window.xdg_surface.destroy();

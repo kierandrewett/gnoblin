@@ -5,10 +5,10 @@
 //! application with none to follow draws light. The scheme is the session's and not a window's, so a window matches a query that names
 //! it whenever the session does.
 //!
-//! The library follows the appearance from the first selection that names `scheme`, and not before: a shell that styles nothing by it
+//! The library follows the appearance from the first selection that names `scheme`, and not before: a plugin that styles nothing by it
 //! never asks the core for its connection to the compositor. It reads the scheme once and listens for the core's `color_scheme`
 //! change, which the core tells from a turn of its own. A change restyles every window the next turn: each window's layers are worked out
-//! again, and a selection that named the other scheme drops out of them, so the style it set comes off with no code of the shell's.
+//! again, and a selection that named the other scheme drops out of them, so the style it set comes off with no code of the plugin's.
 
 use gnoblin_core::host::LogLevel;
 use gnoblin_core::{ColorScheme, Gnoblin};

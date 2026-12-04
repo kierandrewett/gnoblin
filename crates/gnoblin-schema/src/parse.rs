@@ -61,7 +61,7 @@
 //!
 //! - `kind = "handle" | "record" | "interface" | "service"` on an object (`record = true` stays as an alias of `"record"`).
 //! - `ctor = ["name", ..]` on an object: the properties its constructor takes; every other writable property is set after.
-//! - `retained = true` on an object: an instance stays until it is destroyed, whatever the shell releases.
+//! - `retained = true` on an object: an instance stays until it is destroyed, whatever the plugin releases.
 //! - `export = { js = "..", py = "..", rust = ".." }` on an object or a member: a name that differs from the mechanical conversion.
 //! - `[[enum]]` with `values = [..]`, and `[[callback]]` with `[[callback.param]]` and `returns`: the types `enum:<name>` and
 //!   `callback:<name>`. `optional = true` on a callback: the function may answer nothing, which the library reads as the answer
@@ -83,7 +83,7 @@
 //!   the script languages whose values can be.
 //! - `optional = true` on a property: a record may leave the field out (the same key a method parameter has). A field with neither a
 //!   default nor this is always there.
-//! - `find = "Kind"` on a method of a service that returns a list of objects and takes one optional record, its filter: a shell reads the
+//! - `find = "Kind"` on a method of a service that returns a list of objects and takes one optional record, its filter: a plugin reads the
 //!   service's `find(kind, filter)` as a call of this method, and an unknown kind is refused with the kinds that work. Each method names
 //!   a kind of its own.
 //! - `inert = "reason"` on a member: accepted and not applied. `abi = "fn:<name>"`: served by an existing typed table function.
@@ -1109,11 +1109,11 @@ fn parse_methods(
             .as_deref()
             .and_then(|text| type_of(problems, Some(text), &format!("{owner}: `returns`")));
         if kind == ObjectKind::Interface {
-            // The shell answers an interface's method: `optional` lets it answer nothing, which the library reads as the method's
+            // The plugin answers an interface's method: `optional` lets it answer nothing, which the library reads as the method's
             // comment says (a binding's `on_press` that answers nothing handled the press).
             if raw_method.optional && returns.is_none() {
                 problems.push(format!(
-                    "{owner}: `optional` lets the shell's method answer nothing, so it needs a `returns`"
+                    "{owner}: `optional` lets the plugin's method answer nothing, so it needs a `returns`"
                 ));
             }
         } else if raw_method.optional && !matches!(returns, Some(Type::ObjectRef(_))) {
@@ -1146,7 +1146,7 @@ fn parse_methods(
         }
         if kind == ObjectKind::Interface && !raw_method.raises.is_empty() {
             problems.push(format!(
-                "{owner}: the shell implements an interface's method, so the library `raises` nothing from it"
+                "{owner}: the plugin implements an interface's method, so the library `raises` nothing from it"
             ));
         }
         let notes = notes_of(
@@ -1709,7 +1709,7 @@ mod tests {
                 .any(|problem| problem.contains("`optional` needs `returns`")),
             "{found:?}"
         );
-        // On an interface the shell answers, and `optional` lets its method answer nothing, of any type the method returns.
+        // On an interface the plugin answers, and `optional` lets its method answer nothing, of any type the method returns.
         let schema = parse_schema("test.toml", &local_find("bool", "optional = true\n", "interface")).expect("schema");
         assert!(schema.objects[0].methods[0].optional);
         let found = refused(&format!(

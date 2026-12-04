@@ -330,7 +330,7 @@ impl BindingTable {
     }
 
     /// [`BindingTable::reconcile`] for a table that holds bindings the declared set does not
-    /// own, such as a shell's claims: a name `keep` accepts is never removed as stale, and keeps
+    /// own, such as a plugin's claims: a name `keep` accepts is never removed as stale, and keeps
     /// its chord unless a declaration takes it, which is a conflict like any other.
     pub fn reconcile_keeping(&self, declared: &[Declaration], keep: impl Fn(&str) -> bool) -> Result<Self, Conflict> {
         let mut next = self.clone();
@@ -495,8 +495,8 @@ mod tests {
 
     #[test]
     fn a_reload_keeps_the_bindings_it_is_told_it_does_not_own() {
-        // The failure this prevents: a shortcuts reload drops a shell's seat claims, which live
-        // in the same table, so every chord the shell bound stops firing.
+        // The failure this prevents: a shortcuts reload drops a plugin's seat claims, which live
+        // in the same table, so every chord the plugin bound stops firing.
         let mut table = BindingTable::new();
         table
             .insert(&name("claim-1"), chord("w"), Trigger::Press, false)

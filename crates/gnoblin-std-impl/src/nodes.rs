@@ -87,7 +87,7 @@ pub(crate) fn visible(g: &Host, id: Id) -> bool {
     flag_or(g, id, "visible", true)
 }
 
-/// The window's rectangle: what the shell wrote, or what the client committed until it did.
+/// The window's rectangle: what the plugin wrote, or what the client committed until it did.
 pub(crate) fn rect_of(g: &Host, id: Id) -> Rect {
     Rect::new(
         number(g, id, "x"),
@@ -167,8 +167,8 @@ pub(crate) fn seat(g: &Host) -> Option<gnoblin_core::host::Node> {
         .find(|child| child.class().ok() == Some(seat))
 }
 
-/// The window that has the keyboard, among `clients`: the one the seat's focus names, as a shell gives focus by writing the seat's
-/// `focus` and a compositor was seen not to keep a window's own `focused` current while a shell holds the tree. A tree with no seat
+/// The window that has the keyboard, among `clients`: the one the seat's focus names, as a plugin gives focus by writing the seat's
+/// `focus` and a compositor was seen not to keep a window's own `focused` current while a plugin holds the tree. A tree with no seat
 /// has no seat focus to read, so the window whose own `focused` is set is the answer.
 pub(crate) fn focused_window(g: &Host, clients: &[Id]) -> Option<Id> {
     match seat(g) {

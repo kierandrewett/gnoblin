@@ -78,7 +78,7 @@ impl SocketTreeLink {
     /// Read whatever bytes are waiting. `Ok(false)` means there were none.
     ///
     /// The socket is asked first, with no wait, because a read of a quiet socket waits out its whole read timeout: that
-    /// was a millisecond of every idle turn of the shell, for a link that had nothing to say.
+    /// was a millisecond of every idle turn of the plugin, for a link that had nothing to say.
     fn fill(&mut self) -> Result<bool, LinkError> {
         if !gnoblin_client::readable_now(&self.stream) {
             return Ok(false);
@@ -294,7 +294,7 @@ fn to_incoming(envelope: &Envelope) -> Result<TreeIncoming, LinkError> {
     }
 }
 
-/// The attach answer as the shell sees it. The `incoming_*` functions are the one translation from a wire payload to
+/// The attach answer as the plugin sees it. The `incoming_*` functions are the one translation from a wire payload to
 /// [`TreeIncoming`], used by the socket link and by the compositor's in-process link, so a message reads the same
 /// whichever way it came.
 #[must_use]
@@ -322,7 +322,7 @@ pub fn incoming_reply(payload: ReplyPayload) -> TreeIncoming {
 ///
 /// # Errors
 ///
-/// A chunk number out of range, or a node value of a kind the shell has no form for.
+/// A chunk number out of range, or a node value of a kind the plugin has no form for.
 pub fn incoming_snapshot(payload: SnapshotPayload) -> Result<TreeIncoming, LinkError> {
     let chunk = u32::try_from(payload.chunk)
         .map_err(|_| LinkError(format!("snapshot chunk {} is out of range", payload.chunk)))?;
@@ -418,7 +418,7 @@ pub fn incoming_pointer_button(payload: PointerButtonPayload) -> TreeIncoming {
 ///
 /// # Errors
 ///
-/// A change of a kind, or a value of a kind, the shell has no form for.
+/// A change of a kind, or a value of a kind, the plugin has no form for.
 pub fn incoming_changes(payload: ChangesPayload) -> Result<TreeIncoming, LinkError> {
     let changes = payload
         .changes

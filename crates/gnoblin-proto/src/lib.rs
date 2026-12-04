@@ -3,7 +3,7 @@
 //! sides may speak at all.
 //!
 //! Why this shape: one socket serves
-//! shells, `gnoblinctl`, the portal, the script runtime and the services role, so the wire
+//! plugins, `gnoblinctl`, the portal, the script runtime and the services role, so the wire
 //! is binary and generated from `gnoblin-schema`. Every frame is an [`Envelope`] that
 //! names its namespace and member, which lets the compositor drop the payload of a
 //! [`FLAG_SENSITIVE`] frame before it reaches a log.
@@ -95,14 +95,14 @@ pub use version::{Mismatch, accepts, check};
 ///
 /// The schema is the one place that decides it (`secret = true` on a method or one of its parameters, see
 /// `schema/tree/lock.toml`), so a client that must choose which calls it may keep for a resend asks here and carries no
-/// list of names of its own. `class` is the wire name (`lock`) or the shell's (`Lock`); case does not matter.
+/// list of names of its own. `class` is the wire name (`lock`) or the plugin's (`Lock`); case does not matter.
 #[must_use]
 pub fn tree_call_is_secret(class: &str, method: &str) -> bool {
     generated::sensitive::is_sensitive("tree", &format!("{}.{method}", class.to_ascii_lowercase()))
 }
 
 /// The most ops one tree transaction may carry. The compositor refuses a longer one whole (`too-large`, naming no op) before
-/// any op runs, so a shell's gate sends a longer tick as several transactions, in order, each within this bound.
+/// any op runs, so a plugin's gate sends a longer tick as several transactions, in order, each within this bound.
 pub const TREE_MAX_OPS: usize = 4096;
 
 /// The version type the wire, the schema and every generated surface share.
@@ -160,7 +160,7 @@ mod tests {
         assert!(tree_call_is_secret("lock", "authenticate"), "a password check");
         assert!(
             tree_call_is_secret("Lock", "authenticate"),
-            "the shell's spelling of the class"
+            "the plugin's spelling of the class"
         );
         for (class, method) in [
             ("screen", "apply"),

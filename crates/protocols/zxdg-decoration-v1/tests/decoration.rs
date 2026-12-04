@@ -1,13 +1,13 @@
 //! `xdg-decoration`: who draws a window's frame. The compositor tells a client that asks for server-side that the
-//! server draws only while a shell that holds the tree has declared that it draws decorations (the main seat's
+//! server draws only while a plugin that holds the tree has declared that it draws decorations (the main seat's
 //! `decorations_available`), and publishes the ask and the answer on the window's node (`decoration_wanted`,
 //! `decoration`). Every test runs a real client over a real socket and reads what the client was told and what the
-//! shell was told.
+//! plugin was told.
 
 use gnoblin_wayland_testkit::session;
 
 use gnoblin_render::transaction::TreeValue;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session};
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1::{Error, Mode};
 
@@ -16,7 +16,7 @@ fn text(value: &str) -> TreeValue {
 }
 
 #[test]
-fn with_no_shell_a_client_that_asks_for_server_side_is_told_client_side() {
+fn with_no_plugin_a_client_that_asks_for_server_side_is_told_client_side() {
     let session = Session::start();
     session.run(|session| {
         let mut client = Client::connect(session.socket());
@@ -30,11 +30,11 @@ fn with_no_shell_a_client_that_asks_for_server_side_is_told_client_side() {
 }
 
 #[test]
-fn a_shell_that_holds_the_tree_but_has_not_declared_decorations_leaves_clients_client_side() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_that_holds_the_tree_but_has_not_declared_decorations_leaves_clients_client_side() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ClientSide]);
@@ -42,12 +42,12 @@ fn a_shell_that_holds_the_tree_but_has_not_declared_decorations_leaves_clients_c
 }
 
 #[test]
-fn a_client_that_asks_for_server_side_is_told_server_side_while_the_shell_declares_decorations() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_that_asks_for_server_side_is_told_server_side_while_the_plugin_declares_decorations() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
         assert_eq!(
@@ -56,48 +56,48 @@ fn a_client_that_asks_for_server_side_is_told_server_side_while_the_shell_declar
             "the first configure already carries the answer"
         );
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration", &text("server"));
-        shell.wait_published(node, "decoration_wanted", &text("server"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration", &text("server"));
+        plugin.wait_published(node, "decoration_wanted", &text("server"));
     });
 }
 
 #[test]
-fn a_client_that_asks_for_client_side_is_told_client_side_even_when_the_shell_draws() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_that_asks_for_client_side_is_told_client_side_even_when_the_plugin_draws() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.foot", "foot", Some(Mode::ClientSide));
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ClientSide]);
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "decoration_wanted", &text("client"));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration_wanted", &text("client"));
         assert_eq!(
-            shell.published(node, "decoration"),
+            plugin.published(node, "decoration"),
             None,
-            "the window keeps the schema's default, `client`: nothing changed for the shell to hear"
+            "the window keeps the schema's default, `client`: nothing changed for the plugin to hear"
         );
     });
 }
 
 #[test]
 fn a_client_that_states_no_preference_is_told_client_side_and_is_unset() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.qt", "Qt", None);
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ClientSide]);
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
-        assert_eq!(shell.published(node, "decoration"), None);
+        let node = plugin.wait_window_node();
+        assert_eq!(plugin.published(node, "decoration"), None);
         assert_eq!(
-            shell.published(node, "decoration_wanted"),
+            plugin.published(node, "decoration_wanted"),
             None,
             "unset is the schema's default"
         );
@@ -106,16 +106,20 @@ fn a_client_that_states_no_preference_is_told_client_side_and_is_unset() {
 
 #[test]
 fn a_window_whose_client_never_binds_the_manager_draws_its_own_frame() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let _window = client.map_window("org.example.plain", "Plain");
-        let node = shell.wait_window_node();
-        assert_eq!(shell.published(node, "decoration"), None, "`client`, the default");
-        assert_eq!(shell.published(node, "decoration_wanted"), None, "`unset`, the default");
+        let node = plugin.wait_window_node();
+        assert_eq!(plugin.published(node, "decoration"), None, "`client`, the default");
+        assert_eq!(
+            plugin.published(node, "decoration_wanted"),
+            None,
+            "`unset`, the default"
+        );
         assert!(
             client.state.decoration_modes.is_empty(),
             "a client that never bound the manager was told nothing"
@@ -124,67 +128,67 @@ fn a_window_whose_client_never_binds_the_manager_draws_its_own_frame() {
 }
 
 #[test]
-fn a_shell_that_turns_decorations_off_and_on_sends_every_server_side_window_the_new_answer() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_that_turns_decorations_off_and_on_sends_every_server_side_window_the_new_answer() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
-        shell.wait_published(node, "decoration", &text("server"));
+        plugin.wait_published(node, "decoration", &text("server"));
 
-        // A reload that turns decorations off: the shell clears the declaration while it stays attached.
-        shell.declare_decorations(false);
+        // A reload that turns decorations off: the plugin clears the declaration while it stays attached.
+        plugin.declare_decorations(false);
         assert_eq!(
             client.wait_decoration_modes(&decoration, 2),
             vec![Mode::ServerSide, Mode::ClientSide],
             "the window is given its own frame back, so it is never left with none"
         );
-        shell.wait_published(node, "decoration", &text("client"));
+        plugin.wait_published(node, "decoration", &text("client"));
         assert_eq!(
-            shell.published(node, "decoration_wanted"),
+            plugin.published(node, "decoration_wanted"),
             Some(text("server")),
             "what the client asked for does not change"
         );
 
         // And on again: the ask it still holds is answered.
-        shell.declare_decorations(true);
+        plugin.declare_decorations(true);
         assert_eq!(
             client.wait_decoration_modes(&decoration, 3),
             vec![Mode::ServerSide, Mode::ClientSide, Mode::ServerSide]
         );
-        shell.wait_published(node, "decoration", &text("server"));
+        plugin.wait_published(node, "decoration", &text("server"));
     });
 }
 
 #[test]
-fn a_shell_whose_connection_drops_clears_its_declaration_and_its_windows_get_their_frames_back() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_whose_connection_drops_clears_its_declaration_and_its_windows_get_their_frames_back() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
 
-        // The shell crashes: it no longer holds the tree and writes nothing.
-        shell.detach();
-        shell.wait_decorations_declared(false);
+        // The plugin crashes: it no longer holds the tree and writes nothing.
+        plugin.detach();
+        plugin.wait_decorations_declared(false);
         assert_eq!(
             client.wait_decoration_modes(&decoration, 2),
             vec![Mode::ServerSide, Mode::ClientSide]
         );
-        shell.wait_published(node, "decoration", &text("client"));
+        plugin.wait_published(node, "decoration", &text("client"));
 
-        // The next shell starts from a seat nobody declared on: until it declares, the answer stays client-side.
-        shell.attach();
+        // The next plugin starts from a seat nobody declared on: until it declares, the answer stays client-side.
+        plugin.attach();
         let (second, second_decoration) =
             client.create_decorated_window("org.example.gtk", "Second", Some(Mode::ServerSide));
         client.attach_buffer(&second.surface, 200, 150);
@@ -192,7 +196,7 @@ fn a_shell_whose_connection_drops_clears_its_declaration_and_its_windows_get_the
             client.wait_decoration_modes(&second_decoration, 1),
             vec![Mode::ClientSide]
         );
-        shell.declare_decorations(true);
+        plugin.declare_decorations(true);
         assert_eq!(
             client.wait_decoration_modes(&second_decoration, 2),
             vec![Mode::ClientSide, Mode::ServerSide]
@@ -206,15 +210,15 @@ fn a_shell_whose_connection_drops_clears_its_declaration_and_its_windows_get_the
 
 #[test]
 fn a_client_that_changes_its_mind_is_answered_again() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        shell.declare_decorations(true);
+        plugin.attach();
+        plugin.declare_decorations(true);
         let mut client = Client::connect(session.socket());
         let (window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
         client.attach_buffer(&window.surface, 200, 150);
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
 
         decoration.set_mode(Mode::ClientSide);
@@ -222,14 +226,14 @@ fn a_client_that_changes_its_mind_is_answered_again() {
             client.wait_decoration_modes(&decoration, 2),
             vec![Mode::ServerSide, Mode::ClientSide]
         );
-        shell.wait_published(node, "decoration", &text("client"));
-        shell.wait_published(node, "decoration_wanted", &text("client"));
+        plugin.wait_published(node, "decoration", &text("client"));
+        plugin.wait_published(node, "decoration_wanted", &text("client"));
 
         decoration.unset_mode();
         client.roundtrip();
-        shell.wait_published(node, "decoration_wanted", &text("unset"));
+        plugin.wait_published(node, "decoration_wanted", &text("unset"));
         assert_eq!(
-            shell.published(node, "decoration"),
+            plugin.published(node, "decoration"),
             Some(text("client")),
             "a client with no preference keeps its own frame"
         );

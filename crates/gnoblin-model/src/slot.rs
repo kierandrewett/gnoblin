@@ -3,7 +3,7 @@
 //! Every optional capability is a named slot with one contract. The services role holds the default
 //! provider for three of them and `prompt.secret` has none on purpose: no connection
 //! is the default, so a request for it is not offered to one and the compositor's
-//! own dialog serves it unless a shell claims the slot.
+//! own dialog serves it unless a plugin claims the slot.
 //!
 //! It lives beside [`RequestBroker`](crate::RequestBroker) because the two are the
 //! same layer: a request is offered to a *slot*, and the registry is what says who
@@ -23,10 +23,10 @@
 //!
 //! # The claim rule
 //!
-//! A shell claims a slot and takes it over from the services role; the services
-//! role never takes one back while a shell holds it. That is the plan's
+//! A plugin claims a slot and takes it over from the services role; the services
+//! role never takes one back while a plugin holds it. That is the plan's
 //! "Taken over by" column, and it is the only ordering the table has. Two
-//! different shells cannot hold one slot, because a second claim would make it
+//! different plugins cannot hold one slot, because a second claim would make it
 //! impossible to say which connection is drawing the prompt, and a claim is
 //! refused with the holder's provider rather than silently won or lost.
 //!
@@ -69,7 +69,7 @@ pub enum CapabilitySlot {
     /// The polkit agent: an authentication request answered as a `Request`,
     /// default provider the services role.
     AuthPolkit,
-    /// A passphrase or confirmation prompt. No default provider: without a shell
+    /// A passphrase or confirmation prompt. No default provider: without a plugin
     /// that claimed it, a prompt fails closed.
     PromptSecret,
     /// `org.freedesktop.GeoClue2.Agent`, default provider the services role.
@@ -77,20 +77,20 @@ pub enum CapabilitySlot {
     /// Idle watches and the ScreenSaver names, default provider the services role.
     IdlePolicy,
     /// Internal: the consent-gated secret derivation behind `portal.secret`. Only the
-    /// services role may claim it, it is not published, and no config or shell names it.
+    /// services role may claim it, it is not published, and no config or plugin names it.
     SecretDerive,
     /// The UI step of a portal request: the consent dialog an app's capture, input or secret
     /// request raises. Its default is the compositor's built-in dialog, which is not a provider
     /// in this registry, so the slot's default provider is `none` and a request for it never fails
-    /// closed: with no claimant the built-in dialog serves it. A shell claims it to draw the
+    /// closed: with no claimant the built-in dialog serves it. A plugin claims it to draw the
     /// dialog itself, and the built-in dialog stays the fallback whenever the claimant cannot
     /// answer. Not published: nothing reads who holds it, because a claim's reply says.
     PortalUi,
-    /// Internal: the shell's view of the built-in dialogs. Whoever holds it is shown each consent and passphrase
+    /// Internal: the plugin's view of the built-in dialogs. Whoever holds it is shown each consent and passphrase
     /// request the compositor is about to draw itself (its kind, who asks, what was asked, the deadline) for a short
     /// while before the dialog opens, and may refuse the request by policy. It never draws and never answers
     /// allow: the compositor's dialog still serves every request the observer does not refuse. No default
-    /// provider, not published, and claimed only by a shell.
+    /// provider, not published, and claimed only by a plugin.
     DialogsObserve,
 }
 
@@ -211,7 +211,7 @@ impl FromStr for CapabilitySlot {
 /// Who provides a slot.
 ///
 /// `None` is a state, not an error: it is what the plan gives `prompt.secret` and
-/// what a slot falls back to when a shell releases a claim on a slot whose default
+/// what a slot falls back to when a plugin releases a claim on a slot whose default
 /// is nobody.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Provider {
@@ -220,8 +220,8 @@ pub enum Provider {
     None,
     /// The services role's default provider.
     Services,
-    /// A shell claimed the slot and draws the prompt itself.
-    Shell,
+    /// A plugin claimed the slot and draws the prompt itself.
+    Plugin,
 }
 
 impl Provider {
@@ -230,7 +230,7 @@ impl Provider {
         match self {
             Provider::None => "none",
             Provider::Services => "services",
-            Provider::Shell => "shell",
+            Provider::Plugin => "plugin",
         }
     }
 
@@ -242,7 +242,7 @@ impl Provider {
         match word {
             "none" => Some(Provider::None),
             "services" => Some(Provider::Services),
-            "shell" => Some(Provider::Shell),
+            "plugin" => Some(Provider::Plugin),
             _ => None,
         }
     }
@@ -262,7 +262,7 @@ impl fmt::Display for Provider {
 /// Why a slot cannot be claimed or released.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ClaimError {
-    /// A shell already holds the slot, and a second claim would leave two
+    /// A plugin already holds the slot, and a second claim would leave two
     /// connections drawing one prompt.
     Held {
         /// The slot that is held.
@@ -275,8 +275,8 @@ pub enum ClaimError {
         /// The slot the caller tried to release.
         slot: CapabilitySlot,
     },
-    /// The services role cannot take a slot back from a shell; only the claiming
-    /// shell can release it.
+    /// The services role cannot take a slot back from a plugin; only the claiming
+    /// plugin can release it.
     TakenOver {
         /// The slot a services claim was refused for.
         slot: CapabilitySlot,
@@ -293,7 +293,7 @@ impl fmt::Display for ClaimError {
                 write!(formatter, "this connection does not hold the `{slot}` slot")
             }
             ClaimError::TakenOver { slot } => {
-                write!(formatter, "a shell holds the `{slot}` slot; only it can release it")
+                write!(formatter, "a plugin holds the `{slot}` slot; only it can release it")
             }
         }
     }
@@ -301,7 +301,7 @@ impl fmt::Display for ClaimError {
 
 impl std::error::Error for ClaimError {}
 
-/// The provider of every slot, and who claims the ones a shell took over.
+/// The provider of every slot, and who claims the ones a plugin took over.
 ///
 /// Small enough to copy-by-value in a command and cheap enough that a request
 /// consults it directly rather than caching an answer that could go stale.
@@ -318,7 +318,7 @@ impl Default for Slots {
 }
 
 impl Slots {
-    /// The registry at the plan's defaults, before any shell claimed anything.
+    /// The registry at the plan's defaults, before any plugin claimed anything.
     pub fn new() -> Slots {
         Slots {
             providers: CapabilitySlot::REGISTRY.map(CapabilitySlot::default_provider),
@@ -331,7 +331,7 @@ impl Slots {
         self.providers[slot.index()]
     }
 
-    /// Who claimed the slot, when a shell holds it.
+    /// Who claimed the slot, when a plugin holds it.
     pub fn claimant(&self, slot: CapabilitySlot) -> Option<OwnerId> {
         self.claims[slot.index()]
     }
@@ -343,10 +343,10 @@ impl Slots {
             .filter(move |slot| self.claims[slot.index()] == Some(owner))
     }
 
-    /// Claim a slot for a shell.
+    /// Claim a slot for a plugin.
     ///
-    /// A shell takes the slot over from the services role, which is why the claim
-    /// succeeds over `Services`; it fails when another shell already holds it,
+    /// A plugin takes the slot over from the services role, which is why the claim
+    /// succeeds over `Services`; it fails when another plugin already holds it,
     /// because two holders make "who is drawing this prompt" unanswerable. A
     /// services claim only fills a slot that nobody provides.
     ///
@@ -360,16 +360,16 @@ impl Slots {
     ) -> Result<bool, ClaimError> {
         let current = self.provider(slot);
         match (provider, current) {
-            (Provider::Shell, Provider::None | Provider::Services) => {
-                self.providers[slot.index()] = Provider::Shell;
+            (Provider::Plugin, Provider::None | Provider::Services) => {
+                self.providers[slot.index()] = Provider::Plugin;
                 self.claims[slot.index()] = owner;
-                Ok(current != Provider::Shell)
+                Ok(current != Provider::Plugin)
             }
-            (Provider::Shell, Provider::Shell) => Err(ClaimError::Held {
+            (Provider::Plugin, Provider::Plugin) => Err(ClaimError::Held {
                 slot,
-                by: Provider::Shell,
+                by: Provider::Plugin,
             }),
-            (Provider::Services, Provider::Shell) => Err(ClaimError::TakenOver { slot }),
+            (Provider::Services, Provider::Plugin) => Err(ClaimError::TakenOver { slot }),
             (Provider::Services, Provider::None | Provider::Services) => {
                 self.providers[slot.index()] = Provider::Services;
                 self.claims[slot.index()] = owner;
@@ -386,7 +386,7 @@ impl Slots {
     /// Release a claim, restoring the slot's default provider.
     ///
     /// Returns whether the provider changed. A release from a connection that does
-    /// not hold the slot is refused, so one shell cannot take a prompt away from
+    /// not hold the slot is refused, so one plugin cannot take a prompt away from
     /// another by releasing its claim. The services role's own claim on
     /// `secret.derive` is released the same way, by the connection that made it.
     pub fn release(&mut self, slot: CapabilitySlot, owner: OwnerId) -> Result<bool, ClaimError> {
@@ -402,7 +402,7 @@ impl Slots {
     /// The fields a publication of this registry writes.
     ///
     /// One property per slot, typed as the schema declares them, so the session
-    /// object a client subscribes to carries exactly the state a shell, `gnoblinctl`
+    /// object a client subscribes to carries exactly the state a plugin, `gnoblinctl`
     /// and the recovery overlay read.
     pub fn fields(&self) -> Fields {
         CapabilitySlot::ALL

@@ -119,8 +119,8 @@ pub(crate) fn canvas_members(class: Class<'_>) -> Class<'_> {
         })
         .set_ref("behaviour", |h, cx, value| {
             let obj = value.object()?;
-            let shell = cx.shell(obj)?;
-            h.edit(|w| w.behaviour = Some(Behaviour { obj, shell }))
+            let plugin = cx.plugin(obj)?;
+            h.edit(|w| w.behaviour = Some(Behaviour { obj, plugin }))
         })
         .get("on_pointer", |h, _| {
             Ok(h.read(|w| w.on_pointer.clone())?.map_or(Val::None, Val::Closure))
@@ -369,8 +369,8 @@ fn clock_members(class: Class<'_>) -> Class<'_> {
                 change(part);
             }
         })?;
-        // A clock on the system's time follows the format at once. One with a clock of the shell's reads it in the toolkit's turn that
-        // the edit asked for: the shell's closure does not run inside a call of the object protocol.
+        // A clock on the system's time follows the format at once. One with a clock of the plugin's reads it in the toolkit's turn that
+        // the edit asked for: the plugin's closure does not run inside a call of the object protocol.
         if part(h, |p| p.now.is_some())? {
             return Ok(());
         }

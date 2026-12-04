@@ -30,9 +30,9 @@ pub enum WindowDecoration {
     /// The client draws its own title bar and borders.
     #[default]
     Client,
-    /// The shell draws the frame.
+    /// The plugin draws the frame.
     Server,
-    /// Nobody does: an X11 window while no shell declares decorations.
+    /// Nobody does: an X11 window while no plugin declares decorations.
     None,
 }
 

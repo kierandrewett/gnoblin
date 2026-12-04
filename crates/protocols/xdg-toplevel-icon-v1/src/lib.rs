@@ -6,7 +6,7 @@
 //! Smithay validates the icon when the client commits it and keeps it in the
 //! `wl_surface`'s cached state. The compositor reads it on each toplevel commit in
 //! `State::toplevel_committed`, stores the icon's name and buffer count on the window, and
-//! the session snapshot exposes both as `icon_name` and `icon_buffer_count`. A shell reads
+//! the session snapshot exposes both as `icon_name` and `icon_buffer_count`. A plugin reads
 //! the icon there; the compositor draws nothing from it.
 //!
 //! # Failure modes

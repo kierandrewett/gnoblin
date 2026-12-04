@@ -3,7 +3,7 @@
 //! The rules are `steps.rs`'s state machines, which read and write nothing; this adapter is what makes one a binding of the library's
 //! own (`binding_builtin`): it reads the window the press landed on from the compositor's tree and the library's client records,
 //! gives the machine each step, and writes what the machine answers back to them (the window's rectangle, the rectangle it floats at,
-//! its snap, the order of its workspace, the ratio of a layout's divider). A shell that matches its own drags writes the same answers
+//! its snap, the order of its workspace, the ratio of a layout's divider). A plugin that matches its own drags writes the same answers
 //! to its own objects (`drag_step`).
 
 use std::rc::Rc;

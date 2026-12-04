@@ -2,13 +2,13 @@
 
 The fixtures record what the TypeScript library did before it was removed, as files the native std and core match. They are
 frozen: nothing records them again, and no test rewrites them. A recorded string can still name a file of that library (a module
-path in it, or the TypeScript shell file of a scenario in an error message); it is what the library said then.
+path in it, or the TypeScript plugin file of a scenario in an error message); it is what the library said then.
 
 ## 1. How it works
 
 A native test reads a committed fixture through `gnoblin_testkit::oracle` (`Fixtures::read_json`, `Fixtures::read_bytes`), replays
 the scenario over the real core, the real `libgnoblin-std` and the fake compositor, and compares what it finds with the file.
-`Writes` turns the ops the native shell sent into the form the fixtures hold.
+`Writes` turns the ops the native plugin sent into the form the fixtures hold.
 
 | Directory                                           | Recorded from                                                                                 | Holds                                                                  |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -17,8 +17,8 @@ the scenario over the real core, the real `libgnoblin-std` and the fake composit
 | `crates/gnoblin-core-impl/tests/fixtures/model/`    | the TypeScript model and input scenarios                                                      | listener call order, input matcher decisions and claims                |
 
 The layout of a file is in the `README.md` of each directory. Three rules made a recording stable: time was an injected manual clock;
-text was measured by a fixed rule (`answer_measures`), never a font; and a node the shell made is named by the order it was made in, so a
-native shell that numbers its nodes differently compares equal. The lock screen's clock and a scenario's scratch directory were fixed or
+text was measured by a fixed rule (`answer_measures`), never a font; and a node the plugin made is named by the order it was made in, so a
+native plugin that numbers its nodes differently compares equal. The lock screen's clock and a scenario's scratch directory were fixed or
 replaced (`<root>`), a module path of the library was written from the library's root on (the checkout's own path is dropped), and every
 scenario ran with `TZ=UTC` and the clock fixed, so the clocks the toolkit drew read the same everywhere.
 
@@ -32,7 +32,7 @@ scenario ran with `TZ=UTC` and the clock fixed, so the clocks the toolkit drew r
 | UI toolkit layout, text, paint, events, entry, clock, bar, toast (`ui/*`, `widgets.ts`, `panel.ts`)                     | `reference/ui_*.json` (8), `paint/ui_*.bin` (20)                                                                 | rectangles of nested rows, columns and grids, metrics before and after an answer, every paint op, bubbling and stop, entry in 10 states                                     | NpStdUi                   |
 | Window frame and titlebar (`frame/*`, `titlebar.ts`)                                                                    | `reference/frame_*.json` (19), `paint/frame_*.bin` (19)                                                          | room on each side, outlets, layers, zones, parts, buttons, close fade, clicks, drag and resize, rules, the three recipes of `docs/recipes/window-frame.md`                  | NpStdFrame                |
 | Window menu (`menus/*`)                                                                                                 | `reference/menus_*.json` (11), `paint/menus_*.bin` (7)                                                           | card geometry near edges, keys, pointer, workspace submenu, entries, lifecycle, secure cards, scripted items                                                                | NpStdMenus                |
-| Alert, launcher, overview, lock screen (`alerts.ts`, `launcher.ts`, `overview.ts`, `lock.ts`)                           | `reference/parts_*.json` (10), `paint/parts_*.bin` (13)                                                          | arming, force quit, recovery, typing, every lock message                                                                                                                    | NpStdShellUi              |
+| Alert, launcher, overview, lock screen (`alerts.ts`, `launcher.ts`, `overview.ts`, `lock.ts`)                           | `reference/parts_*.json` (10), `paint/parts_*.bin` (13)                                                          | arming, force quit, recovery, typing, every lock message                                                                                                                    | NpStdPluginUi              |
 | Scene math, nodes, cameras, views, bindings (`gnoblin/math/*`, `scene/*`, `properties.ts`)                              | `reference/scene_*.json` (10)                                                                                    | vector, ray, plane, pose tables (rounded to ten decimals), parsing and refusals, node and view writes, camera defaults, binding dependency tracking                         | NpStdScene                |
 | Object model listeners (`host/*`, `subscriptions.ts`, `session/*`)                                                      | `model/model_*.json` (13)                                                                                        | order of object, collection and `gnoblin` listeners for 10 client and 4 output events, lifecycle, hotplug, `where`, `find`, focus history, timers, dead objects             | NpCoreModel               |
 | Input matcher (`bindings/*`, `input/*`)                                                                                 | `model/input_*.json` (3) and `reference/tiling_{binding_priority,directed_gesture,gesture_cancel_on_close}.json` | trigger grammar and refusals, claims, tiers, priority, decline, device claims, drags, gestures, cancel on close                                                             | NpCoreInput               |
@@ -40,12 +40,12 @@ scenario ran with `TZ=UTC` and the clock fixed, so the clocks the toolkit drew r
 ### 2.1 How a native lane matches a scenario: the toolkit
 
 `crates/gnoblin-std-impl/tests/ui.rs` (with `ui/rig.rs`) is the first native lane's replay and the pattern for the others. Each test is a
-recorded `ui_*` scenario written as a shell over the object protocol, run in this process over the real core and
+recorded `ui_*` scenario written as a plugin over the object protocol, run in this process over the real core and
 the real `libgnoblin-std` and the fake compositor, with the same actions in the same order. After every step the rig holds the native run
 against the fixture:
 
 - the step's `log` (what the scenario recorded with `rec`), equal;
-- the shell's nodes, whole: the fixture's writes are folded into the state they leave (class, parent, children in order, properties, and the
+- the plugin's nodes, whole: the fixture's writes are folded into the state they leave (class, parent, children in order, properties, and the
   compositor's own properties the writes touched, such as the seat's `focus`), and the compositor must hold the same;
 - the snapshots `trees` and `paints`, and the bytes of every paint list against `paint/*.bin`;
 - what the toolkit reported: how many lines, and what went wrong (the words after the last `: `).

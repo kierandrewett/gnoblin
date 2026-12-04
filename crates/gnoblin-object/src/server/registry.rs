@@ -13,7 +13,7 @@ use crate::error::{Fail, Res};
 use crate::value::{MemberId, Obj, Val};
 
 /// What a call about an object holds of its native state: a shared borrow for a getter and a member registered `_ref`, a unique one for
-/// the rest. Shared borrows nest, so a `_ref` member may run a closure of the shell that reads a getter or calls another `_ref` member of
+/// the rest. Shared borrows nest, so a `_ref` member may run a closure of the plugin that reads a getter or calls another `_ref` member of
 /// the same object.
 pub(crate) enum NativeBorrow<'a> {
     Shared(&'a dyn Any),
@@ -94,7 +94,7 @@ pub(crate) type RedirectFn = Rc<dyn Fn(&mut Cx<'_>) -> Res<(Obj, &'static str)>>
 /// What a new listener of a signal is told at once: the payloads of the calls it missed, taken when it was added and delivered from the
 /// next turn.
 pub(crate) type ReplayFn = Rc<dyn Fn(&mut Cx<'_>) -> Vec<Vec<Val>>>;
-/// Whether an object may end when a shell destroys it: the object's native state and the context; an error keeps the object.
+/// Whether an object may end when a plugin destroys it: the object's native state and the context; an error keeps the object.
 pub(crate) type GuardFn = Rc<dyn Fn(&dyn Any, &mut Cx<'_>) -> Res<()>>;
 
 /// The implementation of one class: a table per kind of member, indexed by member id minus one.
@@ -179,10 +179,10 @@ impl Builder {
     /// Implements the class `name`, whose objects hold a `T`.
     ///
     /// A `T` of `()` says the class has no state: a call about one of its objects takes no borrow, so an implementation may run a closure
-    /// of the shell that reads or writes the same object (the std library's `request_transition` runs the shell's callback inside its
+    /// of the plugin that reads or writes the same object (the std library's `request_transition` runs the plugin's callback inside its
     /// call, and the callback reads `gnoblin.workspaces`, another member of the same object). Any other `T` is borrowed for the length of
     /// a call about its object, by what the member does with it: a getter and a member registered with `method_ref` or `set_ref` (which
-    /// take `&T`) hold a shared borrow, and any number of those may run inside one another, so a closure of the shell that a `_ref`
+    /// take `&T`) hold a shared borrow, and any number of those may run inside one another, so a closure of the plugin that a `_ref`
     /// member runs can read the object's properties and call its other `_ref` members. A member registered with `method` or `set` (which
     /// take `&mut T`) holds a unique borrow, and a call about the same object from inside it, or a call to a `method` or `set` member
     /// from inside a `_ref` member, is refused with `E_BUSY`: it would be a second reference that aliases a `&mut`. A member that does
@@ -279,7 +279,7 @@ impl<T: Any> ClassBuilder<'_, T> {
         self
     }
 
-    /// Writes the property `name` without changing the state: the borrow is a shared one, so `write` may run a closure of the shell
+    /// Writes the property `name` without changing the state: the borrow is a shared one, so `write` may run a closure of the plugin
     /// that reads the object or calls its other `_ref` members.
     #[must_use]
     pub fn set_ref(mut self, name: &str, write: impl Fn(&T, &mut Cx<'_>, Val) -> Res<()> + 'static) -> Self {
@@ -316,7 +316,7 @@ impl<T: Any> ClassBuilder<'_, T> {
         self
     }
 
-    /// Runs the method `name` without changing the state: the borrow is a shared one, so `run` may run a closure of the shell that
+    /// Runs the method `name` without changing the state: the borrow is a shared one, so `run` may run a closure of the plugin that
     /// reads the object's properties or calls its other `_ref` members (a call to a `method` or `set` member is refused with `E_BUSY`).
     /// Arguments are checked as for [`ClassBuilder::method`].
     #[must_use]

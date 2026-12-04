@@ -1,6 +1,6 @@
-//! A shell's connection to the tree, for the tests that need a node the compositor was never given a window for.
+//! A plugin's connection to the tree, for the tests that need a node the compositor was never given a window for.
 //!
-//! The shell is an owner: it attaches, takes the snapshot, and writes transactions the way the stock shell does.
+//! The plugin is an owner: it attaches, takes the snapshot, and writes transactions the way the stock plugin does.
 
 use gnoblin_proto::tree::op;
 use gnoblin_proto::tree::tree::{AttachArgs, AttachedPayload, ReplyPayload, SnapshotPayload, TransactArgs};
@@ -11,10 +11,10 @@ use super::{Session, Wire};
 /// The side of the Views these tests make, in pixels.
 pub const SIDE: u32 = 64;
 
-/// A shell's connection to the tree, and the View it made.
-pub struct Shell {
+/// A plugin's connection to the tree, and the View it made.
+pub struct Plugin {
     wire: Wire,
-    /// The View's node id, with the shell's epoch in its high half.
+    /// The View's node id, with the plugin's epoch in its high half.
     pub view: u64,
     /// The serial the next transaction is based on.
     serial: u64,
@@ -48,9 +48,9 @@ fn set_size(node: u64, key: &str, value: f64) -> op::Properties {
     }
 }
 
-impl Shell {
+impl Plugin {
     /// Attaches to the tree and makes one View of `SIDE` by `SIDE` under the root.
-    pub fn with_view(session: &Session) -> Shell {
+    pub fn with_view(session: &Session) -> Plugin {
         let mut wire = Wire::connect(session.socket());
         wire.send(&Envelope::request_message(
             "tree",
@@ -70,12 +70,12 @@ impl Shell {
             }
         }
         let view = (attached.epoch << 32) | 0x102;
-        let mut shell = Shell {
+        let mut plugin = Plugin {
             wire,
             view,
             serial: attached.serial,
         };
-        shell.transact(vec![
+        plugin.transact(vec![
             op::Properties {
                 class: "view".to_owned(),
                 id: view,
@@ -90,7 +90,7 @@ impl Shell {
             set_size(view, "width", f64::from(SIDE)),
             set_size(view, "height", f64::from(SIDE)),
         ]);
-        shell
+        plugin
     }
 
     /// Applies `ops` and checks they applied.
@@ -106,7 +106,7 @@ impl Shell {
             },
         ));
         let applied: ReplyPayload = reply_to(&mut self.wire, "transact");
-        assert!(applied.applied, "the shell's transaction applied: {applied:?}");
+        assert!(applied.applied, "the plugin's transaction applied: {applied:?}");
         self.serial += 1;
     }
 

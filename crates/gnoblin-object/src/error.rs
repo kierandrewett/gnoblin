@@ -1,6 +1,6 @@
 //! A failed call: an `E_*` code of the ABI, its kind, the script API's string code, the site it names and the words that go with it.
 //!
-//! The ABI's integer says what kind of failure it was and is what every shell has always read. `E_REFUSED` and `E_ERR` stand for several
+//! The ABI's integer says what kind of failure it was and is what every plugin has always read. `E_REFUSED` and `E_ERR` stand for several
 //! things the script API tells apart, so a failure also carries an [`ErrorCode`], the one set of `infra/site/reference-src/error-codes.md`.
 //! A bad argument carries none, and is a type error or, for a number out of range, a range error: its [`FailKind`]. A library reports
 //! all of it as data through `GnoblinObjectApi::last_failure` (and the code alone through `last_error_code`), and a client reads it beside
@@ -142,7 +142,7 @@ impl std::fmt::Display for ErrorCode {
 pub struct Fail {
     /// The negative `E_*` code the ABI returns for it. [`Fail::code`] is the script API's code for the same failure.
     pub code: i32,
-    /// What went wrong, in words, for the last-error text and the shell's log. The site the failure names, when it names one, is
+    /// What went wrong, in words, for the last-error text and the plugin's log. The site the failure names, when it names one, is
     /// [`Fail::target`] and not part of the words.
     pub message: String,
     /// The script API's code. None is a bad argument (`E_TYPE`), which the script API raises as a `TypeError` with no code.
@@ -197,7 +197,7 @@ impl Fail {
     }
 
     /// A number outside the range the member takes (`must be above 0`): a bad argument like [`Fail::type_error`], which a script runtime
-    /// raises as its range error (`RangeError`). The ABI code is `E_TYPE`, as a shell built before the kind reads it.
+    /// raises as its range error (`RangeError`). The ABI code is `E_TYPE`, as a plugin built before the kind reads it.
     pub fn range(message: impl Into<String>) -> Fail {
         Fail {
             range: true,
@@ -226,7 +226,7 @@ impl Fail {
     }
 
     /// A write to a property or a collection that cannot be written (`read_only`). The ABI code is `E_TYPE`, as `set` has always said it
-    /// for a property no one may write, and a shell built before the codes still reads it so.
+    /// for a property no one may write, and a plugin built before the codes still reads it so.
     pub fn read_only(message: impl Into<String>) -> Fail {
         Fail::type_error(message).with_code(ErrorCode::ReadOnly)
     }
@@ -316,7 +316,7 @@ impl Fail {
         self.target.as_deref()
     }
 
-    /// The log level for the line a library says when a callback of a shell failed with this failure: a notice for the shell's
+    /// The log level for the line a library says when a callback of a plugin failed with this failure: a notice for the plugin's
     /// diagnostics (`LOG_NOTICE`, once per site), except when the callee ran out its budget (`E_TIMEOUT`). A runtime that stops a call
     /// reports it itself and counts it, so the library says it as a plain warning.
     pub fn callback_level(&self) -> u32 {

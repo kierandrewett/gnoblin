@@ -6,7 +6,7 @@
 //! The request carries intent, not a sound. The compositor counts every ring and, when the
 //! session's visual bell is configured, flashes the screen (see the host's `ring_bell`). The surface
 //! is optional: when a client names one, the ring is attributed to the window that owns it, which
-//! the debug log records. The published snapshot carries only the count, so a shell reads how
+//! the debug log records. The published snapshot carries only the count, so a plugin reads how
 //! many times the bell rang, not which window rang it. A surface that owns no window, or no surface
 //! at all, still rings: the bell is a session-wide event.
 //!

@@ -1,10 +1,10 @@
 //! `client_collection` and `client_state`: a live list of clients, and what the library remembers about one client.
 //!
-//! A collection is a name for one of the library's own (`collection.rs`): a workspace's clients, which the shell changes, the list of every
+//! A collection is a name for one of the library's own (`collection.rs`): a workspace's clients, which the plugin changes, the list of every
 //! client, or a selection of one (`where`), which follows its parent as clients come, go and change. A client is the core's `Client`. What the
 //! TypeScript library kept as properties of its `Client` (`frameInset`, `minSize`, `maxSize`, `floatingBounds`, the snap record of
-//! `gnoblin/std/snap`, `moveToWorkspace`) is the library's record here (`shell_state.rs`), which this module calls property by
-//! property, so a shell of any language reads and writes the one, and the library's refit of a window to a new work area honours it.
+//! `gnoblin/std/snap`, `moveToWorkspace`) is the library's record here (`plugin_state.rs`), which this module calls property by
+//! property, so a plugin of any language reads and writes the one, and the library's refit of a window to a new work area honours it.
 
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
@@ -18,7 +18,7 @@ use crate::floating::Inset;
 use crate::generation::{Kind, held, hold};
 use crate::object::client::client_node;
 use crate::object::record::{field, number_field, record};
-use crate::shell_state::{ClientProps, Snap};
+use crate::plugin_state::{ClientProps, Snap};
 use crate::state::{Id, NodeId};
 
 /// What a `client_collection` holds: where its members are.
@@ -27,7 +27,7 @@ struct CollectionRef {
     id: Id,
 }
 
-/// The object of the collection `id`: the one a shell has, or a new one.
+/// The object of the collection `id`: the one a plugin has, or a new one.
 pub(super) fn collection_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
     let ctx = cx.ctx();
     let found = held(ctx, Kind::Collection, id);
@@ -201,12 +201,12 @@ struct ClientRef {
     node: NodeId,
 }
 
-/// What the shell says about the client: a copy of its [`ClientProps`], so nothing is borrowed while the value is built.
+/// What the plugin says about the client: a copy of its [`ClientProps`], so nothing is borrowed while the value is built.
 fn state_of(held: &ClientRef) -> Res<ClientProps> {
     look(held.ctx, |st| st.client_state(held.node).copied())
 }
 
-/// Changes what the shell says about the client: `change` is one setter of its [`ClientProps`], which validates the value and tells the
+/// Changes what the plugin says about the client: `change` is one setter of its [`ClientProps`], which validates the value and tells the
 /// workspace what the write asks of it.
 fn write(held: &ClientRef, change: impl FnOnce(&mut ClientProps) -> crate::error::Res<()>) -> Res<()> {
     edit(held.ctx, |st| st.write_client_state(held.node, change))
@@ -321,7 +321,7 @@ fn register_state(builder: &mut Builder) {
         });
 }
 
-/// Whether the shell floated the client.
+/// Whether the plugin floated the client.
 fn floating_of(held: &ClientRef) -> Res<Val> {
     state_of(held).map(|state| Val::Bool(state.floating()))
 }

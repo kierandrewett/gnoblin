@@ -183,7 +183,7 @@ pub const USER_BLOCK_BYTES: usize = 48;
 /// packs it with [`Uniforms::pack`] and then this.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserBlock {
-    /// The shell's numbers, `p[0..8]` in the shader, zero for those it did not write.
+    /// The plugin's numbers, `p[0..8]` in the shader, zero for those it did not write.
     pub params: [f32; 8],
     /// The pass's time in seconds, `t` in the shader.
     pub time: f32,

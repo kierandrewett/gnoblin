@@ -2,15 +2,15 @@
 //! draws its own dialog, a fake `polkit-agent-helper-1` checks the password, and only the helper's success
 //! answers the request.
 //!
-//! The helper here is a shell script speaking the real helper's protocol; no PAM and no polkitd is involved, so
+//! The helper here is a plugin script speaking the real helper's protocol; no PAM and no polkitd is involved, so
 //! these tests prove the compositor's half: who may offer and observe, what the dialog does with the helper's
 //! prompts and verdicts, and that a cancel, a timeout, a missing helper and a departed requester all end the request
 //! unauthenticated with the helper stopped. They do not prove a real polkitd accepts the outcome.
 //!
 //! # Failure modes first
 //!
-//! 1. **A script answers.** A shell cannot claim `auth.polkit` or offer to it (`tests/privilege.rs`,
-//!    `a_shell_cannot_claim_the_polkit_slot_and_only_the_services_role_offers_it`), and an observer's answer is only
+//! 1. **A script answers.** A plugin cannot claim `auth.polkit` or offer to it (`tests/privilege.rs`,
+//!    `a_plugin_cannot_claim_the_polkit_slot_and_only_the_services_role_offers_it`), and an observer's answer is only
 //!    a verdict: `an_observer_that_passes_leaves_the_dialog_and_one_that_denies_refuses_it`.
 //! 2. **The wrong password authenticates.** Only the helper's `SUCCESS` answers, and a failure asks again:
 //!    `a_wrong_password_asks_again_and_the_right_one_authenticates`.
@@ -274,9 +274,9 @@ impl Rig {
 }
 
 /// The next offer the observer is sent, whatever else the connection hears first.
-fn next_offer(shell: &mut Client<UnixTransport>) -> Event {
+fn next_offer(plugin: &mut Client<UnixTransport>) -> Event {
     for _ in 0..50 {
-        let event = shell.next_event().expect("the observer is shown the request");
+        let event = plugin.next_event().expect("the observer is shown the request");
         if matches!(event, Event::RequestOffered { .. }) {
             return event;
         }
@@ -386,17 +386,17 @@ fn a_helper_that_never_succeeds_does_not_authenticate() {
 
 #[test]
 fn an_observer_that_passes_leaves_the_dialog_and_one_that_denies_refuses_it() {
-    // A shell that claims `dialogs.observe` sees the authentication, without its cookie, and can only refuse it.
+    // A plugin that claims `dialogs.observe` sees the authentication, without its cookie, and can only refuse it.
     let mut rig = Rig::start(Some(HELPER));
-    let mut shell = Client::connect(
+    let mut plugin = Client::connect(
         UnixTransport::connect(rig.session.socket()).expect("the session listens"),
         gnoblin_compositor::version(),
     )
     .expect("the handshake");
-    shell.set_read_timeout(Some(TIMEOUT)).expect("a read deadline");
-    shell
-        .claim_slot("dialogs.observe", Provider::Shell)
-        .expect("a shell observes the dialogs");
+    plugin.set_read_timeout(Some(TIMEOUT)).expect("a read deadline");
+    plugin
+        .claim_slot("dialogs.observe", Provider::Plugin)
+        .expect("a plugin observes the dialogs");
 
     let denied = rig.offer(Duration::from_secs(60));
     let Event::RequestOffered {
@@ -405,7 +405,7 @@ fn an_observer_that_passes_leaves_the_dialog_and_one_that_denies_refuses_it() {
         title,
         subject,
         ..
-    } = next_offer(&mut shell)
+    } = next_offer(&mut plugin)
     else {
         unreachable!("next_offer returns offers");
     };
@@ -416,24 +416,24 @@ fn an_observer_that_passes_leaves_the_dialog_and_one_that_denies_refuses_it() {
     let shown = String::from_utf8_lossy(&subject).into_owned();
     assert!(shown.contains("org.freedesktop.policykit.exec"), "{shown}");
     assert!(!shown.contains(COOKIE), "the cookie never reaches a script: {shown}");
-    shell.claim(request).expect("the observer claims it");
-    shell.answer(request, b"deny").expect("and refuses it");
+    plugin.claim(request).expect("the observer claims it");
+    plugin.answer(request, b"deny").expect("and refuses it");
     assert!(matches!(rig.completion(denied), RequestCompletion::Refused(_)));
     assert_eq!(rig.runs(), 0, "a refused authentication never runs the helper");
 
     // The next one is passed, and is then the dialog's: only the helper's success answers it.
     let passed = rig.offer(Duration::from_secs(60));
-    let Event::RequestOffered { request, .. } = next_offer(&mut shell) else {
+    let Event::RequestOffered { request, .. } = next_offer(&mut plugin) else {
         unreachable!("next_offer returns offers");
     };
     assert_eq!(request, passed);
-    shell.claim(request).expect("the observer claims it");
-    shell
+    plugin.claim(request).expect("the observer claims it");
+    plugin
         .answer(request, b"unix-user:root")
         .expect("and says anything but `deny`");
     rig.wait_asked(1);
     assert!(
-        shell.answer(request, b"unix-user:root").is_err(),
+        plugin.answer(request, b"unix-user:root").is_err(),
         "the observer cannot answer it again"
     );
     rig.type_and_confirm("hunter2");

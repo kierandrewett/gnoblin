@@ -77,7 +77,7 @@ pub enum IpcError {
     Bind { path: PathBuf, source: std::io::Error },
     /// A temporary directory could not be created or a stale socket removed.
     Io { path: PathBuf, source: std::io::Error },
-    /// The tree the shell serves could not be built, so nothing is bound.
+    /// The tree the plugin serves could not be built, so nothing is bound.
     Tree(String),
 }
 

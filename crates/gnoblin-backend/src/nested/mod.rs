@@ -40,7 +40,7 @@
 //!
 //! | The host                                       | The window                                                        |
 //! | ---------------------------------------------- | ----------------------------------------------------------------- |
-//! | answers server-side (Sway, KDE, a Gnoblin)     | has no frame of the session's: the host, or its shell, draws it    |
+//! | answers server-side (Sway, KDE, a Gnoblin)     | has no frame of the session's: the host, or its plugin, draws it    |
 //! | answers client-side (GNOME), or has no protocol | has a minimal frame the session draws, under [`NestedDecorations::Auto`] |
 //! | holds the window full screen                   | has none                                                          |
 //!

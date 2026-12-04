@@ -1,6 +1,6 @@
 //! Which holder has claimed a touchpad gesture.
 //!
-//! A shell claims one kind and finger count, such as a three-finger swipe. From the begin of a
+//! A plugin claims one kind and finger count, such as a three-finger swipe. From the begin of a
 //! matching gesture to its end, every event of it goes to that holder and to nothing else: the
 //! configured bindings of [`GestureRouter`](crate::GestureRouter) never see it, and no client does.
 //! A gesture nobody claims is [`ClaimRoute::Unclaimed`], and the caller routes it as it always did.
@@ -366,7 +366,7 @@ mod tests {
     use crate::gesture::{CancelReason, GesturePath};
     use gnoblin_types::Tick;
 
-    const SHELL: Holder = 7;
+    const PLUGIN: Holder = 7;
 
     fn begin(kind: GestureKind, fingers: u8) -> GestureEvent {
         GestureEvent::Begin {
@@ -415,7 +415,7 @@ mod tests {
     fn claims_swipe3() -> GestureClaims {
         let mut claims = GestureClaims::new();
         claims
-            .claim(SHELL, 1, GestureKind::Swipe, 3)
+            .claim(PLUGIN, 1, GestureKind::Swipe, 3)
             .expect("the claim is accepted");
         claims
     }
@@ -432,7 +432,7 @@ mod tests {
         let mut claims = claims_swipe3();
         let unlocked = GestureLock::Unlocked;
         let begun = delivered(claims.observe(&begin(GestureKind::Swipe, 3), unlocked));
-        assert_eq!((begun.holder, begun.id, begun.phase), (SHELL, 1, GesturePhase::Begin));
+        assert_eq!((begun.holder, begun.id, begun.phase), (PLUGIN, 1, GesturePhase::Begin));
         assert_eq!((begun.dx, begun.dy, begun.scale, begun.rotation), (0.0, 0.0, 1.0, 0.0));
 
         let first = delivered(claims.observe(&update(GestureKind::Swipe, 3, 10.0, -4.0, 1.0, 0.0), unlocked));
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn a_pinch_reports_its_scale_and_accumulates_its_rotation() {
         let mut claims = GestureClaims::new();
-        claims.claim(SHELL, 2, GestureKind::Pinch, 4).expect("claim");
+        claims.claim(PLUGIN, 2, GestureKind::Pinch, 4).expect("claim");
         let unlocked = GestureLock::Unlocked;
         claims.observe(&begin(GestureKind::Pinch, 4), unlocked);
         claims.observe(&update(GestureKind::Pinch, 4, 0.0, 0.0, 1.2, 0.1), unlocked);
@@ -556,7 +556,7 @@ mod tests {
         let mut claims = claims_swipe3();
         let unlocked = GestureLock::Unlocked;
         claims.observe(&begin(GestureKind::Swipe, 3), unlocked);
-        assert!(claims.unclaim(SHELL, 1));
+        assert!(claims.unclaim(PLUGIN, 1));
         assert_eq!(
             claims.observe(&update(GestureKind::Swipe, 3, 3.0, 0.0, 1.0, 0.0), unlocked),
             ClaimRoute::Withheld
@@ -570,7 +570,7 @@ mod tests {
             ClaimRoute::Unclaimed,
             "the next gesture is nobody's again"
         );
-        assert!(!claims.unclaim(SHELL, 1), "a claim is gone once, not twice");
+        assert!(!claims.unclaim(PLUGIN, 1), "a claim is gone once, not twice");
     }
 
     #[test]
@@ -581,7 +581,7 @@ mod tests {
             .expect("another holder's claim");
         let unlocked = GestureLock::Unlocked;
         claims.observe(&begin(GestureKind::Swipe, 3), unlocked);
-        assert_eq!(claims.release(&[SHELL]), 1);
+        assert_eq!(claims.release(&[PLUGIN]), 1);
         assert_eq!(
             claims.observe(&update(GestureKind::Swipe, 3, 3.0, 0.0, 1.0, 0.0), unlocked),
             ClaimRoute::Withheld,
@@ -608,11 +608,11 @@ mod tests {
         let mut claims = claims_swipe3();
         assert_eq!(
             claims.claim(8, 1, GestureKind::Swipe, 3),
-            Err(GestureClaimError::Taken { holder: SHELL, id: 1 })
+            Err(GestureClaimError::Taken { holder: PLUGIN, id: 1 })
         );
         assert_eq!(
-            claims.claim(SHELL, 2, GestureKind::Swipe, 3),
-            Err(GestureClaimError::Taken { holder: SHELL, id: 1 })
+            claims.claim(PLUGIN, 2, GestureKind::Swipe, 3),
+            Err(GestureClaimError::Taken { holder: PLUGIN, id: 1 })
         );
         claims
             .claim(8, 1, GestureKind::Swipe, 4)
@@ -623,12 +623,12 @@ mod tests {
     fn a_claim_of_a_held_id_replaces_it() {
         let mut claims = claims_swipe3();
         claims
-            .claim(SHELL, 1, GestureKind::Swipe, 4)
+            .claim(PLUGIN, 1, GestureKind::Swipe, 4)
             .expect("the same id moves");
         assert_eq!(
             claims.claims(),
             &[GestureClaim {
-                holder: SHELL,
+                holder: PLUGIN,
                 id: 1,
                 kind: GestureKind::Swipe,
                 fingers: 4,
@@ -646,7 +646,7 @@ mod tests {
         let mut claims = GestureClaims::new();
         for fingers in [-1, 0, 1, 6, 300] {
             assert_eq!(
-                claims.claim(SHELL, 1, GestureKind::Swipe, fingers),
+                claims.claim(PLUGIN, 1, GestureKind::Swipe, fingers),
                 Err(GestureClaimError::Fingers { fingers })
             );
         }

@@ -103,14 +103,14 @@ pub(crate) fn link(device: &mut GlContext, vertex: &str, fragment: &str) -> Resu
     })
 }
 
-/// Compiles a shell's shader: the source is validated again here (a pass that reached the frame some other way is
+/// Compiles a plugin's shader: the source is validated again here (a pass that reached the frame some other way is
 /// never run unchecked), the wrapped module is written as GLSL, and the program is linked with the two uniform blocks
 /// a user shader declares.
 ///
 /// # Errors
 ///
 /// A [`ShaderError`] when the source is refused, `naga` cannot write it, or the driver does not compile or link it. A
-/// shipped pass failing is a startup failure ([`link`]); this one is the shell's to hear of and the frame still draws.
+/// shipped pass failing is a startup failure ([`link`]); this one is the plugin's to hear of and the frame still draws.
 pub(crate) fn link_user(device: &mut GlContext, source: &str, backdrop: bool) -> Result<Program, ShaderError> {
     let validated = validate(source)?;
     if validated.backdrop() != backdrop {

@@ -230,7 +230,7 @@ pub(crate) fn on_key(ui: &Rc<Ui>, cid: Cid, raw: &CanvasEvent) -> bool {
                     ui.warn(&format!("Entry.on_key threw: {fail}"));
                 }
             } else if entry.launcher.is_some() {
-                crate::shell::submit_launcher(ui, cid, &text);
+                crate::plugin::submit_launcher(ui, cid, &text);
             }
             if let Some(obj) = ui.read(cid, |widget| widget.obj) {
                 ui.announce(obj, |cx| cx.emit("submit", vec![Val::Text(text)]));

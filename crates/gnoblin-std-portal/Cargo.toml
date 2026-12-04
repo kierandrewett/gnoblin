@@ -14,7 +14,7 @@ publish.workspace = true
 gnoblin-portal-core.workspace = true
 # The `UiProvider` trait, the frame, the look and the scheme.
 gnoblin-portal-ui.workspace = true
-# The dialog screens and the shell that draws them.
+# The dialog screens and the plugin that draws them.
 gnoblin-portal = { path = "../gnoblin-portal" }
 gnoblin-types.workspace = true
 

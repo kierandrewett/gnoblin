@@ -569,7 +569,7 @@ impl DeviceKind {
 /// What an input device can do, as libinput's capability set states it.
 ///
 /// A device may have several: a keyboard with a built-in trackpoint is a keyboard and a pointer.
-/// The set is what `Seat.device` publishes, so a shell can tell a macro pad from a mouse before
+/// The set is what `Seat.device` publishes, so a plugin can tell a macro pad from a mouse before
 /// it names one in a binding.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub struct DeviceCaps(u8);

@@ -1,7 +1,7 @@
 //! The frame's presentation answer: which surfaces a frame drew, and the time it reached the output.
 //!
 //! `wp_presentation` itself is `gnoblin-wayland-wp-presentation-time`. What belongs here is the part
-//! that reads the compositor: the windows a frame covers and the `presented` stamp the shell asks for.
+//! that reads the compositor: the windows a frame covers and the `presented` stamp the plugin asks for.
 
 use gnoblin_types::OutputId;
 use gnoblin_wayland_protocols::wp_presentation_time::{PresentationExt as _, refresh_of};
@@ -11,7 +11,7 @@ use crate::State;
 
 impl State {
     /// Answers the feedback of every surface this frame put on an output, and stamps `presented` on the nodes of the
-    /// windows whose shell asked for it (`report_presented`).
+    /// windows whose plugin asked for it (`report_presented`).
     ///
     /// The surfaces are the mapped windows whose geometry covers part of the output: a
     /// window that is hidden, minimised or on another output was not drawn, so a feedback

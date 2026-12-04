@@ -22,7 +22,7 @@ pub(crate) struct ActionsHandle {
     pub(crate) id: FrameId,
 }
 
-/// The name of an edge's side as a shell spells it.
+/// The name of an edge's side as a plugin spells it.
 pub(crate) fn side_name(side: u32) -> &'static str {
     match side {
         en::SIDE_TOP => "top",
@@ -32,7 +32,7 @@ pub(crate) fn side_name(side: u32) -> &'static str {
     }
 }
 
-/// The name of a corner as a shell spells it.
+/// The name of a corner as a plugin spells it.
 pub(crate) fn corner_name(corner: u32) -> &'static str {
     match corner {
         en::CORNER_TOP_LEFT => "top-left",
@@ -82,7 +82,7 @@ fn shape_of(slot: FrameSlot) -> Shape {
     }
 }
 
-/// What a shell reads an outlet as in a message: `the top outlet`, `the top-left corner outlet`.
+/// What a plugin reads an outlet as in a message: `the top outlet`, `the top-left corner outlet`.
 fn outlet_words(shape: &Shape) -> String {
     match shape {
         Shape::Edge(edge) => format!("the {} outlet", side_name(edge.side)),
@@ -120,7 +120,7 @@ pub(crate) fn outlet(ui: &Rc<Ui>, cx: &mut Cx<'_>, frame: FrameId, slot: FrameSl
     let shape = shape_of(slot);
     if kind != FrameKind::Server && !matches!(shape, Shape::Layer { .. }) {
         return Err(Fail::type_error(format!(
-            "{} belongs to a window the shell frames: this window draws its own frame, so it has the underlay and the overlay only",
+            "{} belongs to a window the plugin frames: this window draws its own frame, so it has the underlay and the overlay only",
             outlet_words(&shape)
         )));
     }
@@ -258,7 +258,7 @@ pub(crate) fn destroy(ui: &Rc<Ui>, frame: FrameId) {
         rec.obj
     };
     let ctx = ui.ctx;
-    // The frame's object owns the outlets, the actions and what a shell put in them: they end with it, and so do their nodes.
+    // The frame's object owns the outlets, the actions and what a plugin put in them: they end with it, and so do their nodes.
     let _ = with_lib(|lib| lib.destroy(ctx, obj));
     ui.schedule();
 }

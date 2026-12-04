@@ -138,7 +138,7 @@ fn make_tween(g: &Host) -> Res<u64> {
     g.create_node("tween").map(|node| node.id().0).map_err(|error| {
         Fail::refused(
             ErrorCode::Internal,
-            format!("the shell could not make the node that holds the transition's play state: {error}"),
+            format!("the plugin could not make the node that holds the transition's play state: {error}"),
         )
     })
 }
@@ -192,7 +192,7 @@ impl State {
         std::mem::take(&mut self.anim.settled)
     }
 
-    /// Stages a write of the shell's, or makes it at once when nothing is staged (and lets go of the property a transition held).
+    /// Stages a write of the plugin's, or makes it at once when nothing is staged (and lets go of the property a transition held).
     pub(crate) fn transition_set(&mut self, node: u64, key: &str, value: Prop) -> Res<()> {
         staging::check(&self.g, node, key, &value, false)?;
         if self.anim.stage.capture(node, key, &value) {
@@ -203,7 +203,7 @@ impl State {
         self.g.node(NodeId(node)).set(key, value.to_value()).map_err(Fail::from)
     }
 
-    /// A write of `key` of `node` was made by the shell's own engine, outside the library: the transition that played the property
+    /// A write of `key` of `node` was made by the plugin's own engine, outside the library: the transition that played the property
     /// lets it go.
     pub(crate) fn transition_release(&mut self, node: u64, key: &str) {
         self.anim.stage.release(node, key);
@@ -318,7 +318,7 @@ impl State {
         Ok(id)
     }
 
-    /// One timed write of the shell's own: a transition of one property (or, while staging, a staged write with its own curve).
+    /// One timed write of the plugin's own: a transition of one property (or, while staging, a staged write with its own curve).
     pub(crate) fn transition_animate(
         &mut self,
         node: u64,

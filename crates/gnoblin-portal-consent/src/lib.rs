@@ -1,7 +1,7 @@
 //! The consent dialog: the prompt, the requester, and the Deny and Allow buttons. Beside it, the
 //! passphrase dialog ([`SecretUi`]), which is the same kind of Rust-drawn card for `prompt.secret`, the polkit
 //! authentication dialog ([`PolkitUi`]) for `auth.polkit`, and the lock card ([`LockUi`]), which the compositor draws
-//! over its lock cover when no shell holds the lock screen.
+//! over its lock cover when no plugin holds the lock screen.
 //!
 //! The model ([`Consent`]) decides. Allow stays disabled until the arm delay has
 //! passed, and Deny takes initial focus, so Enter denies unless the user moves.
@@ -80,7 +80,7 @@ mod tests {
     use super::*;
     use gnoblin_portal_core::model::{ARM_DELAY_MS, ScreenKey};
     use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup, key_events};
 
     fn setup_with(style: DialogStyle) -> Setup {
         Setup {
@@ -110,16 +110,16 @@ mod tests {
     /// Opens a consent at `opened`, lays it out and feeds `keys` at `at`. Returns the
     /// first settlement.
     fn settle_with(style: DialogStyle, keys: Vec<ScreenKey>, opened: u64, at: u64) -> Option<Settled> {
-        let mut shell = DialogShell::new(setup_with(style));
+        let mut plugin = DialogPlugin::new(setup_with(style));
         let mut ui = ConsentUi::new(Consent::open(
             "org.example.App",
             "Share your screen?",
             Tick::new(opened),
         ));
-        shell.layout(&mut ui, Tick::new(at));
+        plugin.layout(&mut ui, Tick::new(at));
         let mut settled = None;
         for key in keys {
-            settled = settled.or(shell.run(&mut ui, key_events(key, false), Tick::new(at)));
+            settled = settled.or(plugin.run(&mut ui, key_events(key, false), Tick::new(at)));
         }
         settled
     }
@@ -206,9 +206,9 @@ mod tests {
     #[test]
     fn the_requester_and_the_question_are_always_drawn() {
         for style in [DialogStyle::default(), extreme()] {
-            let mut shell = DialogShell::new(setup_with(style));
+            let mut plugin = DialogPlugin::new(setup_with(style));
             let mut ui = ConsentUi::new(Consent::open("org.example.App", "Share your screen?", Tick::new(0)));
-            let shown = shell.shown(&mut ui, Tick::new(1_000));
+            let shown = plugin.shown(&mut ui, Tick::new(1_000));
             for wanted in ["Requested by org.example.App", "Share your screen?", "Deny", "Allow"] {
                 assert!(
                     shown.texts.iter().any(|text| text == wanted),
@@ -223,9 +223,9 @@ mod tests {
     /// nothing after it.
     #[test]
     fn a_requester_with_no_app_id_is_named_unidentified() {
-        let mut shell = DialogShell::new(setup_with(DialogStyle::default()));
+        let mut plugin = DialogPlugin::new(setup_with(DialogStyle::default()));
         let mut ui = ConsentUi::new(Consent::open("", "Share your screen?", Tick::new(0)));
-        let shown = shell.shown(&mut ui, Tick::new(1_000));
+        let shown = plugin.shown(&mut ui, Tick::new(1_000));
         assert!(
             shown
                 .texts

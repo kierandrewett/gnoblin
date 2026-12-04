@@ -2,7 +2,7 @@
 //!
 //! `open` takes stock of the windows and outputs that exist, then watches the tree through the core's own subscriptions: a window
 //! appearing, going, and changing; an output appearing, going, and changing. Each handler updates the object model, queues the
-//! notices the shell's listeners are owed, posts a turn, and delivers what is queued, outside any borrow.
+//! notices the plugin's listeners are owed, posts a turn, and delivers what is queued, outside any borrow.
 
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -125,7 +125,7 @@ impl State {
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
         let holders = self.holders(abi::STD_COLLECTION_CLIENTS, id);
         self.notices.push(Notice::new(abi::STD_EVENT_READY, id, holders));
-        // Before the first turn the windows wait: the turn gives them a workspace, once the shell has made its own.
+        // Before the first turn the windows wait: the turn gives them a workspace, once the plugin has made its own.
         if self.opened
             && !self.place_dialog(id)
             && let Some(target) = self.new_window_workspace()
@@ -297,7 +297,7 @@ pub(crate) fn handle(std: &Rc<Std>, f: impl FnOnce(&mut State)) {
     std.drain();
 }
 
-/// A shell handed this library a window it has not heard of yet: the core announced the window to the shell's listeners (its
+/// A plugin handed this library a window it has not heard of yet: the core announced the window to the plugin's listeners (its
 /// `onAdded`) as it read the tree, before this library's own subscription to the same tree change ran. The library takes the window
 /// in now, as that subscription would: it gets a record, a workspace and its notices, which are told with the next turn. The
 /// subscription's own call, when it comes, finds the window known and does nothing.
@@ -310,7 +310,7 @@ pub(crate) fn hear_of_client(ctx: GnoblinCtx, node: NodeId) {
         return;
     };
     {
-        // The library calls into the shell only outside a borrow of its state, so it is not borrowed when a shell's member runs; were it,
+        // The library calls into the plugin only outside a borrow of its state, so it is not borrowed when a plugin's member runs; were it,
         // the subscription to the tree change takes the window in as it always did.
         let Ok(mut st) = std.st.try_borrow_mut() else {
             return;
@@ -350,9 +350,9 @@ pub(crate) fn open(ctx: GnoblinCtx) -> Res<()> {
     Ok(())
 }
 
-/// Starts the stock focus policy (`policy/focus.rs`) on the generation that opened the desktop. A shell that holds the tree decides every
+/// Starts the stock focus policy (`policy/focus.rs`) on the generation that opened the desktop. A plugin that holds the tree decides every
 /// window's focus, because the compositor's own window manager stands down for it, so a desktop the library runs has to move the keyboard:
-/// click focus, a new window taking focus and raise on click, as the seat's focus settings say. A shell with a policy of its own calls
+/// click focus, a new window taking focus and raise on click, as the seat's focus settings say. A plugin with a policy of its own calls
 /// `focus_policy.stop`. A failure is the log's business: the desktop still runs, without focus.
 fn start_stock_focus(g: &Host, ctx: GnoblinCtx) {
     let started = crate::ui::tree::ui_for(ctx).and_then(|ui| crate::policy::start_focus(&ui));
@@ -412,8 +412,8 @@ pub(crate) fn open_model(ctx: GnoblinCtx) -> Res<Rc<Std>> {
 }
 
 /// Registers std's desktop policy with the core on the generation that opened std (`providers.rs`). A kind someone already holds
-/// (the compositor process registered std's own for the stock session, or another shell did) stays with its holder; a failure
-/// is the log's business, because a shell with no window manager provider still runs.
+/// (the compositor process registered std's own for the stock session, or another plugin did) stays with its holder; a failure
+/// is the log's business, because a plugin with no window manager provider still runs.
 fn register_providers(g: &Host, ctx: GnoblinCtx) {
     match crate::providers::register_defaults(gnoblin_core::private::api_of(g), ctx) {
         Ok(done) if done.kept_by_others.is_empty() => {}

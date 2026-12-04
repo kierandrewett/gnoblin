@@ -1,4 +1,4 @@
-//! Output policy: what a shell asked of the outputs (`screen.apply`), the profiles that keep it across a hotplug, and
+//! Output policy: what a plugin asked of the outputs (`screen.apply`), the profiles that keep it across a hotplug, and
 //! the outputs the desktop gives no place of their own (a mirror, or one that is off).
 //!
 //! # The model
@@ -7,7 +7,7 @@
 //! there, and a window straddling two of them is one window drawn in two pieces, so the extended desktop already is
 //! the span: there is no separate span renderer, and a pointer that leaves one rectangle enters the next.
 //!
-//! An output with no place is a *shadow*. It keeps its screen node (a shell can still find it and change it back) but
+//! An output with no place is a *shadow*. It keeps its screen node (a plugin can still find it and change it back) but
 //! is withdrawn from the scene, the pointer's reach and `wl_output`. A shadow either mirrors a real output (it shows
 //! that output's finished picture, scaled to fit its own panel and letterboxed when the aspect differs) or is off (it
 //! shows black). The mirror is a copy of pixels, not a second layout position, so the pair is one monitor for the
@@ -15,7 +15,7 @@
 //!
 //! # Applying
 //!
-//! `apply` is transactional, and it is one engine ([`State::apply_output_changes`]) for a shell's `screen.apply`, the
+//! `apply` is transactional, and it is one engine ([`State::apply_output_changes`]) for a plugin's `screen.apply`, the
 //! IPC's `output.apply` and a `zwlr_output_configuration_v1`. The request is read, laid over the output's profile, and
 //! the whole candidate layout is resolved first, so an overlap, a gap or a mirror of a missing output is refused by
 //! name before hardware is touched. Every mode and scale the candidate would drive is then tested on the backend
@@ -60,7 +60,7 @@ pub(crate) struct OutputShadow {
 /// Where the answer to a queued `apply` goes.
 #[derive(Debug)]
 enum ApplyAnswer {
-    /// A shell's call on a screen node: answered under its token.
+    /// A plugin's call on a screen node: answered under its token.
     Token(u64),
     /// A call from the IPC (`gnoblin-ctl output call apply`), answered on the channel the caller waits on.
     Channel(std::sync::mpsc::SyncSender<Result<(), String>>),
@@ -305,7 +305,7 @@ fn target_bytes(mode: DisplayMode, supersample: gnoblin_types::Scale) -> u64 {
 const STORED_KEYS: [&str; 3] = ["mode", "scale", "supersample"];
 
 impl State {
-    /// Takes the shell's `apply` calls on screen nodes, to be run by the loop once it holds the backend.
+    /// Takes the plugin's `apply` calls on screen nodes, to be run by the loop once it holds the backend.
     pub(crate) fn queue_output_applies(&mut self, calls: Vec<TreeCall>) {
         for call in calls {
             let output = self.output_of_node(call.node);
@@ -400,7 +400,7 @@ impl State {
     }
 
     /// Whether `output` has a scale of its own, which `monitors.global-scale` leaves alone: one its profile names, from a
-    /// configuration section, an `output apply`, a shell's `screen.apply` or a `zwlr_output_management_v1` client.
+    /// configuration section, an `output apply`, a plugin's `screen.apply` or a `zwlr_output_management_v1` client.
     pub(crate) fn has_own_scale(&self, output: &Output) -> bool {
         self.output_policy
             .profiles
@@ -410,7 +410,7 @@ impl State {
 
     /// Applies changes to one or more outputs as one transaction, or only checks them when `test_only` is set.
     ///
-    /// This is the one engine behind a shell's `screen.apply`, the IPC's `output.apply` and a
+    /// This is the one engine behind a plugin's `screen.apply`, the IPC's `output.apply` and a
     /// `zwlr_output_configuration_v1`: each lays its changes over the profiles, the whole candidate layout is
     /// resolved, every mode and scale it would drive is tested on the backend, and only then are the outputs driven
     /// in order, with the earlier ones put back if one is refused. `Err` means nothing was left changed.

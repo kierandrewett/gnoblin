@@ -6,7 +6,7 @@
 //!
 //! - the library's own bindings (`drags.rs`), which match the chord, read the window from the compositor's tree and write the answer
 //!   back to it (`binding_builtin`);
-//! - a shell that matches its own drags (the TypeScript engine, with its tiers and scopes) and keeps its own window objects, which
+//! - a plugin that matches its own drags (the TypeScript engine, with its tiers and scopes) and keeps its own window objects, which
 //!   steps a machine through `drag_step` and writes the answer to them.
 //!
 //! The rules are those of the TypeScript library's move, resize, tiling and drag bindings before they became a layer over this module

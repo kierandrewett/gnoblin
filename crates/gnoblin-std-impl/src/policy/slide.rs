@@ -201,7 +201,7 @@ impl Slide {
         }
     }
 
-    /// Finishes the slide through the shell's `show` when it passed `commit` and went mostly sideways. Otherwise it settles back.
+    /// Finishes the slide through the plugin's `show` when it passed `commit` and went mostly sideways. Otherwise it settles back.
     fn end(self, ui: &Rc<Ui>, run: &mut SlideFollow, event: &BindingEvent) {
         let Some(to) = run.to else {
             return;
@@ -275,7 +275,7 @@ fn reset(ui: &Ui, run: &mut SlideFollow) {
     run.sign = 0;
 }
 
-/// Plays the windows back to rest. The incoming workspace's windows are hidden again when the slide back ends, unless the shell showed that
+/// Plays the windows back to rest. The incoming workspace's windows are hidden again when the slide back ends, unless the plugin showed that
 /// workspace meanwhile.
 fn settle_back(ui: &Rc<Ui>, run: &SlideFollow, to: Id) {
     let width = area_width(ui).unwrap_or(0.0);

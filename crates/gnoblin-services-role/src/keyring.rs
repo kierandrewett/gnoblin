@@ -5,7 +5,7 @@
 //! the name, creates no store file or directory, and serves nothing; another program keeps the name.
 //!
 //! The flag comes from the configuration the compositor has accepted in this session, not from the
-//! last accepted file; `setting` has the rule, and [`decide`] applies it to this flag. The user's shell is not
+//! last accepted file; `setting` has the rule, and [`decide`] applies it to this flag. The user's plugin is not
 //! evaluated here: no object of the specification carries `keyring.enabled`, so a config has no say and the
 //! flag is on unless a configuration the compositor accepted, or the last accepted file, says off.
 //!
@@ -142,7 +142,7 @@ impl KeyringAgent {
 /// How long the password prompt waits for its answer before the compositor times it out.
 const PROMPT_DEADLINE_MS: u64 = 120_000;
 
-/// Offers the unlock password as a `prompt.secret` request. The compositor routes it to the shell
+/// Offers the unlock password as a `prompt.secret` request. The compositor routes it to the plugin
 /// that claimed the slot, and draws its own passphrase dialog when none did, so an unclaimed slot
 /// still gets the prompt answered.
 struct HostOffer {

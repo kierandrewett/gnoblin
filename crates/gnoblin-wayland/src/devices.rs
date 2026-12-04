@@ -1,4 +1,4 @@
-//! The input devices the seat has: the list the shell reads, and each keyboard's own key state.
+//! The input devices the seat has: the list the plugin reads, and each keyboard's own key state.
 //!
 //! The backend announces a device with [`InputEvent::DeviceAdded`] and ends it with
 //! [`InputEvent::DeviceRemoved`]. This module is what the compositor does with that:

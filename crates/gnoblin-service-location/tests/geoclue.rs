@@ -160,7 +160,7 @@ fn the_agent_skips_when_geoclue_is_absent() {
 }
 
 #[test]
-fn an_answered_request_grants_the_level_the_shell_names() {
+fn an_answered_request_grants_the_level_the_plugin_names() {
     let bus = Bus::start();
     let address = bus.address().to_owned();
     let manager = future::block_on(fake_manager(&address, Arc::new(ManagerState::default())));
@@ -215,7 +215,7 @@ fn a_zero_policy_denies_without_offering() {
 }
 
 /// gnoblin-dlw4: only the connection that owns GeoClue's name may call `AuthorizeApp`. A second
-/// sender on the same bus is refused, makes no offer, and cannot reach the shell with an app id.
+/// sender on the same bus is refused, makes no offer, and cannot reach the plugin with an app id.
 #[test]
 fn a_second_sender_is_refused_and_makes_no_offer() {
     let bus = Bus::start();
@@ -227,7 +227,7 @@ fn a_second_sender_is_refused_and_makes_no_offer() {
     let agent = connection.unique_name().expect("unique name").to_string();
 
     let impostor = authorize(stranger(&address), agent.clone(), "org.example.Impostor");
-    // An accepted call would wait for the shell's answer, which never comes: a refusal is prompt.
+    // An accepted call would wait for the plugin's answer, which never comes: a refusal is prompt.
     wait_until("the impostor's refusal", || impostor.is_finished());
     let refused = impostor.join().expect("the client thread");
     let error = refused.expect_err("a call from a connection that is not GeoClue is refused");
@@ -237,7 +237,7 @@ fn a_second_sender_is_refused_and_makes_no_offer() {
     );
     assert!(
         host.offers.lock().expect("the offer lock").is_empty(),
-        "no offer reached the shell"
+        "no offer reached the plugin"
     );
 
     // GeoClue itself is still served afterwards.

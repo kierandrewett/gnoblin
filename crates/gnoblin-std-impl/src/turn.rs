@@ -1,8 +1,8 @@
 //! The turn: what the library does once after the listeners of a dispatch turn have run.
 //!
 //! Anything that changes a workspace (a client joins, a gap changes, an output appears) marks it dirty and posts one turn to the
-//! shell thread. The core runs posted work before the events of the next dispatch, so the turn sees the tree as the last batch
-//! left it. It does what the TypeScript `layout_driver.ts` does after listeners: it tells the shell's listeners what changed, and
+//! plugin thread. The core runs posted work before the events of the next dispatch, so the turn sees the tree as the last batch
+//! left it. It does what the TypeScript `layout_driver.ts` does after listeners: it tells the plugin's listeners what changed, and
 //! computes the workspaces that are dirty and shown, writes their placements as tree writes (one transaction at the end of the
 //! dispatch cycle, coalesced per property by the core), and shows and hides windows. A workspace that is not shown stays dirty
 //! until it is.
@@ -11,7 +11,7 @@
 //! core hands back as a lost write is not part of its table, so the driver finds a lost placement itself: a window that still holds
 //! what it held before the pass wrote its rectangle was never moved, and its workspace is laid out again (at most three times in a
 //! row, so a compositor that keeps refusing is not asked for ever). What the pass knows about the last rectangle it wrote to a window
-//! is that window's [`PlacementWrite`], whose fields only this module reads: the shell's record of the client (`shell_state.rs`) is another.
+//! is that window's [`PlacementWrite`], whose fields only this module reads: the plugin's record of the client (`plugin_state.rs`) is another.
 //!
 //! A pass reads the focus, fullscreen and maximised flags of a workspace's windows only when one may have changed: the handler of each
 //! of those properties marks the workspace (`scan_again`), and a workspace that is not marked, whose members, gaps, area and layout
@@ -23,7 +23,7 @@
 //! library's own answer to a window's request is one), and a write the compositor refuses, or drops after the gate's resends, is
 //! forgotten with no event, so the flag reads as it was and nothing says so. A pass that finds the windows that cover their workspace
 //! (the fullscreen and maximised ones) other than it had noted them therefore reads the workspace again once the compositor has
-//! answered everything sent (`reread_when_answered`). `focused` is read-only for a shell, so no write of it is ever in flight.
+//! answered everything sent (`reread_when_answered`). `focused` is read-only for a plugin, so no write of it is ever in flight.
 
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -41,7 +41,7 @@ use crate::state::{self, Id, NodeId, Notice, State, Std};
 use crate::workspace::News;
 
 /// What the layout pass knows about the last rectangle it wrote to one window, and whether the compositor took it: the record of one
-/// window's write verification, private to the pass (the shell never sees it and a reload does not carry it).
+/// window's write verification, private to the pass (the plugin never sees it and a reload does not carry it).
 ///
 /// A write the compositor never took leaves the window at `before`, and the pass that finds it there lays the workspace out again
 /// (at most [`LOST_RETRIES`] times in a row). Until the compositor has answered the transaction that carried the write, a window that
@@ -156,7 +156,7 @@ impl PlacementWrite {
 /// How many passes in a row may find a placement missing before the driver stops asking.
 const LOST_RETRIES: u8 = 3;
 
-/// Posts a turn to the shell thread, once: a turn that is posted and has not run is enough for any number of changes.
+/// Posts a turn to the plugin thread, once: a turn that is posted and has not run is enough for any number of changes.
 pub(crate) fn schedule(std: &Rc<Std>) {
     if std.scheduled.replace(true) {
         return;
@@ -332,7 +332,7 @@ struct Compute {
 }
 
 fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
-    // The layout and its revision first: asking for the revision calls into the shell, which must not happen inside a borrow.
+    // The layout and its revision first: asking for the revision calls into the plugin, which must not happen inside a borrow.
     let Some(layout) = std.st.borrow().ws.get(&workspace).map(|ws| Rc::clone(ws.layout())) else {
         return;
     };
@@ -361,7 +361,7 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
             .map(|child| (*child, st.inset_of(*child)))
             .collect()
     };
-    // A window the shell gave floating bounds is where the user wants it: the floating layout leaves it alone.
+    // A window the plugin gave floating bounds is where the user wants it: the floating layout leaves it alone.
     let floated: std::collections::HashSet<NodeId> = {
         let st = std.st.borrow();
         plan.news
@@ -413,7 +413,7 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
                 .apply_placements(&run.tiled, &placements, &plan.cx.area),
             Err(fail) => {
                 std.st.borrow_mut().compute_failed = Some(fail.message.clone());
-                // A transition that is committing answers the failure to the shell that asked for it (`transaction::commit`), so it is
+                // A transition that is committing answers the failure to the plugin that asked for it (`transaction::commit`), so it is
                 // not also a notice of the turn.
                 if !std.stage.is_open() {
                     g.log_at(
@@ -621,7 +621,7 @@ impl State {
     /// The rectangle a placement gives `client`: the content inside the frame the placement's bounds describe, moved by the offset of
     /// its transform's position, to whole pixels. A placement places the FRAME (the content with the room its frame takes on each
     /// side), so the content is what is left of the bounds. With no bounds the frame is the window's own size, frame included,
-    /// centred in `area`. A layout may answer fractions (the carousel's ring does, and so may a shell's own layout); the compositor
+    /// centred in `area`. A layout may answer fractions (the carousel's ring does, and so may a plugin's own layout); the compositor
     /// takes a window's size in whole pixels and refuses the whole transaction over a fraction, so every edge is rounded here
     /// ([`whole_pixels`]).
     fn placement_bounds(&self, client: NodeId, placement: &Placement, area: &Rect) -> Option<Rect> {

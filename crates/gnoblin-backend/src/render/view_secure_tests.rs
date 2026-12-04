@@ -1,6 +1,6 @@
 //! Secure content in a View: whatever shows or reads a View's picture redacts a secure node the same way.
 //!
-//! A node is *secure* when its own `secure` value is true, when it is a window the shell or a rule marked, or when any
+//! A node is *secure* when its own `secure` value is true, when it is a window the plugin or a rule marked, or when any
 //! ancestor is: everything below a secure node is secure with it. Four things read a View's picture, and each must
 //! decide that from the one predicate ([`Composer::secure_nodes`]):
 //!
@@ -106,7 +106,7 @@ fn set_secure(composer: &mut Composer, node: NodeId, secure: bool) {
             .set_value(node, "secure", TreeValue::Bool(secure))
             .expect("the secure value")
     });
-    composer.follow_shell_secure();
+    composer.follow_plugin_secure();
 }
 
 fn reparent(composer: &mut Composer, node: NodeId, parent: NodeId) {
@@ -250,7 +250,7 @@ fn assert_scene_sources(scene: &ViewScene, buffer: Buffer, secure: bool, treatme
 enum Marking {
     /// The mark a window rule or the compositor sets on the window.
     Window,
-    /// The `secure` value the shell writes on the window's node.
+    /// The `secure` value the plugin writes on the window's node.
     NodeValue,
 }
 

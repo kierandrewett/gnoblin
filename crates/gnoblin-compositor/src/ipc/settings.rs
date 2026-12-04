@@ -181,10 +181,10 @@ mod tests {
         }
     }
 
-    /// The document a shell commits when it writes `gnoblin.appearance` (`gnoblin.model` `appearance`) is published as the values the
+    /// The document a plugin commits when it writes `gnoblin.appearance` (`gnoblin.model` `appearance`) is published as the values the
     /// portal serves: the scheme as the portal's number, the accent as its sRGB components, `high` contrast and reduced motion as 1.
     #[test]
-    fn a_shells_appearance_override_is_published_as_the_portal_values() {
+    fn a_plugins_appearance_override_is_published_as_the_portal_values() {
         let fields = published(
             r##"{"appearance":{"color-scheme":"prefer-dark","accent":"#3584e4","high-contrast":true,"reduced-motion":true}}"##,
         );

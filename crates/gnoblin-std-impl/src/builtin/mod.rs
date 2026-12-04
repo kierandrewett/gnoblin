@@ -1,6 +1,6 @@
-//! The built-in layouts: tiling algorithms that live in the library, so every language's shell gets the same one.
+//! The built-in layouts: tiling algorithms that live in the library, so every language's plugin gets the same one.
 //!
-//! A shell names a kind (`STD_BUILTIN_DWINDLE`) and a typed property set; the library keeps the layout inside the workspace and runs
+//! A plugin names a kind (`STD_BUILTIN_DWINDLE`) and a typed property set; the library keeps the layout inside the workspace and runs
 //! it. `gnoblin_std_abi::layouts::LAYOUT_KINDS` is the one declaration of what a kind has: its options (with types, ranges and
 //! defaults), its actions and whether it has dividers. This module reads it, so an option the table does not name does not exist,
 //! and the algorithms (one file per kind, over window ids and rectangles) read their options by name from [`OptionSet`].
@@ -211,7 +211,7 @@ impl SplitSpec {
     }
 }
 
-/// A built-in layout. Every function runs outside the library's borrow of its state, on the shell thread.
+/// A built-in layout. Every function runs outside the library's borrow of its state, on the plugin thread.
 pub(crate) trait Imp {
     fn options(&self) -> &OptionSet;
     fn options_mut(&mut self) -> &mut OptionSet;

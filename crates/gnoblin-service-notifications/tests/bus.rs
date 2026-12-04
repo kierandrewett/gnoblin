@@ -1,7 +1,7 @@
-//! The agent on a private session bus: a `Notify` client, and a shell's side played by a second connection.
+//! The agent on a private session bus: a `Notify` client, and a plugin's side played by a second connection.
 //!
 //! Every test starts its own `dbus-daemon` (`gnoblin-service-testkit`), so none reaches the developer's session. What is asserted is
-//! what a client and a shell see on the bus: the name, the signals, and the answers.
+//! what a client and a plugin see on the bus: the name, the signals, and the answers.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -101,16 +101,16 @@ async fn notify_with(
         .await
 }
 
-async fn serve(shell: &Connection, capabilities: &[&str]) -> zbus::Result<()> {
-    private(shell).await.call("Serve", &(capabilities.to_vec(),)).await
+async fn serve(plugin: &Connection, capabilities: &[&str]) -> zbus::Result<()> {
+    private(plugin).await.call("Serve", &(capabilities.to_vec(),)).await
 }
 
-async fn list(shell: &Connection) -> Vec<Entry> {
-    private(shell).await.call("List", &()).await.expect("List")
+async fn list(plugin: &Connection) -> Vec<Entry> {
+    private(plugin).await.call("List", &()).await.expect("List")
 }
 
-async fn state(shell: &Connection) -> (bool, String) {
-    private(shell).await.call("State", &()).await.expect("State")
+async fn state(plugin: &Connection) -> (bool, String) {
+    private(plugin).await.call("State", &()).await.expect("State")
 }
 
 /// The name of the D-Bus error a call failed with.
@@ -129,23 +129,27 @@ fn error_words(error: &zbus::Error) -> String {
 }
 
 #[test]
-fn a_shell_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
+fn a_plugin_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         assert!(
             !has_owner(&client, PUBLIC).await,
-            "nothing owns the name before a shell serves"
+            "nothing owns the name before a plugin serves"
         );
-        assert_eq!(state(&shell).await, (false, String::new()));
+        assert_eq!(state(&plugin).await, (false, String::new()));
 
-        let mut added = private(&shell).await.receive_signal("Added").await.expect("subscribed");
-        serve(&shell, &["actions", "body-markup"])
+        let mut added = private(&plugin)
+            .await
+            .receive_signal("Added")
+            .await
+            .expect("subscribed");
+        serve(&plugin, &["actions", "body-markup"])
             .await
             .expect("serve claims the name");
         assert!(has_owner(&client, PUBLIC).await);
-        assert_eq!(state(&shell).await, (true, String::new()));
+        assert_eq!(state(&plugin).await, (true, String::new()));
         let capabilities: Vec<String> = public(&client)
             .await
             .call("GetCapabilities", &())
@@ -181,7 +185,7 @@ fn a_shell_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
         );
         assert_eq!(told.expire_ms, -1);
 
-        private(&shell)
+        private(&plugin)
             .await
             .call::<_, _, ()>("InvokeAction", &(id, "yes", "token-1"))
             .await
@@ -211,7 +215,7 @@ fn a_shell_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
             (id, 2),
             "an action dismisses a notification that is not resident"
         );
-        assert!(list(&shell).await.is_empty());
+        assert!(list(&plugin).await.is_empty());
     });
 }
 
@@ -219,14 +223,14 @@ fn a_shell_serves_gets_added_invokes_an_action_and_the_client_hears_it() {
 fn with_serve_never_called_the_name_stays_free_and_a_client_cannot_notify() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
         assert!(
             has_owner(&client, PRIVATE).await,
             "the private name is held from the start"
         );
         assert!(!has_owner(&client, PUBLIC).await);
-        assert!(list(&shell).await.is_empty());
+        assert!(list(&plugin).await.is_empty());
         let refused = notify_with(&client, 0, "nobody listens", &[], HashMap::new(), -1)
             .await
             .expect_err("no server");
@@ -247,7 +251,7 @@ fn with_serve_never_called_the_name_stays_free_and_a_client_cannot_notify() {
 fn another_owner_makes_serve_fail_busy_and_names_it() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let rival = connect(&bus).await;
         rival
             .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
@@ -255,14 +259,14 @@ fn another_owner_makes_serve_fail_busy_and_names_it() {
             .expect("the rival takes the name");
         let rival_name = rival.unique_name().expect("a unique name").to_string();
 
-        let refused = serve(&shell, &["actions"]).await.expect_err("the name is taken");
+        let refused = serve(&plugin, &["actions"]).await.expect_err("the name is taken");
         assert_eq!(error_name(&refused), "org.gnoblin.Notifications1.Error.Busy");
         assert!(error_words(&refused).contains(&rival_name), "{}", error_words(&refused));
-        let (serving, owner) = state(&shell).await;
+        let (serving, owner) = state(&plugin).await;
         assert!(!serving);
         assert!(owner.contains(&rival_name), "{owner}");
         // The rival still holds it: the agent never takes the name.
-        let holder = DBusProxy::new(&shell)
+        let holder = DBusProxy::new(&plugin)
             .await
             .expect("proxy")
             .get_name_owner(PUBLIC.try_into().expect("name"))
@@ -273,17 +277,17 @@ fn another_owner_makes_serve_fail_busy_and_names_it() {
 }
 
 #[test]
-fn a_shell_that_serves_after_the_other_daemon_left_gets_the_name() {
+fn a_plugin_that_serves_after_the_other_daemon_left_gets_the_name() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let rival = connect(&bus).await;
         rival
             .request_name_with_flags(PUBLIC, RequestNameFlags::DO_NOT_QUEUE)
             .await
             .expect("taken");
-        serve(&shell, &[]).await.expect_err("busy");
-        let mut changes = private(&shell)
+        serve(&plugin, &[]).await.expect_err("busy");
+        let mut changes = private(&plugin)
             .await
             .receive_signal("StateChanged")
             .await
@@ -296,13 +300,13 @@ fn a_shell_that_serves_after_the_other_daemon_left_gets_the_name() {
             .deserialize()
             .expect("args");
         assert_eq!(told, (false, String::new()), "the owner left");
-        serve(&shell, &[]).await.expect("the name is free now");
-        assert_eq!(state(&shell).await, (true, String::new()));
+        serve(&plugin, &[]).await.expect("the name is free now");
+        assert_eq!(state(&plugin).await, (true, String::new()));
     });
 }
 
 #[test]
-fn a_reload_keeps_the_name_and_the_next_shell_lists_what_is_open() {
+fn a_reload_keeps_the_name_and_the_next_plugin_lists_what_is_open() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
         let client = connect(&bus).await;
@@ -312,7 +316,7 @@ fn a_reload_keeps_the_name_and_the_next_shell_lists_what_is_open() {
         drop(first);
         assert!(
             has_owner(&client, PUBLIC).await,
-            "the shell going away does not give the name back"
+            "the plugin going away does not give the name back"
         );
 
         let second = connect(&bus).await;
@@ -327,7 +331,7 @@ fn a_reload_keeps_the_name_and_the_next_shell_lists_what_is_open() {
 }
 
 #[test]
-fn a_notification_that_expires_with_no_shell_attached_is_gone_and_the_client_hears_it() {
+fn a_notification_that_expires_with_no_plugin_attached_is_gone_and_the_client_hears_it() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
         let client = connect(&bus).await;
@@ -350,13 +354,13 @@ fn a_notification_that_expires_with_no_shell_attached_is_gone_and_the_client_hea
         let second = connect(&bus).await;
         assert!(
             list(&second).await.is_empty(),
-            "the next shell does not list what expired"
+            "the next plugin does not list what expired"
         );
     });
 }
 
 #[test]
-fn a_notification_that_arrives_with_no_shell_attached_is_kept_for_the_next_one() {
+fn a_notification_that_arrives_with_no_plugin_attached_is_kept_for_the_next_one() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
         let client = connect(&bus).await;
@@ -374,13 +378,13 @@ fn a_notification_that_arrives_with_no_shell_attached_is_kept_for_the_next_one()
 }
 
 #[test]
-fn a_replacing_notify_keeps_the_id_and_the_shell_is_told_replaced() {
+fn a_replacing_notify_keeps_the_id_and_the_plugin_is_told_replaced() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &[]).await.expect("serve");
-        let mut replaced = private(&shell)
+        serve(&plugin, &[]).await.expect("serve");
+        let mut replaced = private(&plugin)
             .await
             .receive_signal("Replaced")
             .await
@@ -397,7 +401,7 @@ fn a_replacing_notify_keeps_the_id_and_the_shell_is_told_replaced() {
             .deserialize()
             .expect("an entry");
         assert_eq!((told.id, told.summary.as_str()), (id, "second"));
-        assert_eq!(list(&shell).await.len(), 1);
+        assert_eq!(list(&plugin).await.len(), 1);
     });
 }
 
@@ -405,10 +409,10 @@ fn a_replacing_notify_keeps_the_id_and_the_shell_is_told_replaced() {
 fn a_client_closing_its_notification_is_told_with_reason_three_to_both() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &[]).await.expect("serve");
-        let mut closed = private(&shell)
+        serve(&plugin, &[]).await.expect("serve");
+        let mut closed = private(&plugin)
             .await
             .receive_signal("Closed")
             .await
@@ -424,7 +428,7 @@ fn a_client_closing_its_notification_is_told_with_reason_three_to_both() {
             .call::<_, _, ()>("CloseNotification", &(id,))
             .await
             .expect("CloseNotification");
-        let to_shell: (u32, u32) = soon("Closed", closed.next())
+        let to_plugin: (u32, u32) = soon("Closed", closed.next())
             .await
             .expect("a signal")
             .body()
@@ -436,7 +440,7 @@ fn a_client_closing_its_notification_is_told_with_reason_three_to_both() {
             .body()
             .deserialize()
             .expect("args");
-        assert_eq!((to_shell, to_client), ((id, 3), (id, 3)));
+        assert_eq!((to_plugin, to_client), ((id, 3), (id, 3)));
     });
 }
 
@@ -444,9 +448,9 @@ fn a_client_closing_its_notification_is_told_with_reason_three_to_both() {
 fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &["actions", "inline-reply"]).await.expect("serve");
+        serve(&plugin, &["actions", "inline-reply"]).await.expect("serve");
         let mut replied = public(&client)
             .await
             .receive_signal("NotificationReplied")
@@ -459,13 +463,13 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
             .expect("subscribed");
         let id = notify(&client, "ask", &["a", "A"], 0).await;
 
-        let missing = private(&shell)
+        let missing = private(&plugin)
             .await
             .call::<_, _, ()>("InvokeAction", &(id, "nope", ""))
             .await
             .expect_err("no such action");
         assert_eq!(error_name(&missing), "org.gnoblin.Notifications1.Error.NotFound");
-        private(&shell)
+        private(&plugin)
             .await
             .call::<_, _, ()>("Reply", &(id, "my answer"))
             .await
@@ -479,7 +483,7 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
         assert_eq!(said, (id, "my answer".to_owned()));
 
         let second = notify(&client, "dismiss me", &[], 0).await;
-        private(&shell)
+        private(&plugin)
             .await
             .call::<_, _, ()>("Dismiss", &(second,))
             .await
@@ -495,7 +499,7 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
             reasons.push(closing);
         }
         assert_eq!(reasons, [(id, 2), (second, 2)]);
-        let gone = private(&shell)
+        let gone = private(&plugin)
             .await
             .call::<_, _, ()>("Dismiss", &(second,))
             .await
@@ -508,17 +512,17 @@ fn dismiss_and_reply_and_a_missing_action_answer_as_the_library_needs() {
 fn a_reply_is_refused_while_inline_reply_is_not_advertised() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &[]).await.expect("serve");
+        serve(&plugin, &[]).await.expect("serve");
         let id = notify(&client, "ask", &[], 0).await;
-        let refused = private(&shell)
+        let refused = private(&plugin)
             .await
             .call::<_, _, ()>("Reply", &(id, "hi"))
             .await
             .expect_err("unsupported");
         assert_eq!(error_name(&refused), "org.gnoblin.Notifications1.Error.Unsupported");
-        let unknown = serve(&shell, &["sound"]).await.expect_err("an unknown capability");
+        let unknown = serve(&plugin, &["sound"]).await.expect_err("an unknown capability");
         assert_eq!(error_name(&unknown), "org.gnoblin.Notifications1.Error.InvalidArgs");
         assert!(error_words(&unknown).contains("`sound`"), "{}", error_words(&unknown));
     });
@@ -528,9 +532,9 @@ fn a_reply_is_refused_while_inline_reply_is_not_advertised() {
 fn an_image_hint_is_listed_and_handed_over_as_a_png() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &["body-images"]).await.expect("serve");
+        serve(&plugin, &["body-images"]).await.expect("serve");
         let pixels: Vec<u8> = vec![0x40; 2 * 2 * 4];
         let image = Variant::from(zbus::Structure::from((2_i32, 2_i32, 8_i32, true, 8_i32, 4_i32, pixels)));
         let mut hints = HashMap::new();
@@ -540,15 +544,15 @@ fn an_image_hint_is_listed_and_handed_over_as_a_png() {
         let id = notify_with(&client, 0, "with a picture", &[], hints, -1)
             .await
             .expect("Notify");
-        let open = list(&shell).await;
+        let open = list(&plugin).await;
         assert!(open[0].has_image);
         assert_eq!(open[0].urgency, 2);
         assert_eq!(open[0].hints, ["image-data", "urgency", "x-custom"]);
         assert_eq!(open[0].expire_ms, -1);
-        let png: Vec<u8> = private(&shell).await.call("Image", &(id,)).await.expect("Image");
+        let png: Vec<u8> = private(&plugin).await.call("Image", &(id,)).await.expect("Image");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         let plain = notify(&client, "no picture", &[], 0).await;
-        let none = private(&shell)
+        let none = private(&plugin)
             .await
             .call::<_, _, Vec<u8>>("Image", &(plain,))
             .await
@@ -561,16 +565,20 @@ fn an_image_hint_is_listed_and_handed_over_as_a_png() {
 fn stop_closes_what_is_open_as_undefined_and_frees_the_name() {
     block_on(async {
         let (bus, _agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
+        let plugin = connect(&bus).await;
         let client = connect(&bus).await;
-        serve(&shell, &[]).await.expect("serve");
+        serve(&plugin, &[]).await.expect("serve");
         let mut closed = public(&client)
             .await
             .receive_signal("NotificationClosed")
             .await
             .expect("subscribed");
         let id = notify(&client, "going", &[], 0).await;
-        private(&shell).await.call::<_, _, ()>("Stop", &()).await.expect("Stop");
+        private(&plugin)
+            .await
+            .call::<_, _, ()>("Stop", &())
+            .await
+            .expect("Stop");
         let told: (u32, u32) = soon("NotificationClosed", closed.next())
             .await
             .expect("a signal")
@@ -579,35 +587,38 @@ fn stop_closes_what_is_open_as_undefined_and_frees_the_name() {
             .expect("args");
         assert_eq!(told, (id, 4));
         assert!(!has_owner(&client, PUBLIC).await);
-        assert_eq!(state(&shell).await, (false, String::new()));
-        assert!(list(&shell).await.is_empty());
+        assert_eq!(state(&plugin).await, (false, String::new()));
+        assert!(list(&plugin).await.is_empty());
         // Serving again claims it again.
-        serve(&shell, &[]).await.expect("serve again");
+        serve(&plugin, &[]).await.expect("serve again");
         assert!(has_owner(&client, PUBLIC).await);
     });
 }
 
 #[test]
-fn mode_on_claims_the_name_at_once_and_keeps_what_arrives_for_the_first_shell() {
+fn mode_on_claims_the_name_at_once_and_keeps_what_arrives_for_the_first_plugin() {
     block_on(async {
         let (bus, agent) = agent(Mode::Auto);
         let client = connect(&bus).await;
         assert!(!has_owner(&client, PUBLIC).await);
         agent.set_mode(Mode::On);
-        assert!(has_owner(&client, PUBLIC).await, "`on` claims the name without a shell");
+        assert!(
+            has_owner(&client, PUBLIC).await,
+            "`on` claims the name without a plugin"
+        );
         let id = notify(&client, "early", &["a", "A"], 0).await;
-        let shell = connect(&bus).await;
-        assert_eq!(state(&shell).await, (true, String::new()));
-        let open = list(&shell).await;
+        let plugin = connect(&bus).await;
+        assert_eq!(state(&plugin).await, (true, String::new()));
+        let open = list(&plugin).await;
         assert_eq!((open.len(), open[0].id), (1, id));
         assert_eq!(
             open[0].actions.len(),
             1,
             "the default capabilities of `on` keep actions"
         );
-        serve(&shell, &["actions", "body-markup"])
+        serve(&plugin, &["actions", "body-markup"])
             .await
-            .expect("a shell may still say what it can show");
+            .expect("a plugin may still say what it can show");
         let capabilities: Vec<String> = public(&client)
             .await
             .call("GetCapabilities", &())
@@ -627,8 +638,8 @@ fn mode_on_leaves_a_name_another_program_holds_to_it() {
             .await
             .expect("taken");
         agent.set_mode(Mode::On);
-        let shell = connect(&bus).await;
-        let (serving, owner) = state(&shell).await;
+        let plugin = connect(&bus).await;
+        let (serving, owner) = state(&plugin).await;
         assert!(!serving);
         assert!(owner.contains(rival.unique_name().expect("a name").as_str()), "{owner}");
     });
@@ -638,12 +649,12 @@ fn mode_on_leaves_a_name_another_program_holds_to_it() {
 fn mode_off_refuses_serve_and_gives_back_a_name_it_held() {
     block_on(async {
         let (bus, agent) = agent(Mode::Auto);
-        let shell = connect(&bus).await;
-        serve(&shell, &[]).await.expect("serve");
-        assert!(has_owner(&shell, PUBLIC).await);
+        let plugin = connect(&bus).await;
+        serve(&plugin, &[]).await.expect("serve");
+        assert!(has_owner(&plugin, PUBLIC).await);
         agent.set_mode(Mode::Off);
-        assert!(!has_owner(&shell, PUBLIC).await, "`off` gives the name back");
-        let refused = serve(&shell, &[]).await.expect_err("disabled");
+        assert!(!has_owner(&plugin, PUBLIC).await, "`off` gives the name back");
+        let refused = serve(&plugin, &[]).await.expect_err("disabled");
         assert_eq!(error_name(&refused), "org.gnoblin.Notifications1.Error.Disabled");
         assert!(
             error_words(&refused).contains("notifications.server"),

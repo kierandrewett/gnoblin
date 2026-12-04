@@ -73,7 +73,7 @@ fn a_taskbar_lists_a_mapped_window() {
         assert!(!entry.closed, "it is alive");
 
         // The standardised list names the same window with its own identifier, so a
-        // shell that reads both cannot see two different sets.
+        // plugin that reads both cannot see two different sets.
         let list: ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1 = taskbar
             .globals
             .bind(&taskbar.qh, 1..=1, ())

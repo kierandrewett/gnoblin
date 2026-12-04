@@ -3,7 +3,7 @@
 # An output profile is a persistent selector for one monitor (by connector, make, model or serial) and the settings it gets when that
 # monitor is connected, and again when it returns. A display presents one viewport on one output (`single`), copies it to several
 # (`mirror`) or stretches it over their union (`span`); what it presents is named by profiles or by outputs. The library gives every
-# output that no display of the shell presents a `single` display of its own, so the list of displays always says what each monitor
+# output that no display of the plugin presents a `single` display of its own, so the list of displays always says what each monitor
 # shows. A viewport is a workspace seen through a camera.
 #
 # The library reconciles them with the connected outputs: it applies a profile when its monitor is connected, settles which display
@@ -364,7 +364,7 @@ unit = "Hz"
 
 # A workspace seen through a camera. Assigning `content` on the viewport of a display shows that workspace there; reading it gives the
 # workspace shown now. A workspace is on one display at a time. A `camera3d` is accepted and kept but not applied yet: it is reported once per
-# reload as `not applied: camera3d (needs a projected workspace)`, because the shell draws flat workspaces only.
+# reload as `not applied: camera3d (needs a projected workspace)`, because the plugin draws flat workspaces only.
 [[object]]
 name = "viewport"
 since = "0.2.0"
@@ -407,7 +407,7 @@ optional = true
 # A logical presentation: one viewport shown on one output (`single`), copied to several (`mirror`) or stretched over their union
 # (`span`). An output belongs to one display at a time: the manager refuses a display that shares an output with another and names both.
 # With no matching output connected the display is parked and its workspace stays intact. The library makes a `single` display, named
-# `display-<connector>`, for every output no display of the shell presents, so the list always says what each monitor shows.
+# `display-<connector>`, for every output no display of the plugin presents, so the list always says what each monitor shows.
 [[object]]
 name = "display"
 since = "0.2.0"
@@ -496,7 +496,7 @@ type = "list<uint>"
 since = "0.2.0"
 readonly = true
 
-# The viewport the display shows. A display of the shell's own has one of its own. A viewport belongs to one display: assigning one that
+# The viewport the display shows. A display of the plugin's own has one of its own. A viewport belongs to one display: assigning one that
 # another display shows is refused. The workspace the new viewport holds is the one the display shows from then on.
 [[object.property]]
 name = "viewport"
@@ -504,7 +504,7 @@ type = "object:viewport"
 since = "0.2.0"
 raises = ["busy"]
 
-# Whether the library made the display for an output that no display of the shell presents.
+# Whether the library made the display for an output that no display of the plugin presents.
 [[object.property]]
 name = "implicit"
 type = "bool"
@@ -527,7 +527,7 @@ name = "display_manager"
 since = "0.2.0"
 kind = "service"
 
-# The displays in the list, in order: the shell's own and the library's.
+# The displays in the list, in order: the plugin's own and the library's.
 [[object.property]]
 name = "displays"
 type = "list<object:display>"
@@ -575,7 +575,7 @@ optional = true
 name = "id"
 type = "string"
 
-# Adds a display. Refused (busy) naming both displays when one of its outputs is presented by another display of the shell, and when
+# Adds a display. Refused (busy) naming both displays when one of its outputs is presented by another display of the plugin, and when
 # another display has its id.
 [[object.method]]
 name = "add_display"
@@ -587,7 +587,7 @@ raises = ["already_exists", "busy"]
 name = "display"
 type = "object:display"
 
-# Removes a display of the shell's: its mirror and span end and each of its outputs gets a display of the library's. Answers whether it was
+# Removes a display of the plugin's: its mirror and span end and each of its outputs gets a display of the library's. Answers whether it was
 # removed: a display of the library's own stays, and so does one that is not in the list.
 [[object.method]]
 name = "remove_display"
@@ -606,7 +606,7 @@ name = "replace_display"
 since = "0.2.0"
 raises = ["not_found", "already_exists", "busy"]
 
-# The display to replace. It must be a display of the shell's that is in the list.
+# The display to replace. It must be a display of the plugin's that is in the list.
 [[object.method.param]]
 name = "old"
 type = "object:display"
@@ -616,7 +616,7 @@ type = "object:display"
 name = "next"
 type = "object:display"
 
-# Removes every display of the shell's.
+# Removes every display of the plugin's.
 [[object.method]]
 name = "clear_displays"
 since = "0.2.0"
@@ -695,7 +695,7 @@ type = "uint"
 name = "error"
 type = "string"
 
-# A sentence for the shell's diagnostics: a request the compositor refused (`outputs.profiles.DP-1.scale: ...`), a setting the library does
+# A sentence for the plugin's diagnostics: a request the compositor refused (`outputs.profiles.DP-1.scale: ...`), a setting the library does
 # not apply, a camera it cannot draw. Each is told once. The library writes each to the log as well.
 [[object.signal]]
 name = "noted"
@@ -706,7 +706,7 @@ since = "0.2.0"
 name = "text"
 type = "string"
 
-# `gnoblin.displays`: the logical displays, the shell's own and the ones the library keeps for the other outputs, as a list a shell changes.
+# `gnoblin.displays`: the logical displays, the plugin's own and the ones the library keeps for the other outputs, as a list a plugin changes.
 # It is the displays of `display_manager` seen as the root collection of the desktop: the same list and the same checks.
 [[object]]
 name = "displays"
@@ -727,7 +727,7 @@ type = "uint"
 since = "0.2.0"
 readonly = true
 
-# Adds a display. Refused (busy) naming both displays when one of its outputs is presented by another display of the shell, and when
+# Adds a display. Refused (busy) naming both displays when one of its outputs is presented by another display of the plugin, and when
 # another display has its id.
 [[object.method]]
 name = "add"
@@ -739,7 +739,7 @@ raises = ["already_exists", "busy"]
 name = "display"
 type = "object:display"
 
-# Removes a display of the shell's: its mirror and span end and each of its outputs gets a display of the library's. Answers whether it was
+# Removes a display of the plugin's: its mirror and span end and each of its outputs gets a display of the library's. Answers whether it was
 # removed: a display of the library's own stays, and so does one that is not in the list.
 [[object.method]]
 name = "remove"
@@ -751,19 +751,19 @@ returns = "bool"
 name = "display"
 type = "object:display"
 
-# Removes every display of the shell's.
+# Removes every display of the plugin's.
 [[object.method]]
 name = "clear"
 since = "0.2.0"
 
-# Swaps `old` for `next` as one validated change: `old` and any other display of the shell that shares an output with `next` leave, and
+# Swaps `old` for `next` as one validated change: `old` and any other display of the plugin that shares an output with `next` leave, and
 # `next` takes the place of `old`. Nothing changes when the check fails.
 [[object.method]]
 name = "replace"
 since = "0.2.0"
 raises = ["not_found", "already_exists", "busy"]
 
-# The display to replace. It must be a display of the shell's that is in the list.
+# The display to replace. It must be a display of the plugin's that is in the list.
 [[object.method.param]]
 name = "old"
 type = "object:display"
@@ -790,7 +790,7 @@ type = "string"
 name = "changed"
 since = "0.2.0"
 
-# `gnoblin.outputs.profiles`: the hardware profiles the library applies to outputs, as a list a shell changes. It is the profiles of
+# `gnoblin.outputs.profiles`: the hardware profiles the library applies to outputs, as a list a plugin changes. It is the profiles of
 # `display_manager` seen as a collection: the same list and the same checks.
 [[object]]
 name = "output_profiles"
@@ -918,7 +918,7 @@ since = "0.2.0"
 target = "core.gnoblin"
 since = "0.2.0"
 
-# The logical displays: the shell's own and the ones the library keeps for the other outputs.
+# The logical displays: the plugin's own and the ones the library keeps for the other outputs.
 [[augment.property]]
 name = "displays"
 type = "object:displays"

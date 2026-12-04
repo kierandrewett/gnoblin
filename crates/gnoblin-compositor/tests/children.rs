@@ -2,8 +2,8 @@
 //!
 //! The compositor is started the way the guardian starts it: its environment names the host's displays (a nested session's
 //! `WAYLAND_DISPLAY` is the parent compositor's, and `DISPLAY` may be the host's X server), and it inherits the guardian's
-//! control socket and the report pipe, named by `GNOBLIN_IPC_CONTROL_FD` and `GNOBLIN_READY_FD`. A program a shell starts
-//! through the shell host's `Processes` (the launcher, `spawn`, `shell`) must reach this session's Wayland socket, not the
+//! control socket and the report pipe, named by `GNOBLIN_IPC_CONTROL_FD` and `GNOBLIN_READY_FD`. A program a plugin starts
+//! through the plugin host's `Processes` (the launcher, `spawn`, `plugin`) must reach this session's Wayland socket, not the
 //! host's, must not see a host `DISPLAY`, and must hold no descriptor but its standard streams: a terminal that kept the
 //! guardian's control socket could hand the compositor privileged connections.
 //!
@@ -54,7 +54,7 @@ fn inheritable(fd: impl AsFd) -> i32 {
 }
 
 /// The session side: a compositor that adopted the guardian's descriptors, and a program started through `Processes` once
-/// the test says the ready report arrived. What the program was given is read from `/proc`, while it runs, so no shell's
+/// the test says the ready report arrived. What the program was given is read from `/proc`, while it runs, so no plugin's
 /// own descriptors (a saved stream, a script) are counted as the program's.
 fn serve(directory: &Path) {
     let guardian = gnoblin_compositor::guardian_from_environment()
@@ -132,7 +132,7 @@ fn extra_descriptors(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_program_the_shell_starts_gets_the_sessions_display_and_none_of_the_compositors_descriptors() {
+fn a_program_the_plugin_starts_gets_the_sessions_display_and_none_of_the_compositors_descriptors() {
     if let Some(directory) = std::env::var_os(SESSION_DIR) {
         serve(Path::new(&directory));
         return;
@@ -152,7 +152,7 @@ fn a_program_the_shell_starts_gets_the_sessions_display_and_none_of_the_composit
     let mut command = Command::new(std::env::current_exe().expect("this test binary"));
     command
         .args([
-            "a_program_the_shell_starts_gets_the_sessions_display_and_none_of_the_compositors_descriptors",
+            "a_program_the_plugin_starts_gets_the_sessions_display_and_none_of_the_compositors_descriptors",
             "--exact",
             "--nocapture",
             "--test-threads=1",

@@ -459,7 +459,7 @@ pub(crate) enum Write {
     Shuffle(bool),
 }
 
-/// What a shell asks of the client.
+/// What a plugin asks of the client.
 pub(crate) enum MediaCommand {
     /// Make `call` on the player `instance` and settle `reply` with how it went.
     Call {
@@ -563,7 +563,7 @@ fn held(ctx: GnoblinCtx, instance: u64) -> Option<Obj> {
     GENERATIONS.with(|generations| generations.borrow().get(&ctx)?.players.get(&instance).copied())
 }
 
-/// The player `instance` as a value for the shell, with a reference it releases; none for a player that is not on the bus.
+/// The player `instance` as a value for the plugin, with a reference it releases; none for a player that is not on the bus.
 fn player_value(cx: &Cx<'_>, instance: Option<u64>) -> Res<Val> {
     let Some(player) =
         instance.and_then(|instance| MEDIA.with_reading(|reading| reading.players.get(&instance).cloned()))

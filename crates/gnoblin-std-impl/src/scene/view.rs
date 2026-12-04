@@ -141,7 +141,7 @@ pub(super) fn register(builder: &mut Builder) {
             ))
         })
         .method("show_workspace", |h, cx, args| {
-            // The workspace as an object, the way a shell that holds one has it: the same mirror `workspace` starts, by the id the
+            // The workspace as an object, the way a plugin that holds one has it: the same mirror `workspace` starts, by the id the
             // workspace object has.
             let id = crate::workspace_objects::workspace_id(cx, &args[0])?;
             h.world.mirror_stop(h.node);
@@ -158,7 +158,7 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .method("show_client", |h, cx, args| {
             // A client handle of the core: its node number has the top bit set, which a script's number cannot hold (`source` is that
-            // number for the shells that can).
+            // number for the plugins that can).
             let node = crate::object::client::client_node(cx.ctx(), "show_client", &args[0])?;
             h.world.mirror_stop(h.node);
             h.put("source", Prop::Node(node))?;

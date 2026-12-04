@@ -349,7 +349,7 @@ impl<T: Transport> Client<T> {
 
     /// Ask for a portal consent decision without waiting for it.
     ///
-    /// The compositor serves the request with the shell that claimed `portal.ui`, or with its
+    /// The compositor serves the request with the plugin that claimed `portal.ui`, or with its
     /// built-in dialog when none did or the claimant could not settle it. It settles the request
     /// later, under the same ticket. Collect the outcome with [`Client::portal_outcome`]
     /// (blocking) or [`Client::take_portal_outcome`] (only if it already arrived). Privileged:
@@ -483,12 +483,12 @@ impl<T: Transport> Client<T> {
     /// Claim a slot, so offers for it are sent to this connection. Privileged: the session
     /// owner's connection only.
     ///
-    /// A shell claims the slots it draws; the services role claims the ones it
-    /// provides by default. A second shell is refused with the holder named, and the
-    /// services role cannot take a slot back while a shell holds it. `portal.ui` is the
-    /// slot of the portal consent dialog: a shell that claims it is offered every consent
+    /// A plugin claims the slots it draws; the services role claims the ones it
+    /// provides by default. A second plugin is refused with the holder named, and the
+    /// services role cannot take a slot back while a plugin holds it. `portal.ui` is the
+    /// slot of the portal consent dialog: a plugin that claims it is offered every consent
     /// request the built-in dialog would have drawn, and answers `allow` or `deny`. Only
-    /// [`Provider::Shell`] claims it, and only the holder gives a slot back with
+    /// [`Provider::Plugin`] claims it, and only the holder gives a slot back with
     /// [`Client::release_slot`].
     pub fn claim_slot(&mut self, slot: &str, provider: Provider) -> Result<(), ClientError> {
         let correlation = self.next_id();
@@ -817,7 +817,7 @@ impl<T: Transport> Client<T> {
     /// Decode a frame into a queued event.
     fn deliver(&mut self, envelope: &Envelope) -> Result<(), ClientError> {
         if envelope.namespace == lock::TREE {
-            // The tree is read for the lock node only; every other tree frame is the shell's.
+            // The tree is read for the lock node only; every other tree frame is the plugin's.
             if let Some(state) = self.lock.fold(envelope)? {
                 self.inbox.push_back(Event::Lock(state));
             }

@@ -241,7 +241,7 @@ impl IntrospectService {
         ))
     }
 
-    /// Whether the shell's animations are enabled.
+    /// Whether the plugin's animations are enabled.
     ///
     /// Always `true`: the IPC publishes no animations switch yet, and a caller that read
     /// `false` would disable its own animations for no reason. The matrix's `partial` note is
@@ -330,7 +330,7 @@ pub async fn export(connection: &Connection, service: &IntrospectService) -> Res
         .map_err(|_| IntrospectError::NameTaken {
             name: BUS_NAME.to_owned(),
         })?;
-    log::info!(name = BUS_NAME, path = PATH, "serving shell introspection");
+    log::info!(name = BUS_NAME, path = PATH, "serving plugin introspection");
     Ok(())
 }
 

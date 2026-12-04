@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gnoblin_core_abi::GnoblinCtx;
 
-use super::shell::ShellImpl;
+use super::plugin::PluginImpl;
 use crate::value::{Callable, ClassId, MemberId, Obj, Val};
 
 /// The native state of an object, shared so a call can hold it while the table is free again.
@@ -17,9 +17,9 @@ pub(crate) type State = Rc<RefCell<Box<dyn Any>>>;
 pub(crate) struct Entry {
     pub(crate) class: ClassId,
     pub(crate) state: State,
-    /// The shell's methods, for an object of an interface class made by `implement`.
-    pub(crate) shell: Option<Rc<ShellImpl>>,
-    /// Who holds it: the shell's references and the native holders (`Cx::hold`).
+    /// The plugin's methods, for an object of an interface class made by `implement`.
+    pub(crate) plugin: Option<Rc<PluginImpl>>,
+    /// Who holds it: the plugin's references and the native holders (`Cx::hold`).
     pub(crate) refs: u32,
     pub(crate) parent: Option<Obj>,
     pub(crate) children: Vec<Obj>,
@@ -89,7 +89,7 @@ impl Slab {
     }
 
     /// Takes the object out and retires its handle. The entry is returned so the caller drops it once no borrow is held: dropping
-    /// it can run a shell's `drop_user`.
+    /// it can run a plugin's `drop_user`.
     pub(crate) fn remove(&mut self, obj: Obj) -> Option<Entry> {
         let (index, generation) = split(obj)?;
         let slot = self.slots.get_mut(index)?;

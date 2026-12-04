@@ -1,4 +1,4 @@
-//! The Canvas painter: the paint list a shell builds, drawn into pixels, and text measurement.
+//! The Canvas painter: the paint list a plugin builds, drawn into pixels, and text measurement.
 //!
 //! A `Canvas` node's `content` is an encoded paint list (rectangles, text, icons, clips, opacity groups). This crate
 //! owns everything about it that is not the tree:

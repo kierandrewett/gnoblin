@@ -1,5 +1,5 @@
-//! The lock's password check: an `authenticate` call from the shell is answered here, never by the
-//! shell. The compositor runs the check on a worker thread, so the lock stays responsive while PAM
+//! The lock's password check: an `authenticate` call from the plugin is answered here, never by the
+//! plugin. The compositor runs the check on a worker thread, so the lock stays responsive while PAM
 //! runs, and it unlocks only on an accepted answer. Everything else keeps the session locked.
 
 use std::sync::Arc;
@@ -23,7 +23,7 @@ pub struct AuthDone {
     pub outcome: AuthOutcome,
 }
 
-/// What to tell the shell for a settled check, and whether the session may unlock now.
+/// What to tell the plugin for a settled check, and whether the session may unlock now.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LockSettlement {
     pub answer: TreeAnswer,

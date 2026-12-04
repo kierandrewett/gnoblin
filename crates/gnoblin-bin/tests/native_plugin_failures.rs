@@ -27,12 +27,12 @@ use support::{Mapper, scene, take_lock};
 const SERVE_WITHIN: Duration = Duration::from_secs(2);
 
 /// Where the fixture plugin puts the nth window it places.
-fn shell_place(n: u32) -> (f64, f64) {
+fn plugin_place(n: u32) -> (f64, f64) {
     (300.0 + 20.0 * f64::from(n), 200.0)
 }
 
 fn placed_by_the_plugin(window: &support::Window, n: u32) -> bool {
-    let (x, y) = shell_place(n);
+    let (x, y) = plugin_place(n);
     (window.x - x).abs() < 0.5 && (window.y - y).abs() < 0.5
 }
 
@@ -88,8 +88,7 @@ fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_
     // The lease lapses two seconds after the last beat (the plugin beat at most 400 ms before it hung) and the card follows a second
     // after the lapse: between the two seconds, and the bound with the slack a loaded machine needs.
     let card = session.wait_log("the built-in card takes the lock", |line| {
-        // The compositor's wording of who holds it is the `words` lane's; the card coming up is what is pinned.
-        line.contains("holds the lock screen: the built-in lock card is up")
+        line.contains("no plugin holds the lock screen: the built-in lock card is up")
     });
     let took = card.at.duration_since(since);
     assert!(

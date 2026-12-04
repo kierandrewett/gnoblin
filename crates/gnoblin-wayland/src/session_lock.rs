@@ -347,7 +347,7 @@ impl State {
             LockState::Unlocked => "not-locked",
             LockState::Locking => "pending",
             // Unlocking and CoverFailed still cover the session and embargo it until
-            // the reveal completes, so the shell reads them as locked.
+            // the reveal completes, so the plugin reads them as locked.
             LockState::Locked | LockState::Unlocking | LockState::CoverFailed => "locked",
         });
         // The lock card belongs to the compositor's own lock while it stands. Anything else drops it, and with it
@@ -370,14 +370,14 @@ impl State {
         self.lock.state() != LockState::Unlocked
     }
 
-    /// Starts the password checks the shell asked for this frame. A refused check is answered at
+    /// Starts the password checks the plugin asked for this frame. A refused check is answered at
     /// once; an accepted-to-run one answers when its worker finishes (see [`Self::finish_authentication`]).
     pub(crate) fn begin_authentications(&mut self, calls: Vec<TreeCall>) {
         for mut call in calls {
             let locked = self.lock_is_held();
             let now = self.lock_auth.now_ms();
             let password = std::mem::take(&mut call.text);
-            // The token the built-in card's checks run under is not a shell's to use: its answer would go to the card.
+            // The token the built-in card's checks run under is not a plugin's to use: its answer would go to the card.
             if call.token == CARD_TOKEN {
                 self.tree
                     .answer(call.token, String::new(), "failed: that token is reserved".to_owned());
@@ -387,7 +387,7 @@ impl State {
         }
     }
 
-    /// Settles a finished password check: the shell gets its answer, and the session unlocks only
+    /// Settles a finished password check: the plugin gets its answer, and the session unlocks only
     /// on an accepted check while it is still locked by its owner.
     pub(crate) fn finish_authentication(&mut self, done: AuthDone) {
         let locked = self.lock_is_held();
@@ -409,7 +409,7 @@ impl State {
         }
     }
 
-    /// Runs the `lock` calls the shell or an observer made on the lock node: the compositor takes the
+    /// Runs the `lock` calls the plugin or an observer made on the lock node: the compositor takes the
     /// session lock for itself. There is no answer; `state` is it. A lock already pending or held is
     /// left alone (the state machine refuses a second request), so the call is idempotent.
     pub(crate) fn run_lock_calls(&mut self, calls: &[TreeCall]) {
@@ -502,7 +502,7 @@ impl State {
                 content: None,
             }));
         }
-        // The compositor's own lock has no lock surface. What the shell drew for it (the canvases it parented under the
+        // The compositor's own lock has no lock surface. What the plugin drew for it (the canvases it parented under the
         // `lock` node, once it has engaged the lock) goes over the cover instead, and the lock card goes over that.
         if self.lock.locker() == Some(internal_locker()) {
             self.composer.compose_lock_ui(output, frame);

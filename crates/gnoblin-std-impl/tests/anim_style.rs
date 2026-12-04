@@ -1,7 +1,7 @@
 //! Animation, styling and the scene of the native std against the committed reference.
 //!
-//! The native shell of `fixtures/shell-anim` runs a scripted scenario in the launcher, over the fake compositor behind the tree link of
-//! the core. Each step is one call a shell makes (a transition, a style assignment, a camera) and the writes it sends are printed one to
+//! The native plugin of `fixtures/plugin-anim` runs a scripted scenario in the launcher, over the fake compositor behind the tree link of
+//! the core. Each step is one call a plugin makes (a transition, a style assignment, a camera) and the writes it sends are printed one to
 //! a line: the timed writes with their duration, delay, curve and `tween` node, the plain ones with their value, the effects a style
 //! became, the nodes a scene made. The writes of each step must be the ones `fixtures/reference/anim_style_transitions.json` holds
 //! (node ids are renamed by the order the nodes were made), and so must what the steps logged. The fixture was recorded from the
@@ -88,8 +88,8 @@ fn normalise(run: Run) -> Run {
         steps: run
             .steps
             .into_iter()
-            // The library writes the seat's `active_workspace` and `desktop_workspaces` for a shell that makes workspaces through the
-            // classes, which the shell of this scenario does; the reference has no such writes (allowance of the replay).
+            // The library writes the seat's `active_workspace` and `desktop_workspaces` for a plugin that makes workspaces through the
+            // classes, which the plugin of this scenario does; the reference has no such writes (allowance of the replay).
             .map(|(name, lines)| {
                 let kept = lines.iter().filter(|line| {
                     !line.contains(" key=active_workspace ") && !line.contains(" key=desktop_workspaces ")
@@ -103,7 +103,7 @@ fn normalise(run: Run) -> Run {
 
 struct Stage {
     dir: PathBuf,
-    shell: PathBuf,
+    plugin: PathBuf,
 }
 
 fn build_stage() -> Result<Stage, String> {
@@ -120,7 +120,7 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-fixture-launcher",
             "-p",
-            "gnoblin-fixture-shell-anim",
+            "gnoblin-fixture-plugin-anim",
             "--features",
             "gnoblin-core-impl/test-driver",
         ],
@@ -131,8 +131,8 @@ fn build_stage() -> Result<Stage, String> {
     copy_to(&debug.join("libgnoblin_core_impl.so"), &dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &dir.join(LAUNCHER));
     copy_to(&debug.join("libgnoblin_std_impl.so"), &dir.join("libgnoblin-std.so.1"));
-    let shell = copy_to(&debug.join("libshell_anim.so"), &dir.join("shells/libshell_anim.so"));
-    Ok(Stage { dir, shell })
+    let plugin = copy_to(&debug.join("libplugin_anim.so"), &dir.join("plugins/libplugin_anim.so"));
+    Ok(Stage { dir, plugin })
 }
 
 fn stage() -> &'static Stage {
@@ -158,13 +158,13 @@ fn bare(line: &str) -> String {
     out
 }
 
-/// Runs the scenario over the native shell in the launcher.
+/// Runs the scenario over the native plugin in the launcher.
 fn native() -> (Run, String) {
     let stage = stage();
     let (stdout, stderr, code) = run_with_env(
         &stage.dir,
         &["std_anim"],
-        &[stage.shell.as_path()],
+        &[stage.plugin.as_path()],
         &[("LD_LIBRARY_PATH", stage.dir.as_path())],
     );
     assert_eq!(code, 0, "{stdout}\n{stderr}");

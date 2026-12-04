@@ -70,7 +70,7 @@ const RED_BYTES: [u8; 4] = [0, 0, 255, 255];
 /// The compositor's background: opaque black.
 const BLACK_BYTES: [u8; 4] = [0, 0, 0, 255];
 
-/// The node of the window with `app_id` in the shell's tree.
+/// The node of the window with `app_id` in the plugin's tree.
 fn find_window(scene: &gnoblin_render::Scene, app_id: &str) -> Option<NodeId> {
     let mut stack: Vec<NodeId> = scene.root_ids().to_vec();
     while let Some(node) = stack.pop() {
@@ -106,7 +106,7 @@ impl Handle {
         }
     }
 
-    /// Whether the shell's tree holds a node for the window with `app_id`, as the last frame published it.
+    /// Whether the plugin's tree holds a node for the window with `app_id`, as the last frame published it.
     fn has_window_node(&self, app_id: &str) -> bool {
         let (sender, receiver) = mpsc::channel();
         let wanted = app_id.to_owned();
@@ -116,7 +116,7 @@ impl Handle {
         receiver.recv_timeout(TIMEOUT).expect("the frame loop ran the read")
     }
 
-    /// Marks the window with `app_id` secure, the way the stock shell does: it writes `secure` on the window's node.
+    /// Marks the window with `app_id` secure, the way the stock plugin does: it writes `secure` on the window's node.
     fn mark_secure(&self, app_id: &str, secure: bool) {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -144,7 +144,7 @@ impl Handle {
                 match answer.recv_timeout(TIMEOUT).expect("the frame loop answered the write") {
                     Ok(()) => return,
                     Err(refusal) if refusal.code == Code::StaleBase && Instant::now() < deadline => continue,
-                    Err(refusal) => panic!("the shell's write was refused: {refusal}"),
+                    Err(refusal) => panic!("the plugin's write was refused: {refusal}"),
                 }
             }
             assert!(
@@ -1319,11 +1319,11 @@ fn a_supersampled_output_is_captured_into_a_gpu_buffer_at_its_composed_size() {
 const FADE: Duration = Duration::from_millis(200);
 
 /// A window that shows a GPU buffer fades out when it closes, as one in shared memory does: its node is still in the
-/// shell's tree part way through the fade, and gone when the fade has run out. Without the fade the composer has no
+/// plugin's tree part way through the fade, and gone when the fade has run out. Without the fade the composer has no
 /// picture to keep for a GPU buffer and drops the node in the frame that follows the close (`gnoblin-jsrn`). The
 /// shared-memory window is the control: it passes whatever the GPU path does.
 ///
-/// The unmap that hides a window is not read here, because the shell's node goes at once for any buffer and only the
+/// The unmap that hides a window is not read here, because the plugin's node goes at once for any buffer and only the
 /// composer keeps the fade (`an_unmapped_window_that_shows_a_dmabuf_fades_and_stays_known`, `gnoblin-backend`). What
 /// neither shows is the fade being *drawn*: the stand-in GPU has no renderer, so the pixels of a fading GPU window are
 /// the GLES renderer's and stay unproven without a GPU.

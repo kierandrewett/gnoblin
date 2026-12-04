@@ -16,7 +16,7 @@ name = "form"
 since = "0.1.0"
 values = ["circle", "polygon"]
 
-# A closure the shell gives a property: it takes a number and answers one.
+# A closure the plugin gives a property: it takes a number and answers one.
 [[callback]]
 name = "tick"
 since = "0.1.0"
@@ -151,7 +151,7 @@ since = "0.1.0"
 default = true
 field = "outline.closed"
 
-# What a probe asks the shell: the shell implements it, and the library calls it from its turn.
+# What a probe asks the plugin: the plugin implements it, and the library calls it from its turn.
 [[object]]
 name = "paint"
 since = "0.1.0"

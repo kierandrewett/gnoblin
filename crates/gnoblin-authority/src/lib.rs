@@ -8,7 +8,7 @@
 //! It holds two machines: launch tokens and activation, which keep an application from
 //! stealing focus, and the user's consent for screen capture and remote input. The
 //! gesture-context machine that once proved a user gesture to a script was deleted: the
-//! shell is trusted code, and the compositor takes no gesture proof from it.
+//! plugin is trusted code, and the compositor takes no gesture proof from it.
 //!
 //! # The three rules
 //!
@@ -23,7 +23,7 @@
 //!   [`gnoblin_types::Tick::saturating_add`] of its issue time no matter how long the machine is idle.
 //! - **Grants need consent from `portal.ui`.** A capture or input grant exists
 //!   per caller and per capability with a [`Consent`] state. The provider that
-//!   claims `portal.ui` is the built-in dialog or a shell, and a request with
+//!   claims `portal.ui` is the built-in dialog or a plugin, and a request with
 //!   no provider at all is refused: no prompt, no grant and an error the caller
 //!   can act on.
 //!

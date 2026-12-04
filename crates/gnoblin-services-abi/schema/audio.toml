@@ -1,8 +1,8 @@
 # The `audio` module of `gnoblin.services`: the sound devices and the applications' streams, as PipeWire's graph has them, with their
 # volumes and the session's default devices.
 #
-# The library's client of PipeWire runs on a thread of its own, once for the whole process: it connects the first time a shell gets the
-# service, follows PipeWire's registry for the rest of the process, and is not asked again when a shell reloads, so a new generation reads
+# The library's client of PipeWire runs on a thread of its own, once for the whole process: it connects the first time a plugin gets the
+# service, follows PipeWire's registry for the rest of the process, and is not asked again when a plugin reloads, so a new generation reads
 # what the client already knows at once. When PipeWire is not running the service says so (`available` is false and `reason` says why) and
 # starts reading as soon as it appears. The default devices are the ones the session manager (WirePlumber) chose, read from PipeWire's
 # `default` metadata; a write of a volume, a mute or a default goes to PipeWire as `wpctl` sends it.
@@ -164,7 +164,7 @@ type = "enum:audio_direction"
 
 # `AudioDevice`: one sound device, a sink or a source node of PipeWire. The same device is the same object for as long as the generation
 # holds it, and its `id` stays the same across reloads. Each property that changes tells its own `<property>Changed` event, a write of the
-# shell's own included; after the device went, it reads its last values and refuses a write.
+# plugin's own included; after the device went, it reads its last values and refuses a write.
 [[object]]
 name = "audio_device"
 since = "0.2.0"

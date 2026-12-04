@@ -121,7 +121,7 @@ impl WindowId {
     /// The identifier a window is published under: the `ext_foreign_toplevel_list_v1` identifier and the tree's `window`
     /// node's `toplevel_id`, `gnoblin-` and the window's sixteen hex digits.
     ///
-    /// Derived from the window identity rather than random: a shell that reconnects sees the same key for the same window,
+    /// Derived from the window identity rather than random: a plugin that reconnects sees the same key for the same window,
     /// which is what makes it useful as a map key, and a test can predict it. Sixteen hex digits keep it inside the
     /// protocol's 32-character printable-ascii limit.
     #[must_use]

@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 //! The UI toolkit of `libgnoblin-std`, held to what the toolkit, widgets and panel of the removed TypeScript library did.
 //!
-//! Each test replays a recorded `ui_*` scenario of the TypeScript library as a shell written over the object protocol: the same boxes,
+//! Each test replays a recorded `ui_*` scenario of the TypeScript library as a plugin written over the object protocol: the same boxes,
 //! texts and widgets made in the same order, the same events sent by the fake compositor, the same steps. What the fixture recorded of
 //! the TypeScript run is what the native run must find at every step (`rig.rs` says what is compared). Text is measured by the rule the
 //! oracle's compositor used, and answered when the scenario answers it.
@@ -342,7 +342,7 @@ const POP_CLIP: u32 = 6;
 const PUSH_OPACITY: u32 = 7;
 const POP_OPACITY: u32 = 8;
 
-/// A canvas whose shell paints it: the interface `widget`, implemented by `paint`.
+/// A canvas whose plugin paints it: the interface `widget`, implemented by `paint`.
 fn painted(rig: &Rig, width: f64, height: f64, ops: Vec<Val>) -> W {
     let canvas = rig.make("canvas", &[("width", d(width)), ("height", d(height))]);
     let widget = rig.api.class("widget").expect("the interface");
@@ -353,7 +353,7 @@ fn painted(rig: &Rig, width: f64, height: f64, ops: Vec<Val>) -> W {
     let imp = rig
         .api
         .implement(widget, &[paint], move |_, _| Ok(Val::List(ops.clone())))
-        .expect("the shell implements the interface");
+        .expect("the plugin implements the interface");
     canvas.set(
         "behaviour",
         Val::Object {
@@ -981,7 +981,7 @@ fn clock_bar_toast() {
     rig.paint("clocks", holder.node());
 
     time.set(utc(2024, 12, 31, 23, 59, 59));
-    // The clocks follow the system's minute: the shell's timer fires when it comes.
+    // The clocks follow the system's minute: the plugin's timer fires when it comes.
     rig.advance(61_000);
     rig.answer_measures();
     rig.rec("clocks", json!([clock.text("text"), seconds.text("text")]));

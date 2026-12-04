@@ -1,4 +1,4 @@
-//! The animation scenario: the std plugin of `crates/gnoblin-std-impl/fixtures/shell-anim`, driven over the fake compositor.
+//! The animation scenario: the std plugin of `crates/gnoblin-std-impl/fixtures/plugin-anim`, driven over the fake compositor.
 //!
 //! The fixture's chords each run one step of a script (a transition, a style change, a scene write). This scenario opens two more
 //! windows, presses the chords in order, plays the compositor's part where a step needs it (the word that a timed write's track ended,

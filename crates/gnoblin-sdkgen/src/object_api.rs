@@ -17,18 +17,18 @@
 //!   `Clone`: a clone takes a reference of its own, so the object lives until the last clone is dropped. A service that lists objects has
 //!   `find::<T>(filter)` and `find_matching::<T>(closure)`;
 //! - an interface is a struct of handlers, one boxed closure for each method (an `Option` of one for a method the library has a
-//!   native default for), and `implement` makes the object the library calls them through. A struct with no method the shell must
+//!   native default for), and `implement` makes the object the library calls them through. A struct with no method the plugin must
 //!   implement is `Default`; one with some has `new`, which takes those and starts the others at `None`. A field is named as the method
 //!   is in the catalog, whatever name `export` gives the method on a handle;
 //! - a `callback` type is a Rust closure, wherever a property, a constructor or a method takes one.
 //!
 //! Every closure the library calls (a callback, a signal listener, a property watch, the handler of an interface) is handed the root of
-//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin_core::objects::root_of`), so a shell never captures a clone
+//! the object model first, `&Gnoblin` of the generation it runs in (`gnoblin_core::objects::root_of`), so a plugin never captures a clone
 //! of the root to reach the model from a callback. A catalog with no core (a test fixture's library) has no root, and its closures take
 //! only their arguments.
 //!
 //! `Objects` is the handle on one library for one generation. The ids of a class are looked up by name the first time a call needs
-//! them, so a shell built against an older catalog works against a newer library and fails only on a name that is missing.
+//! them, so a plugin built against an older catalog works against a newer library and fails only on a name that is missing.
 //!
 //! A parameter may name a handle of the other library's catalog (`object:gnoblin.model.client`): it is a reference to the typed class of
 //! that library's SDK crate (`&::gnoblin_core::objects::Client`), whose value is sent as it is. Any other member whose type names a
@@ -175,7 +175,7 @@ const ROOT_CLASS: &str = "gnoblin";
 
 /// The root of the object model, the class `gnoblin` of `gnoblin.model`, as the closures of a namespace receive it: a callback, a signal
 /// listener, a property watch and the handler of an interface are each called with `&Gnoblin` of the generation they run in first, so
-/// a shell's closure reaches the whole model without capturing a clone of the root.
+/// a plugin's closure reaches the whole model without capturing a clone of the root.
 struct ModelRoot {
     /// The type a closure takes a reference to: `Gnoblin` in the core's own namespace, the core's typed class in a library's.
     ty: String,
@@ -958,7 +958,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
             });
 
         // The classes an object of this class may be: this one and every class of the namespace that extends it, looked up by name with
-        // the rest of the ids. A name the library lacks (a shell built against a newer catalog) has no objects, so it is left out.
+        // the rest of the ids. A name the library lacks (a plugin built against a newer catalog) has no objects, so it is left out.
         let checked_down = object.kind == ObjectKind::Handle;
         let mut family = Vec::new();
         if checked_down {
@@ -1127,7 +1127,7 @@ impl @Ids@ {
             }
         }
 
-        // A refusal of a member names the class a shell reaches it on: the core's class an augment adds it to (`Gnoblin`, through the
+        // A refusal of a member names the class a plugin reaches it on: the core's class an augment adds it to (`Gnoblin`, through the
         // extension trait), and not the lowered class (`GnoblinAugment`).
         let shown = class_name(augment_target(self.catalog, object)?.unwrap_or(object));
         for slot in &slots {
@@ -1583,7 +1583,7 @@ pub struct @Options@ {
     }
 
     /// The extension trait that gives the core's typed class `target` the members of the class `class`, which holds an augment: the trait is
-    /// the library's and is implemented for the core's class, so a shell sees the members only when it uses this library's prelude. A member
+    /// the library's and is implemented for the core's class, so a plugin sees the members only when it uses this library's prelude. A member
     /// is read or called through the service of this library, made for the generation the core's object belongs to. A property is always
     /// there, so it reads as the value and not as an `Option`.
     fn augment_source(&self, class: &ObjectType, target: &ObjectType) -> Result<String, String> {
@@ -1703,7 +1703,7 @@ pub struct @Options@ {
             );
         }
         Ok(format!(
-            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a shell that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
+            "/// The members `{ns}` adds to the core's `{name}`: `use gnoblin::std::prelude::*` brings them in, and a plugin that never does has none.\n///\n/// Each is read through the library's service for the generation the object belongs to, so a member never binds to a library of another\n/// generation.\npub trait {trait_name} {{\n{declared}}}\n\nimpl {trait_name} for {core} {{\n{defined}}}\n\n{finds}",
             ns = self.namespace,
             name = class_name(target),
         ))
@@ -1775,7 +1775,7 @@ pub struct @Options@ {
         let mut copies = Vec::new();
         let mut marks = Vec::new();
         let mut arms = Vec::new();
-        // What a struct of handlers starts from: with no method the shell must implement it is `Default`, every hook `None`; otherwise `new`
+        // What a struct of handlers starts from: with no method the plugin must implement it is `Default`, every hook `None`; otherwise `new`
         // takes the required ones and starts the rest at `None`, so `Handlers { hook: Some(..), ..Handlers::new(run) }` names one hook.
         let mut required = Vec::new();
         let mut required_inits = Vec::new();
@@ -1853,7 +1853,7 @@ pub struct @Options@ {
             (
                 String::new(),
                 format!(
-                    "impl {name}Handlers {{\n    /// The handlers with the method{s} the shell must implement ({names}) and every other one left to the library's own default.\n    /// Name more of them after it: `{name}Handlers {{ hook: Some(..), ..{name}Handlers::new(..) }}`.\n    pub fn new({params}) -> {name}Handlers {{\n        {name}Handlers {{ {inits} }}\n    }}\n}}\n\n",
+                    "impl {name}Handlers {{\n    /// The handlers with the method{s} the plugin must implement ({names}) and every other one left to the library's own default.\n    /// Name more of them after it: `{name}Handlers {{ hook: Some(..), ..{name}Handlers::new(..) }}`.\n    pub fn new({params}) -> {name}Handlers {{\n        {name}Handlers {{ {inits} }}\n    }}\n}}\n\n",
                     s = if required.len() == 1 { "" } else { "s" },
                     names = required
                         .iter()
@@ -2035,7 +2035,7 @@ impl go::typed::FromVal<Objects> for @Name@ {
 /// The typed API of `namespace`.
 /// The trait a service's generic `find` is written over: a kind of object the service can list, and the filter that kind takes.
 const FINDS: &str = r#"/// A kind of object the service `S` can list: `S::find::<Self>(filter)`. A kind a service does not list has no impl, so asking
-/// for it is refused when the shell is built, with the service named.
+/// for it is refused when the plugin is built, with the service named.
 pub trait Finds<S>: Sized {
     /// The record the kind is filtered by.
     type Filter;

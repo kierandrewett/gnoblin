@@ -33,7 +33,7 @@ pub fn measurements_changed() {
     }
 }
 
-/// Stops the stock focus policy of every toolkit of this thread: the test's shell has a focus policy of its own, as the recorded
+/// Stops the stock focus policy of every toolkit of this thread: the test's plugin has a focus policy of its own, as the recorded
 /// TypeScript library does.
 pub fn stop_stock_focus() {
     for ui in super::tree::all() {

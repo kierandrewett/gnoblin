@@ -1,14 +1,14 @@
 #![allow(unsafe_code)]
 //! A member of `gnoblin.std` that takes a window takes the core's `Client` (`object:gnoblin.model.client`), as the TypeScript library took
-//! a `NativeClient`: what a shell passes is checked, and never trusted.
+//! a `NativeClient`: what a plugin passes is checked, and never trusted.
 //!
 //! The failure modes, and the test that covers each:
 //!
-//! - the shell passes the window as text, the node number it used to be: `every_member_that_takes_a_client_refuses_what_is_not_one`;
-//! - the shell passes a handle it released: `a_released_client_is_stale_everywhere`;
-//! - the shell passes an object of another class of the core, or a handle that names a window of another generation's table by number
+//! - the plugin passes the window as text, the node number it used to be: `every_member_that_takes_a_client_refuses_what_is_not_one`;
+//! - the plugin passes a handle it released: `a_released_client_is_stale_everywhere`;
+//! - the plugin passes an object of another class of the core, or a handle that names a window of another generation's table by number
 //!   only: `an_object_of_another_class_is_a_type_error_everywhere`;
-//! - the window is gone but the shell still holds its `Client` (the core keeps it, frozen, and does not call it stale):
+//! - the window is gone but the plugin still holds its `Client` (the core keeps it, frozen, and does not call it stale):
 //!   `a_destroyed_client_is_gone_everywhere`, and the message has the shape the core gives a write to the same client;
 //! - the window is there: `a_live_client_is_the_window_it_names` for the members whose effect is visible here, and
 //!   `a_live_client_is_never_refused_by_the_check` for every member, so a member that asks the resolver for the wrong thing is found;
@@ -365,15 +365,19 @@ fn a_released_client_is_stale_everywhere() {
     let Val::Object { obj, .. } = client else {
         panic!("a client is an object: {client:?}");
     };
-    // The core owns the object of a window that is there: a shell that lets go of its reference to a live window still has a handle that
+    // The core owns the object of a window that is there: a plugin that lets go of its reference to a live window still has a handle that
     // names it, and the members still take it.
-    world.rig.core.release(obj).expect("the shell lets go of its reference");
+    world
+        .rig
+        .core
+        .release(obj)
+        .expect("the plugin lets go of its reference");
     let kept = world.menus.try_call("is_above", std::slice::from_ref(&client));
     assert!(
         kept.is_ok(),
-        "a live window's handle outlives the shell's reference: {kept:?}"
+        "a live window's handle outlives the plugin's reference: {kept:?}"
     );
-    // Once the window is gone and the shell has let go of the last reference, the handle names nothing at all: a released handle is
+    // Once the window is gone and the plugin has let go of the last reference, the handle names nothing at all: a released handle is
     // stale, as a call on any released handle says, and is not a window that is gone.
     let again = world.rig.client(4);
     world.rig.external_destroy(4);
@@ -386,7 +390,7 @@ fn a_released_client_is_stale_everywhere() {
         .rig
         .core
         .release(held)
-        .expect("the shell lets go of the last reference");
+        .expect("the plugin lets go of the last reference");
     world.rig.settle();
     every_member_refuses(&world, &client, abi::E_STALE, &[]);
 }
@@ -410,7 +414,7 @@ fn an_object_of_another_class_is_a_type_error_everywhere() {
     every_member_refuses(&world, &claims, abi::E_TYPE, &["Client", "another class"]);
 }
 
-/// The library tells a shell of a window with the core's own `Client` (`VALUE_FOREIGN_OBJECT`), and each read hands out a reference of its
+/// The library tells a plugin of a window with the core's own `Client` (`VALUE_FOREIGN_OBJECT`), and each read hands out a reference of its
 /// own: giving it back leaves the library's, so the next read is the same object. When the window closes, a listener is told with the core's
 /// object, frozen with its last values; once the library's turn is over it lets its own reference go, and the core ends the client when
 /// nobody else holds it.
@@ -485,11 +489,11 @@ fn a_client_the_library_tells_of_is_the_cores_object_with_a_reference_of_its_own
     );
 }
 
-/// A shell that listens only for a window leaving, from after the windows came, and never read one: the library has never handed that
+/// A plugin that listens only for a window leaving, from after the windows came, and never read one: the library has never handed that
 /// window's `Client` out when it closes, and it still tells the listener with the core's object, frozen with its last values. The rig is
 /// bare (no workspace, menu, frame or policy object), so nothing of the library has looked the window up before it closes.
 #[test]
-fn a_window_the_shell_never_read_is_told_closing_as_the_cores_object() {
+fn a_window_the_plugin_never_read_is_told_closing_as_the_cores_object() {
     let mut rig = Rig::scratch_with_windows(1000.0, 800.0, 2);
     rig.settle();
     let core = rig.core;
@@ -540,7 +544,7 @@ fn a_destroyed_client_is_gone_everywhere() {
         .and_then(|member| world.rig.core.get(obj, member))
         .expect("a destroyed client can still be read");
     assert!(matches!(alive, Val::Bool(false)), "the client is not alive: {alive:?}");
-    // The same code and the same words the core answers for a write to this client, so a shell sees one error for "this window is gone".
+    // The same code and the same words the core answers for a write to this client, so a plugin sees one error for "this window is gone".
     every_member_refuses(&world, &client, abi::E_NO_SUCH_NODE, &["Client#", "the client is gone"]);
     let fullscreen = world
         .rig
@@ -716,7 +720,7 @@ fn an_optional_client_left_out_is_not_a_bad_one() {
     assert_eq!(bad.expect_err("text is not a client").code, abi::E_TYPE);
 }
 
-/// The members of the schema files that take a client from the shell (a parameter of a method or a function), as `class.member`: read from
+/// The members of the schema files that take a client from the plugin (a parameter of a method or a function), as `class.member`: read from
 /// the text of the files, so a member added with the type and left out of [`members`] fails here and is not left untested. A result, a
 /// property, a record field or a signal field that names a client is what the library gives, not what it takes.
 fn catalog_members() -> Vec<String> {

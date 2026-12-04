@@ -1,4 +1,4 @@
-//! The decorations: a frame for each window, filled by a rule, by the shell's `frame` callback or by the stock titlebar, and the room each
+//! The decorations: a frame for each window, filled by a rule, by the plugin's `frame` callback or by the stock titlebar, and the room each
 //! frame reserves told to the library so its layouts leave that much free round the window.
 //!
 //! The decorations run from the toolkit's turn. A window that came, went or changed who draws its frame, or a property a frame follows
@@ -48,7 +48,7 @@ enum Fill {
     Bare,
     /// The stock titlebar.
     Stock,
-    /// The shell's callback.
+    /// The plugin's callback.
     Closure(Closure),
 }
 
@@ -73,7 +73,7 @@ fn fill_for(ui: &Rc<Ui>, node: u64) -> Result<Fill, String> {
     Ok(fill.map_or(Fill::Stock, Fill::Closure))
 }
 
-/// Writes the seat's `decorations_available`: whether this shell draws window decorations, so a client that asks for server-side is
+/// Writes the seat's `decorations_available`: whether this plugin draws window decorations, so a client that asks for server-side is
 /// told so.
 fn declare(g: &Host, available: bool) {
     if let Some(seat) = nodes::seat(g) {
@@ -101,7 +101,7 @@ fn wake(ctx: gnoblin_core_abi::GnoblinCtx) {
 }
 
 /// Gives every window a frame, once. The library becomes the desktop (the layouts that leave room for the frames are its), the
-/// decorations start listening and the seat is told this shell draws them.
+/// decorations start listening and the seat is told this plugin draws them.
 ///
 /// # Errors
 ///
@@ -133,7 +133,7 @@ pub(crate) fn start(ui: &Rc<Ui>) -> Res<()> {
     Ok(())
 }
 
-/// Takes every frame away, tells the library the room is free again and declares that this shell no longer draws decorations.
+/// Takes every frame away, tells the library the room is free again and declares that this plugin no longer draws decorations.
 pub(crate) fn stop(ui: &Rc<Ui>) {
     let (listening, frames) = {
         let mut world = ui.frames.borrow_mut();

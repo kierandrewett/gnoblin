@@ -197,7 +197,7 @@ pub(super) struct Faults {
     pub texture_allocation: Cell<Option<(u32, vk::Result)>>,
     /// Fail the next queue submission without submitting.
     pub submit: Cell<Option<vk::Result>>,
-    /// Fail the next creation of a shell's shader pipeline, after its source compiled.
+    /// Fail the next creation of a plugin's shader pipeline, after its source compiled.
     pub pipeline: Cell<Option<vk::Result>>,
     /// Make the next shader build wait this long on its worker before it starts, as a slow driver would.
     pub build_delay: Cell<Option<std::time::Duration>>,

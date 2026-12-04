@@ -228,7 +228,7 @@ fn a_closure_property_a_signal_and_a_property_listener_run_from_the_turn() {
 }
 
 #[test]
-fn an_interface_the_shell_implements_runs_only_the_handlers_it_gave() {
+fn an_interface_the_plugin_implements_runs_only_the_handlers_it_gave() {
     let objects = objects();
     let probe = Probe::new(&objects, 0).unwrap();
     let plain: Paint = PaintHandlers {
@@ -260,7 +260,7 @@ fn an_interface_the_shell_implements_runs_only_the_handlers_it_gave() {
     assert_eq!(
         probe.last_colour().unwrap(),
         "red 3",
-        "a handler the shell gave is called"
+        "a handler the plugin gave is called"
     );
     assert!(
         probe.painter().unwrap().is_some(),

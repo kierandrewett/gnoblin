@@ -1,7 +1,7 @@
-//! `floating_place`: where a new window goes among the windows that are already there, for a shell that keeps its own windows.
+//! `floating_place`: where a new window goes among the windows that are already there, for a plugin that keeps its own windows.
 //!
 //! The floating layout of a workspace places a window once when it joins (`layout::place_floating`); this is the same arithmetic
-//! (`floating::place_rect`, `floating::apart_from`) with the windows and the area handed in, so a shell that does its own workspace
+//! (`floating::place_rect`, `floating::apart_from`) with the windows and the area handed in, so a plugin that does its own workspace
 //! gets the library's placement, once, for every language. A call reads nothing of the library's state and never starts its desktop.
 #![allow(unsafe_code)]
 

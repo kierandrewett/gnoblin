@@ -2,7 +2,7 @@
 //!
 //! The interfaces (`bus`) hand it [`Command`]s; a deadline of the [`Model`] and a change of the owner of
 //! `org.freedesktop.Notifications` wake it too. Because one loop does it all, the signals leave in the order the changes were made, and a
-//! notification that expires while no shell is attached expires on time and is told to the application that sent it.
+//! notification that expires while no plugin is attached expires on time and is told to the application that sent it.
 
 use std::time::Instant;
 
@@ -21,15 +21,15 @@ use crate::model::{Event, Model, Reason, Refusal};
 /// When the agent claims `org.freedesktop.Notifications`: the value of `notifications.server`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// When a shell serves, and not before.
+    /// When a plugin serves, and not before.
     Auto,
-    /// At once, without a shell.
+    /// At once, without a plugin.
     On,
     /// Never.
     Off,
 }
 
-/// What the agent advertises until a shell says what it can show, in the mode `On`: the actions and the persistence it does have.
+/// What the agent advertises until a plugin says what it can show, in the mode `On`: the actions and the persistence it does have.
 const DEFAULT_CAPABILITIES: [&str; 2] = ["actions", "persistence"];
 
 /// What wakes the loop.
@@ -46,7 +46,7 @@ struct Agent {
     mode: Mode,
     model: Model,
     state: State,
-    /// A shell has said what it can show, so the default capabilities of `On` are not its to replace.
+    /// A plugin has said what it can show, so the default capabilities of `On` are not its to replace.
     served_once: bool,
 }
 
@@ -188,8 +188,8 @@ impl Agent {
         Ok(id)
     }
 
-    /// Acts on the mode: `On` claims the name now (with the capabilities a shell that has not said anything gets), `Off` gives it
-    /// back, and `Auto` waits for a shell.
+    /// Acts on the mode: `On` claims the name now (with the capabilities a plugin that has not said anything gets), `Off` gives it
+    /// back, and `Auto` waits for a plugin.
     async fn apply_mode(&mut self) {
         match self.mode {
             Mode::Auto => {}

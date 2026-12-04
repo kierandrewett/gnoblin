@@ -1,9 +1,9 @@
-//! A client's or a taskbar's request of a toplevel, against a session with and without a shell.
+//! A client's or a taskbar's request of a toplevel, against a session with and without a plugin.
 //!
-//! With a shell holding the tree the window manager does not act on a request: it becomes an event on the window's
-//! node and nothing changes until the shell answers by writing the node (`maximised`, `fullscreen`, `minimised`,
+//! With a plugin holding the tree the window manager does not act on a request: it becomes an event on the window's
+//! node and nothing changes until the plugin answers by writing the node (`maximised`, `fullscreen`, `minimised`,
 //! `width`, `height`) or calling `close`. The compositor turns those writes into the client's configure. With no
-//! shell the window manager decides, as it always has. Each test asserts on both ends: what the shell was sent, and
+//! plugin the window manager decides, as it always has. Each test asserts on both ends: what the plugin was sent, and
 //! what the client was configured to.
 
 use gnoblin_wayland_testkit::session;
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_wayland::WindowChange;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session, TIMEOUT};
 use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1;
 
@@ -58,29 +58,29 @@ fn handle_of(taskbar: &Client, title: &str) -> u32 {
 }
 
 #[test]
-fn a_client_maximise_is_a_request_and_the_shells_answer_is_the_configure() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_maximise_is_a_request_and_the_plugins_answer_is_the_configure() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Max", "Max");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         settle(&mut client);
         let (width, height) = (client.state.width, client.state.height);
 
         window.toplevel.set_maximized();
         client.roundtrip();
-        shell.wait_request(node, "maximize", 1);
+        plugin.wait_request(node, "maximize", 1);
         settle(&mut client);
         assert!(
             !client.state.states.contains(&MAXIMIZED),
-            "nothing maximises the window until the shell answers: {:?}",
+            "nothing maximises the window until the plugin answers: {:?}",
             client.state.states
         );
         assert_eq!((client.state.width, client.state.height), (width, height));
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(true)),
@@ -94,8 +94,8 @@ fn a_client_maximise_is_a_request_and_the_shells_answer_is_the_configure() {
 
         window.toplevel.unset_maximized();
         client.roundtrip();
-        shell.wait_request(node, "unmaximize", 1);
-        shell.write(
+        plugin.wait_request(node, "unmaximize", 1);
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(false)),
@@ -110,26 +110,26 @@ fn a_client_maximise_is_a_request_and_the_shells_answer_is_the_configure() {
 }
 
 #[test]
-fn a_client_fullscreen_is_a_request_and_the_shells_answer_is_the_configure() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_fullscreen_is_a_request_and_the_plugins_answer_is_the_configure() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Full", "Full");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
 
         window.toplevel.set_fullscreen(None);
         client.roundtrip();
-        shell.wait_request(node, "fullscreen", 1);
+        plugin.wait_request(node, "fullscreen", 1);
         settle(&mut client);
         assert!(
             !client.state.states.contains(&FULLSCREEN),
-            "nothing fullscreens the window until the shell answers: {:?}",
+            "nothing fullscreens the window until the plugin answers: {:?}",
             client.state.states
         );
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("fullscreen", TreeValue::Bool(true)),
@@ -143,8 +143,8 @@ fn a_client_fullscreen_is_a_request_and_the_shells_answer_is_the_configure() {
 
         window.toplevel.unset_fullscreen();
         client.roundtrip();
-        shell.wait_request(node, "unfullscreen", 1);
-        shell.write(node, &[("fullscreen", TreeValue::Bool(false))]);
+        plugin.wait_request(node, "unfullscreen", 1);
+        plugin.write(node, &[("fullscreen", TreeValue::Bool(false))]);
         client.wait_until("the configure that leaves fullscreen", |state| {
             !state.states.contains(&FULLSCREEN)
         });
@@ -152,14 +152,14 @@ fn a_client_fullscreen_is_a_request_and_the_shells_answer_is_the_configure() {
 }
 
 #[test]
-fn a_shell_that_refuses_leaves_the_window_as_it_was() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_that_refuses_leaves_the_window_as_it_was() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Refused", "Refused");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         settle(&mut client);
         let before = (client.state.width, client.state.height, client.state.states.clone());
 
@@ -167,33 +167,33 @@ fn a_shell_that_refuses_leaves_the_window_as_it_was() {
         window.toplevel.set_fullscreen(None);
         window.toplevel.set_minimized();
         client.roundtrip();
-        shell.wait_request(node, "maximize", 1);
-        shell.wait_request(node, "fullscreen", 1);
-        shell.wait_request(node, "minimize", 1);
+        plugin.wait_request(node, "maximize", 1);
+        plugin.wait_request(node, "fullscreen", 1);
+        plugin.wait_request(node, "minimize", 1);
         settle(&mut client);
 
         assert_eq!(
             (client.state.width, client.state.height, client.state.states.clone()),
             before,
-            "the shell answered nothing, so no configure changed the window"
+            "the plugin answered nothing, so no configure changed the window"
         );
     });
 }
 
 #[test]
-fn a_client_minimise_is_a_request_and_the_shell_hides_the_window() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_minimise_is_a_request_and_the_plugin_hides_the_window() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Hide", "Hide");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let mut taskbar = taskbar_with(session, 1);
 
         window.toplevel.set_minimized();
         client.roundtrip();
-        shell.wait_request(node, "minimize", 1);
+        plugin.wait_request(node, "minimize", 1);
         settle(&mut taskbar);
         assert!(
             !taskbar
@@ -201,10 +201,10 @@ fn a_client_minimise_is_a_request_and_the_shell_hides_the_window() {
                 .toplevels
                 .values()
                 .any(|toplevel| toplevel.states.contains(&FOREIGN_MINIMISED)),
-            "the window is not minimised until the shell says so"
+            "the window is not minimised until the plugin says so"
         );
 
-        shell.write(node, &[("minimised", TreeValue::Bool(true))]);
+        plugin.write(node, &[("minimised", TreeValue::Bool(true))]);
         taskbar.wait_until("the minimised state", |state| {
             state
                 .toplevels
@@ -212,7 +212,7 @@ fn a_client_minimise_is_a_request_and_the_shell_hides_the_window() {
                 .any(|toplevel| toplevel.states.contains(&FOREIGN_MINIMISED) && toplevel.outputs.is_empty())
         });
 
-        shell.write(node, &[("minimised", TreeValue::Bool(false))]);
+        plugin.write(node, &[("minimised", TreeValue::Bool(false))]);
         taskbar.wait_until("the restored state", |state| {
             state
                 .toplevels
@@ -223,14 +223,14 @@ fn a_client_minimise_is_a_request_and_the_shell_hides_the_window() {
 }
 
 #[test]
-fn every_taskbar_request_is_a_request_to_the_shell_and_close_waits_for_the_shell() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn every_taskbar_request_is_a_request_to_the_plugin_and_close_waits_for_the_plugin() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let _window = client.map_window("org.gnoblin.Bar", "Bar");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let mut taskbar = taskbar_with(session, 1);
         let id = handle_of(&taskbar, "Bar");
 
@@ -247,9 +247,9 @@ fn every_taskbar_request_is_a_request_to_the_shell_and_close_waits_for_the_shell
         }
         taskbar.roundtrip();
 
-        shell.wait_request(node, "close", 1);
+        plugin.wait_request(node, "close", 1);
         assert_eq!(
-            shell.requests(node),
+            plugin.requests(node),
             [
                 "activate",
                 "maximize",
@@ -260,21 +260,21 @@ fn every_taskbar_request_is_a_request_to_the_shell_and_close_waits_for_the_shell
                 "unfullscreen",
                 "close"
             ],
-            "each taskbar request reached the shell, in the order it was made"
+            "each taskbar request reached the plugin, in the order it was made"
         );
         settle(&mut client);
         assert!(
             !client.state.closed,
-            "the client is not asked to close until the shell calls `close`"
+            "the client is not asked to close until the plugin calls `close`"
         );
 
-        shell.call(node, "close");
+        plugin.call(node, "close");
         let deadline = Instant::now() + TIMEOUT;
         while !client.state.closed {
             client.roundtrip();
             assert!(
                 Instant::now() < deadline,
-                "the shell's `close` never reached the client"
+                "the plugin's `close` never reached the client"
             );
             thread::sleep(Duration::from_millis(5));
         }
@@ -282,7 +282,7 @@ fn every_taskbar_request_is_a_request_to_the_shell_and_close_waits_for_the_shell
 }
 
 #[test]
-fn with_no_shell_a_client_fullscreen_and_minimise_are_applied_by_the_window_manager() {
+fn with_no_plugin_a_client_fullscreen_and_minimise_are_applied_by_the_window_manager() {
     let session = Session::start();
     session.run(|session| {
         let mut client = Client::connect(session.socket());
@@ -308,28 +308,28 @@ fn with_no_shell_a_client_fullscreen_and_minimise_are_applied_by_the_window_mana
 }
 
 #[test]
-fn a_shell_that_lets_go_of_the_tree_gives_requests_back_to_the_window_manager() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_that_lets_go_of_the_tree_gives_requests_back_to_the_window_manager() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Returned", "Returned");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
 
         window.toplevel.set_fullscreen(None);
         client.roundtrip();
-        shell.wait_request(node, "fullscreen", 1);
+        plugin.wait_request(node, "fullscreen", 1);
         settle(&mut client);
         assert!(
             !client.state.states.contains(&FULLSCREEN),
-            "the shell holds the request"
+            "the plugin holds the request"
         );
         window.toplevel.unset_fullscreen();
         client.roundtrip();
-        shell.wait_request(node, "unfullscreen", 1);
+        plugin.wait_request(node, "unfullscreen", 1);
 
-        shell.detach();
+        plugin.detach();
         // Give the frame that reads the detach time to run before the request that follows it.
         thread::sleep(Duration::from_millis(100));
         window.toplevel.set_fullscreen(None);
@@ -454,20 +454,20 @@ fn a_window_that_asks_to_be_maximised_is_not_configured_back_to_its_old_size() {
     });
 }
 
-/// With a shell holding the tree the same control request is the shell's to answer. It answers as the stock shell does,
+/// With a plugin holding the tree the same control request is the plugin's to answer. It answers as the stock plugin does,
 /// with the flag and the work area's size in one write, and the window is configured once, to that size.
 #[test]
-fn a_window_the_shell_maximises_is_not_configured_back_to_its_old_size() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_window_the_plugin_maximises_is_not_configured_back_to_its_old_size() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let window = toolkit_window(&mut client, "Shelled");
-        let node = shell.wait_window_node();
+        let window = toolkit_window(&mut client, "Plugined");
+        let node = plugin.wait_window_node();
         let id = session
-            .wait_for(|observation| observation.titled("Shelled").is_some_and(|window| window.mapped))
-            .titled("Shelled")
+            .wait_for(|observation| observation.titled("Plugined").is_some_and(|window| window.mapped))
+            .titled("Plugined")
             .expect("the window")
             .id;
         let (width, height) = session.screen();
@@ -477,8 +477,8 @@ fn a_window_the_shell_maximises_is_not_configured_back_to_its_old_size() {
             session.control.window_control(id, WindowChange::Maximised(true)),
             Some(Ok(()))
         ));
-        shell.wait_request(node, "maximize", 1);
-        shell.write(
+        plugin.wait_request(node, "maximize", 1);
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(true)),
@@ -495,8 +495,8 @@ fn a_window_the_shell_maximises_is_not_configured_back_to_its_old_size() {
             session.control.window_control(id, WindowChange::Maximised(false)),
             Some(Ok(()))
         ));
-        shell.wait_request(node, "unmaximize", 1);
-        shell.write(
+        plugin.wait_request(node, "unmaximize", 1);
+        plugin.write(
             node,
             &[
                 ("maximised", TreeValue::Bool(false)),
@@ -523,31 +523,31 @@ fn frame_corner(session: &session::Handle) -> (i32, i32) {
 }
 
 #[test]
-fn a_window_menu_request_with_an_issued_serial_reaches_the_shell_at_its_anchor_and_is_not_published_twice() {
-    // The failure mode: the menu is asked for, a shell holds the tree, and either nobody hears it (no menu ever
-    // opens) or both the shell and an extension subscribed to `menu_requested` open one, stacked.
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_window_menu_request_with_an_issued_serial_reaches_the_plugin_at_its_anchor_and_is_not_published_twice() {
+    // The failure mode: the menu is asked for, a plugin holds the tree, and either nobody hears it (no menu ever
+    // opens) or both the plugin and an extension subscribed to `menu_requested` open one, stacked.
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Menu", "Menu");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let serial = session.click_for_serial(&mut client);
         let (x, y) = frame_corner(session);
 
         window.toplevel.show_window_menu(&client.seat, serial, 30, 40);
         client.roundtrip();
-        shell.wait_request(node, "menu", 1);
+        plugin.wait_request(node, "menu", 1);
 
         assert_eq!(
-            shell.menu_anchors(node),
+            plugin.menu_anchors(node),
             [(x + 30, y + 40)],
             "the anchor is the surface point in global coordinates"
         );
         assert!(
             session.windows().menu_requests().is_empty(),
-            "a shell that holds the tree draws the menu, so no `menu_requested` goes to a second subscriber: {:?}",
+            "a plugin that holds the tree draws the menu, so no `menu_requested` goes to a second subscriber: {:?}",
             session.windows().menu_requests()
         );
     });
@@ -556,14 +556,14 @@ fn a_window_menu_request_with_an_issued_serial_reaches_the_shell_at_its_anchor_a
 #[test]
 fn a_window_menu_request_with_a_serial_nobody_issued_reaches_nobody() {
     // The failure mode: a client opens menus on its own, and a menu takes the keyboard, so it steals it. The serial
-    // check holds whether or not a shell is attached.
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    // check holds whether or not a plugin is attached.
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.gnoblin.Menu", "Menu");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
         let issued = session.click_for_serial(&mut client);
 
         // One more than the last serial the client was handed was never handed to it.
@@ -575,16 +575,16 @@ fn a_window_menu_request_with_a_serial_nobody_issued_reaches_nobody() {
         settle(&mut client);
 
         assert!(
-            shell.menu_anchors(node).is_empty(),
+            plugin.menu_anchors(node).is_empty(),
             "an unissued serial opens no menu: {:?}",
-            shell.menu_anchors(node)
+            plugin.menu_anchors(node)
         );
         assert!(session.windows().menu_requests().is_empty());
     });
 }
 
 #[test]
-fn a_window_menu_request_with_no_shell_is_published_for_a_subscriber_as_before() {
+fn a_window_menu_request_with_no_plugin_is_published_for_a_subscriber_as_before() {
     let session = Session::start();
     session.run(move |session| {
         let mut client = Client::connect(session.socket());

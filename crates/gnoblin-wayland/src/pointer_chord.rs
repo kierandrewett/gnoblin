@@ -1,9 +1,9 @@
-//! Pointer-button chord claims: a shell claims `<Super>Button1` and hears the whole drag.
+//! Pointer-button chord claims: a plugin claims `<Super>Button1` and hears the whole drag.
 //!
 //! A claim whose chord ends in a button (`Button1` to `Button9`) binds in the same router table as a key chord
 //! claim, so a competing claim of the same chord for the same device is refused the same way. What differs is the
 //! delivery. A key chord reports its press and release; a pointer chord is a capture. The press that matches the
-//! claim (the chord's exact modifiers held, the session unlocked) is withheld from clients and from the shell's
+//! claim (the chord's exact modifiers held, the session unlocked) is withheld from clients and from the plugin's
 //! nodes, the owner is told `start`, every later pointer motion until the release is reported as `update`, and the
 //! release is `end`. The capture holds the pointer: no client hears the motion either, so a window that moves
 //! under the drag does not see the pointer cross it. When the capture ends the pointer is given the surface it is
@@ -12,17 +12,17 @@
 //! # Failure modes
 //!
 //! 1. **A capture outlives its owner.** A claim goes with the connection that made it, and the capture goes with
-//!    the claim: no `end` is sent to a shell that is not there, the capture is dropped, and the button's release,
+//!    the claim: no `end` is sent to a plugin that is not there, the capture is dropped, and the button's release,
 //!    which the router still owns, is withheld from clients as its press was. The client never saw the press, so a
 //!    release it did see would be one for a button it never held:
-//!    `a_shell_that_detaches_mid_drag_leaves_no_capture_and_no_stuck_button` in `tests/protocols.rs`.
+//!    `a_plugin_that_detaches_mid_drag_leaves_no_capture_and_no_stuck_button` in `tests/protocols.rs`.
 //! 2. **The session locks mid-drag.** The owner gets `cancel` once and nothing after it, and the release is
 //!    withheld: `a_lock_cancels_a_capture_in_progress`.
 //! 3. **A modifier is let go first.** The capture is the button's, not the chord's: it ends with the button
 //!    (`the_modifier_released_first_does_not_end_the_capture`).
 //! 4. **A press while the session is locked.** It is not the claim's: it goes to the client as any press does, and
 //!    so does its release, whichever of the lock and the claim goes first (`forwarded_buttons`).
-//! 5. **A burst of motion.** `update` is held until the frame and carries the latest place, so a shell that is
+//! 5. **A burst of motion.** `update` is held until the frame and carries the latest place, so a plugin that is
 //!    slower than the pointer is told where the pointer is, not where it was.
 
 use gnoblin_input::{Event as RouterEvent, ShortcutInhibit, Target};
@@ -137,19 +137,19 @@ impl PointerCapture {
 }
 
 impl State {
-    /// Whether a shell's drag holds the pointer, so no client is told of where it goes.
+    /// Whether a plugin's drag holds the pointer, so no client is told of where it goes.
     pub(crate) fn pointer_captured(&self) -> bool {
         !self.keyboard_tables.captures.is_empty()
     }
 
     /// Routes one pointer button edge through the claims and says whether it was consumed. A consumed edge goes
-    /// nowhere else: not to a client and not to the shell's nodes.
+    /// nowhere else: not to a client and not to the plugin's nodes.
     ///
     /// Every edge of a button a chord can name goes through the router, the press and the release, so the router
     /// keeps each press's release with it however the claims change while the button is held.
     pub(crate) fn route_pointer_button(&mut self, device: DeviceId, code: u32, pressed: bool, time: InputTime) -> bool {
         self.cancel_captures_when_locked(time.millis());
-        // The shell's grab and its claims on a pointer's buttons come before any chord: every button, whether or not a
+        // The plugin's grab and its claims on a pointer's buttons come before any chord: every button, whether or not a
         // chord can name it.
         if let Some(consumed) = self.route_seat_button(device, code, pressed, time) {
             return consumed;
@@ -186,7 +186,7 @@ impl State {
                 let at = (self.pointer_position.x, self.pointer_position.y);
                 let end = capture.event(PointerChordPhase::End, at, time.millis());
                 self.tree.pointer_chord(capture.claim.node, end);
-                // The pointer was the shell's for the drag; the surface under it is the client's again.
+                // The pointer was the plugin's for the drag; the surface under it is the client's again.
                 self.move_pointer(self.pointer_position, time);
                 return true;
             }
@@ -222,7 +222,7 @@ impl State {
     }
 
     /// Reports the motion each drag made since the last frame, once, with the latest place. Called as the frame
-    /// begins, before the frame's tree work, so the shell hears it in the batch of the frame that follows.
+    /// begins, before the frame's tree work, so the plugin hears it in the batch of the frame that follows.
     pub(crate) fn flush_pointer_captures(&mut self) {
         self.cancel_captures_when_locked(InputTime::now().millis());
         let updates: Vec<(NodeId, PointerChordEvent)> = self

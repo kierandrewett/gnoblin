@@ -2,10 +2,10 @@
 //! The styles and transitions of `libgnoblin-std`, held to what the styles, staging, rollback and transitions of the removed TypeScript
 //! std did.
 //!
-//! Each test replays a recorded `style_*` or `transition_*` scenario of the TypeScript library as a shell written over the object protocol, in the same
-//! order, and `rig.rs` holds the native run against the fixture at every step: the log, the lines the shell reported, and every node
-//! the run touched, whole. What the TypeScript host did as the shell (saying each style note that was not applied, once) the replay
-//! does as the shell too (`Replay::settle`).
+//! Each test replays a recorded `style_*` or `transition_*` scenario of the TypeScript library as a plugin written over the object protocol, in the same
+//! order, and `rig.rs` holds the native run against the fixture at every step: the log, the lines the plugin reported, and every node
+//! the run touched, whole. What the TypeScript host did as the plugin (saying each style note that was not applied, once) the replay
+//! does as the plugin too (`Replay::settle`).
 //!
 //! **Allowances of the replay** (each is where it is made, with its reason):
 //!
@@ -17,10 +17,10 @@
 //! 3. What a dynamically typed language answers about its own objects (`constructor.name`, `instanceof`, `Object.isFrozen`, a detached
 //!    `new Style(...)`) is answered from the kinds the catalog names, or is `true` where the value of a record cannot be changed.
 //! 4. `style.shadows[0].blur = 40` edits the element in place in TypeScript; here it is `at`, then `replace`, on the list object.
-//! 5. The notices of the frame (`not applied: ...`, said once) are the shell's, so the replay says them (`Replay::settle`).
+//! 5. The notices of the frame (`not applied: ...`, said once) are the plugin's, so the replay says them (`Replay::settle`).
 //! 6. A focus write on a new window is made by the replay (NpStdPolicy's native policy does it later).
 //! 7. A transition's callback failing: the TypeScript engine restored a snapshot of the script's state; natively the library puts back
-//!    the styles and the shell's `rollback` puts back its own (the replay's closures do), and a write the callback staged is dropped.
+//!    the styles and the plugin's `rollback` puts back its own (the replay's closures do), and a write the callback staged is dropped.
 //!    The three shared values of `scene_client_set` are allowed for in `scene.rs`; here the rollback is replayed.
 //! 8. The workspaces and layouts the transition scenarios use belong to NpStdObjects; the replay makes them through the std table
 //!    (`workspace_new`, a foreign layout whose `compute` forwards to the built-in layouts), as the TypeScript library did.
@@ -36,7 +36,7 @@ use gnoblin_testkit::oracle::{Value, json};
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 use rig::{Rig, W, d, en, js, recorded, t};
 
-// ---- the shell's side -----------------------------------------------------------------------------------------------------------
+// ---- the plugin's side -----------------------------------------------------------------------------------------------------------
 
 const BLUR: u32 = 1;
 const SATURATE: u32 = 2;
@@ -239,7 +239,7 @@ fn place_of(prop: usize) -> u32 {
     prop as u32 + 1
 }
 
-/// The replay's shell: the rig, and the notes it has said.
+/// The replay's plugin: the rig, and the notes it has said.
 struct Replay {
     rig: Rig,
     said: HashSet<String>,
@@ -274,7 +274,7 @@ impl Replay {
         ids
     }
 
-    /// Turns, and then what the TypeScript shell did after each frame: it said every note of a window's style that was not applied,
+    /// Turns, and then what the TypeScript plugin did after each frame: it said every note of a window's style that was not applied,
     /// once for the generation.
     fn settle(&mut self) {
         self.rig.settle();
@@ -1166,7 +1166,7 @@ struct Desk {
     r: Replay,
     /// The first workspace, which the windows are on.
     ws: u64,
-    /// The layout the first workspace has: the shell's own record of it, which its rollback puts back.
+    /// The layout the first workspace has: the plugin's own record of it, which its rollback puts back.
     layout: Rc<Cell<Layout>>,
 }
 
@@ -1215,7 +1215,7 @@ impl Desk {
         desk
     }
 
-    /// A callback of the shell that assigns the first workspace's layout, and keeps what it assigned.
+    /// A callback of the plugin that assigns the first workspace's layout, and keeps what it assigned.
     fn assigning(&self, layout: Layout) -> impl FnMut() -> Result<(), Fail> + 'static {
         let (held, ctx, std, ws) = (Rc::clone(&self.layout), self.r.rig.ctx, self.r.rig.std, self.ws);
         move || {
@@ -1230,7 +1230,7 @@ impl Desk {
         work(self.assigning(layout))
     }
 
-    /// The shell assigns the layout outside a callback.
+    /// The plugin assigns the layout outside a callback.
     fn assign(&self, layout: Layout) {
         put_layout(self.r.rig.ctx, self.r.rig.std, self.ws, layout);
         self.layout.set(layout);
@@ -1319,7 +1319,7 @@ fn work(mut run: impl FnMut() -> Result<(), Fail> + 'static) -> Val {
     callback(move |_| run().map(|()| Val::None))
 }
 
-/// A transition the shell holds.
+/// A transition the plugin holds.
 fn request(api: Api, run: Val, options: Val, rollback: Option<Val>) -> Result<W, Fail> {
     let args = vec![run, options, rollback.unwrap_or_else(n)];
     tfn(api, "request", &args).map(|made| match made {
@@ -1679,7 +1679,7 @@ fn transition_failures() {
 fn transition_misuse() {
     let mut desk = Desk::new("transition_misuse", Layout::Empty);
     let api = desk.r.rig.api;
-    // A closure that fails answers the library only that it did (`the callback failed`); the failure itself is the shell's own to
+    // A closure that fails answers the library only that it did (`the callback failed`); the failure itself is the plugin's own to
     // report, so the replay keeps the inner call's answer.
     let inner: Rc<RefCell<Option<Fail>>> = Rc::new(RefCell::new(None));
     let kept = Rc::clone(&inner);
@@ -1714,7 +1714,7 @@ fn transition_misuse() {
             E_TYPE,
             "TypeError: gnoblin.requestTransition: the first argument must be a function that stages the changes",
         ),
-        // `g.a.raise()` and `gnoblin.spawn(...)` are calls of the core: the library does not see them, and the shell's host forbids
+        // `g.a.raise()` and `gnoblin.spawn(...)` are calls of the core: the library does not see them, and the plugin's host forbids
         // them inside a callback (`host/staging.ts`).
         json!(
             "GnoblinError: Client#N.raise(): is not valid inside a requestTransition callback: it has a side effect, and a callback only stages property writes"
@@ -1789,7 +1789,7 @@ fn transition_ownership() {
 
     put_num(api, 4, "opacity", 0.3).expect("a plain write");
     // The library tells the transition it lost the property with the next call or turn, so a read right after the write finds it running.
-    // The library settles a transition inside the write that took its last property; the TypeScript shell saw it a turn later.
+    // The library settles a transition inside the write that took its last property; the TypeScript plugin saw it a turn later.
     assert_eq!(fourth.get("state").enum_value().expect("a state"), 3);
     desk.r.rec("fourth_cancelled", json!(false));
     desk.r.step("a_plain_write_ends_the_owner");
@@ -1910,7 +1910,7 @@ fn transition_tween() {
     desk.r.step("tracks_join_a_tween_node");
     desk.r.rig.advance(5000);
     nothing_logged(&desk.r);
-    desk.r.step("the_shells_clock_does_not_end_it");
+    desk.r.step("the_plugins_clock_does_not_end_it");
     end_track(&mut desk.r, 3, "opacity", true);
     nothing_logged(&desk.r);
     desk.r.step("one_track_ended");
@@ -1973,7 +1973,7 @@ fn transition_held() {
 
 /// A transition that is aborted puts back what its callback did to the workspaces: their layouts, gaps and names, as it puts back the
 /// styles (`workspace.rs`, `State::restore_workspaces`). The oracle's fixtures do not cover it: the replays above put the workspaces
-/// back with the shell's own `rollback`.
+/// back with the plugin's own `rollback`.
 #[test]
 fn an_aborted_transition_puts_back_the_layouts_gaps_and_names_of_the_workspaces() {
     let rig = Rig::scratch(1000.0, 800.0);
@@ -2007,7 +2007,7 @@ fn an_aborted_transition_puts_back_the_layouts_gaps_and_names_of_the_workspaces(
     assert_eq!(workspace.text("name"), "renamed");
     tfn(api, "abort", &[]).expect("the transition aborts");
 
-    assert_eq!(rolled.get(), 1, "the shell's rollback runs once");
+    assert_eq!(rolled.get(), 1, "the plugin's rollback runs once");
     assert_eq!(workspace.text("name"), "w", "the name is put back");
     let gaps = workspace.get("gaps");
     assert_eq!(num(&field(&gaps, 0)), 4.0);

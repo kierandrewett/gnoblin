@@ -633,7 +633,7 @@ fn bind_object(
     let handler = args[1].object()?;
     let class = cx.class_of(handler)?;
     let method = cx.member_of(class, abi::MEMBER_METHOD, required)?;
-    if !cx.shell(handler)?.has(method) {
+    if !cx.plugin(handler)?.has(method) {
         return Err(Fail::type_error(format!(
             "{call}: the handler does not implement `{required}`"
         )));

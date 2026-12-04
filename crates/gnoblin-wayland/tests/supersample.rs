@@ -1,7 +1,7 @@
 //! Supersampling on the real compositor: an output composed at `mode * s` and shown at its mode.
 //!
 //! Everything runs the real `State`, the real frame loop and the software renderer on virtual (headless) outputs.
-//! A stand-in shell sends `screen.apply`, real `wayland-client` connections bind `wl_output`, `zxdg_output_manager_v1`,
+//! A stand-in plugin sends `screen.apply`, real `wayland-client` connections bind `wl_output`, `zxdg_output_manager_v1`,
 //! `wp_fractional_scale_manager_v1` and the capture protocols, and pixels are read back through the backend. What it
 //! does not prove: scan-out on a DRM device and the GLES downscale pass (`gnoblin-render-gles`'s own tests do).
 
@@ -16,7 +16,7 @@ use gnoblin_output::DisplayMode;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{NodeId, OutputId, Point, Rect, Scale, Size};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Handle, Session};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
@@ -39,11 +39,11 @@ const RED_BGRA: [u8; 4] = [0, 0, 255, 255];
 const WHITE_BGRA: [u8; 4] = [255, 255, 255, 255];
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A session with a shell attached and outputs a test can plug.
-fn start() -> (Session, HeadlessHandle, Shell) {
-    let (shell, hooks) = Shell::new();
-    let (session, outputs) = Session::start_shelled_detached(hooks);
-    (session, outputs, shell)
+/// A session with a plugin attached and outputs a test can plug.
+fn start() -> (Session, HeadlessHandle, Plugin) {
+    let (plugin, hooks) = Plugin::new();
+    let (session, outputs) = Session::start_with_plugin_detached(hooks);
+    (session, outputs, plugin)
 }
 
 /// Polls `check` until it holds, or fails with `what`.
@@ -74,12 +74,12 @@ fn id_of(handle: &Handle, connector: &str) -> OutputId {
 
 /// The screen node whose published connector is `connector`.
 #[track_caller]
-fn node_of(shell: &Shell, connector: &str) -> NodeId {
+fn node_of(plugin: &Plugin, connector: &str) -> NodeId {
     until(&format!("a screen node for {connector}"), || {
-        shell
+        plugin
             .screen_nodes()
             .into_iter()
-            .rfind(|node| shell.published(*node, "connector") == Some(TreeValue::Text(connector.to_owned())))
+            .rfind(|node| plugin.published(*node, "connector") == Some(TreeValue::Text(connector.to_owned())))
     })
 }
 
@@ -103,9 +103,9 @@ fn pixel(image: &Image, x: i32, y: i32) -> [u8; 4] {
     image.pixel(Point::new(x, y)).expect("a pixel inside the picture")
 }
 
-/// Puts a window node at `at` with `size`, as the shell's placement does.
-fn place(shell: &Shell, node: NodeId, at: (f64, f64), size: (f64, f64)) {
-    shell.write(
+/// Puts a window node at `at` with `size`, as the plugin's placement does.
+fn place(plugin: &Plugin, node: NodeId, at: (f64, f64), size: (f64, f64)) {
+    plugin.write(
         node,
         &[
             ("x", TreeValue::Double(at.0)),
@@ -308,7 +308,7 @@ delegate_noop!(Seen: ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManag
 /// buffer's logical size.
 fn striped_window(
     handle: &Handle,
-    shell: &Shell,
+    plugin: &Plugin,
     at: (f64, f64),
     buffer: (i32, i32),
     buffer_scale: i32,
@@ -343,9 +343,9 @@ fn striped_window(
     window.surface.damage_buffer(0, 0, buffer.0, buffer.1);
     window.surface.commit();
     client.roundtrip();
-    let node = shell.wait_window_nodes(1)[0];
+    let node = plugin.wait_window_nodes(1)[0];
     place(
-        shell,
+        plugin,
         node,
         at,
         (f64::from(buffer.0 / buffer_scale), f64::from(buffer.1 / buffer_scale)),
@@ -371,11 +371,11 @@ fn block_average(image: &Image, x: i32, y: i32, ratio: i32) -> [u8; 4] {
 
 #[test]
 fn a_supersampled_output_keeps_its_logical_size_everywhere() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
         let logical = Rect::new(0, 0, DEFAULT_MODE.width, DEFAULT_MODE.height);
         let mode = (DEFAULT_MODE.width as i32, DEFAULT_MODE.height as i32);
 
@@ -390,8 +390,8 @@ fn a_supersampled_output_keeps_its_logical_size_everywhere() {
         assert_eq!(picture(handle, output, |_| true).size(), Size::new(1024, 768));
 
         // A factor of two: clients are told two, the mode stays the real one, and the desktop does not change size.
-        shell.apply(node, "supersample=2").expect("a factor of two applies");
-        shell.wait_published(node, "supersample", &TreeValue::Double(2.0));
+        plugin.apply(node, "supersample=2").expect("a factor of two applies");
+        plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
         probe.wait("scale 2 and a preferred scale of 240", |seen| {
             seen.output_scale == Some(2) && seen.preferred == Some(240)
         });
@@ -413,7 +413,7 @@ fn a_supersampled_output_keeps_its_logical_size_everywhere() {
         );
 
         // The user scale composes with it: logical size halves, clients are told four, the frame is the same size.
-        shell.apply(node, "scale=2").expect("a scale applies under a factor");
+        plugin.apply(node, "scale=2").expect("a scale applies under a factor");
         let halved = Rect::new(0, 0, 512, 384);
         until("the halved rectangle", || {
             (handle.windows().output_rect(output) == Some(halved)).then_some(())
@@ -426,7 +426,9 @@ fn a_supersampled_output_keeps_its_logical_size_everywhere() {
         assert_eq!(picture(handle, output, |_| true).size(), Size::new(1024 * 2, 768 * 2));
 
         // Back to one: the scale is two again and the frame is the mode.
-        shell.apply(node, "supersample=1").expect("the factor goes back to one");
+        plugin
+            .apply(node, "supersample=1")
+            .expect("the factor goes back to one");
         probe.wait("scale 2 and a preferred scale of 240", |seen| {
             seen.output_scale == Some(2) && seen.preferred == Some(240)
         });
@@ -434,24 +436,24 @@ fn a_supersampled_output_keeps_its_logical_size_everywhere() {
             picture(handle, output, |image| image.size().width == 1024).size(),
             Size::new(1024, 768)
         );
-        shell.wait_published(node, "supersample", &TreeValue::Double(1.0));
+        plugin.wait_published(node, "supersample", &TreeValue::Double(1.0));
     });
 }
 
 #[test]
 fn the_composed_frame_is_hi_res_and_the_display_frame_is_its_exact_box_average() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
         let mut client = Client::connect(handle.socket());
         let _window = client.map_solid_window("org.example.red", "Red", (200, 150), RED_BGRA);
-        let window = shell.wait_window_nodes(1)[0];
-        place(&shell, window, (100.0, 100.0), (200.0, 150.0));
+        let window = plugin.wait_window_nodes(1)[0];
+        place(&plugin, window, (100.0, 100.0), (200.0, 150.0));
         picture(handle, output, |image| pixel(image, 150, 150) == RED);
 
-        shell.apply(node, "supersample=2").expect("a factor of two applies");
+        plugin.apply(node, "supersample=2").expect("a factor of two applies");
         let composed = picture(handle, output, |image| {
             image.size().width == 2048 && pixel(image, 300, 300) == RED
         });
@@ -499,17 +501,17 @@ fn the_composed_frame_is_hi_res_and_the_display_frame_is_its_exact_box_average()
 
 #[test]
 fn a_buffer_scale_two_client_is_not_resampled_and_a_one_pixel_line_is_its_coverage() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
-        shell.apply(node, "supersample=2").expect("a factor of two applies");
-        shell.wait_published(node, "supersample", &TreeValue::Double(2.0));
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
+        plugin.apply(node, "supersample=2").expect("a factor of two applies");
+        plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
 
         // A 200x100 pixel buffer at buffer scale 2 is a 100x50 logical window at (20, 20). At a compositing scale of
         // two it is drawn one buffer pixel to one composed pixel. Its red column is buffer pixel 41.
-        let _client = striped_window(handle, &shell, (20.0, 20.0), (200, 100), 2, 41);
+        let _client = striped_window(handle, &plugin, (20.0, 20.0), (200, 100), 2, 41);
         let composed = picture(handle, output, |image| {
             image.size().width == 2048 && pixel(image, 81, 60) == RED
         });
@@ -539,8 +541,8 @@ fn a_factor_that_would_pass_the_memory_budget_is_refused_and_a_smaller_one_still
     // The output's target is 3 MiB and the frame capture keeps 3 MiB. A factor of 4 composes at 4096x3072, which is 48
     // MiB and the copy it is shown from: 54 MiB more than the 40 MiB budget holds with nothing left to give back.
     // A factor of 2 is 12 MiB more and fits.
-    let (shell, hooks) = Shell::new();
-    let (session, _outputs) = Session::start_shelled_limited(
+    let (plugin, hooks) = Plugin::new();
+    let (session, _outputs) = Session::start_with_plugin_limited(
         hooks,
         gnoblin_wayland::MemoryLimits {
             budget_bytes: 40 << 20,
@@ -549,35 +551,35 @@ fn a_factor_that_would_pass_the_memory_budget_is_refused_and_a_smaller_one_still
         },
     );
     session.run(move |handle| {
-        shell.attach();
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
-        let refused = shell
+        plugin.attach();
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
+        let refused = plugin
             .apply(node, "supersample=4")
             .expect_err("a factor the budget cannot hold");
         assert!(refused.starts_with("memory: "), "{refused}");
         assert!(refused.contains("41943040"), "the message names the budget: {refused}");
         assert_eq!(
-            shell.published(node, "supersample"),
+            plugin.published(node, "supersample"),
             Some(TreeValue::Double(1.0)),
             "the output keeps the factor it had"
         );
         assert_eq!(handle.ledger.snapshot().refused, 1);
 
-        shell.apply(node, "supersample=2").expect("a factor that fits applies");
-        shell.wait_published(node, "supersample", &TreeValue::Double(2.0));
+        plugin.apply(node, "supersample=2").expect("a factor that fits applies");
+        plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
     });
 }
 
 #[test]
 fn a_factor_that_cannot_be_composed_is_refused_by_name_and_changes_nothing() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
 
         // 1024x768 at 16 is 16384x12288, above the 8192 limit; the message names the factor, the mode and the limit.
-        let big = shell.apply(node, "supersample=16").expect_err("above the limit");
+        let big = plugin.apply(node, "supersample=16").expect_err("above the limit");
         assert!(big.starts_with("supersample: "), "{big}");
         assert!(
             big.contains("16384x12288") && big.contains("8192x8192") && big.contains("1024x768"),
@@ -592,15 +594,15 @@ fn a_factor_that_cannot_be_composed_is_refused_by_name_and_changes_nothing() {
             "supersample=17",
             "supersample=two",
         ] {
-            let error = shell.apply(node, text).expect_err(text);
+            let error = plugin.apply(node, text).expect_err(text);
             assert!(error.starts_with("supersample: "), "{text}: {error}");
         }
 
         // A factor whose virtual size is not whole: a 1367 pixel wide output at 1.5 would be 2050.5 wide.
         plug_odd(&outputs);
         let odd = id_of(handle, "Virtual-2");
-        let odd_node = node_of(&shell, "Virtual-2");
-        let fraction = shell.apply(odd_node, "supersample=1.5").expect_err("not a whole size");
+        let odd_node = node_of(&plugin, "Virtual-2");
+        let fraction = plugin.apply(odd_node, "supersample=1.5").expect_err("not a whole size");
         assert!(
             fraction.starts_with("supersample: ") && fraction.contains("2050.5"),
             "{fraction}"
@@ -608,16 +610,16 @@ fn a_factor_that_cannot_be_composed_is_refused_by_name_and_changes_nothing() {
 
         // A backend that refuses the change leaves the output and the profile as they were.
         outputs.refuse_configure_after(0);
-        let refused = shell.apply(node, "supersample=2").expect_err("the backend refuses");
+        let refused = plugin.apply(node, "supersample=2").expect_err("the backend refuses");
         assert!(refused.starts_with("supersample: "), "{refused}");
         assert_eq!(
             picture(handle, output, |_| true).size(),
             Size::new(1024, 768),
             "the frame kept its size"
         );
-        shell.wait_published(node, "supersample", &TreeValue::Double(1.0));
+        plugin.wait_published(node, "supersample", &TreeValue::Double(1.0));
         // The refusal did not become the profile: an unrelated change does not drive a factor of two.
-        shell
+        plugin
             .apply(node, "enabled=true")
             .expect("a request that changes nothing applies");
         std::thread::sleep(Duration::from_millis(100));
@@ -635,20 +637,20 @@ fn plug_odd(outputs: &HeadlessHandle) {
 
 #[test]
 fn an_odd_factor_is_accepted_when_the_size_is_whole_and_composes_at_that_size() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
-        shell.apply(node, "supersample=3").expect("an odd factor is accepted");
-        shell.wait_published(node, "supersample", &TreeValue::Double(3.0));
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
+        plugin.apply(node, "supersample=3").expect("an odd factor is accepted");
+        plugin.wait_published(node, "supersample", &TreeValue::Double(3.0));
         assert_eq!(
             picture(handle, output, |image| image.size().width == 3072).size(),
             Size::new(3072, 2304)
         );
         let shown = display_picture(handle, output, |image| image.size().width == 1024);
         assert_eq!(shown.size(), Size::new(1024, 768));
-        shell
+        plugin
             .apply(node, "supersample=1.5")
             .expect("a fractional factor with a whole size is accepted");
         assert_eq!(
@@ -665,27 +667,27 @@ fn an_odd_factor_is_accepted_when_the_size_is_whole_and_composes_at_that_size() 
 
 #[test]
 fn a_mode_change_a_hotplug_and_a_mirror_keep_the_factor() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         outputs
             .connect_output("Virtual-2", DisplayMode::new(640, 480, 60_000), Scale::integral(1))
             .expect("a mode that covers pixels");
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
-        shell.apply(node, "supersample=2").expect("a factor of two applies");
+        let node = node_of(&plugin, "Virtual-2");
+        plugin.apply(node, "supersample=2").expect("a factor of two applies");
         assert_eq!(
             picture(handle, second, |image| image.size().width == 1280).size(),
             Size::new(1280, 960)
         );
 
         // A mode change keeps it: the frame is the new mode at twice the size.
-        shell.apply(node, "mode=800x600@60").expect("a mode applies");
+        plugin.apply(node, "mode=800x600@60").expect("a mode applies");
         assert_eq!(
             picture(handle, second, |image| image.size().width == 1600).size(),
             Size::new(1600, 1200)
         );
-        shell.wait_published(node, "supersample", &TreeValue::Double(2.0));
+        plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
 
         // Unplugging and plugging the same monitor on the same port brings the factor back with the mode.
         outputs.disconnect_output(second);
@@ -696,15 +698,15 @@ fn a_mode_change_a_hotplug_and_a_mirror_keep_the_factor() {
             .connect_output("Virtual-2", DisplayMode::new(800, 600, 60_000), Scale::integral(1))
             .expect("a mode that covers pixels");
         let back = id_of(handle, "Virtual-2");
-        // The node of the monitor that was unplugged is still in the shell's tree until its removal arrives, and it still
+        // The node of the monitor that was unplugged is still in the plugin's tree until its removal arrives, and it still
         // names the same connector and holds the same factor. The node that was plugged in is the one that is not it.
         let back_node = until("the screen node of the monitor that was plugged in", || {
-            shell.screen_nodes().into_iter().rfind(|candidate| {
+            plugin.screen_nodes().into_iter().rfind(|candidate| {
                 *candidate != node
-                    && shell.published(*candidate, "connector") == Some(TreeValue::Text("Virtual-2".to_owned()))
+                    && plugin.published(*candidate, "connector") == Some(TreeValue::Text("Virtual-2".to_owned()))
             })
         });
-        shell.wait_published(back_node, "supersample", &TreeValue::Double(2.0));
+        plugin.wait_published(back_node, "supersample", &TreeValue::Double(2.0));
         assert_eq!(
             picture(handle, back, |image| image.size().width == 1600).size(),
             Size::new(1600, 1200)
@@ -712,18 +714,18 @@ fn a_mode_change_a_hotplug_and_a_mirror_keep_the_factor() {
 
         // A mirror of a supersampled output shows its display frame, fitted to the mirror's own panel.
         let first = id_of(handle, DEFAULT_CONNECTOR);
-        let first_node = node_of(&shell, DEFAULT_CONNECTOR);
-        shell
+        let first_node = node_of(&plugin, DEFAULT_CONNECTOR);
+        plugin
             .apply(first_node, "supersample=2")
             .expect("a factor of two applies");
         let mut client = Client::connect(handle.socket());
         let _window = client.map_solid_window("org.example.red", "Red", (200, 150), RED_BGRA);
-        let window = shell.wait_window_nodes(1)[0];
-        place(&shell, window, (100.0, 100.0), (200.0, 150.0));
+        let window = plugin.wait_window_nodes(1)[0];
+        place(&plugin, window, (100.0, 100.0), (200.0, 150.0));
         picture(handle, first, |image| {
             image.size().width == 2048 && pixel(image, 300, 300) == RED
         });
-        shell
+        plugin
             .apply(back_node, "mirror_of=HEADLESS-1")
             .expect("the mirror applies");
         let mirrored = picture(handle, back, |image| pixel(image, 180, 180) == RED);
@@ -737,11 +739,11 @@ fn a_mode_change_a_hotplug_and_a_mirror_keep_the_factor() {
 
 #[test]
 fn a_factor_changes_on_a_live_output_many_times_and_the_frame_follows() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
         for (factor, width) in [
             (2, 2048),
             (1, 1024),
@@ -751,7 +753,7 @@ fn a_factor_changes_on_a_live_output_many_times_and_the_frame_follows() {
             (4, 4096),
             (1, 1024),
         ] {
-            shell
+            plugin
                 .apply(node, &format!("supersample={factor}"))
                 .expect("a recommended factor applies");
             let frame = picture(handle, output, |image| image.size().width == width);
@@ -766,13 +768,13 @@ fn a_factor_changes_on_a_live_output_many_times_and_the_frame_follows() {
 
 #[test]
 fn the_capture_protocols_advertise_the_composed_size() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let _output = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
-        shell.apply(node, "supersample=2").expect("a factor of two applies");
-        shell.wait_published(node, "supersample", &TreeValue::Double(2.0));
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
+        plugin.apply(node, "supersample=2").expect("a factor of two applies");
+        plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
 
         // The capture globals are the session's own processes': the privileged socket.
         let mut probe = Probe::connect(handle.privileged_socket());

@@ -16,8 +16,8 @@
 //!    it on an input event, which is the protocol's own way of saying "the user just
 //!    did something here" — a click on a link, a key that opened a window. Only
 //!    serials this session issued are accepted, so a client cannot invent one.
-//! 2. **A privileged or trusted connection.** A shell asks for a token as part of
-//!    launching something, and the shell is the session's own process.
+//! 2. **A privileged or trusted connection.** A plugin asks for a token as part of
+//!    launching something, and the plugin is the session's own process.
 //!
 //! Anything else is refused, and a refused mint leaves the token nonexistent, so a
 //! later request is refused as unknown rather than honoured.
@@ -65,8 +65,8 @@
 //!    serial this session never issued, and is not one of the session's own processes,
 //!    is not kept as a token holder: `a_token_needs_a_trusted_context`.
 //! 5. **A refusal is invisible.** A refusal this module *takes* records
-//!    [`ActivationDenial`] with the authority's own reason, so a shell can say
-//!    *why* a window did not come up, and never reaches the shell as a request, so focus does not
+//!    [`ActivationDenial`] with the authority's own reason, so a plugin can say
+//!    *why* a window did not come up, and never reaches the plugin as a request, so focus does not
 //!    move: `a_token_cannot_be_redeemed_twice` and
 //!    `a_denied_activation_reports_the_decision_without_changing_focus`.
 
@@ -123,7 +123,7 @@ pub trait Host: CoreHost + WindowHost + Sized + 'static {
     fn now(&self) -> Tick;
 
     /// An activation was allowed: focus and raise `window`. `from_launcher` says the token was minted by the session's own
-    /// launcher, which the shell reads as the window having been started by it.
+    /// launcher, which the plugin reads as the window having been started by it.
     fn window_activated(&mut self, window: WindowId, from_launcher: bool);
 
     /// The denial or the lock changed what a reader of the session sees: publish it.
@@ -148,7 +148,7 @@ const ISSUED_SERIALS: usize = 64;
 struct XdgActivationV1Minted {
     /// The authority's identity for it.
     token: TokenId,
-    /// Whether a privileged or trusted connection (the session's launcher or shell) minted it, rather than an
+    /// Whether a privileged or trusted connection (the session's launcher or plugin) minted it, rather than an
     /// application with a click's serial. A window that redeems such a token was started by a launcher.
     launcher: bool,
 }
@@ -366,8 +366,8 @@ pub fn redeem<D: Host>(state: &mut D, text: &str, data: &XdgActivationTokenData,
     refuse(state, window, reason);
 }
 
-/// Records a refusal. The decision is the compositor's, not the shell's: a client that was refused
-/// is never offered to the shell as an `activate` request, so focus cannot move on its behalf, and
+/// Records a refusal. The decision is the compositor's, not the plugin's: a client that was refused
+/// is never offered to the plugin as an `activate` request, so focus cannot move on its behalf, and
 /// the denial reaches the snapshot with the authority's own reason.
 ///
 /// Public because the `gtk_shell1` seam refuses an activation the same way:

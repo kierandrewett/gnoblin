@@ -6,12 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 build = "build.rs"
 
 [dependencies]
-# The core SDK: `Gnoblin`, `Window`, `Node`, `Rect`. The std SDK builds on it and re-exports what a shell author needs of it.
+# The core SDK: `Gnoblin`, `Window`, `Node`, `Rect`. The std SDK builds on it and re-exports what a plugin author needs of it.
 gnoblin-core.workspace = true
 gnoblin-core-abi.workspace = true
 gnoblin-std-abi.workspace = true

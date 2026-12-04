@@ -1,8 +1,8 @@
-# The `ui` module of `gnoblin.std`: the canvas toolkit a shell draws its own interface with.
+# The `ui` module of `gnoblin.std`: the canvas toolkit a plugin draws its own interface with.
 #
 # A canvas is a node of the compositor's tree that paints a list of drawing operations and holds other canvases. The library owns all
 # of the toolkit's behaviour: the canvas tree and its update pass, box and grid layout, text measured in the library's own process,
-# the byte encoding of paint lists, pointer and key delivery with bubbling, key focus, and the per-frame work. A shell passes
+# the byte encoding of paint lists, pointer and key delivery with bubbling, key focus, and the per-frame work. A plugin passes
 # closures (`on_pointer`, `on_key`, `on_frame`) or implements the `widget` interface for what only it can say (a custom paint,
 # measure or arrange). Its members are the public members of the TypeScript toolkit it replaces, with the same meanings.
 namespace = "gnoblin.std"
@@ -448,8 +448,8 @@ type = "double"
 since = "0.2.0"
 optional = true
 
-# What a shell says of a canvas that only it can: its own refresh, measure, arrange or paint. A member the shell leaves out is never
-# called across the library's boundary, and the library's own behaviour runs instead. Every hook runs on the shell thread from the
+# What a plugin says of a canvas that only it can: its own refresh, measure, arrange or paint. A member the plugin leaves out is never
+# called across the library's boundary, and the library's own behaviour runs instead. Every hook runs on the plugin thread from the
 # toolkit's turn.
 [[object]]
 name = "widget"
@@ -573,7 +573,7 @@ name = "event"
 type = "object:ui_key_event"
 
 # A canvas is a compositor node that paints a list of drawing operations and can contain other canvases. Its node is made with it and
-# destroyed with `destroy`, which ends its children too. It stays on screen when a shell lets go of it. Every frame the toolkit
+# destroyed with `destroy`, which ends its children too. It stays on screen when a plugin lets go of it. Every frame the toolkit
 # refreshes it, arranges its children, updates them, and writes what changed: the node's properties, and the paint list when its bytes
 # differ from the last ones.
 [[object]]
@@ -741,7 +741,7 @@ since = "0.2.0"
 readonly = true
 
 # How many steps of the update pass (refresh, arrange, paint) have failed for this canvas and every canvas under it. A paint fails when
-# the shell's paint throws or the compositor refuses what is written. A screen that has to prove it is alive (the lock screen) reads
+# the plugin's paint throws or the compositor refuses what is written. A screen that has to prove it is alive (the lock screen) reads
 # this before and after a frame: a count that grew is a frame that did not draw. Handlers do not count.
 [[object.property]]
 name = "failures"
@@ -772,7 +772,7 @@ since = "0.2.0"
 readonly = true
 unit = "px"
 
-# What a shell implements of this canvas (`widget`): its refresh, arrange, paint, natural size and handlers. A shell that subclasses a
+# What a plugin implements of this canvas (`widget`): its refresh, arrange, paint, natural size and handlers. A plugin that subclasses a
 # canvas in its own language sets this to the subclass.
 [[object.property]]
 name = "behaviour"
@@ -856,7 +856,7 @@ returns = "bool"
 name = "other"
 type = "object:canvas"
 
-# Asks for the canvas to be updated in the next turn, for a shell whose own state changed in a way the library cannot see.
+# Asks for the canvas to be updated in the next turn, for a plugin whose own state changed in a way the library cannot see.
 [[object.method]]
 name = "invalidate"
 since = "0.2.0"

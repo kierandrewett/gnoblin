@@ -1,14 +1,14 @@
 //! `org_kde_kwin_appmenu_manager`: the DBus address of a window's application menu, from a real client.
 //!
 //! The scenarios are the failure modes listed at the top of `src/protocols/kde_appmenu.rs`. The compositor draws
-//! no menu: it publishes the address on the window's node, which is what a shell that shows a global menu reads, so
-//! each test reads the node's `appmenu_service` and `appmenu_path` through the shell stand-in.
+//! no menu: it publishes the address on the window's node, which is what a plugin that shows a global menu reads, so
+//! each test reads the node's `appmenu_service` and `appmenu_path` through the plugin stand-in.
 
 use gnoblin_wayland_testkit::session;
 
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::NodeId;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Session};
 use wayland_protocols_plasma::appmenu::client::org_kde_kwin_appmenu_manager::OrgKdeKwinAppmenuManager;
 
@@ -25,9 +25,9 @@ fn manager(client: &Client) -> OrgKdeKwinAppmenuManager {
 
 /// Waits for the window's node to hold `service` and `path`.
 #[track_caller]
-fn wait_address(shell: &Shell, node: NodeId, service: &str, path: &str) {
-    shell.wait_published(node, "appmenu_service", &text(service));
-    shell.wait_published(node, "appmenu_path", &text(path));
+fn wait_address(plugin: &Plugin, node: NodeId, service: &str, path: &str) {
+    plugin.wait_published(node, "appmenu_service", &text(service));
+    plugin.wait_published(node, "appmenu_path", &text(path));
 }
 
 #[test]
@@ -40,62 +40,62 @@ fn every_client_sees_the_appmenu_manager() {
 
 #[test]
 fn a_set_address_is_published_on_the_window_node() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.menu", "Menu");
         let appmenu = manager(&client).create(&window.surface, &client.qh, ());
         appmenu.set_address("org.example.Menu".to_owned(), "/MenuBar/1".to_owned());
         client.roundtrip();
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Menu", "/MenuBar/1");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Menu", "/MenuBar/1");
     });
 }
 
 #[test]
 fn a_second_address_replaces_the_first() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.menu", "Menu");
         let appmenu = manager(&client).create(&window.surface, &client.qh, ());
         appmenu.set_address("org.example.Menu".to_owned(), "/MenuBar/1".to_owned());
         client.roundtrip();
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Menu", "/MenuBar/1");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Menu", "/MenuBar/1");
 
         appmenu.set_address(":1.42".to_owned(), "/MenuBar/2".to_owned());
         client.roundtrip();
-        wait_address(&shell, node, ":1.42", "/MenuBar/2");
+        wait_address(&plugin, node, ":1.42", "/MenuBar/2");
     });
 }
 
 #[test]
 fn releasing_the_appmenu_clears_the_node() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.menu", "Menu");
         let appmenu = manager(&client).create(&window.surface, &client.qh, ());
         appmenu.set_address("org.example.Menu".to_owned(), "/MenuBar/1".to_owned());
         client.roundtrip();
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Menu", "/MenuBar/1");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Menu", "/MenuBar/1");
 
         appmenu.release();
         client.roundtrip();
-        wait_address(&shell, node, "", "");
+        wait_address(&plugin, node, "", "");
     });
 }
 
 #[test]
 fn releasing_one_of_two_objects_keeps_the_others_address() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.menu", "Menu");
         let manager = manager(&client);
@@ -104,24 +104,24 @@ fn releasing_one_of_two_objects_keeps_the_others_address() {
         let second = manager.create(&window.surface, &client.qh, ());
         second.set_address("org.example.Second".to_owned(), "/Second".to_owned());
         client.roundtrip();
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Second", "/Second");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Second", "/Second");
 
         // The one that set its address last is the one published, and its going leaves the other's in force.
         second.release();
         client.roundtrip();
-        wait_address(&shell, node, "org.example.First", "/First");
+        wait_address(&plugin, node, "org.example.First", "/First");
         first.release();
         client.roundtrip();
-        wait_address(&shell, node, "", "");
+        wait_address(&plugin, node, "", "");
     });
 }
 
 #[test]
 fn an_address_set_before_the_toplevel_is_applied_to_it() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         // The object is made for a surface that has no role yet.
         let surface = client.compositor.create_surface(&client.qh, ());
@@ -135,23 +135,23 @@ fn an_address_set_before_the_toplevel_is_applied_to_it() {
         surface.commit();
         client.roundtrip();
         client.attach_buffer(&surface, 200, 150);
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Early", "/Early");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Early", "/Early");
     });
 }
 
 #[test]
 fn an_invalid_address_is_dropped() {
-    let (shell, hooks) = Shell::new();
-    Session::start_shelled(hooks).run(move |session| {
-        shell.attach();
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.map_window("org.example.menu", "Menu");
         let appmenu = manager(&client).create(&window.surface, &client.qh, ());
         appmenu.set_address("org.example.Menu".to_owned(), "/MenuBar/1".to_owned());
         client.roundtrip();
-        let node = shell.wait_window_node();
-        wait_address(&shell, node, "org.example.Menu", "/MenuBar/1");
+        let node = plugin.wait_window_node();
+        wait_address(&plugin, node, "org.example.Menu", "/MenuBar/1");
 
         // Neither a name with a space nor a path without its slash is an address; the connection survives them and
         // the object keeps the address it had.
@@ -161,9 +161,9 @@ fn an_invalid_address_is_dropped() {
         // A later valid address still lands, which also proves the invalid ones were handled before it.
         appmenu.set_address("org.example.Menu".to_owned(), "/MenuBar/3".to_owned());
         client.roundtrip();
-        wait_address(&shell, node, "org.example.Menu", "/MenuBar/3");
+        wait_address(&plugin, node, "org.example.Menu", "/MenuBar/3");
         assert_ne!(
-            shell.published(node, "appmenu_path"),
+            plugin.published(node, "appmenu_path"),
             Some(text("/MenuBar/9")),
             "the invalid address was never published"
         );

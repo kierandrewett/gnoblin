@@ -27,8 +27,8 @@ use gnoblin_object::{Fail, Obj, Res, Val};
 /// The namespace of the core's classes: the `operation` a method of a service returns is one of them.
 const CORE: &str = "gnoblin.model";
 
-/// The answer to a call of a shell that a client settles later: the core `operation` the shell holds, settled on the generation's shell
-/// thread. A method that returns one calls [`Reply::begin`], hands the shell [`Reply::handle`], and gives the reply to the client, which
+/// The answer to a call of a plugin that a client settles later: the core `operation` the plugin holds, settled on the generation's plugin
+/// thread. A method that returns one calls [`Reply::begin`], hands the plugin [`Reply::handle`], and gives the reply to the client, which
 /// calls [`Reply::settle`] once.
 pub(crate) struct Reply {
     poster: Poster,
@@ -36,14 +36,14 @@ pub(crate) struct Reply {
 }
 
 impl Reply {
-    /// An operation of generation `ctx`, not settled yet. Shell thread.
+    /// An operation of generation `ctx`, not settled yet. Plugin thread.
     pub(crate) fn begin(ctx: GnoblinCtx) -> Res<Reply> {
         let g = gnoblin_core::private::gnoblin_for(ctx).map_err(Fail::from)?;
         let op = gnoblin_core::private::operation_begin(&g).map_err(Fail::from)?;
         Ok(Reply { poster: g.poster(), op })
     }
 
-    /// The operation as the value the method returns: the reference `operation_begin` gave is the one the shell gets.
+    /// The operation as the value the method returns: the reference `operation_begin` gave is the one the plugin gets.
     pub(crate) fn handle(&self) -> Val {
         Val::Foreign {
             namespace: CORE.to_owned(),
@@ -112,7 +112,7 @@ struct ReadingState<R> {
     subscribers: BTreeMap<GnoblinCtx, Subscriber>,
 }
 
-/// A service's reading and the generations to tell when it changes. `tell` is what a posted turn runs on the generation's shell thread.
+/// A service's reading and the generations to tell when it changes. `tell` is what a posted turn runs on the generation's plugin thread.
 pub(crate) struct ServiceReading<R> {
     inner: Mutex<ReadingState<R>>,
     tell: fn(GnoblinCtx),
@@ -155,7 +155,7 @@ impl<R: Clone + PartialEq> ServiceReading<R> {
         self.post_turns(inner);
     }
 
-    /// Changes the reading in place, under the lock, so a change of the client's and one of a shell's cannot overwrite each other. As
+    /// Changes the reading in place, under the lock, so a change of the client's and one of a plugin's cannot overwrite each other. As
     /// [`ServiceReading::publish`], the generations are posted a turn when it differs afterwards. `change` must not reach this service
     /// again.
     pub(crate) fn modify(&self, change: impl FnOnce(&mut R)) {
@@ -216,7 +216,7 @@ pub(crate) struct FlatTold<R> {
     reading: R,
 }
 
-/// The generations of a shell thread that have a flat service, by context.
+/// The generations of a plugin thread that have a flat service, by context.
 pub(crate) type ToldGenerations<R> = RefCell<BTreeMap<GnoblinCtx, FlatTold<R>>>;
 
 impl<R: FlatReading> ServiceReading<R> {

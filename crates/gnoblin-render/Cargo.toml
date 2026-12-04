@@ -19,7 +19,7 @@ gnoblin-animation = { path = "../gnoblin-animation" }
 gnoblin-log = { path = "../gnoblin-log" }
 # A `Canvas`'s `content` is checked against the paint list's decoder when it is written (`bad-paint`).
 gnoblin-paint.workspace = true
-# The tree's wire records (`tree_wire`, `tree_effects`): a shell's ops become a transaction and a committed transaction's
+# The tree's wire records (`tree_wire`, `tree_effects`): a plugin's ops become a transaction and a committed transaction's
 # changes become change records here, so the compositor and a test that stands in for it read and write one form.
 gnoblin-proto = { path = "../gnoblin-proto" }
 # The tree's classes, properties and defaults come from the schema catalog (`tree_classes`), so the compositor and a

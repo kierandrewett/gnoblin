@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-service-notifications"
-description = "The notification daemon: org.freedesktop.Notifications (Desktop Notifications Specification 1.2) and the private org.gnoblin.Notifications1 a shell's library reads it through."
+description = "The notification daemon: org.freedesktop.Notifications (Desktop Notifications Specification 1.2) and the private org.gnoblin.Notifications1 a plugin's library reads it through."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ futures-channel.workspace = true
 async-io.workspace = true
 # The record of a notification on the private interface.
 serde.workspace = true
-# `image-data` arrives as raw pixels; the shell is handed a PNG.
+# `image-data` arrives as raw pixels; the plugin is handed a PNG.
 png.workspace = true
 # Every refused emit and every name that could not be claimed is logged once.
 gnoblin-log = { path = "../gnoblin-log" }

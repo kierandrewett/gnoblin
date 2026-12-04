@@ -1,7 +1,7 @@
-//! [`Std`]: a shell generation's handle on the installed std library, internal to this crate.
+//! [`Std`]: a plugin generation's handle on the installed std library, internal to this crate.
 //!
 //! `Std::open` finds the library's function table (`gnoblin_std_get_api`, which refuses another ABI major) and attaches the library to
-//! the generation. It is the one place the SDK meets the library's exports; a shell never holds one, because the classes of
+//! the generation. It is the one place the SDK meets the library's exports; a plugin never holds one, because the classes of
 //! [`objects`](crate::objects) are made from `gnoblin.objects()?.std()?` and carry their own handle.
 #![allow(unsafe_code)]
 
@@ -20,7 +20,7 @@ struct Inner {
     ctx: GnoblinCtx,
 }
 
-/// A shell generation's handle on `libgnoblin-std`. Cheap to clone and compare; like the host handle it belongs to the shell thread
+/// A plugin generation's handle on `libgnoblin-std`. Cheap to clone and compare; like the host handle it belongs to the plugin thread
 /// and is neither `Send` nor `Sync`.
 #[derive(Clone)]
 pub(crate) struct Std {
@@ -40,7 +40,7 @@ impl PartialEq for Std {
 }
 
 thread_local! {
-    /// The handle `open` made last on this thread: a shell opens the library once and every object finds it here.
+    /// The handle `open` made last on this thread: a plugin opens the library once and every object finds it here.
     static OPENED: RefCell<Option<Std>> = const { RefCell::new(None) };
 }
 

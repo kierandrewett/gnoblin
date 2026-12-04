@@ -1,5 +1,5 @@
 //! What the toolkit shares with the session: the primary screen, the pointer, whether the session is locked, what the titlebar's clicks
-//! do, the hooks a shell runs from the toolkit's frame, and the object that removes one.
+//! do, the hooks a plugin runs from the toolkit's frame, and the object that removes one.
 
 use std::rc::Rc;
 

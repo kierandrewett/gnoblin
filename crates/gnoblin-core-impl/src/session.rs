@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gnoblin_compositor::inproc_shell::ShellReports;
+use gnoblin_compositor::inproc_plugin::PluginReports;
 use gnoblin_core_abi as abi;
 use gnoblin_plugin_host::generation::{GenerationId, GenerationState, LifecycleObserver};
 use gnoblin_plugin_host::process::{ProcessError, ProcessExit, Processes, SpawnOptions, Started};
@@ -158,7 +158,7 @@ pub(crate) struct Session {
     effects: EffectsWrites,
     clock: Arc<dyn Clock>,
     /// Where the plugin's reports to the guardian go, if the host has a guardian to tell.
-    reports: Option<Arc<dyn ShellReports>>,
+    reports: Option<Arc<dyn PluginReports>>,
     /// The configuration revision the plugin last reported accepted, if it reported one.
     reported_revision: Option<u64>,
     /// How to reach the compositor's verbs, and the connection once a plugin asked for it.
@@ -329,12 +329,12 @@ impl Session {
     }
 
     /// Installs where the plugin's reports to the guardian go. Like the provider, it outlives [`Self::reset`].
-    pub(crate) fn set_reports(&mut self, reports: Arc<dyn ShellReports>) {
+    pub(crate) fn set_reports(&mut self, reports: Arc<dyn PluginReports>) {
         self.reports = Some(reports);
     }
 
     /// The reports sink, if one is installed, for a caller that reports after the borrow of the session ends.
-    pub(crate) fn reports(&self) -> Option<Arc<dyn ShellReports>> {
+    pub(crate) fn reports(&self) -> Option<Arc<dyn PluginReports>> {
         self.reports.clone()
     }
 

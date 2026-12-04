@@ -5,7 +5,7 @@
 //!
 //! - **Floating**, the library's own: a window is placed once when it joins the workspace and is left where the user puts it.
 //!   `compute` places nothing; `client_added` does the work (`floating.rs`).
-//! - **Foreign**, a layout the shell implements: a table of C functions and a `user` pointer (`GnoblinStdLayoutVtable`). This is the
+//! - **Foreign**, a layout the plugin implements: a table of C functions and a `user` pointer (`GnoblinStdLayoutVtable`). This is the
 //!   path every language's custom layout takes. The Rust SDK adapts its `Layout` trait to it, and the scripting runtimes will do
 //!   the same with a closure; the library cannot tell them apart.
 //!
@@ -31,7 +31,7 @@ use crate::error::{Fail, Res};
 use crate::floating::{DEFAULT_HEIGHT, DEFAULT_WIDTH, Inset, PlaceMode, apart_from, grow, place_rect, shrink};
 use crate::nodes;
 use crate::state::{Id, NodeId};
-use crate::workspace_objects::shell_layout::ObjectLayout;
+use crate::workspace_objects::plugin_layout::ObjectLayout;
 
 /// Where one client goes, as a layout said it and the library checked it.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +61,7 @@ pub(crate) struct LayoutContext {
     pub(crate) pointer: Option<(f64, f64)>,
 }
 
-/// A layout the shell implements: the table of its functions and the closure behind them, freed exactly once.
+/// A layout the plugin implements: the table of its functions and the closure behind them, freed exactly once.
 pub(crate) struct Foreign {
     vtable: GnoblinStdLayoutVtable,
     user: *mut c_void,
@@ -79,7 +79,7 @@ pub(crate) enum Kind {
     Foreign(Foreign),
     /// A built-in layout of the library's own (`builtin/`).
     Builtin(Builtin),
-    /// A layout an object of the shell implements, reached through the object protocol (`workspace_objects/shell_layout.rs`).
+    /// A layout an object of the plugin implements, reached through the object protocol (`workspace_objects/plugin_layout.rs`).
     Object(ObjectLayout),
 }
 
@@ -89,7 +89,7 @@ pub(crate) struct LayoutObj {
 }
 
 impl Foreign {
-    /// A foreign layout over a table the shell passed and the library has copied. The layout owns `user` from here on.
+    /// A foreign layout over a table the plugin passed and the library has copied. The layout owns `user` from here on.
     pub(crate) fn new(vtable: GnoblinStdLayoutVtable, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> Foreign {
         Foreign {
             vtable,
@@ -123,7 +123,7 @@ impl Foreign {
         };
         let (raw, _keep) = Foreign::raw_context(cx, (&raw mut sink).cast());
         let compute = self.vtable.compute;
-        // SAFETY: `compute` and `user` are what the shell gave `workspace_set_layout`; `user` is live until `Drop`. `raw` and the
+        // SAFETY: `compute` and `user` are what the plugin gave `workspace_set_layout`; `user` is live until `Drop`. `raw` and the
         // children it points at outlive the call, and `sink` is the one `emit` writes through, live and unaliased for the call.
         let outcome = catch_unwind(AssertUnwindSafe(|| unsafe { compute(self.user, &raw) }));
         match outcome {
@@ -153,7 +153,7 @@ impl Foreign {
 impl Drop for Foreign {
     fn drop(&mut self) {
         if let Some(drop_user) = self.drop_user.take() {
-            // SAFETY: the shell gave `user` and `drop_user` together; this is the one call, made when the layout goes away.
+            // SAFETY: the plugin gave `user` and `drop_user` together; this is the one call, made when the layout goes away.
             let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop_user(self.user) }));
         }
     }
@@ -182,7 +182,7 @@ struct Sink {
 /// The sink a layout's `compute` hands its placements to.
 unsafe extern "C" fn emit(sink: *mut c_void, placement: *const GnoblinStdPlacement) -> i32 {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: `sink` is the `Sink` `compute` made for this call and `placement` is the shell's own struct, valid for the call;
+        // SAFETY: `sink` is the `Sink` `compute` made for this call and `placement` is the plugin's own struct, valid for the call;
         // both are null-checked by `as_mut` and `as_ref`.
         let (Some(sink), Some(placement)) = (unsafe { sink.cast::<Sink>().as_mut() }, unsafe { placement.as_ref() })
         else {
@@ -288,7 +288,7 @@ impl LayoutObj {
         })
     }
 
-    /// A layout the shell implements.
+    /// A layout the plugin implements.
     pub(crate) fn foreign(foreign: Foreign) -> Rc<LayoutObj> {
         Rc::new(LayoutObj {
             kind: Kind::Foreign(foreign),
@@ -302,7 +302,7 @@ impl LayoutObj {
         })
     }
 
-    /// A layout an object of the shell implements (the `layout` interface of the object protocol).
+    /// A layout an object of the plugin implements (the `layout` interface of the object protocol).
     pub(crate) fn object(object: ObjectLayout) -> Rc<LayoutObj> {
         Rc::new(LayoutObj {
             kind: Kind::Object(object),
@@ -327,7 +327,7 @@ impl LayoutObj {
         match &self.kind {
             Kind::Floating { mode, step, .. } => ((*mode as u64) << 56) ^ step.to_bits(),
             Kind::Foreign(foreign) => match foreign.vtable.revision {
-                // SAFETY: `revision` and `user` are the shell's, live for the layout's life.
+                // SAFETY: `revision` and `user` are the plugin's, live for the layout's life.
                 Some(revision) => catch_unwind(AssertUnwindSafe(|| unsafe { revision(foreign.user) })).unwrap_or(0),
                 None => 0,
             },
@@ -389,7 +389,7 @@ impl LayoutObj {
             Kind::Foreign(foreign) => {
                 if let Some(hook) = foreign.vtable.area_changed {
                     let (old, new) = (rect_out(old), rect_out(new));
-                    // SAFETY: `hook` and `user` are the shell's; the two rectangles are live locals.
+                    // SAFETY: `hook` and `user` are the plugin's; the two rectangles are live locals.
                     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { hook(foreign.user, &old, &new) }));
                 }
             }
@@ -404,7 +404,7 @@ impl LayoutObj {
         match &self.kind {
             Kind::Foreign(foreign) => {
                 if let Some(hook) = foreign.vtable.clients_swapped {
-                    // SAFETY: `hook` and `user` are the shell's.
+                    // SAFETY: `hook` and `user` are the plugin's.
                     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { hook(foreign.user, a, b) }));
                 }
             }
@@ -441,7 +441,7 @@ impl LayoutObj {
             cross_max: 0.0,
             cross_ratio: 0.0,
         };
-        // SAFETY: `find` and `user` are the shell's, live for the layout's life; `out` is a live local of the size it says.
+        // SAFETY: `find` and `user` are the plugin's, live for the layout's life; `out` is a live local of the size it says.
         let found = catch_unwind(AssertUnwindSafe(|| unsafe {
             find(foreign.user, client, x, y, &mut out)
         }))
@@ -456,7 +456,7 @@ impl LayoutObj {
             Kind::Object(object) => object.set_split(token, ratio, cross_ratio),
             Kind::Foreign(foreign) => {
                 if let Some(hook) = foreign.vtable.set_split {
-                    // SAFETY: `hook` and `user` are the shell's.
+                    // SAFETY: `hook` and `user` are the plugin's.
                     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
                         hook(foreign.user, token, ratio, cross_ratio)
                     }));
@@ -473,7 +473,7 @@ impl LayoutObj {
             Kind::Object(object) => object.reset_split(token),
             Kind::Foreign(foreign) => {
                 if let Some(hook) = foreign.vtable.reset_split {
-                    // SAFETY: `hook` and `user` are the shell's.
+                    // SAFETY: `hook` and `user` are the plugin's.
                     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { hook(foreign.user, token) }));
                 }
             }
@@ -486,7 +486,7 @@ impl LayoutObj {
 pub(crate) struct Known<'a> {
     /// The room each client's frame takes round its content.
     pub insets: &'a std::collections::HashMap<NodeId, Inset>,
-    /// The clients the shell gave floating bounds: the floating layout leaves them where they are.
+    /// The clients the plugin gave floating bounds: the floating layout leaves them where they are.
     pub floated: &'a HashSet<NodeId>,
 }
 
@@ -507,7 +507,7 @@ fn place_floating(
     if floated.contains(&client) || placed.borrow().contains(&client) {
         return;
     }
-    // Until the shell writes the size, the properties hold what the client committed.
+    // Until the plugin writes the size, the properties hold what the client committed.
     let own = nodes::rect_of(g, client);
     let width = if own.width > 0.0 { own.width } else { DEFAULT_WIDTH };
     let height = if own.height > 0.0 { own.height } else { DEFAULT_HEIGHT };

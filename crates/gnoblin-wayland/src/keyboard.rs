@@ -99,7 +99,7 @@ enum KeyOrigin {
     Seat,
     /// Another keyboard holds the key, so the seat's state does not change with it.
     Shared,
-    /// A keyboard the shell made binding-only: its keys are never the seat's.
+    /// A keyboard the plugin made binding-only: its keys are never the seat's.
     BindingOnly,
 }
 
@@ -185,12 +185,12 @@ pub(crate) struct KeyboardTables {
     pub(crate) device_keymap: Option<String>,
     /// The id the next virtual keyboard takes.
     pub(crate) next_virtual_id: u64,
-    /// The seat claims the shell holds, by their router binding's name.
+    /// The seat claims the plugin holds, by their router binding's name.
     pub(crate) claims: BTreeMap<String, Claim>,
-    /// The claim whose press the shell was told of, by the keyboard and keycode that pressed it, until the
+    /// The claim whose press the plugin was told of, by the keyboard and keycode that pressed it, until the
     /// release is reported. Two keyboards holding one keycode are two presses.
     pub(crate) pressed_claims: BTreeMap<(DeviceId, u32), Claim>,
-    /// The devices the shell made binding-only, by their claim's name: their keys fire claims and reach nothing else.
+    /// The devices the plugin made binding-only, by their claim's name: their keys fire claims and reach nothing else.
     pub(crate) device_claims: BTreeMap<String, DeviceClaim>,
     /// The input devices the backend announced, in arrival order. `Seat.device` lists them.
     pub(crate) devices: Vec<DeviceInfo>,
@@ -203,7 +203,7 @@ pub(crate) struct KeyboardTables {
     pub(crate) key_sources: BTreeMap<DeviceId, KeyboardSource>,
     /// The key codes a client was told are down, so the seat's last release of one is told to it too.
     pub(crate) forwarded_keys: BTreeSet<u32>,
-    /// The drags the shell's pointer-chord claims hold, by the pointer and the button number that began each.
+    /// The drags the plugin's pointer-chord claims hold, by the pointer and the button number that began each.
     pub(crate) captures: BTreeMap<(DeviceId, u8), PointerCapture>,
     /// The buttons a client was told are down although a claim matched their press (the session was locked), by
     /// pointer and button number, so their release goes to the client as the press did.
@@ -253,7 +253,7 @@ impl Default for KeyboardTables {
     }
 }
 
-/// A chord the shell claimed on a seat node: the claim's id and the chord as the router reports it.
+/// A chord the plugin claimed on a seat node: the claim's id and the chord as the router reports it.
 #[derive(Clone, Debug)]
 pub(crate) struct Claim {
     pub(crate) node: NodeId,
@@ -261,7 +261,7 @@ pub(crate) struct Claim {
     pub(crate) chord: String,
 }
 
-/// A device the shell made binding-only on a seat node: the name of the devices whose keys fire claims and reach
+/// A device the plugin made binding-only on a seat node: the name of the devices whose keys fire claims and reach
 /// nothing else.
 #[derive(Clone, Debug)]
 pub(crate) struct DeviceClaim {
@@ -343,7 +343,7 @@ pub(crate) fn modifiers_of(state: &ModifiersState) -> Modifiers {
     modifiers
 }
 
-/// Runs a configured shortcut's command directly, with no shell, as the document says. It is started as every program the
+/// Runs a configured shortcut's command directly, with no plugin, as the document says. It is started as every program the
 /// desktop starts is ([`gnoblin_client::children::command`]): with the session's display and none of the compositor's
 /// descriptors.
 ///
@@ -462,7 +462,7 @@ impl State {
                 calls.insert(name.clone(), call.clone());
             }
         }
-        // A shell's seat claims live in the same table and belong to the shell, not to the document.
+        // A plugin's seat claims live in the same table and belong to the plugin, not to the document.
         let claims = &self.keyboard_tables.claims;
         let next = match self
             .keyboard_tables
@@ -727,7 +727,7 @@ impl State {
     }
 
     /// Applies the seat `claim`, `claim_gesture`, `claim_device`, `claim_pointer`, `grab`, `ungrab` and `unclaim` calls the
-    /// shell's transactions made.
+    /// plugin's transactions made.
     /// A claim binds its chord in the router, so the router delivers it before any client; a gesture claim takes its
     /// gesture from the touchpad bindings; a device claim makes a keyboard binding-only; an unclaim removes any.
     pub(crate) fn apply_claims(&mut self, calls: Vec<TreeCall>) {
@@ -825,7 +825,7 @@ impl State {
                 Err(_) => log::warn!(area = "claim", "a seat claim's chord is already bound for that device"),
             }
         }
-        // Said once the calls are in force. A shell's reload hands its chords over in one transaction (the old generation's releases, then
+        // Said once the calls are in force. A plugin's reload hands its chords over in one transaction (the old generation's releases, then
         // the new one's claims), so it is one line, and a chord pressed after it is the new generation's.
         if made + released > 0 {
             log::info!(
@@ -841,11 +841,11 @@ impl State {
         self.release_claims_where(|node| gone.contains(&node));
     }
 
-    /// Releases every claim the shell that detached held: a claim outlives no connection, so a shell that
+    /// Releases every claim the plugin that detached held: a claim outlives no connection, so a plugin that
     /// leaves, crashes or is restarted leaves its chords and gestures to the clients and the configured
-    /// bindings again, and the shell that replaces it claims afresh. `kept` names the seats that belong to
+    /// bindings again, and the plugin that replaces it claims afresh. `kept` names the seats that belong to
     /// someone else (an observer's own), whose claims stay.
-    pub(crate) fn release_shell_claims(&mut self, kept: &BTreeSet<NodeId>) {
+    pub(crate) fn release_plugin_claims(&mut self, kept: &BTreeSet<NodeId>) {
         self.release_claims_where(|node| !kept.contains(&node));
     }
 
@@ -909,7 +909,7 @@ impl State {
         }
     }
 
-    /// Whether `device` is one the shell made binding-only: a device that was never announced has no name to match.
+    /// Whether `device` is one the plugin made binding-only: a device that was never announced has no name to match.
     fn is_binding_only(&self, device: DeviceId) -> bool {
         let Some(name) = self.keyboard_tables.router.device_name(device) else {
             return false;
@@ -936,10 +936,10 @@ impl State {
         self.keyboard_tables.claims.get(&name).cloned()
     }
 
-    /// Reports one edge of a claimed chord to the shell that claimed it, and says whether the client
+    /// Reports one edge of a claimed chord to the plugin that claimed it, and says whether the client
     /// receives the edge. `None` means the edge is not a claim, so the caller keeps its own answer.
     ///
-    /// A press reported to the shell is remembered by the keyboard and keycode that made it, so its release is
+    /// A press reported to the plugin is remembered by the keyboard and keycode that made it, so its release is
     /// reported even when the lock came down between the two edges, and another keyboard's release of the same
     /// keycode is not taken for it. A press the lock held back went to the client, so its release does too.
     fn route_claim_edge(&mut self, device: DeviceId, keycode: u32, state: KeyState, target: Target) -> Option<bool> {
@@ -1035,7 +1035,7 @@ impl State {
             keycode,
             state,
         };
-        // A binding-only device's keys are never the seat's: the seat's key state, the client and the shell's text
+        // A binding-only device's keys are never the seat's: the seat's key state, the client and the plugin's text
         // input hear nothing of them, and the chords claimed for the device (or for every device) are all they can
         // fire.
         if self.is_binding_only(device) {
@@ -1176,11 +1176,11 @@ impl State {
     /// the key this one pressed, or still holds the key this one released. The router sees the edge all the same,
     /// so each keyboard's press keeps its own release and a binding scoped to this keyboard fires. A binding
     /// for every keyboard is the seat's, and the seat's key was already down or stays down, so such an edge
-    /// runs nothing and never reaches the shell's node.
+    /// runs nothing and never reaches the plugin's node.
     ///
-    /// [`KeyOrigin::BindingOnly`] is a keyboard the shell made binding-only. Its keys are its own: every binding
+    /// [`KeyOrigin::BindingOnly`] is a keyboard the plugin made binding-only. Its keys are its own: every binding
     /// matches the symbol and modifiers its own state gives (the seat's locks still count), the edge is always
-    /// consumed, and it reaches neither a client nor the shell's node.
+    /// consumed, and it reaches neither a client nor the plugin's node.
     fn route_key_edge(&mut self, edge: SeatEdge, modifiers: &ModifiersState, symbol: u32, origin: KeyOrigin) -> bool {
         let shared = origin == KeyOrigin::Shared;
         let SeatEdge {
@@ -1225,38 +1225,38 @@ impl State {
         if consumed {
             log::debug!(area = "key", keycode, target = %routed.target, fired = ?routed.fired, "consumed");
         }
-        // A key the shell's grab took is the grab's node's, as the seat's own key: a second keyboard's edge of a key
-        // the seat already holds, and a keyboard the shell made binding-only, are not the seat's and say nothing.
+        // A key the plugin's grab took is the grab's node's, as the seat's own key: a second keyboard's edge of a key
+        // the seat already holds, and a keyboard the plugin made binding-only, are not the seat's and say nothing.
         if origin == KeyOrigin::Seat {
             self.route_grab_key(routed.target, state == KeyState::Pressed, symbol);
         }
         // A shared edge of a binding for every keyboard is not the seat's. A release is still reported when the
-        // press it ends was, so the shell is never left holding a chord.
+        // press it ends was, so the plugin is never left holding a chord.
         let acts = !shared || self.is_scoped_binding(routed.target);
-        // A claimed chord reports both of its edges to the shell that claimed it, while the session
+        // A claimed chord reports both of its edges to the plugin that claimed it, while the session
         // is unlocked. A locked session's cover owns every key, so the client gets the chord instead.
         if (acts || state == KeyState::Released)
             && let Some(answer) = self.route_claim_edge(device, keycode, state, routed.target)
         {
             consumed = answer;
         }
-        // A key the router leaves to the client goes to the shell's node instead, when the shell holds
+        // A key the router leaves to the client goes to the plugin's node instead, when the plugin holds
         // the seat focus on one that takes input. A locked session's cover owns every key, so none reach the
-        // shell either, with one exception: while the compositor's own lock covers the session (a lock the
+        // plugin either, with one exception: while the compositor's own lock covers the session (a lock the
         // screensaver service or `gnoblinctl lock` took, not an `ext-session-lock-v1` client's), the keys
-        // go to the shell's focused node when the shell's lock screen is up (`Lock.engaged`), so a password
+        // go to the plugin's focused node when the plugin's lock screen is up (`Lock.engaged`), so a password
         // typed at it reaches the screen that checks it. An external locker's session never does this.
-        let shell_target = if self.lock.state() == LockState::Unlocked {
-            self.composer.shell_key_target()
+        let plugin_target = if self.lock.state() == LockState::Unlocked {
+            self.composer.plugin_key_target()
         } else if self.lock.state() == LockState::Locked && self.lock.locker() == Some(internal_locker()) {
-            self.composer.shell_lock_key_target()
+            self.composer.plugin_lock_key_target()
         } else {
             None
         };
         if origin != KeyOrigin::BindingOnly
             && !shared
             && !consumed
-            && let Some(node) = shell_target
+            && let Some(node) = plugin_target
         {
             self.tree.input(
                 node,

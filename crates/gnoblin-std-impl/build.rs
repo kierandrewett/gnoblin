@@ -1,7 +1,7 @@
 //! Link flags of the std library.
 //!
 //! The library's identity is set here, as the core's is: the SONAME `libgnoblin-std.so.1` (Cargo derives the file name
-//! `libgnoblin_std_impl.so`; dist installs the file under the SONAME), `-z nodelete` (a retired shell generation's
+//! `libgnoblin_std_impl.so`; dist installs the file under the SONAME), `-z nodelete` (a retired plugin generation's
 //! registrations may still point into the library, so it is never unmapped), and `-z defs` (an unresolved symbol
 //! fails the link, not the first call).
 //!
@@ -10,7 +10,7 @@
 //!
 //! The build tree is staged too: `target/<profile>/libgnoblin-std.so.1` is made a link to the library Cargo writes as
 //! `deps/libgnoblin_std_impl.so` (there whenever the crate is built, unlike the uplifted copy, which a dependency build does not
-//! write), so a test or a shell run from the build tree finds the SONAME beside the other binaries.
+//! write), so a test or a plugin run from the build tree finds the SONAME beside the other binaries.
 
 use std::env;
 use std::fs;
@@ -21,8 +21,8 @@ fn main() {
     println!("cargo:rustc-cdylib-link-arg=-Wl,-z,nodelete");
     println!("cargo:rustc-cdylib-link-arg=-Wl,-z,defs");
     // The core is the library beside this one in a build tree and in an install, so a std library loaded on its own (a tool that maps it,
-    // `ldd`, `dist-check`) finds it. A shell that uses std is found through the loader's own search path (an install under `/usr`) or the
-    // shell's run path; this run path serves the library's own dependency only.
+    // `ldd`, `dist-check`) finds it. A plugin that uses std is found through the loader's own search path (an install under `/usr`) or the
+    // plugin's run path; this run path serves the library's own dependency only.
     println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,$ORIGIN");
     println!("cargo:rerun-if-changed=build.rs");
     // The catalog of `gnoblin.std` the object protocol serves, written into `OUT_DIR` (nothing of it is committed).

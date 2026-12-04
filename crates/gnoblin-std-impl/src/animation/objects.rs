@@ -3,7 +3,7 @@
 //!
 //! The transitions of the removed TypeScript library were the reference. The members only translate their arguments: the transaction (`transaction.rs`)
 //! begins, commits, aborts and rolls back, as it does for the table's `transition_*` functions. What the object protocol adds is the
-//! `rollback`: the shell's own callback, held for as long as the transition is being staged, and called when the transition is aborted
+//! `rollback`: the plugin's own callback, held for as long as the transition is being staged, and called when the transition is aborted
 //! or fails, after the library has put back what it holds that the callback may have changed.
 
 use std::cell::Cell;
@@ -84,7 +84,7 @@ impl TransitionRef {
     }
 }
 
-/// The object that stands for the transition `id`, made for the shell.
+/// The object that stands for the transition `id`, made for the plugin.
 fn transition_val(cx: &mut Cx<'_>, id: Id) -> Res<Val> {
     let ctx = cx.ctx();
     let obj = cx.spawn(

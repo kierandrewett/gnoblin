@@ -1,11 +1,11 @@
-// What a user shader pass adds to the shared preamble, in front of the shell's source.
+// What a user shader pass adds to the shared preamble, in front of the plugin's source.
 //
 // The wrapper owns every binding. The user's source supplies `fn effect` and constants and
 // helper functions, and nothing else may be declared: no variable, no texture, no sampler, no
 // storage, no entry point. `shader::user::validate` refuses a source that does.
 //
 // `gnoblin_user` is a second uniform block, beside the shared `gnoblin` one. The eight
-// numbers a shell writes are `p[0..8]` in the shader. A uniform array needs a 16-byte
+// numbers a plugin writes are `p[0..8]` in the shader. A uniform array needs a 16-byte
 // stride, so they are held as two `vec4`s and `shade` reads them back as an `array<f32, 8>`.
 // `clock.x` is the pass's time in seconds; the other three lanes are reserved and zero.
 // `UserBlock::pack` in `uniforms.rs` is the CPU side of this layout: 48 bytes.

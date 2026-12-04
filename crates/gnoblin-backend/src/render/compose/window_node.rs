@@ -4,8 +4,8 @@
 //! `role` `toplevel`). Its rectangle is the client's whole buffer, placed at the negative of the window geometry's origin,
 //! so a shadow or a bar the client draws outside its window geometry is inside it. It is made with the window's node,
 //! kept to the buffer and the geometry the client committed, and goes with the window's node, so a window has exactly one
-//! and the shell, which can neither make nor move nor destroy it (`gnoblin-render`'s transaction rules), cannot add another.
-//! It is the window's first child, so what the shell inserts under the window sits above it.
+//! and the plugin, which can neither make nor move nor destroy it (`gnoblin-render`'s transaction rules), cannot add another.
+//! It is the window's first child, so what the plugin inserts under the window sits above it.
 //!
 //! The node describes the client's surface for the tree: the window's node still draws the buffer, and the pick still lands
 //! on the window's node, so this node has `input` off and draws nothing.
@@ -58,7 +58,7 @@ impl Composer {
         if self.scene.bounds(node) != Some(bounds) {
             let _ = self.scene.set_bounds(node, bounds);
         }
-        // Only the place is the compositor's: the rest of the transform (opacity, tint) is the shell's to write.
+        // Only the place is the compositor's: the rest of the transform (opacity, tint) is the plugin's to write.
         if let Some(mut transform) = self.scene.transform(node).copied() {
             let offset = Vec3::new(f64::from(at.0), f64::from(at.1), transform.base.offset.z);
             if transform.base.offset != offset {
@@ -66,7 +66,7 @@ impl Composer {
                 let _ = self.scene.set_transform(node, transform);
             }
         }
-        // A rectangle the shell wrote that the compositor does not honour is published back, so the shell reads where the
+        // A rectangle the plugin wrote that the compositor does not honour is published back, so the plugin reads where the
         // node is and not where it asked for it.
         for (index, key) in [
             member::node::X,

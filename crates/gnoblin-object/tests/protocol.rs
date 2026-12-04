@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 //! The object protocol end to end, in this process, over two small libraries with hand-written catalogs: values of every kind, a
-//! closure property, an interface the shell implements, signals and property changes told from the turn, a class whose base class
+//! closure property, an interface the plugin implements, signals and property changes told from the turn, a class whose base class
 //! another library serves, and the property-read tracker. The libraries are `gnoblin-object`'s own server behind its own C table.
 //!
 //! The string code of a failed call (`GnoblinObjectApi::last_error_code`, appended to the table within ABI 1.0) is held to these failure
@@ -368,9 +368,9 @@ fn build_probe() -> Library {
             let paint = cx.class_named("paint")?;
             let colour = cx.member_of(paint, abi::MEMBER_METHOD, "colour")?;
             cx.later(move |cx| {
-                let Ok(shell) = cx.shell(painter) else { return };
-                if shell.has(colour)
-                    && let Ok(Val::Text(answer)) = shell.call(colour, &[])
+                let Ok(plugin) = cx.plugin(painter) else { return };
+                if plugin.has(colour)
+                    && let Ok(Val::Text(answer)) = plugin.call(colour, &[])
                 {
                     let me = cx.me();
                     let _ = cx.with_state::<ProbeState, _>(me, |s| s.last_colour = answer);
@@ -563,7 +563,7 @@ fn a_closure_property_runs_from_the_turn_and_a_refused_closure_is_not_adopted() 
 }
 
 #[test]
-fn an_interface_the_shell_implements_is_called_from_the_turn_and_its_required_methods_are_checked() {
+fn an_interface_the_plugin_implements_is_called_from_the_turn_and_its_required_methods_are_checked() {
     let api = probe();
     let class = api.class("probe").unwrap();
     let painter = api.member(class, abi::MEMBER_PROPERTY, "painter").unwrap();
@@ -576,7 +576,7 @@ fn an_interface_the_shell_implements_is_called_from_the_turn_and_its_required_me
 
     let refusal = api.implement(paint_class, &[size], |_, _| Ok(Val::None)).unwrap_err();
     assert_eq!(refusal.code, abi::E_TYPE, "{refusal}: `colour` is required");
-    let shell = api
+    let plugin = api
         .implement(paint_class, &[colour], |member, _| {
             assert_eq!(member, 1, "the method asked for is `colour`");
             Ok(Val::from("teal"))
@@ -587,7 +587,7 @@ fn an_interface_the_shell_implements_is_called_from_the_turn_and_its_required_me
         painter,
         &Val::Object {
             class: paint_class,
-            obj: shell,
+            obj: plugin,
         },
     )
     .unwrap();
@@ -750,7 +750,7 @@ fn a_retained_object_ends_once_it_is_unpinned_and_nobody_holds_it() {
     // Unpinned, nobody holds it: it ends at once.
     unpin(alone);
     assert!(api.class_of(alone).is_err());
-    // Unpinned while the shell still holds it: it ends when the shell lets go.
+    // Unpinned while the plugin still holds it: it ends when the plugin lets go.
     let held = api.create(class, &[]).unwrap();
     unpin(held);
     assert!(api.class_of(held).is_ok());
@@ -781,7 +781,7 @@ fn two_holds_of_one_object_are_equal_and_hash_alike() {
     let obj = api.create(class, &[]).unwrap();
     let other = Object::create(api, class, &[]).unwrap();
     api.retain(obj).unwrap();
-    // Two references to one object, as two deliveries of it give: one object to the shell.
+    // Two references to one object, as two deliveries of it give: one object to the plugin.
     let first = Object::adopt(api, class, obj);
     let second = Object::from_val(api, &Val::Object { class: 0, obj }).unwrap();
     assert_eq!(first, second);
@@ -1361,12 +1361,12 @@ fn a_refused_write_and_a_gone_object_carry_their_codes() {
 
 // ---- a library that is destroyed with the thread, while a closure it holds drops an object it holds ----------------------------
 //
-// Written before the fix, from the shell log of every example that opens the object model: `cannot access a Thread Local Storage value
+// Written before the fix, from the plugin log of every example that opens the object model: `cannot access a Thread Local Storage value
 // during or after destruction`, twice, as the process exits.
 //
 // 1. A library lives in a `thread_local!`. When its thread ends the slot is destroyed first and the library dropped after, and dropping
-//    it runs the shell's `drop_user` of every closure and listener it still holds.
-// 2. What a shell captured in such a closure may be an object (`Object`'s drop is `release`) or a listener (`unlisten`), so the shell
+//    it runs the plugin's `drop_user` of every closure and listener it still holds.
+// 2. What a plugin captured in such a closure may be an object (`Object`'s drop is `release`) or a listener (`unlisten`), so the plugin
 //    calls the table of the library that is being dropped, from inside its destructor, and the slot no longer answers.
 // 3. That call is answered `E_RETIRED`, as a call about an object of a retired generation is: every object went with the library. It is
 //    not a panic (`E_PANIC`, the answer `run` gave when the slot read panicked, and a line in the log of the process each time):
@@ -1375,9 +1375,9 @@ fn a_refused_write_and_a_gone_object_carry_their_codes() {
 //    may have destroyed already, and a panic there would be a panic in a destructor of the thread, which aborts the process:
 //    `an_object_a_closure_holds_is_let_go_as_its_threads_library_is_destroyed_without_reading_the_last_error_text`.
 
-/// Runs `shell` on a thread of its own with the probe library's object and the closure property of it, makes the last-error text after
+/// Runs `plugin` on a thread of its own with the probe library's object and the closure property of it, makes the last-error text after
 /// the library (so the thread destroys it first), and gives the thread's end to the library with the closure it holds.
-fn end_a_thread_holding(shell: impl FnOnce(Api, gnoblin_object::Obj) -> Rc<dyn Callable> + Send + 'static) {
+fn end_a_thread_holding(plugin: impl FnOnce(Api, gnoblin_object::Obj) -> Rc<dyn Callable> + Send + 'static) {
     std::thread::spawn(move || {
         let api = probe();
         let class = api.class("probe").unwrap();
@@ -1385,8 +1385,8 @@ fn end_a_thread_holding(shell: impl FnOnce(Api, gnoblin_object::Obj) -> Rc<dyn C
         let obj = api.create(class, &[]).unwrap();
         // Made after the library, so the thread destroys it first: a drop that read it would read a slot that is gone.
         let _ = last_error();
-        // The library keeps the closure, and the closure keeps what `shell` made it of. Nothing lets go before the thread ends.
-        api.set(obj, on_tick, &Val::Closure(shell(api, obj))).unwrap();
+        // The library keeps the closure, and the closure keeps what `plugin` made it of. Nothing lets go before the thread ends.
+        api.set(obj, on_tick, &Val::Closure(plugin(api, obj))).unwrap();
     })
     .join()
     .unwrap();
@@ -1468,11 +1468,11 @@ fn an_object_a_closure_holds_is_let_go_as_its_threads_library_is_destroyed_witho
 
 // ---- a call that runs a closure which calls back into the object the call is about -----------------------------------------------
 //
-// Written before the fix, from the failure in the shell log of `gnoblin.requestTransition` (`GnoblinAugment.workspaces: the object is in
+// Written before the fix, from the failure in the plugin log of `gnoblin.requestTransition` (`GnoblinAugment.workspaces: the object is in
 // use by a call that is running`):
 //
 // 1. The server holds the native state of the object a call is about (`RefCell::try_borrow_mut`) for the whole implementation call.
-// 2. A method that runs the caller's closure inside the call (the std library's `request_transition` runs the shell's `work`) therefore
+// 2. A method that runs the caller's closure inside the call (the std library's `request_transition` runs the plugin's `work`) therefore
 //    cannot let that closure read a getter of the same object: the getter finds the borrow taken and answers `E_BUSY`.
 // 3. A class registered with `()` for state has nothing the borrow protects, so it must not be refused; a class with state still is, and
 //    that refusal is kept (the closure is told `E_BUSY`; the call that holds the state goes on).
@@ -1747,7 +1747,7 @@ fn a_class_with_state_still_refuses_a_closure_that_calls_its_own_object_and_the_
 // ---- a class with a real state whose members do not change it ----------------------------------------------------------------------
 //
 // Written before the fix, from reading `Library::with_native`: it took `try_borrow_mut` on the state for the whole call, so a member that
-// runs a closure of the shell inside the call (`window_menu.activate`, `workspace.set_split`, ...) could not let the closure read a getter
+// runs a closure of the plugin inside the call (`window_menu.activate`, `workspace.set_split`, ...) could not let the closure read a getter
 // or call another member of the same object, though the member only reads its state. Since the fix, a member that does not change its
 // state is registered `method_ref` or `set_ref` and holds a shared borrow, which nests; a member that changes it holds the unique one.
 //

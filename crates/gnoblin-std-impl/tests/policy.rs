@@ -4,8 +4,8 @@
 //!
 //! Each test makes the policy's services through the object protocol over the real core, the real `libgnoblin-std` and the fake compositor
 //! (`ui/rig.rs`), plays the same compositor events the TypeScript tests played (a pointer edge on a window, a request, a key, a gesture) and
-//! reads what the shell would have read: the seat's focus, the windows' rectangles and flags, the order of the windows. The focus timers run on
-//! a clock the test moves with the shell's own (`focus_policy.now`), as the TypeScript tests moved theirs.
+//! reads what the plugin would have read: the seat's focus, the windows' rectangles and flags, the order of the windows. The focus timers run on
+//! a clock the test moves with the plugin's own (`focus_policy.now`), as the TypeScript tests moved theirs.
 //!
 //! **Allowances** (each is where it is made): the pure `focus_decision` cases are the TypeScript ones; `edgeTilingEnabled` and the thrown
 //! `TypeError` of an unknown event have no native counterpart (an enum cannot hold an unknown word).
@@ -88,7 +88,7 @@ fn edge(rig: &mut Rig, window: u64, kind: &str) {
     rig.settle();
 }
 
-/// The shell's clock the policy's timers run by, with the compositor's moved together.
+/// The plugin's clock the policy's timers run by, with the compositor's moved together.
 struct Clock {
     now: Rc<Cell<f64>>,
 }
@@ -235,7 +235,7 @@ fn the_settings_are_the_seats_with_its_words_translated() {
     );
 }
 
-// ---- the focus policy, through the shell ----------------------------------------------------------------------------------------------
+// ---- the focus policy, through the plugin ----------------------------------------------------------------------------------------------
 
 #[test]
 fn a_new_window_takes_focus_and_a_window_from_before_the_policy_does_not() {
@@ -243,7 +243,7 @@ fn a_new_window_takes_focus_and_a_window_from_before_the_policy_does_not() {
     let (_focus, _clock) = started_focus(&rig);
     rig.settle();
     veq!(focus_of(&rig), 0, "the windows already there are left alone");
-    rig.comp.create_window(8, "kitty", "shell");
+    rig.comp.create_window(8, "kitty", "plugin");
     rig.settle();
     veq!(focus_of(&rig), 8);
 }
@@ -252,7 +252,7 @@ fn a_new_window_takes_focus_and_a_window_from_before_the_policy_does_not() {
 fn nothing_answers_before_start() {
     let mut rig = Rig::scratch_policy(2);
     let _focus = focus_policy(&rig);
-    rig.comp.create_window(8, "kitty", "shell");
+    rig.comp.create_window(8, "kitty", "plugin");
     rig.settle();
     edge(&mut rig, 3, "press");
     veq!(focus_of(&rig), 0, "the policy has not started");
@@ -395,7 +395,7 @@ fn a_pointer_rest_focuses_after_the_rest_time_and_a_leave_cancels_it() {
 
 #[test]
 fn with_no_clock_given_the_delays_run_by_the_cores_clock_and_a_restart_keeps_it() {
-    // The shell gave `now` to no one: the delays are due on the clock that wakes the toolkit for them, which is the one `Rig::advance` moves.
+    // The plugin gave `now` to no one: the delays are due on the clock that wakes the toolkit for them, which is the one `Rig::advance` moves.
     let mut rig = Rig::scratch_policy(2);
     seat(&mut rig, "focus_mode", text("hover"));
     seat(&mut rig, "auto_raise", MirrorValue::Bool(true));

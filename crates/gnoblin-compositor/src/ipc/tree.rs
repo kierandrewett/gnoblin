@@ -17,12 +17,12 @@ pub const SNAPSHOT_CHUNK_BYTES: usize = 1 << 20;
 /// Estimated fixed encoded size of one snapshot node: its id, parent, index and length.
 const SNAPSHOT_NODE_BYTES: usize = 32;
 
-/// The answer to `attach`: the shell's epoch, the root node and the current serial.
+/// The answer to `attach`: the plugin's epoch, the root node and the current serial.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TreeAttached {
     /// The attachment's epoch. Each attach raises it, so an older one is stale.
     pub epoch: u32,
-    /// The root node the shell places its windows under, or `None` when the scene has none.
+    /// The root node the plugin places its windows under, or `None` when the scene has none.
     pub root: Option<NodeId>,
     /// The scene serial the attachment starts from.
     pub serial: u64,
@@ -89,9 +89,9 @@ impl TreeHolder {
 /// How a connection attaches to the tree (`tree.attach`, `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachMode {
-    /// The shell: it holds the tree, and only one connection at a time may.
+    /// The plugin: it holds the tree, and only one connection at a time may.
     Holder,
-    /// A reader beside the shell. It hears the snapshot and every change, never holds the tree, and may only make
+    /// A reader beside the plugin. It hears the snapshot and every change, never holds the tree, and may only make
     /// and destroy its own seats and controllers, write those controllers' values, and send pointer input
     /// (the XR program is an observer).
     Observer,
@@ -132,17 +132,17 @@ pub struct TreeAttachment {
 }
 
 impl TreeSession {
-    /// Attach the shell from `holder`. Only the session owner's connection may attach, and
+    /// Attach the plugin from `holder`. Only the session owner's connection may attach, and
     /// `is_owner` is whether that connection is the session owner's (`ipc::privileged`).
     /// Any other is refused `not-owner`. A second holder while one is live is refused
-    /// `shell-already-attached`; the same holder attaching again gets a new epoch. A connection
+    /// `plugin-already-attached`; the same holder attaching again gets a new epoch. A connection
     /// that observed becomes the holder and stops observing.
     pub fn attach(&mut self, holder: TreeHolder, is_owner: bool) -> Result<TreeAttachment, TreeRefusal> {
         if !is_owner {
             return Err(refusal(Code::NotOwner));
         }
         if self.holder.is_some_and(|live| live != holder) {
-            return Err(refusal(Code::ShellAlreadyAttached));
+            return Err(refusal(Code::PluginAlreadyAttached));
         }
         self.observers.remove(&holder);
         self.epoch += 1;
@@ -152,13 +152,13 @@ impl TreeSession {
 
     /// Attach `observer` as a reader. Any number may, beside a holder or none, and only the session owner's
     /// connection may (`not-owner` otherwise). The connection that holds the tree cannot also observe it
-    /// (`shell-already-attached`). Attaching again keeps the nodes the observer made and raises its epoch.
+    /// (`plugin-already-attached`). Attaching again keeps the nodes the observer made and raises its epoch.
     pub fn attach_observer(&mut self, observer: TreeHolder, is_owner: bool) -> Result<TreeAttachment, TreeRefusal> {
         if !is_owner {
             return Err(refusal(Code::NotOwner));
         }
         if self.holder == Some(observer) {
-            return Err(refusal(Code::ShellAlreadyAttached));
+            return Err(refusal(Code::PluginAlreadyAttached));
         }
         self.epoch += 1;
         self.observers.entry(observer).or_default();
@@ -181,7 +181,7 @@ impl TreeSession {
         self.observers.remove(&observer)
     }
 
-    /// The connection holding the tree, if a shell is attached.
+    /// The connection holding the tree, if a plugin is attached.
     #[must_use]
     pub const fn holder(&self) -> Option<TreeHolder> {
         self.holder
@@ -317,7 +317,7 @@ pub fn writes_controller(ops: &[TreeOp], owned: &BTreeSet<NodeId>) -> Option<usi
 ///
 /// An observer may send a `new` of class `seat` or `controller`, a `set` of a seat's `name` in the same transaction, a
 /// `set` of the pose and values of a controller it made (`owned`, or made in this transaction; never its `claimed`
-/// list, which is the shell's), a `destroy` of a node it made, an `input` on a seat it made, a `lock` call, and a
+/// list, which is the plugin's), a `destroy` of a node it made, an `input` on a seat it made, a `lock` call, and a
 /// `set` of the head camera's pose and `layer_budget` (the frame checks that the node is that camera). Everything else
 /// is the holder's. The returned nodes are the ones made and destroyed, for the caller to record once the transaction
 /// applies.
@@ -352,10 +352,10 @@ pub fn observer_ops(ops: &[TreeOp], owned: &BTreeSet<NodeId>) -> Result<(Vec<Nod
                 }
                 own
             }
-            // Input goes out on a seat the observer made itself, never on the shell's or another observer's.
+            // Input goes out on a seat the observer made itself, never on the plugin's or another observer's.
             TreeOp::Input { seat, .. } => owned.contains(seat) || made.contains(seat),
             // The one call an observer may make: take the session lock, the screensaver's `Lock`. It touches
-            // no node the shell owns; the frame runs it only on the lock node. `authenticate` stays the shell's.
+            // no node the plugin owns; the frame runs it only on the lock node. `authenticate` stays the plugin's.
             TreeOp::TreeCall { method, .. } => method == "lock",
             _ => false,
         };
@@ -495,7 +495,7 @@ mod tests {
     const HOLDER: TreeHolder = TreeHolder::new(1);
     const OTHER_HOLDER: TreeHolder = TreeHolder::new(2);
 
-    /// A session attached as the privileged shell.
+    /// A session attached as the privileged plugin.
     fn attached_session() -> TreeSession {
         let mut session = TreeSession::default();
         session.attach(HOLDER, true).expect("privileged attach");
@@ -527,7 +527,7 @@ mod tests {
         let refused = session
             .attach(OTHER_HOLDER, true)
             .expect_err("a second holder is refused");
-        assert_eq!(refused.code, Code::ShellAlreadyAttached);
+        assert_eq!(refused.code, Code::PluginAlreadyAttached);
         assert_eq!(session.holder(), Some(HOLDER));
     }
 
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(session.holder(), None);
         session
             .attach(HOLDER, true)
-            .expect("the shell attaches after an observer");
+            .expect("the plugin attaches after an observer");
         assert_eq!(session.holder(), Some(HOLDER));
     }
 
@@ -583,7 +583,7 @@ mod tests {
         );
         assert_eq!(
             session.attach_observer(HOLDER, true).expect_err("refused").code,
-            Code::ShellAlreadyAttached
+            Code::PluginAlreadyAttached
         );
         assert!(!session.is_observer(OTHER_HOLDER));
     }
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(observer_ops(&[call("close")], &owned), Err(0));
     }
 
-    /// The input a seat hands out is the shell's alone: an observer may not grab it, claim a pointer's buttons or
+    /// The input a seat hands out is the plugin's alone: an observer may not grab it, claim a pointer's buttons or
     /// choose the cursor, however the call or the write is spelled (`Seat.grab`, `Seat.claim_pointer`, `cursor_*`).
     #[test]
     fn an_observer_may_not_grab_the_seats_input_or_choose_its_cursor() {

@@ -42,7 +42,7 @@ impl ToplevelCaptureSourceHandler for State {
 
     fn toplevel_source_created(&mut self, source: ImageCaptureSource, toplevel: ForeignToplevelHandle) {
         // The foreign-toplevel list publishes each window under an identifier derived from its identity, so a source
-        // names a window without capture keeping a second table that could disagree with the shell's.
+        // names a window without capture keeping a second table that could disagree with the plugin's.
         let Some(window) = window_of_identifier(&toplevel.identifier()) else {
             log::warn!(area = "capture", identifier = %toplevel.identifier(),
                 "a capture source names a toplevel this session does not publish"

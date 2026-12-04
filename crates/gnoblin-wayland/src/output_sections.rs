@@ -5,7 +5,7 @@
 //! output that was connected or removed) runs one step here:
 //!
 //! * A section for a connected output is laid over the output's profile as `key=value` text and goes through
-//!   [`State::apply_output_changes_following`], the engine a shell's `screen.apply` uses, so a section is refused by name
+//!   [`State::apply_output_changes_following`], the engine a plugin's `screen.apply` uses, so a section is refused by name
 //!   and nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next
 //!   to each other overlap while only one of them has moved. When that transaction is refused, a section its own output
 //!   cannot take whatever the others do (a transform, a mode the backend cannot drive) is refused first, and the rest are
@@ -32,7 +32,7 @@
 //!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it. A
 //!   refused section is tried again by the same steps as a marked connector's.
 //!
-//! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a shell's
+//! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a plugin's
 //! `screen.apply` or a `zwlr_output_management_v1` client), is left alone by `monitors.global-scale`
 //! ([`State::has_own_scale`]). A document brings its global scale and its sections together, and one step applies both:
 //! the outputs that follow the global scale move in the same transaction as the sections, so a section's position is

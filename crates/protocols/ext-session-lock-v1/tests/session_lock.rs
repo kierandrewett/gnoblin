@@ -983,8 +983,8 @@ fn unlock_restores_the_previous_focus() {
     });
 }
 
-/// F22b: the lock unlocks while the shell is gone. Once the cover is revealed the pointer
-/// reaches the covered client again: the session lock, not a shell, decides where input goes.
+/// F22b: the lock unlocks while the plugin is gone. Once the cover is revealed the pointer
+/// reaches the covered client again: the session lock, not a plugin, decides where input goes.
 #[test]
 fn unlock_returns_the_pointer_to_the_covered_client() {
     let session = Session::start();

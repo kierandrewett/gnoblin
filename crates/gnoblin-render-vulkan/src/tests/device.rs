@@ -861,12 +861,12 @@ fn a_corrupt_pipeline_cache_is_ignored_and_replaced() {
 }
 
 #[test]
-fn ten_shell_reloads_leave_the_footprint_and_allocations_where_they_started() {
+fn ten_plugin_reloads_leave_the_footprint_and_allocations_where_they_started() {
     let Some(mut vulkan) = renderer(SIZE) else { return };
     let windows = ten_windows(1);
-    // A reload takes the shell's nodes away and puts them back: its solid layers, its overlay and its cursor come and go
+    // A reload takes the plugin's nodes away and puts them back: its solid layers, its overlay and its cursor come and go
     // while the clients' windows stay.
-    let shell = |present: bool| {
+    let plugin = |present: bool| {
         let mut frame = ten_windows(1);
         if present {
             frame.push_layer(Layer::Solid(Solid::new(
@@ -882,16 +882,20 @@ fn ten_shell_reloads_leave_the_footprint_and_allocations_where_they_started() {
     };
     for _ in 0..3 {
         vulkan
-            .draw(&shell(true), Scale::IDENTITY)
-            .expect("a frame with the shell");
-        vulkan.draw(&shell(false), Scale::IDENTITY).expect("a frame without it");
+            .draw(&plugin(true), Scale::IDENTITY)
+            .expect("a frame with the plugin");
+        vulkan
+            .draw(&plugin(false), Scale::IDENTITY)
+            .expect("a frame without it");
     }
     vulkan.draw(&windows, Scale::IDENTITY).expect("settled");
     vulkan.capture(false).expect("a capture");
     let (footprint, stats) = (vulkan.footprint(), vulkan.stats());
     for reload in 0..10 {
-        vulkan.draw(&shell(false), Scale::IDENTITY).expect("the shell is gone");
-        vulkan.draw(&shell(true), Scale::IDENTITY).expect("the shell is back");
+        vulkan
+            .draw(&plugin(false), Scale::IDENTITY)
+            .expect("the plugin is gone");
+        vulkan.draw(&plugin(true), Scale::IDENTITY).expect("the plugin is back");
         vulkan.capture(false).expect("a capture");
         let now = vulkan.stats();
         assert_eq!(
