@@ -12,8 +12,16 @@ publish.workspace = true
 name = "window_frames"
 crate-type = ["cdylib"]
 
+# Gnoblin draws no UI: the plugin renders its titlebar itself, with iced's tiny-skia renderer on the CPU (no window system,
+# no GPU), and hands the compositor the pixels.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
+iced_core = "0.14"
+# `wayland`: softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend; the plugin never
+# opens a window, and the backend loads its library with dlopen only when one is made.
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans", "wayland"] }
+iced_runtime = "0.14"
+iced_widget = { version = "0.14", default-features = false }
 
 [lints]
 workspace = true

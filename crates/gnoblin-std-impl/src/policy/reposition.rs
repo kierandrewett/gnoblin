@@ -2,7 +2,8 @@
 //! pixels (or grow and shrink it by that much when resizing).
 //!
 //! Return, Enter or Space keeps the new place; Escape puts the window back where it was. The mode holds the keyboard (a `reposition_grab`
-//! canvas has it) and gives it back to the window when it ends. It also ends when the window closes (the window goes back) or the session locks
+//! canvas, which draws nothing, has it) and gives it back to the window when it ends; the plugin that began it shows a hint. It also ends
+//! when the window closes (the window goes back) or the session locks
 //! (the window keeps its place). Only floating windows on the shown workspace can move this way: a maximised, fullscreen or tiled window is
 //! refused, and a snapped one is unsnapped first. Only one window can be repositioned at a time.
 
@@ -21,7 +22,7 @@ use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
 use crate::plugin_state::Snap;
-use crate::ui::{CanvasEvent, CanvasHandle, Cid, Special, Ui, WidgetKind, box_members, canvas_members, en, ui_of};
+use crate::ui::{CanvasEvent, CanvasHandle, Cid, Special, Ui, WidgetKind, box_members, canvas_members, ui_of};
 
 /// How far an arrow key moves or resizes the window, in pixels.
 const KEY_STEP: f64 = 16.0;
@@ -111,26 +112,12 @@ pub(crate) fn begin(ui: &Rc<Ui>, cx: &mut Cx<'_>, client: u64, mode: u32) -> Res
     if snapped.is_some() {
         edit(ui.ctx, |st| Ok(st.unsnap_client(client, false)))?;
     }
-    let (obj, cid) = ui.spawn_named(cx, "reposition_grab", WidgetKind::Box, owner)?;
+    // The grab only holds the keyboard; the plugin that began the mode shows what it is (Gnoblin draws no UI).
+    let (_, cid) = ui.spawn_named(cx, "reposition_grab", WidgetKind::Box, owner)?;
     let secure = nodes::flag(&ui.g, client, "secure");
-    let (_, text) = ui.spawn(cx, WidgetKind::Text, obj)?;
-    ui.tweak(text, |widget| {
-        widget.t.text = format!(
-            "{}: arrow keys, Return to keep it, Escape to cancel",
-            if mode == MODE_MOVE { "Move" } else { "Resize" }
-        );
-        widget.t.size = 14.0;
-        widget.b.grow = 1.0;
-    });
     ui.tweak(cid, |widget| {
-        widget.x = 20.0;
-        widget.y = 20.0;
-        widget.width = Some(520.0);
-        widget.height = Some(36.0);
-        widget.b.radius = 8.0;
-        widget.b.fill = "#1e1e2e".to_owned();
-        widget.b.padding = 8.0;
-        widget.b.direction = en::DIRECTION_ROW;
+        widget.width = Some(1.0);
+        widget.height = Some(1.0);
         widget.secure = secure;
         widget.sp = Special::Reposition(Box::new(GrabPart {
             client,
@@ -139,7 +126,6 @@ pub(crate) fn begin(ui: &Rc<Ui>, cx: &mut Cx<'_>, client: u64, mode: u32) -> Res
             snapped,
         }));
     });
-    ui.link(cid, text)?;
     ui.mount_top(cid)?;
     if let Some(node) = ui.read(cid, |widget| widget.node) {
         ui.focus_node(node)?;

@@ -251,18 +251,24 @@ fn number(node: &Properties, key: &str) -> f64 {
         .map_or(0.0, |prop| prop.value_double)
 }
 
-/// The paint list of a canvas, as text.
-fn paint_of(node: &Properties) -> String {
+/// The `label` of a node: what a plugin's `buffer` shows, as text (a menu item, a button's icon name, a hint).
+pub(super) fn label_prop(node: &Properties) -> String {
     node.props
         .iter()
-        .find(|prop| prop.key == "content")
-        .and_then(|prop| gnoblin_paint::decode(&prop.value_bytes).ok())
-        .map(|list| format!("{:?}", list.ops))
+        .find(|prop| prop.key == "label")
+        .map(|prop| prop.value_text.clone())
         .unwrap_or_default()
 }
 
+/// Whether the plugin marked `node` as under the pointer: its `tags` hold `hover`.
+fn hovered(node: &Properties) -> bool {
+    node.props
+        .iter()
+        .any(|prop| prop.key == "tags" && prop.value_texts.iter().any(|tag| tag == "hover"))
+}
+
 /// Whether `node` hangs, at any depth, from `ancestor`.
-fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
+pub(super) fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
     let mut at = node.parent;
     for _ in 0..nodes.len() {
         if at == ancestor {
@@ -294,17 +300,14 @@ fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, f64) {
     (x, y)
 }
 
-/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output.
+/// The buffer under the window of `app` that shows the icon `icon` (a titlebar button: its `label` is the icon's name), and its
+/// rectangle on the output.
 fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
     let window = window_of(session, app)?.id;
     let nodes = snapshot(&session.ipc());
     let canvas = nodes
         .iter()
-        .find(|node| {
-            node.class == "canvas"
-                && paint_of(node).contains(&format!("name: {icon:?}"))
-                && is_under(&nodes, node, window)
-        })?
+        .find(|node| node.class == "buffer" && label_prop(node) == icon && is_under(&nodes, node, window))?
         .clone();
     let (x, y) = place_on_output(&nodes, &canvas);
     let rect = (x, y, number(&canvas, "width"), number(&canvas, "height"));
@@ -325,7 +328,7 @@ fn fills(session: &Gnoblin, app: &str) -> bool {
 #[test]
 fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
     // The titlebar's maximise button wrote the flag alone: the window stayed its size. It now asks the window policy, as a client's
-    // request does, and a button the pointer is over paints a round fill behind its icon.
+    // request does, and a button the pointer is over is drawn with a round fill behind its icon (the plugin tags it `hover`).
     let (_prefix, mut session) = start();
     let _window = open(&mut session, "big", (500, 400));
     let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
@@ -335,16 +338,11 @@ fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
         maximise.is_some()
     });
     let (canvas, rect) = maximise.expect("the maximise button");
-    assert!(
-        !paint_of(&canvas).contains("Rect"),
-        "no fill before the pointer is over it: {}",
-        paint_of(&canvas)
-    );
+    assert!(!hovered(&canvas), "no fill before the pointer is over it");
     let (x, y) = middle(rect);
     pointer.move_to(x, y);
-    session.wait_for("the button under the pointer paints its hover fill", |session| {
-        button_of(session, "big", "window-maximize-symbolic")
-            .is_some_and(|(canvas, _)| paint_of(&canvas).contains("Rect"))
+    session.wait_for("the button under the pointer is drawn with its hover fill", |session| {
+        button_of(session, "big", "window-maximize-symbolic").is_some_and(|(canvas, _)| hovered(&canvas))
     });
     pointer.click(BUTTON_LEFT);
     session.wait_for("the maximised window fills the work area", |session| {
@@ -565,11 +563,11 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Whether a canvas of the plugin paints `text`.
+/// Whether a buffer of a plugin shows `text`.
 pub(super) fn shows(session: &Gnoblin, text: &str) -> bool {
     snapshot(&session.ipc())
         .iter()
-        .any(|node| node.class == "canvas" && paint_of(node).contains(text))
+        .any(|node| node.class == "buffer" && label_prop(node).contains(text))
 }
 
 /// What the keyboard mode shows while it moves, and while it resizes.
@@ -736,13 +734,12 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
 /// A rectangle: x, y, width, height.
 type Rect4 = (f64, f64, f64, f64);
 
-/// The rectangle on the output of the canvas that paints the text `label` and nothing else: an entry of an open menu.
+/// The rectangle on the output of the buffer that shows the text `label` and nothing else: an entry of an open menu.
 fn label_of(session: &Gnoblin, label: &str) -> Option<Rect4> {
     let nodes = snapshot(&session.ipc());
-    let quoted = format!("{label:?}");
     let canvas = nodes
         .iter()
-        .find(|node| node.class == "canvas" && paint_of(node).contains(&quoted))?;
+        .find(|node| node.class == "buffer" && label_prop(node) == label)?;
     let (x, y) = place_on_output(&nodes, canvas);
     Some((x, y, number(canvas, "width"), number(canvas, "height")))
 }
@@ -896,9 +893,9 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     session.wait_for("Escape closes the list", |session| {
         menu_open(session) && label_of(session, "Workspace 4").is_none()
     });
-    // The pointer moving onto another part of the same row (left of the label: the row's check column) does not open the list the
-    // keyboard closed: the next Escape closes the menu.
-    pointer.move_to((entry.0 - 2.0) as u32, y);
+    // The pointer moving on along the same row (towards its check column) does not open the list the keyboard closed: the next
+    // Escape closes the menu.
+    pointer.move_to((entry.0 + 4.0) as u32, y);
     keys.tap(KEY_ESCAPE);
     session.wait_for("a second Escape closes the menu", |session| !menu_open(session));
 

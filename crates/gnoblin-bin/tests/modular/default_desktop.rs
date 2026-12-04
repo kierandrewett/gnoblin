@@ -10,7 +10,7 @@ use crate::screen_of;
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
 use crate::support::{Mapper, Window, scene, snapshot};
 
-use super::native_frame::draws_under;
+use super::desktop_windows::{is_under, label_prop};
 use super::native_workspaces::Panel;
 
 /// The evdev codes of the `2`, `4` and `5` keys.
@@ -21,6 +21,14 @@ const KEY_5: u32 = 6;
 /// The window of `app` as the compositor holds it, when it holds one.
 fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
     scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
+}
+
+/// Whether the tree holds a buffer under the window `window` that shows `text` (the window-frames plugin's titlebar: its `label` is the
+/// window's title).
+fn draws_under(nodes: &[gnoblin_proto::tree::snapshot_node::Properties], window: u64, text: &str) -> bool {
+    nodes
+        .iter()
+        .any(|node| node.class == "buffer" && label_prop(node) == text && is_under(nodes, node, window))
 }
 
 /// Whether no window node of `app` is shown: its `visible` is false (true is the default and is not carried).
@@ -411,16 +419,11 @@ fn with_a_failing_xwayland_an_autostart_entry_starts_promptly_without_display() 
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Whether some canvas of the tree paints `text`.
+/// Whether some buffer of the tree shows exactly `text` (its `label`).
 fn paints(session: &Gnoblin, text: &str) -> bool {
-    snapshot(&session.ipc()).iter().any(|node| {
-        node.class == "canvas"
-            && node.props.iter().any(|prop| {
-                prop.key == "content"
-                    && gnoblin_paint::decode(&prop.value_bytes)
-                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
-            })
-    })
+    snapshot(&session.ipc())
+        .iter()
+        .any(|node| node.class == "buffer" && label_prop(node) == text)
 }
 
 /// With `notifications.server "auto"` (the default) the bundled plugins serve `org.freedesktop.Notifications`, so a notification an
