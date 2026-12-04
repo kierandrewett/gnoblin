@@ -1,15 +1,16 @@
-//! Std in the compositor's own process, for the stock session.
+//! Std on the plugin host's own context: the one object model every plugin shares.
 //!
-//! A session whose plugin is not a native module run in process has no
-//! plugin that links std, so nothing would register the stock window manager, portal dialogs or configuration observer, and the
-//! desktop users get would run `NullWm` and refuse every portal request `no-ui`. The compositor role therefore opens
-//! `libgnoblin-std.so.1` itself, when the library is installed, and asks it to register its defaults on a context of the
-//! host's own: not a plugin generation, so the registrations live as long as the process and survive every plugin reload.
+//! The plugin host ([`crate::native_plugin`]) opens `libgnoblin-std.so.1` itself before it loads any plugin, when the library is
+//! installed, and asks it to register its defaults (the window manager, the portal dialog UI and the configuration observer) on a
+//! context of the host's own: not a plugin generation, so the registrations and the object model on it (windows, outputs,
+//! workspaces) live as long as the process. Every plugin that uses std works on that one model, and a plugin that reloads, fails or
+//! is turned off takes only what it made.
 //!
 //! The library is found through `$GNOBLIN_STD_DIR`, then beside the core (`<libdir>/libgnoblin-std.so.1`, which is where an
 //! install and a build tree put it), then by its name through the dynamic loader's own search
 //! (`gnoblin_plugin_host::std_library::candidates`, the rule a native plugin that links std is loaded by too). A session that
-//! cannot find it runs core-only, says so once, and works: `NullWm` and `no-ui` are the safe defaults, not failures.
+//! cannot find it says so once and runs core-only: `NullWm` and `no-ui` are the safe defaults, not failures, and plugins that use
+//! std do not start.
 //!
 //! This module names no std crate. It opens a library by name and calls the one function the library exports for this
 //! (`gnoblin_std_init`), so the core is the same bytes whether std is installed or not.
@@ -57,8 +58,8 @@ fn error_text() -> String {
     }
 }
 
-/// Opens std and registers its defaults on a context of the host's own. Call it on the thread that then runs the compositor:
-/// the context belongs to the calling thread, as a plugin's belongs to its plugin thread.
+/// Opens std and registers its defaults on a context of the host's own. Call it on the plugin host's thread, before any plugin
+/// loads: the context belongs to the calling thread, and the plugins of the host share that thread and the model on the context.
 pub fn install() -> StdHostOutcome {
     let tried = std_library::candidates();
     let mut why = Vec::new();
@@ -106,27 +107,9 @@ pub fn install() -> StdHostOutcome {
 /// std registers on it lives as long as the process.
 fn new_context(path: &std::path::Path) -> GnoblinCtx {
     let ctx = registry::new_context(&path.display().to_string(), 0, false);
-    // An active generation is one whose registrations receive events; this one registers no listener, but a context that is
-    // staged forever would be refused by the checks that tell a live generation from one being built.
+    // An active generation is one whose registrations receive events: the shared model's listeners stand on this context.
     if let Err(why) = registry::activate(ctx) {
         log::warn!(area = "std", "the std context did not activate: {why}");
     }
     ctx
-}
-
-/// Opens std for the stock session and says what came of it, once, in the core's log.
-pub fn install_stock() {
-    match install() {
-        StdHostOutcome::Installed(path) => {
-            log::info!(
-                "the stock desktop's policy is std's ({}): window management, portal dialogs and the visual settings",
-                path.display()
-            );
-        }
-        StdHostOutcome::CoreOnly(why) => {
-            log::info!(
-                "libgnoblin-std is not loaded ({why}): this session runs core-only, so windows are placed at the origin by NullWm and portal requests are refused no-ui"
-            );
-        }
-    }
 }

@@ -243,7 +243,7 @@ pub fn plugin_controller(plugin: PluginId) -> ReloadController {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(plugin)
-        .or_insert_with(ReloadController::new)
+        .or_default()
         .clone()
 }
 

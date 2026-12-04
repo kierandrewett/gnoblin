@@ -739,7 +739,7 @@ impl<E> GenerationHost<E> {
             let runs = |state: &HostTables<E>, post: &Post| post.owner == owner || state.active_here(post.owner);
             loop {
                 let active = state.owner_is_active(owner);
-                let has_posts = state.posts.iter().any(|post| runs(&*state, post));
+                let has_posts = state.posts.iter().any(|post| runs(&state, post));
                 if has_posts || (active && !state.events.is_empty()) {
                     break;
                 }
@@ -756,7 +756,7 @@ impl<E> GenerationHost<E> {
             let active = state.owner_is_active(owner);
             let (mine, rest): (VecDeque<Post>, VecDeque<Post>) = std::mem::take(&mut state.posts)
                 .into_iter()
-                .partition(|post| runs(&*state, post));
+                .partition(|post| runs(&state, post));
             state.posts = rest;
             let events: Vec<E> = if active {
                 state.events.drain(..).collect()
