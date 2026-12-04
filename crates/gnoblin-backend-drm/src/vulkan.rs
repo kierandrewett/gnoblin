@@ -25,13 +25,13 @@
 //!    frame ([`RebuildPacing`] paces the rebuilds: `the_rebuilds_back_off_and_settle`).
 //! 6. **A capture shows a secure window, or leaves the output showing the redaction.** The frame last drawn is kept
 //!    when it has a secure layer; a capture draws it redacted, reads, and draws it whole again
-//!    ([`VulkanScan::with_redaction`]).
+//!    ([`VulkanScan::with_redaction`], through `gnoblin_backend`'s `capture_redacted`, which every backend uses).
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::DmabufCopy;
-use gnoblin_backend::render::renderer::{AnyRenderer, GpuShare, RendererKind};
+use gnoblin_backend::render::renderer::{AnyRenderer, CaptureRequest, GpuShare, RendererKind, capture_redacted};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{ColourMatrix, OutputFrame, SecureTreatment};
 use gnoblin_render_frame::geometry::physical_rect;
@@ -403,27 +403,15 @@ impl VulkanScan {
         if self.lost {
             return Err(RenderError::Lost);
         }
-        let Some((replaced, whole)) = self
-            .display
-            .as_ref()
-            .map(|display| (display.redacted(treatment, bounds), display.fully_damaged(bounds)))
-        else {
-            let read = read(&mut self.renderer, with_cursor);
-            return self.note(read);
+        let request = CaptureRequest {
+            display: self.display.as_ref(),
+            bounds,
+            scale,
+            with_cursor,
+            treatment,
         };
-        let taken = self
-            .renderer
-            .draw(&replaced, scale)
-            .and_then(|()| read(&mut self.renderer, with_cursor));
-        let restored = self.renderer.draw(&whole, scale);
-        let taken = self.note(taken);
-        let restored = self.note(restored);
-        if let (Err(error), true) = (&restored, taken.is_ok()) {
-            log::warn!(area = "render", %error, "the frame could not be drawn again after a capture");
-        }
-        let taken = taken?;
-        restored?;
-        Ok(taken)
+        let taken = capture_redacted(&mut self.renderer, request, AnyRenderer::draw, read);
+        self.note(taken)
     }
 }
 

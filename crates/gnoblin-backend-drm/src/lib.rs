@@ -65,6 +65,8 @@ mod conformance;
 pub mod frame;
 /// The gamma lookup table and its length check; see the module docs.
 pub mod gamma;
+/// The GLES renderer's half of the scan-out path: the copy into the buffer and the redacted capture.
+pub(crate) mod gles;
 /// The GPU behind the hardware backend: the primary node, its connectors and KMS surfaces.
 pub mod gpu;
 /// The libinput devices: the seat's pointers, touch and keyboards, and how their events map.
@@ -178,8 +180,6 @@ pub struct Drm {
     seat: SeatState,
     /// Whether the process opted in to changing the mode of a real display. Off, a mode change is refused.
     real_modeset: RealModeset,
-    /// What draws the outputs.
-    renderer: RendererKind,
     /// What a capture draws in place of a secure layer.
     treatment: SecureTreatment,
     /// How soon a lost Vulkan renderer is rebuilt.
@@ -270,7 +270,7 @@ impl Drm {
     ///
     /// `renderer` is what draws the outputs, [`RendererKind::Gles`] or [`RendererKind::Vulkan`]; the software renderer
     /// cannot scan out, and is refused as [`DrmError::Renderer`]. `treatment` is what a capture draws in place of a
-    /// secure layer, which only a Vulkan output can be captured of.
+    /// secure layer.
     ///
     /// # Errors
     ///
@@ -321,7 +321,6 @@ impl Drm {
             input,
             seat: SeatState::new(),
             real_modeset,
-            renderer,
             treatment,
             recovery: RebuildPacing::default(),
             retry_at: None,
@@ -646,8 +645,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
         }
     }
 
-    /// The frame last drawn, read back from the Vulkan output's target; a GLES output keeps none, because its frame is
-    /// only ever in the buffer the kernel shows, so a screenshot or a screen cast of it is refused.
+    /// The frame last drawn, read back from the output's target, which every renderer keeps: the frame is composed there
+    /// and only then copied into the buffer the kernel shows.
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
         let scale = self.outputs.iter().find(|known| known.id == output)?.effective_scale();
         match self
@@ -668,15 +667,14 @@ impl<S: Host + 'static> Backend<S> for Drm {
         self.treatment
     }
 
-    // A Vulkan output keeps its composed frame readable, so a capture client may be given the GPU path; a GLES output's
-    // frame is only ever in the buffer the kernel shows, so there is none to copy (see `capture`). A View's picture is
-    // on the CPU and is written either way. This backend reports no retirement (`buffers_retired` keeps the trait's
-    // default), so it cannot keep explicit sync's promise and does not offer it.
+    // Every output keeps its composed frame readable, so a capture client may be given the GPU path whichever renderer
+    // draws. A View's picture is on the CPU and is written either way. This backend reports no retirement
+    // (`buffers_retired` keeps the trait's default), so it cannot keep explicit sync's promise and does not offer it.
     fn capabilities(&mut self) -> Capabilities {
         let dmabuf = self.scanout.dmabuf_support();
         Capabilities {
             draws: self.scanout.draws(),
-            capture: dmabuf.clone().filter(|_| self.renderer == RendererKind::Vulkan),
+            capture: dmabuf.clone(),
             pictures: dmabuf.clone(),
             dmabuf,
             explicit_sync: None,

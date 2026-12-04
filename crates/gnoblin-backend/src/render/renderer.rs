@@ -616,7 +616,7 @@ impl AnyRenderer {
 
 /// What a redacted capture reads: the frame last drawn, where the capture covers, and how
 /// its secure layers are treated.
-pub(crate) struct CaptureRequest<'a> {
+pub struct CaptureRequest<'a> {
     /// The frame last drawn, or `None` when it has no secure layer, in which case the read
     /// is the plain one.
     pub display: Option<&'a OutputFrame>,
@@ -637,8 +637,13 @@ pub(crate) struct CaptureRequest<'a> {
 /// into a client's buffer on the GPU. Either way the replacement is in place while it runs.
 ///
 /// The display is drawn again with full damage so the next present shows the real layers.
-/// It is restored even when the read fails.
-pub(crate) fn capture_redacted<R, T>(
+/// It is restored even when the read fails. The headless and nested targets and the hardware backend's outputs all
+/// capture through this one function, so a secure layer is treated the same on every backend.
+///
+/// # Errors
+///
+/// The read's error, else the error of drawing the display again.
+pub fn capture_redacted<R, T>(
     renderer: &mut R,
     request: CaptureRequest<'_>,
     draw: fn(&mut R, &OutputFrame, Scale) -> Result<(), RenderError>,

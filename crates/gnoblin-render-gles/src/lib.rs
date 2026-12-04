@@ -67,7 +67,7 @@
 //! [`Gles::screenshot`] reverses the rows it gets. That flip is where a readback can come out
 //! upside down, and `tests::a_readback_is_top_left_first` is what catches it. A scan-out buffer
 //! is the other side of the same rule: it is a dmabuf whose GL row 0 is its first memory row,
-//! which the display scans out as the top line, so [`Gles::draw_scanout`] copies the target into
+//! which the display scans out as the top line, so [`Gles::scan_out`] copies the target into
 //! it with the rows reversed (`downsample_tests::a_frame_drawn_into_a_scan_out_buffer_is_top_first`).
 //!
 //! # Colour
@@ -102,8 +102,9 @@
 //!    holds no pixels: `tests::a_resize_replaces_the_target`.
 //! 8. **A supersampled output shows an unpainted or half-averaged target.** The downsample pass
 //!    ([`shaders::DOWNSAMPLE`]) reads the whole virtual target on every flip, so a target that was
-//!    just made is painted whole before it is averaged ([`Gles::draw_scanout_downsampled`]), and the
-//!    scan-out buffer is written whole because it holds an old frame:
+//!    just made is painted whole before it is averaged ([`Gles::draw_for_scanout`]), and the
+//!    caller names every pixel of the scan-out buffer it has not written since, all of it the first time
+//!    ([`Gles::scan_out_downsampled`]):
 //!    `downsample_tests::a_supersampled_frame_is_averaged_into_the_scan_out_buffer`.
 //! 9. **A target is asked for past the driver's texture limit.** The size is checked against
 //!    `GL_MAX_TEXTURE_SIZE` before any object is made, and a refused resize keeps the old target:
@@ -586,52 +587,51 @@ impl Gles {
         })
     }
 
-    /// Draws `frame` into the target and copies the target into a scan-out buffer: the frame of an output the display
-    /// scans out.
+    /// Draws `frame` into the target of an output the display scans out.
     ///
     /// The target persists between frames, so only the frame's damage is repainted into it, exactly as [`Gles::draw`]
-    /// does; a target nobody has painted yet is painted whole first. The scan-out buffer holds the picture of an
-    /// earlier flip, so the copy is written over all of it. The buffer is a dmabuf whose GL row 0 is its first memory
-    /// row, the top scan line, while the target's row 0 is the bottom of the picture, so the copy reverses the rows.
+    /// does; a target nobody has painted yet (a new one, or one replaced by [`Gles::resize`]) is painted whole first,
+    /// because every scan-out buffer is filled from it. Nothing reaches a buffer until [`Gles::scan_out`] or
+    /// [`Gles::scan_out_downsampled`].
     ///
     /// # Errors
     ///
     /// [`RenderError::Failed`] when the driver refuses an operation.
-    pub fn draw_scanout(
-        &mut self,
-        buffer: &mut ScanBuffer,
-        frame: &OutputFrame,
-        scale: Scale,
-    ) -> Result<(), RenderError> {
+    pub fn draw_for_scanout(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
         let whole = self.stale;
-        self.compose(frame, scale, whole)?;
-        let Self { device, target, .. } = self;
-        scan_out(device, target, &buffer.framebuffer)
+        self.compose(frame, scale, whole)
     }
 
-    /// Draws `frame` into the target, which is `mode * s` pixels, and averages the target down into a scan-out buffer
-    /// of the mode: the frame of a supersampled output.
+    /// Copies `rects` of the target over the same pixels of a scan-out buffer of the target's size.
     ///
-    /// The target is composed as [`Gles::draw_scanout`] composes it. The average is made in a target of the mode and
-    /// copied into the scan-out buffer with its rows reversed, for the reason [`Gles::draw_scanout`] gives. `scale` is
-    /// the compositing scale, which includes the factor.
+    /// `rects` are in the buffer's pixels, top row first, and are clipped to it. A scan-out buffer holds the picture of
+    /// an earlier flip, so the caller names every pixel it has not been written for since (the whole buffer the first
+    /// time). The buffer is a dmabuf whose GL row 0 is its first memory row, the top scan line, while the target's row 0
+    /// is the bottom of the picture, so the copy reverses the rows.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Failed`] when the driver refuses the copy.
+    pub fn scan_out(&mut self, buffer: &mut ScanBuffer, rects: &[Rect]) -> Result<(), RenderError> {
+        let Self { device, target, .. } = self;
+        scan_out(device, target, &buffer.framebuffer, rects)
+    }
+
+    /// Averages the target, which is `mode * s` pixels, down to a target of the mode and copies `rects` of that over a
+    /// scan-out buffer of the mode: the frame of a supersampled output.
+    ///
+    /// `rects` are as [`Gles::scan_out`] takes them, in the buffer's pixels. The average is made of the whole target,
+    /// because each pixel of it reads several of the target.
     ///
     /// # Errors
     ///
     /// [`RenderError::Unavailable`] when the averaged target cannot be made, and [`RenderError::Failed`] when the
     /// driver refuses an operation.
-    pub fn draw_scanout_downsampled(
-        &mut self,
-        buffer: &mut ScanBuffer,
-        frame: &OutputFrame,
-        scale: Scale,
-    ) -> Result<(), RenderError> {
-        let whole = self.stale;
-        self.compose(frame, scale, whole)?;
+    pub fn scan_out_downsampled(&mut self, buffer: &mut ScanBuffer, rects: &[Rect]) -> Result<(), RenderError> {
         let averaged = self.shown_target(buffer.framebuffer.size())?;
         let outcome = self
             .downsample_into(&averaged)
-            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer));
+            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects));
         self.shown = Some(averaged);
         outcome
     }
@@ -1874,17 +1874,21 @@ fn flip_rows(bytes: &mut [u8], stride: usize) {
     }
 }
 
-/// Copies all of `picture`, a target of this renderer whose GL row 0 is the bottom of the picture, over all of a
-/// scan-out buffer, whose GL row 0 is its first memory row and so the top scan line: a blit with the rows reversed.
-fn scan_out(device: &mut GlContext, picture: &Framebuffer, buffer: &Framebuffer) -> Result<(), RenderError> {
+/// Copies `rects` of `picture`, a target of this renderer whose GL row 0 is the bottom of the picture, over the same
+/// pixels of a scan-out buffer, whose GL row 0 is its first memory row and so the top scan line: a blit with the rows
+/// reversed. The rectangles are top row first and are clipped to both; the two have the same size.
+fn scan_out(
+    device: &mut GlContext,
+    picture: &Framebuffer,
+    buffer: &Framebuffer,
+    rects: &[Rect],
+) -> Result<(), RenderError> {
     let (from, to) = (picture.size(), buffer.size());
-    device.blit_between(
-        picture,
-        buffer,
-        Rect::new(0, 0, from.width, from.height),
-        Rect::new(0, 0, to.width, to.height),
-        true,
-    )
+    let bounds = Rect::new(0, 0, from.width.min(to.width), from.height.min(to.height));
+    for rect in rects.iter().filter_map(|rect| rect.intersection(bounds)) {
+        device.blit_between(picture, buffer, rect, rect, true)?;
+    }
+    Ok(())
 }
 
 mod capture;

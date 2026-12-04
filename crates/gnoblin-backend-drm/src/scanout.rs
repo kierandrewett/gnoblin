@@ -6,18 +6,20 @@
 //!
 //! - **GLES.** The buffer is imported into the output's GLES renderer, which composes each frame into its own
 //!   persistent target and copies that over the buffer with the rows reversed, because a dmabuf's first memory row is
-//!   the top scan line ([`Gles::draw_scanout`]).
+//!   the top scan line ([`crate::gles`], [`Gles::scan_out`]).
 //! - **Vulkan.** The buffer is allocated LINEAR and the Vulkan renderer composes into its persistent target; the
 //!   copy over the buffer is the renderer's mapped LINEAR write, of only what the slot missed ([`crate::vulkan`]).
-//!   The target is the composed frame before the copy, so it can be read back: the Vulkan output answers
-//!   [`Buffers::capture`], which the GLES output, whose frame is only ever in the buffer, does not.
+//!
+//! With either renderer the target is the composed frame before the copy, so it can be read back: every output
+//! answers [`Buffers::capture`] and [`Buffers::copy_frame_into_dmabuf`], so screenshots and screen casts work on the
+//! hardware backend whichever renderer draws it.
 //!
 //! # Supersampling
 //!
 //! An output composed at `mode * s` keeps one persistent virtual target in its renderer, `composed` pixels across,
 //! beside the scan-out buffers, which stay at the mode: a frame's damage is drawn into the virtual target at the
 //! compositing scale, and the whole target is then averaged down at the mode and copied into the buffer being flipped
-//! ([`Gles::draw_scanout_downsampled`], and `downsampled` on the Vulkan renderer). The scan-out buffer is the only
+//! ([`Gles::scan_out_downsampled`], and `downsampled` on the Vulkan renderer). The scan-out buffer is the only
 //! thing the kernel sees, so a modeset, a flip and the plane's format checks are the ones of an output with no
 //! supersampling. Client buffers are never scanned out directly on this backend (there is no overlay or primary-plane
 //! path for them: every frame is composed), so there is no direct scan-out to turn off while a factor is set.
@@ -36,6 +38,7 @@ use smithay::reexports::drm::control::{Device as ControlDevice, crtc};
 use smithay::utils::{Physical, Size as PhysicalSize};
 
 use crate::frame::Scanout;
+use crate::gles::GlesScan;
 use crate::gpu::Gpu;
 use crate::modeset::{COMMITTED_SLOT, ModesetKernel, RealModeset};
 use crate::present::SLOTS;
@@ -282,8 +285,8 @@ impl Device {
 
     /// Writes a picture the CPU holds into a client's GPU buffer, on the probe.
     ///
-    /// The frame an output last drew is not copied here: it is read from the output's own renderer, which only a Vulkan
-    /// output keeps readable (see [`Buffers::copy_frame_into_dmabuf`]).
+    /// The frame an output last drew is not copied here: it is read from the output's own renderer (see
+    /// [`Buffers::copy_frame_into_dmabuf`]).
     pub(crate) fn copy_picture(
         &mut self,
         dmabuf: &Dmabuf,
@@ -397,7 +400,7 @@ impl<T> SlotRing<T> {
 
 /// The renderer of one output.
 enum ScanRenderer {
-    Gles(Box<Gles>),
+    Gles(Box<GlesScan>),
     Vulkan(Box<VulkanScan>),
 }
 
@@ -470,7 +473,9 @@ impl Buffers {
             i32::try_from(size.height).map_err(|_| degenerate())?,
         ));
         let renderer = match &mut device.api {
-            DeviceApi::Gles { display, .. } => ScanRenderer::Gles(Box::new(Gles::on_display(display, composed)?)),
+            DeviceApi::Gles { display, .. } => {
+                ScanRenderer::Gles(Box::new(GlesScan::new(Gles::on_display(display, composed)?)))
+            }
             DeviceApi::Vulkan { share, .. } => {
                 ScanRenderer::Vulkan(Box::new(VulkanScan::new(share, composed, size, SLOTS)?))
             }
@@ -537,7 +542,7 @@ impl Buffers {
             ..Footprint::default()
         };
         match &self.renderer {
-            ScanRenderer::Gles(gles) => gles.footprint(),
+            ScanRenderer::Gles(gles) => gles.gles_ref().footprint(),
             ScanRenderer::Vulkan(vulkan) => vulkan.footprint(),
         }
         .plus(scan_out)
@@ -546,7 +551,7 @@ impl Buffers {
     /// Gives back the renderer's blur scratch, which the next frame that blurs makes again.
     pub(crate) fn release_scratch(&mut self) {
         match &mut self.renderer {
-            ScanRenderer::Gles(gles) => gles.release_scratch(),
+            ScanRenderer::Gles(gles) => gles.gles().release_scratch(),
             ScanRenderer::Vulkan(vulkan) => vulkan.renderer().release_scratch(),
         }
     }
@@ -554,7 +559,7 @@ impl Buffers {
     /// Gives back the textures of every View this output draws; the next frame that names a View draws it again.
     pub(crate) fn release_views(&mut self) {
         match &mut self.renderer {
-            ScanRenderer::Gles(gles) => gles.retire_views(&[]),
+            ScanRenderer::Gles(gles) => gles.gles().retire_views(&[]),
             ScanRenderer::Vulkan(vulkan) => vulkan.renderer().release_views(),
         }
     }
@@ -587,8 +592,7 @@ impl Buffers {
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unsupported`] for a GLES output, whose frame is only ever in the buffer the kernel shows, and the
-    /// renderer's own error otherwise.
+    /// The renderer's [`RenderError`].
     pub(crate) fn capture(
         &mut self,
         with_cursor: bool,
@@ -597,7 +601,7 @@ impl Buffers {
     ) -> Result<Image, RenderError> {
         let bounds = self.logical_bounds(scale);
         match &mut self.renderer {
-            ScanRenderer::Gles(_) => Err(RenderError::Unsupported),
+            ScanRenderer::Gles(gles) => gles.capture(with_cursor, bounds, scale, treatment),
             ScanRenderer::Vulkan(vulkan) => vulkan.capture(with_cursor, bounds, scale, treatment),
         }
     }
@@ -607,7 +611,7 @@ impl Buffers {
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unsupported`] for a GLES output, and the renderer's own error otherwise.
+    /// The renderer's [`RenderError`].
     pub(crate) fn copy_frame_into_dmabuf(
         &mut self,
         dmabuf: &Dmabuf,
@@ -618,7 +622,9 @@ impl Buffers {
     ) -> Result<(), RenderError> {
         let bounds = self.logical_bounds(scale);
         match &mut self.renderer {
-            ScanRenderer::Gles(_) => Err(RenderError::Unsupported),
+            ScanRenderer::Gles(gles) => {
+                gles.copy_frame_into_dmabuf(dmabuf, copy, with_cursor, bounds, scale, treatment)
+            }
             ScanRenderer::Vulkan(vulkan) => {
                 vulkan.copy_frame_into_dmabuf(dmabuf, copy, with_cursor, bounds, scale, treatment)
             }
@@ -655,12 +661,7 @@ impl Buffers {
         match (renderer, &mut entry.target) {
             (ScanRenderer::Gles(gles), SlotTarget::Gles(scan)) => {
                 written.clear();
-                if averaged {
-                    gles.draw_scanout_downsampled(scan, frame, scale)
-                } else {
-                    gles.draw_scanout(scan, frame, scale)
-                }
-                .map_err(|error| {
+                gles.draw(scan, frame, scale, shown, averaged).map_err(|error| {
                     if error == RenderError::Lost {
                         // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
                         frame.shader_timings().record_loss();
@@ -737,7 +738,8 @@ fn allocate(
                 .export()
                 .map_err(|error| format!("the scan-out buffer cannot be exported: {error}"))?;
             SlotTarget::Gles(
-                gles.import_scanout(&dmabuf)
+                gles.gles()
+                    .import_scanout(&dmabuf)
                     .map_err(|error| format!("the scan-out buffer cannot be imported: {error}"))?,
             )
         }

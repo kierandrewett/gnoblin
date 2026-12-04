@@ -521,18 +521,21 @@ fn the_status_table_holds_for_the_hardware_backend() {
     measured.declared("lifecycle.shutdown", "unproven on hardware");
     // Refused for a reason in the code: the CPU renderer cannot scan out.
     measured.declared("render.software", "GLES or Vulkan only");
-    // The Vulkan output composes into a target of its own, so the frame can be read back, which the GLES output, whose
-    // frame is only in the buffer the kernel shows, cannot: `a_vulkan_output_reads_its_frame_back_...` draws a frame and
-    // reads it back, secure layer redacted. The scan-out copy into a GBM buffer needs a device; a virtual machine proves it
-    // (`scripts/ci/vm/run.sh`, `vulkan-foot` and `vkms-vulkan`), and the table says so.
+    // Both GPU renderers compose into a target of their own and only then copy it into the buffer the kernel shows, so
+    // the frame can be read back: `a_vulkan_output_reads_its_frame_back_...` and `a_gles_output_reads_its_frame_back_...`
+    // draw a frame and read it back, secure layer redacted. The scan-out copy into a GBM buffer needs a device; a virtual
+    // machine proves it (`scripts/ci/vm/run.sh`, `vulkan-foot` and `vkms-vulkan`), and the table says so.
     let vulkan_test = "a_vulkan_output_reads_its_frame_back_and_a_capture_redacts_a_secure_layer";
     let vulkan_source = include_str!("vulkan.rs");
+    let gles_test = "a_gles_output_reads_its_frame_back_and_a_capture_redacts_a_secure_layer";
+    let gles_source = include_str!("gles.rs");
     measured.covered("render.vulkan", CellStatus::Supported, vulkan_test, vulkan_source);
     measured.covered("render.readback", CellStatus::Supported, vulkan_test, vulkan_source);
+    measured.covered("render.readback", CellStatus::Supported, gles_test, gles_source);
     let readback = table.row("render.readback").cell("drm").note.clone();
     assert!(
-        readback.contains("with Vulkan") && readback.contains("refused with GLES"),
-        "a frame is read back with Vulkan and refused with GLES, and the table says which: `{readback}`"
+        readback.contains("GLES and Vulkan") && readback.contains("before the scan-out copy"),
+        "a frame is read back with either renderer, from the target, and the table says so: `{readback}`"
     );
     let vulkan = table.row("render.vulkan").cell("drm").note.clone();
     assert!(
