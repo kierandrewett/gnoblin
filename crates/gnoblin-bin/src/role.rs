@@ -3,20 +3,23 @@
 //! The executable has all its roles in one binary. The command line:
 //!
 //! ```text
-//! gnoblin [--plugin PATH]... [--watch]
+//! gnoblin [--config FILE]
 //! ```
 //!
-//! The plugins a session runs are the ones `config.kdl` enables (every bundled plugin unless its block says `false`, and every
-//! plugin with a block of its own); `--plugin PATH` adds a plugin file after them, for a developer who runs a build without writing
-//! a block, and `--watch` reloads those when they are rebuilt. `--role` is what the guardian starts its children with. A role is a
-//! word a supervisor passes, not a configuration surface, and every other knob belongs to the configuration a role reads.
+//! The plugins a session runs are the ones its configuration enables (every bundled plugin unless its block says `false`, and
+//! every plugin with a block of its own). The configuration is `$XDG_CONFIG_HOME/gnoblin/config.kdl`, or the file `--config` names
+//! for this session: a developer's `dev.kdl` that includes the user's `config.kdl` and adds `myplugin { path "..."; watch true }`.
+//!
+//! `--role` is what the guardian starts its children with, and `--check-plugin PATH` is the file the `check` role loads
+//! (`gnoblinctl plugin check PATH` runs it). Both are hidden from `--help`: a role is a word a supervisor passes, not a
+//! configuration surface, and every other knob belongs to the configuration a role reads.
 //!
 //! A role name this build does not have is a command line error, the same as any other unknown word: the supervisor's exit 2
 //! names the roles that exist.
 
 use std::path::PathBuf;
 
-use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use clap::{Arg, ArgMatches, Command, value_parser};
 
 /// One role of the process model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +30,8 @@ pub enum Role {
     Compositor,
     /// The D-Bus agents: polkit, GeoClue, prompts, privacy, screen saver, idle.
     Services,
-    /// The dry run of one plugin module over a tree with nothing in it, which is what `cargo xtask dist-check` asks for. It prints its
-    /// verdict and exits; it starts no session.
+    /// The dry run of one plugin module over a tree with nothing in it, which is what `gnoblinctl plugin check` and
+    /// `cargo xtask dist-check` ask for. It prints its verdict and exits; it starts no session.
     Check,
 }
 
@@ -50,73 +53,61 @@ impl Role {
     pub fn from_name(name: &str) -> Option<Role> {
         Role::ALL.into_iter().find(|role| role.name() == name)
     }
-
-    /// Whether this role takes plugin files (`--plugin PATH`, `--watch`).
-    pub fn loads_plugins(self) -> bool {
-        matches!(self, Role::Guardian | Role::Compositor | Role::Check)
-    }
 }
 
 /// The text `--help` ends with: where the plugins come from.
 const AFTER_HELP: &str = "\
-Which plugins run: every bundled plugin unless config.kdl switches it off (`window-menu false`), then every plugin with a block \
-in config.kdl, in the order the blocks are written, then each --plugin PATH. A plugin is found by its block's `path`, else in \
-$XDG_CONFIG_HOME/gnoblin/plugins/, the XDG data directories' gnoblin/plugins/, and the bundled plugins beside the core. \
-Edits to config.kdl apply live; `gnoblinctl plugin list` shows what runs.";
+Plugins come from config.kdl (or the --config file): every bundled plugin unless a block switches it off \
+(`window-menu false`), then every plugin with a block, in the order the blocks are written. A plugin is found by its block's \
+`path`, else in $XDG_CONFIG_HOME/gnoblin/plugins/, the XDG data directories' gnoblin/plugins/, and the bundled plugins beside \
+the core. Edits to the file apply live; `gnoblinctl plugin list` shows what runs.";
 
 /// The command line.
 ///
-/// `--version` prints the version the IPC serves. `--role` is the guardian's children's flag and is shown under its own
-/// heading, not among the plugin options.
+/// `--version` prints the version the IPC serves. `--role` and `--check-plugin` are the session's own: hidden from `--help`.
 pub fn command() -> Command {
     Command::new("gnoblin")
         .about("Gnoblin session entry point: starts the compositor and its plugins.")
         .version(version_line())
         .after_help(AFTER_HELP)
         .arg(
-            Arg::new("plugin")
-                .long("plugin")
-                .value_name("PATH")
-                .action(ArgAction::Append)
+            Arg::new("config")
+                .long("config")
+                .value_name("FILE")
                 .value_parser(value_parser!(PathBuf))
                 .help(
-                    "Also run this plugin module (`./target/debug/libmyplugin.so`), after the ones config.kdl enables. \
-                     Relative to the working directory; may be given more than once.",
+                    "The configuration of this session, in place of $XDG_CONFIG_HOME/gnoblin/config.kdl. Relative to the \
+                     working directory; its includes are relative to its own directory. A file that is not there is a \
+                     configuration not written yet.",
                 ),
         )
-        .arg(
-            Arg::new("watch")
-                .long("watch")
-                .action(ArgAction::SetTrue)
-                .requires("plugin")
-                .help("Reload each --plugin module when it is rebuilt. A block in config.kdl says `watch true` instead."),
-        )
-        .next_help_heading("Roles (what the session starts its children as)")
         .arg(
             Arg::new("role")
                 .long("role")
                 .value_name("ROLE")
+                .hide(true)
                 .default_value("guardian")
                 .value_parser(Role::ALL.map(Role::name))
-                .help(
-                    "The role this process plays. The default, `guardian`, supervises the session; `compositor` runs it \
-                     in the foreground with its plugin host; `services` runs the D-Bus agents and `check` the dry run of one \
-                     plugin module (--plugin PATH).",
-                ),
+                .help("The role this process plays; the session starts its children with it."),
+        )
+        .arg(
+            Arg::new("check-plugin")
+                .long("check-plugin")
+                .value_name("PATH")
+                .hide(true)
+                .value_parser(value_parser!(PathBuf))
+                .help("The plugin module `--role check` loads (`gnoblinctl plugin check PATH`)."),
         )
 }
 
-/// The plugin modules the command line adds, in order.
-pub fn plugins_from_matches(matches: &ArgMatches) -> Vec<PathBuf> {
-    matches
-        .get_many::<PathBuf>("plugin")
-        .map(|paths| paths.cloned().collect())
-        .unwrap_or_default()
+/// The configuration file `--config` names, as given.
+pub fn config_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
+    matches.get_one::<PathBuf>("config").cloned()
 }
 
-/// Whether a boolean flag was given.
-pub fn flag(matches: &ArgMatches, name: &str) -> bool {
-    matches.get_flag(name)
+/// The plugin module `--check-plugin` names, as given.
+pub fn check_plugin_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
+    matches.get_one::<PathBuf>("check-plugin").cloned()
 }
 
 /// The version `--version` prints.
@@ -155,7 +146,7 @@ pub fn from_matches(matches: &ArgMatches) -> Result<Role, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, command, flag, from_matches, plugins_from_matches, version_line};
+    use super::{Role, check_plugin_from_matches, command, config_from_matches, from_matches, version_line};
 
     #[test]
     fn every_role_round_trips_through_its_name() {
@@ -171,10 +162,10 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_defaults_to_the_guardian() {
+    fn the_command_line_defaults_to_the_guardian_with_no_config_file() {
         let matches = command().try_get_matches_from(["gnoblin"]).expect("no flag is fine");
         assert_eq!(from_matches(&matches), Ok(Role::Guardian));
-        assert!(plugins_from_matches(&matches).is_empty());
+        assert_eq!(config_from_matches(&matches), None);
     }
 
     #[test]
@@ -188,28 +179,35 @@ mod tests {
     }
 
     #[test]
-    fn each_plugin_flag_adds_a_plugin_in_order() {
+    fn the_config_flag_names_the_file_as_given() {
         let matches = command()
-            .try_get_matches_from(["gnoblin", "--plugin", "./liba.so", "--watch", "--plugin", "./libb.so"])
-            .expect("the flags are accepted");
-        assert_eq!(
-            plugins_from_matches(&matches),
-            [
-                std::path::PathBuf::from("./liba.so"),
-                std::path::PathBuf::from("./libb.so")
-            ]
-        );
-        assert!(flag(&matches, "watch"));
+            .try_get_matches_from(["gnoblin", "--config", "dev.kdl"])
+            .expect("the flag is accepted");
+        assert_eq!(config_from_matches(&matches), Some(std::path::PathBuf::from("dev.kdl")));
     }
 
     #[test]
-    fn a_positional_path_a_watch_alone_and_the_removed_flags_are_usage_errors() {
+    fn the_check_role_takes_its_plugin_through_its_own_flag() {
+        let matches = command()
+            .try_get_matches_from(["gnoblin", "--role", "check", "--check-plugin", "./liba.so"])
+            .expect("the flag is accepted");
+        assert_eq!(
+            check_plugin_from_matches(&matches),
+            Some(std::path::PathBuf::from("./liba.so"))
+        );
+    }
+
+    #[test]
+    fn a_positional_path_the_removed_flags_and_a_second_config_are_usage_errors() {
         for words in [
             &["gnoblin", "./x.so"][..],
+            &["gnoblin", "--plugin", "./x.so"][..],
             &["gnoblin", "--watch"][..],
             &["gnoblin", "--isolate"][..],
             &["gnoblin", "--list-plugins"][..],
             &["gnoblin", "--role", "plugin"][..],
+            &["gnoblin", "--config"][..],
+            &["gnoblin", "--config", "a.kdl", "--config", "b.kdl"][..],
         ] {
             let error = command().try_get_matches_from(words).expect_err("refused");
             assert!(error.use_stderr(), "a usage error, not help: {error}");

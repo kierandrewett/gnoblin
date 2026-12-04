@@ -5,7 +5,8 @@
 #
 # DISTRO   fedora-43, arch, debian-13 or opensuse-tumbleweed
 # PREFIX   an installed gnoblin tree (`cargo xtask dist install --prefix DIR`); it is copied to /opt/gnoblin in the guest
-# PLUGIN    the plugin library gnoblin runs (`--plugin PATH`), copied beside it (CI uses examples' libstd_prelude.so)
+# PLUGIN   the plugin library gnoblin runs (a block of the session.kdl guest-session.sh writes), copied beside it (CI uses
+#          examples' libstd_prelude.so)
 # OUTDIR   where the logs, captures and summary.md go
 #
 # CI_VM_MODE picks the display:

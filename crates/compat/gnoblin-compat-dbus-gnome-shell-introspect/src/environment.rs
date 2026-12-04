@@ -27,10 +27,16 @@ pub fn link_from_environment() -> Result<IntrospectLink<UnixTransport>, Introspe
 
 /// The compat mode the configuration names, or the default `portal` when none is readable.
 pub fn mode_from_environment() -> Mode {
+    mode_in(&Environment::from_env())
+}
+
+/// [`mode_from_environment`] for the configuration `environment` locates: the guardian's own, which knows the file
+/// `gnoblin --config` named before any child does.
+pub fn mode_in(environment: &Environment) -> Mode {
     let Some(store) = Store::from_env() else {
         return Mode::default();
     };
-    match gnoblin_config::locate(&Environment::from_env()) {
+    match gnoblin_config::locate(environment) {
         Ok(path) => match store.load(path.path()) {
             Ok(stored) => mode(stored.config.compat.as_ref()),
             Err(error) if error.is_absent() || error.is_other_source() => {

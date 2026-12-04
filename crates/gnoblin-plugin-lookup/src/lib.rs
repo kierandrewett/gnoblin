@@ -29,5 +29,5 @@
 mod environment;
 mod find;
 
-pub use environment::{CONFIG_FILE_NAME, Environment, PLUGINS_DIRECTORY};
+pub use environment::{CONFIG_FILE_NAME, CONFIG_VARIABLE, Environment, PLUGINS_DIRECTORY};
 pub use find::{FoundPlugin, LookupError, Source, file_names, find, find_in, search_dirs};

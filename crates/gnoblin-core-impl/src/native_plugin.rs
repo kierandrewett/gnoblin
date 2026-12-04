@@ -7,14 +7,16 @@
 //!    tree opens it;
 //! 2. std is opened on a context of the host's own that never retires ([`crate::std_host::install`]): its one object model (windows,
 //!    outputs, workspaces) is shared by every plugin and outlives each of them;
-//! 3. the plugin set is read from `config.kdl` (bundled plugins first, then the blocks in the order they were written, then the plugins
-//!    named with `--plugin`), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and the plugins load one at a
-//!    time, each into a generation chain of its own;
+//! 3. the plugin set is read from the session's configuration (`gnoblin --config FILE`, else `config.kdl`: bundled plugins first,
+//!    then the blocks in the order they were written), each enabled plugin's file is looked up ([`gnoblin_plugin_lookup::find`]) and
+//!    the plugins load one at a time, each into a generation chain of its own;
 //! 4. the guardian is told the host is ready;
 //! 5. the thread turns the one dispatch loop that serves every plugin. Between turns it serves each plugin's reload requests (its own,
 //!    and its `watch true` watcher's), retires each plugin the callback budget degraded and starts it again after its back-off
-//!    ([`crate::budget`]), and applies an edit of `config.kdl` live: a plugin switched off retires, one switched on loads, a changed
-//!    `path` reloads, a failed plugin whose block changed loads again, and a degraded plugin loads again whatever changed.
+//!    ([`crate::budget`]), and applies an edit of the configuration live: a plugin switched off retires, one switched on loads, a
+//!    changed `path` reloads, a failed plugin whose block changed loads again, and a degraded plugin loads again whatever changed. The
+//!    compositor's own watch says when ([`PluginControl::config_read`]): it follows every file the configuration reads (the main file,
+//!    each include, and each file an include's glob matches, new ones too), and `config reload`.
 //!
 //! A plugin that fails to load, or that the budget degraded, is `failed` or `degraded` with its error, and the others run. Every
 //! transition is one log line whose `plugin` field names the plugin, and `gnoblinctl plugin list` reads the same rows
@@ -53,23 +55,16 @@ const DEBOUNCE: Duration = gnoblin_plugin_host::watch::ConfigWatcher::DEFAULT_DE
 /// How long a watcher thread waits for a change before it looks at whether it should end.
 const WATCH_TURN: Duration = Duration::from_millis(200);
 
-/// The plugins named on the command line (`gnoblin --plugin PATH`), loaded after the set `config.kdl` makes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommandLine {
-    /// Each plugin file, in the order given.
-    pub plugins: Vec<PathBuf>,
-    /// Reload each of them when its file changes (`--watch`).
-    pub watch: bool,
-}
-
 /// The spec the compositor runs on the plugin host thread.
-pub(crate) fn spec(command_line: CommandLine) -> InProcPluginSpec {
+pub(crate) fn spec() -> InProcPluginSpec {
     let rows = Rows::default();
-    let control = Arc::new(HostControl(rows.clone()));
-    InProcPluginSpec::new("plugins", move |link, context| {
-        run(&command_line, &rows, link, &context)
-    })
-    .with_control(control)
+    let config_read = Arc::new(AtomicBool::new(false));
+    let control = Arc::new(HostControl {
+        rows: rows.clone(),
+        config_read: Arc::clone(&config_read),
+    });
+    InProcPluginSpec::new("plugins", move |link, context| run(&rows, &config_read, link, &context))
+        .with_control(control)
 }
 
 /// What `gnoblinctl plugin list` reads: one row per plugin, in load order, written by the host thread after each change, each with
@@ -83,8 +78,13 @@ impl Rows {
     }
 }
 
-/// What `plugin.list` and `plugin.call` on the session's socket, and a `call` shortcut, reach.
-struct HostControl(Rows);
+/// What `plugin.list` and `plugin.call` on the session's socket, a `call` shortcut, and the compositor's reads of the configuration
+/// reach.
+struct HostControl {
+    rows: Rows,
+    /// Set when the compositor read the configuration again; the host thread takes it between turns.
+    config_read: Arc<AtomicBool>,
+}
 
 /// Adds `fact` as a line of a row's status.
 fn add_fact(status: &mut String, fact: &str) {
@@ -97,7 +97,7 @@ fn add_fact(status: &mut String, fact: &str) {
 
 impl PluginControl for HostControl {
     fn list(&self) -> Vec<PluginRow> {
-        let rows = self.0.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let rows = self.rows.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
         rows.into_iter()
             .map(|(id, mut row)| {
                 let budget = crate::budget::status(id);
@@ -114,6 +114,10 @@ impl PluginControl for HostControl {
 
     fn call(&self, name: String, args: Vec<String>, answer: ExportAnswer) {
         crate::plugin_exports::queue(name, args, answer);
+    }
+
+    fn config_read(&self) {
+        self.config_read.store(true, Ordering::Release);
     }
 }
 
@@ -327,7 +331,6 @@ impl PluginSlot {
 
 /// Every plugin of the session, in load order.
 struct HostThread {
-    command_line: CommandLine,
     slots: Vec<PluginSlot>,
     ids: HashMap<String, PluginId>,
     next_id: PluginId,
@@ -337,7 +340,7 @@ struct HostThread {
 }
 
 impl HostThread {
-    fn new(command_line: &CommandLine) -> HostThread {
+    fn new() -> HostThread {
         let mut environment = gnoblin_config::Environment::from_env();
         environment.core_libdir =
             gnoblin_plugin_host::native::library_containing(run as fn(_, _, _, _) -> _ as *const ()).and_then(|core| {
@@ -345,7 +348,6 @@ impl HostThread {
                     .map(|dir| dir.canonicalize().unwrap_or_else(|_| dir.to_owned()))
             });
         HostThread {
-            command_line: command_line.clone(),
             slots: Vec::new(),
             ids: HashMap::new(),
             next_id: 1,
@@ -354,9 +356,9 @@ impl HostThread {
         }
     }
 
-    /// The plugin set: `config.kdl`'s (the bundled plugins alone when there is none), then the command line's.
+    /// The plugin set of the session's configuration (the bundled plugins alone when there is none).
     fn read_set(&self) -> PluginSet {
-        let mut set = match gnoblin_config::locate(&self.environment) {
+        match gnoblin_config::locate(&self.environment) {
             Ok(located) if located.exists() => {
                 let options = gnoblin_kdl::Options {
                     home: self.environment.home.clone(),
@@ -365,24 +367,7 @@ impl HostThread {
                 gnoblin_config::kdl::read(located.path(), &options).plugin_set()
             }
             _ => PluginSet::new(&[], gnoblin_kdl::BUNDLED),
-        };
-        for path in &self.command_line.plugins {
-            let name = path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
-                .unwrap_or_default();
-            set.push(PluginEntry {
-                name,
-                enabled: true,
-                bundled: false,
-                configured: false,
-                path: Some(path.display().to_string()),
-                command: None,
-                isolate: false,
-                watch: self.command_line.watch,
-            });
         }
-        set
     }
 
     fn id_of(&mut self, name: &str) -> PluginId {
@@ -739,8 +724,8 @@ fn start(slot: &mut PluginSlot) {
 
 /// Runs on the plugin host thread: open std, load the set, report, serve, stop.
 fn run(
-    command_line: &CommandLine,
     rows: &Rows,
+    config_read: &AtomicBool,
     link: Box<dyn TreeLink>,
     context: &InProcContext,
 ) -> Result<(), PluginError> {
@@ -750,8 +735,8 @@ fn run(
     host::set_document_link_provider(Box::new(crate::verbs::OwnerSocket::from_environment()));
     host::set_slot_link_provider(Arc::new(crate::slots::OwnerSlots::from_environment()));
     let outcome = serve(
-        command_line,
         rows,
+        config_read,
         &|| context.stop.requested(),
         Arc::clone(&context.reports),
     );
@@ -762,8 +747,8 @@ fn run(
 
 /// The host thread's whole life.
 fn serve(
-    command_line: &CommandLine,
     rows: &Rows,
+    config_read: &AtomicBool,
     stopped: &dyn Fn() -> bool,
     reports: Arc<dyn PluginReports>,
 ) -> Result<(), PluginError> {
@@ -778,7 +763,7 @@ fn serve(
             );
         }
     }
-    let mut plugins = HostThread::new(command_line);
+    let mut plugins = HostThread::new();
     plugins.apply(&plugins.read_set());
     rows.set(plugins.rows());
     plugins.commit_settings();
@@ -789,12 +774,9 @@ fn serve(
             reports.ready(NO_DOCUMENT);
         }
     }
-    // `config.kdl` is the only control: a save is applied live.
-    let config_changes = ReloadController::new();
-    let _config_watch = gnoblin_config::locate(&plugins.environment)
-        .ok()
-        .and_then(|located| Watching::start("config.kdl", &[located.path().to_path_buf()], config_changes.clone()));
-    let outcome = turn_until_done(&mut plugins, rows, &config_changes, stopped);
+    // The session's configuration (`config.kdl`, or the file `gnoblin --config` named, and every file either includes) is the only
+    // control: each time the compositor reads it again, the set is read again and applied.
+    let outcome = turn_until_done(&mut plugins, rows, config_read, stopped);
     plugins.stop();
     rows.set(plugins.rows());
     outcome
@@ -805,7 +787,7 @@ fn serve(
 fn turn_until_done(
     plugins: &mut HostThread,
     rows: &Rows,
-    config_changes: &ReloadController,
+    config_read: &AtomicBool,
     stopped: &dyn Fn() -> bool,
 ) -> Result<(), PluginError> {
     loop {
@@ -823,8 +805,8 @@ fn turn_until_done(
         }
         changed |= plugins.restart_due();
         changed |= plugins.serve_requests();
-        if config_changes.take_request().is_some() {
-            log::info!("config.kdl changed: applying its plugin set");
+        if config_read.swap(false, Ordering::AcqRel) {
+            log::info!("the configuration was read again: applying its plugin set");
             let set = plugins.read_set();
             plugins.apply(&set);
             changed = true;

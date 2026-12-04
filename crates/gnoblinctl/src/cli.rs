@@ -392,8 +392,8 @@ fn verb_commands() -> Vec<Command> {
         Command::new("version").about("The Gnoblin version and the IPC version this connection speaks."),
         Command::new("plugin")
             .about(
-                "The session's plugins: list them or call a function one exports. Edit config.kdl to switch one on or off; the \
-                 session applies it live.",
+                "The session's plugins: list them, call a function one exports, or check a plugin file. Edit config.kdl to \
+                 switch one on or off; the session applies it live.",
             )
             .subcommand_required(true)
             .arg_required_else_help(true)
@@ -422,6 +422,22 @@ fn verb_commands() -> Vec<Command> {
                             .action(ArgAction::Append)
                             .help("The export's arguments, in order; put `--` before one that starts with a dash, such as -5."),
                     ),
+            )
+            .subcommand(
+                Command::new("check")
+                    .about("Load one plugin file the way a session would, over an empty desktop, and say whether it starts.")
+                    .long_about(
+                        "Load one plugin file the way a session would, over an empty desktop, and say whether it starts: \
+                         `ok`, or the loader's error and exit 1. Nothing is shown and no session is needed. The file is \
+                         relative to the working directory.",
+                    )
+                    .arg(
+                        Arg::new("path")
+                            .value_name("PATH")
+                            .required(true)
+                            .value_parser(value_parser!(PathBuf))
+                            .help("The plugin module, such as ./target/debug/libmyplugin.so."),
+                    ),
             ),
         Command::new("config")
             .about("Read or reload the configuration, or check a file against the runtime's parser.")
@@ -431,26 +447,26 @@ fn verb_commands() -> Vec<Command> {
             .subcommand(
                 Command::new("reload")
                     .about(
-                        "Read config.kdl and its includes again (an error that leaves no document keeps the running \
-                         configuration; a section that does not validate keeps its last value).",
+                        "Read the session's configuration file and its includes again (an error that leaves no document \
+                         keeps the running configuration; a section that does not validate keeps its last value).",
                     ),
             )
             .subcommand(
                 Command::new("validate")
-                    .about("Check a configuration file without connecting to a session.")
+                    .about("Check a configuration file against the runtime's parser.")
                     .long_about(
-                        "Check a configuration file without connecting to a session. With no FILE it checks your \
-                         config.kdl in the config directory (a missing one is valid: the session starts from the \
-                         built-in configuration). The file and everything it includes are read, merged and checked \
-                         against the configuration schema, and each problem names the file, line and column it was \
-                         written at.",
+                        "Check a configuration file against the runtime's parser. With no FILE it checks the file the \
+                         running session reads (`gnoblin --config FILE`, else config.kdl), or your config.kdl in the config \
+                         directory when no session answers; a missing one is valid: the session starts from the built-in \
+                         configuration. The file and everything it includes are read, merged and checked against the \
+                         configuration schema, and each problem names the file, line and column it was written at.",
                     )
                     .arg(
                         Arg::new("file")
                             .value_name("FILE")
                             .required(false)
                             .value_parser(value_parser!(PathBuf))
-                            .help("The config.kdl to check. Default: config.kdl in the config directory."),
+                            .help("The config.kdl to check. Default: the session's configuration file."),
                     ),
             )
     ]
@@ -520,8 +536,8 @@ fn completions_invocation(matches: &ArgMatches) -> Result<Invocation, Usage> {
     Ok(Invocation::Completions { shell, output })
 }
 
-/// The `config` subcommands. `get` asks the session; `validate` reads a file and
-/// needs no session at all; `list` and `watch` are the schema object's actions.
+/// The `config` subcommands. `get` asks the session; `validate` reads a file, asking the session only which file it reads;
+/// `list` and `watch` are the schema object's actions.
 fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usage> {
     let (name, sub) = matches.subcommand().expect("a subcommand is required");
     let verb = match name {
@@ -539,7 +555,7 @@ fn config_invocation(matches: &ArgMatches, json: bool) -> Result<Invocation, Usa
     Ok(Invocation::Verb { verb, json })
 }
 
-/// The `plugin` subcommands: `list` and `call`, which ask the session.
+/// The `plugin` subcommands: `list` and `call`, which ask the session, and `check`, which needs none.
 fn plugin_invocation(matches: &ArgMatches, json: bool) -> Invocation {
     let (name, sub) = matches.subcommand().expect("a subcommand is required");
     let verb = match name {
@@ -550,6 +566,9 @@ fn plugin_invocation(matches: &ArgMatches, json: bool) -> Invocation {
                 .get_many::<String>("arguments")
                 .map(|values| values.cloned().collect())
                 .unwrap_or_default(),
+        },
+        "check" => verbs::Verb::PluginCheck {
+            path: sub.get_one::<PathBuf>("path").cloned().expect("clap requires PATH"),
         },
         other => unreachable!("clap refuses `plugin {other}`"),
     };

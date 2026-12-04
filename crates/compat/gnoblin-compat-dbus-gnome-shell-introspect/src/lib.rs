@@ -80,7 +80,7 @@ pub mod service;
 pub mod state;
 
 /// Builds the compositor link and the compat mode from the process environment.
-pub use environment::{link_from_environment, mode_from_environment};
+pub use environment::{link_from_environment, mode_from_environment, mode_in};
 
 /// The admission check, the call it gates, the support matrix and the adapter's name and bus names.
 pub use compat::{IntrospectAdmission, IntrospectCall, MATRIX, NAME, NAMES};

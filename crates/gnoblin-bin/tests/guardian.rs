@@ -13,9 +13,9 @@
 //!
 //! # Plugins run in the compositor
 //!
-//! Every session here runs one native example module with `--plugin`. Plugins run on the compositor's plugin host thread, so the
-//! guardian's children are the compositor and the services role (and the XR extension when a test opts in); what a plugin does is
-//! `tests/modular`'s. The module is a native example, so a session needs no configuration directory.
+//! Every session here runs one native example module, named by a block of the file the session is started with
+//! (`gnoblin --config <dir>/session.kdl`). Plugins run on the compositor's plugin host thread, so the guardian's children are the
+//! compositor and the services role (and the XR extension when a test opts in); what a plugin does is `tests/modular`'s.
 //!
 //! # Why every test sets `GNOBLIN_TEST_FAST`
 //!
@@ -37,7 +37,7 @@ use rustix::process::{Pid, Signal};
 use tempfile::TempDir;
 
 mod support;
-use support::native_plugin::plugins;
+use support::native_plugin::{plugin_block, plugin_name, plugins};
 
 /// The binary under test, built by cargo for this test.
 const BIN: &str = env!("CARGO_BIN_EXE_gnoblin");
@@ -116,10 +116,14 @@ impl Session {
         let log = directory.path().join("session.log");
         let file = std::fs::File::create(&log).expect("the log file");
         let bus = Bus::start();
+        // The session's configuration is a file of its own, given with `--config`: one block, the plugin's.
+        let config = directory.path().join("session.kdl");
+        std::fs::write(&config, plugin_block(&plugin_name(plugin), plugin, false))
+            .expect("the session's configuration");
         let mut command = Command::new(BIN);
         command
-            .arg("--plugin")
-            .arg(plugin)
+            .arg("--config")
+            .arg(&config)
             .env("XDG_RUNTIME_DIR", directory.path())
             // The portal child owns a name on the session bus, so the session gets a bus of its own: the
             // ambient one is another session's (or, on a build machine, there is none at all).
@@ -647,12 +651,9 @@ fn a_crash_looping_xr_extension_is_dropped_and_the_session_carries_on() {
 
 #[test]
 fn the_guardian_refuses_to_start_without_a_runtime_directory() {
-    let plugin = &plugins().minimal;
     // A guardian with nowhere to put a socket is a session manager's configuration error, and
     // it says so instead of starting children that cannot connect.
     let output = Command::new(BIN)
-        .arg("--plugin")
-        .arg(plugin)
         .env("XDG_RUNTIME_DIR", "")
         .env("GNOBLIN_IPC_SOCKET", "")
         .env("XDG_STATE_HOME", std::env::temp_dir())

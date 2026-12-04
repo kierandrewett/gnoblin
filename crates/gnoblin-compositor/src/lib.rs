@@ -426,8 +426,15 @@ impl Compositor {
             .and_then(|appearance| appearance.reduced_motion)
             .unwrap_or(false);
         let backend_name = config.backend.name();
-        // The tree says where the session runs, before anything is ready to read it.
+        // The tree says where the session runs and which configuration file it reads, before anything is ready to read it.
         store.set_backend(backend_name);
+        store.set_config_file(
+            &config
+                .config_source
+                .as_ref()
+                .map(|source| source.path().display().to_string())
+                .unwrap_or_default(),
+        );
         let backend = config.backend.build_tapped(
             config.renderer.unwrap_or(gnoblin_config::RendererChoice::Auto),
             config.secure_treatment.map_or_else(

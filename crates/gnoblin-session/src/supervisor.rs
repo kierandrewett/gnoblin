@@ -9,7 +9,7 @@
 //!
 //! # What a child gets
 //!
-//! `gnoblin --role <role>` (the compositor with the plugin flags and paths), in a process group of its own so a stop
+//! `gnoblin --role <role>`, in a process group of its own so a stop
 //! reaches its helpers, with the environment [`Effect::Spawn`] names. Descriptors beyond the
 //! standard three, when the child has a use for them:
 //!
@@ -116,40 +116,6 @@ const XR_PROGRAM: &str = "gnoblin-xr";
 /// handed its `view` connection this way and has no other way to reach the compositor's display.
 const WAYLAND_SOCKET: &str = "WAYLAND_SOCKET";
 
-/// The plugins the command line adds to the session (`gnoblin --plugin PATH`), passed down to the compositor, whose plugin host loads
-/// them after the set `config.kdl` makes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PluginPlan {
-    /// Each module file, absolute, in the order given.
-    pub plugins: Vec<PathBuf>,
-    /// Reload each of them when its file changes (`--watch`).
-    pub watch: bool,
-}
-
-impl PluginPlan {
-    /// One plugin, not watched.
-    #[must_use]
-    pub fn one(path: PathBuf) -> Self {
-        Self {
-            plugins: vec![path],
-            watch: false,
-        }
-    }
-
-    /// The words that follow `--role compositor`: `--watch`, then `--plugin PATH` for each plugin.
-    fn arguments(&self) -> Vec<std::ffi::OsString> {
-        let mut words: Vec<std::ffi::OsString> = Vec::new();
-        if self.watch {
-            words.push("--watch".into());
-        }
-        for path in &self.plugins {
-            words.push("--plugin".into());
-            words.push(path.clone().into());
-        }
-        words
-    }
-}
-
 /// How the guardian role runs.
 pub struct SupervisorConfig {
     /// The executable to start the children from, which is this binary.
@@ -159,8 +125,6 @@ pub struct SupervisorConfig {
     /// The XR extension binary, when the user opted in with [`XR_VARIABLE`] and it was found.
     /// Without it the plan has no `xr` child.
     pub xr_program: Option<PathBuf>,
-    /// The plugins the command line adds. The compositor child is started with them; plugins have no child of their own.
-    pub plugins: PluginPlan,
     /// The children to supervise.
     pub plan: Plan,
     /// How the guardian behaves: the stop grace, the safe-mode threshold, the environment.
@@ -187,7 +151,7 @@ impl SupervisorConfig {
     ///
     /// [`SupervisorError::Plan`] when the standard plan is not a valid plan, which would mean the crate
     /// and its own defaults disagree.
-    pub fn from_environment(program: PathBuf, plugins: PluginPlan) -> Result<SupervisorConfig, SupervisorError> {
+    pub fn from_environment(program: PathBuf) -> Result<SupervisorConfig, SupervisorError> {
         let prefix = install_prefix(&program, std::env::var("GNOBLIN_PREFIX").ok());
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
         let library_path = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
@@ -237,7 +201,6 @@ impl SupervisorConfig {
             program,
             portal_program,
             xr_program,
-            plugins,
             plan,
             rules,
             recovery: read_recovery(&recovery_path),
@@ -630,10 +593,6 @@ impl Supervisor {
                 let mut command = Command::new(&self.config.program);
                 let role = self.role_name(spec).unwrap_or_else(|| "guardian".to_owned());
                 command.arg("--role").arg(role);
-                // The compositor's plugin host loads the plugins the command line adds.
-                if spec.kind == ChildKind::Compositor {
-                    command.args(self.config.plugins.arguments());
-                }
                 command
             }
         }
@@ -1244,7 +1203,6 @@ mod xr_tests {
             program: PathBuf::from("/nonexistent/gnoblin"),
             portal_program: None,
             xr_program: Some(program),
-            plugins: PluginPlan::one(PathBuf::from("/nonexistent/plugin.so")),
             plan,
             rules: Rules::standard(&inherited),
             recovery: Recovery::default(),
@@ -1278,47 +1236,24 @@ mod xr_tests {
     }
 
     #[test]
-    fn the_compositor_is_started_with_the_plugin_and_no_other_role_is() {
-        let (mut supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
-        let arguments = |supervisor: &Supervisor, kind: ChildKind| -> Vec<String> {
-            let spec = supervisor
-                .guardian
-                .plan()
-                .children()
-                .iter()
-                .find(|child| child.kind == kind)
-                .expect("the plan has the child")
-                .clone();
-            supervisor
-                .command(&spec)
-                .get_args()
-                .map(|argument| argument.to_string_lossy().into_owned())
-                .collect()
-        };
-        supervisor.config.plugins = PluginPlan::one(PathBuf::from("/plugins/libplugin.so"));
-        assert_eq!(
-            arguments(&supervisor, ChildKind::Compositor),
-            ["--role", "compositor", "--plugin", "/plugins/libplugin.so"]
-        );
-        supervisor.config.plugins = PluginPlan {
-            plugins: vec![PathBuf::from("/plugins/liba.so"), PathBuf::from("/plugins/libb.so")],
-            watch: true,
-        };
-        assert_eq!(
-            arguments(&supervisor, ChildKind::Compositor),
-            [
-                "--role",
-                "compositor",
-                "--watch",
-                "--plugin",
-                "/plugins/liba.so",
-                "--plugin",
-                "/plugins/libb.so"
-            ],
-            "the flag comes before the plugins, in their order"
-        );
-        supervisor.config.plugins = PluginPlan::default();
-        assert_eq!(arguments(&supervisor, ChildKind::Compositor), ["--role", "compositor"]);
+    fn the_compositor_is_started_with_its_role_and_nothing_else() {
+        // The plugins and the configuration file reach the compositor through the session's configuration and environment, not
+        // its command line.
+        let (supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
+        let spec = supervisor
+            .guardian
+            .plan()
+            .children()
+            .iter()
+            .find(|child| child.kind == ChildKind::Compositor)
+            .expect("the plan has the child")
+            .clone();
+        let arguments: Vec<String> = supervisor
+            .command(&spec)
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(arguments, ["--role", "compositor"]);
     }
 
     #[test]

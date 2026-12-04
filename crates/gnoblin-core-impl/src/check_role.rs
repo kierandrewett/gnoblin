@@ -1,4 +1,4 @@
-//! The dry run of a plugin: `gnoblin --role check PATH`.
+//! The dry run of a plugin: `gnoblin --role check --check-plugin PATH`, which `gnoblinctl plugin check PATH` runs.
 //!
 //! A plugin is a module the core loads, so what a module would do when the session starts it is found out by starting it: this role
 //! loads `PATH` the way the plugin role does, in a core generation of its own, over a compositor with nothing in it. The tree has the

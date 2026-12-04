@@ -42,12 +42,15 @@ pub fn export_qt_settings(environment: &mut gnoblin_session::Environment, mode: 
 }
 
 /// Exports every settings target into the guardian's session environment, which each child
-/// inherits: the mode is read once from the environment, then the Qt platform theme and the
-/// dconf profile follow from it.
+/// inherits: the mode is read once from the configuration `config` locates (the file `gnoblin --config`
+/// named, else `config.kdl`), then the Qt platform theme and the dconf profile follow from it.
 ///
 /// The dconf profile is exported only when the session's profile directory is known.
-pub fn export_guardian_environment(environment: &mut gnoblin_session::Environment) {
-    let mode = gnoblin_compat_dbus_gnome_shell_introspect::mode_from_environment();
+pub fn export_guardian_environment(
+    environment: &mut gnoblin_session::Environment,
+    config: &gnoblin_config::Environment,
+) {
+    let mode = gnoblin_compat_dbus_gnome_shell_introspect::mode_in(config);
     export_qt_settings(environment, mode);
     if let Some(directory) = dconf::profile_directory() {
         export_dconf_profile(environment, mode, &directory);

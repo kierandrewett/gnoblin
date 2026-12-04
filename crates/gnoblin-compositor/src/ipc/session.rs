@@ -60,6 +60,8 @@ mod member {
     pub const VERSION: &str = "version";
     /// The `session` object's backend property.
     pub const BACKEND: &str = "backend";
+    /// The `session` object's configuration file property.
+    pub const CONFIG_FILE: &str = "config_file";
     /// The `session` object's ready signal.
     pub const READY: &str = "ready";
     /// The `session` object's bell signal.
@@ -216,6 +218,8 @@ impl SessionSync {
             // The backend is built after the graph, so the property holds nothing until `set_backend` names it,
             // which `Compositor::run` does before the session is ready.
             (member::BACKEND.to_owned(), Value::Text(String::new())),
+            // The configuration file is named the same way, by `set_config_file`.
+            (member::CONFIG_FILE.to_owned(), Value::Text(String::new())),
             (
                 member::LOCK_STATE.to_owned(),
                 Value::Text(lock_state_name(LockState::Unlocked).to_owned()),
@@ -269,6 +273,12 @@ impl SessionSync {
     /// before [`SessionSync::ready`]: the backend is chosen before the session exists and never changes.
     pub fn set_backend(&mut self, name: &str) {
         self.set_if_changed(self.session, member::BACKEND, Value::Text(name.to_owned()));
+    }
+
+    /// Publishes the configuration file the session reads and watches (`gnoblin --config FILE`, else `config.kdl`). Called
+    /// once at start, before [`SessionSync::ready`]; an empty path is a session with no configuration path.
+    pub fn set_config_file(&mut self, path: &str) {
+        self.set_if_changed(self.session, member::CONFIG_FILE, Value::Text(path.to_owned()));
     }
 
     /// Raises `session.ready`, once, when the IPC server is about to accept.
@@ -1015,6 +1025,18 @@ mod tests {
         assert_eq!(session_property(&store, "backend"), Value::Text(String::new()));
         store.set_backend("nested");
         assert_eq!(session_property(&store, "backend"), Value::Text("nested".to_owned()));
+    }
+
+    /// The configuration file is empty until the compositor names it, and then reads back exactly what it was told.
+    #[test]
+    fn the_config_file_is_published_once_the_compositor_names_it() {
+        let mut store = store();
+        assert_eq!(session_property(&store, "config_file"), Value::Text(String::new()));
+        store.set_config_file("/dev/project/dev.kdl");
+        assert_eq!(
+            session_property(&store, "config_file"),
+            Value::Text("/dev/project/dev.kdl".to_owned())
+        );
     }
 
     /// The session publishes its lock state with a revision that advances on each change,

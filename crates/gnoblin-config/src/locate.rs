@@ -1,4 +1,5 @@
-//! The one place that decides which file is the configuration: `$XDG_CONFIG_HOME/gnoblin/config.kdl`.
+//! The one place that decides which file is the configuration: the file the session was started with (`gnoblin --config FILE`,
+//! which reaches every process of the session as [`CONFIG_VARIABLE`]), else `$XDG_CONFIG_HOME/gnoblin/config.kdl`.
 //!
 //! The answer does not depend on which plugins run. A `config.kdl` that cannot be read is still the answer: the loader says
 //! what is wrong with it. One that is not there yet is the file a new user creates, and [`ConfigPath::exists`] is false: the
@@ -9,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The environment a lookup reads.
-pub use gnoblin_plugin_lookup::Environment;
+/// The environment a lookup reads, and the variable that names a session's own configuration file.
+pub use gnoblin_plugin_lookup::{CONFIG_VARIABLE, Environment};
 
 /// The selected configuration file.
 #[derive(Clone, Debug, PartialEq, Eq)]

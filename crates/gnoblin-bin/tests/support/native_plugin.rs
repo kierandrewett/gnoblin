@@ -587,9 +587,9 @@ pub struct Line {
 /// What a session is started as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
-    /// `gnoblin --role compositor PATH`: the compositor alone, with the plugin in its process.
+    /// `gnoblin --role compositor`: the compositor alone, with the plugin (a block in the home's `config.kdl`) in its process.
     Compositor,
-    /// `gnoblin PATH`: the guardian, which starts the compositor with the path and the other children.
+    /// `gnoblin`: the guardian, which starts the compositor and the other children; the plugin is a block in `config.kdl`.
     Guardian,
 }
 
@@ -722,6 +722,9 @@ impl Home {
             .env("GNOBLIN_LOG", "info")
             .env("GNOBLIN_LOG_FORMAT", "plain")
             .env_remove("WAYLAND_DISPLAY")
+            // The session's configuration is the home's `config.kdl`, or the `--config` a test gives: never one an outer
+            // session handed to whatever runs the tests.
+            .env_remove(gnoblin_config::CONFIG_VARIABLE)
             .env_remove("LD_LIBRARY_PATH")
             .stdin(Stdio::null());
         command
@@ -839,6 +842,10 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
     /// Files (and what is in them) in the fixture directory before the plugin loads.
     pub prepared: Vec<(String, String)>,
+    /// Plugin blocks added to the home's `config.kdl` before the session starts, in order.
+    pub plugins: Vec<PluginBlock>,
+    /// The working directory, when it is not the test's (a relative `--config` is resolved against it).
+    pub current_dir: Option<PathBuf>,
 }
 
 impl Launch {
@@ -871,11 +878,24 @@ impl Launch {
         self
     }
 
-    /// Adds `--plugin PATH`.
+    /// Adds a block for the plugin file `plugin` to the home's `config.kdl`, named after the file (`libminimal.so` is `minimal`),
+    /// with its `path`.
     #[must_use]
-    pub fn with_plugin(mut self, plugin: impl Into<std::ffi::OsString>) -> Self {
-        self.args.push("--plugin".into());
-        self.args.push(plugin.into());
+    pub fn with_plugin(mut self, plugin: impl AsRef<Path>) -> Self {
+        self.plugins.push(PluginBlock::new(plugin.as_ref(), false));
+        self
+    }
+
+    /// [`Launch::with_plugin`], with `watch true`: a rebuild of the file reloads the plugin.
+    #[must_use]
+    pub fn with_watched_plugin(mut self, plugin: impl AsRef<Path>) -> Self {
+        self.plugins.push(PluginBlock::new(plugin.as_ref(), true));
+        self
+    }
+
+    #[must_use]
+    pub fn with_current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.current_dir = Some(dir.into());
         self
     }
 
@@ -884,6 +904,48 @@ impl Launch {
         self.env.push((key.to_owned(), value.to_owned()));
         self
     }
+}
+
+/// One plugin's block in `config.kdl`: `name { path "..." }`, with `watch true` when it is watched.
+#[derive(Clone, Debug)]
+pub struct PluginBlock {
+    /// The plugin's name: its file's, without `lib` and the extension.
+    pub name: String,
+    /// The plugin file.
+    pub path: PathBuf,
+    /// Whether a rebuild of the file reloads it.
+    pub watch: bool,
+}
+
+impl PluginBlock {
+    /// The block of the plugin file `path`, named after the file.
+    pub fn new(path: &Path, watch: bool) -> Self {
+        Self {
+            name: plugin_name(path),
+            path: path.to_path_buf(),
+            watch,
+        }
+    }
+
+    /// The block as `config.kdl` text.
+    pub fn kdl(&self) -> String {
+        plugin_block(&self.name, &self.path, self.watch)
+    }
+}
+
+/// The name a plugin file is given in the tests: the file's, without `lib` and the extension (`libplugin_min.so` is
+/// `plugin_min`).
+pub fn plugin_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
+        .unwrap_or_default()
+}
+
+/// The `config.kdl` block of the plugin `name` at `path`: `name { path "..." }`, and `watch true` when `watch`.
+pub fn plugin_block(name: &str, path: &Path, watch: bool) -> String {
+    let quoted = path.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
+    let watch = if watch { "    watch true\n" } else { "" };
+    format!("{name} {{\n    path \"{quoted}\"\n{watch}}}\n")
 }
 
 /// A running `gnoblin`, its log and the directories it owns. Killed on drop.
@@ -903,8 +965,7 @@ impl Gnoblin {
             Start::Compositor => Launch::compositor(&[]),
             Start::Guardian => Launch::guardian(&[]),
         };
-        launch.args.push("--plugin".into());
-        launch.args.push(plugin.into());
+        launch.plugins.push(PluginBlock::new(plugin, false));
         launch.env = extra
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
@@ -934,6 +995,19 @@ impl Gnoblin {
         let binary = launch.binary.clone().unwrap_or_else(|| PathBuf::from(BIN));
         let mut command = home.command(&binary);
         command.args(&launch.args);
+        if let Some(dir) = &launch.current_dir {
+            command.current_dir(dir);
+        }
+        // The plugins are blocks of `config.kdl`, after whatever the test wrote there.
+        if !launch.plugins.is_empty() {
+            let config = home.config().join("config.kdl");
+            let mut text = fs::read_to_string(&config).unwrap_or_default();
+            for block in &launch.plugins {
+                text.push_str(&block.kdl());
+            }
+            fs::create_dir_all(home.config()).expect("the config directory");
+            fs::write(&config, text).expect("config.kdl with the plugin blocks");
+        }
         let bus = launch.guardian.then(Bus::start);
         command.env("PATH", path).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(bus) = &bus {

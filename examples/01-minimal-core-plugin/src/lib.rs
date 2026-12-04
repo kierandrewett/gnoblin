@@ -12,8 +12,9 @@
 //! What it is not: it draws nothing, owns no workspaces and links nothing but the core library (`readelf -d` shows
 //! `libgnoblin-core.so.1` as the only library of ours, and `nm -D` shows one defined symbol, `gnoplugin_entry_v1`).
 //!
-//! Build it with `cargo build -p gnoblin-example-minimal-core-plugin` and run it with
-//! `gnoblin --plugin ./target/debug/libminimal_core_plugin.so`.
+//! Build it with `cargo build -p gnoblin-example-minimal-core-plugin`, link it into your plugins folder
+//! (`ln -sf "$PWD/target/debug/libminimal_core_plugin.so" ~/.config/gnoblin/plugins/`) and enable it in `config.kdl` with
+//! `minimal-core-plugin { watch true }`: saving `config.kdl` loads it, and each build reloads it.
 
 use std::cell::Cell;
 use std::rc::Rc;

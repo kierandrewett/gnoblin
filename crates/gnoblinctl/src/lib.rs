@@ -137,7 +137,26 @@ pub fn run(
         cli::Invocation::Verb {
             verb: verbs::Verb::ConfigValidate { path },
             json,
-        } => match verbs::validate(path.as_deref(), json, out) {
+        } => {
+            // A named file needs no session. Otherwise the session that answers says which file it reads; with none, the
+            // file is the user's `config.kdl`.
+            let session_file = if path.is_some() {
+                None
+            } else {
+                connection
+                    .connect()
+                    .ok()
+                    .and_then(|mut client| verbs::session_config_file(&mut client))
+            };
+            match verbs::validate(path.as_deref(), session_file, json, out) {
+                Ok(code) => code,
+                Err(failure) => failure.report(err, json),
+            }
+        }
+        cli::Invocation::Verb {
+            verb: verbs::Verb::PluginCheck { path },
+            json,
+        } => match plugin::check(&path, json, out) {
             Ok(code) => code,
             Err(failure) => failure.report(err, json),
         },

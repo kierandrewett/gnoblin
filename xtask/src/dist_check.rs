@@ -18,8 +18,9 @@
 //! section 11, resolves every gnoblin library the launcher needs the way the loader would (run path, then the tree's own
 //! library directory for a `/usr` prefix), and checks every plugin found in `<libdir>/gnoblin/plugins`. With `--staged` it
 //! checks the build tree `cargo xtask stage` made: `target/<profile>/gnoblin` and `libgnoblin-core.so.1`. `--run` also runs
-//! the launcher from its own tree with `LD_LIBRARY_PATH` cleared, loads every plugin it is given with it, and starts a session
-//! with each (`gnoblin --role compositor PLUGIN`, headless): a core-only plugin must run with no std library mapped, a std plugin
+//! the launcher from its own tree with `LD_LIBRARY_PATH` cleared, loads every plugin it is given with it
+//! (`gnoblin --role check --check-plugin PLUGIN`), and starts a session with each (`gnoblin --role compositor`, headless, with a
+//! `config.kdl` whose block names the plugin): a core-only plugin must run with no std library mapped, a std plugin
 //! with the one beside the core mapped, wherever the tree was installed. Individual files can be named; each flag checks that file
 //! only. The glibc floor of every file is printed; `--max-glibc X.Y` fails a file that needs more.
 
@@ -415,12 +416,13 @@ pub fn check_runs(launcher: &Path) -> Vec<String> {
     problems
 }
 
-/// Loads `plugin` with the installed launcher as a session would (`gnoblin --role check PLUGIN`), with the loader's own environment
-/// and `GNOBLIN_STD_DIR` cleared, and returns what went wrong. A plugin has no run path of its own, so this is what proves the
-/// install finds the libraries a plugin needs (the core, and std for a std plugin) from wherever the tree was installed.
+/// Loads `plugin` with the installed launcher as a session would (`gnoblin --role check --check-plugin PLUGIN`, what `gnoblinctl
+/// plugin check` runs), with the loader's own environment and `GNOBLIN_STD_DIR` cleared, and returns what went wrong. A plugin has no
+/// run path of its own, so this is what proves the install finds the libraries a plugin needs (the core, and std for a std plugin)
+/// from wherever the tree was installed.
 pub fn check_plugin_loads(launcher: &Path, plugin: &Path) -> Vec<String> {
     let output = Command::new(launcher)
-        .args(["--role", "check"])
+        .args(["--role", "check", "--check-plugin"])
         .arg(plugin)
         .env_remove("LD_LIBRARY_PATH")
         .env_remove("LD_PRELOAD")
@@ -429,14 +431,14 @@ pub fn check_plugin_loads(launcher: &Path, plugin: &Path) -> Vec<String> {
     match output {
         Ok(output) if output.status.success() && output.stdout.starts_with(b"ok") => Vec::new(),
         Ok(output) => vec![format!(
-            "`{} --role check {}` exited with {}: {}",
+            "`{} --role check --check-plugin {}` exited with {}: {}",
             launcher.display(),
             plugin.display(),
             output.status,
             String::from_utf8_lossy(&output.stdout).trim()
         )],
         Err(error) => vec![format!(
-            "cannot run `{} --role check {}`: {error}",
+            "cannot run `{} --role check --check-plugin {}`: {error}",
             launcher.display(),
             plugin.display()
         )],
@@ -523,8 +525,9 @@ fn check_mapped_libraries(maps: &str, kind: PluginKind) -> Vec<String> {
     problems
 }
 
-/// Starts the installed launcher as a session would (`gnoblin --role compositor --plugin PLUGIN`, headless, in a scratch home), with
-/// the loader's own environment and `GNOBLIN_STD_DIR` cleared, waits until it says the plugin runs, and reads what the process maps
+/// Starts the installed launcher as a session would (`gnoblin --role compositor`, headless, in a scratch home whose `config.kdl` has
+/// one block, `NAME { path PLUGIN }`), with the loader's own environment and `GNOBLIN_STD_DIR` cleared, waits until it says the
+/// plugin runs, and reads what the process maps
 /// (`/proc/<pid>/maps`). A plugin is only loaded, never started, by [`check_plugin_loads`]; this is the session itself. It proves
 /// the plugin runs from wherever the tree was installed, and that a std plugin finds the std library beside the core.
 pub fn check_plugin_starts(launcher: &Path, plugin: &Path, kind: PluginKind) -> Vec<String> {
@@ -543,20 +546,25 @@ fn start_and_inspect(launcher: &Path, plugin: &Path, kind: PluginKind, directory
         Ok(log) => log,
         Err(error) => return vec![format!("{}: {error}", log_path.display())],
     };
-    let command = format!(
-        "`{} --role compositor --plugin {}`",
-        launcher.display(),
-        plugin.display()
-    );
-    // The plugin host names a plugin given by path after its file, without `lib`.
+    // The plugin's block is named after its file, without `lib`; the host logs it by that name.
     let name = plugin
         .file_stem()
         .map(|stem| stem.to_string_lossy().trim_start_matches("lib").to_owned())
         .unwrap_or_default();
+    let config = directory.join("config/gnoblin/config.kdl");
+    let block = format!("{name} {{\n    path {:?}\n}}\n", plugin.display().to_string());
+    if let Err(error) = fs::create_dir_all(directory.join("config/gnoblin")).and_then(|()| fs::write(&config, &block)) {
+        return vec![format!("{}: {error}", config.display())];
+    }
+    let command = format!(
+        "`{} --role compositor` with `{}`",
+        launcher.display(),
+        block.replace('\n', " ").trim_end()
+    );
     let runs = format!("the plugin {name} runs from ");
     let mut child = match Command::new(launcher)
-        .args(["--role", "compositor", "--plugin"])
-        .arg(plugin)
+        .args(["--role", "compositor"])
+        .env_remove("GNOBLIN_CONFIG")
         .env_remove("LD_LIBRARY_PATH")
         .env_remove("LD_PRELOAD")
         .env_remove("GNOBLIN_STD_DIR")
