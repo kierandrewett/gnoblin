@@ -77,8 +77,8 @@
         <li>
             <p class="t">One settings file, and plugins in Rust</p>
             <p>
-                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out.
-                Every part of the desktop is a plugin, and a plugin of your own is a Rust library.
+                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out. Every
+                part of the desktop is a plugin, and a plugin of your own is a Rust library.
             </p>
         </li>
     </ul>
