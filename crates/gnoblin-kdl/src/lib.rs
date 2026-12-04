@@ -40,5 +40,5 @@ pub use ast::{Arg, Node, Prop, Scalar};
 pub use diagnostic::{Diagnostic, Severity};
 pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchSet, lexically, load, load_opened, open};
 pub use merge::{Collection, Collections, no_collections};
-pub use plugins::{BUNDLED, PluginSection, RESERVED_KEYS, is_enabled, read_sections};
+pub use plugins::{BUNDLED, PluginEntry, PluginSection, PluginSet, RESERVED_KEYS, is_enabled, read_sections};
 pub use source::{FileId, Position, Sources, Span};

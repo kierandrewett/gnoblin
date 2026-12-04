@@ -150,7 +150,17 @@ fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
     let out = text(&run.stdout);
     assert!(out.starts_with("valid\nwarning: "), "{out}");
     assert!(out.contains("cursr"), "{out}");
-    assert!(!out.contains("my-tiler") && !out.contains("overview"), "{out}");
+    let warnings: Vec<&str> = out.lines().filter(|line| line.starts_with("warning: ")).collect();
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| !warning.contains("my-tiler") && !warning.contains("overview")),
+        "plugin sections are no warning: {out}"
+    );
+    assert!(
+        out.contains("plugin my-tiler: on, path ~/libtiler.so, isolate\n"),
+        "{out}"
+    );
 
     let root = config_home("my-tiler {\n    isolate \"yes\"\n}\n", &[]);
     let run = validate(root.path(), &[]);
@@ -189,4 +199,49 @@ fn json_output_for_a_refused_file_is_json_and_names_the_place() {
     let rendered = json.to_string();
     assert!(rendered.contains("invalid-config"), "{rendered}");
     assert!(rendered.contains("config.kdl:2:"), "{rendered}");
+}
+
+/// The plugin lines `config validate` prints, in order: every bundled plugin without a section (as the build has them), then the
+/// sections of the file.
+fn plugin_lines(stdout: &str) -> Vec<&str> {
+    stdout.lines().filter(|line| line.starts_with("plugin ")).collect()
+}
+
+#[test]
+fn a_valid_file_prints_its_plugin_set_in_load_order() {
+    let root = config_home(
+        "my-tiler {\n    path \"/opt/t.so\"\n    watch true\n}\nnight-tint false\ninclude \"conf.d/*.kdl\"\n",
+        &[(
+            "conf.d/10-clock.kdl",
+            "clock {\n    command \"uv run clock.py\"\n    isolate true\n}\n",
+        )],
+    );
+    let run = validate(root.path(), &[]);
+    assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
+    let stdout = text(&run.stdout);
+    let bundled: Vec<String> = gnoblin_kdl::BUNDLED
+        .iter()
+        .map(|name| format!("plugin {name}: on, bundled"))
+        .collect();
+    let mut expected: Vec<&str> = bundled.iter().map(String::as_str).collect();
+    expected.extend([
+        "plugin my-tiler: on, path /opt/t.so, watch",
+        "plugin night-tint: off",
+        "plugin clock: on, command uv run clock.py, isolate",
+    ]);
+    assert_eq!(plugin_lines(&stdout), expected, "{stdout}");
+
+    let run = validate(root.path(), &["--json"]);
+    assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&run.stdout).expect("JSON");
+    let names: Vec<&str> = json["plugins"]
+        .as_array()
+        .expect("a list of plugins")
+        .iter()
+        .map(|plugin| plugin["name"].as_str().expect("a name"))
+        .collect();
+    let mut expected: Vec<&str> = gnoblin_kdl::BUNDLED.to_vec();
+    expected.extend(["my-tiler", "night-tint", "clock"]);
+    assert_eq!(names, expected);
+    assert_eq!(json["plugins"][gnoblin_kdl::BUNDLED.len() + 1]["enabled"], false);
 }

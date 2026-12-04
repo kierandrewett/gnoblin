@@ -835,6 +835,13 @@ impl Document {
         }
     }
 
+    /// Every plugin the document sets up and every bundled one, in load order (see [`gnoblin_kdl::PluginSet`]). A document whose
+    /// files could not be read has the bundled plugins alone.
+    #[must_use]
+    pub fn plugin_set(&self) -> gnoblin_kdl::PluginSet {
+        gnoblin_kdl::PluginSet::new(&self.plugins, BUNDLED)
+    }
+
     /// A problem of validation with the place its setting was written in front of it.
     #[must_use]
     pub fn describe(&self, problem: &Problem) -> String {
