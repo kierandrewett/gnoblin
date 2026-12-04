@@ -285,6 +285,8 @@ pub(crate) struct DragState {
     pub(crate) frame: FrameId,
     pub(crate) last_press: Option<f64>,
     pub(crate) from: Option<(f64, f64)>,
+    /// The press became the window policy's move drag: the pointer went far enough from it.
+    pub(crate) moving: bool,
 }
 
 /// How the window's close fades: when to close it, and when to bring it back if it stayed.
@@ -377,6 +379,7 @@ impl FrameWorld {
                 frame,
                 last_press: None,
                 from: None,
+                moving: false,
             },
         );
         self.next_drag
