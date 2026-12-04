@@ -1,0 +1,199 @@
+//! A `buffer`'s `pixels` is one picture a plugin rendered: the tree takes one that decodes, at any size up to the core
+//! ABI's cap, refuses one that does not, echoes it without its rows and damages what it says changed.
+
+use gnoblin_core_abi as abi;
+use gnoblin_render::scene_ids::{Actor, COMPOSITOR_ID_BASE};
+use gnoblin_render::transaction::{
+    ClassInfo, Code, MAX_BYTES, PropertyInfo, TreeChange, TreeOp, TreeTransaction, TreeValue, ValueType,
+    validate_and_apply,
+};
+use gnoblin_render::{NodeSpec, OutputId, Scene};
+use gnoblin_types::{NodeId, Rect};
+
+/// The schema: a `buffer` with `pixels` and a `node` with a bytes property that is not a picture.
+struct Table;
+
+impl ClassInfo for Table {
+    fn has_class(&self, class: &str) -> bool {
+        matches!(class, "buffer" | "node")
+    }
+
+    fn property(&self, class: &str, key: &str) -> Option<PropertyInfo> {
+        let kind = match (class, key) {
+            ("buffer", "pixels") | ("node", "blob") => ValueType::Bytes,
+            ("buffer" | "node", "width" | "height") => ValueType::Double,
+            ("buffer", "label") => ValueType::Text,
+            _ => return None,
+        };
+        Some(PropertyInfo {
+            kind,
+            readonly: false,
+            animated: false,
+        })
+    }
+
+    fn has_method(&self, _class: &str, _method: &str) -> bool {
+        false
+    }
+}
+
+fn id(raw: u64) -> NodeId {
+    NodeId::new(raw)
+}
+
+fn scene() -> Scene {
+    let mut scene = Scene::new();
+    let root = id(COMPOSITOR_ID_BASE | 1);
+    scene
+        .insert(root, NodeSpec::new(Rect::new(0, 0, 100, 100)))
+        .expect("the root");
+    scene.set_class(root, Some("node".into())).expect("the root's class");
+    scene.set_root(Some(root)).expect("the root is named");
+    scene.set_output(OutputId::new(0), Rect::new(0, 0, 100, 100));
+    scene
+}
+
+/// Makes a buffer of `width` by `height` logical pixels at (10, 20) under the root.
+fn make(raw: u64, width: f64, height: f64) -> Vec<TreeOp> {
+    vec![
+        TreeOp::New {
+            class: "buffer".into(),
+            id: id(raw),
+        },
+        TreeOp::Insert {
+            node: id(raw),
+            parent: id(COMPOSITOR_ID_BASE | 1),
+            index: None,
+        },
+        set(raw, "width", TreeValue::Double(width)),
+        set(raw, "height", TreeValue::Double(height)),
+    ]
+}
+
+fn set(node: u64, key: &str, value: TreeValue) -> TreeOp {
+    TreeOp::Set {
+        node: id(node),
+        key: key.into(),
+        value,
+        timing: None,
+    }
+}
+
+/// A `pixels` value: the header, `damage` and `width * height` pixels of `fill`.
+fn picture(width: u32, height: u32, damage: &[[u32; 4]], fill: u8) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [abi::BUFFER_MAGIC, width, height, damage.len() as u32]
+        .into_iter()
+        .chain(damage.iter().flatten().copied())
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    bytes.resize(bytes.len() + width as usize * height as usize * 4, fill);
+    bytes
+}
+
+fn apply(scene: &mut Scene, ops: Vec<TreeOp>) -> Result<Vec<TreeChange>, Code> {
+    validate_and_apply(scene, &Table, Actor::Plugin, TreeTransaction::new(ops))
+        .map(|applied| applied.changes)
+        .map_err(|refusal| refusal.code)
+}
+
+#[test]
+fn a_picture_is_kept_whole_and_echoed_without_its_rows() {
+    let mut scene = scene();
+    let mut ops = make(10, 4.0, 2.0);
+    let bytes = picture(8, 4, &[], 7);
+    ops.push(set(10, "pixels", TreeValue::Bytes(bytes.clone())));
+    let changes = apply(&mut scene, ops).expect("applies");
+    let header = bytes[..abi::BUFFER_HEADER_LEN as usize].to_vec();
+    assert!(changes.iter().any(|change| matches!(
+        change,
+        TreeChange::Set { node, key, value: TreeValue::Bytes(echoed) } if *node == id(10) && key == "pixels" && *echoed == header
+    )));
+    assert_eq!(
+        scene.pixels(id(10)),
+        Some(bytes.as_slice()),
+        "the scene draws the whole picture"
+    );
+    assert_eq!(
+        scene.bytes(id(10), "pixels"),
+        Some(header.as_slice()),
+        "a snapshot reads the header"
+    );
+}
+
+#[test]
+fn a_picture_may_be_larger_than_other_bytes_and_not_larger_than_the_cap() {
+    let mut scene = scene();
+    let mut ops = make(10, 100.0, 100.0);
+    // 600 by 600 is 1.4 MB: over the cap of every other byte value.
+    let large = picture(600, 600, &[], 1);
+    assert!(large.len() > MAX_BYTES);
+    ops.push(set(10, "pixels", TreeValue::Bytes(large)));
+    apply(&mut scene, ops).expect("a picture over MAX_BYTES is taken");
+    let blob = vec![0u8; MAX_BYTES + 1];
+    assert_eq!(
+        apply(
+            &mut scene,
+            vec![set(COMPOSITOR_ID_BASE | 1, "blob", TreeValue::Bytes(blob))]
+        ),
+        Err(Code::TooLarge),
+        "any other byte value keeps its cap"
+    );
+    let too_large = picture(abi::BUFFER_MAX_SIDE, 1100, &[], 0);
+    assert!(too_large.len() as u64 > abi::BUFFER_MAX_BYTES);
+    assert_eq!(
+        apply(&mut scene, vec![set(10, "pixels", TreeValue::Bytes(too_large))]),
+        Err(Code::TooLarge)
+    );
+}
+
+#[test]
+fn a_value_that_is_not_a_picture_is_refused_and_the_buffer_keeps_its_picture() {
+    let mut scene = scene();
+    let mut ops = make(10, 4.0, 2.0);
+    let kept = picture(4, 2, &[], 3);
+    ops.push(set(10, "pixels", TreeValue::Bytes(kept.clone())));
+    apply(&mut scene, ops).expect("applies");
+    let mut short = picture(4, 2, &[], 3);
+    short.pop();
+    for bad in [b"not a picture".to_vec(), short, picture(4, 2, &[[3, 0, 2, 1]], 0)] {
+        assert_eq!(
+            apply(&mut scene, vec![set(10, "pixels", TreeValue::Bytes(bad))]),
+            Err(Code::BadValue)
+        );
+    }
+    assert_eq!(scene.pixels(id(10)), Some(kept.as_slice()));
+    apply(&mut scene, vec![set(10, "pixels", TreeValue::Bytes(Vec::new()))]).expect("empty shows nothing");
+    assert_eq!(scene.pixels(id(10)), None);
+}
+
+#[test]
+fn a_picture_of_the_same_size_damages_only_what_it_names() {
+    let mut scene = scene();
+    // 20 by 10 logical pixels at the root's origin, drawn from a picture of twice that.
+    let mut ops = make(10, 20.0, 10.0);
+    ops.push(set(10, "pixels", TreeValue::Bytes(picture(40, 20, &[], 1))));
+    apply(&mut scene, ops).expect("applies");
+    let _ = scene.take_damage();
+
+    apply(
+        &mut scene,
+        vec![set(10, "pixels", TreeValue::Bytes(picture(40, 20, &[[4, 2, 8, 6]], 2)))],
+    )
+    .expect("applies");
+    let damage = scene.take_damage();
+    let rects: Vec<Rect> = damage.outputs.iter().flat_map(|output| output.rects.clone()).collect();
+    assert_eq!(rects, vec![Rect::new(2, 1, 4, 3)], "the damage, in logical pixels");
+
+    apply(
+        &mut scene,
+        vec![set(10, "pixels", TreeValue::Bytes(picture(20, 10, &[[0, 0, 1, 1]], 3)))],
+    )
+    .expect("applies");
+    let damage = scene.take_damage();
+    let rects: Vec<Rect> = damage.outputs.iter().flat_map(|output| output.rects.clone()).collect();
+    assert_eq!(
+        rects,
+        vec![Rect::new(0, 0, 20, 10)],
+        "a new size damages the whole buffer"
+    );
+}

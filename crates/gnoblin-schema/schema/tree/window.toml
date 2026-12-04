@@ -128,6 +128,13 @@ since = "0.2.0"
 name = "kill"
 since = "0.2.0"
 
+# Ask for the window's menu at the pointer, as the client's `xdg_toplevel.show_window_menu` does: the plugin that holds
+# the tree hears it as the window's `request` event `menu` with the pointer's place. A frame's menu button calls it, so
+# the plugin that shows the menu answers a titlebar and a client alike.
+[[object.method]]
+name = "show_menu"
+since = "0.2.0"
+
 # Who draws the window's frame, as the compositor negotiated it: `client` (the client draws its own title bar and
 # borders, as a GTK or Qt window does with `xdg-decoration` client-side, or with no decoration protocol at all), `server`
 # (the plugin draws the frame: the compositor told the client server-side, or the window is an X11 one with no frame of

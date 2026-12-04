@@ -14,6 +14,8 @@ gnoblin-secret.workspace = true
 # the output identity and the named `unsupported-3d` refusal are shared with
 # every other crate.
 gnoblin-types.workspace = true
+# The layout of a `buffer` node's `pixels` (`BUFFER_MAGIC` and its limits): the plugin's SDK writes it, `pixels` reads it.
+gnoblin-core-abi.workspace = true
 # The engine's named logger (`gnoblin_log::logger!`).
 gnoblin-animation = { path = "../gnoblin-animation" }
 gnoblin-log = { path = "../gnoblin-log" }

@@ -22,7 +22,7 @@ use gnoblin_types::{NodeId, OutputId, Rect, WindowId};
 use gnoblin_wayland_types::window::WindowRequest;
 use gnoblin_wm_api::WindowState;
 
-use crate::observation::WindowChangeRefusal;
+use crate::observation::{MenuAnchor, MenuSource, WindowChangeRefusal};
 use crate::state::{Managed, set_flag, x11_geometry};
 use crate::tree_frame::TreeRequest;
 use crate::{State, log};
@@ -201,7 +201,8 @@ impl State {
     }
 
     /// Runs the method calls the plugin made on window nodes. `close` asks the client to close, and the client
-    /// decides whether it exits. `kill` ends its process.
+    /// decides whether it exits. `kill` ends its process. `show_menu` asks for the window menu at the pointer, as the
+    /// client's own request does.
     pub(crate) fn run_window_calls(&mut self, calls: Vec<TreeCall>) {
         for call in calls {
             let Some(window) = self.composer.window_of_node(call.node) else {
@@ -213,6 +214,11 @@ impl State {
                 }
                 "kill" => {
                     self.kill_window(window);
+                }
+                "show_menu" => {
+                    let at = self.pointer_position;
+                    let anchor = MenuAnchor::point(at.x.round() as i32, at.y.round() as i32);
+                    self.request_window_menu(window, anchor, MenuSource::Extension);
                 }
                 other => log::trace!(area = "toplevel", %window, method = other, "a window call nothing answers"),
             }

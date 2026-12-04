@@ -381,6 +381,22 @@ abi_consts! {
     pub const ADOPTED: i32 = 1;
     /// `node_adopt` flag: the node dies with its generation unless the next one adopts it during its `init`.
     pub const NODE_FLAG_EPHEMERAL: u32 = 1;
+
+    /// The first four bytes of a `buffer` node's `pixels` value: `GBUF`, read as a little-endian `u32`.
+    ///
+    /// The value is one picture: a header of [`BUFFER_HEADER_LEN`] bytes (this magic, the width, the height and the count
+    /// of damage rectangles, each a little-endian `u32`), then that many rectangles (`x`, `y`, `width`, `height`, each a
+    /// little-endian `u32`, in buffer pixels), then `width * height` pixels of premultiplied RGBA8, top left first, rows
+    /// packed at `width * 4` bytes. A count of zero damages the whole picture.
+    pub const BUFFER_MAGIC: u32 = u32::from_le_bytes(*b"GBUF");
+    /// The length of a `pixels` header, before the damage rectangles.
+    pub const BUFFER_HEADER_LEN: u32 = 16;
+    /// The longest side of a `buffer` picture, in pixels.
+    pub const BUFFER_MAX_SIDE: u32 = 8192;
+    /// The most damage rectangles one `pixels` value may name.
+    pub const BUFFER_MAX_DAMAGE: u32 = 64;
+    /// The largest `pixels` value, header and damage included: 32 MiB.
+    pub const BUFFER_MAX_BYTES: u64 = 32 * 1024 * 1024;
 }
 
 abi_structs! {

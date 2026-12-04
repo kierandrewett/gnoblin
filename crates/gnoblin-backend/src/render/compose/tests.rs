@@ -3091,6 +3091,98 @@ fn canvas_layers(composer: &mut Composer, output: OutputId) -> Vec<(Rect, f32, A
         .collect()
 }
 
+/// A `pixels` value of `width` by `height` pixels, each `rgba`: the `GBUF` header with no damage, then the rows.
+fn picture_of(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for _ in 0..width * height {
+        bytes.extend_from_slice(&rgba);
+    }
+    bytes
+}
+
+/// Adds a `buffer` node at `rect` under the root holding `pixels`.
+fn add_buffer(composer: &mut Composer, buffer: NodeId, rect: Rect, pixels: Vec<u8>) {
+    composer.with_scene(|scene| {
+        scene.insert(buffer, NodeSpec::new(rect)).expect("a buffer node");
+        scene
+            .set_class(buffer, Some(member::class::BUFFER.to_owned()))
+            .expect("the buffer's class");
+        scene.set_pixels(buffer, pixels).expect("the buffer's picture");
+    });
+}
+
+#[test]
+fn a_buffer_draws_the_plugins_pixels_over_its_logical_rectangle() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(5, 6, 20, 10),
+        picture_of(40, 20, [0, 90, 0, 255]),
+    );
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers.len(), 1);
+    let (dst, opacity, image) = &layers[0];
+    assert_eq!(*dst, Rect::new(5, 6, 20, 10), "drawn over the node's logical rectangle");
+    assert_eq!(*opacity, 1.0);
+    assert_eq!(image.size(), Size::new(40, 20), "at the picture's own size");
+    assert_eq!(image.pixel(Point::new(39, 19)), Some([0, 90, 0, 255]));
+
+    // A new picture replaces it; a resize of the node alone keeps the picture the plugin gave.
+    let first = composer.canvas_picture(buffer).expect("drawn");
+    composer.with_scene(|scene| scene.set_bounds(buffer, Rect::new(5, 6, 30, 10)).expect("resized"));
+    let _ = canvas_layers(&mut composer, output);
+    assert!(Arc::ptr_eq(&first, &composer.canvas_picture(buffer).expect("drawn")));
+    composer.with_scene(|scene| {
+        scene
+            .set_pixels(buffer, picture_of(30, 10, [1, 2, 3, 255]))
+            .expect("a new picture")
+    });
+    let layers = canvas_layers(&mut composer, output);
+    assert_eq!(layers[0].2.size(), Size::new(30, 10));
+    composer.with_scene(|scene| scene.set_pixels(buffer, Vec::new()).expect("no picture"));
+    assert!(
+        canvas_layers(&mut composer, output).is_empty(),
+        "an empty buffer draws nothing"
+    );
+}
+
+#[test]
+fn a_buffer_is_told_the_scale_of_the_output_it_is_on() {
+    let (mut composer, output) = screen();
+    let buffer = NodeId::new(1);
+    add_buffer(
+        &mut composer,
+        buffer,
+        Rect::new(0, 0, 10, 10),
+        picture_of(10, 10, [0; 4]),
+    );
+    let _ = canvas_layers(&mut composer, output);
+    let scale = |composer: &mut Composer| {
+        composer.with_scene(|scene| match scene.value(buffer, member::buffer::BUFFER_SCALE) {
+            Some(TreeValue::Double(scale)) => *scale,
+            other => panic!("buffer_scale is {other:?}"),
+        })
+    };
+    assert_eq!(scale(&mut composer), 1.0);
+    composer.set_output_scale(output, Scale::new(3, 2));
+    let _ = canvas_layers(&mut composer, output);
+    assert_eq!(scale(&mut composer), 1.5);
+    let changes = composer.take_tree_changes();
+    assert!(
+        changes.iter().any(|change| matches!(
+            change,
+            TreeChange::Set { node, key, value: TreeValue::Double(scale) }
+                if *node == buffer && key == member::buffer::BUFFER_SCALE && *scale == 1.5
+        )),
+        "the new scale is published: {changes:?}"
+    );
+}
+
 #[test]
 fn a_canvas_draws_its_painted_content_where_it_sits() {
     let (mut composer, output) = screen();

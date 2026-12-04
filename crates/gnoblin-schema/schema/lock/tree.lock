@@ -9,6 +9,31 @@
 # to the version that ships, and from then on its entries are frozen.
 released none
 
+member | buffer.buffer_scale | property double ro | 0.2.0
+member | buffer.clip | property bool rw | 0.2.0
+member | buffer.corner_radius | property double rw,animated | 0.2.0
+member | buffer.destroyed | signal () | 0.2.0
+member | buffer.effects | property list<object:effect> rw | 0.2.0
+member | buffer.height | property double rw,animated | 0.2.0
+member | buffer.id | property uint ro | 0.2.0
+member | buffer.input | property bool rw | 0.2.0
+member | buffer.input_mode | property string rw | 0.2.0
+member | buffer.label | property string rw | 0.2.0
+member | buffer.name | property string rw | 0.2.0
+member | buffer.opacity | property double rw,animated | 0.2.0
+member | buffer.parent | property object:node ro | 0.2.0
+member | buffer.pixels | property bytes rw | 0.2.0
+member | buffer.placement | property string rw | 0.2.0
+member | buffer.rotation | property list<double> rw,animated | 0.2.0
+member | buffer.scale | property list<double> rw,animated | 0.2.0
+member | buffer.secure | property bool rw | 0.2.0
+member | buffer.skipped | property list<string> ro | 0.2.0
+member | buffer.tags | property list<string> rw | 0.2.0
+member | buffer.visible | property bool rw | 0.2.0
+member | buffer.width | property double rw,animated | 0.2.0
+member | buffer.x | property double rw,animated | 0.2.0
+member | buffer.y | property double rw,animated | 0.2.0
+member | buffer.z | property double rw,animated | 0.2.0
 member | camera.clip | property bool rw | 0.2.0
 member | camera.corner_radius | property double rw,animated | 0.2.0
 member | camera.destroyed | signal () | 0.2.0
@@ -463,6 +488,7 @@ member | window.report_presented | property bool rw | 0.2.0
 member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0
 member | window.secure | property bool rw | 0.2.0
+member | window.show_menu | method () | 0.2.0
 member | window.skipped | property list<string> ro | 0.2.0
 member | window.tags | property list<string> rw | 0.2.0
 member | window.tiled | property bool rw | 0.2.0
@@ -475,6 +501,7 @@ member | window.x | property double rw,animated | 0.2.0
 member | window.y | property double rw,animated | 0.2.0
 member | window.z | property double rw,animated | 0.2.0
 
+object | buffer | base node | 0.2.0
 object | camera | base node | 0.2.0
 object | canvas | base node | 0.2.0
 object | change | base none record | 0.2.0

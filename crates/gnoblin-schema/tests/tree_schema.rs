@@ -33,6 +33,7 @@ const CLASSES: &[&str] = &[
     "surface",
     "window",
     "canvas",
+    "buffer",
     "view",
     "screen",
     "camera",
@@ -42,7 +43,7 @@ const CLASSES: &[&str] = &[
 ];
 
 #[test]
-fn the_ten_classes_exist_in_the_tree_namespace() {
+fn the_classes_exist_in_the_tree_namespace() {
     let catalog = stock();
     for class in CLASSES {
         object(&catalog, class);
@@ -57,6 +58,7 @@ fn the_classes_derive_as_node_core_says() {
         ("surface", Some("node")),
         ("window", Some("node")),
         ("canvas", Some("node")),
+        ("buffer", Some("node")),
         ("view", Some("node")),
         ("screen", Some("view")),
         ("camera", Some("node")),

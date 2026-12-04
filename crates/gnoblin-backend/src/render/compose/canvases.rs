@@ -1,4 +1,5 @@
-//! Canvases: the picture of each Canvas node, painted from its `content`, and the layers that draw it.
+//! Canvases and buffers: the picture of each Canvas node, painted from its `content`, and of each `buffer` node, the
+//! pixels a plugin rendered, and the layers that draw them.
 //!
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields.
 
@@ -37,14 +38,22 @@ impl Composer {
             };
             let size = Size::new(bounds.width, bounds.height);
             let scale = self.canvas_scale(canvas);
-            if self
-                .canvases
-                .get(&canvas)
-                .is_some_and(|picture| picture.revision == revision && picture.size == size && picture.scale == scale)
-            {
+            let buffer = self.scene.class(canvas) == Some(member::class::BUFFER);
+            if buffer {
+                // The plugin renders at the scale it is told; the compositor only draws what it was handed.
+                self.write(canvas, member::buffer::BUFFER_SCALE, TreeValue::Double(scale.as_f64()));
+            }
+            if self.canvases.get(&canvas).is_some_and(|picture| {
+                // A buffer's picture is its pixels whatever its size; a canvas is painted at its size and scale.
+                picture.revision == revision && (buffer || (picture.size == size && picture.scale == scale))
+            }) {
                 continue;
             }
-            let image = self.paint_canvas(canvas, size, scale);
+            let image = if buffer {
+                self.buffer_image(canvas)
+            } else {
+                self.paint_canvas(canvas, size, scale)
+            };
             // The picture is new pixels, under the key the canvas has had since it was made.
             let mut track = self
                 .canvases
@@ -110,11 +119,23 @@ impl Composer {
         .map(Arc::new)
     }
 
-    /// Every Canvas node in the scene.
+    /// The image of a `buffer`'s pixels, or `None` when it holds none. The tree checked the picture when it was written.
+    pub(super) fn buffer_image(&self, buffer: NodeId) -> Option<Arc<Image>> {
+        let bytes = self.scene.pixels(buffer)?;
+        let picture = gnoblin_render::pixels::decode(bytes).ok()?;
+        Image::new(
+            Size::new(picture.width, picture.height),
+            picture.width as usize * 4,
+            picture.rows.to_vec(),
+        )
+        .map(Arc::new)
+    }
+
+    /// Every Canvas and `buffer` node in the scene.
     pub(super) fn canvas_nodes(&self) -> BTreeSet<NodeId> {
         self.scene
             .node_ids()
-            .filter(|node| self.scene.class(*node) == Some("canvas"))
+            .filter(|node| matches!(self.scene.class(*node), Some("canvas" | member::class::BUFFER)))
             .collect()
     }
 
@@ -141,7 +162,10 @@ impl Composer {
                 .iter()
                 .rev()
                 .copied()
-                .filter(|child| self.scene.behind(*child) == Some(true) && self.scene.class(*child) == Some("canvas"))
+                .filter(|child| {
+                    self.scene.behind(*child) == Some(true)
+                        && matches!(self.scene.class(*child), Some("canvas" | member::class::BUFFER))
+                })
                 .collect();
             while let Some(next) = pending.pop() {
                 nodes.push(next);

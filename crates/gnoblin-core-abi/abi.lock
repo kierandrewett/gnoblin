@@ -143,6 +143,11 @@ const | UI_REFUSED | i32 = 16 | 1.0
 const | STATE_MAX_BYTES | u64 = 16777216 | 1.0
 const | ADOPTED | i32 = 1 | 1.0
 const | NODE_FLAG_EPHEMERAL | u32 = 1 | 1.0
+const | BUFFER_MAGIC | u32 = 1179992647 | 1.0
+const | BUFFER_HEADER_LEN | u32 = 16 | 1.0
+const | BUFFER_MAX_SIDE | u32 = 8192 | 1.0
+const | BUFFER_MAX_DAMAGE | u32 = 64 | 1.0
+const | BUFFER_MAX_BYTES | u64 = 33554432 | 1.0
 
 alias | GnoblinCtx | u64 | 1.0
 alias | GnoblinReg | u64 | 1.0
