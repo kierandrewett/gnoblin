@@ -1401,6 +1401,12 @@ const MOD_SUPER: u32 = 1 << 6;
 /// The `Shift` bit of an xkb modifier mask.
 const MOD_SHIFT: u32 = 1;
 
+/// The `Mod1` bit of an xkb modifier mask, which `pc+us` gives the Alt keys.
+const MOD_ALT: u32 = 1 << 3;
+
+/// The kernel's code of the left Alt key.
+const KEY_LEFTALT: u32 = 56;
+
 /// The kernel's code of the left Shift key.
 const KEY_LEFTSHIFT: u32 = 42;
 
@@ -1489,6 +1495,17 @@ impl Typist {
         self.keyboard.modifiers(0, 0, 0, 0);
         self.key(KEY_LEFTSHIFT, false);
         self.key(KEY_LEFTMETA, false);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Presses `Alt` and `key` together and lets both go.
+    pub fn alt_plus(&mut self, key: u32) {
+        self.key(KEY_LEFTALT, true);
+        self.keyboard.modifiers(MOD_ALT, 0, 0, 0);
+        self.key(key, true);
+        self.key(key, false);
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTALT, false);
         self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
     }
 
