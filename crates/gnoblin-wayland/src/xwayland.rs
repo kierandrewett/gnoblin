@@ -258,8 +258,9 @@ impl Running {
     /// Advances the session: starts it, watches it and fails it.
     fn advance(&mut self, handle: &LoopHandle<'static, State>, state: &mut State, now: Instant) {
         if let Some(process) = self.process.as_mut() {
-            // A dead instance is noticed by the X11 window manager's disconnect, and a
-            // start that never answers is noticed by the deadline.
+            // A dead instance is noticed by the X11 window manager's disconnect, one that
+            // exits before it is ready by its Wayland client going, and a start that never
+            // answers by the deadline.
             if self.dead {
                 self.fail(state, now, "the X11 connection closed");
                 return;
@@ -269,7 +270,18 @@ impl Running {
                     self.ready(handle, state, socket, now);
                 }
                 Ok(None) => {
-                    if self.deadline.is_some_and(|deadline| now >= deadline) {
+                    // The server's end of the readiness pipe reads as "not yet" once it has
+                    // exited too, so its Wayland connection is what says it is gone.
+                    let exited = self.client_id.as_ref().is_some_and(|id| {
+                        state
+                            .display_handle
+                            .backend_handle()
+                            .get_client_data(id.clone())
+                            .is_err()
+                    });
+                    if exited {
+                        self.fail(state, now, "the server exited before it was ready");
+                    } else if self.deadline.is_some_and(|deadline| now >= deadline) {
                         self.fail(state, now, "the server did not become ready in time");
                     }
                 }

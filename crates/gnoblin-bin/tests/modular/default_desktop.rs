@@ -205,6 +205,130 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
     }
 }
 
+/// How long the guardian holds an autostart entry for a display (`DISPLAY_WAIT` in `gnoblin-session`).
+const DISPLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What an autostart entry of a session of the built-in desktop is given for X11, with the `PATH` `path` makes under the home's
+/// root and an X server of the host (`:4242`) in the environment the session starts from: the `DISPLAY` the entry got (empty for
+/// none) and how long after the guardian accepted the configuration the entry started.
+fn autostart_display(path: impl FnOnce(&std::path::Path) -> String) -> (Gnoblin, String, std::time::Duration) {
+    let prefix = Prefix::new();
+    prefix.install_desktop();
+    let home = Home::new();
+    let marker = home.root().join("display");
+    let part = home.root().join("display.part");
+    home.write(
+        "config/gnoblin/config.kdl",
+        &format!(
+            "autostart {{\n    probe {{\n        command \"/bin/sh\" \"-c\" \"printf %s \\\"${{DISPLAY-}}\\\" > '{}' && mv '{}' '{}'\"\n    }}\n}}\n",
+            part.display(),
+            part.display(),
+            marker.display()
+        ),
+    );
+    let path = path(home.root());
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("PATH", &path)
+        .with_env("DISPLAY", ":4242");
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    let accepted = session.wait_log("the guardian accepts the configuration", |line| {
+        line.contains("[guardian] configuration revision 0 accepted")
+    });
+    let started = session.wait_log("the probe starts", |line| line.contains("[guardian] started probe ("));
+    session.wait_for("the probe wrote its DISPLAY", |_| marker.exists());
+    let display = std::fs::read_to_string(&marker).expect("the probe's DISPLAY");
+    assert!(
+        !session.log_text().contains("starts without DISPLAY"),
+        "the probe was held until DISPLAY_WAIT ran out: {}",
+        session.log_text()
+    );
+    (session, display, started.at.saturating_duration_since(accepted.at))
+}
+
+/// A `PATH` of a directory that links every program of `/usr/bin` and `/bin` but `Xwayland`, made under `root`.
+fn path_without_xwayland(root: &std::path::Path) -> String {
+    let directory = root.join("no-xwayland");
+    std::fs::create_dir_all(&directory).expect("the directory");
+    for system in ["/usr/bin", "/bin"] {
+        for entry in std::fs::read_dir(system)
+            .expect("the system's programs")
+            .filter_map(Result::ok)
+        {
+            let name = entry.file_name();
+            let link = directory.join(&name);
+            if name != "Xwayland" && !link.exists() {
+                std::os::unix::fs::symlink(entry.path(), link).expect("a link");
+            }
+        }
+    }
+    directory.display().to_string()
+}
+
+/// With an Xwayland on `PATH` that runs, an autostart entry waits for the session's X server and is given its `DISPLAY`, not the
+/// host's.
+#[test]
+fn with_xwayland_an_autostart_entry_gets_the_session_display() {
+    let (mut session, display, _) = autostart_display(|_| {
+        format!(
+            "/home/node/xwl-e2efix/root/usr/bin:{}",
+            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned())
+        )
+    });
+    let number = display.strip_prefix(':').and_then(|number| number.parse::<u32>().ok());
+    assert!(
+        number.is_some() && display != ":4242",
+        "the probe got {display:?}, not the session's display: {}",
+        session.log_text()
+    );
+    // The session's X server listens on that display.
+    let socket = format!("/tmp/.X11-unix/X{}", number.unwrap_or_default());
+    assert!(
+        std::path::Path::new(&socket).exists(),
+        "no X server listens on {display} ({socket}): {}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// With no Xwayland on `PATH` there is no X11, so an autostart entry starts at once, without `DISPLAY`.
+#[test]
+fn without_xwayland_an_autostart_entry_starts_at_once_without_display() {
+    let (mut session, display, waited) = autostart_display(path_without_xwayland);
+    assert_eq!(display, "", "{}", session.log_text());
+    assert!(
+        waited < DISPLAY_WAIT / 2,
+        "the probe started {waited:?} after the configuration was accepted"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// With an Xwayland that fails, the compositor reports X11 off, so an autostart entry starts promptly, without `DISPLAY`, well
+/// before `DISPLAY_WAIT` runs out.
+#[test]
+fn with_a_failing_xwayland_an_autostart_entry_starts_promptly_without_display() {
+    let (mut session, display, waited) = autostart_display(|root| {
+        // It answers `-help` as a current Xwayland does, so the session starts it, and then exits 1.
+        let directory = root.join("failing-xwayland");
+        std::fs::create_dir_all(&directory).expect("the directory");
+        let binary = directory.join("Xwayland");
+        std::fs::write(
+            &binary,
+            "#!/bin/sh\ncase \"$1\" in -help) echo '-byteswappedclients'; exit 0;; esac\nexit 1\n",
+        )
+        .expect("the fake Xwayland");
+        std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("its mode");
+        format!("{}:{}", directory.display(), path_without_xwayland(root))
+    });
+    assert_eq!(display, "", "{}", session.log_text());
+    assert!(
+        waited < DISPLAY_WAIT / 2,
+        "the probe started {waited:?} after the configuration was accepted"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
 /// Whether some canvas of the tree paints `text`.
 fn paints(session: &Gnoblin, text: &str) -> bool {
     snapshot(&session.ipc()).iter().any(|node| {
