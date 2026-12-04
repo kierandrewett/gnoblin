@@ -24,7 +24,14 @@
 //! - **The buffer matches the configure that asked for it.** Size and scale come from
 //!   the parent, and [`plan`] decides the physical buffer size, the `wl_surface`
 //!   buffer scale and whether a viewport destination is needed to state the logical
-//!   size a fractional scale produces.
+//!   size a fractional scale produces. A size the session chose over the parent's is
+//!   [`exact_plan`]'s: the buffer is that many pixels, and the window takes the logical
+//!   size they make at the parent's scale. The scale the session composes at is the
+//!   output's own and may differ from the parent's: the buffer is the parent's pixels
+//!   either way, and only the session's layout inside it changes.
+//! - **A chosen refresh rate holds frames back.** An output whose refresh rate the
+//!   session chose presents no faster than that rate ([`NestedTarget::due`]); the
+//!   parent's frame callbacks still bound it from above.
 //!
 //! # Failure modes
 //!
@@ -37,6 +44,9 @@
 //!    destination: `tests::an_integral_scale_needs_no_viewport`,
 //!    `tests::a_fractional_scale_is_drawn_through_the_viewport` and
 //!    `tests::a_parent_without_a_viewport_falls_back_to_a_whole_scale`.
+//!    A size the session chose is shown one buffer pixel per parent pixel, and a parent
+//!    with no viewport that cannot do that refuses it:
+//!    `tests::a_chosen_size_is_drawn_at_its_own_pixels`.
 //! 3. **A parent that cannot scale gets buffers at the wrong size.** A `wl_surface`
 //!    older than version 3 has no buffer scale, so the plan draws at one physical
 //!    pixel per logical pixel: `tests::a_surface_without_a_buffer_scale_draws_at_one_to_one`.
@@ -59,6 +69,7 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::virtual_size;
@@ -213,6 +224,55 @@ pub(crate) fn plan(size: Size, scale: Scale, viewport: bool, buffer_scale: bool)
         buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
         destination: None,
     }
+}
+
+impl BufferPlan {
+    /// The logical size the parent shows the buffer at: the viewport's destination, or the buffer over its scale.
+    pub(crate) fn logical(&self) -> Size {
+        if let Some(destination) = self.destination {
+            return destination;
+        }
+        let steps = self
+            .buffer_scale
+            .and_then(|steps| u32::try_from(steps).ok())
+            .unwrap_or(1)
+            .max(1);
+        Size::new(self.physical.width / steps, self.physical.height / steps)
+    }
+}
+
+/// How a buffer of exactly `pixels` is shown on a parent surface at the parent's `scale`: what a size the session chose
+/// over the parent's configure becomes on the wire. The window takes [`BufferPlan::logical`], the size those pixels
+/// make at the parent's scale.
+///
+/// [`None`] when the parent cannot show the pixels one to one: it has no viewport, and they are not a whole number of
+/// its whole buffer scale.
+pub(crate) fn exact_plan(pixels: Size, scale: Scale, viewport: bool, buffer_scale: bool) -> Option<BufferPlan> {
+    if !buffer_scale {
+        // A surface with no buffer scale shows one buffer pixel per logical pixel, whatever its output's scale.
+        return Some(BufferPlan {
+            physical: pixels,
+            buffer_scale: None,
+            destination: None,
+        });
+    }
+    let steps = rounded_scale(scale);
+    let whole = scale.denominator() == 1 || !viewport;
+    if whole && pixels.width.is_multiple_of(steps) && pixels.height.is_multiple_of(steps) {
+        return Some(BufferPlan {
+            physical: pixels,
+            buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
+            destination: None,
+        });
+    }
+    viewport.then(|| {
+        let logical = scale.logical_size(pixels);
+        BufferPlan {
+            physical: pixels,
+            buffer_scale: Some(1),
+            destination: Some(Size::new(logical.width.max(1), logical.height.max(1))),
+        }
+    })
 }
 
 /// The physical extent of a logical one at a scale, rounded half up.
@@ -391,6 +451,13 @@ pub struct NestedTarget {
     format: wl_shm::Format,
     /// The buffer scale last stated to the parent, so a steady frame repeats nothing.
     buffer_scale: BufferScaleState,
+    /// How the buffers are shown on the parent's surface: their size, the buffer scale and the viewport destination.
+    plan: BufferPlan,
+    /// The shortest time between two presents, when the session chose the output's refresh rate; [`None`] paces the
+    /// output by the parent's frame callbacks alone.
+    interval: Option<Duration>,
+    /// When the last frame was committed to the parent.
+    presented_at: Option<Instant>,
     /// One row of packed slot pixels, so a frame with damage allocates nothing.
     scratch: Vec<u8>,
     /// Presentation through the parent's dmabuf import, where the parent offers one.
@@ -461,7 +528,7 @@ impl std::fmt::Debug for NestedTarget {
 }
 
 impl NestedTarget {
-    /// A target that presents `output` on `surface`.
+    /// A target that presents `output` on `surface`, with buffers shown on it as `plan` says.
     ///
     /// # Errors
     ///
@@ -477,25 +544,20 @@ impl NestedTarget {
         viewport: Option<WpViewport>,
         index: usize,
         output: Output,
+        plan: BufferPlan,
         kind: RendererKind,
         share: &mut GpuShare,
         gpu: Option<(zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, HostDmabuf, SharedPresenter)>,
     ) -> Result<Self, NestedError> {
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            viewport.is_some(),
-            surface.version() >= 3,
-        );
-        if planned.physical.width > MAX_EXTENT || planned.physical.height > MAX_EXTENT {
+        if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
-        let composed = composed_size(planned.physical, output.supersample);
+        let composed = composed_size(plan.physical, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         let renderer = AnyRenderer::new_sharing(kind, composed, share).map_err(NestedError::Render)?;
-        let pool = Pool::new(shm, qh, index, 1, planned.physical, format)?;
+        let pool = Pool::new(shm, qh, index, 1, plan.physical, format)?;
         let mut target = Self {
             output,
             renderer,
@@ -512,9 +574,12 @@ impl NestedTarget {
             unpresented: false,
             presents: 0,
             format,
-            buffer_scale: planned
+            buffer_scale: plan
                 .buffer_scale
                 .map_or(BufferScaleState::Unstated, BufferScaleState::Stated),
+            plan,
+            interval: None,
+            presented_at: None,
             scratch: Vec::new(),
             gpu: match gpu {
                 Some((global, host, presenter)) => GpuPath {
@@ -584,7 +649,8 @@ impl NestedTarget {
         self.renderer.footprint()
     }
 
-    /// Applies a new configure: the mode the output is in and the scale it composes at.
+    /// Applies a new configure: the mode the output is in, the scale it composes at, and how its buffers are shown on
+    /// the parent's surface.
     ///
     /// The buffer is replaced, so the whole output is damaged: the pixels the parent
     /// holds are the old size and cannot be reused.
@@ -596,23 +662,30 @@ impl NestedTarget {
     /// [`NestedError::Render`] when the renderer cannot resize. The old pool and buffer
     /// are kept on failure, so a parent that states an impossible size does not leave
     /// the output blank.
-    pub(crate) fn resize(&mut self, output: Output) -> Result<(), NestedError> {
+    pub(crate) fn resize(&mut self, output: Output, plan: BufferPlan) -> Result<(), NestedError> {
         if output.mode.width == 0 || output.mode.height == 0 {
             return Err(NestedError::NoFormat);
         }
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
-        let composed = composed_size(planned.physical, output.supersample);
+        if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
+            return Err(NestedError::NoFormat);
+        }
+        let composed = composed_size(plan.physical, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         // A configure that moves the buffer off the mode (the parent lost its viewport) cannot keep a factor.
         if !output.supersample.is_identity() {
-            Self::check_composition(&output, planned.physical, output.supersample)?;
+            Self::check_composition(&output, plan.physical, output.supersample)?;
+        }
+        if plan == self.plan && output.supersample == self.output.supersample {
+            // The buffers stay as they are: only the refresh rate, or the scale the session composes at inside them,
+            // changed. A new scale moves every logical pixel, so the whole output is drawn again.
+            let rescaled = output.scale != self.output.scale;
+            self.output = output;
+            if rescaled {
+                self.damage_whole();
+            }
+            return Ok(());
         }
         // The pool is created first and the renderer resized second: whichever step
         // fails, the target is left exactly as it was.
@@ -621,7 +694,7 @@ impl NestedTarget {
             &self.qh,
             self.index,
             self.pool.generation.wrapping_add(1),
-            planned.physical,
+            plan.physical,
             self.format,
         )?;
         if let Err(error) = self.renderer.resize(composed) {
@@ -631,6 +704,7 @@ impl NestedTarget {
         let previous = std::mem::replace(&mut self.pool, pool);
         previous.destroy();
         self.output = output;
+        self.plan = plan;
         self.ring = Ring::new(SLOTS);
         // The GPU buffers are the old size; the next frame makes new ones. A path that was retired stays retired.
         if let DmabufPath::Ring(ring) = std::mem::replace(&mut self.gpu.state, DmabufPath::Unbuilt) {
@@ -653,17 +727,11 @@ impl NestedTarget {
     ///
     /// [`NestedError::Supersample`] naming which of the three failed.
     pub(crate) fn check_supersample(&self, supersample: Scale) -> Result<(), NestedError> {
-        let planned = plan(
-            self.output.logical_size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
-        Self::check_composition(&self.output, planned.physical, supersample)
+        Self::check_composition(&self.output, self.plan.physical, supersample)
     }
 
     /// The rule of [`Self::check_supersample`] for an output and the buffer a parent's configure planned for it.
-    fn check_composition(output: &Output, buffer: Size, supersample: Scale) -> Result<(), NestedError> {
+    pub(crate) fn check_composition(output: &Output, buffer: Size, supersample: Scale) -> Result<(), NestedError> {
         if supersample.is_identity() {
             return Ok(());
         }
@@ -694,6 +762,18 @@ impl NestedTarget {
         self.output.supersample = supersample;
         self.damage_whole();
         Ok(())
+    }
+
+    /// Presents no faster than one frame each `interval`, or only as the parent's frame callbacks allow with [`None`].
+    pub(crate) fn set_interval(&mut self, interval: Option<Duration>) {
+        self.interval = interval;
+    }
+
+    /// When the next frame may be presented, while that is after `now`: the output's chosen refresh rate holds it back.
+    /// [`None`] when a frame may be presented now.
+    pub(crate) fn due(&self, now: Instant) -> Option<Instant> {
+        let next = self.presented_at?.checked_add(self.interval?)?;
+        (next > now).then_some(next)
     }
 
     /// The parent released one of this target's buffers.
@@ -1060,12 +1140,7 @@ impl Target for NestedTarget {
             self.damage.push(bounds);
         }
         self.surface.attach(Some(&buffer), 0, 0);
-        let planned = plan(
-            self.size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
+        let planned = self.plan;
         if let Some(buffer_scale) = planned.buffer_scale
             && self.buffer_scale != BufferScaleState::Stated(buffer_scale)
         {
@@ -1093,6 +1168,7 @@ impl Target for NestedTarget {
         // answers it.
         let _callback = self.surface.frame(&self.qh, OutputKey(self.index));
         self.surface.commit();
+        self.presented_at = Some(Instant::now());
         self.damage.clear();
         self.unpresented = false;
         self.frame = FrameWait::Awaiting;
@@ -1298,6 +1374,48 @@ mod tests {
         let planned = plan(LOGICAL, Scale::IDENTITY, false, true);
         assert_eq!(planned.physical, LOGICAL);
         assert_eq!(planned.buffer_scale, Some(1));
+    }
+
+    #[test]
+    fn a_chosen_size_is_drawn_at_its_own_pixels() {
+        let chosen = Size::new(1920, 1080);
+        let one = exact_plan(chosen, Scale::IDENTITY, true, true).expect("any size at scale one");
+        assert_eq!(
+            (one.physical, one.buffer_scale, one.destination),
+            (chosen, Some(1), None)
+        );
+        assert_eq!(one.logical(), chosen);
+
+        let two = exact_plan(chosen, Scale::integral(2), false, true).expect("an even size at scale two");
+        assert_eq!((two.physical, two.buffer_scale), (chosen, Some(2)));
+        assert_eq!(
+            two.logical(),
+            Size::new(960, 540),
+            "the window is the pixels over the parent's scale"
+        );
+
+        let half = exact_plan(chosen, Scale::new(3, 2), true, true).expect("a viewport states any size");
+        assert_eq!((half.physical, half.buffer_scale), (chosen, Some(1)));
+        assert_eq!(half.logical(), Size::new(1280, 720));
+
+        let odd = Size::new(1921, 1081);
+        assert_eq!(
+            exact_plan(odd, Scale::integral(2), true, true).map(|plan| (plan.physical, plan.destination)),
+            Some((odd, Some(Size::new(961, 541)))),
+            "an odd size at a whole scale goes through the viewport"
+        );
+        assert_eq!(
+            exact_plan(odd, Scale::integral(2), false, true),
+            None,
+            "without a viewport an odd size cannot be shown one to one at scale two"
+        );
+        assert_eq!(
+            exact_plan(odd, Scale::new(3, 2), false, true),
+            None,
+            "nor at three halves, which such a parent rounds to two"
+        );
+        let old = exact_plan(odd, Scale::integral(2), false, false).expect("a surface with no buffer scale");
+        assert_eq!((old.physical, old.logical()), (odd, odd));
     }
 
     #[test]
