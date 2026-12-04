@@ -42,6 +42,16 @@ const OWNER_PATHS: &[(&str, &str)] = &[
         "crates/gnoblin-proto/build.rs",
         "the owner socket's tree wire types are generated from the whole catalog",
     ),
+    (
+        "crates/gnoblin-render/src/tree_classes.rs",
+        "its unit tests read the `tree` classes themselves (`TreeClasses` is the owner's tree-transaction schema) from the \
+         same schema directory the compositor embeds; without `tree` there is nothing to check. Test-only, names and types only",
+    ),
+    (
+        "crates/gnoblin-testkit/src/compositor.rs",
+        "the fixture stands in for the owner compositor, so its `TreeClasses` must be built from the same full catalog the \
+         compositor embeds; a catalog without `tree` has no classes to validate writes against",
+    ),
 ];
 
 /// Whether a source line calls the full-catalog loader, as `Catalog::load_dir(` or
