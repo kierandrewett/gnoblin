@@ -599,10 +599,16 @@ impl State {
         self.desk_showing(workspace)?;
         let area = plan.cx.area;
         let moved_from = self.ws.get_mut(&workspace)?.begin_compute(area)?;
-        if moved_from.is_some() {
-            // When the work area changes, maximised windows fill it and floating windows move inside it.
+        if let Some(before) = moved_from {
+            // An area that only moved (its output moved, or the workspace went to an output of the same size) takes its windows with
+            // it, so they keep their place on the output and come back to it when the output moves back. Then, when the work area
+            // changes, maximised windows fill it and floating windows move inside it.
+            let moved = (before.width, before.height) == (area.width, area.height);
             for client in plan.cx.children.clone() {
                 if nodes::alive(&self.g, client) {
+                    if moved {
+                        self.shift_client(client, area.x - before.x, area.y - before.y);
+                    }
                     self.refit_client(client, &area);
                 }
             }

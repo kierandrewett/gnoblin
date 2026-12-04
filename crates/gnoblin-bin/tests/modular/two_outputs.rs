@@ -428,3 +428,53 @@ fn the_alert_of_a_window_that_stopped_answering_opens_on_the_output_the_window_i
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+#[test]
+fn the_windows_of_an_output_that_moves_and_moves_back_come_back_to_their_place() {
+    // gnoblin-fqof: NESTED-2 moved to y=200 took its windows down; moved back to y=0 it left them 200 px down.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _mover = open_on(session, &mut pointer, OUTPUT.0, "rider");
+    let before = window_of(session, "rider").expect("the window");
+    assert!(before.x >= f64::from(OUTPUT.0), "the window is on NESTED-2: {before:?}");
+    let (w, h) = (f64::from(OUTPUT.0), f64::from(OUTPUT.1));
+
+    session
+        .home()
+        .write("config/gnoblin/config.kdl", &config_at(200, DECLARED));
+    session.wait_for("NESTED-2 is 200 px down", |session| {
+        screens(session)
+            == [
+                ("NESTED-1".to_owned(), 0.0, 0.0, w, h),
+                ("NESTED-2".to_owned(), w, 200.0, w, h),
+            ]
+    });
+    session.wait_for(
+        "the window went down with NESTED-2, at the same place on it",
+        |session| {
+            window_of(session, "rider").is_some_and(|window| {
+                (window.x - before.x).abs() < 0.5
+                    && (window.y - (before.y + 200.0)).abs() < 0.5
+                    && (window.width, window.height) == (before.width, before.height)
+            })
+        },
+    );
+
+    session.home().write("config/gnoblin/config.kdl", &config(DECLARED));
+    session.wait_for("NESTED-2 is back at y 0", |session| {
+        screens(session)
+            == [
+                ("NESTED-1".to_owned(), 0.0, 0.0, w, h),
+                ("NESTED-2".to_owned(), w, 0.0, w, h),
+            ]
+    });
+    session.wait_for("the window is back at the place it had", |session| {
+        window_of(session, "rider").is_some_and(|window| {
+            (window.x - before.x).abs() < 0.5
+                && (window.y - before.y).abs() < 0.5
+                && (window.width, window.height) == (before.width, before.height)
+        })
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
