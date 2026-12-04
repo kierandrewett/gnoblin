@@ -1,8 +1,8 @@
 # Workspaces
 
-The [built-in desktop](/starting-gnoblin#the-built-in-desktop) has the workspaces that the `workspaces` section of
-[config.kdl](/guides/configuration-files) declares, in the order it declares them. With no `workspaces` section it has four,
-`1` to `4`.
+The bundled `workspace-switcher` [plugin](/plugins#bundled-plugins) makes the workspaces that the `workspaces` section of
+[config.kdl](/guides/configuration-files) declares, in the order it declares them. With no `workspaces` section it makes
+four, `1` to `4`.
 
 ## Declare the workspaces
 
@@ -23,24 +23,27 @@ workspaces {
 
 Each `workspace` node is one workspace:
 
-| Setting | Accepted values                                              | Default |
-| ------- | ------------------------------------------------------------ | ------- |
-| id      | The key after `workspace`: a non-empty string (required)     | none    |
-| `name`  | The name shown for it: 1 to 80 characters (required)         | none    |
+| Setting | Accepted values                                          | Default |
+| ------- | -------------------------------------------------------- | ------- |
+| id      | The key after `workspace`: a non-empty string (required) | none    |
+| `name`  | The name shown for it: 1 to 80 characters (required)     | none    |
 
 - The id is what rules, scripts and `gnoblinctl workspace list` use to name the workspace. Writing one id twice is an
   error that `gnoblinctl config validate` names.
 - A `workspaces` section with no `workspace` in it is an error: leave the section out to get the four stock workspaces.
 - The section is read when the session starts. Log out and back in after a change.
-- Each workspace of the built-in desktop is floating: windows stay where they are put.
+- Each workspace `workspace-switcher` makes is floating: windows stay where they are put.
 
 ## Switch workspaces
 
-| Input                           | What it does                                                           |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| `Super+1` to `Super+9`          | Shows the workspace at that position, in the order `config.kdl` declares them |
-| A three-finger swipe            | Slides to the next or the previous workspace                            |
-| The window menu's **Move to workspace** | Moves the window to another workspace                          |
+| Input                                   | What it does                                                                  |
+| --------------------------------------- | ----------------------------------------------------------------------------- |
+| `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order `config.kdl` declares them |
+| A three-finger swipe                    | Slides to the next or the previous workspace                                  |
+| The window menu's **Move to workspace** | Moves the window to another workspace                                         |
+
+The `workspace-switcher` plugin binds the keys and the `workspace-slide` plugin the swipe. Turn either off with
+`workspace-switcher false` or `workspace-slide false` in `config.kdl`.
 
 A key past the last workspace does nothing, so with three workspaces `Super+4` to `Super+9` are free for
 [shortcuts](/guides/shortcuts) of your own.
@@ -53,9 +56,9 @@ nothing of them is drawn and they take no pointer input until you come back.
 `Super+1` to `Super+9` act on the monitor under the pointer. When the workspace you ask for is already shown on another
 monitor, it stays there and the keyboard moves to that monitor. Nothing swaps, so each monitor keeps what it shows.
 
-## Workspaces in a shell module
+## Workspaces in a plugin
 
-A [shell module](/starting-gnoblin#run-your-own-shell-module) declares its own workspaces in code, each with a layout. This
+A [plugin](/write-a-plugin) declares its own workspaces in code, each with a layout. This
 adds a workspace `dev` that tiles its windows in a master and a stack, with a 12 pixel gap between them and an 8 pixel gap
 at the screen edge:
 
@@ -106,7 +109,8 @@ A layout's own `gap` overrides the workspace's inner gap. The built-in layouts a
 - grid, monocle (one window at a time), dwindle, strip, arc and carousel.
 
 Each is a class such as `MasterStackLayout`. Adding a workspace whose id is already in the list is refused. The first workspace
-you add is shown when the module starts. A module replaces the built-in desktop, so it has only the workspaces it adds.
+you add is shown when the plugin starts. With `workspace-switcher false` in `config.kdl`, the workspaces your plugin adds
+are the only ones.
 
 The reference lists the layouts and every member: [Workspace](/reference/std/workspace),
 [Workspaces](/reference/std/workspaces) and [Layout](/reference/std/types/workspace#layout).

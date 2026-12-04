@@ -96,7 +96,7 @@
             Added by {c.added.package} <span class="cnt">{c.added.properties.length + c.added.methods.length}</span>
         </h2>
         <p class="ref-note">
-            Present when <code>{c.added.package}</code> is loaded; a shell that loads only <code>gnoblin</code>
+            Present when <code>{c.added.package}</code> is loaded; a plugin that loads only <code>gnoblin</code>
             does not have them. They are declared on {@html c.titleHtml} by <code>{c.added.package}</code>, so importing
             it is enough.
         </p>

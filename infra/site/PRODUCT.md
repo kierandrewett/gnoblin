@@ -6,7 +6,7 @@ product
 
 ## Users
 
-- Shell authors who write a desktop shell module for Gnoblin in Rust. They read a page with an editor
+- Plugin authors who write plugins for Gnoblin in Rust. They read a page with an editor
   open, copy an example, change it and run it. They come back to the API reference many times a day.
 - People who install Gnoblin and use it as their desktop session. They follow the install page for their distribution,
   then look up one configuration setting or one troubleshooting step at a time.
@@ -16,7 +16,7 @@ it, in as few steps as possible.
 
 ## Product Purpose
 
-gnoblin.org is the documentation of Gnoblin: how to install it, configure it, write a shell module for it, and use its
+gnoblin.org is the documentation of Gnoblin: how to install it, configure it, write plugins for it, and use its
 public APIs. Every page helps a reader install, configure, use, troubleshoot, or integrate through a supported
 interface. Internal design notes, test plans and release evidence are not part of the site.
 

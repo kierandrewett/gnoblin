@@ -1,7 +1,7 @@
 # Build a small desktop
 
 This setup adds a bar, notifications, a wallpaper, a launcher and a terminal to the
-[built-in desktop](/starting-gnoblin#the-built-in-desktop). Each is a separate program, started from `config.kdl`.
+[bundled plugins](/plugins#bundled-plugins). Each is a separate program, started from `config.kdl`.
 
 ![Firefox beneath Waybar in a clean Gnoblin session](../images/gnoblin-waybar-firefox.png)
 
@@ -13,6 +13,9 @@ then put this in `~/.config/gnoblin/config.kdl`. Replace any command with one in
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
+
+// Mako draws the notifications, so the bundled toasts step aside.
+notification-toasts false
 
 // Programs that start with the session.
 autostart {
@@ -44,15 +47,16 @@ Save the file and the shortcuts work at once; the autostart entries start too, w
 a second Waybar, and taking an entry out stops that program. [Autostart](/guides/autostart) and
 [Shortcuts](/guides/shortcuts) have every setting.
 
-The built-in launcher stays on `Super+space`, so you have two ways to open applications. A chord is bound once: a shortcut on
-a chord the built-in desktop already uses, such as `Super+1`, is refused with the rest of the section, and the log says why.
+The bundled launcher stays on `Super+space`, so you have two ways to open applications; `launcher false` turns it off. A
+chord is bound once: a shortcut on a chord a plugin already binds, such as `Super+1`, is refused with the rest of the
+section, and the log says why.
 
 ## Notes on the programs
 
 - Each program keeps its own config files. Waybar's clock, tray and system modules work as usual, but its Sway and Hyprland
   modules talk to those compositors and do nothing here.
-- Run only one notification daemon. Gnoblin has one built in, but it draws nothing and takes the name only when asked
-  (see [Notifications](/services/notifications)), so Mako works without any changes.
+- Run only one notification daemon. The bundled `notification-toasts` plugin is one, so the setup turns it off for Mako;
+  see [Notifications](/services/notifications).
 - [Quickshell](https://quickshell.org/) and other bar and dock programs start the same way: add an `autostart` entry.
 
 ![GNOME Files beneath Waybar and a Quickshell dock](../images/gnoblin-waybar-quickshell-dock.png)

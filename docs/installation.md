@@ -1,6 +1,7 @@
 # Install Gnoblin
 
-Gnoblin is a window manager. A desktop shell provides the bar, dock and launcher, so you install both.
+Gnoblin is a Wayland compositor that runs plugins. Its bundled plugins give you workspaces, titlebars and a launcher; a
+bar, a dock and a wallpaper are programs you install beside it.
 
 ## Quick setup
 

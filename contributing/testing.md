@@ -3,13 +3,13 @@
 Choose a check based on the code you changed. The workspace tests, the conformance suites, the nested session and a real
 login each verify a different part of the session. `justfile` lists every recipe CI runs.
 
-## Test the shell modules
+## Test the plugins
 
-The Rust shell tests are in `crates/gnoblin-bin/tests/native_shell.rs` and `crates/gnoblin-bin/tests/modular/`, which run the
-example shell modules and reload them.
+The Rust plugin tests are in `crates/gnoblin-bin/tests/native_plugin*.rs` and `crates/gnoblin-bin/tests/modular/`, which run the
+bundled plugins (`bundled_plugins.rs`, `default_desktop.rs`) and the example plugins, and reload them.
 
-Each test runs its shell against a headless compositor in the test's own process, so they need no seat or display. A passing
-run proves the shell's behaviour over the compositor's own sockets; it does not prove a graphical login (see
+Each test runs its plugin against a headless compositor in the test's own process, so they need no seat or display. A passing
+run proves the plugin's behaviour over the compositor's own sockets; it does not prove a graphical login (see
 [hardware verification](real-hardware-verification.md)).
 
 ## Available checks
@@ -21,16 +21,16 @@ run proves the shell's behaviour over the compositor's own sockets; it does not 
 | `just test`                        | Every crate's unit and integration tests                                                                                     | The same                                                     |
 | `just core-only`                   | The core links no std crate, places windows at the origin and refuses portal requests `no-ui`                                | The same                                                     |
 | `just renderer-test RENDERER`      | One renderer's tests and a session drawing with it; RENDERER is `software`, `gles` or `vulkan`, and a missing device fails   | Mesa's llvmpipe and lavapipe, which the install script lists |
-| `just modular`                     | The shipped binary with the example shell modules, reload, the failure modes and the ABI upgrade tests                       | The same                                                     |
+| `just modular`                     | The shipped binary with the example plugins, reload, the failure modes and the ABI upgrade tests                             | The same                                                     |
 | `just pipewire-test`               | The PipeWire export and the compositor's capture end-to-end tests                                                            | A `pipewire` daemon on `PATH`                                |
-| `just abi-check`                   | The C ABI lock files and the golden shells of `tests/modular/golden`                                                         | None                                                         |
+| `just abi-check`                   | The C ABI lock files and the golden plugins of `tests/modular/golden`                                                        | None                                                         |
 | `just dist-check`                  | How the session links, and what it installs, in three temporary prefixes                                                     | A C compiler and `pkg-config`                                |
 | `just script-tests`                | Syntax of the scripts, and the tests of `pkgrepo`, the RPM target probe and the contract recording                           | Python 3                                                     |
 | `scripts/wlcs.sh`                  | Canonical's Wayland Conformance Suite against the compositor; `tests/wlcs/expected.toml` lists what must pass                | `scripts/ci-install-system-libraries.sh wlcs`                |
 | `scripts/ci/distro-test.sh IMAGE`  | `just test` and `just modular` in a container of one distribution, as an ordinary user                                       | docker or podman                                             |
 | `scripts/ci/vm/run.sh DISTRO ...`  | The installed gnoblin on the DRM backend of a distribution's kernel, on GLES and Vulkan, in a virtual machine                | KVM and QEMU; `just vm-dist DIR` builds the tree it copies   |
 | `scripts/real-host-conformance.sh` | The nested backend against a real host compositor, Sway or Weston, headless                                                  | Sway or Weston                                               |
-| `scripts/xr-smoke.sh`              | The compositor, the stock shell, two clients, the XR extension and a simulated headset together                              | Monado and Vulkan; it installs its own packages              |
+| `scripts/xr-smoke.sh`              | The compositor, the bundled plugins, two clients, the XR extension and a simulated headset together                          | Monado and Vulkan; it installs its own packages              |
 | `tests/x11-clients-e2e.sh`         | Real X11 clients (xterm, xeyes, xclock, xmessage) reach the size they ask for under the real session, with a screenshot      | Xwayland 24.1 or newer; xterm, x11-apps, grim, foot          |
 | `cargo run -p gnoblin-parity`      | `run tests/parity/scenarios` against the Rust candidate; with the reference sessions, Mutter 51 and the Mutter-based Gnoblin | A Fedora machine; `scripts/parity-reference.sh`              |
 

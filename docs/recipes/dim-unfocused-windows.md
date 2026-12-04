@@ -1,7 +1,7 @@
 # Dim unfocused windows
 
 Set the opacity of windows that do not have the keyboard. This is the `src/lib.rs` of a
-[shell module](/starting-gnoblin#run-your-own-shell-module):
+[plugin](/write-a-plugin):
 
 ```rust
 use gnoblin::{ClientCollectionListenerHandlers, Gnoblin};

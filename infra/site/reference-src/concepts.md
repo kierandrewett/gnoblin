@@ -10,7 +10,7 @@ The desktop is a tree of objects: windows, workspaces, outputs, seats, processes
 - **Methods** are calls.
 - **Events** are things the object tells you about.
 
-A shell module names one crate, `gnoblin`. Its root holds the compositor's own objects, and a shell is complete on them alone. `gnoblin::std` adds the desktop above them: workspaces, layouts, window policy, style and widgets. `gnoblin::services` adds what the system tells a shell, such as the battery.
+A plugin names one crate, `gnoblin`. Its root holds the compositor's own objects, and a plugin can use them alone. `gnoblin::std` adds the desktop above them: workspaces, layouts, window policy, style and widgets. `gnoblin::services` adds what the system tells a plugin, such as the battery.
 
 A read returns a live object or a plain value. A write to a live object asks the compositor, and the next read shows the result. An object's `id` names it in errors, as in `Client#7`.
 
@@ -18,7 +18,7 @@ A read returns a live object or a plain value. A write to a live object asks the
 
 An object you hold is a handle to one of the compositor's. When the thing it stands for ends, such as a window that closed, a call on the handle fails with `not_found`.
 
-Each load of your shell module is a generation. A reload starts a new one, and the old one ends: its listeners, bindings, timers, idle watches and holds are removed, so nothing runs twice. A handle left over from the old generation fails with `invalid_state`. Fetch objects again when the entry function runs.
+Each load of your plugin is a generation. A reload starts a new one, and the old one ends: its listeners, bindings, timers, idle watches and holds are removed, so nothing runs twice. A handle left over from the old generation fails with `invalid_state`. Fetch objects again when the entry function runs.
 
 ## Listeners
 
@@ -35,7 +35,7 @@ A shortcut is not a listener. A key chord is a binding that runs your function.
 
 `g.after(ms, f)` runs `f` once, from 0 milliseconds to a day from now, at the first frame after that time.
 
-- A shell may have 1024 timers pending. The next call fails with `busy`.
+- A plugin may have 1024 timers pending. The next call fails with `busy`.
 - A reload cancels the timers of the old generation.
 - A timer that fails is reported, and the next one still runs.
 
@@ -44,7 +44,7 @@ A shortcut is not a listener. A key chord is a binding that runs your function.
 A call that cannot be made fails with one of the [error codes](/reference/errors).
 
 - A call the library refuses returns `Err(Fail)`. It has a `code` and a `target`.
-- A shell branches on the code, or passes the failure on with `?`.
+- A plugin branches on the code, or passes the failure on with `?`.
 
 ```rust
 use gnoblin::Gnoblin;
@@ -63,7 +63,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-A second workspace with the id `main` shows a notification instead of stopping the module.
+A second workspace with the id `main` shows a notification instead of stopping the plugin.
 
 The target is `Class#id.member`, such as `Client#7.close`. A class function or a constructor gives `Class.member`, such as `InputContext.new`. The message begins with the target.
 
@@ -77,7 +77,7 @@ The target is `Class#id.member`, such as `Client#7.close`. A class function or a
 | A request the compositor refuses with no more specific word            | `denied`         |
 | A single holder, or an object in use by a call that is running         | `busy`           |
 | No seat, or an owner that does not answer                              | `unavailable`    |
-| A fault of the shell itself, or a panic it caught                      | `internal`       |
+| A fault of the plugin host, or a panic it caught                       | `internal`       |
 
 `cancelled`, `timed_out` (also from logind) and `config_rejected` (from the configuration) are not raised by a call on an object.
 
@@ -94,19 +94,18 @@ A member that the std library adds to a core class names that class: `Gnoblin.re
 
 ## Handler errors and time budgets
 
-Your code runs on the shell's single thread, between frames. A listener, key handler, event handler or timer that fails or panics is reported once per site, with the file, line and column. The handler stays attached and the next one runs.
+Your code runs on the plugin host, one thread that every plugin of the session shares, between frames. A listener, key handler, event handler or timer that fails or panics is reported once per site, with the file, line and column. The handler stays attached and the next one runs.
 
 A site is the place the handler failed, so a handler that fails on every event is reported on the first and not again.
 
-A call that runs past its budget is interrupted:
+Native code cannot be interrupted, so a slow call is counted instead:
 
-- 1000 ms for a listener, handler or timer call.
-- 5000 ms for each of the shell's own calls in a frame.
-- 30000 ms for loading a config.
+- A listener, handler, timer or export call that runs past 2000 ms is a strike against your plugin, logged with the plugin, the registration and the generation.
+- An entry function that runs past 5000 ms does not take over a reload: the generation that was serving keeps serving.
 
-The budget counts the CPU time your code uses, so a busy machine does not fail a well-behaved handler. A call held up without computing is stopped after eight times its limit on the wall clock. The message says which clock stopped the call, how much of each it used and where in your code it was.
+Three strikes within 30 seconds make the plugin degraded: its generation retires, and it starts again after a back-off of 1, 2, then at most 4 seconds, or at the next save of `config.kdl`. A third degradation within 30 seconds marks it failed.
 
-After an interruption the shell loads your module again. After several in a short time it stops until a cool-down passes or you reload on purpose. The compositor keeps running.
+A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Plugins](/docs/plugins#slow-plugins) has the details.
 
 What a library did not apply (a style property, or an output profile the compositor refuses) is written to the log as a warning, the first of each once per reload. Read the log with `gnoblinctl log --follow`.
 
@@ -123,10 +122,10 @@ What a library did not apply (a style property, or an output profile the composi
 
 Every time is in milliseconds: durations, delays, timeouts and the clocks. The one exception is a drag event's `delta_time`, which is in seconds. Easings are the CSS names.
 
-A call returns a `Result`. A subscription returns a `Listener` that stops listening when it is dropped; call `keep()` to hold it for as long as the shell runs.
+A call returns a `Result`. A subscription returns a `Listener` that stops listening when it is dropped; call `keep()` to hold it for as long as the plugin runs.
 
 ## Versions
 
 Every entry in the reference says which version of the API added it.
 
-A shell built for ABI 1.0 keeps running when the libraries upgrade to a later 1.x. A shell built against a later minor than the core it finds still loads, and a member the older core lacks fails with `unsupported`, so a shell can degrade instead of failing at start.
+A plugin built for ABI 1.0 keeps running when the libraries upgrade to a later 1.x. A plugin built against a later minor than the core it finds still loads, and a member the older core lacks fails with `unsupported`, so a plugin can fall back instead of failing at start.

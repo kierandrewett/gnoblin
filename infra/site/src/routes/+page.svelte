@@ -75,10 +75,10 @@
             <p>Keyboards, mice, touchpads, tablets and pens, plus the screens you connect.</p>
         </li>
         <li>
-            <p class="t">One settings file, and your own shell in Rust</p>
+            <p class="t">One settings file, and plugins in Rust</p>
             <p>
                 Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out.
-                A shell of your own is a Rust library.
+                Every part of the desktop is a plugin, and a plugin of your own is a Rust library.
             </p>
         </li>
     </ul>

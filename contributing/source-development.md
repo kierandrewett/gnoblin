@@ -17,7 +17,7 @@ library staged beside it.
 - `cargo xtask stage` stages it for a launcher built with `cargo build -p gnoblin-bin`.
   `CONTRIBUTING.md` has the build order in "The core library in the build tree".
 
-Native compositor changes require a fresh session. A config reload does not load rebuilt libraries. For shell API
+Native compositor changes require a fresh session. A config reload does not load rebuilt libraries. For plugin API
 methods, events and operation results, use the [API reference](https://gnoblin.org/reference).
 
 ## Preview a change

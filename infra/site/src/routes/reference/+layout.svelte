@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The reference pages' shell: the tree at the left, the article in the middle with a bar of breadcrumbs, and the
+    // The reference pages' frame: the tree at the left, the article in the middle with a bar of breadcrumbs, and the
     // outline at the right. The outline moves into the article below 1280 px and the tree into the menu sheet below 1024 px (the root layout
     // gives the sheet the same tree). Each page brings its breadcrumbs and its outline in its data.
     import "#lib/styles/reference.css";

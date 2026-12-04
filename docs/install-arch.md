@@ -44,7 +44,7 @@ Log in to another session first, then run:
 sudo pacman -Rns gnoblin
 ```
 
-Your shell and your configuration stay. Remove the shell separately if you do not want it.
+Your configuration stays.
 
 See [troubleshooting](troubleshooting.md) if the session does not start.
 

@@ -2,7 +2,8 @@
 
 `gnoblinctl` is the command-line client for a running Gnoblin session.
 
-It speaks IPC 0.2.0. A compositor at another IPC version is refused with exit 4, and the error names both versions.
+It speaks the IPC version of the Gnoblin release it comes with. A compositor at another IPC version is refused with exit 4,
+and the error names both versions.
 
 `gnoblinctl --help` lists the object types this build knows. `gnoblinctl OBJECT --help` lists the verbs and signals of one
 type, and `gnoblinctl OBJECT call --help` its methods and their possible values.
@@ -188,9 +189,8 @@ gnoblinctl output call 6 apply supersample=2
 ## Config
 
 - `gnoblinctl config get` prints the configuration the compositor last accepted.
-- `gnoblinctl config reload` asks the session to re-read its configuration. With a `config.kdl` the compositor reads the
-  files itself and the shell module is not reloaded. Without one, the request goes to the session's runtime, which commits
-  its document again.
+- `gnoblinctl config reload` asks the session to read `config.kdl` and its includes again, and to apply what changed,
+  plugin blocks included.
 - `gnoblinctl config validate [FILE]` checks a `config.kdl`, and every file it includes, with the runtime's own reader. With
   no `FILE` it checks the `config.kdl` in your config directory. It needs no session.
 
@@ -216,14 +216,23 @@ Some findings are warnings. They print after `valid`, and the exit code stays 0:
   unknown section is taken to be a plugin's and is not reported.
 - An `output` section the compositor will refuse, such as a `transform` other than `normal`.
 
+A valid file is followed by one line for each plugin it has a block for, in [load order](/plugins#load-order): whether the
+plugin is on, whether it is bundled, and its `path` and `watch`. With `--json`, the `plugins` member lists every plugin,
+bundled ones without a block included.
+
+```text
+valid
+plugin launcher: off, bundled
+plugin osd: on, path ~/dev/osd/target/debug/libosd.so, watch
+```
+
 A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the
 built-in configuration. A file you name must exist.
 
-Any file `config validate` is given is read as `config.kdl`. A file that is not UTF-8, such as a shell module, is refused
-with `cannot read it: it is not valid UTF-8`.
+Any file `config validate` is given is read as `config.kdl`. A file that is not UTF-8, such as a plugin's `.so` file, is
+refused with `cannot read it: it is not valid UTF-8`.
 
-A session that has a `config.kdl` answers `config reload` itself and leaves the shell module alone. It reads `config.kdl` and
-its includes again, applies what changed and replies with the revision:
+`config reload` reads `config.kdl` and its includes again, applies what changed and replies with the revision:
 
 ```sh
 gnoblinctl config reload
@@ -241,15 +250,13 @@ reloaded: revision 3
 
 ## Plugins
 
-`config.kdl` is the only control for plugins: edit a plugin's block to switch it on or off or point it at another file, and the
-session applies the edit when the file is saved. A plugin with `watch true` reloads when its file is rebuilt.
+`config.kdl` is the only control for plugins: edit a plugin's block to turn it on or off or point it at another file, and the
+session applies the edit when the file is saved. [Plugins](/plugins) covers the blocks. `gnoblinctl` reads the plugins and
+calls their exports.
 
-- `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state (`running`, `failed`,
-  `missing` or `disabled`), where its file came from (`bundled`, `user`, `installed` or `path`), the file, the running
-  generation and the last error. Indented under each loaded plugin are its reloads committed and failed, the retired
-  libraries kept mapped, a waiting reload, the last reload's outcome and the last failed build.
-- `--json` prints one object per plugin with the members `name`, `state`, `source`, `path`, `generation`, `error` and
-  `status`.
+- `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
+  (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
+- `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
 
 ```sh
 gnoblinctl plugin list
@@ -262,8 +269,26 @@ window-frames  running   bundled    /usr/lib64/gnoblin/plugins/libwindow_frames.
 launcher       disabled
 ```
 
-A reload that cannot take over leaves the running generation serving, and the plugin's row keeps the reason in its error.
-`plugin list` is the session owner's, as `config reload` is. A session that runs no plugin host answers `no-plugin-host`.
+The state is one of `running`, `disabled`, `missing`, `failed`, `degraded` or `stopped`; [See what runs](/plugins#see-what-runs)
+says what each means. Indented under each loaded plugin are:
+
+- Its reloads committed and failed, a reload that is waiting, and the last reload's outcome. A failed build is not listed here: `cargo xtask watch-plugin` prints the last one.
+- `exports:` and the names of the functions it exports, with `dormant` on a name a plugin earlier in load order holds.
+- `callback budget`, once one of its callbacks has run past the budget: its strikes in the last 30 seconds and its overruns
+  in all. See [Slow plugins](/plugins#slow-plugins).
+
+With `--json`, `plugin list` prints one object per plugin with the members `name`, `state`, `source`, `path`,
+`generation`, `error` and `status`, and `plugin call` prints `{"name": ..., "answer": ...}`.
+
+```sh
+gnoblinctl plugin call osd::show "Volume 40%"
+```
+
+Each `ARG` is read as a bare value in `config.kdl` is: `true`, `false`, an integer, a decimal number, or else text. Put `--`
+before an argument that starts with a dash. A name no plugin exports, or an export that fails, exits 1 with the reason.
+
+`plugin list` and `plugin call` need the session owner's connection, as `config reload` does. A session that runs no plugin
+host answers `no-plugin-host`.
 
 ## Logs
 
@@ -274,6 +299,8 @@ is read from `--dir`, which defaults to `$XDG_STATE_HOME/gnoblin/log`.
   `INFO`, `WARN` or `ERROR`.
 - `--role ROLE` keeps records written by one process role, such as `compositor`.
 - `--target TARGET` keeps records whose event target matches exactly.
+- `--plugin NAME` keeps records about one plugin: those whose `plugin` field is `NAME` exactly. `plugin list` shows the
+  names.
 - `--since TIME` and `--until TIME` bound the records by time. `TIME` is an
   RFC 3339 timestamp such as `2026-11-06T09:00:00Z`, or an age such as `10m`,
   `2h` or `1d`. Anything else exits 2.
@@ -285,6 +312,7 @@ is read from `--dir`, which defaults to `$XDG_STATE_HOME/gnoblin/log`.
 ```sh
 gnoblinctl log --level WARN --since 10m --limit 50
 gnoblinctl log --follow --interval 2s
+gnoblinctl log --plugin window-menu --since 1h
 ```
 
 With `--json`, each record is one JSON object with the keys `component`,

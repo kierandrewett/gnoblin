@@ -1,6 +1,8 @@
-# Desktop services for shells: design
+# Desktop services for plugins: design
 
-This is a design, not documentation. It answers the owner's request of 2026-12-01 to give Gnoblin's shell runtimes the
+Where this design names the TypeScript or Python runtimes, it describes Gnoblin at the commit named below, before they were removed; plugins are native Rust libraries now.
+
+This is a design, not documentation. It answers the owner's request of 2026-12-01 to give Gnoblin's plugin runtimes the
 services Quickshell ships as modules. Gnoblin facts were read from `main` at `add273e4d`. Quickshell facts come from its
 type pages for v0.3.2. The owner's answers to the questions are in [section 5](#5-questions-for-the-owner), and Phase 1
 is being built from it.
@@ -12,7 +14,7 @@ This is judgement, argued in [the recommendation](#35-recommendation).
 - Add a third library, `libgnoblin-services.so.1`, beside std. It serves the catalog namespace `gnoblin.services` through
   the object protocol and depends on the core only. TypeScript, Python and Rust get it from the generator, as they get std.
 - Clients of system services (PipeWire, MPRIS, UPower, NetworkManager, BlueZ, generic D-Bus, files) run inside the
-  library. Each backend has one worker thread at process scope, so its connection outlives shell generations.
+  library. Each backend has one worker thread at process scope, so its connection outlives plugin generations.
 - Services that must own a bus name (the notification server, the StatusNotifierItem watcher) run in the existing
   services role, the process that already owns polkit, keyring and ScreenSaver. The library is their client.
 - Phase 1 is the library itself plus battery (UPower). It is the smallest service that proves the whole path. Audio,
@@ -20,12 +22,12 @@ This is judgement, argued in [the recommendation](#35-recommendation).
 
 ## 1. Inventory
 
-### 1.1 Quickshell modules against Gnoblin's shell API
+### 1.1 Quickshell modules against Gnoblin's plugin API
 
 Coverage counts the three catalogs (`crates/gnoblin-core-abi/schema`, `crates/gnoblin-std-abi/schema`,
-`crates/gnoblin-schema/schema`) and the runtimes. Python and Rust shells can always use their own D-Bus or file
+`crates/gnoblin-schema/schema`) and the runtimes. Python and Rust plugins can always use their own D-Bus or file
 libraries. The gap is one shared implementation, and TypeScript, which "has no files, no network, no `setTimeout` and no
-packages" (`docs/write-your-first-shell.md:342`).
+packages" (an old docs page).
 
 | Quickshell module          | What it exposes (type pages)                                                                         | Gnoblin           | Where, or what is missing                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------- |
@@ -40,7 +42,7 @@ packages" (`docs/write-your-first-shell.md:342`).
 | [Notifications][notif]     | `NotificationServer`, `Notification`: a notification daemon                                          | No                | No `org.freedesktop.Notifications` anywhere in the tree                       |
 | [Pam][pam]                 | `PamContext`: any PAM conversation                                                                   | Partly            | `lock.authenticate` only, through the compositor's PAM check                  |
 | [Pipewire][pw]             | `PwNode`, `PwNodeAudio` (volume, mute, channels), default sink and source, links                     | No                | The privacy agent reads PipeWire but publishes only on D-Bus                  |
-| [Polkit][polkit]           | `PolkitAgent`, `AuthFlow`: a shell-drawn polkit dialog                                               | Partly, by design | The compositor draws it; a shell observes or declines                         |
+| [Polkit][polkit]           | `PolkitAgent`, `AuthFlow`: a plugin-drawn polkit dialog                                              | Partly, by design | The compositor draws it; a plugin observes or declines                        |
 | [SystemTray][tray]         | `SystemTray`, `SystemTrayItem`: StatusNotifierItem icons and menus                                   | No                | Nothing                                                                       |
 | [UPower][upower]           | `UPower`, `UPowerDevice`, `PowerProfiles`                                                            | No                | Session verbs (suspend, power off) exist; battery does not                    |
 | [Wayland][wl]              | Layer shell, toplevels, idle, session lock, screencopy, blur                                         | Yes               | `clients`, `idle`, `lock`, std `scene` views, style blur                      |
@@ -52,42 +54,41 @@ Sources for the Gnoblin column:
 - The toolkit's paint operations are `rect`, `line`, `text`, `icon`, clips and opacity groups
   (`crates/gnoblin-std-abi/schema/ui.toml:60`). There is no image operation, so album art, notification images and tray
   pixmaps cannot be drawn today.
-- The launcher is a command entry (`crates/gnoblin-std-abi/schema/shell.toml:347`). Nothing indexes desktop entries.
+- The launcher is a command entry (`crates/gnoblin-std-abi/schema/plugin.toml:347`). Nothing indexes desktop entries.
 - `appmenu_service` and `appmenu_path` are on the compositor's window node (`crates/gnoblin-schema/schema/tree/window.toml:143`)
   but not in `crates/gnoblin-core-abi/schema/client.toml`.
-- `gnoblinctl shell` has `list`, `status`, `reload` and `watch` (`docs/gnoblinctl.md:239`). Nothing like `IpcHandler` lets
-  a script call into a shell.
+- `gnoblinctl plugin` has `list` and `plugin call`, which lets a script call a plugin's export (`crates/gnoblinctl/src/cli.rs:393-425`).
 - Polkit: "There is no way to allow a request and none to read or give a secret" (`dialogs.toml:6`).
 
 ### 1.2 Gnoblin's session services and compat layers
 
 The services role is a separate process and an IPC client of the compositor (`crates/gnoblin-services-role/src/lib.rs`). Its
-agents own D-Bus names. A shell reaches their state only where the compositor publishes it in its graph.
+agents own D-Bus names. A plugin reaches their state only where the compositor publishes it in its graph.
 
-| Piece                                       | Holds                                                | Can a shell reach it?                                                                                  |
+| Piece                                       | Holds                                                | Can a plugin reach it?                                                                                 |
 | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `gnoblin-service-polkit`                    | polkit `BeginAuthentication` requests                | Yes: `gnoblin.authentication` and `dialogs` (observe, decline). Off by default (`[auth] polkit-agent`) |
 | `gnoblin-service-keyring`                   | The Secret Service store                             | Passphrase prompts only, as `secret` dialog requests. Never a secret                                   |
 | `gnoblin-service-location`                  | GeoClue `AuthorizeApp`                               | No: `dialog_kind` is `consent`, `secret` or `auth` (`dialogs.toml:16`)                                 |
 | `gnoblin-service-screensaver`               | `Inhibit` cookies, as compositor idle holds          | The count only, as `idle.inhibitors`; not who holds them                                               |
-| `gnoblin-service-sessionidle`               | `org.gnoblin.SessionIdle`                            | Same source as core `idle`, which a shell has                                                          |
+| `gnoblin-service-sessionidle`               | `org.gnoblin.SessionIdle`                            | Same source as core `idle`, which a plugin has                                                         |
 | `gnoblin-service-privacy`                   | Microphone or camera in use, from the PipeWire graph | No. It is served as `org.gnoblin.Privacy` on D-Bus only                                                |
 | `gnoblin-services-role::power`              | logind power verbs                                   | Yes: the `session` verbs                                                                               |
 | `gnoblin-service-core` slots                | `slot_*` provider of each capability                 | No: they are in the `gnoblin` wire namespace, not `gnoblin.model`                                      |
 | `xdg-desktop-portal-gnoblin`                | Portal backends; Settings from the `settings` object | Settings via `gnoblin.appearance`; Notification portal is not served                                   |
 | `gnoblin-pipewire-export`                   | Video streams of granted ScreenCasts                 | No audio state; not reusable for volume                                                                |
-| `compat/*-dbus-*`                           | DisplayConfig, IdleMonitor, Introspect               | They re-serve compositor state the shell already has                                                   |
+| `compat/*-dbus-*`                           | DisplayConfig, IdleMonitor, Introspect               | They re-serve compositor state the plugin already has                                                  |
 | `compat/*-dconf-*`, `*-qt-*`, `*-xsettings` | Appearance values for toolkits                       | `gnoblin.appearance` reads and overrides them                                                          |
 
 Appearance is out of scope here: the core catalog has `gnoblin.appearance`, with a colour-scheme event.
 
 ### 1.3 Findings that shape the design
 
-- `docs/choose-a-shell.md:16` says "Native notifications ... are optional" and tells Mako users to turn them off. No
+- an old docs page says "Native notifications ... are optional" and tells Mako users to turn them off. No
   notification daemon exists in the tree, so the page is wrong today. Phase 4 makes it true or the page must change.
-- A shell that attaches std registers std's window manager, portal UI and config observer
+- A plugin that attaches std registers std's window manager, portal UI and config observer
   (`crates/gnoblin-std-impl/src/events.rs:340`, `providers.rs:245`). Serving services from std would change the policy of a
-  core-only shell that only wanted a volume slider.
+  core-only plugin that only wanted a volume slider.
 - std's `object_api` takes a namespace (`crates/gnoblin-std-dyn/src/library.rs:252`). The runtimes send every namespace
   that is not `gnoblin.model` to std (`crates/gnoblin-runtime-js/src/object_native.rs:44`). The sdkgen knows two
   namespaces by name (`crates/gnoblin-sdkgen/src/objects.rs:38`).
@@ -111,7 +112,7 @@ Appearance is out of scope here: the core catalog has `gnoblin.appearance`, with
 | 5    | Battery and power | Percentage, charging, time left, profile                             | UPower, power-profiles-daemon                        | Session power verbs                                                    |
 | 6    | Network           | Connected or not, Wi-Fi strength, connect                            | NetworkManager                                       | Nothing                                                                |
 | 7    | Bluetooth         | Power, connected devices, battery                                    | BlueZ                                                | Nothing                                                                |
-| 8    | Io                | Read and watch a file, a Unix socket, any D-Bus call                 | Files, sockets, D-Bus                                | Shell host's debounced watcher (`gnoblin-plugin-host/src/watch.rs`)    |
+| 8    | Io                | Read and watch a file, a Unix socket, any D-Bus call                 | Files, sockets, D-Bus                                | Plugin host's debounced watcher (`gnoblin-plugin-host/src/watch.rs`)   |
 | 9    | Privacy indicator | Microphone or camera in use                                          | `org.gnoblin.Privacy`                                | The agent exists; only the catalog surface is missing                  |
 | 10   | Greeter and PAM   | Log in, check a password                                             | greetd, PAM                                          | `gnoblin-lock-auth` (lock only)                                        |
 
@@ -123,7 +124,7 @@ Two cross-cutting gaps sit under several services:
   the tray all want it, and so would a dock or a launcher.
 
 Greetd and general PAM are not recommended. Gnoblin is the session, not a greeter, and the dialogs design deliberately
-keeps passwords away from shell code. A greeter is a product decision of its own.
+keeps passwords away from plugin code. A greeter is a product decision of its own.
 
 ## 3. Architecture options
 
@@ -132,7 +133,7 @@ keeps passwords away from shell code. A greeter is a product decision of its own
 **A. A new library, `libgnoblin-services.so.1`, beside std.** It serves `gnoblin.services` through the object protocol
 and depends on the core only.
 
-- For: the arrow still points down, and a core-only shell can use audio without mapping std.
+- For: the arrow still points down, and a core-only plugin can use audio without mapping std.
 - For: one Rust implementation; the generator gives all three languages; the reference gets its own section.
 - For: zbus and PipeWire stay out of std, and the library is built and packaged optionally.
 - Against: plumbing for a third library. That is a SONAME, an ABI crate with locks, runtime routing by namespace, two
@@ -142,21 +143,20 @@ and depends on the core only.
 **B. Inside libgnoblin-std, as a second namespace.** Separate crates, linked into the std `.so`.
 
 - For: runtime routing already sends a non-core namespace to std; little plumbing.
-- Against: attaching std registers std's providers, so a core-only shell changes policy. A provider-free attach path
+- Against: attaching std registers std's providers, so a core-only plugin changes policy. A provider-free attach path
   fixes it, but then std is a library that is sometimes not std.
-- Against: std grows zbus and libpipewire for every std shell. Moving it out later is a breaking change.
+- Against: std grows zbus and libpipewire for every std plugin. Moving it out later is a breaking change.
 
 **C. Inside the core, as `gnoblin.model` modules.** The precedent is `process`.
 
-- For: no new library; every shell has it.
-- Against: the invariant test in `ARCHITECTURE.md` ("can a complete tiling shell be written without it? If yes, it belongs
+- For: no new library; every plugin has it.
+- Against: the invariant test in `ARCHITECTURE.md` ("can a complete tiling plugin be written without it? If yes, it belongs
   in std") puts it outside the core. The core is the compositor library and would grow a PipeWire client.
 
 **D. Session services own everything; a thin catalog surface mirrors it.** The services role connects to UPower,
 PipeWire and the rest and publishes objects into the compositor graph, as `settings` and `idle` are published.
 
 - For: one connection per session; `gnoblinctl` and the recovery panel could read battery too.
-- For: state survives a shell crash in `--isolate` mode.
 - Against: every field is written three times (wire schema and lock, compositor publish code, core model class).
 - Against: the compositor becomes a relay for media metadata and volume traffic it has no use for.
 - Against: the compositor publishes its own state today; no agent publishes objects into the graph.
@@ -172,40 +172,40 @@ Two models apply, chosen per service by one rule: **does the service have to own
 registration?**
 
 - **No: a client.** PipeWire, MPRIS, UPower, NetworkManager, BlueZ, DBusMenu, generic D-Bus and files. The library runs
-  it in the shell's process.
+  it in the plugin's process.
 - **Yes: a daemon.** `org.freedesktop.Notifications` and `org.kde.StatusNotifierWatcher`. The services role owns the
   name, beside the polkit, keyring and ScreenSaver agents.
 
 Clients inside the library work like this:
 
-- A backend starts on the first read of its service object. A shell that never touches audio never connects to PipeWire.
+- A backend starts on the first read of its service object. A plugin that never touches audio never connects to PipeWire.
 - One D-Bus thread holds the session and system bus connections. A PipeWire service would get one thread for its main loop.
 - A backend folds events into a model (as the privacy agent's `Tracker` does). It posts one coalesced change per turn to
-  the shell thread through the core's poster, the mechanism behind `gnoblin.post` and Rust's `Poster`.
-- The backend lives at process scope. Objects a shell holds are per-generation handles over that model, and `id` stays
+  the plugin thread through the core's poster, the mechanism behind `gnoblin.post` and Rust's `Poster`.
+- The backend lives at process scope. Objects a plugin holds are per-generation handles over that model, and `id` stays
   stable across generations.
 - A call that changes something (set a volume, play) returns a core `operation`, which the catalog may name across
   namespaces (`crates/gnoblin-sdkgen/src/objects.rs:58`). Only the core makes and settles operations, so the library asks
   it through two guest functions of the core's table, `operation_begin` and `operation_finish`
   (`gnoblin_core::private`, `contributing/abi-compatibility.md`). An operation settles once. One the library has not
-  settled when its generation ends fails with `cancelled`, so a shell that waits for it is never left waiting.
+  settled when its generation ends fails with `cancelled`, so a plugin that waits for it is never left waiting.
 
 Daemons in the services role work like this:
 
 - The role requests the name with `DO_NOT_QUEUE` and never takes it from another owner. This is the keyring's rule
   (`docs/guides/desktop-services.md`).
-- The name is claimed only after a shell asks (`notifications.serve`, `tray.serve`), or when config says so. Once claimed
-  it is held until the session ends or a shell calls `stop`. A reload or a crash of the shell never releases it.
+- The name is claimed only after a plugin asks (`notifications.serve`, `tray.serve`), or when config says so. Once claimed
+  it is held until the session ends or a plugin calls `stop`. A reload or a crash of the plugin never releases it.
 - For notifications, the role also serves a Gnoblin interface, `org.gnoblin.Notifications1`, which the library uses to list
   notifications, invoke actions and dismiss them. `org.gnoblin.Privacy` and `org.gnoblin.SessionIdle` are the precedents.
 - For the tray, no private interface is needed. The watcher's own `RegisteredStatusNotifierItems` property is the list,
   so the library also works with another desktop's watcher (Waybar's or KDE's).
-- The tray **host** registration belongs to the process that draws the tray, so the library registers it. While no shell
+- The tray **host** registration belongs to the process that draws the tray, so the library registers it. While no plugin
   draws a tray, applications must not think one exists, or they hide their windows "to the tray".
 
 What a reload or hot swap does to each piece:
 
-| Piece                                               | Reload in one process                                             | Isolated shell crash and restart                | Staged generation (init not yet committed)                   |
+| Piece                                               | Reload in one process                                             | Isolated plugin crash and restart               | Staged generation (init not yet committed)                   |
 | --------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
 | Client subscriptions (PipeWire, MPRIS, UPower, ...) | Kept; the new generation reads the current model at once          | Lost; reconnect and re-read                     | Reads allowed                                                |
 | Calls that change something                         | An operation of the retired generation completes but tells nobody | Lost with the process                           | Held until takeover, dropped on abandon, as `processes` does |
@@ -213,10 +213,10 @@ What a reload or hot swap does to each piece:
 | `org.freedesktop.Notifications`                     | Untouched: the services role owns it                              | Untouched; open notifications are still listed  | Not affected                                                 |
 | `org.kde.StatusNotifierWatcher`                     | Untouched                                                         | Untouched                                       | Not affected                                                 |
 | Tray host registration                              | Kept: it is the library's connection                              | Dropped with the process, then registered again | Registered at takeover                                       |
-| Generic D-Bus names a shell requests                | Released with the generation that requested them                  | Released by the bus                             | Requested at takeover                                        |
+| Generic D-Bus names a plugin requests               | Released with the generation that requested them                  | Released by the bus                             | Requested at takeover                                        |
 
 The alternative is the library owning the names at process scope. A reload is then seamless, which is how
-[Quickshell's `keepOnReload`][qs-notif-server] works. The cost is a gap after a crash of an isolated shell or the
+[Quickshell's `keepOnReload`][qs-notif-server] works. The cost is a gap after a crash of the plugin host or the
 compositor.
 
 Mako and dunst ship D-Bus activation files for `org.freedesktop.Notifications`, so the bus starts one of them in that gap
@@ -258,25 +258,25 @@ Rules to change, each a reviewed line:
 
 At run time, every service is optional. A missing daemon (no BlueZ, no UPower) makes that service read
 `available: false` with a reason, and its events start when the daemon appears (`NameOwnerChanged`). The library itself is
-an optional package; a shell that imports it on a system without it gets the loader's "not installed" error.
+an optional package; a plugin that imports it on a system without it gets the loader's "not installed" error.
 
 ### 3.5 Recommendation
 
 Judgement, not fact:
 
-1. **Option A**, a third library. B is cheaper today, but it either changes a core-only shell's policy or makes std two
+1. **Option A**, a third library. B is cheaper today, but it either changes a core-only plugin's policy or makes std two
    things. Moving out of std later would break every import. C breaks a stated invariant. D triples the cost of every
    field. E contradicts the owner's rule.
 2. **Clients in the library at process scope; name owners in the services role.** This puts "Gnoblin owns session
    services" where AGENTS.md puts it. It avoids the activation race, and needs no compositor or wire-schema change for any
    service.
-3. **Gnoblin owns no presentation.** The notification daemon stores, expires and routes; the shell draws. With no shell
+3. **Gnoblin owns no presentation.** The notification daemon stores, expires and routes; the plugin draws. With no plugin
    serving, the name is not claimed, so Mako keeps working.
-4. **Fix `docs/choose-a-shell.md:16` now**, independent of this plan. It describes a feature that does not exist.
+4. **Fix an old docs page now**, independent of this plan. It describes a feature that does not exist.
 
 The main alternative worth keeping open is B as a stepping stone, if the plumbing for A is judged too large before any
 service exists. If so, it needs a provider-free attach in std, and the import paths must already be `"gnoblin/services/*"`
-so that the later move changes no shell.
+so that the later move changes no plugin.
 
 ## 4. Phased plan
 
@@ -300,7 +300,7 @@ Plumbing:
 - `gnoblin-services-abi`: namespace, `abi.lock`, object table export.
 - `gnoblin-services-impl`: `cdylib`, SONAME `libgnoblin-services.so.1`, attach per generation with no providers.
 - Runtime routing by namespace in `gnoblin-runtime-js/src/object_native.rs`, `gnoblin-runtime-python/src/object_native.rs`
-  and the shell host's library finder (`gnoblin-plugin-host/src/std_library.rs` generalised).
+  and the plugin host's library finder (`gnoblin-plugin-host/src/std_library.rs` generalised).
 - sdkgen: `stem_of` and `crate_path_of` learn `gnoblin.services`; `data/js` package entry; Rust SDK module behind the
   `services` feature.
 - The backend frame: the D-Bus thread, the per-turn change post, `available` and `reason`, and staged-generation holds.
@@ -392,14 +392,14 @@ Tests:
 - Unit tests of the fold: UPower property maps into `power` values, the state enum, an absent time.
 - E2E on a private system bus (`gnoblin-service-testkit::Bus`):
     1. A fake `org.freedesktop.UPower` serves a display device.
-    2. A headless compositor runs a TypeScript, a Python and a Rust example shell, which log `percentage`.
-    3. The fake changes the charge, and each shell logs `changed` with the new value.
-    4. The test reloads the shell. The new generation reads the value at once and no D-Bus reconnect is seen.
+    2. A headless compositor runs a TypeScript, a Python and a Rust example plugin, which log `percentage`.
+    3. The fake changes the charge, and each plugin logs `changed` with the new value.
+    4. The test reloads the plugin. The new generation reads the value at once and no D-Bus reconnect is seen.
     5. The fake leaves the bus and `available` goes false.
 - The `modular` test runs the new example in three languages, as it runs the other examples.
-- A test that a core-only shell using `power` does not register std's window manager.
+- A test that a core-only plugin using `power` does not register std's window manager.
 
-Docs: `docs/guides/battery.md` ("Show the battery in your shell"); `ARCHITECTURE.md` codemap entry for the library;
+Docs: `docs/guides/battery.md` ("Show the battery in your plugin"); `ARCHITECTURE.md` codemap entry for the library;
 `contributing/sdk-generator.md` (a third namespace); the reference section.
 
 Size: plumbing 1,500 to 2,500; power 800 including tests.
@@ -440,9 +440,9 @@ privacy (service)                        gnoblin/services/privacy
   `default` metadata object that WirePlumber writes, and a write sets the `default.configured.*` keys.
 - Volume writes go to the node's `Props` (`channelVolumes`, `mute`), as `wpctl set-volume` does.
 - Peak meters are left out: their rate does not suit the object protocol. They can come later as a sampled property.
-- `privacy` is a client of `org.gnoblin.Privacy`, so the shell sees what the services role already computes.
+- `privacy` is a client of `org.gnoblin.Privacy`, so the plugin sees what the services role already computes.
 - Tests: fold unit tests; an E2E gated on the `pipewire` binary, using a private `PIPEWIRE_RUNTIME_DIR`, a minimal daemon
-  and two null sinks. The test sets the volume from a shell, reads it back with `pw-dump`, switches the default and expects
+  and two null sinks. The test sets the volume from a plugin, reads it back with `pw-dump`, switches the default and expects
   `default_changed`. Privacy E2E with a fake `org.gnoblin.Privacy` on a private bus.
 - Docs: `docs/guides/audio.md`; replace the `wpctl` key bindings in `docs/recipes/complete-starter-config.md:87` only if
   the API version is shorter.
@@ -482,11 +482,11 @@ media_player (handle)
   signals: track_changed, playback_changed, position_changed, removed
 ```
 
-- `position` is computed from the last `Position` read and the `Seeked` signal, so the library does not poll. A shell that
+- `position` is computed from the last `Position` read and the `Seeked` signal, so the library does not poll. A plugin that
   draws a progress bar redraws on its own timer.
-- `active` is the player that last started playing. That is a convention, not MPRIS; the shell may ignore it.
+- `active` is the player that last started playing. That is a convention, not MPRIS; the plugin may ignore it.
 - Tests: E2E with two fake `org.mpris.MediaPlayer2.*` services on a private session bus. Check metadata, play from a
-  shell, `Seeked`, a player leaving, and `active` moving.
+  plugin, `Seeked`, a player leaving, and `active` moving.
 - Docs: `docs/guides/media-players.md`. Size: 1,500.
 
 ### Phase 4: notifications
@@ -503,7 +503,7 @@ the sketch below:
 - The agent starts with the services role in every mode and holds the private name; the configuration is read on a thread
   and applied later (`on` claims the name, `off` gives it back), so `serve` works before the configuration is accepted.
 - **ActivationToken: not minted.** `from_launcher` of the window node is set only for tokens the privileged launcher asked
-  for, and a shell's `launches` tokens are its own keys. No channel lets a shell obtain an `xdg_activation_v1` token the
+  for, and a plugin's `launches` tokens are its own keys. No channel lets a plugin obtain an `xdg_activation_v1` token the
   compositor accepts for the invoking click, so `invoke` sends an empty token and the agent forwards a non-empty one when
   given. A new channel (a privileged `request` for a token) would close the gap; none was invented.
 
@@ -516,7 +516,7 @@ Services role:
   `InvokeAction(id, key, token)`, `Dismiss(id)`, `Reply(id, text)`, `Image(id) -> ay`, and the signals `Added`, `Replaced`,
   `Closed`.
 - The private interface refuses callers that run in a sandbox, as the portal backend identifies them.
-- Config: `[notifications] server`, with values `auto` (claim when a shell calls `serve`; the default), `on` and `off`.
+- Config: `[notifications] server`, with values `auto` (claim when a plugin calls `serve`; the default), `on` and `off`.
   This follows `[keyring] enabled` and `[auth] polkit-agent` in `crates/gnoblin-config/schema/config.toml`.
 
 Library:
@@ -539,17 +539,17 @@ notification (handle)
   signals: replaced, closed(reason)
 ```
 
-- Expiry runs in the services role, so a notification still expires while the shell reloads.
-- `ActivationToken` needs a token the compositor accepts for the invoking click. Whether the shell can mint one today must
+- Expiry runs in the services role, so a notification still expires while the plugin reloads.
+- `ActivationToken` needs a token the compositor accepts for the invoking click. Whether the plugin can mint one today must
   be checked; the window node's "launcher minted" flag (`tree/window.toml:91`) suggests a trusted connection can.
 - Notifications that arrive while no generation is attached are kept, and the next generation reads them in `open`.
 - Tests: a private session bus, the services role agent and a `Notify` client.
-    - A shell `serve`s, receives `added`, invokes an action, and the client receives `ActionInvoked`.
-    - Reload the shell with a notification open. `NameHasOwner` holds throughout and the new generation lists it.
+    - A plugin `serve`s, receives `added`, invokes an action, and the client receives `ActionInvoked`.
+    - Reload the plugin with a notification open. `NameHasOwner` holds throughout and the new generation lists it.
     - With `serve` never called, the name stays free.
     - With another owner present, `serve` fails `busy` and names the owner.
 - Docs: `docs/guides/notifications.md`; a section in `docs/guides/desktop-services.md` for the config key; fix
-  `docs/choose-a-shell.md:16`.
+  an old docs page.
 - Size: 3,000 (agent 1,300, library 900, tests 800).
 - Later: the Notification portal backend in `xdg-desktop-portal-gnoblin`, which would feed the same store with a
   trustworthy app id.
@@ -581,13 +581,13 @@ menu_item (handle)
   activate() -> operation       sends Event("clicked")
 ```
 
-- The menu module also serves a global-menu shell. Expose `appmenu_service` and `appmenu_path` on the core `client`,
+- The menu module also serves a global-menu plugin. Expose `appmenu_service` and `appmenu_path` on the core `client`,
   which is a core catalog addition owned by the core.
 - Tests:
-    - A fake item and a fake menu on a private bus. The item registers, the shell sees it, `activate` reaches the fake, and
+    - A fake item and a fake menu on a private bus. The item registers, the plugin sees it, `activate` reaches the fake, and
       the menu tree matches `GetLayout`. A click sends `Event`.
     - Reload: the host stays registered.
-    - An isolated shell is killed: the host goes, and the items stay with the watcher.
+    - The plugin host dies: the host goes, and the items stay with the watcher.
 - Docs: `docs/guides/system-tray.md`. Size: 2,500.
 
 ### Phase 6: Io (files, sockets, D-Bus)
@@ -596,7 +596,7 @@ menu_item (handle)
 files (service)                          gnoblin/services/files
   read_text(path, limit?) -> operation (string), read_bytes(path, limit?) -> operation (bytes)
   write_text(path, text, options: object:write_options) -> operation    atomic by default (write and rename)
-  watch(path, listener: object:file_listener) -> object:file_watch      debounced, uses the shell host's watcher
+  watch(path, listener: object:file_listener) -> object:file_watch      debounced, uses the plugin host's watcher
 file_watch (handle): path, alive; cancel(); signals changed, removed
 socket (handle)                           Unix stream sockets only
   connect(path) (static) -> object:socket; write(bytes|string) -> operation; close()
@@ -610,8 +610,8 @@ dbus (service)                           gnoblin/services/dbus
 
 - JSON with an explicit D-Bus signature is how values cross. The catalog has no variant type, and adding one is a larger
   change than this phase.
-- Reads and writes return operations and never block the shell thread. Sizes are bounded as `processes` bounds captures.
-- Files run with the user's permissions. The shell is trusted; nothing here is offered to applications.
+- Reads and writes return operations and never block the plugin thread. Sizes are bounded as `processes` bounds captures.
+- Files run with the user's permissions. The plugin is trusted; nothing here is offered to applications.
 - Tests: unit tests for bounds and atomic write; a watch test on a temporary directory; a D-Bus E2E calling a fake on a
   private bus from all three languages.
 - Docs: `docs/guides/files-and-dbus.md`. Size: 2,000.
@@ -652,10 +652,10 @@ bluetooth_device (handle): address, name, icon_name, paired, trusted, connected,
 ### Not planned
 
 - **Greetd.** Gnoblin is the session, not the greeter.
-- **General PAM, and a shell-drawn polkit dialog.** The dialogs design keeps passwords out of shell code
+- **General PAM, and a plugin-drawn polkit dialog.** The dialogs design keeps passwords out of plugin code
   (`dialogs.toml:6`).
 - **Hyprland and I3 modules.** Gnoblin's model is the equivalent.
-- **Quickshell's `IpcHandler`.** A `gnoblinctl shell call` is a separate design about the control socket.
+- **Quickshell's `IpcHandler`.** A `gnoblinctl plugin call` is a separate design about the control socket.
 
 ## 5. Questions for the owner
 
@@ -664,10 +664,10 @@ The owner answered on 2026-12-01 ("just pick the best option"); the answers are 
 1. Option A or the B stepping stone?
    **Option A**: a third library, `libgnoblin-services.so.1`, serving the namespace `gnoblin.services`.
 2. Rename the role crate `gnoblin-services` to `gnoblin-services-role`, so the SDK crate can be `gnoblin-services`?
-   **Yes.** The SDK crate is `gnoblin-services`, and a shell reaches it as `gnoblin::services` (a feature of the `gnoblin`
+   **Yes.** The SDK crate is `gnoblin-services`, and a plugin reaches it as `gnoblin::services` (a feature of the `gnoblin`
    crate).
-3. Notifications: is `auto` (claim when a shell serves) the right default, or should it be off until configured?
-   **`auto`.** The services role claims `org.freedesktop.Notifications` only when a shell serves; otherwise Mako or dunst
+3. Notifications: is `auto` (claim when a plugin serves) the right default, or should it be off until configured?
+   **`auto`.** The services role claims `org.freedesktop.Notifications` only when a plugin serves; otherwise Mako or dunst
    keep it.
 4. Phase order: battery first as the plumbing slice, or audio first at the cost of a larger Phase 1?
    **Battery first**, audio second, then MPRIS, notifications, the tray, Io, network and Bluetooth.
@@ -676,7 +676,7 @@ The owner answered on 2026-12-01 ("just pick the best option"); the answers are 
 
 ## Sources
 
-Quickshell's type pages are linked from the module names in [section 1.1](#11-quickshell-modules-against-gnoblins-shell-api),
+Quickshell's type pages are linked from the module names in [section 1.1](#11-quickshell-modules-against-gnoblins-plugin-api),
 and the [module listing](https://quickshell.org/docs/v0.3.2/types/) holds them all. Other sources: the
 [Desktop Notifications Specification][notif-spec], the [StatusNotifierItem specification][sni-spec] and
 [Astal's notifd][astal-notifd].

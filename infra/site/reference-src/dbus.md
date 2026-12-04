@@ -1,6 +1,6 @@
 # D-Bus interfaces
 
-Gnoblin serves three interfaces on the session bus. They let a program outside the shell inhibit idle, request a lock, read idle state or learn whether a microphone or camera is in use. A shell module reaches the same state through its own objects. Which interfaces exist depends on the session and its services.
+Gnoblin serves three interfaces on the session bus. They let a program outside Gnoblin's plugins inhibit idle, request a lock, read idle state or learn whether a microphone or camera is in use. A plugin reaches the same state through its own objects. Which interfaces exist depends on the session and its services.
 
 | Interface                     | Object path                                    | Use                                     |
 | ----------------------------- | ---------------------------------------------- | --------------------------------------- |
@@ -82,7 +82,7 @@ Use `org.gnoblin.SessionIdle` to read idle state and receive activity changes.
 
 The interface is exported on the session bus at `/org/gnoblin/SessionIdle` by the service name `org.freedesktop.ScreenSaver`. It reports the idle state that Gnoblin derives from the compositor's idle monitor.
 
-Programs outside the shell use this interface. A shell module makes an [idle watch](/reference/core/idle) with the time it needs.
+Programs other than plugins use this interface. A plugin makes an [idle watch](/reference/core/idle) with the time it needs.
 
 | Member            | Arguments                                                                            | Result                                                                               | Errors                                                               |
 | ----------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |

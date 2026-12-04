@@ -135,7 +135,7 @@ export interface GeneratedEvent {
     declarations: Declared;
 }
 
-export type CreatedBy = "constructor" | "service" | "shell" | "value" | null;
+export type CreatedBy = "constructor" | "service" | "plugin" | "value" | null;
 
 export interface RawClass {
     name: string;

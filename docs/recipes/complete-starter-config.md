@@ -1,8 +1,8 @@
 # Complete starter config
 
-This `config.kdl` sets every section of the [built-in desktop](/starting-gnoblin#the-built-in-desktop) in one file. Copy it to
-`~/.config/gnoblin/config.kdl`, delete what you don't need, and change the rest. A section you leave out keeps its default, so a
-short file is fine.
+This file sets every section of `config.kdl`, and turns one [bundled plugin](/plugins#bundled-plugins) off. Copy it to
+`~/.config/gnoblin/config.kdl`, delete what you don't need, and change the rest. A section you leave out keeps its default,
+so a short file is fine.
 
 The values are examples, and each section's page lists its defaults. The programs it starts (Waybar, Mako, swaybg, foot,
 Fuzzel, brightnessctl) are examples too: replace each with one installed on your system.
@@ -10,7 +10,7 @@ Fuzzel, brightnessctl) are examples too: replace each with one installed on your
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// The workspaces of the built-in desktop. Super+1 shows the first, Super+2 the second, and so on. Read at the next login.
+// The workspaces of the workspace-switcher plugin. Super+1 shows the first, Super+2 the second, and so on. Read at the next login.
 workspaces {
     workspace "1" {
         name "Web"
@@ -26,6 +26,9 @@ workspaces {
     }
 }
 
+// The bundled plugins are on unless a line turns one off. Mako draws the notifications here, so the toasts step aside.
+notification-toasts false
+
 // Programs that start with the session, and stop when you take them out.
 autostart {
     bar {
@@ -39,7 +42,7 @@ autostart {
     }
 }
 
-// Keys that run a command. A chord the built-in desktop binds, such as Super+1, is refused with the whole section.
+// Keys that run a command. A chord a plugin binds, such as Super+1, is refused with the whole section.
 shortcuts {
     terminal {
         binding "Super+Return"
@@ -115,7 +118,7 @@ input-sources {
     }
 }
 
-// A four-finger swipe up opens the launcher. The built-in desktop keeps three-finger swipes for workspaces.
+// A four-finger swipe up opens the launcher. The workspace-slide plugin keeps three-finger swipes for workspaces.
 touchpad-gestures {
     gesture "four-up" {
         gesture "swipe"
@@ -160,7 +163,7 @@ compositor {
     visual-bell-type "frame-flash"
 }
 
-// Whether Gnoblin is the notification daemon. "auto" steps aside for Mako.
+// Whether Gnoblin is the notification daemon. "auto" claims the name only when a plugin serves it.
 notifications {
     server "auto"
 }

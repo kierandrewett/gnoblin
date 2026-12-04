@@ -1,6 +1,6 @@
 # Logging
 
-Gnoblin writes its log to the journal and, by default, to a file. A shell module's `g.log` lines go there too, along with
+Gnoblin writes its log to the journal and, by default, to a file. Every plugin's `g.log` lines go there too, along with
 anything the compositor and the portals print.
 
 ## The logging section
@@ -19,13 +19,13 @@ logging {
 }
 ```
 
-| Setting       | Accepted values                                                  | Default |
-| ------------- | ---------------------------------------------------------------- | ------- |
-| `console`     | `auto`, `pretty`, `off`                                          | `auto`  |
+| Setting       | Accepted values                                                    | Default |
+| ------------- | ------------------------------------------------------------------ | ------- |
+| `console`     | `auto`, `pretty`, `off`                                            | `auto`  |
 | `level`       | A filter, as under [Choose what is logged](#choose-what-is-logged) | `info`  |
-| `file`        | `true` writes `gnoblin.jsonl`, `false` does not                  | `true`  |
-| `dir`         | A directory path, or `""` for the default                        | `""`    |
-| `max-size-mb` | `0` to `1048576` megabytes; `0` never rotates                    | `0`     |
+| `file`        | `true` writes `gnoblin.jsonl`, `false` does not                    | `true`  |
+| `dir`         | A directory path, or `""` for the default                          | `""`    |
+| `max-size-mb` | `0` to `1048576` megabytes; `0` never rotates                      | `0`     |
 
 `console` chooses what a process prints on standard error:
 
@@ -129,3 +129,20 @@ gnoblinctl log --role compositor --level warn --limit 50
 `--since` and `--until` bound the records by time, as an RFC 3339 timestamp or an age such as `2h`.
 
 `--follow` keeps printing records as they are written, polling every `--interval` (default `500ms`) until interrupted. Run `gnoblinctl log --help` for every flag.
+
+## Read one plugin's records
+
+Every record about a plugin carries a `plugin` field with the plugin's name, as `config.kdl` names it. That covers the
+plugin host's lines about it (loaded, reloaded, degraded, failed) and the lines the plugin writes with `g.log`.
+
+In the file, the field is in `fields`, as `plugin="window-menu"`.
+
+`--plugin NAME` keeps only the records whose `plugin` field is exactly `NAME`:
+
+```sh
+gnoblinctl log --plugin window-menu --since 1h
+gnoblinctl log --plugin myplugin --follow
+```
+
+It combines with the other filters, such as `--level WARN`. A callback that runs past its budget is logged at `ERROR` with
+its plugin, so `gnoblinctl log --plugin NAME --level WARN` shows why a plugin was degraded.

@@ -127,7 +127,7 @@ change whose target would pass the budget is refused the same way (`memory: ...`
   (`wl_shm.invalid_stride`, `zwp_linux_buffer_params_v1.invalid_dimensions`).
 - At most 8 screenshot requests wait for the loop; a request that gives up withdraws itself.
 - The Vulkan renderer gives back its staging and readback buffers after each frame down to what one steady frame needs.
-- The Vulkan renderer's images for a shell's shader pass (the backdrop of a layer that reads one, and the scratch images
+- The Vulkan renderer's images for a plugin's shader pass (the backdrop of a layer that reads one, and the scratch images
   of a layer with several passes) are made for one frame and destroyed when it has been drawn, so they add to the
   frame's peak and not to what the renderer keeps. They are not in the footprint's numbers. Its pipelines for shader
   sources are at most 64, least recently used first out.
@@ -138,7 +138,7 @@ change whose target would pass the budget is refused the same way (`memory: ...`
 
 ## What was measured
 
-Four 25-minute soaks with the stock shell, windows coming and going, a lock every 25 cycles and a screen recorder open:
+Four 25-minute soaks with the bundled plugins, windows coming and going, a lock every 25 cycles and a screen recorder open:
 the software renderer and GLES on llvmpipe, each under a budget of 384 MiB with a client that keeps asking for more, and
 under the default budget. All four finished.
 

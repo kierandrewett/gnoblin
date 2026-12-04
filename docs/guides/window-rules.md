@@ -1,6 +1,6 @@
 # Window rules
 
-A window rule is code in a [shell module](/starting-gnoblin#run-your-own-shell-module) that runs for each window that matches.
+A window rule is code in a [plugin](/write-a-plugin) that runs for each window that matches.
 Gnoblin has no rule table, and `config.kdl` has no rules: you listen for new windows and decide in a closure what to do with
 each one.
 
@@ -25,7 +25,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-`on_added` runs when a window opens. It does not run for windows already open when the module loads, so a reload applies a rule only
+`on_added` runs when a window opens. It does not run for windows already open when the plugin loads, so a reload applies a rule only
 to windows opened after it. To react when a title or app ID changes after the window opens, listen for that change on the
 window itself.
 
@@ -125,7 +125,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 ## Focus and raise
 
-The library's focus policy starts when your module makes a workspace, a display or a window frame. It follows the
+The library's focus policy starts when your plugin makes a workspace, a display or a window frame. It follows the
 [window-management section](/guides/window-management#focus) of `config.kdl`: by default a click focuses and raises a
 window, and a window that a launcher started does not take focus from the one you are using.
 
@@ -135,7 +135,7 @@ The [FocusPolicy](/reference/std/focus-policy) page lists the focus modes:
 - `sloppy`: the window under the pointer takes focus.
 - `follow-mouse`: focus moves on entry only.
 
-A module that decides focus itself calls `FocusPolicy::get(&objects)?.stop()?` first.
+A plugin that decides focus itself calls `FocusPolicy::get(&objects)?.stop()?` first.
 
 A window that draws its own titlebar handles titlebar clicks itself, and GTK apps usually do. On a titlebar Gnoblin draws,
 the clicks do what the [window-management section](/guides/window-management#titlebar-clicks) says: by default a double

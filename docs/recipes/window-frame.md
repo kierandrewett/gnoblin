@@ -1,11 +1,22 @@
 # Fill a window frame with your own parts
 
-Each example is the `src/lib.rs` of a [shell module](/starting-gnoblin#run-your-own-shell-module): it sets the frame
-callback of `Decorations`, then starts the decorations. The [WindowFrame](/reference/std/window-frame) page names every
-outlet and part. Rebuilding the module reloads it and frames every window again, so a change shows at once.
+Each example is the `src/lib.rs` of a [plugin](/write-a-plugin): it sets the frame callback of `Decorations`, then
+starts the decorations. The [WindowFrame](/reference/std/window-frame) page names every outlet and part. With `watch true`
+in its block, rebuilding the plugin reloads it and frames every window again, so a change shows at once.
 
-A module that never sets a frame callback keeps the stock titlebar. A callback runs for every window: it returns `false`
-to leave a window with no frame, and it reads the frame's `server` flag to tell a window the module frames from one that
+The plugin draws the frames in place of the bundled `window-frames` plugin, so turn that one off:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+window-frames false
+my-frames {
+    path "~/dev/my-frames/target/debug/libmy_frames.so"
+    watch true
+}
+```
+
+A plugin that never sets a frame callback keeps the stock titlebar. A callback runs for every window: it returns `false`
+to leave a window with no frame, and it reads the frame's `server` flag to tell a window the plugin frames from one that
 draws its own.
 
 ## A bar with the buttons on the left
@@ -43,7 +54,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-![Two terminals under dark bars with the close, minimise and maximise buttons at the left and the title beside them](../images/js-shell/window-frame-buttons.png)
+![Two terminals under dark bars with the close, minimise and maximise buttons at the left and the title beside them](../images/window-frame/window-frame-buttons.png)
 
 The top edge is 34 pixels, so the layouts leave 34 pixels above the content of every window. A node in an outlet reads
 the window once a frame, so the title follows a rename and the maximise button follows `maximised`.
@@ -83,7 +94,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-![Two terminals with a rounded ring over the edge of each, blue on the focused one, and the soft shadow of the front one falling on the other](../images/js-shell/window-frame-glow.png)
+![Two terminals with a rounded ring over the edge of each, blue on the focused one, and the soft shadow of the front one falling on the other](../images/window-frame/window-frame-glow.png)
 
 This works for a window that draws its own frame too, because only the two layers are used. Without a titlebar a window
 moves with `Super+MouseLeft+Drag`.
@@ -139,12 +150,12 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-![Two terminals under the stock titlebar, each with a strip below it that names its application and size and a handle at its right](../images/js-shell/window-frame-strip.png)
+![Two terminals under the stock titlebar, each with a strip below it that names its application and size and a handle at its right](../images/window-frame/window-frame-strip.png)
 
 The bottom and right edges take their room from the window, so a tiled window is smaller by 22 pixels below and 12 on the
 right, and the strip gives its 22 pixels back while the window is maximised.
 
-A window only becomes maximised when something answers its request. The built-in desktop starts
-[WindowState](/reference/std/window-state) for that, so a module of your own starts it too.
+A window only becomes maximised when something answers its request. The bundled `window-state` plugin starts
+[WindowState](/reference/std/window-state) for that, so keep it on.
 
 See [ResizeHandles](/reference/std/resize-handles) for handles that take no room.
