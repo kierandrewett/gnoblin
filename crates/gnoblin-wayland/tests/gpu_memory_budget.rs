@@ -14,7 +14,8 @@
 //!   (`clients_each_under_their_limit_...`).
 //! - **A surface count is bounded per client**, at the default (`a_client_with_thousands_of_surfaces_...`) and at
 //!   a limit a test sets exactly (`the_surface_limit_is_exact`).
-//! - **Caches are given back before a client is refused** (`caches_are_given_back_...`).
+//! - **A session with no capture client keeps no capture frame, and the client past the budget is refused**
+//!   (`a_session_with_no_capture_client_keeps_no_frame_...`). Which caches go first is in `src/gpu_memory.rs`.
 //! - **A client that goes away mid-request releases everything** (`a_client_that_disconnects_...`), and after random
 //!   churn the clients' accounts sum to the aggregate (`after_churn_the_accounts_sum_to_the_aggregate`).
 //!
@@ -242,10 +243,10 @@ fn the_surface_limit_is_exact() {
 }
 
 #[test]
-fn caches_are_given_back_before_a_client_is_refused() {
-    // The output is 1024 x 768: its target is 3 MiB and the frame capture keeps is 3 MiB. Two clients of 16 MiB are
-    // 38 MiB with them, which is 2 MiB past the budget, and the capture frame (which nothing reads) covers it.
-    // A third client is past the budget by 13 MiB and nothing is left to give.
+fn a_session_with_no_capture_client_keeps_no_frame_and_refuses_the_client_past_the_budget() {
+    // The output is 1024 x 768: its target is 3 MiB, and with no capture client no frame is kept for capture. Two
+    // clients of 16 MiB are 35 MiB with it, within the budget, so nothing is given back for them. A third client is past
+    // the budget by 15 MiB and nothing is there to give.
     let session = Session::start_limited(MemoryLimits {
         budget_bytes: 36 * MIB,
         client_bytes: OFF,
@@ -253,8 +254,9 @@ fn caches_are_given_back_before_a_client_is_refused() {
     });
     session.run(|handle| {
         let base = wait_ledger(handle, "the loop never measured a drawn frame", |snapshot| {
-            snapshot.capture_bytes > 0 && snapshot.renderer_bytes > 0
+            snapshot.renderer_bytes > 0
         });
+        assert_eq!(base.capture_bytes, 0, "no frame is read back for nobody");
         assert_eq!(base.evicted, 0, "a quiet session gives nothing back");
         assert_eq!(base.refused, 0);
 
@@ -265,16 +267,12 @@ fn caches_are_given_back_before_a_client_is_refused() {
         let _b = second.buffer(2048, 2048);
         second.roundtrip();
 
-        let after = wait_ledger(handle, "the capture frame was never given back", |snapshot| {
-            snapshot.evicted > 0 && snapshot.capture_bytes == 0
+        let after = wait_ledger(handle, "the two clients were never counted", |snapshot| {
+            snapshot.client_bytes == 32 * MIB
         });
-        assert_eq!(after.refused, 0, "the second client fit once the cache was given back");
-        assert_eq!(after.client_bytes, 32 * MIB);
+        assert_eq!(after.refused, 0, "both clients fit");
+        assert_eq!(after.evicted, 0, "nothing had to be given back");
         assert!(after.used() <= 36 * MIB, "the session is within its budget: {after:#?}");
-        assert_eq!(
-            after.evicted, base.capture_bytes,
-            "what was given back is the capture frame and nothing else"
-        );
 
         // Nothing is left to evict, so the third is refused, and the first two go on.
         let mut third = Client::connect(handle.socket());

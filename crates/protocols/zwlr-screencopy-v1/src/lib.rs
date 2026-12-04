@@ -114,9 +114,6 @@ pub trait Host: OutputHost + Sized + 'static {
     /// Forgets a frame that has been copied, refused or destroyed.
     fn forget_screencopy_frame(&mut self, frame: &ZwlrScreencopyFrameV1);
 
-    /// Makes the frame cache again after the memory budget gave it back, so the frame this client copies next exists.
-    fn resume_capture_cache(&mut self);
-
     /// Sends what has been queued to the clients now.
     fn flush(&mut self);
 
@@ -499,10 +496,10 @@ fn create_screencopy_frame<D>(
         }
         resource.buffer_done();
     }
+    // The frame is tracked, so the compositor keeps the output's frame cache for it. The buffer events are not flushed
+    // here: they reach the client at the end of the loop's turn, after the cache has been filled with the frame on
+    // screen, so the copy the client answers them with always finds it.
     state.track_screencopy_frame(resource);
-    // A cache the memory budget gave back is made again, so the frame this client copies next exists.
-    state.resume_capture_cache();
-    state.flush();
 }
 
 #[cfg(test)]

@@ -12,12 +12,16 @@
 //!
 //! ## What a capture reads
 //!
-//! The frame path in [`crate::frame`] reads each output's pixels back while any
-//! capture session is open ([`crate::State::capture_frame`]). A capture therefore
-//! returns the last frame that reached the output — the same pixels a screenshot of an
-//! idle session returns — which is what "capture the next frame" means for a compositor
-//! that presents on request. A request that arrives before the first frame has been
-//! drawn has nothing to copy and is answered with the protocol's failure.
+//! The frame path in [`crate::frame`] reads each output's pixels back only while a
+//! capture session is open or a screencopy frame waits ([`crate::State::capture_frame`]);
+//! with no capture client a presented frame costs no readback at all. A session that
+//! opens between two frames is given the frame already on screen at the end of the turn
+//! that opened it ([`crate::State::refresh_capture_cache`]), from the backend's last drawn
+//! frame, so its client's copy, which comes a round trip later, finds it. A capture
+//! therefore returns the last frame that reached the output — the same pixels a
+//! screenshot of an idle session returns — which is what "capture the next frame" means
+//! for a compositor that presents on request. A request that arrives before the first
+//! frame has been drawn has nothing to copy and is answered with the protocol's failure.
 //!
 //! ## The embargo
 //!
@@ -206,12 +210,11 @@ pub(super) struct SessionKey(pub(super) SessionId);
 pub(crate) struct CaptureTables {
     /// The session rules and every open session.
     pub(crate) table: Table,
-    /// The last frame each output drew, replaced once per frame while a session is open.
+    /// The last frame each output drew, replaced once per frame while a capture reads it and empty otherwise.
     pub(super) pixels: BTreeMap<OutputId, Cached>,
-    /// The bytes of frame cache the memory budget gave back, or zero when it did not. While it is not zero the loop
-    /// does not read presented frames back, and the first session or screencopy frame that needs one clears it and
-    /// repaints, so the cache is made again by the frame that follows.
-    pub(super) cache_suspended: u64,
+    /// The tick each output last presented a frame at, kept whether or not anything reads the frame: a capture that
+    /// opens later is given that frame, stamped with the tick it reached the screen at.
+    pub(super) presented: BTreeMap<OutputId, Tick>,
     /// The tick the loop is on, so a stream is paced by iterations rather than by a
     /// clock nothing else in this crate reads.
     pub(super) tick: Tick,
@@ -280,7 +283,7 @@ impl CaptureTables {
         Self {
             table: Table::new(),
             pixels: BTreeMap::new(),
-            cache_suspended: 0,
+            presented: BTreeMap::new(),
             tick: Tick::ZERO,
             sources: BTreeMap::new(),
             views: BTreeMap::new(),
@@ -671,7 +674,6 @@ impl State {
         let origin = Point::new(layout.x, layout.y);
         let owner = self.capture.portal_owner(client);
         let session = self.capture.table.open(owner, target, CaptureStream::Granted, format);
-        self.resume_capture_cache();
         match self.capture.pipewire.start(&self.capture.table, session, owner) {
             Ok(node) => {
                 log::info!(area = "capture", %target, node, "a screen cast started");
@@ -788,23 +790,45 @@ impl State {
         self.capture.view_pictures = pictures;
     }
 
-    /// Reads `output` back so a capture can copy the frame that reached the screen.
+    /// Notes that `output` presented a frame, and reads it back while a capture reads the cache.
     ///
-    /// The frame hook calls this after the output presented. The readback is
-    /// unconditional, and that is what makes a capture correct on an output nothing has
-    /// drawn since: a session opened between two frames must still return the frame that
-    /// is on screen, which only exists here if every presented frame was kept. It is a
-    /// whole-buffer copy per drawn frame while the compositor's own target is the
-    /// software buffer; the renderer lane can drop it by lending capture the software
-    /// buffer instead of a copy of it.
+    /// The frame hook calls this after the output presented. With no session open and no screencopy frame waiting,
+    /// nothing is read back and the output's cached frame, now stale, is dropped: a readback per drawn frame for a
+    /// cache nobody reads cost the software renderer two whole-buffer copies a frame and a GPU renderer two stalls. A
+    /// session opened before the next frame is given the frame on screen by [`State::refresh_capture_cache`].
     pub(crate) fn capture_frame(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>, output: OutputId) {
-        // The budget gave the cache back and nothing reads it: a frame read back now would only make it again.
-        if self.capture.cache_suspended > 0 {
-            if !self.capture_in_use() {
-                return;
-            }
-            self.capture.cache_suspended = 0;
+        let tick = self.capture.tick;
+        self.capture.presented.insert(output, tick);
+        if !self.capture_in_use() {
+            self.capture.pixels.remove(&output);
+            return;
         }
+        self.read_back_frame(backend, output, tick);
+    }
+
+    /// Makes the frame cache match what reads it, at the end of the loop's turn: emptied when nothing does, and
+    /// filled for each output that has presented but has no frame cached when something does. A session or screencopy
+    /// frame opened during the turn is given the frame on screen this way, read from the backend's last drawn frame,
+    /// before its client can ask for a copy.
+    pub(crate) fn refresh_capture_cache(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>) {
+        if !self.capture_in_use() {
+            self.capture.pixels.clear();
+            return;
+        }
+        let missing: Vec<(OutputId, Tick)> = self
+            .capture
+            .presented
+            .iter()
+            .filter(|(output, _)| !self.capture.pixels.contains_key(output))
+            .map(|(output, tick)| (*output, *tick))
+            .collect();
+        for (output, tick) in missing {
+            self.read_back_frame(backend, output, tick);
+        }
+    }
+
+    /// Reads `output`'s last drawn frame back into the cache, stamped with the tick it was presented at.
+    fn read_back_frame(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>, output: OutputId, tick: Tick) {
         let Some(image) = backend.capture(output, false) else {
             return;
         };
@@ -815,7 +839,6 @@ impl State {
         } else {
             None
         };
-        let tick = self.capture.tick;
         self.capture.pixels.insert(output, Cached { image, cursored, tick });
     }
 
@@ -830,8 +853,8 @@ impl State {
         !self.capture.table.is_empty() || !self.capture.screencopy_frames.is_empty()
     }
 
-    /// The bytes capture keeps that the budget may take back: the whole cache while nothing reads it, none while
-    /// something does.
+    /// The bytes capture keeps that the budget may take back: a frame the last capture left in the turn it ended,
+    /// which the end of the turn drops anyway; none while something reads the cache.
     pub(crate) fn capture_cache_reclaimable(&self) -> u64 {
         if self.capture_in_use() {
             return 0;
@@ -843,29 +866,14 @@ impl State {
             .fold(0, u64::saturating_add)
     }
 
-    /// Gives the frame cache back to the budget when nothing reads it, and returns the bytes freed. The cache is made
-    /// again once a session or screencopy frame needs it ([`State::resume_capture_cache`]) or the budget has room for it.
+    /// Gives the frame cache back to the budget when nothing reads it, and returns the bytes freed. A capture that
+    /// opens later has the cache made again at the end of its turn ([`State::refresh_capture_cache`]).
     pub(crate) fn evict_capture_cache(&mut self) -> u64 {
         let freed = self.capture_cache_reclaimable();
         if freed > 0 {
             self.capture.pixels.clear();
-            self.capture.cache_suspended = freed;
         }
         freed
-    }
-
-    /// The bytes of frame cache the budget took back and nothing has made again, or zero.
-    pub(crate) fn capture_cache_suspended(&self) -> u64 {
-        self.capture.cache_suspended
-    }
-
-    /// Makes the frame cache again after the budget gave it back: the next frame that is presented is read back. Every
-    /// output is repainted, because an output nothing changes would never present one.
-    pub(crate) fn resume_capture_cache(&mut self) {
-        if self.capture.cache_suspended > 0 {
-            self.capture.cache_suspended = 0;
-            self.damage_outputs();
-        }
     }
 
     /// How many outputs capture holds a frame for, which is the number of outputs the session has unless an entry
@@ -875,10 +883,30 @@ impl State {
         self.capture.pixels.len()
     }
 
+    /// Opens a session that captures `output`, as a client's `ext-image-copy-capture` session does, for a test that
+    /// needs the frame cache read.
+    #[cfg(test)]
+    pub(crate) fn open_output_capture(&mut self, output: OutputId) -> SessionId {
+        let format = Format::new(Size::new(1, 1), 4, PixelFormat::Argb8888).expect("a one-pixel format");
+        self.capture.table.open(
+            ClientId::default(),
+            Target::Output(output),
+            CaptureStream::Requested,
+            format,
+        )
+    }
+
+    /// Closes a session [`State::open_output_capture`] opened.
+    #[cfg(test)]
+    pub(crate) fn close_capture(&mut self, session: SessionId) {
+        self.capture.table.close(session);
+    }
+
     /// Drops the frame capture kept for an output the session no longer has. The cache is keyed by output id and ids
     /// are never reused, so an entry left behind would hold a full frame for the rest of the session.
     pub(crate) fn forget_capture_frame(&mut self, output: OutputId) {
         self.capture.pixels.remove(&output);
+        self.capture.presented.remove(&output);
     }
 
     /// Tells capture that part of an output changed, so the next frame reports it.
