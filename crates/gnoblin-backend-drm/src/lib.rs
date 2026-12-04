@@ -109,7 +109,7 @@ use crate::vulkan::RebuildPacing;
 use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufImportError, Host, InputEvent, InputSource, Output,
-    Present, Target,
+    Present, Retirement, Target,
 };
 use gnoblin_render_frame::frame::SecureTreatment;
 use gnoblin_render_frame::image::Image;
@@ -675,8 +675,9 @@ impl<S: Host + 'static> Backend<S> for Drm {
     }
 
     // Every output keeps its composed frame readable, so a capture client may be given the GPU path whichever renderer
-    // draws. A View's picture is on the CPU and is written either way. This backend reports no retirement
-    // (`buffers_retired` keeps the trait's default), so it cannot keep explicit sync's promise and does not offer it.
+    // draws. A View's picture is on the CPU and is written either way. Explicit sync is offered when the device's
+    // renderer says when the GPU has finished each frame (`buffers_retired`) and its render node can wait on a timeline
+    // point through an eventfd.
     fn capabilities(&mut self) -> Capabilities {
         let dmabuf = self.scanout.dmabuf_support();
         Capabilities {
@@ -684,8 +685,14 @@ impl<S: Host + 'static> Backend<S> for Drm {
             capture: dmabuf.clone(),
             pictures: dmabuf.clone(),
             dmabuf,
-            explicit_sync: None,
+            explicit_sync: self.scanout.explicit_sync(),
         }
+    }
+
+    // One count covers every output: the outputs share the Vulkan device, and every GLES context numbers its frames in
+    // the process's log, so a buffer two outputs drew is released after both frames.
+    fn buffers_retired(&mut self) -> Retirement {
+        self.scanout.buffers_retired()
     }
 
     fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<(), DmabufImportError> {

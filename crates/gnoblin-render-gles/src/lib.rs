@@ -143,6 +143,8 @@ gnoblin_log::logger!(log = "render");
 pub mod egl;
 pub(crate) mod gl;
 pub(crate) mod program;
+/// When the GPU has finished each frame, for explicit sync.
+pub mod retire;
 
 use gnoblin_render_frame::shader::sources as shaders;
 
@@ -446,6 +448,38 @@ impl Gles {
         self.device.renderer_name()
     }
 
+    /// Whether this context can say when the GPU has finished a frame without waiting for it (`EGL_KHR_fence_sync`):
+    /// what explicit sync needs of a renderer before a client's release point is held against
+    /// [`retire::frames_retired`].
+    pub fn fences(&mut self) -> bool {
+        self.device
+            .renderer()
+            .egl_context()
+            .display()
+            .extensions()
+            .iter()
+            .any(|extension| extension == "EGL_KHR_fence_sync")
+    }
+
+    /// Numbers the frame just composed for explicit sync ([`retire`]): an EGL fence put after its commands, or, where
+    /// none can be made, the frame waited for with `glFinish`, so it is never counted as finished early.
+    fn submitted(&mut self) {
+        match self.device.fence() {
+            Ok(Ok(fence)) => {
+                retire::submit(Some(fence));
+            }
+            Ok(Err(error)) => {
+                log::debug!(area = "render", %error, "no EGL fence for a frame; it was waited for instead");
+                retire::submit(None);
+            }
+            Err(error) => {
+                // No command can reach a context that cannot be made current, so nothing of this frame is left to run.
+                log::warn!(area = "render", %error, "the GLES context could not be made current after a frame");
+                retire::submit(None);
+            }
+        }
+    }
+
     /// Replaces the target with one of the given size.
     ///
     /// The new target holds no pixels, so the caller must damage the whole output afterwards;
@@ -557,6 +591,8 @@ impl Gles {
         let covered = damage == [Rect::new(0, 0, self.physical.width, self.physical.height)];
         self.damage = damage;
         self.filtered = filtering;
+        // Numbered whether or not the paint failed part way: what it did send may read a client's buffer.
+        self.submitted();
         outcome?;
         if covered {
             self.stale = false;

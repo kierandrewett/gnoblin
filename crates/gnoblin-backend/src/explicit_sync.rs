@@ -23,8 +23,10 @@
 //!    kernel lacks `DRM_IOCTL_SYNCOBJ_EVENTFD` makes [`ExplicitSync::on_node`] refuse, so no global is created and a
 //!    client keeps implicit sync: `a_session_on_a_software_vulkan_device_does_not_serve_syncobj` in
 //!    `gnoblin-wayland/tests/syncobj.rs`.
-//! 2. **A release point signals under a draw.** Only a renderer that reports [`Retirement`] is offered: Vulkan does, GLES
-//!    and the software renderer do not and are never asked.
+//! 2. **A release point signals under a draw.** Only a renderer that reports [`Retirement`] is offered: Vulkan through
+//!    its device timeline, GLES through an EGL fence after each frame (`gnoblin_render_gles::retire`, offered only on a
+//!    display with `EGL_KHR_fence_sync`); the software renderer reports none and is never asked. On DRM the device
+//!    answers for every output it drives, so one count orders the frames of all of them.
 //! 3. **A rebuilt device leaves releases waiting for ever.** A device made anew counts from zero; the compositor reads a
 //!    count that went backwards as every earlier frame being over.
 

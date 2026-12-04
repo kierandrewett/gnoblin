@@ -44,7 +44,7 @@ use crate::modeset::{COMMITTED_SLOT, ModesetKernel, RealModeset};
 use crate::present::SLOTS;
 use crate::vulkan::VulkanScan;
 use gnoblin_backend::render::renderer::{AnyRenderer, GpuShare, RendererKind};
-use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupport};
+use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupport, ExplicitSync, Retirement};
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
 use gnoblin_render_frame::capabilities::Draws;
@@ -155,16 +155,59 @@ impl Device {
                     log::info!(area = "render", "the GPU's EGL display imports no dmabuf format");
                     return None;
                 }
-                let node = EGLDevice::device_for_display(display)
-                    .ok()
-                    .and_then(|device| device.try_get_render_node().ok().flatten())
-                    .map(|node| node.dev_id());
-                DmabufSupport::new(node, formats.iter().copied())
+                DmabufSupport::new(gles_render_node(display), formats.iter().copied())
             }
             DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.dmabuf_support()?,
         };
         self.support = Some(support.clone());
         Some(support)
+    }
+
+    /// The device explicit sync may be served on, when the device's renderer can say when the GPU has finished each
+    /// frame ([`Device::buffers_retired`]): Vulkan through its probe on the shared device, GLES on a display that makes
+    /// fences (`EGL_KHR_fence_sync`). Either needs a render node whose kernel waits on a timeline point through an
+    /// eventfd ([`ExplicitSync::on_node`]); `None` otherwise, and a client keeps implicit sync.
+    pub(crate) fn explicit_sync(&mut self) -> Option<ExplicitSync> {
+        match &mut self.api {
+            DeviceApi::Gles { display, .. } => {
+                if !display
+                    .extensions()
+                    .iter()
+                    .any(|extension| extension == "EGL_KHR_fence_sync")
+                {
+                    log::info!(
+                        area = "explicit-sync",
+                        "explicit sync is not offered: the GPU's EGL display makes no fences"
+                    );
+                    return None;
+                }
+                ExplicitSync::on_node(gles_render_node(display))
+                    .map_err(|refusal| {
+                        log::info!(area = "explicit-sync", %refusal, renderer = "GLES", "explicit sync is not offered on this device");
+                    })
+                    .ok()
+            }
+            DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.explicit_sync(),
+        }
+    }
+
+    /// How far the GPU has got through the frames every output of the device drew: the shared Vulkan device's timeline,
+    /// or the GLES frame log every context of the process numbers its frames in (`gnoblin_render_gles::retire`). A
+    /// Vulkan device whose probe cannot be made answers nothing submitted, which the compositor reads as every earlier
+    /// frame being over: no renderer is left that could read a client's buffer.
+    pub(crate) fn buffers_retired(&mut self) -> Retirement {
+        match self.api {
+            DeviceApi::Gles { .. } => {
+                let progress = gnoblin_render_gles::retire::frames_retired();
+                Retirement {
+                    submitted: progress.submitted,
+                    retired: progress.retired,
+                }
+            }
+            DeviceApi::Vulkan { .. } => self
+                .vulkan_probe()
+                .map_or_else(|_| Retirement::default(), |probe| probe.buffers_retired()),
+        }
     }
 
     /// The GLES probe context, made on first use.
@@ -322,6 +365,14 @@ impl Device {
             *probe = None;
         }
     }
+}
+
+/// The render node of the device an EGL display is on, as a `dev_t`; `None` for a display that names none.
+fn gles_render_node(display: &EGLDisplay) -> Option<u64> {
+    EGLDevice::device_for_display(display)
+        .ok()
+        .and_then(|device| device.try_get_render_node().ok().flatten())
+        .map(|node| node.dev_id())
 }
 
 /// What a scan-out buffer is drawn through.

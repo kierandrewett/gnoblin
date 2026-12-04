@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use glow::HasContext;
 
+use smithay::backend::egl::fence::EGLFence;
 use smithay::backend::renderer::Renderer as _;
 use smithay::backend::renderer::Texture as _;
 use smithay::backend::renderer::gles::{GlesError, GlesTexture};
@@ -271,6 +272,27 @@ impl GlContext {
                 gl.get_parameter_string(glow::RENDERER)
             })
             .unwrap_or_else(|_| "unknown".to_owned())
+    }
+
+    /// Puts an EGL fence after every command sent so far and flushes, so it can signal without a later call. Where no
+    /// fence can be made the commands are waited for with `glFinish` instead, and the fence's error is returned: either
+    /// way nothing sent before is counted as finished early. `Err` when the context cannot be made current, in which case
+    /// no command can be left to run on it.
+    pub(crate) fn fence(&mut self) -> Result<Result<EGLFence, smithay::backend::egl::Error>, GlesError> {
+        let display = self.renderer.egl_context().display().clone();
+        self.renderer.with_context(|gl| {
+            let fence = EGLFence::create(&display);
+            // SAFETY: both calls need only a current context, which `with_context` establishes, take no pointers and
+            // change no state the renderer keeps.
+            unsafe {
+                if fence.is_ok() {
+                    gl.flush();
+                } else {
+                    gl.finish();
+                }
+            }
+            fence
+        })
     }
 
     /// The largest texture edge the driver accepts, in pixels. A context that cannot answer reports the minimum

@@ -452,34 +452,53 @@ impl AnyRenderer {
 
     /// The DRM device explicit sync may be served on, when this renderer can keep its promise.
     ///
-    /// Only Vulkan can: its timeline says when the GPU has finished each frame ([`AnyRenderer::buffers_retired`]), so a
-    /// client's release point signals after the last frame that may have read the buffer. GLES and the software renderer
-    /// report no retirement, so a client of theirs keeps implicit sync. Vulkan answers when its device names a DRM render
-    /// node whose kernel waits on a timeline point through an eventfd; a software driver names no node, so it answers `None`.
+    /// A GPU renderer can: Vulkan's timeline, and the EGL fence GLES puts after each frame, say when the GPU has finished
+    /// each frame ([`AnyRenderer::buffers_retired`]), so a client's release point signals after the last frame that may
+    /// have read the buffer. Either answers when its device names a DRM render node whose kernel waits on a timeline point
+    /// through an eventfd, and GLES only on a display that makes fences (`EGL_KHR_fence_sync`); a software driver names no
+    /// node, so it answers `None`. The software renderer reports no retirement, so a client of it keeps implicit sync.
     #[must_use]
-    pub fn explicit_sync(&self) -> Option<crate::ExplicitSync> {
-        match self {
-            Self::Software(_) => None,
+    pub fn explicit_sync(&mut self) -> Option<crate::ExplicitSync> {
+        let (kind, node) = match self {
+            Self::Software(_) => return None,
             #[cfg(feature = "gles")]
-            Self::Gles(_) => None,
-            #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => match crate::ExplicitSync::on_node(vulkan.render_node()) {
-                Ok(device) => Some(device),
-                Err(refusal) => {
-                    crate::log::info!(area = "explicit-sync", %refusal, "explicit sync is not offered on this Vulkan device");
-                    None
+            Self::Gles(gles) => {
+                if !gles.fences() {
+                    crate::log::info!(
+                        area = "explicit-sync",
+                        "explicit sync is not offered: the GLES display makes no fences"
+                    );
+                    return None;
                 }
-            },
-        }
+                ("GLES", gles.render_node())
+            }
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(vulkan) => ("Vulkan", vulkan.render_node()),
+        };
+        crate::ExplicitSync::on_node(node)
+            .map_err(|refusal| {
+                crate::log::info!(area = "explicit-sync", %refusal, renderer = kind, "explicit sync is not offered on this device");
+            })
+            .ok()
     }
 
     /// How far the GPU has got through this renderer's frames; all zero for a renderer that reports none.
+    ///
+    /// Vulkan answers for its device and GLES for every GLES context of the process
+    /// (`gnoblin_render_gles::retire`): either way one count covers every output, so a buffer two outputs drew is
+    /// released after both frames.
     #[must_use]
     pub fn buffers_retired(&self) -> crate::Retirement {
         match self {
             Self::Software(_) => crate::Retirement::default(),
             #[cfg(feature = "gles")]
-            Self::Gles(_) => crate::Retirement::default(),
+            Self::Gles(_) => {
+                let progress = gnoblin_render_gles::retire::frames_retired();
+                crate::Retirement {
+                    submitted: progress.submitted,
+                    retired: progress.retired,
+                }
+            }
             #[cfg(feature = "vulkan")]
             Self::Vulkan(vulkan) => {
                 let progress = vulkan.gpu().frame_progress();

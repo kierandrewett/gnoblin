@@ -289,9 +289,10 @@ Implicit sync is the default and must work, because most clients use it:
 Explicit sync is `linux-drm-syncobj-v1`, using Smithay's `wayland::drm_syncobj` module (present in the pinned revision):
 
 - Served only when the backend can keep the promise: `Capabilities::explicit_sync` is the DRM device when the
-  renderer reports retirement (Vulkan only) and `ExplicitSync::on_node` finds a render node whose kernel supports
-  `supports_syncobj_eventfd`. Lavapipe names no DRM node, so its sessions do not serve it; neither do GLES and the
-  software renderer.
+  renderer reports retirement (Vulkan through its timeline, GLES through an EGL fence after each frame,
+  `gnoblin-render-gles/src/retire.rs`) and `ExplicitSync::on_node` finds a render node whose kernel supports
+  `supports_syncobj_eventfd`, on every backend (DRM included). Lavapipe and llvmpipe name no DRM node, so their
+  sessions do not serve it; neither does the software renderer.
 - Acquire points use Smithay's `DrmSyncPointBlocker`: the commit waits on an eventfd until the point signals, so the
   renderer never waits on an acquire point itself. A commit with an acquire point is not also held on the dmabuf's
   implicit fences.
