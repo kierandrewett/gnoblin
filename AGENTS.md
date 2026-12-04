@@ -25,11 +25,27 @@ rules; put detailed procedures in `CONTRIBUTING.md` or beside the relevant code.
   materially blocks a safe or correct decision; otherwise proceed with a
   reasonable, stated assumption.
 
+## Hard product rules (Kieran; never break or work around these)
+
+- **There are no shells.** Everything is a plugin, and many plugins run at once
+  on one plugin host. Never add a shell slot, a single module that is "the
+  desktop", or the word shell for a Gnoblin concept (external names such as
+  xdg-shell, wlr-layer-shell and the Unix shell keep it).
+- **Gnoblin draws no UI.** Core, std, services and the compositor offer no
+  canvas, paint or text API and no UI toolkit, and draw no menus, cards,
+  titlebars, launchers, alerts, toasts or dialogs. A plugin that shows UI
+  vendors its own UI library and renders into buffers the compositor
+  composites, or runs Wayland client surfaces given roles through a privileged
+  Gnoblin protocol. Gnoblin composites; it never draws. Shader effects on
+  surfaces (blur, shadows, rounded corners) are not UI.
+- **config.kdl is the only control** for which plugins run: a plugin is a
+  `.so` in a plugins folder (or a block's `path`), enabled in config.kdl.
+
 ## Product boundaries and implementation
 
-- Gnoblin owns compositor and session services. Presentation
-  belongs to plugins or to the projects that provide them. Keep these responsibilities
-  separate and use their documented interfaces.
+- Gnoblin owns compositor and session services. Presentation, including every
+  piece of UI, belongs to plugins or to the projects that provide them. Keep
+  these responsibilities separate and use their documented interfaces.
 - Keep upstream dependencies at their pinned revisions. Put Gnoblin-owned
   behavior in Gnoblin's crates, and review the exact diff of any dependency
   bump or vendored file.
