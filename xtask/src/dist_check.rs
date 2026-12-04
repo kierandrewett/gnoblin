@@ -560,7 +560,6 @@ fn start_and_inspect(launcher: &Path, plugin: &Path, kind: PluginKind, directory
         .env_remove("LD_LIBRARY_PATH")
         .env_remove("LD_PRELOAD")
         .env_remove("GNOBLIN_STD_DIR")
-        .env_remove("GNOBLIN_PLUGIN")
         .env_remove("WAYLAND_DISPLAY")
         .env("XDG_RUNTIME_DIR", directory)
         .env("XDG_STATE_HOME", directory.join("state"))

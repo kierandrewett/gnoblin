@@ -36,7 +36,7 @@ use crate::log;
 ///
 /// A handover naming a role outside this list is dropped. Every role here is an owner
 /// connection; the list only says which names the guardian may use.
-pub const ROLES: [&str; 4] = ["input", "portal", "services", "plugin"];
+pub const ROLES: [&str; 4] = ["input", "portal", "services", "plugin-host"];
 
 /// One privileged role this process serves.
 #[derive(Debug, Clone)]
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn the_roles_the_guardian_may_hand_over_are_the_declared_ones() {
-        for role in ["plugin", "services", "portal", "input"] {
+        for role in ["plugin-host", "services", "portal", "input"] {
             assert!(ROLES.contains(&role), "`{role}` is a handover role");
         }
         for role in ["compositor", "invented", "guardian", "runtime2", ""] {
@@ -187,7 +187,7 @@ mod tests {
         )
         .expect("a control socket");
         let (stream, _peer) = std::os::unix::net::UnixStream::pair().expect("a stream");
-        for role in ["invented", privilege::VIEW_ROLE, "plugin"] {
+        for role in ["invented", privilege::VIEW_ROLE, "plugin-host"] {
             privilege::send_handover(&guardian, role, &stream).expect("a handover");
         }
         drop(guardian);
@@ -197,7 +197,7 @@ mod tests {
         });
         assert_eq!(
             adopted,
-            ["view", "plugin"],
+            ["view", "plugin-host"],
             "the unknown role never reaches the adopter"
         );
     }

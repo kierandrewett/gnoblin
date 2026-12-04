@@ -1,7 +1,7 @@
 //! The egui layer of the portal dialogs.
 //!
 //! - [`ui`]: the [`ui::DialogUi`] trait each dialog kind implements, the
-//!   [`ui::DialogPlugin`] that runs egui frames for it, and the translation from
+//!   [`ui::DialogFrame`] that runs egui frames for it, and the translation from
 //!   compositor keys and pointers into egui input.
 //! - [`paint`]: the headless CPU painter for egui output.
 //!
@@ -16,5 +16,5 @@ pub mod paint;
 pub mod provider;
 /// The look a dialog may be given and the limits that keep it safe.
 pub mod style;
-/// The egui dialog plugin and the trait every dialog kind implements.
+/// The egui dialog frame and the trait every dialog kind implements.
 pub mod ui;

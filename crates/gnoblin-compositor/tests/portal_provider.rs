@@ -697,12 +697,12 @@ fn assert_not_owner<T: std::fmt::Debug>(result: Result<T, ClientError>, what: &s
 /// The last client is such a non-owner connection.
 fn session_with_outsider() -> (Session, Wire, Wire, Client<UnixTransport>, Client<UnixTransport>) {
     let foreign = own_uid().wrapping_add(1);
-    let (session, mut ends) = Session::start_privileged_configured(&["portal", "input", "plugin"], |config| {
+    let (session, mut ends) = Session::start_privileged_configured(&["portal", "input", "plugin-host"], |config| {
         config.ipc_owner_uid = Some(foreign);
     });
     let relay = take(&mut ends, "portal");
     let input = take(&mut ends, "input");
-    let mut plugin = role_client(&mut ends, "plugin");
+    let mut plugin = role_client(&mut ends, "plugin-host");
     plugin
         .claim_slot("portal.ui", Provider::Plugin)
         .expect("the owner's connection claims portal.ui");

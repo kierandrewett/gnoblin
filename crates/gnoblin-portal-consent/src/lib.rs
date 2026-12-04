@@ -80,7 +80,7 @@ mod tests {
     use super::*;
     use gnoblin_portal_core::model::{ARM_DELAY_MS, ScreenKey};
     use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup, key_events};
 
     fn setup_with(style: DialogStyle) -> Setup {
         Setup {
@@ -110,16 +110,16 @@ mod tests {
     /// Opens a consent at `opened`, lays it out and feeds `keys` at `at`. Returns the
     /// first settlement.
     fn settle_with(style: DialogStyle, keys: Vec<ScreenKey>, opened: u64, at: u64) -> Option<Settled> {
-        let mut plugin = DialogPlugin::new(setup_with(style));
+        let mut dialog_frame = DialogFrame::new(setup_with(style));
         let mut ui = ConsentUi::new(Consent::open(
             "org.example.App",
             "Share your screen?",
             Tick::new(opened),
         ));
-        plugin.layout(&mut ui, Tick::new(at));
+        dialog_frame.layout(&mut ui, Tick::new(at));
         let mut settled = None;
         for key in keys {
-            settled = settled.or(plugin.run(&mut ui, key_events(key, false), Tick::new(at)));
+            settled = settled.or(dialog_frame.run(&mut ui, key_events(key, false), Tick::new(at)));
         }
         settled
     }
@@ -206,9 +206,9 @@ mod tests {
     #[test]
     fn the_requester_and_the_question_are_always_drawn() {
         for style in [DialogStyle::default(), extreme()] {
-            let mut plugin = DialogPlugin::new(setup_with(style));
+            let mut dialog_frame = DialogFrame::new(setup_with(style));
             let mut ui = ConsentUi::new(Consent::open("org.example.App", "Share your screen?", Tick::new(0)));
-            let shown = plugin.shown(&mut ui, Tick::new(1_000));
+            let shown = dialog_frame.shown(&mut ui, Tick::new(1_000));
             for wanted in ["Requested by org.example.App", "Share your screen?", "Deny", "Allow"] {
                 assert!(
                     shown.texts.iter().any(|text| text == wanted),
@@ -223,9 +223,9 @@ mod tests {
     /// nothing after it.
     #[test]
     fn a_requester_with_no_app_id_is_named_unidentified() {
-        let mut plugin = DialogPlugin::new(setup_with(DialogStyle::default()));
+        let mut dialog_frame = DialogFrame::new(setup_with(DialogStyle::default()));
         let mut ui = ConsentUi::new(Consent::open("", "Share your screen?", Tick::new(0)));
-        let shown = plugin.shown(&mut ui, Tick::new(1_000));
+        let shown = dialog_frame.shown(&mut ui, Tick::new(1_000));
         assert!(
             shown
                 .texts

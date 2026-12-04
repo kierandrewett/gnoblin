@@ -292,7 +292,7 @@ fn a_section_of_config_kdl_replaces_the_plugins_and_the_plugins_other_sections_s
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
     let (_session, mut ends) =
-        Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -330,7 +330,7 @@ fn a_section_with_a_problem_is_dropped_at_start_and_the_rest_is_used() {
     );
     let tap = OutputTap::new();
     let (_session, mut ends) =
-        Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     let document = document_of(&mut runtime);
@@ -348,7 +348,7 @@ fn a_section_with_a_problem_keeps_its_last_accepted_value_while_the_session_runs
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
     let (_session, mut ends) =
-        Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -500,7 +500,8 @@ const PLUGIN_DOCUMENT: &[u8] = br#"{"input":{"touchpad":{"tap-to-click":true}},"
 fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_goes_back_to_the_plugins_document() {
     let files = Files::new();
     let tap = OutputTap::new();
-    let (session, mut ends) = Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+    let (session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     // No file yet: the session's configuration is what the plugin commits.
@@ -571,7 +572,8 @@ fn a_plugin_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_
 
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    let (_second, mut ends) = Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+    let (_second, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -585,13 +587,15 @@ fn a_plugin_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_
 #[test]
 fn a_config_kdl_that_appears_broken_does_not_take_over_the_plugins_last_good_document() {
     let files = Files::new();
-    let plugin_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
+    let plugin_settings_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
     let tap = OutputTap::new();
-    let (session, mut ends) = Session::start_privileged_configured(&["plugin"], |config| {
+    let (session, mut ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
         StartupDocument::from_config_file(
-            files.source().with_plugin_home(Some(plugin_home.clone())),
-            Some(plugin_home.clone()),
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
+            Some(plugin_settings_home.clone()),
         )
         .apply_with(config, Some("headless"), &HostView::default(), None)
         .expect("the headless backend is chosen");
@@ -630,13 +634,15 @@ fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_plugins
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
     store.save(&plugin, &kept).expect("kept for the plugin");
     files.write("config.kdl", "input {\n    mouse {\n");
-    let plugin_home = DocumentHome::new(store.clone(), plugin.clone());
+    let plugin_settings_home = DocumentHome::new(store.clone(), plugin.clone());
     let tap = OutputTap::new();
-    let (_session, mut ends) = Session::start_privileged_configured(&["plugin"], |config| {
+    let (_session, mut ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
         // As the process builds them: the file exists, so the document is filed under it; the plugin's home is the fallback.
         StartupDocument::from_config_file(
-            files.source().with_plugin_home(Some(plugin_home.clone())),
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
             Some(files.home()),
         )
         .apply_with(config, Some("headless"), &HostView::default(), None)
@@ -667,7 +673,8 @@ fn deleting_the_config_kdl_of_a_session_with_no_plugin_home_keeps_the_files_last
     let store = Store::new(files.state.path());
     let tap = OutputTap::new();
     // No plugin was located, so there is no home for the plugin's document.
-    let (session, mut ends) = Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+    let (session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -694,7 +701,7 @@ fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on
     let store = Store::new(files.state.path());
     let tap = OutputTap::new();
     // No plugin was located and no file is there: the session has a store but nowhere filed yet.
-    let (_session, _ends) = Session::start_privileged_configured(&["plugin"], |config| {
+    let (_session, _ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
         StartupDocument::from_config_file(files.source().with_store(Some(store.clone())), None)
             .apply_with(config, Some("headless"), &HostView::default(), None)
@@ -713,12 +720,17 @@ type Ends = Vec<(String, std::os::unix::net::UnixStream)>;
 
 /// A session over `files` whose plugin's document is filed under `plugin.so`, filing the file's own document under `home`.
 fn start_with_plugin_home(files: &Files, tap: &OutputTap, home: Option<DocumentHome>) -> (Session, Ends) {
-    let plugin_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
-    Session::start_privileged_configured(&["plugin"], |config| {
+    let plugin_settings_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
+    Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
-        StartupDocument::from_config_file(files.source().with_plugin_home(Some(plugin_home.clone())), home.clone())
-            .apply_with(config, Some("headless"), &HostView::default(), None)
-            .expect("the headless backend is chosen");
+        StartupDocument::from_config_file(
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
+            home.clone(),
+        )
+        .apply_with(config, Some("headless"), &HostView::default(), None)
+        .expect("the headless backend is chosen");
     })
 }
 
@@ -807,10 +819,10 @@ fn deleting_config_kdl_before_the_plugin_commits_files_no_empty_document_for_the
 fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_plugins_last_good_document() {
     let files = Files::new();
     let store = keep_for_the_plugin(&files);
-    let plugin_home = DocumentHome::new(store.clone(), files.path("plugin.so"));
+    let plugin_settings_home = DocumentHome::new(store.clone(), files.path("plugin.so"));
     let tap = OutputTap::new();
     // No file at the start: the session's document is filed under the plugin.
-    let (session, _ends) = start_with_plugin_home(&files, &tap, Some(plugin_home));
+    let (session, _ends) = start_with_plugin_home(&files, &tap, Some(plugin_settings_home));
     add_devices(&tap);
     files.write("config.kdl", "input {\n    mouse {\n");
     wait_for("a reload names the syntax error", || {
@@ -892,7 +904,7 @@ fn a_plugin_commit_while_config_kdl_is_broken_at_the_first_start_with_no_plugin_
     let tap = OutputTap::new();
     // No plugin was located, so there is no home for the plugin's document.
     let (_session, mut ends) =
-        Session::start_privileged_configured(&["plugin"], |config| files.configure(config, &tap));
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");

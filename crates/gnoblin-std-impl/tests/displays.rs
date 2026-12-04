@@ -471,8 +471,9 @@ fn assigning_a_viewports_content_shows_the_workspace_on_that_display_as_show_doe
 
 #[test]
 fn showing_a_workspace_another_output_shows_gives_that_output_the_keyboard_and_swaps_nothing() {
-    // Super+N in the built-in desktop: as in sway, a workspace already on show on another output stays there and that output takes the
-    // keyboard. It used to swap the two outputs' workspaces, so the window on the other output jumped under the pointer.
+    // Super+N with std's workspace keys: as in sway, a workspace already on show on another output stays there and
+    // that output takes the keyboard. It used to swap the two outputs' workspaces, so the window on the other output
+    // jumped under the pointer.
     let mut w = world(true);
     assert_eq!(w.shown(), "output-0=one output-1=two");
     w.two.obj("clients").call("add", &[w.rig.client(3)]);

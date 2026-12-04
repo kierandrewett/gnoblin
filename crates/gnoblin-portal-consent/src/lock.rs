@@ -234,7 +234,7 @@ impl DialogUi for LockUi {
 mod tests {
     use super::*;
     use gnoblin_portal_ui::style::{DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup};
+    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup};
 
     fn setup() -> Setup {
         Setup {
@@ -363,12 +363,12 @@ mod tests {
             }
             .clamp(),
         ] {
-            let mut plugin = DialogPlugin::new(Setup { style, ..setup() });
+            let mut dialog_frame = DialogFrame::new(Setup { style, ..setup() });
             let mut ui = LockUi::new();
             ui.set_clock("09:41");
             typed(&mut ui, "swordfish");
             ui.set_notice(LockNotice::Denied);
-            let shown = plugin.shown(&mut ui, Tick::new(0));
+            let shown = dialog_frame.shown(&mut ui, Tick::new(0));
             for wanted in ["Locked", "09:41", "Wrong password."] {
                 assert!(
                     shown.texts.iter().any(|text| text == wanted),

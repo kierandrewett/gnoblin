@@ -267,11 +267,10 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 /// (`gnoblin_main`), reached only through the link stub and never as a Cargo edge ([`core_through_abi`]).
 ///
 /// What remains are role entry points, named because the binary is what runs a role:
-/// `gnoblin-session` for the guardian, `gnoblin-services-role` for the services role the guardian
-/// starts, and `gnoblin-plugin-lookup`, the pure rule that names the plugin a start runs. Each is the
-/// top of its own process, so an edge to it decides nothing the composition root decides — the
-/// compositor, the engine and the policy crates stay out of reach either way.
-const BINARY_ROOTS: &[&str] = &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup"];
+/// `gnoblin-session` for the guardian and `gnoblin-services-role` for the services role the guardian
+/// starts. Each is the top of its own process, so an edge to it decides nothing the composition root
+/// decides — the compositor, the engine and the policy crates stay out of reach either way.
+const BINARY_ROOTS: &[&str] = &["gnoblin-session", "gnoblin-services-role"];
 
 /// Foundation crates the launcher names for itself: the `logging` section it reads before it installs the log of a role
 /// that is not the compositor's (`gnoblin-config`), and the IPC version `--version` prints (`gnoblin-proto`). Both are
@@ -1602,12 +1601,9 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_plugin_lookup_rule() {
+    fn the_launcher_may_name_the_foundation_contracts_it_reads() {
         assert_eq!(
-            violations(&[(
-                "gnoblin-bin",
-                &["gnoblin-config", "gnoblin-plugin-lookup", "gnoblin-proto"]
-            )]),
+            violations(&[("gnoblin-bin", &["gnoblin-config", "gnoblin-proto"])]),
             Vec::<String>::new()
         );
     }
@@ -1865,10 +1861,7 @@ mod tests {
     fn the_session_binary_may_name_every_role_entry_crate() {
         // The binary is what runs a role, so it names the crates that own one.
         assert_eq!(
-            violations(&[(
-                "gnoblin-bin",
-                &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup",],
-            )]),
+            violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-services-role"],)]),
             Vec::<String>::new()
         );
     }

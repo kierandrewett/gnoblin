@@ -28,9 +28,6 @@ gnoblin-services-role = { path = "../gnoblin-services-role" }
 # The compat wiring: which adapters exist and how each process serves them. The binary
 # names this crate and no adapter; `xtask/src/deps.rs` enforces that.
 gnoblin-compat-host = { path = "../compat/gnoblin-compat-host" }
-# Which plugin runs: the seven discovery tiers, `--list-plugins` and the error text. The guardian resolves the plugin with it
-# before it starts anything.
-gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 # The command line.
 clap.workspace = true
 

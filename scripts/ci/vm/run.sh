@@ -5,7 +5,7 @@
 #
 # DISTRO   fedora-43, arch, debian-13 or opensuse-tumbleweed
 # PREFIX   an installed gnoblin tree (`cargo xtask dist install --prefix DIR`); it is copied to /opt/gnoblin in the guest
-# PLUGIN    the plugin library gnoblin loads, copied beside it (CI uses examples' libstd_prelude.so)
+# PLUGIN    the plugin library gnoblin runs (`--plugin PATH`), copied beside it (CI uses examples' libstd_prelude.so)
 # OUTDIR   where the logs, captures and summary.md go
 #
 # CI_VM_MODE picks the display:
@@ -246,7 +246,7 @@ check_client() {
     renderer=$(grep -m1 -oE 'GL Renderer: "[^"]*"' "$out/$name.gnoblin.log" | cut -d'"' -f2 || true)
     if ! grep -q 'serving' <<<"$state"; then
         record "$name" fail "gnoblin stopped (see $name.gnoblin.log)"
-    elif ! grep -q 'the plugin .* serves' "$out/$name.gnoblin.log"; then
+    elif ! grep -q 'the plugin .* runs from' "$out/$name.gnoblin.log"; then
         # Without its plugin the session runs the compositor's fallback window management, which is not what is tested.
         record "$name" fail "the plugin did not start (see $name.gnoblin.log)"
     elif ! grep -q 'the GLES context is ready' "$out/$name.gnoblin.log"; then

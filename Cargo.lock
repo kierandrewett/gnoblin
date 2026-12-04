@@ -997,7 +997,6 @@ dependencies = [
  "gnoblin-model",
  "gnoblin-paint",
  "gnoblin-plugin-host",
- "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-service-testkit",
  "gnoblin-services-role",

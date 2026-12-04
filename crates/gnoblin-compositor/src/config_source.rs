@@ -16,9 +16,10 @@
 //!
 //! # Layering
 //!
-//! A plugin can commit a document of its own (`config.commit`). The document the session applies is the plugin's with every
-//! top-level section of `config.kdl` laid over it: a section is the unit a merge replaces, so a section `config.kdl` names
-//! is `config.kdl`'s whole, and a section it leaves out is the plugin's. [`layer`] is that rule.
+//! The plugin host commits one settings layer for every plugin (`config.commit`): what the plugins wrote to device and
+//! compositor settings. The document the session applies is that layer with every top-level section of `config.kdl` laid
+//! over it: a section is the unit a merge replaces, so a section `config.kdl` names is `config.kdl`'s whole, and a section
+//! it leaves out is the plugin settings layer's. [`layer`] is that rule.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -46,8 +47,9 @@ pub struct ConfigSource {
     accepted: Option<Value>,
     /// What the last read said a change to could change the document.
     watch: WatchSet,
-    /// Where the last accepted document is kept when there is no `config.kdl`.
-    plugin_home: Option<DocumentHome>,
+    /// Where the plugin settings layer is kept when there is no `config.kdl`: one layer for every plugin, written by the
+    /// plugin host (what plugins write to device and compositor settings); `config.kdl`'s sections lie over it.
+    plugin_settings_home: Option<DocumentHome>,
     /// The last-good store of the session, when it has one: a `config.kdl` that appears in a session that kept nothing for a
     /// plugin is filed in it.
     store: Option<Store>,
@@ -77,7 +79,7 @@ impl ConfigSource {
             options,
             accepted: None,
             watch: WatchSet::default(),
-            plugin_home: None,
+            plugin_settings_home: None,
             store: None,
             #[cfg(test)]
             pause: None,
@@ -101,8 +103,8 @@ impl ConfigSource {
     }
 
     /// Where the last accepted document is kept when there is no `config.kdl`: what the plugin that runs is filed under.
-    pub(crate) fn plugin_home(&self) -> Option<&DocumentHome> {
-        self.plugin_home.as_ref()
+    pub(crate) fn plugin_settings_home(&self) -> Option<&DocumentHome> {
+        self.plugin_settings_home.as_ref()
     }
 
     /// Forgets the accepted document: the file is gone.
@@ -112,8 +114,8 @@ impl ConfigSource {
 
     /// Says where the last accepted document is kept when there is no `config.kdl`, so that deleting the file puts it back.
     #[must_use]
-    pub fn with_plugin_home(mut self, home: Option<DocumentHome>) -> Self {
-        self.plugin_home = home;
+    pub fn with_plugin_settings_home(mut self, home: Option<DocumentHome>) -> Self {
+        self.plugin_settings_home = home;
         self
     }
 

@@ -30,7 +30,7 @@
 use gnoblin_portal::{LockNotice, LockUi};
 use gnoblin_portal_core::model::ScreenKey;
 use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, Setup};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;
@@ -56,7 +56,7 @@ pub(crate) struct LockCardScene {
 
 /// The built-in lock card.
 pub(crate) struct LockCardService {
-    plugin: DialogPlugin,
+    frame: DialogFrame,
     setup: Setup,
     zone: Zone,
     /// The card on screen, while it is.
@@ -84,7 +84,7 @@ impl LockCardService {
             style: DialogStyle::default(),
         };
         Self {
-            plugin: DialogPlugin::new(setup),
+            frame: DialogFrame::new(setup),
             setup,
             zone,
             ui: None,
@@ -108,7 +108,7 @@ impl LockCardService {
         };
         self.setup.scheme = scheme;
         self.setup.style = crate::portal::dialog_style(config);
-        self.plugin = DialogPlugin::new(self.setup);
+        self.frame = DialogFrame::new(self.setup);
         self.dirty = true;
     }
 
@@ -198,7 +198,7 @@ impl LockCardService {
         if (self.setup.width, self.setup.height) != (width, height) {
             self.setup.width = width;
             self.setup.height = height;
-            self.plugin.set_bounds(width, height);
+            self.frame.set_bounds(width, height);
             self.dirty = true;
         }
     }
@@ -207,7 +207,7 @@ impl LockCardService {
     fn frame_modal(&mut self, output: OutputId, rect: Rect, now: Tick) -> Option<Modal> {
         let ui = self.ui.as_mut()?;
         self.dirty = false;
-        let frame = self.plugin.render(ui, now);
+        let frame = self.frame.render(ui, now);
         let width = u32::try_from(frame.width()).ok()?;
         let height = u32::try_from(frame.height()).ok()?;
         let image = Image::new(Size::new(width, height), frame.width() * 4, frame.bytes().to_vec())?;

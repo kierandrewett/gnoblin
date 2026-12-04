@@ -5,7 +5,7 @@
 #   scripts/ci/vm/vulkan-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR
 #
 # QMP_SOCKET  the QEMU QMP socket of the guest, whose display is a 2D virtio-vga, which QEMU can capture
-# PLUGIN_PATH  the plugin library gnoblin loads, as a path inside the guest
+# PLUGIN_PATH  the plugin library gnoblin runs (`--plugin PATH`), as a path inside the guest
 # OUTDIR      where the logs, captures and results go (vulkan-results.txt: `check|pass|detail` per line)
 # GUEST_CMD   (environment) the words that run one shell command line in the guest, such as `ssh -p 2242 user@127.0.0.1`
 # GUEST_SESSION (environment) the guest's copy of guest-session.sh, `./guest-session.sh` by default
@@ -59,7 +59,7 @@ serves() {
     state=$(guest 'pgrep -x gnoblin >/dev/null && echo serving || echo stopped; pgrep -x foot >/dev/null && echo running || echo exited' 2>/dev/null | tr '\n' ' ')
     if ! grep -q serving <<<"$state"; then
         echo "gnoblin stopped (see $name.gnoblin.log)"
-    elif ! grep -q 'the plugin .* serves' "$out/$name.gnoblin.log"; then
+    elif ! grep -q 'the plugin .* runs from' "$out/$name.gnoblin.log"; then
         echo "the plugin did not start (see $name.gnoblin.log)"
     elif ! grep -q 'the Vulkan renderer is ready' "$out/$name.gnoblin.log"; then
         echo "no Vulkan renderer (see $name.gnoblin.log)"

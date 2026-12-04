@@ -4,7 +4,7 @@
 #   scripts/ci/vm/input-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR
 #
 # QMP_SOCKET  the QEMU QMP socket of the guest, which has a virtio keyboard, mouse and tablet, the tablet added last
-# PLUGIN_PATH  the plugin library gnoblin loads, as a path inside the guest
+# PLUGIN_PATH  the plugin library gnoblin runs (`--plugin PATH`), as a path inside the guest
 # OUTDIR      where the logs and the results go (input-results.txt: `check|pass|detail` per line)
 # GUEST_CMD   (environment) the words that run one shell command line in the guest, such as `ssh -p 2242 user@127.0.0.1`
 # GUEST_SESSION (environment) the guest's copy of guest-session.sh, `./guest-session.sh` by default
@@ -60,7 +60,7 @@ sleep 1
 "$here/qmp.py" "$qmp" type ab
 sleep 2
 collect input
-if ! grep -q 'the plugin .* serves' "$out/input.gnoblin.log"; then
+if ! grep -q 'the plugin .* runs from' "$out/input.gnoblin.log"; then
     check input-plugin fail "the plugin did not start, so the input checks test the fallback (see input.gnoblin.log)"
 fi
 if grep -q 'wl_pointer\] enter' "$out/input.wev.log" && grep -q 'wl_pointer\] button' "$out/input.wev.log"; then

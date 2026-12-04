@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # End to end: real X11 clients under the real session, with a plugin holding the window tree.
 #
-# What runs is the `gnoblin` binary as a session (guardian, headless backend, software renderer, Xwayland) with a plugin that
-# holds the window tree: GNOBLIN_E2E_PLUGIN names its library (the std prelude example), and none runs the bundled plugins.
+# What runs is the `gnoblin` binary as a session (guardian, headless backend, software renderer, Xwayland) over a fresh
+# profile with no config.kdl, so the bundled plugins run; GNOBLIN_E2E_PLUGIN, when set, names a plugin library it also runs
+# (`--plugin PATH`, the std prelude example `libstd_prelude.so` is the one this test is meant for).
 # The clients are real X11 programs: `xterm`, which maps at a placeholder 1x1 and then asks for its real size and
 # waits to be told it got it (an Xt client), `xeyes`, `xclock`, and `xmessage`, a dialog whose size hints name its size.
 # Each one must reach the size it asked for, which the script reads back from the X server (`xwininfo`) and checks against
@@ -10,8 +11,8 @@
 # Nothing is drawn by this script.
 #
 # Usage: tests/x11-clients-e2e.sh OUT_DIR
-# GNOBLIN_BIN_DIR names where `gnoblin` and `gnoblinctl` are (default: target/release, as scripts/js-plugin-screenshots.sh).
-# Needs: what scripts/js-plugin-screenshots.sh needs, and xterm, xeyes, xclock, xmessage, xwininfo and xprop.
+# GNOBLIN_BIN_DIR names where `gnoblin` and `gnoblinctl` are (default: $CARGO_TARGET_DIR/release, else target/release).
+# Needs: grim, dbus-daemon, xterm, xeyes, xclock, xmessage, xwininfo and xprop.
 #
 # OUT_DIR gets `result.txt` (one line per client), `<client>.xwininfo`, `<client>.xprop`, `<client>.png`, and the
 # session's log. The exit status is 0 only when every client reached its size.
@@ -22,29 +23,98 @@ out_dir="${1:?usage: tests/x11-clients-e2e.sh OUT_DIR}"
 mkdir -p "$out_dir"
 out_dir="$(cd "$out_dir" && pwd)"
 
-for tool in xterm xeyes xclock xmessage xwininfo xprop; do
+for tool in grim dbus-daemon xterm xeyes xclock xmessage xwininfo xprop; do
     command -v "$tool" >/dev/null || {
         echo "x11-clients-e2e: $tool is not installed" >&2
         exit 1
     }
 done
+repo_root="$(cd "$here/.." && pwd)"
+bin_dir="${GNOBLIN_BIN_DIR:-${CARGO_TARGET_DIR:-$repo_root/target}/release}"
+for tool in gnoblin gnoblinctl; do
+    [ -x "$bin_dir/$tool" ] || {
+        echo "x11-clients-e2e: $bin_dir/$tool is not built" >&2
+        exit 1
+    }
+done
 
-# The helpers of the screenshot script: the session, `ctl`, `shoot`, `stop_session`.
-# shellcheck source=../scripts/js-plugin-screenshots.sh
-source "$here/../scripts/js-plugin-screenshots.sh" "$out_dir"
+# The session's own directories live under one temporary directory, so nothing of the machine's is read or written.
+work="$(mktemp -d)"
+session_home="$work/session"
+run_dir="$session_home/run"
+session_pid=""
+bus_pid=""
+client_pids=()
+
+# kill_session: the guardian leads a process group of its own (setsid), so its children go with it.
+kill_session() {
+    [ -n "$session_pid" ] || return 0
+    kill -TERM -- "-$session_pid" 2>/dev/null || true
+    wait "$session_pid" 2>/dev/null || true
+    local tries=0
+    while kill -0 -- "-$session_pid" 2>/dev/null && [ "$tries" -lt 100 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    kill -KILL -- "-$session_pid" 2>/dev/null || true
+    session_pid=""
+}
+
+stop_session() {
+    local pid
+    for pid in "${client_pids[@]}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+    client_pids=()
+    kill_session
+    if [ -n "$bus_pid" ]; then
+        kill "$bus_pid" 2>/dev/null || true
+        wait "$bus_pid" 2>/dev/null || true
+        bus_pid=""
+    fi
+}
+
+cleanup() {
+    stop_session
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+ctl() {
+    GNOBLIN_IPC_SOCKET="$run_dir/ipc.sock" XDG_RUNTIME_DIR="$run_dir" "$bin_dir/gnoblinctl" "$@"
+}
+
+# shoot NAME: one PNG of the output through the privileged screencopy socket, beside the windows the compositor holds and
+# the session's log, so a picture that looks wrong has its evidence next to it.
+shoot() {
+    sleep 4
+    ctl --json window list >"$out_dir/$1.windows.json" 2>&1 || true
+    cp "$session_home/session.log" "$out_dir/$1.log"
+    WAYLAND_DISPLAY="$run_dir/gnoblin-wayland-privileged.sock" XDG_RUNTIME_DIR="$run_dir" \
+        grim "$out_dir/$1.png"
+    echo "x11-clients-e2e: wrote $out_dir/$1.png"
+}
+
+# start_session: a session bus and the session over the fresh profile.
+start_session() {
+    mkdir -p "$run_dir" "$session_home/config/gnoblin" "$session_home/state" "$session_home/data" "$session_home/cache"
+    chmod 700 "$run_dir"
+    dbus-daemon --session --nofork --print-address >"$session_home/bus-address" 2>"$session_home/bus.log" &
+    bus_pid=$!
+    until grep -q '^unix:' "$session_home/bus-address" 2>/dev/null; do sleep 0.1; done
+    boot_guardian
+}
 
 display=""
 result="$out_dir/result.txt"
 : >"$result"
 failures=0
 
-# boot_guardian: the screenshot script's, except that GNOBLIN_E2E_PLUGIN, when set, names the plugin library the session
-# runs (the std prelude example, `libstd_prelude.so`, is the one this test is meant for), and the session is ready when
-# the guardian says so: a native plugin commits no configuration document to wait for.
-# shellcheck disable=SC2154,SC2034 # session_home, run_dir and bin_dir are set, and session_pid is read, by the sourced script
+# boot_guardian: starts the session in a process group of its own, with GNOBLIN_E2E_PLUGIN as an extra plugin when it is
+# set, and waits until the guardian says the session is ready.
 boot_guardian() {
     : >"$session_home/session.log"
-    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_PLUGIN \
+    setsid env -u WAYLAND_DISPLAY -u DISPLAY \
         XDG_RUNTIME_DIR="$run_dir" \
         XDG_CONFIG_HOME="$session_home/config" \
         XDG_STATE_HOME="$session_home/state" \
@@ -52,7 +122,7 @@ boot_guardian() {
         XDG_CACHE_HOME="$session_home/cache" \
         DBUS_SESSION_BUS_ADDRESS="$(cat "$session_home/bus-address")" \
         GNOBLIN_IPC_SOCKET="$run_dir/ipc.sock" \
-        "$bin_dir/gnoblin" ${GNOBLIN_E2E_PLUGIN:+"$GNOBLIN_E2E_PLUGIN"} >>"$session_home/session.log" 2>&1 &
+        "$bin_dir/gnoblin" ${GNOBLIN_E2E_PLUGIN:+--plugin "$GNOBLIN_E2E_PLUGIN"} >>"$session_home/session.log" 2>&1 &
     session_pid=$!
     local waited=0
     until grep -q 'session ready' "$session_home/session.log" 2>/dev/null; do

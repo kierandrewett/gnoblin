@@ -130,7 +130,7 @@ impl StartupDocument {
         // The document is kept under `config.kdl`'s path, whether or not the file exists yet: no plugin has a document of its own.
         let home = DocumentHome::new(store.clone(), path.clone());
         let source = ConfigSource::new(path, gnoblin_kdl::Options::default())
-            .with_plugin_home(Some(home.clone()))
+            .with_plugin_settings_home(Some(home.clone()))
             .with_store(Some(store));
         Self::from_config_file(source, Some(home))
     }
@@ -140,14 +140,14 @@ impl StartupDocument {
     /// A section that does not validate is dropped and the rest is used. A file that cannot be read at all starts from what
     /// `home` keeps, else the defaults. The files are watched either way.
     ///
-    /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the document of the
-    /// plugin it runs), and watches the directory the file will appear in. When it does, it is read and applied live.
+    /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the plugin settings
+    /// layer), and watches the directory the file will appear in. When it does, it is read and applied live.
     #[must_use]
     pub fn from_config_file(mut source: ConfigSource, home: Option<DocumentHome>) -> Self {
         if !source.exists() {
             let (_, watch) = source.read(None);
             source.record(watch, None);
-            let source = source.with_plugin_home(home.clone());
+            let source = source.with_plugin_settings_home(home.clone());
             return Self {
                 source: Some(source),
                 ..home.map_or_else(Self::default, Self::load)
@@ -174,19 +174,19 @@ impl StartupDocument {
                     "the configuration cannot be used; the last accepted document is used, else the defaults"
                 );
                 let fallback = home.map_or_else(Self::default, Self::load);
-                // A file that was never read has no last good document of its own: the session is a plugin's until the file
-                // is repaired. It starts from the plugin's last good document and files what the plugin commits under the
-                // plugin; with no plugin home it starts from the defaults and files nothing, so a plugin commit is never kept
+                // A file that was never read has no last good document of its own: the session runs on the plugin settings layer
+                // until the file is repaired. It starts from that layer's last good document and files what the plugin host
+                // commits under its home; with no home it starts from the defaults and files nothing, so a commit is never kept
                 // under `config.kdl`, where the next start would take it for the file's.
                 if fallback.config.is_none() {
                     source.record(watch, None);
-                    let plugin = source.plugin_home().cloned();
+                    let settings = source.plugin_settings_home().cloned();
                     return Self {
                         source: Some(source),
-                        ..plugin.map_or_else(Self::default, Self::load)
+                        ..settings.map_or_else(Self::default, Self::load)
                     };
                 }
-                // The document the file last came to stands for the file until it is repaired, so a plugin commit made in
+                // The document the file last came to stands for the file until it is repaired, so a plugin settings commit made in
                 // the meantime is laid under it rather than replacing it (and the file's last-good with it).
                 source.record(watch, fallback.config.as_ref());
                 Self {

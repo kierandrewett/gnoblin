@@ -371,7 +371,7 @@ gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }
 gnoblin-portal-filechooser = { path = "crates/gnoblin-portal-filechooser" }
 gnoblin-portal-appchooser = { path = "crates/gnoblin-portal-appchooser" }
-# The egui layer of the dialogs: the DialogUi trait, the DialogPlugin that runs its frames, and the CPU painter.
+# The egui layer of the dialogs: the DialogUi trait, the DialogFrame that runs its frames, and the CPU painter.
 gnoblin-portal-ui = { path = "crates/gnoblin-portal-ui" }
 # D-Bus, for the services role and the compat adapters that serve an upstream bus
 # name. Only client-side crates may name it: the dependency rules in

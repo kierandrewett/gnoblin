@@ -325,9 +325,9 @@ impl IpcServer {
         // The Wayland server adopts the guardian's `view` handovers, which are not owner connections.
         let wayland = control.clone();
         // The started document is applied, and kept, as an accepted one only when it is the file's own: read now, or the
-        // file's last accepted document standing in for a broken one. A file that was never read leaves the session as a
-        // plugin's: it started from the plugin's last good document or the defaults, and nothing is accepted until the plugin
-        // commits or the file is repaired, so a first commit is compared with the document the services role reads.
+        // file's last accepted document standing in for a broken one. A file that was never read leaves the session on the
+        // plugin settings layer: it started from that layer's last good document or the defaults, and nothing is accepted until
+        // the plugin host commits or the file is repaired, so a first commit is compared with the document the services role reads.
         let started = config_source
             .as_ref()
             .is_some_and(|source| source.accepted().is_some())
@@ -879,8 +879,9 @@ struct FileConfig {
     /// file read at the start (or its last good document stands for it), becomes one when the file appears or is repaired
     /// and stops being one when it is deleted. The directory is watched all the while.
     active: bool,
-    /// The document the runtime last committed. The file is laid over it, section by section.
-    plugin: Option<gnoblin_config::Value>,
+    /// The plugin settings layer: what the plugin host last committed of the settings every plugin wrote (one layer for
+    /// all plugins, written by the plugin host). config.kdl's sections lie over it, section by section.
+    plugin_settings: Option<gnoblin_config::Value>,
     /// What tells the dispatcher a file changed; [`None`] when the operating system's watcher cannot be started.
     watcher: Option<ConfigWatcher>,
     /// When a change that was seen is read: [`DEBOUNCE`] after the latest one.
@@ -892,10 +893,10 @@ impl FileConfig {
         let watcher = ConfigWatcher::start(events.clone(), source.watch());
         Self {
             // A file that was never read (broken at the first start) is no `config.kdl` session yet: deleting it goes back to
-            // nothing, and a plugin commit is not laid under it.
+            // nothing, and the plugin settings layer is not laid under it.
             active: source.accepted().is_some(),
             source,
-            plugin: None,
+            plugin_settings: None,
             watcher,
             // An edit made between the read the session started from and the watcher being in place was not seen, so the
             // files are read once more as soon as the dispatcher runs; an unchanged document applies nothing.
@@ -1520,8 +1521,8 @@ impl Dispatcher {
         }
     }
 
-    /// The document the session applies for what the runtime committed. A session with a `config.kdl` lays each section of the
-    /// file over the runtime's document, so a setting the file names is the file's whatever the plugin's script computed; a
+    /// The document the session applies for the plugin settings layer the plugin host committed. A session with a `config.kdl` lays
+    /// each section of the file over that layer, so a setting the file names is the file's whatever a plugin wrote; a
     /// document that did not decode is passed on as it is, to be recorded and reported as before.
     fn layered(
         &mut self,
@@ -1531,11 +1532,11 @@ impl Dispatcher {
         let (Some(file), Ok(plugin)) = (&mut self.file_config, &decoded) else {
             return (decoded, document);
         };
-        file.plugin = Some(plugin.document().clone());
+        file.plugin_settings = Some(plugin.document().clone());
         if !file.active {
             return (decoded, document);
         }
-        match layer(file.plugin.as_ref(), file.source.accepted()) {
+        match layer(file.plugin_settings.as_ref(), file.source.accepted()) {
             Ok(layered) => {
                 let bytes = layered.document_json().into_bytes();
                 (Ok(layered), bytes)
@@ -1699,9 +1700,9 @@ impl Dispatcher {
     ///
     /// * The file is there and the session was not reading it: the session is a `config.kdl` session from now on, and the
     ///   document is filed under the file.
-    /// * The file is gone and the session was reading it: the document goes back to what the runtime committed, and is filed
-    ///   under the plugin again.
-    /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing gives no new
+    /// * The file is gone and the session was reading it: the document goes back to the plugin settings layer,
+    ///   and is filed under its home again.
+    /// * Otherwise the document is the file's laid over the plugin settings layer; an edit that changes nothing gives no new
     ///   revision and applies nothing but another try of the `output` sections that are not in force.
     ///
     /// The session changes what it reads and where it files the document only once the new document is accepted: a file that
@@ -1739,8 +1740,8 @@ impl Dispatcher {
         // The read's watch set is installed, and a file that arrived in a newly found directory meanwhile is read too.
         let (exists, read, watch) = settle(&file.source, file.watcher.as_mut(), steady);
         file.source.record(watch, None);
-        let plugin = file.plugin.clone();
-        let plugin_home = file.source.plugin_home().cloned();
+        let plugin_settings = file.plugin_settings.clone();
+        let plugin_settings_home = file.source.plugin_settings_home().cloned();
         let store = file.source.store().cloned();
         if !exists {
             if !was_active {
@@ -1750,17 +1751,17 @@ impl Dispatcher {
                     notices: Vec::new(),
                 });
             }
-            // The document is what the plugin committed, filed under the plugin. A plugin that has committed nothing has
-            // nothing to file, and the plugin's home keeps what it had; with no plugin home nothing is kept at all.
-            let config = layer(plugin.as_ref(), None).map_err(|report| report.to_string())?;
-            let keep = plugin_home.as_ref().filter(|_| plugin.is_some());
+            // The document is the plugin settings layer, filed under its home. A host that has committed nothing has nothing
+            // to file, and the home keeps what it had; with no home nothing is kept at all.
+            let config = layer(plugin_settings.as_ref(), None).map_err(|report| report.to_string())?;
+            let keep = plugin_settings_home.as_ref().filter(|_| plugin_settings.is_some());
             let accepted = self.accept_if_changed(config, keep)?;
             if let Some(file) = &mut self.file_config {
                 file.source.forget();
                 file.active = false;
             }
-            self.last_good = plugin_home;
-            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the plugin committed");
+            self.last_good = plugin_settings_home;
+            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is the plugin settings layer");
             return Ok(accepted);
         }
         if !was_active {
@@ -1770,13 +1771,14 @@ impl Dispatcher {
             |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
         // The file's document is kept under the file once there is one (a file that appeared or was repaired after a broken
-        // first read). A session that kept nothing for a plugin files it in its store, when it has one.
+        // first read). A session that kept no plugin settings layer files it in its store, when it has one.
         let home = match self.last_good.as_ref() {
             Some(home) if home.source() == path => Some(home.clone()),
             Some(home) => Some(home.rekeyed(path.clone())),
             None => store.map(|store| crate::DocumentHome::new(store, path.clone())),
         };
-        let layered = layer(plugin.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
+        let layered =
+            layer(plugin_settings.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
         let before = self.requests.configuration().0;
         let accepted = self.accept_if_changed(layered, home.as_ref())?;
         self.last_good = home;

@@ -35,7 +35,7 @@ use gnoblin_polkit_auth::AuthRequest;
 use gnoblin_portal::{SecretResult, SecretUi};
 use gnoblin_portal_core::model::ScreenKey;
 use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogPlugin, DialogScheme, DialogUi, Setup, motion_events, press_events, release_events};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, DialogUi, Setup, motion_events, press_events, release_events};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;
@@ -98,7 +98,7 @@ enum Card {
 }
 
 impl Card {
-    /// The card as the dialog plugin draws it.
+    /// The card as the dialog frame draws it.
     fn ui(&mut self) -> &mut dyn DialogUi {
         match self {
             Card::Secret(ui) => ui,
@@ -117,7 +117,7 @@ struct Active {
 
 /// The built-in passphrase and polkit dialog session.
 pub(crate) struct SecretService {
-    plugin: DialogPlugin,
+    frame: DialogFrame,
     setup: Setup,
     now: Tick,
     active: Option<Active>,
@@ -141,7 +141,7 @@ impl SecretService {
             style: DialogStyle::default(),
         };
         Self {
-            plugin: DialogPlugin::new(setup),
+            frame: DialogFrame::new(setup),
             setup,
             now: Tick::ZERO,
             active: None,
@@ -172,7 +172,7 @@ impl SecretService {
         };
         self.setup.scheme = scheme;
         self.setup.style = crate::portal::dialog_style(config);
-        self.plugin = DialogPlugin::new(self.setup);
+        self.frame = DialogFrame::new(self.setup);
         if let Some(active) = self.active.as_mut() {
             active.dirty = true;
         }
@@ -282,7 +282,7 @@ impl SecretService {
             if (self.setup.width, self.setup.height) != (width, height) {
                 self.setup.width = width;
                 self.setup.height = height;
-                self.plugin.set_bounds(width, height);
+                self.frame.set_bounds(width, height);
                 if let Some(active) = self.active.as_mut() {
                     active.dirty = true;
                 }
@@ -307,7 +307,7 @@ impl SecretService {
             BuiltinPrompt::Secret(prompt) => Card::Secret(SecretUi::new(prompt.title, prompt.message, prompt.subject)),
             BuiltinPrompt::Polkit(auth) => Card::Polkit(Box::new(PolkitDialog::new(auth, self.helper.clone()))),
         };
-        self.plugin.layout(card.ui(), self.now);
+        self.frame.layout(card.ui(), self.now);
         self.active = Some(Active {
             request,
             card,
@@ -362,7 +362,7 @@ impl SecretService {
     fn placement(&self, output: Option<(OutputId, Rect)>) -> Option<Rect> {
         let (_, rect) = output?;
         self.active.as_ref()?;
-        let (width, height) = self.plugin.size();
+        let (width, height) = self.frame.size();
         Some(dialog_placement(
             rect,
             u32::try_from(width).ok()?,
@@ -392,12 +392,12 @@ impl SecretService {
                     return Vec::new();
                 };
                 // Hit testing needs the frame that laid the buttons out.
-                self.plugin.layout(active.card.ui(), now);
+                self.frame.layout(active.card.ui(), now);
                 let events = match state {
                     KeyState::Pressed => press_events(fx, fy),
                     KeyState::Released => release_events(fx, fy),
                 };
-                let _ = self.plugin.run(active.card.ui(), events, now);
+                let _ = self.frame.run(active.card.ui(), events, now);
                 active.dirty = true;
                 self.settle()
             }
@@ -408,7 +408,7 @@ impl SecretService {
                     return Vec::new();
                 };
                 let (fx, fy) = frame_offset(placement, x, y);
-                let _ = self.plugin.run(active.card.ui(), motion_events(fx, fy), now);
+                let _ = self.frame.run(active.card.ui(), motion_events(fx, fy), now);
                 active.dirty = true;
                 Vec::new()
             }
@@ -422,7 +422,7 @@ impl SecretService {
             return None;
         }
         active.dirty = false;
-        let frame = self.plugin.render(active.card.ui(), self.now);
+        let frame = self.frame.render(active.card.ui(), self.now);
         let width = u32::try_from(frame.width()).ok()?;
         let height = u32::try_from(frame.height()).ok()?;
         let image = Image::new(Size::new(width, height), frame.width() * 4, frame.bytes().to_vec())?;
