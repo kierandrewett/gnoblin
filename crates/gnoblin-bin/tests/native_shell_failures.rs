@@ -221,7 +221,7 @@ fn a_shell_that_ends_does_not_end_the_session_and_the_guardian_is_told() {
     });
     session.wait_log("the guardian is told the shell failed", |line| {
         line.contains(
-            "[guardian] configuration revision 0 rejected: the shell failed: the shell asked to exit with code 3",
+            "[guardian] configuration revision 0 rejected: the plugin failed: the shell asked to exit with code 3",
         )
     });
 
