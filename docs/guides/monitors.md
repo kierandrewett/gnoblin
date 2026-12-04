@@ -109,11 +109,15 @@ The `monitors` section holds the settings for every monitor:
     - the scale is the one the host gives the window, a fraction such as 1.5 included;
     - `gnoblinctl output list` shows both, for example `mode="1600x900@144.000"` and `scale=1.5`.
 
-    A setting the file gives wins over the host. A `mode` gives the window that many pixels and the output that rate, and
-    frames are sent no faster than the rate. A `scale` or `monitors.global-scale` is the scale the session lays out at,
-    and the host still shows the window at its own scale. `position` places the output as it places any other. A setting
-    you delete gives the output back to the host. The output reports 60 Hz only when the host states no refresh rate for
-    any of its monitors, and the log says so.
+    A setting the file gives wins over the host:
+
+    - a `mode` gives the window that many pixels and the output that rate, and frames are sent no faster than the rate;
+    - a `scale` or `monitors.global-scale` is the scale the session lays out at, and the host still shows the window at its
+      own scale;
+    - `position` places the output as it places any other;
+    - a setting you delete gives the output back to the host.
+
+    The output reports 60 Hz only when the host states no refresh rate for any of its monitors, and the log says so.
 
 ## Set up a monitor in a plugin
 
