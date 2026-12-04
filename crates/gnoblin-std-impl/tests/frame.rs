@@ -328,13 +328,26 @@ fn pointer(rig: &mut Rig, at: u64, kind: &str, x: f64, y: f64, button: u64) {
 /// The seat node of the rig's desktop.
 const SEAT: u64 = 21;
 
-/// A pointer event on a resize handle. A handle measures how far the pointer went on the output (the seat's `pointer_x` and
-/// `pointer_y`), so the seat's pointer is put where the event is first, as the compositor has it before it delivers the event: the
-/// handle's own coordinates stand in for the output's, which is all the same to a distance.
+/// A pointer event on a resize handle at (`x`, `y`) on the handle. The compositor moves the seat's pointer (`pointer_x`, `pointer_y`)
+/// to where the event is on the output before it delivers the event, so the seat's pointer is put there first: the handle's place in the
+/// tree, plus the event's place on it.
 fn handle_pointer(rig: &mut Rig, at: u64, kind: &str, x: f64, y: f64, button: u64) {
-    rig.comp.external_set(SEAT, "pointer_x", MirrorValue::Double(x));
-    rig.comp.external_set(SEAT, "pointer_y", MirrorValue::Double(y));
+    let (left, top) = place_on_output(&rig.comp, at);
+    rig.comp.external_set(SEAT, "pointer_x", MirrorValue::Double(left + x));
+    rig.comp.external_set(SEAT, "pointer_y", MirrorValue::Double(top + y));
     pointer(rig, at, kind, x, y, button);
+}
+
+/// Where `node` is on the output: each node's place is relative to its parent, so the places up to the root add up.
+fn place_on_output(comp: &Comp, node: u64) -> (f64, f64) {
+    let (mut x, mut y) = (0.0, 0.0);
+    let mut at = Some(node);
+    while let Some(id) = at {
+        x += prop(comp, id, "x", 0.0);
+        y += prop(comp, id, "y", 0.0);
+        at = comp.parent_of(id).filter(|parent| *parent != id);
+    }
+    (x, y)
 }
 
 fn request(rig: &mut Rig, id: u64, name: &str) {

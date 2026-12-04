@@ -221,12 +221,29 @@ fn set_from(ui: &Ui, cid: Cid, from: Option<((f64, f64), Rect)>) {
     });
 }
 
+/// Where the canvas `cid` is on the output, as the tree places it: each node's place is relative to its parent, so the places up to the
+/// root add up.
+fn origin_on_output(ui: &Ui, cid: Cid) -> Option<(f64, f64)> {
+    let id = ui.read(cid, |widget| widget.node).filter(|id| *id != 0)?;
+    let mut at = Some(ui.node(id));
+    let (mut x, mut y) = (0.0, 0.0);
+    while let Some(node) = at {
+        x += nodes::number(&ui.g, node.id().0, "x");
+        y += nodes::number(&ui.g, node.id().0, "y");
+        at = node.parent().ok().flatten();
+    }
+    Some((x, y))
+}
+
 /// What a handle does with a pointer event (`kind`, `x`, `y`, `button`): a left press takes the window and starts a resize, a motion moves
 /// the side or corner it holds by how far the pointer has moved on the output since the press, a release ends it. Answers whether the
 /// event stops here.
 ///
 /// The distance is taken from the seat's pointer and applied to the rectangle the window had at the press: the handle moves with the side
-/// it holds, so a distance in its own coordinates would be measured from a place that has moved.
+/// it holds, so a distance in its own coordinates would be measured from a place that has moved. The press itself is placed on the output
+/// from where the event says it was on the handle ([`origin_on_output`]), not from the seat's pointer: the shell hears a frame's tree
+/// changes before its events, so a motion that came with the press has already moved the seat's pointer, and a press measured from there
+/// would make that motion no distance at all.
 pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f64, u64), title: &str) -> bool {
     let (kind, x, y, button) = event;
     let Some((side, from)) = super::super::part_of(ui, cid).and_then(|part| match part.role {
@@ -242,7 +259,8 @@ pub(super) fn pointer(ui: &Rc<Ui>, cid: Cid, frame: FrameId, event: (u32, f64, f
                     ui.warn(&format!("{title}.onPress threw: {message}"));
                 }
                 let start = ui.frame_node_alive(frame).map(|node| nodes::rect_of(&ui.g, node));
-                set_from(ui, cid, ui.pointer_place().zip(start));
+                let pressed = origin_on_output(ui, cid).map(|(left, top)| (left + x, top + y));
+                set_from(ui, cid, pressed.zip(start));
             }
             true
         }
