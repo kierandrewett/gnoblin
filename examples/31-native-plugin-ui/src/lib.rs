@@ -10,8 +10,9 @@
 //! - shows a toast with `<Super>t`;
 //! - calls the toolkit's two functions that need no canvas: `Ui::estimate_text` and `Ui::encode_paint_list`.
 //!
-//! Every line it logs starts with `plugin-ui:`. Build it with `cargo build -p gnoblin-example-native-plugin-ui` and run it with
-//! `gnoblin --plugin ./target/debug/libnative_plugin_ui.so`.
+//! Every line it logs starts with `plugin-ui:`. Build it with `cargo build -p gnoblin-example-native-plugin-ui`, link it into your
+//! plugins folder (`ln -sf "$PWD/target/debug/libnative_plugin_ui.so" ~/.config/gnoblin/plugins/`) and enable it in `config.kdl`
+//! with `native-plugin-ui { watch true }`: saving `config.kdl` loads it, and each build reloads it.
 
 use gnoblin::std::prelude::*;
 use gnoblin::std::{Launcher, LockScreen, NotRespondingAlerts, Overview, PaintKind, PaintOp, Toast, Ui};

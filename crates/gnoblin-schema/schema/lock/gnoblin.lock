@@ -62,6 +62,7 @@ member | request.finished | signal (request:uint, completion:string, reason:stri
 member | request.offered | signal (request:uint, deadline:uint, slot:string, title:string, message:string, subject:bytes) | 0.2.0
 member | session.backend | property string rw | 0.2.0
 member | session.bell | signal (count:uint) | 0.2.0
+member | session.config_file | property string rw | 0.2.0
 member | session.hibernate | function () | 0.2.0
 member | session.lock_available | property bool rw | 0.2.0
 member | session.lock_revision | property uint rw | 0.2.0

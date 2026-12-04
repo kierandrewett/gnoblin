@@ -2,8 +2,9 @@
 # End to end: real X11 clients under the real session, with a plugin holding the window tree.
 #
 # What runs is the `gnoblin` binary as a session (guardian, headless backend, software renderer, Xwayland) over a fresh
-# profile with no config.kdl, so the bundled plugins run; GNOBLIN_E2E_PLUGIN, when set, names a plugin library it also runs
-# (`--plugin PATH`, the std prelude example `libstd_prelude.so` is the one this test is meant for).
+# profile started with `gnoblin --config session.kdl`. session.kdl is empty, so the bundled plugins run, or, when
+# GNOBLIN_E2E_PLUGIN names a plugin library, has a block that runs it too (the std prelude example `libstd_prelude.so` is
+# the one this test is meant for).
 # The clients are real X11 programs: `xterm`, which maps at a placeholder 1x1 and then asks for its real size and
 # waits to be told it got it (an Xt client), `xeyes`, `xclock`, and `xmessage`, a dialog whose size hints name its size.
 # Each one must reach the size it asked for, which the script reads back from the X server (`xwininfo`) and checks against
@@ -110,11 +111,20 @@ result="$out_dir/result.txt"
 : >"$result"
 failures=0
 
-# boot_guardian: starts the session in a process group of its own, with GNOBLIN_E2E_PLUGIN as an extra plugin when it is
-# set, and waits until the guardian says the session is ready.
+# boot_guardian: writes session.kdl (a block for GNOBLIN_E2E_PLUGIN when it is set), starts the session with it in a process
+# group of its own, and waits until the guardian says the session is ready.
 boot_guardian() {
     : >"$session_home/session.log"
-    setsid env -u WAYLAND_DISPLAY -u DISPLAY \
+    : >"$session_home/session.kdl"
+    if [ -n "${GNOBLIN_E2E_PLUGIN:-}" ]; then
+        local plugin name
+        plugin=$(realpath "$GNOBLIN_E2E_PLUGIN")
+        name=$(basename "$plugin" .so)
+        name=${name#lib}
+        plugin=${plugin//\\/\\\\}
+        printf '%s {\n    path "%s"\n}\n' "$name" "${plugin//\"/\\\"}" >"$session_home/session.kdl"
+    fi
+    setsid env -u WAYLAND_DISPLAY -u DISPLAY -u GNOBLIN_CONFIG \
         XDG_RUNTIME_DIR="$run_dir" \
         XDG_CONFIG_HOME="$session_home/config" \
         XDG_STATE_HOME="$session_home/state" \
@@ -122,7 +132,7 @@ boot_guardian() {
         XDG_CACHE_HOME="$session_home/cache" \
         DBUS_SESSION_BUS_ADDRESS="$(cat "$session_home/bus-address")" \
         GNOBLIN_IPC_SOCKET="$run_dir/ipc.sock" \
-        "$bin_dir/gnoblin" ${GNOBLIN_E2E_PLUGIN:+--plugin "$GNOBLIN_E2E_PLUGIN"} >>"$session_home/session.log" 2>&1 &
+        "$bin_dir/gnoblin" --config "$session_home/session.kdl" >>"$session_home/session.log" 2>&1 &
     session_pid=$!
     local waited=0
     until grep -q 'session ready' "$session_home/session.log" 2>/dev/null; do
